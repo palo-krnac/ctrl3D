@@ -17,6 +17,7 @@ qt_add_executable(ctrl3d
 target_link_libraries(ctrl3d PRIVATE
   ctrl3d::core
   ctrl3d::geom
+  ctrl3d::view
   Qt6::Widgets
   Qt6::Svg
 )

@@ -7,21 +7,27 @@
 #include <QString>
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/Kernel.h"
+
+#include "Viewport.h"
 
 class QAction;
 class QStackedWidget;
 class QTabWidget;
 class QToolBar;
 class QTreeWidget;
-class Viewport;
+class QTreeWidgetItem;
 
-// Main window laid out the way SolidWorks users expect:
+// Main window with the layout common in mechanical CAD programs:
 //   top     command ribbon with tabs
 //   left    feature tree (replaced by the property panel during a command)
-//   centre  3D view with the view toolbar above it
+//   centre  3D view with the view buttons floating in its corner
 //   right   task pane (library, materials, appearances)
 //   bottom  status bar
+//
+// Every change of the document goes through a command in m_history, so undo
+// and redo cover everything the user does.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -31,11 +37,7 @@ public:
 private:
     void buildMenus();
     QWidget* buildRibbon();
-    QWidget* buildViewArea();
     QWidget* buildTaskPane();
-    void refreshTree();
-    void refreshIcons();
-    void updateTitle();
 
     // Creates an action with a Tabler icon that follows the theme.
     QAction* makeAction(const QString& icon, const QString& text, const QString& tip = {});
@@ -43,22 +45,57 @@ private:
     QAction* makeStub(const QString& icon, const QString& text, const QString& milestone);
     QToolBar* addRibbonTab(const QString& title);
 
+    // Runs a command and refreshes the tree, the model and the view.
+    bool execute(std::unique_ptr<ctrl3d::core::Command> command);
+    void refreshAll(bool fit = false);
+    void refreshTree();
+    void refreshIcons();
+    void rebuildModel(bool fit);
+    void updateSketchView();
+    void updateActions();
+    void updateTitle();
+
     void newPart();
-    void showTestBox();
     void exportStep();
     void toggleTheme();
+    void undo();
+    void redo();
+    void deleteSelected();
 
+    // Sketching.
+    void toggleSketch();
+    void startSketch(ctrl3d::core::FeatureId existing);
+    void finishSketch();
+    void chooseTool(Viewport::SketchTool tool);
+    void appendToSketch(const std::vector<ctrl3d::core::SketchLine>& lines,
+                        const std::vector<ctrl3d::core::SketchCircle>& circles);
+
+    // Features.
+    void sweep(bool cut);    // extrude or cut
+    void blend(bool bevel);  // fillet or chamfer
+    void editFeature(QTreeWidgetItem* item);
+
+    ctrl3d::core::FeatureId selectedFeature() const;
     QString displayName(const ctrl3d::core::Feature& feature) const;
 
     ctrl3d::core::Document m_document;
+    ctrl3d::core::History m_history;
     std::unique_ptr<ctrl3d::geom::Kernel> m_kernel;
     ctrl3d::geom::Shape m_shape;
+    ctrl3d::core::FeatureId m_activeSketch = 0;  // sketch being edited, 0 for none
 
     QTabWidget* m_ribbon = nullptr;
     QStackedWidget* m_leftPanel = nullptr;
     QTreeWidget* m_tree = nullptr;
     Viewport* m_viewport = nullptr;
+
     QAction* m_themeAction = nullptr;
+    QAction* m_undoAction = nullptr;
+    QAction* m_redoAction = nullptr;
+    QAction* m_sketchAction = nullptr;
+    QAction* m_lineAction = nullptr;
+    QAction* m_rectangleAction = nullptr;
+    QAction* m_circleAction = nullptr;
 
     struct IconAction {
         QAction* action;

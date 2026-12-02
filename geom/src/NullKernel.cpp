@@ -32,6 +32,18 @@ public:
             0, 7, 3,  0, 4, 7,   // x = 0
             1, 2, 6,  1, 6, 5,   // x = dx
         };
+        mesh->triangleFace = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5};
+        const int corners[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+                                    {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        for (const auto& edge : corners) {
+            std::vector<float> line;
+            for (const int corner : edge) {
+                for (int k = 0; k < 3; ++k) {
+                    line.push_back(mesh->positions[static_cast<std::size_t>(corner) * 3 + k]);
+                }
+            }
+            mesh->edges.push_back(std::move(line));
+        }
         return Shape(mesh);
     }
 
@@ -41,6 +53,16 @@ public:
         }
         return *std::static_pointer_cast<Mesh>(shape.impl());
     }
+
+    // The stub has no solid modelling: features cannot build geometry.
+    Shape extrude(const std::vector<core::Profile>&, core::SketchPlane, double, double) override {
+        return {};
+    }
+    Shape fuse(const Shape&, const Shape&) override { return {}; }
+    Shape cut(const Shape&, const Shape&) override { return {}; }
+    Shape fillet(const Shape&, const std::vector<int>&, double) override { return {}; }
+    Shape chamfer(const Shape&, const std::vector<int>&, double) override { return {}; }
+    double volume(const Shape&) override { return 0.0; }
 
     bool exportStep(const Shape&, const std::string&) override { return false; }
 };
