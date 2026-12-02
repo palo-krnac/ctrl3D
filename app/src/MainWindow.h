@@ -56,6 +56,7 @@ private:
     void updateTitle();
 
     void newPart();
+    void importStep();
     void exportStep();
     void toggleTheme();
     void undo();

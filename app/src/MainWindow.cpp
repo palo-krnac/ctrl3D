@@ -235,6 +235,10 @@ void MainWindow::buildMenus() {
     save->setShortcut(QKeySequence::Save);
     file->addAction(save);
 
+    QAction* importAction = makeAction("file", tr("&Importovať STEP…"));
+    connect(importAction, &QAction::triggered, this, &MainWindow::importStep);
+    file->addAction(importAction);
+
     QAction* step = makeAction("file-export", tr("Exportovať STEP…"));
     connect(step, &QAction::triggered, this, &MainWindow::exportStep);
     file->addAction(step);
@@ -348,7 +352,7 @@ QString MainWindow::displayName(const Feature& feature) const {
     } automatic[] = {{"Sketch", tr("Skica")},      {"Extrude", tr("Vysunutie")},
                      {"Cut", tr("Odobratie")},     {"Revolve", tr("Rotácia")},
                      {"Fillet", tr("Zaoblenie")},  {"Chamfer", tr("Skosenie")},
-                     {"Plane", tr("Rovina")}};
+                     {"Plane", tr("Rovina")},      {"Import", tr("Import")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
         bool isNumber = false;
@@ -384,6 +388,7 @@ void MainWindow::refreshTree() {
             case FeatureType::Cut:     item->setIcon(0, Icons::get("cut")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
             case FeatureType::Chamfer: item->setIcon(0, Icons::get("square-rounded")); break;
+            case FeatureType::Import:  item->setIcon(0, Icons::get("file")); break;
             default:                   item->setIcon(0, Icons::get("box")); break;
         }
         if (feature.suppressed || !m_document.isActive(feature.id)) {
@@ -431,6 +436,35 @@ void MainWindow::newPart() {
     refreshAll(true);
     updateTitle();
     statusBar()->showMessage(tr("Nový diel"), 3000);
+}
+
+void MainWindow::importStep() {
+    if (!m_kernel->isExact()) {
+        statusBar()->showMessage(tr("Import STEP vyžaduje zostavenie s Open CASCADE."), 5000);
+        return;
+    }
+    const QString path = QFileDialog::getOpenFileName(this, tr("Importovať STEP"), {},
+                                                      tr("STEP (*.step *.stp *.STEP *.STP)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (m_activeSketch != 0) {
+        finishSketch();
+    }
+    statusBar()->showMessage(tr("Načítavam %1…").arg(path));
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::processEvents();
+
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Import);
+    command->setPath(path.toStdString());
+    m_history.execute(m_document, std::move(command));
+    m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    refreshAll(true);
+
+    QApplication::restoreOverrideCursor();
+    if (!m_shape.isNull()) {
+        statusBar()->showMessage(tr("Importované: %1").arg(path), 5000);
+    }
 }
 
 void MainWindow::exportStep() {

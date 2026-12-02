@@ -15,6 +15,7 @@ std::string_view toString(FeatureType type) {
         case FeatureType::Revolve: return "Revolve";
         case FeatureType::Fillet:  return "Fillet";
         case FeatureType::Chamfer: return "Chamfer";
+        case FeatureType::Import:  return "Import";
     }
     return "Feature";
 }
@@ -22,7 +23,8 @@ std::string_view toString(FeatureType type) {
 std::optional<FeatureType> featureTypeFromString(std::string_view text) {
     for (const FeatureType type :
          {FeatureType::Origin, FeatureType::Plane, FeatureType::Sketch, FeatureType::Extrude,
-          FeatureType::Cut, FeatureType::Revolve, FeatureType::Fillet, FeatureType::Chamfer}) {
+          FeatureType::Cut, FeatureType::Revolve, FeatureType::Fillet, FeatureType::Chamfer,
+          FeatureType::Import}) {
         if (toString(type) == text) {
             return type;
         }

@@ -25,6 +25,7 @@ inline constexpr const char* kParamDistance = "distance";  // Chamfer
 //   Cut      same params; removes material on both sides of the sketch plane
 //   Fillet   param "radius", feature.edges (empty = all edges)
 //   Chamfer  param "distance", feature.edges (empty = all edges)
+//   Import   feature.path, a STEP file; becomes the body or is united with it
 BuildResult buildModel(Kernel& kernel, const core::Document& document);
 
 }  // namespace ctrl3d::geom

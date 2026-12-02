@@ -6,6 +6,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -19,8 +20,10 @@
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <Poly_Triangulation.hxx>
+#include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
@@ -43,6 +46,9 @@
 #include <gp_Vec.hxx>
 #include <gp_Pnt.hxx>
 
+#include <algorithm>
+#include <cmath>
+#include <map>
 #include <utility>
 
 namespace ctrl3d::geom {
@@ -264,7 +270,15 @@ public:
         }
         const TopoDS_Shape& occ = unwrap(shape);
         try {
-            BRepMesh_IncrementalMesh mesher(occ, linearDeflection);
+            if (linearDeflection <= 0.0) {
+                Bnd_Box box;
+                BRepBndLib::Add(occ, box);
+                const double diagonal = box.IsVoid() ? 100.0 : std::sqrt(box.SquareExtent());
+                linearDeflection = std::clamp(diagonal * 0.001, 0.02, 2.0);
+            }
+            // Angular deflection 0.35 rad; faces are meshed in parallel.
+            BRepMesh_IncrementalMesh mesher(occ, linearDeflection, Standard_False, 0.35,
+                                            Standard_True);
             (void)mesher;
 
             TopTools_IndexedMapOfShape faces;
@@ -309,7 +323,7 @@ public:
                     continue;
                 }
                 const BRepAdaptor_Curve curve(edge);
-                const GCPnts_TangentialDeflection points(curve, 0.2, 0.05);
+                const GCPnts_TangentialDeflection points(curve, 0.2, linearDeflection);
                 std::vector<float>& line = mesh.edges[static_cast<std::size_t>(edgeIndex - 1)];
                 for (int i = 1; i <= points.NbPoints(); ++i) {
                     const gp_Pnt p = points.Value(i);
@@ -322,6 +336,31 @@ public:
             return {};
         }
         return mesh;
+    }
+
+    Shape importStep(const std::string& path) override {
+        // Reading a large file takes long and the model is rebuilt after
+        // every edit, so each file is read once per session.
+        const auto cached = m_imports.find(path);
+        if (cached != m_imports.end()) {
+            return cached->second;
+        }
+        try {
+            STEPControl_Reader reader;
+            if (reader.ReadFile(path.c_str()) != IFSelect_RetDone) {
+                return {};
+            }
+            reader.TransferRoots();
+            const TopoDS_Shape result = reader.OneShape();
+            if (result.IsNull()) {
+                return {};
+            }
+            const Shape shape(std::make_shared<TopoDS_Shape>(result));
+            m_imports.emplace(path, shape);
+            return shape;
+        } catch (const Standard_Failure&) {
+            return {};
+        }
     }
 
     bool exportStep(const Shape& shape, const std::string& path) override {
@@ -338,6 +377,9 @@ public:
             return false;
         }
     }
+
+private:
+    std::map<std::string, Shape> m_imports;
 };
 
 }  // namespace

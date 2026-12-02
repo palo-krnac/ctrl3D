@@ -22,6 +22,7 @@ enum class FeatureType {
     Revolve,
     Fillet,
     Chamfer,
+    Import,
 };
 
 // English base name of a feature type, used for automatic names ("Extrude1").
@@ -43,6 +44,8 @@ struct Feature {
     // Edge ids the feature applies to (Fillet, Chamfer). Empty means all edges.
     // The ids refer to the body as it is just before this feature.
     std::vector<int> edges;
+    // Path of the file an Import feature reads (UTF-8).
+    std::string path;
 };
 
 }  // namespace ctrl3d::core

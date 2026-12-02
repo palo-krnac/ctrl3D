@@ -65,6 +65,7 @@ public:
     double volume(const Shape&) override { return 0.0; }
 
     bool exportStep(const Shape&, const std::string&) override { return false; }
+    Shape importStep(const std::string&) override { return {}; }
 };
 
 }  // namespace
