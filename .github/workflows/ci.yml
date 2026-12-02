@@ -29,7 +29,6 @@ jobs:
   # Full job: the desktop application with Qt 6 and Open CASCADE.
   # The first run builds OCCT through vcpkg and is slow; later runs use the cache.
   app:
-    needs: core
     strategy:
       fail-fast: false
       matrix:
