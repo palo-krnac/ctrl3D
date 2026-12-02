@@ -33,12 +33,12 @@ ctest --preset dev
 
 Potrebuješ:
 
-1. **Qt 6.8** (moduly Widgets a Svg), nainštalované cez Qt Online Installer alebo `aqtinstall`.
+1. **Qt 6.10** (moduly Widgets a Svg), nainštalované cez Qt Online Installer alebo `aqtinstall`.
 2. **vcpkg** a premennú prostredia `VCPKG_ROOT`, ktorá naň ukazuje. Open CASCADE a Catch2 si vcpkg zostaví sám podľa `vcpkg.json`.
 3. Windows: Visual Studio 2022 s C++. Linux: GCC 13+ alebo Clang 16+. macOS: Xcode 15+.
 
 ```
-cmake --preset full -DCMAKE_PREFIX_PATH=<cesta k Qt, napr. C:/Qt/6.8.1/msvc2022_64>
+cmake --preset full -DCMAKE_PREFIX_PATH=<cesta k Qt, napr. C:/Qt/6.10.0/msvc2022_64>
 cmake --build --preset full
 ```
 
