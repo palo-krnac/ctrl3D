@@ -3,8 +3,10 @@
 #include <optional>
 #include <vector>
 
+#include <QImage>
 #include <QPointF>
 #include <QQuaternion>
+#include <QRectF>
 #include <QString>
 #include <QVector3D>
 #include <QWidget>
@@ -13,10 +15,13 @@
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/view/Raster.h"
 
+class QToolButton;
+
 // The 3D view. It shows the body with hidden surfaces removed and crisp
-// edges, lets the user pick faces and edges, and hosts sketching on a plane.
-// Drawing goes through the software renderer in ctrl3d::view; it will be
-// replaced by the Filament PBR view, keeping this class's interface.
+// edges, lets the user pick faces, edges and sketches, and hosts sketching
+// and dimensioning on a plane. Drawing goes through the software renderer in
+// ctrl3d::view; the rendered picture is cached and only the light overlays
+// (sketch, preview, dimensions) are repainted while the mouse moves.
 //
 // Navigation:
 //   middle button drag          rotate
@@ -24,20 +29,32 @@
 //   Shift + middle button drag  zoom
 //   wheel                       zoom at the cursor
 //   middle button double click  zoom to fit
-// Selection (outside a sketch):
-//   left click on an edge or a face selects it, Ctrl adds edges
+// Selection outside a sketch:
+//   left click on an edge, a face or a sketch selects it;
+//   Shift or Ctrl adds to the selection
 class Viewport : public QWidget {
     Q_OBJECT
 
 public:
     enum class StandardView { Front, Back, Left, Right, Top, Bottom, Isometric };
-    enum class SketchTool { None, Line, Rectangle, Circle };
+    enum class SketchTool { None, Line, Rectangle, Circle, Dimension };
+
+    // What is selected inside the sketch being edited.
+    struct Entity {
+        enum class Kind { None, Line, Circle, Dimension };
+        Kind kind = Kind::None;
+        int index = -1;
+    };
 
     explicit Viewport(QWidget* parent = nullptr);
 
     void setMesh(const ctrl3d::geom::Mesh& mesh, bool fit);
     // Sketches to draw; activeIndex is the one being edited, or -1.
-    void setSketches(std::vector<ctrl3d::core::Sketch> sketches, int activeIndex);
+    // highlighted lists sketches selected in the feature tree.
+    void setSketches(std::vector<ctrl3d::core::Sketch> sketches, int activeIndex,
+                     std::vector<int> highlighted);
+    void setOptions(bool smoothing, bool gridSnap);
+    void refreshIcons();
 
     void setStandardView(StandardView view);
     void zoomToFit();
@@ -49,6 +66,8 @@ public:
     bool inSketch() const { return m_inSketch; }
     void setSketchTool(SketchTool tool);
     SketchTool sketchTool() const { return m_tool; }
+    Entity selectedEntity() const { return m_entity; }
+    void clearEntity();
 
     const std::vector<int>& selectedEdges() const { return m_selectedEdges; }
     bool hasSelectedFace() const { return m_selectedFace >= 0; }
@@ -58,8 +77,16 @@ public:
     void clearSelection();
 
 signals:
-    void linesDrawn(const std::vector<ctrl3d::core::SketchLine>& lines);
-    void circleDrawn(const ctrl3d::core::SketchCircle& circle);
+    // New geometry drawn in the sketch. Constraint indices in the fragment
+    // count from its own first line and circle.
+    void fragmentDrawn(const ctrl3d::core::Sketch& fragment);
+    // A dimension was placed; its value is the current measurement.
+    void dimensionPlaced(const ctrl3d::core::SketchConstraint& dimension);
+    void dimensionEditRequested(int constraintIndex);
+    void entitySelected();
+    void deleteEntityRequested();
+    // A sketch was clicked outside sketch mode.
+    void sketchPicked(int sketchIndex, bool add);
     void sketchToolChanged();
     void selectionChanged();
     void statusMessage(const QString& text);
@@ -81,26 +108,48 @@ private:
     };
     static PlaneFrame frameOf(const ctrl3d::core::Sketch& sketch);
 
-    ctrl3d::view::Camera camera() const;
+    const ctrl3d::core::Sketch* activeSketch() const;
+    void invalidate();  // the 3D picture must be rendered again
+    void renderFrame();
+    ctrl3d::view::Camera camera(float factor) const;
     QPointF project(const QVector3D& point) const;
     QPointF projectSketch(const PlaneFrame& frame, const ctrl3d::core::Point2& p) const;
     std::optional<ctrl3d::core::Point2> screenToSketch(const QPointF& pos) const;
-    ctrl3d::core::Point2 snap(const ctrl3d::core::Point2& p, const QPointF& pos) const;
+
+    // Sketching.
+    ctrl3d::core::Point2 snap(const ctrl3d::core::Point2& p, const QPointF& pos);
+    void sketchClick(const QPointF& pos);
+    void dimensionClick(const QPointF& pos);
+    void selectEntityAt(const QPointF& pos);
+    std::optional<ctrl3d::core::PointRef> pointAt(const QPointF& pos) const;
+    int lineAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
+    int circleAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
+    int dimensionAt(const QPointF& pos) const;
+    void finishPendingDimension(const ctrl3d::core::Point2& label);
 
     void buildOverlay();
     void placeOverlay();
-    void sketchClick(const QPointF& pos);
     void pick(const QPointF& pos, bool add);
 
     void drawPlanes(QPainter& painter) const;
-    void drawSketches(QPainter& painter) const;
-    void drawPreview(QPainter& painter) const;
+    void drawSketches(QPainter& painter);
+    void drawDimension(QPainter& painter, const PlaneFrame& frame,
+                       const ctrl3d::core::Sketch& sketch,
+                       const ctrl3d::core::SketchConstraint& dimension, bool highlighted,
+                       QRectF* textRect) const;
+    void drawPreview(QPainter& painter);
     void drawSelectedEdges(QPainter& painter) const;
     void drawTriad(QPainter& painter) const;
 
     ctrl3d::geom::Mesh m_mesh;
     ctrl3d::view::Frame m_frame;
+    QImage m_image;            // the rendered 3D picture at widget size
+    bool m_frameDirty = true;
+    int m_factor = 2;          // render scale: 2 smooths edges, 1 is faster
+    bool m_gridSnap = false;
+
     std::vector<ctrl3d::core::Sketch> m_sketches;
+    std::vector<int> m_highlighted;
     int m_activeSketch = -1;
 
     QQuaternion m_rotation;
@@ -115,9 +164,22 @@ private:
     std::optional<ctrl3d::core::Point2> m_anchor;      // first point of the shape being drawn
     std::optional<ctrl3d::core::Point2> m_chainStart;  // where the current line chain began
     std::optional<ctrl3d::core::Point2> m_cursor;      // snapped cursor position in the sketch
+    std::optional<ctrl3d::core::Point2> m_rawCursor;   // cursor position without snapping
+    int m_inference = 0;      // line tool: 1 horizontal, 2 vertical, 0 none
+    bool m_snappedToPoint = false;
+
+    std::optional<ctrl3d::core::PointRef> m_dimensionFirst;        // first point of a distance
+    std::optional<ctrl3d::core::SketchConstraint> m_pendingDimension;  // waiting for placement
+    Entity m_entity;
+    std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
     int m_selectedFace = -1;
     std::vector<int> m_selectedEdges;
 
-    QWidget* m_overlay = nullptr;  // view buttons floating in the corner
+    QWidget* m_overlay = nullptr;  // view buttons floating at the top of the picture
+    struct OverlayButton {
+        QToolButton* button;
+        QString icon;
+    };
+    std::vector<OverlayButton> m_overlayButtons;
 };

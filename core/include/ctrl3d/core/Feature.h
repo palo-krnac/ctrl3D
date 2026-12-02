@@ -44,6 +44,9 @@ struct Feature {
     // Edge ids the feature applies to (Fillet, Chamfer). Empty means all edges.
     // The ids refer to the body as it is just before this feature.
     std::vector<int> edges;
+    // Sketch features an Extrude or Cut uses. When empty, the numeric
+    // parameter "sketch" names a single one.
+    std::vector<FeatureId> sketches;
     // Path of the file an Import feature reads (UTF-8).
     std::string path;
 };

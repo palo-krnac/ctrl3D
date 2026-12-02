@@ -27,6 +27,37 @@ struct SketchCircle {
     double radius = 0.0;
 };
 
+// A point of the sketch that a dimension can refer to.
+enum class PointKind { Origin, LineStart, LineEnd, CircleCenter };
+
+struct PointRef {
+    PointKind kind = PointKind::Origin;
+    int index = -1;  // line or circle index; unused for Origin
+};
+
+enum class ConstraintType {
+    Horizontal,  // line 'entity' is parallel to the sketch x axis
+    Vertical,    // line 'entity' is parallel to the sketch y axis
+    Length,      // dimension: length of line 'entity'
+    Diameter,    // dimension: diameter of circle 'entity'
+    DistanceX,   // dimension: horizontal distance between points a and b
+    DistanceY,   // dimension: vertical distance between points a and b
+};
+
+// A geometric constraint or a driving dimension of a sketch.
+struct SketchConstraint {
+    ConstraintType type = ConstraintType::Horizontal;
+    int entity = -1;
+    PointRef a;
+    PointRef b;
+    double value = 0.0;  // dimensions only, mm
+    Point2 label;        // dimensions only: where the text sits
+
+    bool isDimension() const {
+        return type != ConstraintType::Horizontal && type != ConstraintType::Vertical;
+    }
+};
+
 // 2D geometry of one sketch feature, in millimetres.
 struct Sketch {
     SketchPlane plane = SketchPlane::Front;
@@ -38,6 +69,7 @@ struct Sketch {
     bool flipped = false;
     std::vector<SketchLine> lines;
     std::vector<SketchCircle> circles;
+    std::vector<SketchConstraint> constraints;
 
     bool empty() const { return lines.empty() && circles.empty(); }
 };
@@ -59,6 +91,25 @@ struct Profile {
 };
 
 double area(const Loop& loop);
+
+// Position of a referenced point; the origin when the reference is invalid.
+Point2 pointOf(const Sketch& sketch, const PointRef& ref);
+
+// Current measured value of what a dimension constrains (its length,
+// diameter or distance), whatever its stored value says.
+double measure(const Sketch& sketch, const SketchConstraint& dimension);
+
+// Removes one entity and every constraint that refers to it, and renumbers
+// the references of the rest. Out of range indices are ignored.
+void removeLine(Sketch& sketch, int index);
+void removeCircle(Sketch& sketch, int index);
+void removeConstraint(Sketch& sketch, int index);
+
+// Moves the geometry so that every constraint and dimension holds, changing
+// it as little as possible. Line ends that coincide stay together, and points
+// lying on the origin stay there. Returns false and leaves the sketch
+// untouched when the constraints contradict each other.
+bool solve(Sketch& sketch, double tolerance = 1e-7);
 
 // Closed loops formed by lines that meet end to end, plus every circle.
 // Open chains are ignored.

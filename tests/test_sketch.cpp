@@ -151,13 +151,39 @@ TEST_CASE("the model builder extrudes, cuts, fillets and reports failures") {
     hole.sketch->offset = 40.0;
     hole.sketch->circles.push_back({{50, 30}, 10});
     const FeatureId holeId = doc.addFeature(hole);
-    doc.addFeature(FeatureType::Cut, "",
-                   {{"sketch", static_cast<double>(holeId)}, {"depth", 100.0}});
+    // A blind hole first: 15 mm into the body from the face.
+    const FeatureId cutId = doc.addFeature(
+        FeatureType::Cut, "", {{"sketch", static_cast<double>(holeId)}, {"depth", 15.0}});
     result = ctrl3d::geom::buildModel(*kernel, doc);
     REQUIRE(result.errors.empty());
     const double pi = 3.14159265358979323846;
+    CHECK(kernel->volume(result.shape) ==
+          Approx(100.0 * 60.0 * 40.0 - pi * 100.0 * 15.0).epsilon(1e-6));
+
+    // Then through everything.
+    doc.setParams(cutId, {{"sketch", static_cast<double>(holeId)}, {"depth", 15.0}, {"through", 1.0}});
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
     const double drilled = (100.0 * 60.0 - pi * 100.0) * 40.0;
     CHECK(kernel->volume(result.shape) == Approx(drilled).epsilon(1e-6));
+
+    // A cut sketched on the base plane the body grew from finds the material
+    // on its own: 5 mm deep pocket from z = 0.
+    Feature pocket;
+    pocket.type = FeatureType::Sketch;
+    pocket.sketch = Sketch{};
+    addRectangle(*pocket.sketch, 70, 40, 90, 50);
+    const FeatureId pocketId = doc.addFeature(pocket);
+    Feature pocketCut;
+    pocketCut.type = FeatureType::Cut;
+    pocketCut.sketches = {pocketId};
+    pocketCut.params = {{"depth", 5.0}};
+    const FeatureId pocketCutId = doc.addFeature(pocketCut);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(drilled - 20.0 * 10.0 * 5.0).epsilon(1e-6));
+    doc.removeFeature(pocketCutId);
+    doc.removeFeature(pocketId);
 
     // A boss on the far face adds material away from the body.
     Feature boss;
