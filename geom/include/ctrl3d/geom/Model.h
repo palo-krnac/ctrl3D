@@ -17,12 +17,20 @@ struct BuildResult {
 // Name of the Extrude parameter that holds the id of its sketch feature.
 inline constexpr const char* kParamSketch = "sketch";
 inline constexpr const char* kParamDepth = "depth";
+inline constexpr const char* kParamFlip = "flip";        // Extrude, Cut: 1 reverses the direction
+inline constexpr const char* kParamThrough = "through";  // Cut: 1 cuts through everything
 inline constexpr const char* kParamRadius = "radius";      // Fillet
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
+// Sketch features an Extrude or Cut uses; empty for other feature types.
+std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
+
 // Walks the active features in order and builds the solid. Supported so far:
-//   Extrude  params "sketch" (sketch feature id) and "depth"; adds material
-//   Cut      same params; removes material on both sides of the sketch plane
+//   Extrude  feature.sketches (or param "sketch") and "depth"; adds material
+//            away from the face the sketch lies on; "flip" reverses it
+//   Cut      same; removes material into the body, picking the side where
+//            there is material unless "flip" is given; "through" = 1 cuts
+//            through everything on both sides
 //   Fillet   param "radius", feature.edges (empty = all edges)
 //   Chamfer  param "distance", feature.edges (empty = all edges)
 //   Import   feature.path, a STEP file; becomes the body or is united with it

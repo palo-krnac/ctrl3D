@@ -263,21 +263,20 @@ public:
         }
     }
 
-    Mesh tessellate(const Shape& shape, double linearDeflection) override {
+    Mesh tessellate(const Shape& shape, const MeshQuality& quality) override {
         Mesh mesh;
         if (shape.isNull()) {
             return mesh;
         }
         const TopoDS_Shape& occ = unwrap(shape);
         try {
-            if (linearDeflection <= 0.0) {
-                Bnd_Box box;
-                BRepBndLib::Add(occ, box);
-                const double diagonal = box.IsVoid() ? 100.0 : std::sqrt(box.SquareExtent());
-                linearDeflection = std::clamp(diagonal * 0.001, 0.02, 2.0);
-            }
-            // Angular deflection 0.35 rad; faces are meshed in parallel.
-            BRepMesh_IncrementalMesh mesher(occ, linearDeflection, Standard_False, 0.35,
+            Bnd_Box box;
+            BRepBndLib::Add(occ, box);
+            const double diagonal = box.IsVoid() ? 100.0 : std::sqrt(box.SquareExtent());
+            const double linearDeflection =
+                std::clamp(diagonal * quality.relativeDeflection, 0.002, 5.0);
+            // Faces are meshed in parallel.
+            BRepMesh_IncrementalMesh mesher(occ, linearDeflection, Standard_False, quality.angle,
                                             Standard_True);
             (void)mesher;
 
@@ -323,7 +322,7 @@ public:
                     continue;
                 }
                 const BRepAdaptor_Curve curve(edge);
-                const GCPnts_TangentialDeflection points(curve, 0.2, linearDeflection);
+                const GCPnts_TangentialDeflection points(curve, quality.angle * 0.6, linearDeflection);
                 std::vector<float>& line = mesh.edges[static_cast<std::size_t>(edgeIndex - 1)];
                 for (int i = 1; i <= points.NbPoints(); ++i) {
                     const gp_Pnt p = points.Value(i);

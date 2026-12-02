@@ -148,8 +148,16 @@ void renderEdges(const geom::Mesh& mesh, const Camera& camera, const Style& styl
     walkEdges(mesh, camera, [&](int, float x, float y, float z) {
         const int px = static_cast<int>(std::floor(x));
         const int py = static_cast<int>(std::floor(y));
-        if (visible(frame, camera, px, py, z)) {
-            frame.color[static_cast<std::size_t>(py) * frame.width + px] = style.edge;
+        if (!visible(frame, camera, px, py, z)) {
+            return;
+        }
+        for (int dy = 0; dy < style.edgeWidth; ++dy) {
+            for (int dx = 0; dx < style.edgeWidth; ++dx) {
+                const int qx = px + dx, qy = py + dy;
+                if (qx < frame.width && qy < frame.height) {
+                    frame.color[static_cast<std::size_t>(qy) * frame.width + qx] = style.edge;
+                }
+            }
         }
     });
 }

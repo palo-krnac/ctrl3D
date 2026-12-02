@@ -11,6 +11,8 @@ qt_add_executable(ctrl3d
   src/Theme.cpp
   src/Icons.h
   src/Icons.cpp
+  src/Settings.h
+  src/Settings.cpp
   resources/resources.qrc
 )
 

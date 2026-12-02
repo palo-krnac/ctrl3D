@@ -58,6 +58,73 @@ void orient(Loop& loop, bool counterClockwise) {
 
 }  // namespace
 
+namespace {
+
+// Drops constraints that use entity 'index' of the given kind and shifts
+// higher indices down by one. isLine selects lines, otherwise circles.
+void forgetEntity(Sketch& sketch, int index, bool isLine) {
+    const auto usesEntity = [&](const SketchConstraint& c) {
+        const bool lineType = c.type == ConstraintType::Horizontal ||
+                              c.type == ConstraintType::Vertical || c.type == ConstraintType::Length;
+        const bool circleType = c.type == ConstraintType::Diameter;
+        return (isLine ? lineType : circleType) ? c.entity : -1;
+    };
+    const auto pointOnEntity = [&](const PointRef& ref) {
+        const bool onLine = ref.kind == PointKind::LineStart || ref.kind == PointKind::LineEnd;
+        const bool onCircle = ref.kind == PointKind::CircleCenter;
+        return (isLine ? onLine : onCircle) ? ref.index : -1;
+    };
+    const auto isDistance = [](const SketchConstraint& c) {
+        return c.type == ConstraintType::DistanceX || c.type == ConstraintType::DistanceY;
+    };
+
+    std::vector<SketchConstraint> kept;
+    for (SketchConstraint c : sketch.constraints) {
+        if (usesEntity(c) == index) {
+            continue;
+        }
+        if (isDistance(c) && (pointOnEntity(c.a) == index || pointOnEntity(c.b) == index)) {
+            continue;
+        }
+        if (usesEntity(c) > index) {
+            --c.entity;
+        }
+        if (pointOnEntity(c.a) > index) {
+            --c.a.index;
+        }
+        if (pointOnEntity(c.b) > index) {
+            --c.b.index;
+        }
+        kept.push_back(c);
+    }
+    sketch.constraints = std::move(kept);
+}
+
+}  // namespace
+
+void removeLine(Sketch& sketch, int index) {
+    if (index < 0 || index >= static_cast<int>(sketch.lines.size())) {
+        return;
+    }
+    sketch.lines.erase(sketch.lines.begin() + index);
+    forgetEntity(sketch, index, true);
+}
+
+void removeCircle(Sketch& sketch, int index) {
+    if (index < 0 || index >= static_cast<int>(sketch.circles.size())) {
+        return;
+    }
+    sketch.circles.erase(sketch.circles.begin() + index);
+    forgetEntity(sketch, index, false);
+}
+
+void removeConstraint(Sketch& sketch, int index) {
+    if (index < 0 || index >= static_cast<int>(sketch.constraints.size())) {
+        return;
+    }
+    sketch.constraints.erase(sketch.constraints.begin() + index);
+}
+
 double area(const Loop& loop) {
     if (loop.isCircle) {
         return kPi * loop.radius * loop.radius;

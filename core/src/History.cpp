@@ -144,6 +144,19 @@ void SetParamCommand::undo(Document& document) {
     document.setParams(m_id, m_oldParams);
 }
 
+bool SetParamsCommand::redo(Document& document) {
+    const Feature* feature = document.find(m_id);
+    if (feature == nullptr) {
+        return false;
+    }
+    m_oldParams = feature->params;
+    return document.setParams(m_id, m_params);
+}
+
+void SetParamsCommand::undo(Document& document) {
+    document.setParams(m_id, m_oldParams);
+}
+
 bool SetSketchCommand::redo(Document& document) {
     const Feature* feature = document.find(m_id);
     if (feature == nullptr || feature->type != FeatureType::Sketch) {

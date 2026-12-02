@@ -61,6 +61,9 @@ public:
     bool redo(Document& document) override;
     void undo(Document& document) override;
 
+    // Sketches an Extrude or Cut uses. Call before the command runs.
+    void setSketches(std::vector<FeatureId> sketches) { m_feature.sketches = std::move(sketches); }
+
     // File an Import feature reads. Call before the command runs.
     void setPath(std::string path) { m_feature.path = std::move(path); }
 
@@ -132,6 +135,22 @@ private:
     FeatureId m_id;
     std::string m_key;
     double m_value;
+    std::map<std::string, double> m_oldParams;
+};
+
+// Replaces all numeric parameters of a feature in one undo step.
+class SetParamsCommand final : public Command {
+public:
+    SetParamsCommand(FeatureId id, std::map<std::string, double> params)
+        : m_id(id), m_params(std::move(params)) {}
+
+    std::string name() const override { return "Edit feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    FeatureId m_id;
+    std::map<std::string, double> m_params;
     std::map<std::string, double> m_oldParams;
 };
 

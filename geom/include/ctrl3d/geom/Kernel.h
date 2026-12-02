@@ -23,6 +23,15 @@ struct Mesh {
     std::size_t triangleCount() const { return indices.size() / 3; }
 };
 
+// How finely curved faces are split into triangles for display.
+struct MeshQuality {
+    // Allowed distance between the mesh and the true surface, as a fraction
+    // of the size of the shape. Smaller is smoother and slower.
+    double relativeDeflection = 0.001;
+    // Largest angle between neighbouring facets, in radians.
+    double angle = 0.35;
+};
+
 // Opaque handle to an exact (B-rep) shape owned by the kernel.
 class Shape {
 public:
@@ -61,10 +70,9 @@ public:
     virtual Shape chamfer(const Shape& shape, const std::vector<int>& edges, double distance) = 0;
     // Volume in cubic millimetres; 0 for a null shape.
     virtual double volume(const Shape& shape) = 0;
-    // linearDeflection is the allowed distance between the mesh and the true
-    // surface in mm; 0 picks it from the size of the shape, which keeps large
+    // The deflection follows the size of the shape, which keeps large
     // imported assemblies light.
-    virtual Mesh tessellate(const Shape& shape, double linearDeflection = 0.0) = 0;
+    virtual Mesh tessellate(const Shape& shape, const MeshQuality& quality = {}) = 0;
     virtual bool exportStep(const Shape& shape, const std::string& path) = 0;
     // Reads a STEP file (UTF-8 path). Null shape when it cannot be read.
     virtual Shape importStep(const std::string& path) = 0;

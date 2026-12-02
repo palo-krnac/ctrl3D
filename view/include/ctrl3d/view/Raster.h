@@ -35,6 +35,7 @@ struct Style {
     std::uint32_t solidLight = 0xFFE4E4E4;  // faces turned to the light
     std::uint32_t selectedFace = 0xFF5B9BE6;
     std::uint32_t edge = 0xFF151515;
+    int edgeWidth = 1;  // pixels; 2 when rendering at double size for smoothing
 };
 
 struct Frame {

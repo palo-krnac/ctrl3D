@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -10,10 +11,11 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/Kernel.h"
 
+#include "Settings.h"
 #include "Viewport.h"
 
 class QAction;
-class QStackedWidget;
+class QFormLayout;
 class QTabWidget;
 class QToolBar;
 class QTreeWidget;
@@ -21,8 +23,8 @@ class QTreeWidgetItem;
 
 // Main window with the layout common in mechanical CAD programs:
 //   top     command ribbon with tabs
-//   left    feature tree (replaced by the property panel during a command)
-//   centre  3D view with the view buttons floating in its corner
+//   left    feature tree, with the properties of the selection below it
+//   centre  3D view with the view pictograms floating at its top
 //   right   task pane (library, materials, appearances)
 //   bottom  status bar
 //
@@ -37,6 +39,7 @@ public:
 private:
     void buildMenus();
     QWidget* buildRibbon();
+    QWidget* buildLeftPanel();
     QWidget* buildTaskPane();
 
     // Creates an action with a Tabler icon that follows the theme.
@@ -52,13 +55,15 @@ private:
     void refreshIcons();
     void rebuildModel(bool fit);
     void updateSketchView();
+    void updateProperties();
     void updateActions();
     void updateTitle();
+    void applySettings();
 
     void newPart();
     void importStep();
     void exportStep();
-    void toggleTheme();
+    void showSettings();
     void undo();
     void redo();
     void deleteSelected();
@@ -68,15 +73,24 @@ private:
     void startSketch(ctrl3d::core::FeatureId existing);
     void finishSketch();
     void chooseTool(Viewport::SketchTool tool);
-    void appendToSketch(const std::vector<ctrl3d::core::SketchLine>& lines,
-                        const std::vector<ctrl3d::core::SketchCircle>& circles);
+    void appendToSketch(const ctrl3d::core::Sketch& fragment);
+    // Solves the edited sketch and stores it; reports contradicting dimensions.
+    bool commitSketch(ctrl3d::core::Sketch sketch);
+    void placeDimension(ctrl3d::core::SketchConstraint dimension);
+    void editDimension(int constraintIndex);
+    // Sets the length of a line or the diameter of a circle of the edited
+    // sketch through a driving dimension, adding one when there is none.
+    void setEntitySize(Viewport::Entity entity, double value);
 
     // Features.
     void sweep(bool cut);    // extrude or cut
     void blend(bool bevel);  // fillet or chamfer
     void editFeature(QTreeWidgetItem* item);
+    bool askSweep(bool cut, double& depth, bool& through, bool& flip);
 
+    std::vector<ctrl3d::core::FeatureId> selectedFeatures() const;
     ctrl3d::core::FeatureId selectedFeature() const;
+    void selectFeature(ctrl3d::core::FeatureId id, bool add);
     QString displayName(const ctrl3d::core::Feature& feature) const;
 
     ctrl3d::core::Document m_document;
@@ -84,19 +98,24 @@ private:
     std::unique_ptr<ctrl3d::geom::Kernel> m_kernel;
     ctrl3d::geom::Shape m_shape;
     ctrl3d::core::FeatureId m_activeSketch = 0;  // sketch being edited, 0 for none
+    Settings m_settings;
 
     QTabWidget* m_ribbon = nullptr;
-    QStackedWidget* m_leftPanel = nullptr;
     QTreeWidget* m_tree = nullptr;
+    QFormLayout* m_properties = nullptr;
     Viewport* m_viewport = nullptr;
+    std::map<ctrl3d::core::FeatureId, QTreeWidgetItem*> m_items;
+    std::vector<ctrl3d::core::FeatureId> m_shownSketches;  // order given to the viewport
+    bool m_refreshing = false;
 
-    QAction* m_themeAction = nullptr;
     QAction* m_undoAction = nullptr;
     QAction* m_redoAction = nullptr;
     QAction* m_sketchAction = nullptr;
+    QAction* m_selectAction = nullptr;
     QAction* m_lineAction = nullptr;
     QAction* m_rectangleAction = nullptr;
     QAction* m_circleAction = nullptr;
+    QAction* m_dimensionAction = nullptr;
 
     struct IconAction {
         QAction* action;

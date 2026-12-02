@@ -47,7 +47,7 @@ public:
         return Shape(mesh);
     }
 
-    Mesh tessellate(const Shape& shape, double) override {
+    Mesh tessellate(const Shape& shape, const MeshQuality&) override {
         if (shape.isNull()) {
             return {};
         }

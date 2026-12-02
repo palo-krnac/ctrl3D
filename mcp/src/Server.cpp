@@ -171,10 +171,20 @@ struct Server::Impl {
             throw ToolError("The sketch has no closed profile");
         }
         const double depth = requirePositive(args, "depth");
-        const FeatureId id = addAndReport(std::make_unique<core::AddFeatureCommand>(
-            type, "",
-            std::map<std::string, double>{{geom::kParamSketch, static_cast<double>(sketchId)},
-                                          {geom::kParamDepth, depth}}));
+        std::map<std::string, double> params = {
+            {geom::kParamSketch, static_cast<double>(sketchId)}, {geom::kParamDepth, depth}};
+        for (const char* flag : {geom::kParamFlip, geom::kParamThrough}) {
+            if (args.contains(flag)) {
+                if (!args[flag].is_boolean()) {
+                    throw ParamError(std::string("'") + flag + "' must be true or false");
+                }
+                if (args[flag].get<bool>()) {
+                    params[flag] = 1.0;
+                }
+            }
+        }
+        const FeatureId id =
+            addAndReport(std::make_unique<core::AddFeatureCommand>(type, "", std::move(params)));
         return {{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
     }
 
@@ -424,7 +434,10 @@ struct Server::Impl {
 
         const json sweepSchema = objectSchema(
             {{"sketch", {{"type", "integer"}, {"description", "Id of a sketch feature"}}},
-             {"depth", {{"type", "number"}, {"description", "mm"}}}},
+             {"depth", {{"type", "number"}, {"description", "mm"}}},
+             {"flip", {{"type", "boolean"}, {"description", "Reverse the direction"}}},
+             {"through",
+              {{"type", "boolean"}, {"description", "Cut only: through everything, both sides"}}}},
             {"sketch", "depth"});
         add("extrude",
             "Adds material: extrudes the closed profiles of a sketch by 'depth' away from the "
@@ -432,8 +445,9 @@ struct Server::Impl {
             "and the rebuilt model (volume, counts, errors). Undoable.",
             sweepSchema, [this](const json& args) { return sweep(args, FeatureType::Extrude); });
         add("cut",
-            "Removes material: cuts the closed profiles of a sketch out of the body, 'depth' mm "
-            "on both sides of the sketch plane. Undoable.",
+            "Removes material: cuts the closed profiles of a sketch 'depth' mm into the body "
+            "(the side with material is found automatically), or through everything with "
+            "'through'. Undoable.",
             sweepSchema, [this](const json& args) { return sweep(args, FeatureType::Cut); });
 
         const auto blendSchema = [](const char* key) {
