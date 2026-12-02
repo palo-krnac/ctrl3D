@@ -3,7 +3,8 @@
   "version-string": "0.0.1",
   "description": "ctrl3D mechanical CAD",
   "dependencies": [
-    "catch2"
+    "catch2",
+    "nlohmann-json"
   ],
   "features": {
     "occt": {

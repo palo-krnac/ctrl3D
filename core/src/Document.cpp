@@ -19,6 +19,17 @@ std::string_view toString(FeatureType type) {
     return "Feature";
 }
 
+std::optional<FeatureType> featureTypeFromString(std::string_view text) {
+    for (const FeatureType type :
+         {FeatureType::Origin, FeatureType::Plane, FeatureType::Sketch, FeatureType::Extrude,
+          FeatureType::Cut, FeatureType::Revolve, FeatureType::Fillet, FeatureType::Chamfer}) {
+        if (toString(type) == text) {
+            return type;
+        }
+    }
+    return std::nullopt;
+}
+
 Document::Document(DocumentType type, std::string name)
     : m_type(type), m_name(std::move(name)) {
     if (m_type != DocumentType::Drawing) {

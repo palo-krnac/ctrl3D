@@ -21,6 +21,8 @@ endif()
 # Layers, bottom up. A layer may only use the layers listed before it.
 add_subdirectory(core)   # document, feature tree; no Qt, no OCCT
 add_subdirectory(geom)   # the only place that talks to the geometry kernel
+add_subdirectory(mcp)    # Model Context Protocol server: lets AI agents drive a session
+add_subdirectory(cli)    # headless command line tool, hosts the MCP server
 
 if(NOT CTRL3D_BUILD_APP STREQUAL "OFF")
   if(CTRL3D_BUILD_APP STREQUAL "ON")

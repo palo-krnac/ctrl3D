@@ -96,3 +96,21 @@ jobs:
         run: cmake --build --preset full
       - name: Test
         run: ctest --preset full
+
+      # Portable test build for Windows: unzip and run ctrl3D.exe.
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/full/app/Release/* dist -Recurse
+          Copy-Item build/full/cli/Release/* dist -Recurse -Force
+          windeployqt --release --no-translations dist/ctrl3D.exe
+
+      - name: Upload Windows build
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctrl3D-windows-x64
+          path: dist
+          retention-days: 30
