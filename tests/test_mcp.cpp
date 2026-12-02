@@ -1,3 +1,4 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <sstream>
@@ -131,6 +132,61 @@ TEST_CASE("the kernel tools make a box") {
     const json response = rpc(server, "tools/call",
                               {{"name", "make_box"}, {"arguments", {{"dx", -1}, {"dy", 1}, {"dz", 1}}}});
     CHECK(response["error"]["code"] == -32602);
+}
+
+TEST_CASE("an agent can model a drilled plate") {
+    Server server;
+    const json sketch = call(server, "add_sketch",
+                             {{"plane", "Front"},
+                              {"lines",
+                               {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                              {"circles", {{50, 30, 10}}}});
+    CHECK(sketch["sketch"]["closedProfiles"] == 1);
+    CHECK(sketch["sketch"]["lines"].size() == 4);
+
+    const json extruded = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 40}});
+    CHECK(extruded["feature"]["type"] == "Extrude");
+    const json model = extruded["model"];
+
+    if (!model["exactKernel"].get<bool>()) {
+        // Built without Open CASCADE: the tree is recorded, the body is not built.
+        CHECK_FALSE(model["hasBody"].get<bool>());
+        CHECK(model["errors"].size() == 1);
+        return;
+    }
+
+    const double pi = 3.14159265358979323846;
+    REQUIRE(model["hasBody"].get<bool>());
+    CHECK(model["errors"].empty());
+    CHECK(model["volume"].get<double>() == Catch::Approx((6000.0 - pi * 100.0) * 40.0));
+
+    // Deeper plate through a parameter edit, then back with undo.
+    const json deeper = call(server, "set_param",
+                             {{"id", extruded["feature"]["id"]}, {"key", "depth"}, {"value", 80}});
+    CHECK(deeper["model"]["volume"].get<double>() ==
+          Catch::Approx((6000.0 - pi * 100.0) * 80.0));
+    call(server, "undo");
+    CHECK(call(server, "get_model")["volume"].get<double>() ==
+          Catch::Approx((6000.0 - pi * 100.0) * 40.0));
+
+    const json chamfered = call(server, "chamfer", {{"distance", 2}, {"edges", {0}}});
+    CHECK(chamfered["model"]["errors"].empty());
+    CHECK(chamfered["model"]["volume"].get<double>() < (6000.0 - pi * 100.0) * 40.0);
+}
+
+TEST_CASE("sketch tools validate their input") {
+    Server server;
+    CHECK(rpc(server, "tools/call", {{"name", "add_sketch"}, {"arguments", {{"plane", "Side"}}}})
+              ["error"]["code"] == -32602);
+    CHECK(rpc(server, "tools/call",
+              {{"name", "add_sketch"},
+               {"arguments", {{"plane", "Front"}, {"lines", {{0, 0, 1}}}}}})["error"]["code"] ==
+          -32602);
+
+    const json open = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 10, 0}}}});
+    CHECK(open["sketch"]["closedProfiles"] == 0);
+    callExpectingToolError(server, "extrude", {{"sketch", open["id"]}, {"depth", 5}});
+    callExpectingToolError(server, "extrude", {{"sketch", 1}, {"depth", 5}});  // a plane
 }
 
 TEST_CASE("the stdio transport answers line by line") {

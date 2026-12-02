@@ -2,7 +2,7 @@
 
 Bezplatný strojársky 3D CAD pre Windows, Linux a macOS. Ovláda sa tak, ako sú strojári zvyknutí, ikony sú čiernobiele (Tabler) a dôraz je na veľmi kvalitný render.
 
-Stav: **M0 – kostra**. Program zatiaľ nemodeluje. Je tu rozloženie okna, navigácia v 3D, strom prvkov a prepojenie na geometrické jadro.
+Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť) a riešič väzieb. Import STEP zachováva farby dielov.
 
 Špecifikácia: https://claude.ai/artifact/UWVV7Js6W3tUbmQSzRp9WX
 
@@ -13,6 +13,7 @@ Stav: **M0 – kostra**. Program zatiaľ nemodeluje. Je tu rozloženie okna, nav
 | `core/` | Dokument a strom prvkov. Čisté C++20, bez Qt a bez OCCT. | nič |
 | `geom/` | Rozhranie geometrie (`Kernel.h`). Jediné miesto, kde sa volá Open CASCADE. | `core` |
 | `app/` | Desktopová aplikácia v Qt 6: pás príkazov, strom, 3D okno, témy, ikony. | `core`, `geom`, Qt 6 |
+| `view/` | Softvérový renderer a výber plôch a hrán pre 3D okno. Bez Qt. | `geom` |
 | `mcp/` | Server Model Context Protocol nad dokumentom. Bez Qt. | `core`, `geom` |
 | `cli/` | `ctrl3d-cli`, nástroj bez okna, v ktorom beží MCP server. | `mcp` |
 | `tests/` | Jednotkové testy (Catch2). | `core`, `geom`, `mcp` |
@@ -56,7 +57,19 @@ Prvé zostavenie trvá dlho, lebo vcpkg kompiluje Open CASCADE.
 | Zobraziť všetko | F alebo dvojklik stredným tlačidlom |
 | Štandardné pohľady | Ctrl+1 až Ctrl+7 |
 
-`Pomocník > Skúšobná kocka` vytvorí kocku cez geometrické jadro a zobrazí ju. Slúži na overenie, že Open CASCADE funguje.
+Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 3D okna.
+
+## Prvý diel
+
+1. Klikni na **Skica**. Pohľad sa natočí kolmo na rovinu.
+2. Nakresli **Obdĺžnik** dvoma klikmi. Kurzor sa prichytáva na existujúce body, rozmer vidíš pri kurzore.
+3. Zvoľ **Inteligentnú kótu**, klikni na čiaru, umiestni text a zadaj dĺžku. Pri kružnici sa hneď ukáže priemer. Dva body dajú vodorovnú alebo zvislú vzdialenosť podľa toho, kam text položíš.
+4. Ukonči skicu. Ostane vybraná, takže stačí kliknúť na **Vysunutie** a zadať výšku.
+5. Klikni na plochu telesa, potom **Skica**, nakresli **Kružnicu**, ukonči skicu a daj **Odobratie**. Vznikne diera. Skicu môžeš vybrať aj kliknutím v modeli alebo v strome, s klávesom Shift aj viac naraz.
+6. Klikni na hranu (Shift pridáva ďalšie) a daj **Zaoblenie** alebo **Skosenie**.
+7. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
+
+Kvalita zobrazenia, vyhladzovanie hrán, prichytávanie na mriežku a tmavá téma sú v **Nástroje > Nastavenia**.
 
 ## MCP: ovládanie cez AI agenta
 
@@ -72,15 +85,19 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | --- | --- |
 | `get_document` | Dokument a strom prvkov |
 | `new_document` | Nový prázdny diel |
+| `add_sketch`, `extrude`, `cut`, `fillet`, `chamfer`, `set_param` | Modelovanie: skica, vysunutie, odobratie, zaoblenie, skosenie, zmena rozmeru |
+| `get_model` | Prepočet a stav telesa: objem, počty plôch a hrán, chyby |
 | `add_feature`, `remove_feature`, `rename_feature`, `set_suppressed` | Úpravy stromu prvkov |
 | `undo`, `redo` | Späť a znova |
 | `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
 
-Server zatiaľ beží samostatne, bez okna. Prvky sa zapisujú do stromu, ale geometriu ešte nestavajú.
+Server zatiaľ beží samostatne, bez okna.
 
 ## Čo je dočasné
 
-- **3D okno** kreslí cez `QPainter` (ploché tieňovanie). Nahradí ho PBR zobrazenie vo Filamente.
+- **3D okno** kreslí vlastný softvérový renderer (`view/`) s hĺbkovým bufferom a hranami. Nahradí ho PBR zobrazenie vo Filamente.
+- **Skica** ide len na plochy rovnobežné so základnými rovinami. Z väzieb sú zatiaľ len vodorovná a zvislá, geometria sa nedá ťahať myšou.
+- **Zaoblenie a skosenie** si pamätajú hrany podľa poradia. Po zmene skorších prvkov sa môžu preniesť na iné hrany, kým nebude hotové stabilné pomenovanie.
 - **Ikony CAD príkazov** (vysunutie, zaoblenie, škrupina…) sú najbližšie ikony z Tabler. Vlastné sa dokreslia v rovnakom štýle.
 - **Texty rozhrania** sú po slovensky priamo v kóde cez `tr()`. Preklady sa doplnia.
 - **Licencia** ešte nie je vybraná (LGPL 2.1 alebo MPL 2.0), preto v repozitári zatiaľ nie je súbor `LICENSE`.

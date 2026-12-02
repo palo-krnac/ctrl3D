@@ -52,16 +52,20 @@ void History::clear() {
 }
 
 AddFeatureCommand::AddFeatureCommand(FeatureType type, std::string name,
-                                     std::map<std::string, double> params) {
+                                     std::map<std::string, double> params,
+                                     std::optional<Sketch> sketch) {
     m_feature.type = type;
     m_feature.name = std::move(name);
     m_feature.params = std::move(params);
+    if (type == FeatureType::Sketch) {
+        m_feature.sketch = sketch ? std::move(*sketch) : Sketch{};
+    }
 }
 
 bool AddFeatureCommand::redo(Document& document) {
     if (m_feature.id == 0) {
         // First run: the document assigns the id and the automatic name.
-        const FeatureId id = document.addFeature(m_feature.type, m_feature.name, m_feature.params);
+        const FeatureId id = document.addFeature(m_feature);
         m_feature = *document.find(id);
         m_index = *document.indexOf(id);
         return true;
@@ -123,6 +127,47 @@ bool SuppressFeatureCommand::redo(Document& document) {
 
 void SuppressFeatureCommand::undo(Document& document) {
     document.setSuppressed(m_id, m_oldSuppressed);
+}
+
+bool SetParamCommand::redo(Document& document) {
+    const Feature* feature = document.find(m_id);
+    if (feature == nullptr) {
+        return false;
+    }
+    m_oldParams = feature->params;
+    std::map<std::string, double> params = m_oldParams;
+    params[m_key] = m_value;
+    return document.setParams(m_id, std::move(params));
+}
+
+void SetParamCommand::undo(Document& document) {
+    document.setParams(m_id, m_oldParams);
+}
+
+bool SetParamsCommand::redo(Document& document) {
+    const Feature* feature = document.find(m_id);
+    if (feature == nullptr) {
+        return false;
+    }
+    m_oldParams = feature->params;
+    return document.setParams(m_id, m_params);
+}
+
+void SetParamsCommand::undo(Document& document) {
+    document.setParams(m_id, m_oldParams);
+}
+
+bool SetSketchCommand::redo(Document& document) {
+    const Feature* feature = document.find(m_id);
+    if (feature == nullptr || feature->type != FeatureType::Sketch) {
+        return false;
+    }
+    m_oldSketch = feature->sketch.value_or(Sketch{});
+    return document.setSketch(m_id, m_sketch);
+}
+
+void SetSketchCommand::undo(Document& document) {
+    document.setSketch(m_id, m_oldSketch);
 }
 
 }  // namespace ctrl3d::core
