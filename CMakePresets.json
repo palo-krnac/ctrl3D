@@ -12,6 +12,16 @@
       }
     },
     {
+      "name": "qt",
+      "displayName": "Application with Qt 6 and the stub kernel (no OCCT, no vcpkg)",
+      "binaryDir": "${sourceDir}/build/qt",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CTRL3D_WITH_OCCT": "OFF",
+        "CTRL3D_BUILD_APP": "ON"
+      }
+    },
+    {
       "name": "full",
       "displayName": "Application with Qt 6 and OCCT (needs VCPKG_ROOT)",
       "binaryDir": "${sourceDir}/build/full",
@@ -25,21 +35,46 @@
     }
   ],
   "buildPresets": [
-    { "name": "dev", "configurePreset": "dev", "configuration": "Release" },
-    { "name": "full", "configurePreset": "full", "configuration": "Release" }
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "configuration": "Release"
+    },
+    {
+      "name": "qt",
+      "configurePreset": "qt",
+      "configuration": "Release"
+    },
+    {
+      "name": "full",
+      "configurePreset": "full",
+      "configuration": "Release"
+    }
   ],
   "testPresets": [
     {
       "name": "dev",
       "configurePreset": "dev",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "qt",
+      "configurePreset": "qt",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "full",
       "configurePreset": "full",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }
