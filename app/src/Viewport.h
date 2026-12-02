@@ -12,7 +12,7 @@
 // tested now. It will be replaced by the Filament PBR view; the public
 // interface (setMesh, setStandardView, zoomToFit) is meant to stay.
 //
-// Navigation follows SolidWorks:
+// Navigation follows the usual mechanical CAD convention:
 //   middle button drag          rotate
 //   Ctrl + middle button drag   pan
 //   Shift + middle button drag  zoom
