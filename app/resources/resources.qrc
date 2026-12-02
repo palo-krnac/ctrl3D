@@ -1,0 +1,38 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file alias="file-plus.svg">icons/file-plus.svg</file>
+    <file alias="folder-open.svg">icons/folder-open.svg</file>
+    <file alias="device-floppy.svg">icons/device-floppy.svg</file>
+    <file alias="arrow-back-up.svg">icons/arrow-back-up.svg</file>
+    <file alias="arrow-forward-up.svg">icons/arrow-forward-up.svg</file>
+    <file alias="refresh.svg">icons/refresh.svg</file>
+    <file alias="pencil.svg">icons/pencil.svg</file>
+    <file alias="line.svg">icons/line.svg</file>
+    <file alias="rectangle.svg">icons/rectangle.svg</file>
+    <file alias="circle.svg">icons/circle.svg</file>
+    <file alias="dimensions.svg">icons/dimensions.svg</file>
+    <file alias="arrow-bar-up.svg">icons/arrow-bar-up.svg</file>
+    <file alias="cut.svg">icons/cut.svg</file>
+    <file alias="rotate-360.svg">icons/rotate-360.svg</file>
+    <file alias="circle-dashed.svg">icons/circle-dashed.svg</file>
+    <file alias="square-rounded.svg">icons/square-rounded.svg</file>
+    <file alias="cube.svg">icons/cube.svg</file>
+    <file alias="box.svg">icons/box.svg</file>
+    <file alias="stack-2.svg">icons/stack-2.svg</file>
+    <file alias="assembly.svg">icons/assembly.svg</file>
+    <file alias="ruler-measure.svg">icons/ruler-measure.svg</file>
+    <file alias="camera.svg">icons/camera.svg</file>
+    <file alias="photo.svg">icons/photo.svg</file>
+    <file alias="sun.svg">icons/sun.svg</file>
+    <file alias="moon.svg">icons/moon.svg</file>
+    <file alias="eye.svg">icons/eye.svg</file>
+    <file alias="focus-centered.svg">icons/focus-centered.svg</file>
+    <file alias="zoom-in-area.svg">icons/zoom-in-area.svg</file>
+    <file alias="binary-tree.svg">icons/binary-tree.svg</file>
+    <file alias="layout-grid.svg">icons/layout-grid.svg</file>
+    <file alias="check.svg">icons/check.svg</file>
+    <file alias="x.svg">icons/x.svg</file>
+    <file alias="file-export.svg">icons/file-export.svg</file>
+    <file alias="file.svg">icons/file.svg</file>
+  </qresource>
+</RCC>

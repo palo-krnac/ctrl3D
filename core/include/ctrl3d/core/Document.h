@@ -1,0 +1,62 @@
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/Feature.h"
+
+namespace ctrl3d::core {
+
+enum class DocumentType { Part, Assembly, Drawing };
+
+// A document owns the ordered feature tree. This class has no dependency on
+// Qt or on the geometry kernel, so it can be tested and reused on its own.
+class Document {
+public:
+    explicit Document(DocumentType type = DocumentType::Part, std::string name = "Part1");
+
+    DocumentType type() const { return m_type; }
+    const std::string& name() const { return m_name; }
+    void setName(std::string name);
+
+    const std::vector<Feature>& features() const { return m_features; }
+    const Feature* find(FeatureId id) const;
+
+    // Appends a feature at the rollback position. An empty name gets an
+    // automatic one such as "Extrude1".
+    FeatureId addFeature(FeatureType type, std::string name = {},
+                         std::map<std::string, double> params = {});
+
+    // The origin and the three base planes cannot be removed.
+    bool removeFeature(FeatureId id);
+    bool rename(FeatureId id, std::string name);
+    bool setSuppressed(FeatureId id, bool suppressed);
+
+    // Rollback bar: features [0, rollback) are built, the rest are skipped.
+    std::size_t rollback() const { return m_rollback; }
+    void setRollback(std::size_t position);
+    bool isActive(FeatureId id) const;
+
+    bool modified() const { return m_modified; }
+    void markSaved() { m_modified = false; }
+
+    // Number of features every new part starts with (origin + 3 planes).
+    static constexpr std::size_t kBaseFeatureCount = 4;
+
+private:
+    Feature* findMutable(FeatureId id);
+    std::string autoName(FeatureType type);
+
+    DocumentType m_type;
+    std::string m_name;
+    std::vector<Feature> m_features;
+    std::map<FeatureType, int> m_counters;
+    std::size_t m_rollback = 0;
+    std::size_t m_baseCount = 0;
+    FeatureId m_nextId = 1;
+    bool m_modified = false;
+};
+
+}  // namespace ctrl3d::core

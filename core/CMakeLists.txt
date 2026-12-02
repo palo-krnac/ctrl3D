@@ -1,0 +1,9 @@
+add_library(ctrl3d_core STATIC
+  src/Document.cpp
+)
+add_library(ctrl3d::core ALIAS ctrl3d_core)
+
+target_include_directories(ctrl3d_core PUBLIC include)
+target_compile_definitions(ctrl3d_core PUBLIC
+  CTRL3D_VERSION="${PROJECT_VERSION}"
+)
