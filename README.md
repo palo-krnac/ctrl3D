@@ -13,7 +13,9 @@ Stav: **M0 – kostra**. Program zatiaľ nemodeluje. Je tu rozloženie okna, nav
 | `core/` | Dokument a strom prvkov. Čisté C++20, bez Qt a bez OCCT. | nič |
 | `geom/` | Rozhranie geometrie (`Kernel.h`). Jediné miesto, kde sa volá Open CASCADE. | `core` |
 | `app/` | Desktopová aplikácia v Qt 6: pás príkazov, strom, 3D okno, témy, ikony. | `core`, `geom`, Qt 6 |
-| `tests/` | Jednotkové testy (Catch2). | `core`, `geom` |
+| `mcp/` | Server Model Context Protocol nad dokumentom. Bez Qt. | `core`, `geom` |
+| `cli/` | `ctrl3d-cli`, nástroj bez okna, v ktorom beží MCP server. | `mcp` |
+| `tests/` | Jednotkové testy (Catch2). | `core`, `geom`, `mcp` |
 
 Vyššia vrstva volá len vrstvy pod sebou. Hlavičky OCCT sa nesmú objaviť mimo `geom/src/`.
 
@@ -55,6 +57,26 @@ Prvé zostavenie trvá dlho, lebo vcpkg kompiluje Open CASCADE.
 | Štandardné pohľady | Ctrl+1 až Ctrl+7 |
 
 `Pomocník > Skúšobná kocka` vytvorí kocku cez geometrické jadro a zobrazí ju. Slúži na overenie, že Open CASCADE funguje.
+
+## MCP: ovládanie cez AI agenta
+
+`ctrl3d-cli mcp` spustí server Model Context Protocol na štandardnom vstupe a výstupe. Agent cez neho číta strom prvkov a upravuje ho rovnakými príkazmi ako rozhranie, vrátane späť a znova.
+
+Pripojenie do Claude Code:
+
+```
+claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
+```
+
+| Nástroj | Čo robí |
+| --- | --- |
+| `get_document` | Dokument a strom prvkov |
+| `new_document` | Nový prázdny diel |
+| `add_feature`, `remove_feature`, `rename_feature`, `set_suppressed` | Úpravy stromu prvkov |
+| `undo`, `redo` | Späť a znova |
+| `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
+
+Server zatiaľ beží samostatne, bez okna. Prvky sa zapisujú do stromu, ale geometriu ešte nestavajú.
 
 ## Čo je dočasné
 
