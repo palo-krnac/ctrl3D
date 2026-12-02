@@ -1,0 +1,113 @@
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/Document.h"
+
+namespace ctrl3d::core {
+
+// One undoable change of a document. Every edit made from the UI goes
+// through a command, so that Undo and Redo work for all of them.
+class Command {
+public:
+    virtual ~Command() = default;
+
+    // Short English name, for example "Add feature". The UI translates it.
+    virtual std::string name() const = 0;
+
+    // Applies the change. Called for the first execution and for every redo.
+    // Returns false when the change cannot be applied; the document must
+    // then be left untouched.
+    virtual bool redo(Document& document) = 0;
+    virtual void undo(Document& document) = 0;
+};
+
+// Undo and redo stacks of one document.
+class History {
+public:
+    // Runs the command and, when it succeeds, makes it undoable. A new
+    // command clears the redo stack.
+    bool execute(Document& document, std::unique_ptr<Command> command);
+
+    bool canUndo() const { return !m_done.empty(); }
+    bool canRedo() const { return !m_undone.empty(); }
+    bool undo(Document& document);
+    bool redo(Document& document);
+
+    // Name of the command the next undo or redo would affect, or empty.
+    std::string undoName() const;
+    std::string redoName() const;
+
+    std::size_t undoCount() const { return m_done.size(); }
+    void clear();
+
+private:
+    std::vector<std::unique_ptr<Command>> m_done;
+    std::vector<std::unique_ptr<Command>> m_undone;
+};
+
+class AddFeatureCommand final : public Command {
+public:
+    explicit AddFeatureCommand(FeatureType type, std::string name = {},
+                               std::map<std::string, double> params = {});
+
+    std::string name() const override { return "Add feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+    // Id of the added feature; 0 until the command has run.
+    FeatureId featureId() const { return m_feature.id; }
+
+private:
+    Feature m_feature;
+    std::size_t m_index = 0;
+};
+
+class RemoveFeatureCommand final : public Command {
+public:
+    explicit RemoveFeatureCommand(FeatureId id) : m_id(id) {}
+
+    std::string name() const override { return "Delete feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    FeatureId m_id;
+    Feature m_feature;
+    std::size_t m_index = 0;
+    bool m_beforeRollback = false;
+};
+
+class RenameFeatureCommand final : public Command {
+public:
+    RenameFeatureCommand(FeatureId id, std::string name) : m_id(id), m_name(std::move(name)) {}
+
+    std::string name() const override { return "Rename feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    FeatureId m_id;
+    std::string m_name;
+    std::string m_oldName;
+};
+
+class SuppressFeatureCommand final : public Command {
+public:
+    SuppressFeatureCommand(FeatureId id, bool suppressed) : m_id(id), m_suppressed(suppressed) {}
+
+    std::string name() const override { return m_suppressed ? "Suppress" : "Unsuppress"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    FeatureId m_id;
+    bool m_suppressed;
+    bool m_oldSuppressed = false;
+};
+
+}  // namespace ctrl3d::core

@@ -85,6 +85,29 @@ bool Document::removeFeature(FeatureId id) {
     return true;
 }
 
+std::optional<std::size_t> Document::indexOf(FeatureId id) const {
+    for (std::size_t i = 0; i < m_features.size(); ++i) {
+        if (m_features[i].id == id) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+bool Document::insertFeature(std::size_t index, Feature feature, bool beforeRollback) {
+    if (index < m_baseCount || index > m_features.size() || feature.id == 0 ||
+        find(feature.id) != nullptr) {
+        return false;
+    }
+    if (index < m_rollback || (index == m_rollback && beforeRollback)) {
+        ++m_rollback;
+    }
+    m_nextId = std::max(m_nextId, feature.id + 1);
+    m_features.insert(m_features.begin() + static_cast<std::ptrdiff_t>(index), std::move(feature));
+    m_modified = true;
+    return true;
+}
+
 bool Document::rename(FeatureId id, std::string name) {
     Feature* feature = findMutable(id);
     if (feature == nullptr || name.empty()) {
