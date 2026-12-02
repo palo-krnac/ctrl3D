@@ -156,3 +156,22 @@ TEST_CASE("visible edges can be picked and hidden edges cannot") {
                               static_cast<std::size_t>(std::floor(nearPoint.x));
     CHECK(frame.color[index] == style.edge);
 }
+
+TEST_CASE("a face with its own colour is drawn in that colour") {
+    geom::Mesh mesh = boxMesh(100, 60, 40);
+    mesh.faceColor = {0, 0xFFFF0000};  // face 1 (z = 40) is red, the rest default
+    view::Camera camera;
+    camera.scale = 2.0f;
+    camera.cx = 50.0f;
+    camera.cy = 250.0f;
+    view::Style style;
+    view::Frame frame;
+    frame.reset(300, 300, style.background);
+    view::renderMesh(mesh, camera, style, -1, frame);
+
+    const std::uint32_t pixel = frame.color[190 * 300 + 150];
+    const int red = (pixel >> 16) & 0xFF, green = (pixel >> 8) & 0xFF, blue = pixel & 0xFF;
+    CHECK(red > 100);
+    CHECK(green == 0);
+    CHECK(blue == 0);
+}

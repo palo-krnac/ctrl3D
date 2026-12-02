@@ -113,6 +113,13 @@ void renderMesh(const geom::Mesh& mesh, const Camera& camera, const Style& style
         const Vec3 normal = normalized(cross(sub(b, a), sub(c, a)));
         const float lit = 0.15f + 0.85f * std::abs(dot(normal, light));
         std::uint32_t pixel = mix(style.solidDark, style.solidLight, lit);
+        const std::uint32_t own = faceId >= 0 && static_cast<std::size_t>(faceId) < mesh.faceColor.size()
+                                      ? mesh.faceColor[static_cast<std::size_t>(faceId)]
+                                      : 0;
+        if (own != 0) {
+            // The face's own colour, darkened away from the light.
+            pixel = mix(0xFF000000u, own, 0.35f + 0.65f * lit);
+        }
         if (faceId == selectedFace) {
             pixel = mix(pixel, style.selectedFace, 0.65f);
         }

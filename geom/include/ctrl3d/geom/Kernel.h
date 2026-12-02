@@ -15,6 +15,9 @@ struct Mesh {
     std::vector<std::uint32_t> indices;
     // Face id of every triangle (indices.size() / 3 entries).
     std::vector<std::uint32_t> triangleFace;
+    // Colour per face id as 0xFFRRGGBB, or 0 for the default look. May be
+    // shorter than the number of faces. Filled from imported STEP colours.
+    std::vector<std::uint32_t> faceColor;
     // One polyline (x, y, z triples) per edge of the shape; the index is the
     // edge id used by fillet and chamfer. A polyline may be empty.
     std::vector<std::vector<float>> edges;
