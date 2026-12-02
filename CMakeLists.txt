@@ -18,9 +18,25 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+# JSON for the MCP server and its tests. Found here, at the top level, so the
+# imported target is visible in every subdirectory.
+find_package(nlohmann_json 3.11 CONFIG QUIET)
+if(NOT nlohmann_json_FOUND)
+  include(FetchContent)
+  FetchContent_Declare(nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG v3.11.3
+    GIT_SHALLOW TRUE)
+  set(JSON_BuildTests OFF CACHE INTERNAL "")
+  FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
+
 # Layers, bottom up. A layer may only use the layers listed before it.
 add_subdirectory(core)   # document, feature tree; no Qt, no OCCT
 add_subdirectory(geom)   # the only place that talks to the geometry kernel
+add_subdirectory(mcp)    # Model Context Protocol server: lets AI agents drive a session
+add_subdirectory(cli)    # headless command line tool, hosts the MCP server
 
 if(NOT CTRL3D_BUILD_APP STREQUAL "OFF")
   if(CTRL3D_BUILD_APP STREQUAL "ON")

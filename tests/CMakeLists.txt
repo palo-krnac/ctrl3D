@@ -11,9 +11,12 @@ endif()
 
 add_executable(ctrl3d_tests
   test_document.cpp
+  test_history.cpp
   test_kernel.cpp
+  test_mcp.cpp
 )
-target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom Catch2::Catch2WithMain)
+target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom ctrl3d::mcp
+  nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
 
 include(Catch)
 catch_discover_tests(ctrl3d_tests)

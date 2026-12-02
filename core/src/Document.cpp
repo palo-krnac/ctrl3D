@@ -19,6 +19,17 @@ std::string_view toString(FeatureType type) {
     return "Feature";
 }
 
+std::optional<FeatureType> featureTypeFromString(std::string_view text) {
+    for (const FeatureType type :
+         {FeatureType::Origin, FeatureType::Plane, FeatureType::Sketch, FeatureType::Extrude,
+          FeatureType::Cut, FeatureType::Revolve, FeatureType::Fillet, FeatureType::Chamfer}) {
+        if (toString(type) == text) {
+            return type;
+        }
+    }
+    return std::nullopt;
+}
+
 Document::Document(DocumentType type, std::string name)
     : m_type(type), m_name(std::move(name)) {
     if (m_type != DocumentType::Drawing) {
@@ -81,6 +92,29 @@ bool Document::removeFeature(FeatureId id) {
     if (index < m_rollback) {
         --m_rollback;
     }
+    m_modified = true;
+    return true;
+}
+
+std::optional<std::size_t> Document::indexOf(FeatureId id) const {
+    for (std::size_t i = 0; i < m_features.size(); ++i) {
+        if (m_features[i].id == id) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+bool Document::insertFeature(std::size_t index, Feature feature, bool beforeRollback) {
+    if (index < m_baseCount || index > m_features.size() || feature.id == 0 ||
+        find(feature.id) != nullptr) {
+        return false;
+    }
+    if (index < m_rollback || (index == m_rollback && beforeRollback)) {
+        ++m_rollback;
+    }
+    m_nextId = std::max(m_nextId, feature.id + 1);
+    m_features.insert(m_features.begin() + static_cast<std::ptrdiff_t>(index), std::move(feature));
     m_modified = true;
     return true;
 }

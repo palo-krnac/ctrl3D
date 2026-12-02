@@ -1,0 +1,9 @@
+add_library(ctrl3d_mcp STATIC
+  src/Server.cpp
+)
+add_library(ctrl3d::mcp ALIAS ctrl3d_mcp)
+
+target_include_directories(ctrl3d_mcp PUBLIC include)
+target_link_libraries(ctrl3d_mcp
+  PUBLIC ctrl3d::core ctrl3d::geom
+  PRIVATE nlohmann_json::nlohmann_json)
