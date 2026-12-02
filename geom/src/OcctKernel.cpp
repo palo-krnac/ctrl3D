@@ -19,9 +19,11 @@
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <NCollection_DataMap.hxx>
 #include <Poly_Triangulation.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
@@ -33,6 +35,8 @@
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -46,16 +50,53 @@
 #include <gp_Vec.hxx>
 #include <gp_Pnt.hxx>
 
+#ifdef CTRL3D_HAVE_XCAF
+#include <Quantity_Color.hxx>
+#include <STEPCAFControl_Reader.hxx>
+#include <TDF_Label.hxx>
+#include <TDF_LabelSequence.hxx>
+#include <TDocStd_Document.hxx>
+#include <XCAFApp_Application.hxx>
+#include <XCAFDoc_ColorTool.hxx>
+#include <XCAFDoc_ColorType.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
+#endif
+
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <utility>
 
 namespace ctrl3d::geom {
 namespace {
 
+// Colours of faces, keyed by the face (with its location).
+using ColorMap = NCollection_DataMap<TopoDS_Shape, std::uint32_t, TopTools_ShapeMapHasher>;
+
+// What a geom::Shape holds: the B-rep and, for imported models, face colours.
+struct OcctShape {
+    TopoDS_Shape shape;
+    std::shared_ptr<const ColorMap> colors;
+};
+
 const TopoDS_Shape& unwrap(const Shape& shape) {
-    return *std::static_pointer_cast<TopoDS_Shape>(shape.impl());
+    return std::static_pointer_cast<OcctShape>(shape.impl())->shape;
+}
+
+std::shared_ptr<const ColorMap> colorsOf(const Shape& shape) {
+    return shape.isNull() ? nullptr : std::static_pointer_cast<OcctShape>(shape.impl())->colors;
+}
+
+// Faces that a modelling operation leaves untouched keep their colour, so
+// the result carries the colour map of the shape it was made from.
+Shape wrap(const TopoDS_Shape& shape, std::shared_ptr<const ColorMap> colors = nullptr) {
+    auto holder = std::make_shared<OcctShape>();
+    holder->shape = shape;
+    holder->colors = std::move(colors);
+    return Shape(holder);
 }
 
 // Axes of a sketch plane in model space; see core::SketchPlane.
@@ -96,6 +137,135 @@ TopoDS_Wire wireOf(const core::Loop& loop, const Frame& frame) {
     polygon.Close();
     return polygon.Wire();
 }
+
+#ifdef CTRL3D_HAVE_XCAF
+
+// 0xFFRRGGBB from an OCCT colour, which stores linear RGB.
+std::uint32_t toArgb(const Quantity_Color& color) {
+    const auto channel = [](double linear) {
+        const double srgb = std::pow(std::clamp(linear, 0.0, 1.0), 1.0 / 2.2);
+        return static_cast<std::uint32_t>(std::lround(srgb * 255.0));
+    };
+    return 0xFF000000u | (channel(color.Red()) << 16) | (channel(color.Green()) << 8) |
+           channel(color.Blue());
+}
+
+bool colorOf(const Handle(XCAFDoc_ColorTool)& tool, const TDF_Label& label, Quantity_Color& color) {
+    return tool->GetColor(label, XCAFDoc_ColorSurf, color) ||
+           tool->GetColor(label, XCAFDoc_ColorGen, color);
+}
+
+void paintFaces(const TopoDS_Shape& shape, std::uint32_t color, bool replace, ColorMap& colors) {
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+        if (replace || !colors.IsBound(it.Current())) {
+            colors.Bind(it.Current(), color);
+        }
+    }
+}
+
+// Walks the assembly tree and records the colour of every face. A colour set
+// on an instance or an assembly applies to everything below that has none of
+// its own; colours set on single faces win.
+void collectColors(const Handle(XCAFDoc_ShapeTool)& shapes, const Handle(XCAFDoc_ColorTool)& tool,
+                   const TDF_Label& label, const TopLoc_Location& location, bool inherited,
+                   std::uint32_t inheritedColor, ColorMap& colors) {
+    (void)shapes;  // the tree is walked through the tool's static functions
+    Quantity_Color own;
+    if (colorOf(tool, label, own)) {
+        inherited = true;
+        inheritedColor = toArgb(own);
+    }
+
+    if (XCAFDoc_ShapeTool::IsReference(label)) {
+        TDF_Label referred;
+        if (XCAFDoc_ShapeTool::GetReferredShape(label, referred)) {
+            collectColors(shapes, tool, referred, location * XCAFDoc_ShapeTool::GetLocation(label),
+                          inherited, inheritedColor, colors);
+        }
+        return;
+    }
+    if (XCAFDoc_ShapeTool::IsAssembly(label)) {
+        TDF_LabelSequence components;
+        XCAFDoc_ShapeTool::GetComponents(label, components);
+        for (int i = 1; i <= components.Length(); ++i) {
+            collectColors(shapes, tool, components.Value(i), location, inherited, inheritedColor,
+                          colors);
+        }
+        return;
+    }
+
+    // A part: colours of its faces and sub-shapes first, then its own.
+    TDF_LabelSequence parts;
+    XCAFDoc_ShapeTool::GetSubShapes(label, parts);
+    for (int i = 1; i <= parts.Length(); ++i) {
+        Quantity_Color partColor;
+        if (colorOf(tool, parts.Value(i), partColor)) {
+            const TopoDS_Shape part = XCAFDoc_ShapeTool::GetShape(parts.Value(i)).Moved(location);
+            paintFaces(part, toArgb(partColor), true, colors);
+        }
+    }
+    if (inherited) {
+        paintFaces(XCAFDoc_ShapeTool::GetShape(label).Moved(location), inheritedColor, false, colors);
+    }
+}
+
+// Reads a STEP file with its colours through the XDE document layer.
+Shape readStep(const std::string& path) {
+    Handle(TDocStd_Document) document;
+    XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+
+    STEPCAFControl_Reader reader;
+    reader.SetColorMode(Standard_True);
+    reader.SetNameMode(Standard_False);
+    if (reader.ReadFile(path.c_str()) != IFSelect_RetDone || !reader.Transfer(document)) {
+        return {};
+    }
+
+    const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const Handle(XCAFDoc_ColorTool) tool = XCAFDoc_DocumentTool::ColorTool(document->Main());
+    TDF_LabelSequence roots;
+    shapes->GetFreeShapes(roots);
+    if (roots.IsEmpty()) {
+        return {};
+    }
+
+    TopoDS_Shape result;
+    if (roots.Length() == 1) {
+        result = XCAFDoc_ShapeTool::GetShape(roots.Value(1));
+    } else {
+        BRep_Builder builder;
+        TopoDS_Compound compound;
+        builder.MakeCompound(compound);
+        for (int i = 1; i <= roots.Length(); ++i) {
+            builder.Add(compound, XCAFDoc_ShapeTool::GetShape(roots.Value(i)));
+        }
+        result = compound;
+    }
+    if (result.IsNull()) {
+        return {};
+    }
+
+    auto colors = std::make_shared<ColorMap>();
+    for (int i = 1; i <= roots.Length(); ++i) {
+        collectColors(shapes, tool, roots.Value(i), TopLoc_Location(), false, 0, *colors);
+    }
+    return wrap(result, colors->IsEmpty() ? nullptr : colors);
+}
+
+#else
+
+// Built without the XDE libraries: geometry only, no colours.
+Shape readStep(const std::string& path) {
+    STEPControl_Reader reader;
+    if (reader.ReadFile(path.c_str()) != IFSelect_RetDone) {
+        return {};
+    }
+    reader.TransferRoots();
+    const TopoDS_Shape result = reader.OneShape();
+    return result.IsNull() ? Shape() : wrap(result);
+}
+
+#endif
 
 class OcctKernel final : public Kernel {
     // Shared body of fillet and chamfer.
@@ -139,14 +309,14 @@ class OcctKernel final : public Kernel {
                     return {};
                 }
                 maker.Build();
-                return maker.IsDone() ? Shape(std::make_shared<TopoDS_Shape>(maker.Shape())) : Shape();
+                return maker.IsDone() ? wrap(maker.Shape(), colorsOf(shape)) : Shape();
             }
             BRepFilletAPI_MakeFillet maker(occ);
             if (!addEdges(maker, occ, ids, size)) {
                 return {};
             }
             maker.Build();
-            return maker.IsDone() ? Shape(std::make_shared<TopoDS_Shape>(maker.Shape())) : Shape();
+            return maker.IsDone() ? wrap(maker.Shape(), colorsOf(shape)) : Shape();
         } catch (const Standard_Failure&) {
             return {};
         }
@@ -164,7 +334,7 @@ public:
         }
         try {
             BRepPrimAPI_MakeBox maker(dx, dy, dz);
-            return Shape(std::make_shared<TopoDS_Shape>(maker.Shape()));
+            return wrap(maker.Shape());
         } catch (const Standard_Failure&) {
             return {};
         }
@@ -206,7 +376,7 @@ public:
                     result = fuser.Shape();
                 }
             }
-            return Shape(std::make_shared<TopoDS_Shape>(result));
+            return wrap(result);
         } catch (const Standard_Failure&) {
             return {};
         }
@@ -221,7 +391,7 @@ public:
             if (!fuser.IsDone()) {
                 return {};
             }
-            return Shape(std::make_shared<TopoDS_Shape>(fuser.Shape()));
+            return wrap(fuser.Shape(), colorsOf(a) ? colorsOf(a) : colorsOf(b));
         } catch (const Standard_Failure&) {
             return {};
         }
@@ -236,7 +406,7 @@ public:
             if (!cutter.IsDone()) {
                 return {};
             }
-            return Shape(std::make_shared<TopoDS_Shape>(cutter.Shape()));
+            return wrap(cutter.Shape(), colorsOf(a));
         } catch (const Standard_Failure&) {
             return {};
         }
@@ -282,8 +452,17 @@ public:
 
             TopTools_IndexedMapOfShape faces;
             TopExp::MapShapes(occ, TopAbs_FACE, faces);
+            const std::shared_ptr<const ColorMap> colors = colorsOf(shape);
+            if (colors != nullptr) {
+                mesh.faceColor.assign(static_cast<std::size_t>(faces.Extent()), 0);
+            }
             for (int faceIndex = 1; faceIndex <= faces.Extent(); ++faceIndex) {
                 const TopoDS_Face& face = TopoDS::Face(faces(faceIndex));
+                if (colors != nullptr) {
+                    const std::uint32_t* color = colors->Seek(face);
+                    mesh.faceColor[static_cast<std::size_t>(faceIndex - 1)] =
+                        color != nullptr ? *color : 0;
+                }
                 TopLoc_Location location;
                 const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, location);
                 if (tri.IsNull()) {
@@ -345,16 +524,10 @@ public:
             return cached->second;
         }
         try {
-            STEPControl_Reader reader;
-            if (reader.ReadFile(path.c_str()) != IFSelect_RetDone) {
+            const Shape shape = readStep(path);
+            if (shape.isNull()) {
                 return {};
             }
-            reader.TransferRoots();
-            const TopoDS_Shape result = reader.OneShape();
-            if (result.IsNull()) {
-                return {};
-            }
-            const Shape shape(std::make_shared<TopoDS_Shape>(result));
             m_imports.emplace(path, shape);
             return shape;
         } catch (const Standard_Failure&) {
