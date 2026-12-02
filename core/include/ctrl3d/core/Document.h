@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,12 @@ public:
 
     // The origin and the three base planes cannot be removed.
     bool removeFeature(FeatureId id);
+
+    // Puts back a feature that was removed earlier, keeping its id. Used by
+    // undo. beforeRollback says on which side of the rollback bar it lands
+    // when the index is exactly at the bar.
+    bool insertFeature(std::size_t index, Feature feature, bool beforeRollback);
+    std::optional<std::size_t> indexOf(FeatureId id) const;
     bool rename(FeatureId id, std::string name);
     bool setSuppressed(FeatureId id, bool suppressed);
 
