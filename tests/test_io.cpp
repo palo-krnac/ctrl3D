@@ -1,0 +1,191 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/io/DocumentFile.h"
+
+using namespace ctrl3d::core;
+using Catch::Approx;
+
+namespace {
+
+// A plate with a dimensioned hole, an extrude, a cut, a fillet and an import.
+Document sampleDocument() {
+    Document doc(DocumentType::Part, "Držiak");
+
+    Feature plate;
+    plate.type = FeatureType::Sketch;
+    plate.sketch = Sketch{};
+    plate.sketch->lines = {{{0, 0}, {100, 0}}, {{100, 0}, {100, 60}}, {{100, 60}, {0, 60}}, {{0, 60}, {0, 0}}};
+    for (int i = 0; i < 4; ++i) {
+        SketchConstraint constraint;
+        constraint.type = i % 2 == 0 ? ConstraintType::Horizontal : ConstraintType::Vertical;
+        constraint.entity = i;
+        plate.sketch->constraints.push_back(constraint);
+    }
+    SketchConstraint width;
+    width.type = ConstraintType::Length;
+    width.entity = 0;
+    width.value = 100.0;
+    width.label = {50.0, -12.5};
+    plate.sketch->constraints.push_back(width);
+    const FeatureId plateId = doc.addFeature(plate);
+
+    Feature extrude;
+    extrude.type = FeatureType::Extrude;
+    extrude.sketches = {plateId};
+    extrude.params = {{"depth", 40.0}};
+    doc.addFeature(extrude);
+
+    Feature hole;
+    hole.type = FeatureType::Sketch;
+    hole.sketch = Sketch{};
+    hole.sketch->plane = SketchPlane::Top;
+    hole.sketch->offset = 60.0;
+    hole.sketch->flipped = true;
+    hole.sketch->circles.push_back({{50, -20}, 7.5});
+    SketchConstraint diameter;
+    diameter.type = ConstraintType::Diameter;
+    diameter.entity = 0;
+    diameter.value = 15.0;
+    diameter.label = {70.0, -5.0};
+    hole.sketch->constraints.push_back(diameter);
+    SketchConstraint distance;
+    distance.type = ConstraintType::DistanceX;
+    distance.a = {PointKind::Origin, -1};
+    distance.b = {PointKind::CircleCenter, 0};
+    distance.value = 50.0;
+    distance.label = {25.0, 10.0};
+    hole.sketch->constraints.push_back(distance);
+    const FeatureId holeId = doc.addFeature(hole);
+
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.name = "Diera pre skrutku";
+    cut.sketches = {holeId};
+    cut.params = {{"depth", 10.0}, {"through", 1.0}};
+    doc.addFeature(cut);
+
+    Feature fillet;
+    fillet.type = FeatureType::Fillet;
+    fillet.params = {{"radius", 2.0}};
+    fillet.edges = {0, 3, 7};
+    fillet.suppressed = true;
+    doc.addFeature(fillet);
+
+    Feature stepFile;
+    stepFile.type = FeatureType::Import;
+    stepFile.path = "C:/modely/ložisko.step";
+    doc.addFeature(stepFile);
+    return doc;
+}
+
+}  // namespace
+
+TEST_CASE("a document survives a round trip through JSON") {
+    const Document original = sampleDocument();
+    const std::string text = ctrl3d::io::toJson(original);
+
+    Document loaded;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(text, loaded, error));
+    CHECK(error.empty());
+    CHECK(loaded.name() == "Držiak");
+    CHECK_FALSE(loaded.modified());
+    REQUIRE(loaded.features().size() == original.features().size());
+
+    for (std::size_t i = 0; i < original.features().size(); ++i) {
+        const Feature& a = original.features()[i];
+        const Feature& b = loaded.features()[i];
+        CHECK(a.id == b.id);
+        CHECK(a.type == b.type);
+        CHECK(a.name == b.name);
+        CHECK(a.suppressed == b.suppressed);
+        CHECK(a.params == b.params);
+        CHECK(a.edges == b.edges);
+        CHECK(a.sketches == b.sketches);
+        CHECK(a.path == b.path);
+        REQUIRE(a.sketch.has_value() == b.sketch.has_value());
+    }
+
+    const Sketch& hole = *loaded.features()[6].sketch;
+    CHECK(hole.plane == SketchPlane::Top);
+    CHECK(hole.offset == 60.0);
+    CHECK(hole.flipped);
+    REQUIRE(hole.circles.size() == 1);
+    CHECK(hole.circles[0].radius == 7.5);
+    REQUIRE(hole.constraints.size() == 2);
+    CHECK(hole.constraints[0].type == ConstraintType::Diameter);
+    CHECK(hole.constraints[0].value == 15.0);
+    CHECK(hole.constraints[0].label.x == 70.0);
+    CHECK(hole.constraints[1].b.kind == PointKind::CircleCenter);
+
+    const Sketch& plate = *loaded.features()[4].sketch;
+    CHECK(plate.lines.size() == 4);
+    CHECK(plate.constraints.size() == 5);
+    CHECK(plate.constraints[4].label.y == -12.5);
+
+    // Saving what was loaded gives the same text.
+    CHECK(ctrl3d::io::toJson(loaded) == text);
+}
+
+TEST_CASE("new features after loading get fresh ids and names") {
+    Document loaded;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(sampleDocument()), loaded, error));
+
+    FeatureId highest = 0;
+    for (const Feature& feature : loaded.features()) {
+        highest = std::max(highest, feature.id);
+    }
+    const FeatureId sketch = loaded.addFeature(FeatureType::Sketch);
+    const FeatureId extrude = loaded.addFeature(FeatureType::Extrude);
+    CHECK(sketch > highest);
+    CHECK(loaded.find(sketch)->name == "Sketch3");
+    CHECK(loaded.find(extrude)->name == "Extrude2");
+}
+
+TEST_CASE("bad files are rejected with a reason and leave the document alone") {
+    Document doc;
+    doc.addFeature(FeatureType::Sketch);
+    std::string error;
+
+    CHECK_FALSE(ctrl3d::io::fromJson("this is not json", doc, error));
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(ctrl3d::io::fromJson(R"({"format":"other"})", doc, error));
+    CHECK_FALSE(ctrl3d::io::fromJson(R"({"format":"ctrl3d","version":99,"features":[]})", doc, error));
+    CHECK(error.find("newer") != std::string::npos);
+    CHECK_FALSE(ctrl3d::io::fromJson(
+        R"({"format":"ctrl3d","version":1,"features":[{"id":9,"type":"Bogus","name":"x"}]})", doc,
+        error));
+    CHECK_FALSE(ctrl3d::io::fromJson(
+        R"({"format":"ctrl3d","version":1,"features":[
+            {"id":9,"type":"Sketch","name":"a"},{"id":9,"type":"Sketch","name":"b"}]})",
+        doc, error));
+    CHECK_FALSE(ctrl3d::io::fromJson(
+        R"({"format":"ctrl3d","version":1,"features":[{"id":9,"type":"Sketch","name":"a",
+            "sketch":{"plane":"Front","lines":[[0,0,1,1]],
+                      "constraints":[{"type":"Length","entity":5,"value":3}]}}]})",
+        doc, error));
+
+    CHECK(doc.features().size() == Document::kBaseFeatureCount + 1);
+}
+
+TEST_CASE("documents are saved to and loaded from a file") {
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "ctrl3d_io_test.ctrl3d").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(sampleDocument(), path, error));
+
+    Document loaded;
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    CHECK(loaded.features().size() == sampleDocument().features().size());
+    std::filesystem::remove(path);
+
+    CHECK_FALSE(ctrl3d::io::load(path, loaded, error));
+    CHECK_FALSE(error.empty());
+}
