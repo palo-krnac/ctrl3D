@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,11 +54,15 @@ private:
 class AddFeatureCommand final : public Command {
 public:
     explicit AddFeatureCommand(FeatureType type, std::string name = {},
-                               std::map<std::string, double> params = {});
+                               std::map<std::string, double> params = {},
+                               std::optional<Sketch> sketch = std::nullopt);
 
     std::string name() const override { return "Add feature"; }
     bool redo(Document& document) override;
     void undo(Document& document) override;
+
+    // Edges a Fillet or Chamfer applies to. Call before the command runs.
+    void setEdges(std::vector<int> edges) { m_feature.edges = std::move(edges); }
 
     // Id of the added feature; 0 until the command has run.
     FeatureId featureId() const { return m_feature.id; }
@@ -108,6 +113,38 @@ private:
     FeatureId m_id;
     bool m_suppressed;
     bool m_oldSuppressed = false;
+};
+
+// Changes one numeric parameter of a feature, for example an extrude depth.
+class SetParamCommand final : public Command {
+public:
+    SetParamCommand(FeatureId id, std::string key, double value)
+        : m_id(id), m_key(std::move(key)), m_value(value) {}
+
+    std::string name() const override { return "Edit feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    FeatureId m_id;
+    std::string m_key;
+    double m_value;
+    std::map<std::string, double> m_oldParams;
+};
+
+// Replaces the geometry of a sketch, for example after drawing a line.
+class SetSketchCommand final : public Command {
+public:
+    SetSketchCommand(FeatureId id, Sketch sketch) : m_id(id), m_sketch(std::move(sketch)) {}
+
+    std::string name() const override { return "Edit sketch"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    FeatureId m_id;
+    Sketch m_sketch;
+    Sketch m_oldSketch;
 };
 
 }  // namespace ctrl3d::core

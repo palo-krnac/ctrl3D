@@ -14,8 +14,10 @@ add_executable(ctrl3d_tests
   test_history.cpp
   test_kernel.cpp
   test_mcp.cpp
+  test_raster.cpp
+  test_sketch.cpp
 )
-target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom ctrl3d::mcp
+target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom ctrl3d::mcp ctrl3d::view
   nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
 
 include(Catch)

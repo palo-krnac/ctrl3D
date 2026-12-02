@@ -1,0 +1,158 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+
+#include "ctrl3d/view/Raster.h"
+
+using namespace ctrl3d;
+using Catch::Approx;
+
+namespace {
+
+// A box mesh with face ids and edges, the same layout the stub kernel makes:
+// faces 0 (z = 0), 1 (z = dz), 2 (y = 0), 3 (y = dy), 4 (x = 0), 5 (x = dx).
+geom::Mesh boxMesh(float x, float y, float z) {
+    geom::Mesh mesh;
+    mesh.positions = {0, 0, 0, x, 0, 0, x, y, 0, 0, y, 0, 0, 0, z, x, 0, z, x, y, z, 0, y, z};
+    mesh.indices = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+                    3, 6, 2, 3, 7, 6, 0, 7, 3, 0, 4, 7, 1, 2, 6, 1, 6, 5};
+    mesh.triangleFace = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5};
+    const int corners[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+                                {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    for (const auto& edge : corners) {
+        std::vector<float> line;
+        for (const int corner : edge) {
+            for (int k = 0; k < 3; ++k) {
+                line.push_back(mesh.positions[static_cast<std::size_t>(corner) * 3 + k]);
+            }
+        }
+        mesh.edges.push_back(line);
+    }
+    return mesh;
+}
+
+// Isometric camera: rotate -45 degrees about Y, then 35.264 degrees about X.
+view::Camera isoCamera(int width, int height, float scale) {
+    const float a = -45.0f * 3.14159265f / 180.0f;
+    const float b = 35.264f * 3.14159265f / 180.0f;
+    const float ca = std::cos(a), sa = std::sin(a), cb = std::cos(b), sb = std::sin(b);
+    view::Camera camera;
+    // R = Rx(b) * Ry(a)
+    camera.rotation = {ca, 0, sa, sb * sa, cb, -sb * ca, -cb * sa, sb, cb * ca};
+    camera.scale = scale;
+    camera.cx = static_cast<float>(width) / 2.0f;
+    camera.cy = static_cast<float>(height) / 2.0f;
+    return camera;
+}
+
+struct Screen {
+    float x, y, z;
+};
+
+Screen project(const view::Camera& camera, const view::Vec3& p) {
+    const view::Vec3 v = camera.toView(p);
+    return {camera.cx + v.x * camera.scale, camera.cy - v.y * camera.scale, v.z};
+}
+
+}  // namespace
+
+TEST_CASE("the front view shows the near face and leaves the background empty") {
+    const geom::Mesh mesh = boxMesh(100, 60, 40);
+    view::Camera camera;  // identity: looking along -Z at the z = 40 face
+    camera.scale = 2.0f;
+    camera.cx = 50.0f;
+    camera.cy = 250.0f;
+
+    view::Style style;
+    view::Frame frame;
+    frame.reset(300, 300, style.background);
+    view::renderMesh(mesh, camera, style, -1, frame);
+
+    // Model point (50, 30, 40) is at screen (150, 190).
+    CHECK(view::pickFace(frame, 150, 190) == 1);
+    CHECK(view::pickFace(frame, 290, 10) == -1);
+    CHECK(view::pickFace(frame, -5, 10) == -1);
+    CHECK(frame.color[0] == style.background);
+    CHECK(frame.color[190 * 300 + 150] != style.background);
+    CHECK(frame.depth[190 * 300 + 150] == Approx(40.0f));
+}
+
+TEST_CASE("a selected face is tinted") {
+    const geom::Mesh mesh = boxMesh(100, 60, 40);
+    view::Camera camera;
+    camera.scale = 2.0f;
+    camera.cx = 50.0f;
+    camera.cy = 250.0f;
+    view::Style style;
+
+    view::Frame plain, tinted;
+    plain.reset(300, 300, style.background);
+    tinted.reset(300, 300, style.background);
+    view::renderMesh(mesh, camera, style, -1, plain);
+    view::renderMesh(mesh, camera, style, 1, tinted);
+    CHECK(plain.color[190 * 300 + 150] != tinted.color[190 * 300 + 150]);
+}
+
+TEST_CASE("face planes point outward") {
+    const geom::Mesh mesh = boxMesh(100, 60, 40);
+    view::Vec3 point, normal;
+
+    REQUIRE(view::facePlane(mesh, 1, point, normal));
+    CHECK(normal.z == Approx(1.0f));
+    CHECK(point.z == Approx(40.0f));
+
+    REQUIRE(view::facePlane(mesh, 0, point, normal));
+    CHECK(normal.z == Approx(-1.0f));
+
+    REQUIRE(view::facePlane(mesh, 5, point, normal));
+    CHECK(normal.x == Approx(1.0f));
+    CHECK(point.x == Approx(100.0f));
+
+    REQUIRE(view::facePlane(mesh, 2, point, normal));
+    CHECK(normal.y == Approx(-1.0f));
+
+    CHECK_FALSE(view::facePlane(mesh, 99, point, normal));
+}
+
+TEST_CASE("visible edges can be picked and hidden edges cannot") {
+    const geom::Mesh mesh = boxMesh(100, 60, 40);
+    const view::Camera camera = isoCamera(400, 400, 2.0f);
+    view::Style style;
+    view::Frame frame;
+    frame.reset(400, 400, style.background);
+    view::renderMesh(mesh, camera, style, -1, frame);
+    view::renderEdges(mesh, camera, style, frame);
+
+    // The edge whose midpoint is nearest to the viewer is visible; the one
+    // whose midpoint is farthest sits behind the body.
+    int nearest = -1, farthest = -1;
+    float nearZ = -1e9f, farZ = 1e9f;
+    for (int e = 0; e < 12; ++e) {
+        const auto& line = mesh.edges[static_cast<std::size_t>(e)];
+        const view::Vec3 mid = {(line[0] + line[3]) / 2, (line[1] + line[4]) / 2,
+                                (line[2] + line[5]) / 2};
+        const float z = camera.toView(mid).z;
+        if (z > nearZ) { nearZ = z; nearest = e; }
+        if (z < farZ) { farZ = z; farthest = e; }
+    }
+    const auto midpoint = [&](int e) {
+        const auto& line = mesh.edges[static_cast<std::size_t>(e)];
+        return project(camera, {(line[0] + line[3]) / 2, (line[1] + line[4]) / 2,
+                                (line[2] + line[5]) / 2});
+    };
+
+    const Screen nearPoint = midpoint(nearest);
+    CHECK(view::pickEdge(mesh, camera, frame, nearPoint.x, nearPoint.y, 6.0f) == nearest);
+
+    const Screen farPoint = midpoint(farthest);
+    CHECK(view::pickEdge(mesh, camera, frame, farPoint.x, farPoint.y, 3.0f) != farthest);
+
+    // Far from the model nothing is picked.
+    CHECK(view::pickEdge(mesh, camera, frame, 5.0f, 5.0f, 6.0f) == -1);
+
+    // The visible edge was drawn into the picture.
+    const std::size_t index = static_cast<std::size_t>(std::floor(nearPoint.y)) * 400 +
+                              static_cast<std::size_t>(std::floor(nearPoint.x));
+    CHECK(frame.color[index] == style.edge);
+}

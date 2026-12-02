@@ -1,0 +1,204 @@
+#include "ctrl3d/view/Raster.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+
+namespace ctrl3d::view {
+namespace {
+
+Vec3 sub(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+
+Vec3 cross(const Vec3& a, const Vec3& b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+float dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+Vec3 normalized(const Vec3& v) {
+    const float length = std::sqrt(dot(v, v));
+    return length > 0.0f ? Vec3{v.x / length, v.y / length, v.z / length} : Vec3{};
+}
+
+Vec3 vertex(const geom::Mesh& mesh, std::uint32_t index) {
+    const std::size_t i = static_cast<std::size_t>(index) * 3;
+    return {mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]};
+}
+
+std::uint32_t mix(std::uint32_t a, std::uint32_t b, float t) {
+    const auto channel = [&](int shift) {
+        const float ca = static_cast<float>((a >> shift) & 0xFF);
+        const float cb = static_cast<float>((b >> shift) & 0xFF);
+        return static_cast<std::uint32_t>(std::lround(ca + (cb - ca) * t)) << shift;
+    };
+    return 0xFF000000u | channel(16) | channel(8) | channel(0);
+}
+
+// An edge sample is visible when nothing is in front of it. The bias, worth
+// two pixels of depth, keeps an edge from being hidden by its own faces.
+float edgeBias(const Camera& camera) { return 2.0f / camera.scale + 0.01f; }
+
+// Calls visit(x, y, z) for points about one pixel apart along every edge.
+template <typename Visit>
+void walkEdges(const geom::Mesh& mesh, const Camera& camera, Visit visit) {
+    for (std::size_t edge = 0; edge < mesh.edges.size(); ++edge) {
+        const std::vector<float>& line = mesh.edges[edge];
+        for (std::size_t i = 0; i + 5 < line.size(); i += 3) {
+            const Vec3 a = camera.toView({line[i], line[i + 1], line[i + 2]});
+            const Vec3 b = camera.toView({line[i + 3], line[i + 4], line[i + 5]});
+            const float ax = camera.cx + a.x * camera.scale;
+            const float ay = camera.cy - a.y * camera.scale;
+            const float bx = camera.cx + b.x * camera.scale;
+            const float by = camera.cy - b.y * camera.scale;
+            const int steps =
+                std::max(1, static_cast<int>(std::ceil(std::max(std::abs(bx - ax), std::abs(by - ay)))));
+            for (int s = 0; s <= steps; ++s) {
+                const float t = static_cast<float>(s) / static_cast<float>(steps);
+                visit(static_cast<int>(edge), ax + (bx - ax) * t, ay + (by - ay) * t,
+                      a.z + (b.z - a.z) * t);
+            }
+        }
+    }
+}
+
+bool visible(const Frame& frame, const Camera& camera, int px, int py, float z) {
+    if (px < 0 || py < 0 || px >= frame.width || py >= frame.height) {
+        return false;
+    }
+    const std::size_t index = static_cast<std::size_t>(py) * frame.width + px;
+    return z + edgeBias(camera) >= frame.depth[index];
+}
+
+}  // namespace
+
+Vec3 Camera::toView(const Vec3& p) const {
+    return {rotation[0] * p.x + rotation[1] * p.y + rotation[2] * p.z,
+            rotation[3] * p.x + rotation[4] * p.y + rotation[5] * p.z,
+            rotation[6] * p.x + rotation[7] * p.y + rotation[8] * p.z};
+}
+
+void Frame::reset(int newWidth, int newHeight, std::uint32_t background) {
+    width = std::max(newWidth, 0);
+    height = std::max(newHeight, 0);
+    const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    color.assign(size, background);
+    depth.assign(size, -std::numeric_limits<float>::infinity());
+    face.assign(size, -1);
+}
+
+void renderMesh(const geom::Mesh& mesh, const Camera& camera, const Style& style,
+                int selectedFace, Frame& frame) {
+    if (frame.width <= 0 || frame.height <= 0) {
+        return;
+    }
+    const Vec3 light = normalized({0.35f, 0.55f, 0.75f});
+
+    for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        const Vec3 a = camera.toView(vertex(mesh, mesh.indices[t]));
+        const Vec3 b = camera.toView(vertex(mesh, mesh.indices[t + 1]));
+        const Vec3 c = camera.toView(vertex(mesh, mesh.indices[t + 2]));
+
+        const float ax = camera.cx + a.x * camera.scale, ay = camera.cy - a.y * camera.scale;
+        const float bx = camera.cx + b.x * camera.scale, by = camera.cy - b.y * camera.scale;
+        const float cx = camera.cx + c.x * camera.scale, cy = camera.cy - c.y * camera.scale;
+
+        const float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        if (std::abs(area) < 1e-6f) {
+            continue;
+        }
+
+        const int faceId =
+            t / 3 < mesh.triangleFace.size() ? static_cast<int>(mesh.triangleFace[t / 3]) : 0;
+        const Vec3 normal = normalized(cross(sub(b, a), sub(c, a)));
+        const float lit = 0.15f + 0.85f * std::abs(dot(normal, light));
+        std::uint32_t pixel = mix(style.solidDark, style.solidLight, lit);
+        if (faceId == selectedFace) {
+            pixel = mix(pixel, style.selectedFace, 0.65f);
+        }
+
+        const int x0 = std::max(0, static_cast<int>(std::floor(std::min({ax, bx, cx}))));
+        const int x1 = std::min(frame.width - 1, static_cast<int>(std::ceil(std::max({ax, bx, cx}))));
+        const int y0 = std::max(0, static_cast<int>(std::floor(std::min({ay, by, cy}))));
+        const int y1 = std::min(frame.height - 1, static_cast<int>(std::ceil(std::max({ay, by, cy}))));
+
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                const float px = static_cast<float>(x) + 0.5f;
+                const float py = static_cast<float>(y) + 0.5f;
+                const float w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area;
+                const float w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area;
+                const float w2 = 1.0f - w0 - w1;
+                if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) {
+                    continue;
+                }
+                const float z = w0 * a.z + w1 * b.z + w2 * c.z;
+                const std::size_t index = static_cast<std::size_t>(y) * frame.width + x;
+                if (z > frame.depth[index]) {
+                    frame.depth[index] = z;
+                    frame.color[index] = pixel;
+                    frame.face[index] = faceId;
+                }
+            }
+        }
+    }
+}
+
+void renderEdges(const geom::Mesh& mesh, const Camera& camera, const Style& style, Frame& frame) {
+    walkEdges(mesh, camera, [&](int, float x, float y, float z) {
+        const int px = static_cast<int>(std::floor(x));
+        const int py = static_cast<int>(std::floor(y));
+        if (visible(frame, camera, px, py, z)) {
+            frame.color[static_cast<std::size_t>(py) * frame.width + px] = style.edge;
+        }
+    });
+}
+
+int pickFace(const Frame& frame, int x, int y) {
+    if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) {
+        return -1;
+    }
+    return frame.face[static_cast<std::size_t>(y) * frame.width + x];
+}
+
+int pickEdge(const geom::Mesh& mesh, const Camera& camera, const Frame& frame, float x, float y,
+             float radius) {
+    int best = -1;
+    float bestDistance = radius * radius;
+    walkEdges(mesh, camera, [&](int edge, float ex, float ey, float z) {
+        const float distance = (ex - x) * (ex - x) + (ey - y) * (ey - y);
+        if (distance <= bestDistance &&
+            visible(frame, camera, static_cast<int>(std::floor(ex)), static_cast<int>(std::floor(ey)), z)) {
+            bestDistance = distance;
+            best = edge;
+        }
+    });
+    return best;
+}
+
+bool facePlane(const geom::Mesh& mesh, int face, Vec3& point, Vec3& normal) {
+    bool found = false;
+    for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        if (t / 3 >= mesh.triangleFace.size() ||
+            static_cast<int>(mesh.triangleFace[t / 3]) != face) {
+            continue;
+        }
+        const Vec3 a = vertex(mesh, mesh.indices[t]);
+        const Vec3 b = vertex(mesh, mesh.indices[t + 1]);
+        const Vec3 c = vertex(mesh, mesh.indices[t + 2]);
+        const Vec3 n = normalized(cross(sub(b, a), sub(c, a)));
+        if (dot(n, n) < 0.5f) {
+            continue;  // degenerate triangle
+        }
+        if (!found) {
+            found = true;
+            point = a;
+            normal = n;
+        } else if (dot(n, normal) < 0.9999f || std::abs(dot(sub(a, point), normal)) > 1e-3f) {
+            return false;
+        }
+    }
+    return found;
+}
+
+}  // namespace ctrl3d::view

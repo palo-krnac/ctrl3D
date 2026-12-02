@@ -12,10 +12,10 @@ endif()
 
 if(CTRL3D_OCCT_FOUND)
   message(STATUS "ctrl3D: geometry kernel = Open CASCADE ${OpenCASCADE_VERSION}")
-  add_library(ctrl3d_geom STATIC src/OcctKernel.cpp)
+  add_library(ctrl3d_geom STATIC src/OcctKernel.cpp src/Model.cpp)
   target_include_directories(ctrl3d_geom PRIVATE ${OpenCASCADE_INCLUDE_DIR})
   target_link_libraries(ctrl3d_geom PRIVATE
-    TKernel TKMath TKG3d TKBRep TKTopAlgo TKPrim TKMesh)
+    TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKBO TKFillet TKMesh)
   # OCCT 7.8 moved STEP export from TKSTEP to TKDESTEP.
   if(TARGET TKDESTEP)
     target_link_libraries(ctrl3d_geom PRIVATE TKDESTEP TKXSBase)
@@ -24,7 +24,7 @@ if(CTRL3D_OCCT_FOUND)
   endif()
 else()
   message(STATUS "ctrl3D: geometry kernel = built-in stub (no OCCT)")
-  add_library(ctrl3d_geom STATIC src/NullKernel.cpp)
+  add_library(ctrl3d_geom STATIC src/NullKernel.cpp src/Model.cpp)
 endif()
 
 add_library(ctrl3d::geom ALIAS ctrl3d_geom)

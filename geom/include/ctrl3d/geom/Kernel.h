@@ -5,12 +5,19 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Sketch.h"
+
 namespace ctrl3d::geom {
 
 // Triangle mesh for display. positions holds x, y, z triples.
 struct Mesh {
     std::vector<float> positions;
     std::vector<std::uint32_t> indices;
+    // Face id of every triangle (indices.size() / 3 entries).
+    std::vector<std::uint32_t> triangleFace;
+    // One polyline (x, y, z triples) per edge of the shape; the index is the
+    // edge id used by fillet and chamfer. A polyline may be empty.
+    std::vector<std::vector<float>> edges;
 
     bool empty() const { return indices.empty(); }
     std::size_t triangleCount() const { return indices.size() / 3; }
@@ -39,6 +46,21 @@ public:
     virtual bool isExact() const = 0;
 
     virtual Shape makeBox(double dx, double dy, double dz) = 0;
+
+    // Sweeps sketch profiles along the plane normal. The solid spans from
+    // 'from' to 'to' (mm, measured along the normal from the base plane,
+    // from < to). Several profiles become one shape. Null shape on failure.
+    virtual Shape extrude(const std::vector<core::Profile>& profiles, core::SketchPlane plane,
+                          double from, double to) = 0;
+    // Boolean union and difference (a minus b). Null shape on failure.
+    virtual Shape fuse(const Shape& a, const Shape& b) = 0;
+    virtual Shape cut(const Shape& a, const Shape& b) = 0;
+    // Rounds or bevels edges, given by edge id (see Mesh::edges). An empty
+    // list means every edge. Null shape on failure.
+    virtual Shape fillet(const Shape& shape, const std::vector<int>& edges, double radius) = 0;
+    virtual Shape chamfer(const Shape& shape, const std::vector<int>& edges, double distance) = 0;
+    // Volume in cubic millimetres; 0 for a null shape.
+    virtual double volume(const Shape& shape) = 0;
     virtual Mesh tessellate(const Shape& shape, double linearDeflection = 0.1) = 0;
     virtual bool exportStep(const Shape& shape, const std::string& path) = 0;
 };

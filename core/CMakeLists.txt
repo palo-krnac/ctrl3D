@@ -1,6 +1,7 @@
 add_library(ctrl3d_core STATIC
   src/Document.cpp
   src/History.cpp
+  src/Sketch.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)
 

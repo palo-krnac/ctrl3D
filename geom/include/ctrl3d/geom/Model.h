@@ -1,0 +1,30 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/geom/Kernel.h"
+
+namespace ctrl3d::geom {
+
+// Result of building a document's feature tree into geometry.
+struct BuildResult {
+    Shape shape;                      // null when nothing was built
+    std::vector<std::string> errors;  // one entry per feature that failed, in English
+};
+
+// Name of the Extrude parameter that holds the id of its sketch feature.
+inline constexpr const char* kParamSketch = "sketch";
+inline constexpr const char* kParamDepth = "depth";
+inline constexpr const char* kParamRadius = "radius";      // Fillet
+inline constexpr const char* kParamDistance = "distance";  // Chamfer
+
+// Walks the active features in order and builds the solid. Supported so far:
+//   Extrude  params "sketch" (sketch feature id) and "depth"; adds material
+//   Cut      same params; removes material on both sides of the sketch plane
+//   Fillet   param "radius", feature.edges (empty = all edges)
+//   Chamfer  param "distance", feature.edges (empty = all edges)
+BuildResult buildModel(Kernel& kernel, const core::Document& document);
+
+}  // namespace ctrl3d::geom
