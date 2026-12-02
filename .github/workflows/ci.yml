@@ -55,7 +55,8 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.*'
+          # Qt 6.8 links the AGL framework, which the macOS 26 SDK no longer has.
+          version: '6.10.*'
           cache: true
 
       - name: Get vcpkg
@@ -72,8 +73,9 @@ jobs:
         if: runner.os != 'Windows'
         run: ./.vcpkg/bootstrap-vcpkg.sh -disableMetrics
 
-      - name: Cache vcpkg packages
-        uses: actions/cache@v4
+      - name: Restore vcpkg packages
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
         with:
           path: .vcpkg-cache
           key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
@@ -81,6 +83,15 @@ jobs:
 
       - name: Configure
         run: cmake --preset full
+
+      # Saved right after configure and even when a later step fails, so a
+      # compile error in our code never costs another full OCCT build.
+      - name: Save vcpkg packages
+        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
       - name: Build
         run: cmake --build --preset full
       - name: Test
