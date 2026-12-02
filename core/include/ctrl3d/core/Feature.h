@@ -1,0 +1,36 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+
+namespace ctrl3d::core {
+
+using FeatureId = std::uint64_t;
+
+enum class FeatureType {
+    Origin,
+    Plane,
+    Sketch,
+    Extrude,
+    Cut,
+    Revolve,
+    Fillet,
+    Chamfer,
+};
+
+// English base name of a feature type, used for automatic names ("Extrude1").
+std::string_view toString(FeatureType type);
+
+// One entry of the feature tree. Geometry is not stored here: it is rebuilt
+// from the tree through the geometry layer.
+struct Feature {
+    FeatureId id = 0;
+    FeatureType type = FeatureType::Sketch;
+    std::string name;
+    bool suppressed = false;
+    std::map<std::string, double> params;
+};
+
+}  // namespace ctrl3d::core

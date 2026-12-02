@@ -1,0 +1,28 @@
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+qt_add_executable(ctrl3d
+  src/main.cpp
+  src/MainWindow.h
+  src/MainWindow.cpp
+  src/Viewport.h
+  src/Viewport.cpp
+  src/Theme.h
+  src/Theme.cpp
+  src/Icons.h
+  src/Icons.cpp
+  resources/resources.qrc
+)
+
+target_link_libraries(ctrl3d PRIVATE
+  ctrl3d::core
+  ctrl3d::geom
+  Qt6::Widgets
+  Qt6::Svg
+)
+
+set_target_properties(ctrl3d PROPERTIES
+  OUTPUT_NAME "ctrl3D"
+  WIN32_EXECUTABLE ON
+  MACOSX_BUNDLE ON
+)

@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(ctrl3D VERSION 0.0.1 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# AUTO = build the part when its dependency is found, ON = require it, OFF = skip it.
+set(CTRL3D_WITH_OCCT "AUTO" CACHE STRING "Use Open CASCADE as the geometry kernel (AUTO, ON, OFF)")
+set(CTRL3D_BUILD_APP "AUTO" CACHE STRING "Build the Qt 6 desktop application (AUTO, ON, OFF)")
+option(CTRL3D_BUILD_TESTS "Build the unit tests" ON)
+
+if(MSVC)
+  add_compile_options(/W4 /utf-8)
+else()
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# Layers, bottom up. A layer may only use the layers listed before it.
+add_subdirectory(core)   # document, feature tree; no Qt, no OCCT
+add_subdirectory(geom)   # the only place that talks to the geometry kernel
+
+if(NOT CTRL3D_BUILD_APP STREQUAL "OFF")
+  if(CTRL3D_BUILD_APP STREQUAL "ON")
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
+  else()
+    find_package(Qt6 QUIET COMPONENTS Widgets Svg)
+  endif()
+  if(Qt6_FOUND)
+    add_subdirectory(app)
+  else()
+    message(STATUS "ctrl3D: Qt 6 not found, the desktop application is not built")
+  endif()
+endif()
+
+if(CTRL3D_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

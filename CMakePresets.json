@@ -1,0 +1,45 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "dev",
+      "displayName": "Core and tests only (no Qt, no OCCT)",
+      "binaryDir": "${sourceDir}/build/dev",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CTRL3D_WITH_OCCT": "OFF",
+        "CTRL3D_BUILD_APP": "OFF"
+      }
+    },
+    {
+      "name": "full",
+      "displayName": "Application with Qt 6 and OCCT (needs VCPKG_ROOT)",
+      "binaryDir": "${sourceDir}/build/full",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "VCPKG_MANIFEST_FEATURES": "occt",
+        "CTRL3D_WITH_OCCT": "ON",
+        "CTRL3D_BUILD_APP": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev", "configuration": "Release" },
+    { "name": "full", "configurePreset": "full", "configuration": "Release" }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "full",
+      "configurePreset": "full",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}
