@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -22,6 +23,9 @@ enum class FeatureType {
 
 // English base name of a feature type, used for automatic names ("Extrude1").
 std::string_view toString(FeatureType type);
+
+// Inverse of toString; empty when the text names no feature type.
+std::optional<FeatureType> featureTypeFromString(std::string_view text);
 
 // One entry of the feature tree. Geometry is not stored here: it is rebuilt
 // from the tree through the geometry layer.

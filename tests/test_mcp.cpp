@@ -1,0 +1,153 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <sstream>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include "ctrl3d/mcp/Server.h"
+
+using json = nlohmann::json;
+using ctrl3d::mcp::Server;
+
+namespace {
+
+json rpc(Server& server, const std::string& method, json params = json::object(), int id = 1) {
+    const json request = {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}};
+    return json::parse(server.handleMessage(request.dump()));
+}
+
+// Calls a tool and returns its structured result; fails the test on any error.
+json call(Server& server, const std::string& tool, json args = json::object()) {
+    const json response = rpc(server, "tools/call", {{"name", tool}, {"arguments", args}});
+    REQUIRE(response.contains("result"));
+    REQUIRE_FALSE(response["result"]["isError"].get<bool>());
+    return response["result"]["structuredContent"];
+}
+
+json callExpectingToolError(Server& server, const std::string& tool, json args = json::object()) {
+    const json response = rpc(server, "tools/call", {{"name", tool}, {"arguments", args}});
+    REQUIRE(response.contains("result"));
+    REQUIRE(response["result"]["isError"].get<bool>());
+    return response["result"];
+}
+
+}  // namespace
+
+TEST_CASE("initialize negotiates the protocol version") {
+    Server server;
+
+    json response = rpc(server, "initialize", {{"protocolVersion", "2025-03-26"}});
+    CHECK(response["result"]["protocolVersion"] == "2025-03-26");
+    CHECK(response["result"]["serverInfo"]["name"] == "ctrl3d");
+    CHECK(response["result"]["capabilities"].contains("tools"));
+
+    response = rpc(server, "initialize", {{"protocolVersion", "1999-01-01"}});
+    CHECK(response["result"]["protocolVersion"] == "2025-06-18");
+}
+
+TEST_CASE("notifications get no response") {
+    Server server;
+    const json notification = {{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}};
+    CHECK(server.handleMessage(notification.dump()).empty());
+}
+
+TEST_CASE("malformed and unknown requests return JSON-RPC errors") {
+    Server server;
+    CHECK(json::parse(server.handleMessage("{not json"))["error"]["code"] == -32700);
+    CHECK(json::parse(server.handleMessage(R"({"id":1})"))["error"]["code"] == -32600);
+    CHECK(rpc(server, "no/such/method")["error"]["code"] == -32601);
+    CHECK(rpc(server, "tools/call", {{"name", "no_such_tool"}})["error"]["code"] == -32602);
+    CHECK(rpc(server, "tools/call", {{"name", "add_feature"}, {"arguments", json::object()}})
+              ["error"]["code"] == -32602);
+}
+
+TEST_CASE("tools/list describes every tool with a schema") {
+    Server server;
+    const json tools = rpc(server, "tools/list")["result"]["tools"];
+    REQUIRE(tools.size() >= 10);
+    for (const json& tool : tools) {
+        CHECK(tool["name"].is_string());
+        CHECK_FALSE(tool["description"].get<std::string>().empty());
+        CHECK(tool["inputSchema"]["type"] == "object");
+    }
+}
+
+TEST_CASE("an agent can build, edit and undo the feature tree") {
+    Server server;
+
+    json doc = call(server, "get_document");
+    REQUIRE(doc["features"].size() == 4);
+    CHECK(doc["units"] == "mm");
+    CHECK_FALSE(doc["canUndo"].get<bool>());
+
+    const json sketch = call(server, "add_feature", {{"type", "Sketch"}});
+    CHECK(sketch["name"] == "Sketch1");
+    const json extrude =
+        call(server, "add_feature", {{"type", "Extrude"}, {"params", {{"depth", 25.0}}}});
+    CHECK(extrude["params"]["depth"] == 25.0);
+    CHECK(extrude["active"].get<bool>());
+
+    const json renamed =
+        call(server, "rename_feature", {{"id", extrude["id"]}, {"name", "Base plate"}});
+    CHECK(renamed["name"] == "Base plate");
+
+    const json suppressed =
+        call(server, "set_suppressed", {{"id", sketch["id"]}, {"suppressed", true}});
+    CHECK_FALSE(suppressed["active"].get<bool>());
+
+    doc = call(server, "undo");  // unsuppress
+    doc = call(server, "undo");  // rename back
+    CHECK(doc["features"][5]["name"] == "Extrude1");
+    CHECK(doc["canRedo"].get<bool>());
+
+    doc = call(server, "remove_feature", {{"id", sketch["id"]}});
+    CHECK(doc["features"].size() == 5);
+    CHECK_FALSE(doc["canRedo"].get<bool>());
+
+    doc = call(server, "undo");
+    CHECK(doc["features"].size() == 6);
+    CHECK(doc["features"][4]["id"] == sketch["id"]);
+}
+
+TEST_CASE("tool failures are reported as tool errors, not protocol errors") {
+    Server server;
+    const json doc = call(server, "get_document");
+
+    callExpectingToolError(server, "undo");
+    callExpectingToolError(server, "remove_feature", {{"id", doc["features"][0]["id"]}});
+    callExpectingToolError(server, "remove_feature", {{"id", 9999}});
+    callExpectingToolError(server, "export_step", {{"path", "nowhere.step"}});
+}
+
+TEST_CASE("the kernel tools make a box") {
+    Server server;
+    const json info = call(server, "kernel_info");
+    CHECK(info["name"].is_string());
+
+    const json box = call(server, "make_box", {{"dx", 100}, {"dy", 60}, {"dz", 40}});
+    CHECK(box["triangles"].get<int>() >= 12);
+
+    const json response = rpc(server, "tools/call",
+                              {{"name", "make_box"}, {"arguments", {{"dx", -1}, {"dy", 1}, {"dz", 1}}}});
+    CHECK(response["error"]["code"] == -32602);
+}
+
+TEST_CASE("the stdio transport answers line by line") {
+    Server server;
+    std::istringstream in(
+        R"({"jsonrpc":"2.0","id":1,"method":"ping"})" "\n"
+        R"({"jsonrpc":"2.0","method":"notifications/initialized"})" "\r\n"
+        "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})" "\n");
+    std::ostringstream out;
+    server.run(in, out);
+
+    std::istringstream lines(out.str());
+    std::string line;
+    REQUIRE(std::getline(lines, line));
+    CHECK(json::parse(line)["id"] == 1);
+    REQUIRE(std::getline(lines, line));
+    CHECK(json::parse(line)["id"] == 2);
+    CHECK_FALSE(std::getline(lines, line));
+}
