@@ -127,6 +127,9 @@ struct Server::Impl {
         if (!feature.edges.empty()) {
             result["edges"] = feature.edges;
         }
+        if (!feature.path.empty()) {
+            result["path"] = feature.path;
+        }
         return result;
     }
 
@@ -467,6 +470,22 @@ struct Server::Impl {
                 history.execute(document, std::make_unique<core::SetParamCommand>(
                                               id, args["key"].get<std::string>(),
                                               args["value"].get<double>()));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("import_step",
+            "Imports a STEP file as a feature. It becomes the body, or is united with the "
+            "existing body. Needs an exact kernel. Undoable.",
+            objectSchema({{"path", {{"type", "string"}, {"description", "STEP file path"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() ||
+                    args["path"].get<std::string>().empty()) {
+                    throw ParamError("'path' must be a non-empty string");
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Import);
+                command->setPath(args["path"].get<std::string>());
+                const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
 

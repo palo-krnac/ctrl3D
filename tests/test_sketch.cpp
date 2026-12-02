@@ -1,6 +1,9 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+#include <string>
+
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Sketch.h"
@@ -191,4 +194,24 @@ TEST_CASE("the model builder extrudes, cuts, fillets and reports failures") {
     const ctrl3d::geom::Mesh mesh = kernel->tessellate(result.shape);
     CHECK(mesh.triangleFace.size() == mesh.triangleCount());
     CHECK(mesh.edges.size() > 12);
+
+    // STEP round trip: export the body, import it into a new document.
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "ctrl3d_roundtrip_test.step").string();
+    REQUIRE(kernel->exportStep(result.shape, path));
+    Document imported;
+    Feature stepFile;
+    stepFile.type = FeatureType::Import;
+    stepFile.path = path;
+    imported.addFeature(stepFile);
+    const auto reread = ctrl3d::geom::buildModel(*kernel, imported);
+    REQUIRE(reread.errors.empty());
+    CHECK(kernel->volume(reread.shape) == Approx(kernel->volume(result.shape)).epsilon(1e-6));
+
+    Document missing;
+    Feature broken;
+    broken.type = FeatureType::Import;
+    broken.path = "no_such_file.step";
+    missing.addFeature(broken);
+    CHECK(ctrl3d::geom::buildModel(*kernel, missing).errors.size() == 1);
 }

@@ -61,8 +61,13 @@ public:
     virtual Shape chamfer(const Shape& shape, const std::vector<int>& edges, double distance) = 0;
     // Volume in cubic millimetres; 0 for a null shape.
     virtual double volume(const Shape& shape) = 0;
-    virtual Mesh tessellate(const Shape& shape, double linearDeflection = 0.1) = 0;
+    // linearDeflection is the allowed distance between the mesh and the true
+    // surface in mm; 0 picks it from the size of the shape, which keeps large
+    // imported assemblies light.
+    virtual Mesh tessellate(const Shape& shape, double linearDeflection = 0.0) = 0;
     virtual bool exportStep(const Shape& shape, const std::string& path) = 0;
+    // Reads a STEP file (UTF-8 path). Null shape when it cannot be read.
+    virtual Shape importStep(const std::string& path) = 0;
 };
 
 std::unique_ptr<Kernel> createKernel();

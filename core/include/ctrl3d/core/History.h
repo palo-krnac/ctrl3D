@@ -61,6 +61,9 @@ public:
     bool redo(Document& document) override;
     void undo(Document& document) override;
 
+    // File an Import feature reads. Call before the command runs.
+    void setPath(std::string path) { m_feature.path = std::move(path); }
+
     // Edges a Fillet or Chamfer applies to. Call before the command runs.
     void setEdges(std::vector<int> edges) { m_feature.edges = std::move(edges); }
 

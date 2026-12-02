@@ -32,6 +32,25 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
             }
             continue;
         }
+        if (feature.type == core::FeatureType::Import && document.isActive(feature.id)) {
+            const Shape imported = kernel.importStep(feature.path);
+            if (imported.isNull()) {
+                result.errors.push_back(
+                    feature.name + (kernel.isExact() ? ": the STEP file could not be read: "
+                                                     : ": STEP import needs Open CASCADE: ") +
+                    feature.path);
+            } else if (result.shape.isNull()) {
+                result.shape = imported;
+            } else {
+                const Shape united = kernel.fuse(result.shape, imported);
+                if (united.isNull()) {
+                    result.errors.push_back(feature.name + ": could not be united with the body");
+                } else {
+                    result.shape = united;
+                }
+            }
+            continue;
+        }
         const bool isExtrude = feature.type == core::FeatureType::Extrude;
         const bool isCut = feature.type == core::FeatureType::Cut;
         if ((!isExtrude && !isCut) || !document.isActive(feature.id)) {
