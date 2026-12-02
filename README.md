@@ -1,6 +1,6 @@
 # ctrl3D
 
-Bezplatný strojársky 3D CAD pre Windows, Linux a macOS. Ovláda sa ako SolidWorks, rozhranie je čiernobiele (ikony Tabler) a dôraz je na veľmi kvalitný render.
+Bezplatný strojársky 3D CAD pre Windows, Linux a macOS. Ovláda sa tak, ako sú strojári zvyknutí, ikony sú čiernobiele (Tabler) a dôraz je na veľmi kvalitný render.
 
 Stav: **M0 – kostra**. Program zatiaľ nemodeluje. Je tu rozloženie okna, navigácia v 3D, strom prvkov a prepojenie na geometrické jadro.
 

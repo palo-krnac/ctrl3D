@@ -43,7 +43,7 @@ void Viewport::setStandardView(StandardView view) {
     const auto aboutX = [](float deg) { return QQuaternion::fromAxisAndAngle(1, 0, 0, deg); };
     const auto aboutY = [](float deg) { return QQuaternion::fromAxisAndAngle(0, 1, 0, deg); };
 
-    // The front plane is XY and the viewer looks along -Z, as in SolidWorks.
+    // The front plane is XY and the viewer looks along -Z, the usual mechanical CAD convention.
     switch (view) {
         case StandardView::Front:     m_rotation = QQuaternion(); break;
         case StandardView::Back:      m_rotation = aboutY(180.0f); break;

@@ -16,7 +16,7 @@ class QToolBar;
 class QTreeWidget;
 class Viewport;
 
-// Main window laid out the way SolidWorks users expect:
+// Main window with the layout common in mechanical CAD programs:
 //   top     command ribbon with tabs
 //   left    feature tree (replaced by the property panel during a command)
 //   centre  3D view with the view toolbar above it
