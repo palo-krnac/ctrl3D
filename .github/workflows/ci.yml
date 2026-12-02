@@ -107,6 +107,19 @@ jobs:
           Copy-Item build/full/cli/Release/* dist -Recurse -Force
           windeployqt --release --no-translations dist/ctrl3D.exe
 
+          # Bundle the Visual C++ runtime so the build runs on a clean Windows.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC" -Recurse -Directory -Filter "Microsoft.VC*.CRT" |
+            Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore' } |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "Visual C++ runtime folder not found" }
+          Copy-Item "$($crt.FullName)\*.dll" dist
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
+            if (-not (Test-Path "dist/$dll")) { throw "$dll was not bundled" }
+          }
+          Get-ChildItem dist -Filter "*140*.dll" | ForEach-Object { Write-Host "bundled $($_.Name)" }
+
       - name: Upload Windows build
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
