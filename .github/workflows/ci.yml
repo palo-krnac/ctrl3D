@@ -26,6 +26,28 @@ jobs:
       - name: Test
         run: ctest --preset dev
 
+  # Quick compile check of the Qt application against the stub kernel. It needs
+  # no vcpkg, so it reports errors in the UI code within a few minutes.
+  app-quick:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.*'
+          cache: true
+      - name: Configure
+        run: cmake --preset qt
+      - name: Build
+        run: cmake --build --preset qt
+      - name: Test
+        run: ctest --preset qt
+
   # Full job: the desktop application with Qt 6 and Open CASCADE.
   # The first run builds OCCT through vcpkg and is slow; later runs use the cache.
   app:

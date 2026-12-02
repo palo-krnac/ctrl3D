@@ -29,6 +29,8 @@ public:
     // automatic one such as "Extrude1".
     FeatureId addFeature(FeatureType type, std::string name = {},
                          std::map<std::string, double> params = {});
+    // Same, taking every field of the feature except its id.
+    FeatureId addFeature(Feature feature);
 
     // The origin and the three base planes cannot be removed.
     bool removeFeature(FeatureId id);
@@ -40,6 +42,9 @@ public:
     std::optional<std::size_t> indexOf(FeatureId id) const;
     bool rename(FeatureId id, std::string name);
     bool setSuppressed(FeatureId id, bool suppressed);
+    bool setParams(FeatureId id, std::map<std::string, double> params);
+    // Replaces the geometry of a Sketch feature.
+    bool setSketch(FeatureId id, Sketch sketch);
 
     // Rollback bar: features [0, rollback) are built, the rest are skipped.
     std::size_t rollback() const { return m_rollback; }

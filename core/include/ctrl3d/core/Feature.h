@@ -5,6 +5,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include "ctrl3d/core/Sketch.h"
 
 namespace ctrl3d::core {
 
@@ -19,6 +22,7 @@ enum class FeatureType {
     Revolve,
     Fillet,
     Chamfer,
+    Import,
 };
 
 // English base name of a feature type, used for automatic names ("Extrude1").
@@ -35,6 +39,16 @@ struct Feature {
     std::string name;
     bool suppressed = false;
     std::map<std::string, double> params;
+    // 2D geometry; set only for Sketch features.
+    std::optional<Sketch> sketch;
+    // Edge ids the feature applies to (Fillet, Chamfer). Empty means all edges.
+    // The ids refer to the body as it is just before this feature.
+    std::vector<int> edges;
+    // Sketch features an Extrude or Cut uses. When empty, the numeric
+    // parameter "sketch" names a single one.
+    std::vector<FeatureId> sketches;
+    // Path of the file an Import feature reads (UTF-8).
+    std::string path;
 };
 
 }  // namespace ctrl3d::core

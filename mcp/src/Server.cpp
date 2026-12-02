@@ -15,6 +15,7 @@
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Model.h"
 
 namespace ctrl3d::mcp {
 namespace {
@@ -59,11 +60,11 @@ json objectSchema(json properties = json::object(), json required = json::array(
             {"additionalProperties", false}};
 }
 
-FeatureId requireId(const json& args) {
-    if (!args.contains("id") || !args["id"].is_number_unsigned()) {
-        throw ParamError("'id' must be a feature id (positive integer)");
+FeatureId requireId(const json& args, const char* key = "id") {
+    if (!args.contains(key) || !args[key].is_number_unsigned()) {
+        throw ParamError(std::string("'") + key + "' must be a feature id (positive integer)");
     }
-    return args["id"].get<FeatureId>();
+    return args[key].get<FeatureId>();
 }
 
 double requirePositive(const json& args, const char* key) {
@@ -97,12 +98,116 @@ struct Server::Impl {
         for (const auto& [key, value] : feature.params) {
             params[key] = value;
         }
-        return {{"id", feature.id},
-                {"type", std::string(core::toString(feature.type))},
-                {"name", feature.name},
-                {"suppressed", feature.suppressed},
-                {"active", document.isActive(feature.id)},
-                {"params", std::move(params)}};
+        json result = {{"id", feature.id},
+                       {"type", std::string(core::toString(feature.type))},
+                       {"name", feature.name},
+                       {"suppressed", feature.suppressed},
+                       {"active", document.isActive(feature.id)},
+                       {"params", std::move(params)}};
+        if (feature.sketch) {
+            const core::Sketch& sketch = *feature.sketch;
+            json lines = json::array();
+            for (const core::SketchLine& line : sketch.lines) {
+                lines.push_back({line.a.x, line.a.y, line.b.x, line.b.y});
+            }
+            json circles = json::array();
+            for (const core::SketchCircle& circle : sketch.circles) {
+                circles.push_back({circle.center.x, circle.center.y, circle.radius});
+            }
+            const char* plane = sketch.plane == core::SketchPlane::Top     ? "Top"
+                                : sketch.plane == core::SketchPlane::Right ? "Right"
+                                                                           : "Front";
+            result["sketch"] = {{"plane", plane},
+                                {"offset", sketch.offset},
+                                {"flipped", sketch.flipped},
+                                {"lines", std::move(lines)},
+                                {"circles", std::move(circles)},
+                                {"closedProfiles", core::findProfiles(sketch).size()}};
+        }
+        if (!feature.edges.empty()) {
+            result["edges"] = feature.edges;
+        }
+        if (!feature.path.empty()) {
+            result["path"] = feature.path;
+        }
+        return result;
+    }
+
+    // Rebuilds the solid from the feature tree and describes the result.
+    json modelJson() {
+        const geom::BuildResult built = geom::buildModel(*kernel, document);
+        shape = built.shape;
+        json result = {{"hasBody", !shape.isNull()},
+                       {"exactKernel", kernel->isExact()},
+                       {"errors", built.errors}};
+        if (!shape.isNull()) {
+            const geom::Mesh mesh = kernel->tessellate(shape);
+            result["volume"] = kernel->volume(shape);
+            result["faces"] = mesh.triangleFace.empty()
+                                  ? 0
+                                  : *std::max_element(mesh.triangleFace.begin(),
+                                                      mesh.triangleFace.end()) + 1;
+            result["edges"] = mesh.edges.size();
+        }
+        return result;
+    }
+
+    FeatureId addAndReport(std::unique_ptr<core::AddFeatureCommand> command) {
+        core::AddFeatureCommand* added = command.get();
+        if (!history.execute(document, std::move(command))) {
+            throw ToolError("The feature could not be added");
+        }
+        return added->featureId();
+    }
+
+    // Shared by extrude and cut.
+    json sweep(const json& args, FeatureType type) {
+        const FeatureId sketchId = requireId(args, "sketch");
+        const Feature& sketch = requireFeature(sketchId);
+        if (!sketch.sketch) {
+            throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
+        }
+        if (core::findProfiles(*sketch.sketch).empty()) {
+            throw ToolError("The sketch has no closed profile");
+        }
+        const double depth = requirePositive(args, "depth");
+        std::map<std::string, double> params = {
+            {geom::kParamSketch, static_cast<double>(sketchId)}, {geom::kParamDepth, depth}};
+        for (const char* flag : {geom::kParamFlip, geom::kParamThrough}) {
+            if (args.contains(flag)) {
+                if (!args[flag].is_boolean()) {
+                    throw ParamError(std::string("'") + flag + "' must be true or false");
+                }
+                if (args[flag].get<bool>()) {
+                    params[flag] = 1.0;
+                }
+            }
+        }
+        const FeatureId id =
+            addAndReport(std::make_unique<core::AddFeatureCommand>(type, "", std::move(params)));
+        return {{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+    }
+
+    // Shared by fillet and chamfer.
+    json blend(const json& args, FeatureType type, const char* key) {
+        const double size = requirePositive(args, key);
+        std::vector<int> edges;
+        if (args.contains("edges")) {
+            if (!args["edges"].is_array()) {
+                throw ParamError("'edges' must be an array of edge ids");
+            }
+            for (const json& edge : args["edges"]) {
+                if (!edge.is_number_integer() || edge.get<int>() < 0) {
+                    throw ParamError("'edges' must be an array of edge ids");
+                }
+                edges.push_back(edge.get<int>());
+            }
+        }
+        auto command = std::make_unique<core::AddFeatureCommand>(
+            type, "", std::map<std::string, double>{{key, size}});
+        command->setEdges(std::move(edges));
+        const FeatureId id = addAndReport(std::move(command));
+        return {{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
     }
 
     json documentJson() const {
@@ -156,8 +261,8 @@ struct Server::Impl {
             });
 
         add("add_feature",
-            "Appends a feature to the feature tree at the rollback position. Undoable. "
-            "Note: features are recorded in the tree but do not build geometry yet.",
+            "Low level: appends a bare feature to the feature tree. Prefer add_sketch, extrude, "
+            "cut, fillet and chamfer, which also set what the feature needs. Undoable.",
             objectSchema(
                 {{"type",
                   {{"type", "string"},
@@ -246,6 +351,163 @@ struct Server::Impl {
                 return featureJson(requireFeature(id));
             });
 
+        add("add_sketch",
+            "Adds a sketch with its geometry. Coordinates are in mm in the plane's own axes "
+            "(Front: x=+X y=+Y; Top: x=+X y=-Z; Right: x=-Z y=+Y). 'offset' moves the sketch "
+            "plane along its normal, for sketching on a face parallel to a base plane; "
+            "'flipped' says that face looks against the normal. Lines that meet end to end "
+            "form closed profiles; a loop inside another is a hole. Undoable.",
+            objectSchema(
+                {{"plane", {{"type", "string"}, {"enum", {"Front", "Top", "Right"}}}},
+                 {"offset", {{"type", "number"}}},
+                 {"flipped", {{"type", "boolean"}}},
+                 {"lines",
+                  {{"type", "array"},
+                   {"description", "Each line is [x1, y1, x2, y2]"},
+                   {"items", {{"type", "array"}, {"items", {{"type", "number"}}}}}}},
+                 {"circles",
+                  {{"type", "array"},
+                   {"description", "Each circle is [cx, cy, radius]"},
+                   {"items", {{"type", "array"}, {"items", {{"type", "number"}}}}}}}},
+                {"plane"}),
+            [this](const json& args) {
+                core::Sketch sketch;
+                const std::string plane = args.value("plane", "");
+                if (plane == "Front") {
+                    sketch.plane = core::SketchPlane::Front;
+                } else if (plane == "Top") {
+                    sketch.plane = core::SketchPlane::Top;
+                } else if (plane == "Right") {
+                    sketch.plane = core::SketchPlane::Right;
+                } else {
+                    throw ParamError("'plane' must be Front, Top or Right");
+                }
+                if (args.contains("offset")) {
+                    if (!args["offset"].is_number()) {
+                        throw ParamError("'offset' must be a number");
+                    }
+                    sketch.offset = args["offset"].get<double>();
+                }
+                if (args.contains("flipped")) {
+                    if (!args["flipped"].is_boolean()) {
+                        throw ParamError("'flipped' must be true or false");
+                    }
+                    sketch.flipped = args["flipped"].get<bool>();
+                }
+                const auto numbers = [](const json& item, std::size_t count, const char* what) {
+                    if (!item.is_array() || item.size() != count) {
+                        throw ParamError(std::string(what) + " has the wrong number of values");
+                    }
+                    for (const json& value : item) {
+                        if (!value.is_number()) {
+                            throw ParamError(std::string(what) + " must hold numbers");
+                        }
+                    }
+                };
+                if (args.contains("lines")) {
+                    if (!args["lines"].is_array()) {
+                        throw ParamError("'lines' must be an array");
+                    }
+                    for (const json& line : args["lines"]) {
+                        numbers(line, 4, "A line");
+                        sketch.lines.push_back({{line[0].get<double>(), line[1].get<double>()},
+                                                {line[2].get<double>(), line[3].get<double>()}});
+                    }
+                }
+                if (args.contains("circles")) {
+                    if (!args["circles"].is_array()) {
+                        throw ParamError("'circles' must be an array");
+                    }
+                    for (const json& circle : args["circles"]) {
+                        numbers(circle, 3, "A circle");
+                        if (circle[2].get<double>() <= 0.0) {
+                            throw ParamError("A circle radius must be positive");
+                        }
+                        sketch.circles.push_back({{circle[0].get<double>(), circle[1].get<double>()},
+                                                  circle[2].get<double>()});
+                    }
+                }
+                const FeatureId id = addAndReport(std::make_unique<core::AddFeatureCommand>(
+                    FeatureType::Sketch, "", std::map<std::string, double>{}, std::move(sketch)));
+                return featureJson(requireFeature(id));
+            });
+
+        const json sweepSchema = objectSchema(
+            {{"sketch", {{"type", "integer"}, {"description", "Id of a sketch feature"}}},
+             {"depth", {{"type", "number"}, {"description", "mm"}}},
+             {"flip", {{"type", "boolean"}, {"description", "Reverse the direction"}}},
+             {"through",
+              {{"type", "boolean"}, {"description", "Cut only: through everything, both sides"}}}},
+            {"sketch", "depth"});
+        add("extrude",
+            "Adds material: extrudes the closed profiles of a sketch by 'depth' away from the "
+            "face the sketch lies on, and unites the result with the body. Returns the feature "
+            "and the rebuilt model (volume, counts, errors). Undoable.",
+            sweepSchema, [this](const json& args) { return sweep(args, FeatureType::Extrude); });
+        add("cut",
+            "Removes material: cuts the closed profiles of a sketch 'depth' mm into the body "
+            "(the side with material is found automatically), or through everything with "
+            "'through'. Undoable.",
+            sweepSchema, [this](const json& args) { return sweep(args, FeatureType::Cut); });
+
+        const auto blendSchema = [](const char* key) {
+            return objectSchema(
+                {{key, {{"type", "number"}, {"description", "mm"}}},
+                 {"edges",
+                  {{"type", "array"},
+                   {"description", "Edge ids of the current body; omit for all edges"},
+                   {"items", {{"type", "integer"}}}}}},
+                {key});
+        };
+        add("fillet", "Rounds edges of the body with the given radius. Undoable.",
+            blendSchema("radius"),
+            [this](const json& args) { return blend(args, FeatureType::Fillet, geom::kParamRadius); });
+        add("chamfer", "Bevels edges of the body by the given distance. Undoable.",
+            blendSchema("distance"), [this](const json& args) {
+                return blend(args, FeatureType::Chamfer, geom::kParamDistance);
+            });
+
+        add("set_param",
+            "Changes one numeric parameter of a feature, for example the depth of an extrude or "
+            "the radius of a fillet, and rebuilds the model. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}},
+                          {"key", {{"type", "string"}}},
+                          {"value", {{"type", "number"}}}},
+                         {"id", "key", "value"}),
+            [this](const json& args) {
+                const FeatureId id = requireId(args);
+                if (!args.contains("key") || !args["key"].is_string() ||
+                    !args.contains("value") || !args["value"].is_number()) {
+                    throw ParamError("'key' must be a string and 'value' a number");
+                }
+                requireFeature(id);
+                history.execute(document, std::make_unique<core::SetParamCommand>(
+                                              id, args["key"].get<std::string>(),
+                                              args["value"].get<double>()));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("import_step",
+            "Imports a STEP file as a feature. It becomes the body, or is united with the "
+            "existing body. Needs an exact kernel. Undoable.",
+            objectSchema({{"path", {{"type", "string"}, {"description", "STEP file path"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() ||
+                    args["path"].get<std::string>().empty()) {
+                    throw ParamError("'path' must be a non-empty string");
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Import);
+                command->setPath(args["path"].get<std::string>());
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("get_model",
+            "Rebuilds the solid from the feature tree and returns whether there is a body, its "
+            "volume in mm3, the number of faces and edges, and any build errors.",
+            objectSchema(), [this](const json&) { return modelJson(); });
+
         add("undo", "Undoes the last change of the document.", objectSchema(),
             [this](const json&) {
                 if (!history.undo(document)) {
@@ -292,7 +554,8 @@ struct Server::Impl {
             });
 
         add("export_step",
-            "Writes the current shape (see make_box) to a STEP file. Needs an exact kernel.",
+            "Writes the current body (rebuilt by get_model, extrude, cut, fillet, chamfer; or "
+            "made by make_box) to a STEP file. Needs an exact kernel.",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
                          {"path"}),
             [this](const json& args) {

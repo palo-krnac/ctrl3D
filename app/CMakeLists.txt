@@ -11,12 +11,15 @@ qt_add_executable(ctrl3d
   src/Theme.cpp
   src/Icons.h
   src/Icons.cpp
+  src/Settings.h
+  src/Settings.cpp
   resources/resources.qrc
 )
 
 target_link_libraries(ctrl3d PRIVATE
   ctrl3d::core
   ctrl3d::geom
+  ctrl3d::view
   Qt6::Widgets
   Qt6::Svg
 )

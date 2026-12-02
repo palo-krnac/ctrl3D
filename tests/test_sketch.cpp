@@ -1,0 +1,243 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <string>
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/History.h"
+#include "ctrl3d/core/Sketch.h"
+#include "ctrl3d/geom/Model.h"
+
+using namespace ctrl3d::core;
+using Catch::Approx;
+
+namespace {
+
+void addRectangle(Sketch& sketch, double x0, double y0, double x1, double y1) {
+    sketch.lines.push_back({{x0, y0}, {x1, y0}});
+    sketch.lines.push_back({{x1, y0}, {x1, y1}});
+    sketch.lines.push_back({{x1, y1}, {x0, y1}});
+    sketch.lines.push_back({{x0, y1}, {x0, y0}});
+}
+
+}  // namespace
+
+TEST_CASE("four lines that meet end to end form one loop") {
+    Sketch sketch;
+    addRectangle(sketch, 0, 0, 100, 60);
+
+    const auto loops = findLoops(sketch);
+    REQUIRE(loops.size() == 1);
+    CHECK(loops[0].points.size() == 4);
+    CHECK(area(loops[0]) == Approx(6000.0));
+}
+
+TEST_CASE("lines drawn in any order and direction still close") {
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {50, 0}});
+    sketch.lines.push_back({{0, 40}, {0, 0}});    // reversed
+    sketch.lines.push_back({{50, 0}, {0, 40}});
+    REQUIRE(findLoops(sketch).size() == 1);
+    CHECK(area(findLoops(sketch)[0]) == Approx(1000.0));
+}
+
+TEST_CASE("an open chain is not a profile") {
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {50, 0}});
+    sketch.lines.push_back({{50, 0}, {50, 30}});
+    CHECK(findLoops(sketch).empty());
+    CHECK(findProfiles(sketch).empty());
+}
+
+TEST_CASE("a circle inside a rectangle becomes its hole") {
+    Sketch sketch;
+    addRectangle(sketch, 0, 0, 100, 60);
+    sketch.circles.push_back({{50, 30}, 10});
+    sketch.circles.push_back({{200, 30}, 5});  // separate island
+
+    const auto profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 2);
+    const Profile& plate = profiles[0].outer.isCircle ? profiles[1] : profiles[0];
+    REQUIRE(plate.holes.size() == 1);
+    CHECK(plate.holes[0].isCircle);
+    CHECK(plate.holes[0].radius == Approx(10.0));
+}
+
+TEST_CASE("outer polygons are counter-clockwise and hole polygons clockwise") {
+    Sketch sketch;
+    // Outer drawn clockwise, inner drawn counter-clockwise: both get fixed.
+    sketch.lines.push_back({{0, 0}, {0, 60}});
+    sketch.lines.push_back({{0, 60}, {100, 60}});
+    sketch.lines.push_back({{100, 60}, {100, 0}});
+    sketch.lines.push_back({{100, 0}, {0, 0}});
+    addRectangle(sketch, 20, 20, 40, 40);
+
+    const auto profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    REQUIRE(profiles[0].holes.size() == 1);
+
+    const auto signedArea = [](const std::vector<Point2>& p) {
+        double sum = 0.0;
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            const Point2& a = p[i];
+            const Point2& b = p[(i + 1) % p.size()];
+            sum += a.x * b.y - b.x * a.y;
+        }
+        return sum / 2.0;
+    };
+    CHECK(signedArea(profiles[0].outer.points) > 0.0);
+    CHECK(signedArea(profiles[0].holes[0].points) < 0.0);
+}
+
+TEST_CASE("sketch edits and parameter edits are undoable") {
+    Document doc;
+    History history;
+
+    auto add = std::make_unique<AddFeatureCommand>(FeatureType::Sketch);
+    AddFeatureCommand* added = add.get();
+    REQUIRE(history.execute(doc, std::move(add)));
+    const FeatureId sketchId = added->featureId();
+    REQUIRE(doc.find(sketchId)->sketch.has_value());
+
+    Sketch sketch;
+    addRectangle(sketch, 0, 0, 10, 10);
+    REQUIRE(history.execute(doc, std::make_unique<SetSketchCommand>(sketchId, sketch)));
+    CHECK(doc.find(sketchId)->sketch->lines.size() == 4);
+    REQUIRE(history.undo(doc));
+    CHECK(doc.find(sketchId)->sketch->empty());
+    REQUIRE(history.redo(doc));
+
+    auto extrude = std::make_unique<AddFeatureCommand>(
+        FeatureType::Extrude, "",
+        std::map<std::string, double>{{"sketch", static_cast<double>(sketchId)}, {"depth", 5.0}});
+    AddFeatureCommand* extruded = extrude.get();
+    REQUIRE(history.execute(doc, std::move(extrude)));
+    REQUIRE(history.execute(
+        doc, std::make_unique<SetParamCommand>(extruded->featureId(), "depth", 12.5)));
+    CHECK(doc.find(extruded->featureId())->params.at("depth") == 12.5);
+    REQUIRE(history.undo(doc));
+    CHECK(doc.find(extruded->featureId())->params.at("depth") == 5.0);
+}
+
+TEST_CASE("the model builder extrudes, cuts, fillets and reports failures") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+
+    Feature plate;
+    plate.type = FeatureType::Sketch;
+    plate.sketch = Sketch{};
+    addRectangle(*plate.sketch, 0, 0, 100, 60);
+    const FeatureId plateId = doc.addFeature(plate);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(plateId)}, {"depth", 40.0}});
+
+    if (!kernel->isExact()) {
+        // The stub kernel cannot build solids; the builder must say so.
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        CHECK(result.shape.isNull());
+        REQUIRE(result.errors.size() == 1);
+        return;
+    }
+
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(100.0 * 60.0 * 40.0));
+
+    // A hole drawn on the far face (z = 40), cut through.
+    Feature hole;
+    hole.type = FeatureType::Sketch;
+    hole.sketch = Sketch{};
+    hole.sketch->offset = 40.0;
+    hole.sketch->circles.push_back({{50, 30}, 10});
+    const FeatureId holeId = doc.addFeature(hole);
+    // A blind hole first: 15 mm into the body from the face.
+    const FeatureId cutId = doc.addFeature(
+        FeatureType::Cut, "", {{"sketch", static_cast<double>(holeId)}, {"depth", 15.0}});
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double pi = 3.14159265358979323846;
+    CHECK(kernel->volume(result.shape) ==
+          Approx(100.0 * 60.0 * 40.0 - pi * 100.0 * 15.0).epsilon(1e-6));
+
+    // Then through everything.
+    doc.setParams(cutId, {{"sketch", static_cast<double>(holeId)}, {"depth", 15.0}, {"through", 1.0}});
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double drilled = (100.0 * 60.0 - pi * 100.0) * 40.0;
+    CHECK(kernel->volume(result.shape) == Approx(drilled).epsilon(1e-6));
+
+    // A cut sketched on the base plane the body grew from finds the material
+    // on its own: 5 mm deep pocket from z = 0.
+    Feature pocket;
+    pocket.type = FeatureType::Sketch;
+    pocket.sketch = Sketch{};
+    addRectangle(*pocket.sketch, 70, 40, 90, 50);
+    const FeatureId pocketId = doc.addFeature(pocket);
+    Feature pocketCut;
+    pocketCut.type = FeatureType::Cut;
+    pocketCut.sketches = {pocketId};
+    pocketCut.params = {{"depth", 5.0}};
+    const FeatureId pocketCutId = doc.addFeature(pocketCut);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(drilled - 20.0 * 10.0 * 5.0).epsilon(1e-6));
+    doc.removeFeature(pocketCutId);
+    doc.removeFeature(pocketId);
+
+    // A boss on the far face adds material away from the body.
+    Feature boss;
+    boss.type = FeatureType::Sketch;
+    boss.sketch = Sketch{};
+    boss.sketch->offset = 40.0;
+    addRectangle(*boss.sketch, 0, 0, 20, 20);
+    const FeatureId bossId = doc.addFeature(boss);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(bossId)}, {"depth", 10.0}});
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(drilled + 20.0 * 20.0 * 10.0).epsilon(1e-6));
+
+    // Rounding every edge removes material.
+    const double before = kernel->volume(result.shape);
+    const FeatureId filletId = doc.addFeature(FeatureType::Fillet, "", {{"radius", 1.0}});
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (result.errors.empty()) {
+        CHECK(kernel->volume(result.shape) < before);
+    }
+    doc.removeFeature(filletId);
+
+    // A chamfer on one edge of the plate.
+    Feature chamfer;
+    chamfer.type = FeatureType::Chamfer;
+    chamfer.params = {{"distance", 2.0}};
+    chamfer.edges = {0};
+    doc.addFeature(chamfer);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) < before);
+
+    const ctrl3d::geom::Mesh mesh = kernel->tessellate(result.shape);
+    CHECK(mesh.triangleFace.size() == mesh.triangleCount());
+    CHECK(mesh.edges.size() > 12);
+
+    // STEP round trip: export the body, import it into a new document.
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "ctrl3d_roundtrip_test.step").string();
+    REQUIRE(kernel->exportStep(result.shape, path));
+    Document imported;
+    Feature stepFile;
+    stepFile.type = FeatureType::Import;
+    stepFile.path = path;
+    imported.addFeature(stepFile);
+    const auto reread = ctrl3d::geom::buildModel(*kernel, imported);
+    REQUIRE(reread.errors.empty());
+    CHECK(kernel->volume(reread.shape) == Approx(kernel->volume(result.shape)).epsilon(1e-6));
+
+    Document missing;
+    Feature broken;
+    broken.type = FeatureType::Import;
+    broken.path = "no_such_file.step";
+    missing.addFeature(broken);
+    CHECK(ctrl3d::geom::buildModel(*kernel, missing).errors.size() == 1);
+}
