@@ -27,12 +27,20 @@ struct SketchCircle {
     double radius = 0.0;
 };
 
+// A circular arc that runs counter-clockwise from a to b about its centre.
+// The solver keeps both ends at the same distance from the centre.
+struct SketchArc {
+    Point2 center;
+    Point2 a;
+    Point2 b;
+};
+
 // A point of the sketch that a dimension can refer to.
-enum class PointKind { Origin, LineStart, LineEnd, CircleCenter };
+enum class PointKind { Origin, LineStart, LineEnd, CircleCenter, ArcStart, ArcEnd, ArcCenter };
 
 struct PointRef {
     PointKind kind = PointKind::Origin;
-    int index = -1;  // line or circle index; unused for Origin
+    int index = -1;  // line, circle or arc index; unused for Origin
 };
 
 enum class ConstraintType {
@@ -49,10 +57,12 @@ enum class ConstraintType {
     Concentric,     // circles 'entity' and 'entity2' share their centre
     Tangent,        // line 'entity' touches circle 'entity2'
     Coincident,     // points a and b lie on each other
+    Radius,         // dimension: radius of arc 'entity'
+    TangentArc,     // line 'entity' touches arc 'entity2'
 };
 
 // What kind of entity a constraint's 'entity' or 'entity2' field refers to.
-enum class EntityKind { None, Line, Circle };
+enum class EntityKind { None, Line, Circle, Arc };
 EntityKind firstEntityKind(ConstraintType type);
 EntityKind secondEntityKind(ConstraintType type);
 // True when the constraint works on the points a and b.
@@ -70,7 +80,8 @@ struct SketchConstraint {
 
     bool isDimension() const {
         return type == ConstraintType::Length || type == ConstraintType::Diameter ||
-               type == ConstraintType::DistanceX || type == ConstraintType::DistanceY;
+               type == ConstraintType::DistanceX || type == ConstraintType::DistanceY ||
+               type == ConstraintType::Radius;
     }
 };
 
@@ -85,15 +96,26 @@ struct Sketch {
     bool flipped = false;
     std::vector<SketchLine> lines;
     std::vector<SketchCircle> circles;
+    std::vector<SketchArc> arcs;
     std::vector<SketchConstraint> constraints;
 
-    bool empty() const { return lines.empty() && circles.empty(); }
+    bool empty() const { return lines.empty() && circles.empty() && arcs.empty(); }
 };
 
-// A closed boundary: either a polygon (points, without repeating the first
-// one) or a full circle.
+// How a loop gets from one of its points to the next.
+struct LoopEdge {
+    bool isArc = false;
+    Point2 center;                 // arcs only
+    bool counterClockwise = true;  // arcs only: direction of travel about the centre
+};
+
+// A closed boundary: either a chain of points (without repeating the first
+// one) joined by straight lines or arcs, or a full circle.
 struct Loop {
     std::vector<Point2> points;
+    // Edge i joins points[i] to points[i + 1], the last one back to the
+    // first. Empty when every edge is straight.
+    std::vector<LoopEdge> edges;
     bool isCircle = false;
     Point2 center;
     double radius = 0.0;
@@ -108,6 +130,11 @@ struct Profile {
 
 double area(const Loop& loop);
 
+// The loop as a polygon, arcs and circles replaced by short chords.
+std::vector<Point2> outline(const Loop& loop, double chordAngle = 0.1);
+
+double radiusOf(const SketchArc& arc);
+
 // Position of a referenced point; the origin when the reference is invalid.
 Point2 pointOf(const Sketch& sketch, const PointRef& ref);
 
@@ -119,7 +146,14 @@ double measure(const Sketch& sketch, const SketchConstraint& dimension);
 // the references of the rest. Out of range indices are ignored.
 void removeLine(Sketch& sketch, int index);
 void removeCircle(Sketch& sketch, int index);
+void removeArc(Sketch& sketch, int index);
 void removeConstraint(Sketch& sketch, int index);
+
+// Rounds the corner where two lines meet with a tangent arc of the given
+// radius, and adds the tangency relations and a radius dimension. Returns
+// false and leaves the sketch untouched when the lines do not share an end
+// or are too short for the radius.
+bool filletCorner(Sketch& sketch, int line1, int line2, double radius);
 
 // Moves the geometry so that every constraint and dimension holds, changing
 // it as little as possible. Line ends that coincide stay together, and points

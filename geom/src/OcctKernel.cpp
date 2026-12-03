@@ -17,6 +17,8 @@
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Builder.hxx>
@@ -130,12 +132,42 @@ TopoDS_Wire wireOf(const core::Loop& loop, const Frame& frame) {
         const TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(gp_Circ(axis, loop.radius));
         return BRepBuilderAPI_MakeWire(edge);
     }
-    BRepBuilderAPI_MakePolygon polygon;
-    for (const core::Point2& p : loop.points) {
-        polygon.Add(frame.point(p));
+    if (loop.edges.empty()) {
+        BRepBuilderAPI_MakePolygon polygon;
+        for (const core::Point2& p : loop.points) {
+            polygon.Add(frame.point(p));
+        }
+        polygon.Close();
+        return polygon.Wire();
     }
-    polygon.Close();
-    return polygon.Wire();
+    // Lines and arcs, edge by edge in the order of the points.
+    BRepBuilderAPI_MakeWire wire;
+    const std::size_t count = loop.points.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        const core::Point2& p = loop.points[i];
+        const core::Point2& q = loop.points[(i + 1) % count];
+        const core::LoopEdge& edge = loop.edges[i];
+        if (!edge.isArc) {
+            wire.Add(BRepBuilderAPI_MakeEdge(frame.point(p), frame.point(q)).Edge());
+            continue;
+        }
+        const double radius = std::hypot(p.x - edge.center.x, p.y - edge.center.y);
+        const gp_Circ circle(gp_Ax2(frame.point(edge.center), frame.normal, frame.x), radius);
+        // The circle runs counter-clockwise about the plane normal. A
+        // clockwise arc is built the other way round and then reversed.
+        const core::Point2& from = edge.counterClockwise ? p : q;
+        const core::Point2& to = edge.counterClockwise ? q : p;
+        GC_MakeArcOfCircle arc(circle, frame.point(from), frame.point(to), Standard_True);
+        if (!arc.IsDone()) {
+            return TopoDS_Wire();
+        }
+        TopoDS_Edge piece = BRepBuilderAPI_MakeEdge(arc.Value()).Edge();
+        if (!edge.counterClockwise) {
+            piece.Reverse();
+        }
+        wire.Add(piece);
+    }
+    return wire.IsDone() ? wire.Wire() : TopoDS_Wire();
 }
 
 #ifdef CTRL3D_HAVE_XCAF
@@ -354,9 +386,16 @@ public:
                                    frame.normal.Z() * depth);
             TopoDS_Shape result;
             for (const core::Profile& profile : profiles) {
-                BRepBuilderAPI_MakeFace face(surface, wireOf(profile.outer, frame), Standard_True);
+                const TopoDS_Wire outer = wireOf(profile.outer, frame);
+                if (outer.IsNull()) {
+                    return {};
+                }
+                BRepBuilderAPI_MakeFace face(surface, outer, Standard_True);
                 for (const core::Loop& hole : profile.holes) {
                     TopoDS_Wire wire = wireOf(hole, frame);
+                    if (wire.IsNull()) {
+                        return {};
+                    }
                     if (hole.isCircle) {
                         wire.Reverse();  // holes run clockwise
                     }

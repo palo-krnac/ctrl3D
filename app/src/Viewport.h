@@ -40,11 +40,11 @@ class Viewport : public QWidget {
 
 public:
     enum class StandardView { Front, Back, Left, Right, Top, Bottom, Isometric };
-    enum class SketchTool { None, Line, Rectangle, Circle, Dimension };
+    enum class SketchTool { None, Line, Rectangle, Circle, Arc, Dimension };
 
     // What is selected inside the sketch being edited.
     struct Entity {
-        enum class Kind { None, Line, Circle, Dimension };
+        enum class Kind { None, Line, Circle, Arc, Dimension };
         Kind kind = Kind::None;
         int index = -1;
     };
@@ -137,6 +137,7 @@ private:
     std::optional<ctrl3d::core::PointRef> pointAt(const QPointF& pos) const;
     int lineAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
     int circleAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
+    int arcAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
     int dimensionAt(const QPointF& pos) const;
     void finishPendingDimension(const ctrl3d::core::Point2& label);
 
@@ -178,6 +179,11 @@ private:
     std::optional<ctrl3d::core::Point2> m_chainStart;  // where the current line chain began
     std::optional<ctrl3d::core::Point2> m_cursor;      // snapped cursor position in the sketch
     std::optional<ctrl3d::core::Point2> m_rawCursor;   // cursor position without snapping
+    // Arc tool: the centre is m_anchor, then the start point; the sweep
+    // follows the cursor round the centre so that arcs over 180° work.
+    std::optional<ctrl3d::core::Point2> m_arcStart;
+    double m_arcSweep = 0.0;      // radians, positive counter-clockwise
+    double m_arcLastAngle = 0.0;
     int m_inference = 0;      // line tool: 1 horizontal, 2 vertical, 0 none
     bool m_snappedToPoint = false;
 

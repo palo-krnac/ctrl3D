@@ -2,7 +2,7 @@
 
 Bezplatný strojársky 3D CAD pre Windows, Linux a macOS. Ovláda sa tak, ako sú strojári zvyknutí, ikony sú čiernobiele (Tabler) a dôraz je na veľmi kvalitný render.
 
-Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť), väzby (vodorovne, zvisle, rovnobežne, kolmo, rovnaké, sústredne, dotyčnica) a riešič; geometria sa dá ťahať myšou. Import STEP zachováva farby dielov. Diel sa ukladá do súboru `.ctrl3d`.
+Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica, oblúk, zaoblenie rohu) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť), väzby (vodorovne, zvisle, rovnobežne, kolmo, rovnaké, sústredne, dotyčnica) a riešič; geometria sa dá ťahať myšou. Import STEP zachováva farby dielov. Diel sa ukladá do súboru `.ctrl3d`.
 
 Špecifikácia: https://claude.ai/artifact/UWVV7Js6W3tUbmQSzRp9WX
 
@@ -99,7 +99,7 @@ Server zatiaľ beží samostatne, bez okna.
 ## Čo je dočasné
 
 - **3D okno** kreslí vlastný softvérový renderer (`view/`) s hĺbkovým bufferom a hranami. Nahradí ho PBR zobrazenie vo Filamente.
-- **Skica** ide len na plochy rovnobežné so základnými rovinami. Chýbajú oblúky, orezanie a väzba bodu na čiaru.
+- **Skica** ide len na plochy rovnobežné so základnými rovinami. Chýba orezanie, väzba bodu na čiaru a dotykový oblúk.
 - **Zaoblenie a skosenie** si pamätajú hrany podľa poradia. Po zmene skorších prvkov sa môžu preniesť na iné hrany, kým nebude hotové stabilné pomenovanie.
 - **Ikony CAD príkazov** (vysunutie, zaoblenie, škrupina…) sú najbližšie ikony z Tabler. Vlastné sa dokreslia v rovnakom štýle.
 - **Texty rozhrania** sú po slovensky priamo v kóde cez `tr()`. Preklady sa doplnia.

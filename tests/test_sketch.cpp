@@ -241,3 +241,41 @@ TEST_CASE("the model builder extrudes, cuts, fillets and reports failures") {
     missing.addFeature(broken);
     CHECK(ctrl3d::geom::buildModel(*kernel, missing).errors.size() == 1);
 }
+
+TEST_CASE("profiles with arcs extrude and cut exactly") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;  // the stub kernel builds no solids
+    }
+    const double pi = 3.14159265358979323846;
+    Document doc;
+
+    // A plate with one rounded corner.
+    Feature plate;
+    plate.type = FeatureType::Sketch;
+    plate.sketch = Sketch{};
+    addRectangle(*plate.sketch, 10, 10, 110, 70);
+    REQUIRE(ctrl3d::core::filletCorner(*plate.sketch, 0, 1, 12.0));
+    const FeatureId plateId = doc.addFeature(plate);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(plateId)}, {"depth", 20.0}});
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double plateArea = 100.0 * 60.0 - 144.0 + pi * 144.0 / 4.0;
+    CHECK(kernel->volume(result.shape) == Approx(plateArea * 20.0).epsilon(1e-6));
+
+    // A slot cut through it: two lines and two half circles.
+    Feature slot;
+    slot.type = FeatureType::Sketch;
+    slot.sketch = Sketch{};
+    slot.sketch->offset = 20.0;
+    slot.sketch->lines = {{{40, 35}, {70, 35}}, {{70, 45}, {40, 45}}};
+    slot.sketch->arcs = {{{70, 40}, {70, 35}, {70, 45}}, {{40, 40}, {40, 45}, {40, 35}}};
+    const FeatureId slotId = doc.addFeature(slot);
+    doc.addFeature(FeatureType::Cut, "",
+                   {{"sketch", static_cast<double>(slotId)}, {"through", 1.0}});
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double slotArea = 30.0 * 10.0 + pi * 25.0;
+    CHECK(kernel->volume(result.shape) == Approx((plateArea - slotArea) * 20.0).epsilon(1e-6));
+}
