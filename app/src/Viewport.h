@@ -29,6 +29,9 @@ class QToolButton;
 //   Shift + middle button drag  zoom
 //   wheel                       zoom at the cursor
 //   middle button double click  zoom to fit
+// Inside a sketch with the Select tool:
+//   left click selects a line, circle or dimension; Shift or Ctrl adds a
+//   second one; dragging a point, a line or a circle moves or resizes it
 // Selection outside a sketch:
 //   left click on an edge, a face or a sketch selects it;
 //   Shift or Ctrl adds to the selection
@@ -67,6 +70,9 @@ public:
     void setSketchTool(SketchTool tool);
     SketchTool sketchTool() const { return m_tool; }
     Entity selectedEntity() const { return m_entity; }
+    // The entity added to the selection with Shift or Ctrl, for relations
+    // between two entities.
+    Entity secondEntity() const { return m_entity2; }
     void clearEntity();
 
     const std::vector<int>& selectedEdges() const { return m_selectedEdges; }
@@ -84,6 +90,8 @@ signals:
     void dimensionPlaced(const ctrl3d::core::SketchConstraint& dimension);
     void dimensionEditRequested(int constraintIndex);
     void entitySelected();
+    // Geometry of the edited sketch was dragged; the sketch is already solved.
+    void sketchEdited(const ctrl3d::core::Sketch& sketch);
     void deleteEntityRequested();
     // A sketch was clicked outside sketch mode.
     void sketchPicked(int sketchIndex, bool add);
@@ -95,6 +103,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
@@ -120,7 +129,11 @@ private:
     ctrl3d::core::Point2 snap(const ctrl3d::core::Point2& p, const QPointF& pos);
     void sketchClick(const QPointF& pos);
     void dimensionClick(const QPointF& pos);
-    void selectEntityAt(const QPointF& pos);
+    void selectEntityAt(const QPointF& pos, bool add);
+    void beginDrag(const QPointF& pos);
+    void continueDrag(const QPointF& pos);
+    void drawRelations(QPainter& painter, const PlaneFrame& frame,
+                       const ctrl3d::core::Sketch& sketch) const;
     std::optional<ctrl3d::core::PointRef> pointAt(const QPointF& pos) const;
     int lineAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
     int circleAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
@@ -171,6 +184,20 @@ private:
     std::optional<ctrl3d::core::PointRef> m_dimensionFirst;        // first point of a distance
     std::optional<ctrl3d::core::SketchConstraint> m_pendingDimension;  // waiting for placement
     Entity m_entity;
+    Entity m_entity2;
+
+    // Geometry being dragged with the Select tool.
+    struct Drag {
+        enum class Kind { None, Point, Line, Circle };
+        Kind kind = Kind::None;
+        ctrl3d::core::PointRef point;
+        int index = -1;
+        ctrl3d::core::Sketch start;   // the sketch when the button went down
+        ctrl3d::core::Point2 from;    // where the drag started, sketch coordinates
+        QPointF pressed;
+        bool moved = false;
+    };
+    Drag m_drag;
     std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
     int m_selectedFace = -1;

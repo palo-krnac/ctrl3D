@@ -162,6 +162,135 @@ bool evaluate(const Sketch& sketch, const System& system, const std::vector<doub
                 row.add(a, axis, -s);
                 break;
             }
+            case ConstraintType::Parallel:
+            case ConstraintType::Perpendicular:
+            case ConstraintType::Equal: {
+                const bool onSecond = constraint.entity2 >= 0 &&
+                                      constraint.entity2 < static_cast<int>(sketch.lines.size());
+                if (!onLine || !onSecond) {
+                    return false;
+                }
+                const int a = system.lineStart[constraint.entity];
+                const int b = system.lineEnd[constraint.entity];
+                const int c2 = system.lineStart[constraint.entity2];
+                const int d = system.lineEnd[constraint.entity2];
+                const double ux = coordinate(x, b, 0) - coordinate(x, a, 0);
+                const double uy = coordinate(x, b, 1) - coordinate(x, a, 1);
+                const double vx = coordinate(x, d, 0) - coordinate(x, c2, 0);
+                const double vy = coordinate(x, d, 1) - coordinate(x, c2, 1);
+                const double lu = std::max(std::hypot(ux, uy), 1e-12);
+                const double lv = std::max(std::hypot(vx, vy), 1e-12);
+                if (constraint.type == ConstraintType::Equal) {
+                    row.residual = lu - lv;
+                    row.add(b, 0, ux / lu);
+                    row.add(b, 1, uy / lu);
+                    row.add(a, 0, -ux / lu);
+                    row.add(a, 1, -uy / lu);
+                    row.add(d, 0, -vx / lv);
+                    row.add(d, 1, -vy / lv);
+                    row.add(c2, 0, vx / lv);
+                    row.add(c2, 1, vy / lv);
+                } else if (constraint.type == ConstraintType::Parallel) {
+                    // Cross product scaled by the longer line, so the residual is a
+                    // distance; the scale is treated as constant within a step.
+                    const double scale = std::max(lu, lv);
+                    row.residual = (ux * vy - uy * vx) / scale;
+                    row.add(b, 0, vy / scale);
+                    row.add(a, 0, -vy / scale);
+                    row.add(b, 1, -vx / scale);
+                    row.add(a, 1, vx / scale);
+                    row.add(d, 1, ux / scale);
+                    row.add(c2, 1, -ux / scale);
+                    row.add(d, 0, -uy / scale);
+                    row.add(c2, 0, uy / scale);
+                } else {
+                    const double scale = std::max(lu, lv);
+                    row.residual = (ux * vx + uy * vy) / scale;
+                    row.add(b, 0, vx / scale);
+                    row.add(a, 0, -vx / scale);
+                    row.add(b, 1, vy / scale);
+                    row.add(a, 1, -vy / scale);
+                    row.add(d, 0, ux / scale);
+                    row.add(c2, 0, -ux / scale);
+                    row.add(d, 1, uy / scale);
+                    row.add(c2, 1, -uy / scale);
+                }
+                break;
+            }
+            case ConstraintType::EqualRadius: {
+                const int count = static_cast<int>(system.circleRadius.size());
+                if (constraint.entity < 0 || constraint.entity >= count ||
+                    constraint.entity2 < 0 || constraint.entity2 >= count) {
+                    return false;
+                }
+                const int r1 = system.circleRadius[constraint.entity];
+                const int r2 = system.circleRadius[constraint.entity2];
+                row.residual = x[static_cast<std::size_t>(r1)] - x[static_cast<std::size_t>(r2)];
+                row.gradient.emplace_back(r1, 1.0);
+                row.gradient.emplace_back(r2, -1.0);
+                break;
+            }
+            case ConstraintType::Concentric:
+            case ConstraintType::Coincident: {
+                int a = -2;
+                int b = -2;
+                if (constraint.type == ConstraintType::Concentric) {
+                    const int count = static_cast<int>(system.circleCenter.size());
+                    if (constraint.entity >= 0 && constraint.entity < count &&
+                        constraint.entity2 >= 0 && constraint.entity2 < count) {
+                        a = system.circleCenter[constraint.entity];
+                        b = system.circleCenter[constraint.entity2];
+                    }
+                } else {
+                    a = variableOf(system, constraint.a);
+                    b = variableOf(system, constraint.b);
+                }
+                if (a == -2 || b == -2) {
+                    return false;
+                }
+                // Two residuals: one per axis.
+                for (int axis = 0; axis < 2; ++axis) {
+                    Row part;
+                    part.residual = coordinate(x, b, axis) - coordinate(x, a, axis);
+                    if (a != b) {
+                        part.add(b, axis, 1.0);
+                        part.add(a, axis, -1.0);
+                    }
+                    if (axis == 0) {
+                        rows.push_back(std::move(part));
+                    } else {
+                        row = std::move(part);
+                    }
+                }
+                break;
+            }
+            case ConstraintType::Tangent: {
+                if (!onLine || constraint.entity2 < 0 ||
+                    constraint.entity2 >= static_cast<int>(system.circleRadius.size())) {
+                    return false;
+                }
+                const int a = system.lineStart[constraint.entity];
+                const int b = system.lineEnd[constraint.entity];
+                const int centre = system.circleCenter[constraint.entity2];
+                const int r = system.circleRadius[constraint.entity2];
+                const double ux = coordinate(x, b, 0) - coordinate(x, a, 0);
+                const double uy = coordinate(x, b, 1) - coordinate(x, a, 1);
+                const double wx = coordinate(x, centre, 0) - coordinate(x, a, 0);
+                const double wy = coordinate(x, centre, 1) - coordinate(x, a, 1);
+                const double length = std::max(std::hypot(ux, uy), 1e-12);
+                // Signed distance of the centre from the line; the centre stays on
+                // its side. The line length is treated as constant within a step.
+                const double s = signs.sign[c] / length;
+                row.residual = s * (ux * wy - uy * wx) - x[static_cast<std::size_t>(r)];
+                row.add(b, 0, s * wy);
+                row.add(b, 1, -s * wx);
+                row.add(a, 0, s * (-wy + uy));
+                row.add(a, 1, s * (wx - ux));
+                row.add(centre, 0, -s * uy);
+                row.add(centre, 1, s * ux);
+                row.gradient.emplace_back(r, -1.0);
+                break;
+            }
         }
         rows.push_back(std::move(row));
     }
@@ -252,14 +381,23 @@ double measure(const Sketch& sketch, const SketchConstraint& dimension) {
             return std::abs(pointOf(sketch, dimension.b).x - pointOf(sketch, dimension.a).x);
         case ConstraintType::DistanceY:
             return std::abs(pointOf(sketch, dimension.b).y - pointOf(sketch, dimension.a).y);
-        case ConstraintType::Horizontal:
-        case ConstraintType::Vertical:
+        default:
             break;
     }
     return 0.0;
 }
 
-bool solve(Sketch& sketch, double tolerance) {
+namespace {
+
+// What a drag holds on to while the rest of the sketch adapts.
+struct Pins {
+    std::vector<PointRef> points;
+    int circle = -1;  // circle whose radius is held
+};
+
+constexpr double kPinnedWeight = 1e-6;
+
+bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
     if (sketch.constraints.empty()) {
         return true;
     }
@@ -272,6 +410,22 @@ bool solve(Sketch& sketch, double tolerance) {
     System system = buildSystem(sketch);
     std::vector<double>& x = system.x;
 
+    // Held variables get a tiny weight, so the solver moves everything else
+    // first and gives way on them only when nothing else can.
+    std::vector<double> weight(x.size(), 1.0);
+    if (pins != nullptr) {
+        for (const PointRef& ref : pins->points) {
+            const int variable = variableOf(system, ref);
+            if (variable >= 0) {
+                weight[static_cast<std::size_t>(variable)] = kPinnedWeight;
+                weight[static_cast<std::size_t>(variable) + 1] = kPinnedWeight;
+            }
+        }
+        if (pins->circle >= 0 && pins->circle < static_cast<int>(system.circleRadius.size())) {
+            weight[static_cast<std::size_t>(system.circleRadius[pins->circle])] = kPinnedWeight;
+        }
+    }
+
     // A distance dimension keeps its points on the sides they started on.
     Signs signs;
     for (const SketchConstraint& constraint : sketch.constraints) {
@@ -280,13 +434,23 @@ bool solve(Sketch& sketch, double tolerance) {
             sign = pointOf(sketch, constraint.b).x < pointOf(sketch, constraint.a).x ? -1.0 : 1.0;
         } else if (constraint.type == ConstraintType::DistanceY) {
             sign = pointOf(sketch, constraint.b).y < pointOf(sketch, constraint.a).y ? -1.0 : 1.0;
+        } else if (constraint.type == ConstraintType::Tangent &&
+                   constraint.entity >= 0 &&
+                   constraint.entity < static_cast<int>(sketch.lines.size()) &&
+                   constraint.entity2 >= 0 &&
+                   constraint.entity2 < static_cast<int>(sketch.circles.size())) {
+            const SketchLine& line = sketch.lines[static_cast<std::size_t>(constraint.entity)];
+            const Point2& centre = sketch.circles[static_cast<std::size_t>(constraint.entity2)].center;
+            const double cross = (line.b.x - line.a.x) * (centre.y - line.a.y) -
+                                 (line.b.y - line.a.y) * (centre.x - line.a.x);
+            sign = cross < 0.0 ? -1.0 : 1.0;
         }
         signs.sign.push_back(sign);
     }
 
     std::vector<Row> rows;
     bool converged = false;
-    for (int iteration = 0; iteration < 60; ++iteration) {
+    for (int iteration = 0; iteration < 100; ++iteration) {
         if (!evaluate(sketch, system, x, signs, rows)) {
             return false;
         }
@@ -310,7 +474,7 @@ bool solve(Sketch& sketch, double tolerance) {
                 for (const auto& [vi, di] : rows[i].gradient) {
                     for (const auto& [vj, dj] : rows[j].gradient) {
                         if (vi == vj) {
-                            sum += di * dj;
+                            sum += di * dj * weight[static_cast<std::size_t>(vi)];
                         }
                     }
                 }
@@ -324,7 +488,8 @@ bool solve(Sketch& sketch, double tolerance) {
         }
         for (std::size_t i = 0; i < m; ++i) {
             for (const auto& [variable, derivative] : rows[i].gradient) {
-                x[static_cast<std::size_t>(variable)] += derivative * rhs[i];
+                x[static_cast<std::size_t>(variable)] +=
+                    weight[static_cast<std::size_t>(variable)] * derivative * rhs[i];
             }
         }
     }
@@ -349,6 +514,89 @@ bool solve(Sketch& sketch, double tolerance) {
         sketch.circles[i].center = point(system.circleCenter[i]);
         sketch.circles[i].radius = x[static_cast<std::size_t>(system.circleRadius[i])];
     }
+    return true;
+}
+
+}  // namespace
+
+bool solve(Sketch& sketch, double tolerance) {
+    return solveWith(sketch, tolerance, nullptr);
+}
+
+bool dragPoint(Sketch& sketch, const PointRef& point, const Point2& target) {
+    if (point.kind == PointKind::Origin) {
+        return false;
+    }
+    const Point2 from = pointOf(sketch, point);
+    if (near(from, {0.0, 0.0})) {
+        return false;  // points on the origin stay there
+    }
+    Sketch moved = sketch;
+    // Everything that sits on the dragged point moves with it.
+    const auto follow = [&](Point2& p) {
+        if (near(p, from)) {
+            p = target;
+        }
+    };
+    for (SketchLine& line : moved.lines) {
+        follow(line.a);
+        follow(line.b);
+    }
+    for (SketchCircle& circle : moved.circles) {
+        follow(circle.center);
+    }
+    Pins pins;
+    pins.points.push_back(point);
+    if (!solveWith(moved, 1e-7, &pins)) {
+        return false;
+    }
+    sketch = std::move(moved);
+    return true;
+}
+
+bool dragLine(Sketch& sketch, int line, const Point2& delta) {
+    if (line < 0 || line >= static_cast<int>(sketch.lines.size())) {
+        return false;
+    }
+    const SketchLine original = sketch.lines[static_cast<std::size_t>(line)];
+    if (near(original.a, {0.0, 0.0}) || near(original.b, {0.0, 0.0})) {
+        return false;
+    }
+    Sketch moved = sketch;
+    const auto follow = [&](Point2& p) {
+        if (near(p, original.a) || near(p, original.b)) {
+            p = {p.x + delta.x, p.y + delta.y};
+        }
+    };
+    for (SketchLine& other : moved.lines) {
+        follow(other.a);
+        follow(other.b);
+    }
+    for (SketchCircle& circle : moved.circles) {
+        follow(circle.center);
+    }
+    Pins pins;
+    pins.points.push_back({PointKind::LineStart, line});
+    pins.points.push_back({PointKind::LineEnd, line});
+    if (!solveWith(moved, 1e-7, &pins)) {
+        return false;
+    }
+    sketch = std::move(moved);
+    return true;
+}
+
+bool dragCircle(Sketch& sketch, int circle, double radius) {
+    if (circle < 0 || circle >= static_cast<int>(sketch.circles.size()) || radius <= 0.0) {
+        return false;
+    }
+    Sketch moved = sketch;
+    moved.circles[static_cast<std::size_t>(circle)].radius = radius;
+    Pins pins;
+    pins.circle = circle;
+    if (!solveWith(moved, 1e-7, &pins)) {
+        return false;
+    }
+    sketch = std::move(moved);
     return true;
 }
 

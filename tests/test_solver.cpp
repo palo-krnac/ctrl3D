@@ -171,3 +171,147 @@ TEST_CASE("removing an entity drops its constraints and renumbers the rest") {
     removeLine(sketch, 42);  // ignored
     CHECK(sketch.lines.size() == 3);
 }
+
+namespace {
+
+SketchConstraint relation(ConstraintType type, int first, int second) {
+    SketchConstraint constraint;
+    constraint.type = type;
+    constraint.entity = first;
+    constraint.entity2 = second;
+    return constraint;
+}
+
+double lengthOf(const SketchLine& line) {
+    return std::hypot(line.b.x - line.a.x, line.b.y - line.a.y);
+}
+
+double crossOf(const SketchLine& u, const SketchLine& v) {
+    return (u.b.x - u.a.x) * (v.b.y - v.a.y) - (u.b.y - u.a.y) * (v.b.x - v.a.x);
+}
+
+double dotOf(const SketchLine& u, const SketchLine& v) {
+    return (u.b.x - u.a.x) * (v.b.x - v.a.x) + (u.b.y - u.a.y) * (v.b.y - v.a.y);
+}
+
+}  // namespace
+
+TEST_CASE("parallel, perpendicular and equal relations between lines") {
+    Sketch sketch;
+    sketch.lines = {{{10, 10}, {60, 14}}, {{12, 40}, {55, 30}}, {{80, 5}, {84, 50}}};
+    sketch.constraints.push_back(relation(ConstraintType::Parallel, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::Perpendicular, 0, 2));
+    sketch.constraints.push_back(relation(ConstraintType::Equal, 0, 1));
+    REQUIRE(solve(sketch));
+    CHECK(crossOf(sketch.lines[0], sketch.lines[1]) == Approx(0.0).margin(1e-4));
+    CHECK(dotOf(sketch.lines[0], sketch.lines[2]) == Approx(0.0).margin(1e-4));
+    CHECK(lengthOf(sketch.lines[0]) == Approx(lengthOf(sketch.lines[1])).margin(1e-5));
+    // The second line still points the same way as the first.
+    CHECK(dotOf(sketch.lines[0], sketch.lines[1]) > 0.0);
+}
+
+TEST_CASE("concentric and equal radius relations between circles") {
+    Sketch sketch;
+    sketch.circles = {{{20, 20}, 10}, {{24, 17}, 4}, {{60, 20}, 7}};
+    sketch.constraints.push_back(relation(ConstraintType::Concentric, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::EqualRadius, 0, 2));
+    REQUIRE(solve(sketch));
+    CHECK(sketch.circles[0].center.x == Approx(sketch.circles[1].center.x).margin(1e-6));
+    CHECK(sketch.circles[0].center.y == Approx(sketch.circles[1].center.y).margin(1e-6));
+    CHECK(sketch.circles[0].radius == Approx(sketch.circles[2].radius).margin(1e-6));
+    CHECK(sketch.circles[1].radius == Approx(4.0));
+}
+
+TEST_CASE("a line becomes tangent to a circle") {
+    Sketch sketch;
+    sketch.lines = {{{-30, 14}, {40, 16}}};
+    sketch.circles = {{{5, 2}, 10}};
+    sketch.constraints.push_back(relation(ConstraintType::Tangent, 0, 0));
+    REQUIRE(solve(sketch));
+    const SketchLine& line = sketch.lines[0];
+    const Point2& centre = sketch.circles[0].center;
+    const double distance =
+        std::abs((line.b.x - line.a.x) * (centre.y - line.a.y) -
+                 (line.b.y - line.a.y) * (centre.x - line.a.x)) / lengthOf(line);
+    CHECK(distance == Approx(sketch.circles[0].radius).margin(1e-5));
+}
+
+TEST_CASE("coincident points are brought together and then stay together") {
+    Sketch sketch;
+    sketch.lines = {{{10, 10}, {50, 12}}, {{53, 9}, {70, 40}}};
+    SketchConstraint join;
+    join.type = ConstraintType::Coincident;
+    join.a = {PointKind::LineEnd, 0};
+    join.b = {PointKind::LineStart, 1};
+    sketch.constraints.push_back(join);
+    REQUIRE(solve(sketch));
+    CHECK(sketch.lines[0].b.x == Approx(sketch.lines[1].a.x).margin(1e-6));
+    CHECK(sketch.lines[0].b.y == Approx(sketch.lines[1].a.y).margin(1e-6));
+    REQUIRE(solve(sketch));  // the now redundant constraint does no harm
+}
+
+TEST_CASE("dragging a rectangle corner follows the cursor and keeps the shape") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(dragPoint(sketch, {PointKind::LineEnd, 1}, {75.0, 52.0}));  // top right corner
+    CHECK(sketch.lines[1].b.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[1].b.y == Approx(52.0).margin(1e-3));
+    // Still a rectangle with the opposite corner in place.
+    CHECK(sketch.lines[0].a.x == Approx(10.0).margin(1e-3));
+    CHECK(sketch.lines[0].a.y == Approx(10.0).margin(1e-3));
+    CHECK(sketch.lines[0].b.y == Approx(sketch.lines[0].a.y).margin(1e-6));
+    CHECK(sketch.lines[2].a.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[3].a.x == Approx(sketch.lines[3].b.x).margin(1e-6));
+}
+
+TEST_CASE("a dimension holds while a point is dragged") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    sketch.constraints.push_back(dimension(ConstraintType::Length, 0, 50.0));
+    REQUIRE(dragPoint(sketch, {PointKind::LineEnd, 1}, {90.0, 55.0}));
+    CHECK(lengthOf(sketch.lines[0]) == Approx(50.0).margin(1e-5));
+    CHECK(sketch.lines[1].b.y == Approx(55.0).margin(1e-3));
+}
+
+TEST_CASE("dragging a line moves it, dragging a circle changes its radius") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(dragLine(sketch, 1, {15.0, 0.0}));  // right side
+    CHECK(sketch.lines[1].a.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[0].b.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[3].a.x == Approx(10.0).margin(1e-3));
+
+    Sketch circles;
+    circles.circles = {{{0, 0}, 10}, {{40, 0}, 5}};
+    circles.constraints.push_back(relation(ConstraintType::EqualRadius, 0, 1));
+    REQUIRE(dragCircle(circles, 0, 8.0));
+    CHECK(circles.circles[0].radius == Approx(8.0).margin(1e-3));
+    CHECK(circles.circles[1].radius == Approx(8.0).margin(1e-3));
+
+    Sketch fixed;
+    fixed.circles = {{{0, 0}, 10}};
+    fixed.constraints.push_back(dimension(ConstraintType::Diameter, 0, 20.0));
+    REQUIRE(dragCircle(fixed, 0, 14.0));
+    CHECK(fixed.circles[0].radius == Approx(10.0).margin(1e-5));  // the dimension wins
+}
+
+TEST_CASE("points on the origin cannot be dragged") {
+    Sketch sketch;
+    sketch.lines = {{{0, 0}, {30, 0}}};
+    CHECK_FALSE(dragPoint(sketch, {PointKind::LineStart, 0}, {5.0, 5.0}));
+    CHECK(sketch.lines[0].a.x == 0.0);
+}
+
+TEST_CASE("removing an entity drops and renumbers relations") {
+    Sketch sketch;
+    sketch.lines = {{{0, 5}, {10, 5}}, {{0, 10}, {10, 11}}, {{0, 20}, {10, 22}}};
+    sketch.circles = {{{5, 5}, 2}, {{20, 5}, 3}};
+    sketch.constraints.push_back(relation(ConstraintType::Parallel, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::Parallel, 1, 2));
+    sketch.constraints.push_back(relation(ConstraintType::Tangent, 2, 1));
+    removeLine(sketch, 0);
+    REQUIRE(sketch.constraints.size() == 2);
+    CHECK(sketch.constraints[0].entity == 0);
+    CHECK(sketch.constraints[0].entity2 == 1);
+    CHECK(sketch.constraints[1].entity == 1);
+    CHECK(sketch.constraints[1].entity2 == 1);  // a circle index, untouched
+    removeCircle(sketch, 0);
+    CHECK(sketch.constraints[1].entity2 == 0);
+}
