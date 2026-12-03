@@ -5,6 +5,7 @@
 
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLineF>
 #include <QMatrix3x3>
 #include <QMouseEvent>
 #include <QPainter>
@@ -96,12 +97,24 @@ void drawArrow(QPainter& painter, const QPointF& tip, const QPointF& from) {
 }
 
 bool sameRef(const PointRef& a, const PointRef& b) {
-    return a.kind == b.kind && (a.kind == PointKind::Origin || a.index == b.index);
+    if (a.kind != b.kind) {
+        return false;
+    }
+    if (a.kind == PointKind::Fixed) {
+        return a.at.x == b.at.x && a.at.y == b.at.y;
+    }
+    return a.kind == PointKind::Origin || a.index == b.index;
 }
 
 }  // namespace
 
 Viewport::Viewport(QWidget* parent) : QWidget(parent) {
+    m_settle.setSingleShot(true);
+    m_settle.setInterval(180);
+    connect(&m_settle, &QTimer::timeout, this, [this] {
+        m_fast = false;
+        invalidate();
+    });
     setMinimumSize(320, 240);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
@@ -191,6 +204,73 @@ void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
         zoomToFit();
     }
     invalidate();
+    if (m_inSketch) {
+        collectModelPoints();
+    }
+}
+
+void Viewport::beginFastView() {
+    if (m_mesh.indices.size() / 3 < 40000) {
+        return;  // small models render at full quality fast enough
+    }
+    m_fast = true;
+    m_settle.start();
+}
+
+void Viewport::setMarkedFaces(std::vector<int> faces) {
+    if (faces != m_markedFaces) {
+        m_markedFaces = std::move(faces);
+        invalidate();
+    }
+}
+
+void Viewport::collectModelPoints() {
+    m_modelPoints.clear();
+    const PlaneFrame& frame = m_sketchFrame;
+    const auto add = [&](const Point2& p) {
+        for (const Point2& other : m_modelPoints) {
+            if (std::hypot(other.x - p.x, other.y - p.y) < 1e-6) {
+                return;
+            }
+        }
+        if (std::hypot(p.x, p.y) > 1e-6) {  // the origin is a point already
+            m_modelPoints.push_back(p);
+        }
+    };
+    for (const std::vector<float>& line : m_mesh.edges) {
+        if (line.size() < 6 || m_modelPoints.size() > 2000) {
+            continue;
+        }
+        const std::size_t count = line.size() / 3;
+        const auto at = [&](std::size_t k) {
+            return QVector3D(line[k * 3], line[k * 3 + 1], line[k * 3 + 2]);
+        };
+        const auto inPlane = [&](const QVector3D& p) {
+            return std::abs(QVector3D::dotProduct(p, frame.normal) - frame.offset) < 1e-3f;
+        };
+        const auto toSketch = [&](const QVector3D& p) {
+            return Point2{QVector3D::dotProduct(p, frame.x), QVector3D::dotProduct(p, frame.y)};
+        };
+        const QVector3D first = at(0), last = at(count - 1);
+        if (inPlane(first)) {
+            add(toSketch(first));
+        }
+        if (inPlane(last)) {
+            add(toSketch(last));
+        }
+        // A closed round edge in the plane: its centre.
+        if (count >= 8 && (first - last).length() < 1e-4f) {
+            bool flat = true;
+            QVector3D sum;
+            for (std::size_t k = 0; k + 1 < count; ++k) {
+                flat = flat && inPlane(at(k));
+                sum += at(k);
+            }
+            if (flat) {
+                add(toSketch(sum / static_cast<float>(count - 1)));
+            }
+        }
+    }
 }
 
 void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
@@ -318,6 +398,7 @@ Viewport::PlaneFrame Viewport::frameOf(const Sketch& sketch) {
 void Viewport::beginSketch(const Sketch& planeInfo) {
     m_inSketch = true;
     m_sketchFrame = frameOf(planeInfo);
+    collectModelPoints();
     m_anchor.reset();
     m_arcStart.reset();
     m_chainStart.reset();
@@ -425,6 +506,7 @@ Point2 Viewport::snap(const Point2& p, const QPointF& pos) {
     if (m_chainStart) {
         targets.push_back(*m_chainStart);
     }
+    targets.insert(targets.end(), m_modelPoints.begin(), m_modelPoints.end());
     double best = kSnapPixels;
     std::optional<Point2> found;
     for (const Point2& target : targets) {
@@ -610,6 +692,20 @@ std::optional<PointRef> Viewport::pointAt(const QPointF& pos) const {
         consider(PointKind::ArcEnd, i);
         consider(PointKind::ArcCenter, i);
     }
+    if (found) {
+        return found;  // the sketch's own points win
+    }
+    for (const Point2& p : m_modelPoints) {
+        const QPointF screen = projectSketch(m_sketchFrame, p);
+        const double distance = std::hypot(screen.x() - pos.x(), screen.y() - pos.y());
+        if (distance < best) {
+            best = distance;
+            PointRef ref;
+            ref.kind = PointKind::Fixed;
+            ref.at = p;
+            found = ref;
+        }
+    }
     return found;
 }
 
@@ -723,7 +819,7 @@ void Viewport::beginDrag(const QPointF& pos) {
         return;
     }
     const auto point = pointAt(pos);
-    if (point && point->kind != PointKind::Origin) {
+    if (point && point->kind != PointKind::Origin && point->kind != PointKind::Fixed) {
         m_drag.kind = Drag::Kind::Point;
         m_drag.point = *point;
     } else if (!point && m_entity.kind == Entity::Kind::Line) {
@@ -886,7 +982,14 @@ void Viewport::pick(const QPointF& pos, bool add) {
         }
     }
 
-    const float factor = static_cast<float>(m_factor);
+    if (m_fast || m_frameDirty) {
+        // Pick against a full quality picture of the current view.
+        m_fast = false;
+        renderFrame();
+        m_frameDirty = false;
+        update();
+    }
+    const float factor = m_frameFactor;
     const ctrl3d::view::Camera cam = camera(factor);
     const float fx = static_cast<float>(pos.x()) * factor;
     const float fy = static_cast<float>(pos.y()) * factor;
@@ -987,12 +1090,25 @@ void Viewport::renderFrame() {
     style.solidDark = dark ? 0xFF4A4A4A : 0xFF7A7A7A;
     style.solidLight = dark ? 0xFFC8C8C8 : 0xFFEDEDED;
     style.edge = dark ? 0xFF000000 : 0xFF151515;
-    style.edgeWidth = m_factor;
 
-    m_frame.reset(width() * m_factor, height() * m_factor, style.background);
-    const ctrl3d::view::Camera cam = camera(static_cast<float>(m_factor));
-    ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame);
-    ctrl3d::view::renderEdges(m_mesh, cam, style, m_frame);
+    // While a big model is being turned, a coarser picture keeps it moving;
+    // the full quality one follows as soon as the mouse rests.
+    const std::size_t triangles = m_mesh.indices.size() / 3;
+    float factor = static_cast<float>(m_factor);
+    if (m_fast) {
+        factor = triangles > 400000 ? 0.5f : 1.0f;
+    }
+    m_frameFactor = factor;
+    m_frame.reset(static_cast<int>(width() * factor), static_cast<int>(height() * factor),
+                  style.background);
+    const ctrl3d::view::Camera cam = camera(factor);
+    ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame, m_markedFaces);
+    // The edges are drawn smooth by QPainter over the picture; here only
+    // which parts of them are visible is worked out.
+    m_edgeLines = ctrl3d::view::visibleEdgeLines(m_mesh, cam, m_frame);
+    for (float& value : m_edgeLines) {
+        value /= factor;
+    }
 
     if (m_frame.width <= 0 || m_frame.height <= 0) {
         m_image = QImage();
@@ -1000,7 +1116,7 @@ void Viewport::renderFrame() {
     }
     const QImage wrapped(reinterpret_cast<const uchar*>(m_frame.color.data()), m_frame.width,
                          m_frame.height, m_frame.width * 4, QImage::Format_RGB32);
-    m_image = m_factor > 1 ? wrapped.scaled(width(), height(), Qt::IgnoreAspectRatio,
+    m_image = factor != 1.0f ? wrapped.scaled(width(), height(), Qt::IgnoreAspectRatio,
                                             Qt::SmoothTransformation)
                            : wrapped.copy();
 }
@@ -1018,6 +1134,14 @@ void Viewport::paintEvent(QPaintEvent*) {
         painter.fillRect(rect(), Theme::background());
     }
     painter.setRenderHint(QPainter::Antialiasing);
+
+    // Model edges, antialiased.
+    painter.setPen(QPen(Theme::mode() == Theme::Mode::Dark ? QColor(0, 0, 0) : QColor(0x15, 0x15, 0x15),
+                        1.3, Qt::SolidLine, Qt::RoundCap));
+    for (std::size_t i = 0; i + 3 < m_edgeLines.size(); i += 4) {
+        painter.drawLine(QLineF(m_edgeLines[i], m_edgeLines[i + 1], m_edgeLines[i + 2],
+                                m_edgeLines[i + 3]));
+    }
 
     drawPlanes(painter);
     drawSelectedEdges(painter);
@@ -1137,6 +1261,12 @@ void Viewport::drawSketches(QPainter& painter) {
             painter.drawEllipse(projectSketch(frame, arc.b), 2.5, 2.5);
         }
         painter.setBrush(Qt::NoBrush);
+        // Points of the model that can be snapped to and dimensioned from.
+        painter.setPen(QPen(kDimensionColor, 1.0));
+        for (const Point2& p : m_modelPoints) {
+            const QPointF screen = projectSketch(frame, p);
+            painter.drawRect(QRectF(screen.x() - 2.5, screen.y() - 2.5, 5.0, 5.0));
+        }
         drawRelations(painter, frame, sketch);
 
         m_dimensionRects.assign(sketch.constraints.size(), QRectF());
@@ -1568,6 +1698,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
                 QQuaternion::fromAxisAndAngle(1, 0, 0, static_cast<float>(delta.y()) * 0.5f);
             m_rotation = (yaw * pitch * m_rotation).normalized();
         }
+        beginFastView();
         invalidate();
     }
 
@@ -1638,6 +1769,7 @@ void Viewport::wheelEvent(QWheelEvent* event) {
     const QPointF cursor = event->position() - center;
     m_pan = cursor - (cursor - m_pan) * factor;
     m_scale *= factor;
+    beginFastView();
     invalidate();
 }
 

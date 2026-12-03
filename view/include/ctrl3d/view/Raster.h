@@ -34,6 +34,7 @@ struct Style {
     std::uint32_t solidDark = 0xFF6E6E6E;   // faces turned away from the light
     std::uint32_t solidLight = 0xFFE4E4E4;  // faces turned to the light
     std::uint32_t selectedFace = 0xFF5B9BE6;
+    std::uint32_t markedFace = 0xFF5B9BE6;  // faces of the feature chosen in the tree
     std::uint32_t edge = 0xFF151515;
     int edgeWidth = 1;  // pixels; 2 when rendering at double size for smoothing
 };
@@ -48,12 +49,19 @@ struct Frame {
     void reset(int newWidth, int newHeight, std::uint32_t background);
 };
 
-// Draws the shaded faces; the face with id selectedFace (or -1) is tinted.
+// Draws the shaded faces; the face with id selectedFace (or -1) is tinted,
+// and so, more lightly, are the faces listed in markedFaces.
 void renderMesh(const geom::Mesh& mesh, const Camera& camera, const Style& style,
-                int selectedFace, Frame& frame);
+                int selectedFace, Frame& frame, const std::vector<int>& markedFaces = {});
 
 // Draws the visible parts of the edges over an already rendered frame.
 void renderEdges(const geom::Mesh& mesh, const Camera& camera, const Style& style, Frame& frame);
+
+// The visible parts of the edges as line pieces in frame pixels, four
+// numbers each (x1, y1, x2, y2), for a caller that draws its own smooth
+// lines over a frame rendered without edges.
+std::vector<float> visibleEdgeLines(const geom::Mesh& mesh, const Camera& camera,
+                                    const Frame& frame);
 
 // Face id under a pixel, or -1.
 int pickFace(const Frame& frame, int x, int y);

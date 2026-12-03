@@ -8,6 +8,7 @@
 #include <QQuaternion>
 #include <QRectF>
 #include <QString>
+#include <QTimer>
 #include <QVector3D>
 #include <QWidget>
 
@@ -57,6 +58,9 @@ public:
     void setSketches(std::vector<ctrl3d::core::Sketch> sketches, int activeIndex,
                      std::vector<int> highlighted);
     void setOptions(bool smoothing, bool gridSnap);
+    const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
+    // Faces to tint, for the feature chosen in the tree.
+    void setMarkedFaces(std::vector<int> faces);
     void refreshIcons();
 
     void setStandardView(StandardView view);
@@ -141,6 +145,10 @@ private:
     int dimensionAt(const QPointF& pos) const;
     void finishPendingDimension(const ctrl3d::core::Point2& label);
 
+    // Corners of the model that lie in the sketch plane, and centres of its
+    // round edges there: points to snap to and to dimension from.
+    void collectModelPoints();
+    void beginFastView();
     void buildOverlay();
     void placeOverlay();
     void pick(const QPointF& pos, bool add);
@@ -158,8 +166,14 @@ private:
     ctrl3d::geom::Mesh m_mesh;
     ctrl3d::view::Frame m_frame;
     QImage m_image;            // the rendered 3D picture at widget size
+    std::vector<float> m_edgeLines;  // visible model edges, widget pixels, x1 y1 x2 y2
+    std::vector<int> m_markedFaces;
+    std::vector<ctrl3d::core::Point2> m_modelPoints;
     bool m_frameDirty = true;
     int m_factor = 2;          // render scale: 2 smooths edges, 1 is faster
+    float m_frameFactor = 2.0f;  // scale the current picture was rendered at
+    bool m_fast = false;       // a coarse picture while a big model is turned
+    QTimer m_settle;           // brings the full quality picture back
     bool m_gridSnap = false;
 
     std::vector<ctrl3d::core::Sketch> m_sketches;

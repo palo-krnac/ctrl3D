@@ -76,6 +76,7 @@ const char* pointKindName(PointKind kind) {
         case PointKind::ArcStart:     return "ArcStart";
         case PointKind::ArcEnd:       return "ArcEnd";
         case PointKind::ArcCenter:    return "ArcCenter";
+        case PointKind::Fixed:        return "Fixed";
         case PointKind::Origin:       break;
     }
     return "Origin";
@@ -89,17 +90,28 @@ PointKind pointKindFrom(const std::string& name) {
     if (name == "ArcStart") return PointKind::ArcStart;
     if (name == "ArcEnd") return PointKind::ArcEnd;
     if (name == "ArcCenter") return PointKind::ArcCenter;
+    if (name == "Fixed") return PointKind::Fixed;
     throw FormatError("unknown point kind '" + name + "'");
 }
 
 json pointRefJson(const PointRef& ref) {
+    if (ref.kind == PointKind::Fixed) {
+        return {{"kind", pointKindName(ref.kind)}, {"index", -1}, {"at", {ref.at.x, ref.at.y}}};
+    }
     return {{"kind", pointKindName(ref.kind)}, {"index", ref.index}};
 }
 
 PointRef pointRefFrom(const json& value) {
     PointRef ref;
     ref.kind = pointKindFrom(value.at("kind").get<std::string>());
-    ref.index = value.at("index").get<int>();
+    ref.index = value.value("index", -1);
+    if (ref.kind == PointKind::Fixed) {
+        const json at = value.value("at", json::array());
+        if (!at.is_array() || at.size() != 2) {
+            throw FormatError("a fixed point needs its position");
+        }
+        ref.at = {at[0].get<double>(), at[1].get<double>()};
+    }
     return ref;
 }
 
@@ -179,7 +191,8 @@ Sketch sketchFrom(const json& value) {
                            ref.kind == PointKind::ArcCenter;
         const int count = onArc ? arcCount
                           : ref.kind == PointKind::CircleCenter ? circleCount : lineCount;
-        if (ref.kind != PointKind::Origin && (ref.index < 0 || ref.index >= count)) {
+        if (ref.kind != PointKind::Origin && ref.kind != PointKind::Fixed &&
+            (ref.index < 0 || ref.index >= count)) {
             throw FormatError("a dimension refers to a point that does not exist");
         }
     };
