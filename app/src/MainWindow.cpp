@@ -180,6 +180,8 @@ QWidget* MainWindow::buildRibbon() {
     m_lineAction = makeAction("line", tr("Čiara"), tr("Čiara: klikaj body, pravé tlačidlo ukončí"));
     m_rectangleAction = makeAction("rectangle", tr("Obdĺžnik"), tr("Obdĺžnik: dva protiľahlé rohy"));
     m_circleAction = makeAction("circle", tr("Kružnica"), tr("Kružnica: stred a bod na obvode"));
+    m_arcAction = makeAction("arc", tr("Oblúk"),
+                             tr("Oblúk: stred, začiatok a koniec; smer určíš pohybom myši"));
     m_dimensionAction = makeAction(
         "dimensions", tr("Inteligentná kóta"),
         tr("Kóta: klikni na čiaru, kružnicu alebo dva body, potom umiestni text a zadaj hodnotu"));
@@ -190,6 +192,7 @@ QWidget* MainWindow::buildRibbon() {
                  {m_lineAction, Viewport::SketchTool::Line},
                  {m_rectangleAction, Viewport::SketchTool::Rectangle},
                  {m_circleAction, Viewport::SketchTool::Circle},
+                 {m_arcAction, Viewport::SketchTool::Arc},
                  {m_dimensionAction, Viewport::SketchTool::Dimension}};
     for (const auto& item : tools) {
         item.action->setCheckable(true);
@@ -234,6 +237,12 @@ QWidget* MainWindow::buildRibbon() {
     sketch->addAction(m_lineAction);
     sketch->addAction(m_rectangleAction);
     sketch->addAction(m_circleAction);
+    sketch->addAction(m_arcAction);
+    QAction* sketchFillet = makeAction(
+        "sketch-fillet", tr("Zaoblenie rohu"),
+        tr("Zaobliť roh skice: vyber dve čiary, ktoré sa stretávajú (druhú so Shiftom)"));
+    connect(sketchFillet, &QAction::triggered, this, &MainWindow::filletSketchCorner);
+    sketch->addAction(sketchFillet);
     sketch->addSeparator();
     // Relations between the entities selected with the Select tool.
     const struct {
@@ -520,6 +529,7 @@ void MainWindow::updateActions() {
     m_lineAction->setChecked(sketching && tool == Viewport::SketchTool::Line);
     m_rectangleAction->setChecked(sketching && tool == Viewport::SketchTool::Rectangle);
     m_circleAction->setChecked(sketching && tool == Viewport::SketchTool::Circle);
+    m_arcAction->setChecked(sketching && tool == Viewport::SketchTool::Arc);
     m_dimensionAction->setChecked(sketching && tool == Viewport::SketchTool::Dimension);
     m_undoAction->setEnabled(m_history.canUndo());
     m_redoAction->setEnabled(m_history.canRedo());
@@ -725,11 +735,20 @@ void MainWindow::updateProperties() {
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
                 later([this, entity, value] { setEntitySize(entity, value); });
             });
+        } else if (entity.kind == Kind::Arc &&
+                   entity.index < static_cast<int>(sketch.arcs.size())) {
+            const auto& arc = sketch.arcs[static_cast<std::size_t>(entity.index)];
+            QDoubleSpinBox* spin = makeSpin(ctrl3d::core::radiusOf(arc), parent);
+            m_properties->addRow(tr("Polomer:"), spin);
+            connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
+                later([this, entity, value] { setEntitySize(entity, value); });
+            });
         }
-        // Relations of the selected line or circle, each with a remove button.
-        if (entity.kind == Kind::Line || entity.kind == Kind::Circle) {
-            const auto kind = entity.kind == Kind::Line ? ctrl3d::core::EntityKind::Line
-                                                        : ctrl3d::core::EntityKind::Circle;
+        // Relations of the selected line, circle or arc, each with a remove button.
+        if (entity.kind == Kind::Line || entity.kind == Kind::Circle || entity.kind == Kind::Arc) {
+            const auto kind = entity.kind == Kind::Line  ? ctrl3d::core::EntityKind::Line
+                              : entity.kind == Kind::Arc ? ctrl3d::core::EntityKind::Arc
+                                                         : ctrl3d::core::EntityKind::Circle;
             for (std::size_t c = 0; c < sketch.constraints.size(); ++c) {
                 const SketchConstraint& constraint = sketch.constraints[c];
                 if (constraint.isDimension()) {
@@ -752,7 +771,8 @@ void MainWindow::updateProperties() {
                     case ConstraintType::Equal:
                     case ConstraintType::EqualRadius:   name = tr("Rovnaké"); break;
                     case ConstraintType::Concentric:    name = tr("Sústredne"); break;
-                    case ConstraintType::Tangent:       name = tr("Dotyčnica"); break;
+                    case ConstraintType::Tangent:
+                    case ConstraintType::TangentArc:    name = tr("Dotyčnica"); break;
                     default:                            name = tr("Väzba"); break;
                 }
                 auto* remove = new QPushButton(tr("Odstrániť"), parent);
@@ -797,11 +817,11 @@ void MainWindow::updateProperties() {
             for (const SketchConstraint& constraint : sketch.constraints) {
                 dimensions += constraint.isDimension() ? 1 : 0;
             }
-            note(tr("Skica: %1 čiar, %2 kružníc, %3 kót.\n\nNástrojom Výber klikni na čiaru alebo "
+            note(tr("Skica: %1 čiar, %2 kružníc a oblúkov, %3 kót.\n\nNástrojom Výber klikni na čiaru alebo "
                     "kružnicu a zmeň jej rozmer tu, alebo použi Inteligentnú kótu. Body, čiary a "
                     "kružnice sa dajú ťahať myšou. Druhú entitu pre väzbu vyber so Shiftom.")
                      .arg(sketch.lines.size())
-                     .arg(sketch.circles.size())
+                     .arg(sketch.circles.size() + sketch.arcs.size())
                      .arg(dimensions));
         }
         return;
@@ -1049,6 +1069,7 @@ void MainWindow::deleteSelected() {
         switch (entity.kind) {
             case Viewport::Entity::Kind::Line:      ctrl3d::core::removeLine(sketch, entity.index); break;
             case Viewport::Entity::Kind::Circle:    ctrl3d::core::removeCircle(sketch, entity.index); break;
+            case Viewport::Entity::Kind::Arc:       ctrl3d::core::removeArc(sketch, entity.index); break;
             case Viewport::Entity::Kind::Dimension: ctrl3d::core::removeConstraint(sketch, entity.index); break;
             case Viewport::Entity::Kind::None:      break;
         }
@@ -1194,6 +1215,7 @@ void MainWindow::addRelation(ConstraintType type) {
     };
     const int lines = count(Kind::Line);
     const int circles = count(Kind::Circle);
+    const int arcs = count(Kind::Arc);
 
     Sketch sketch = *feature->sketch;
     const auto add = [&](ConstraintType kind, int entity, int entity2) {
@@ -1256,14 +1278,15 @@ void MainWindow::addRelation(ConstraintType type) {
             add(type, first.index, second.index);
             break;
         case ConstraintType::Tangent:
-            if (lines != 1 || circles != 1) {
-                hint = tr("Vyber čiaru a kružnicu (druhú so Shiftom).");
+            if (lines != 1 || circles + arcs != 1) {
+                hint = tr("Vyber čiaru a kružnicu alebo oblúk (druhú entitu so Shiftom).");
                 break;
             }
-            if (first.kind == Kind::Circle) {
+            if (first.kind != Kind::Line) {
                 std::swap(first, second);
             }
-            add(type, first.index, second.index);
+            add(arcs == 1 ? ConstraintType::TangentArc : ConstraintType::Tangent, first.index,
+                second.index);
             break;
         default:
             break;
@@ -1282,6 +1305,34 @@ void MainWindow::addRelation(ConstraintType type) {
     }
 }
 
+void MainWindow::filletSketchCorner() {
+    const Feature* feature = m_document.find(m_activeSketch);
+    using Kind = Viewport::Entity::Kind;
+    const Viewport::Entity first = m_viewport->selectedEntity();
+    const Viewport::Entity second = m_viewport->secondEntity();
+    if (feature == nullptr || !feature->sketch || first.kind != Kind::Line ||
+        second.kind != Kind::Line) {
+        statusBar()->showMessage(
+            tr("Zaoblenie rohu: nástrojom Výber klikni na jednu čiaru a so Shiftom na druhú."), 6000);
+        return;
+    }
+    bool accepted = false;
+    const double radius = QInputDialog::getDouble(this, tr("Zaoblenie rohu"), tr("Polomer (mm):"),
+                                                  5.0, 0.001, 1000000.0, 3, &accepted);
+    if (!accepted) {
+        return;
+    }
+    Sketch sketch = *feature->sketch;
+    if (!ctrl3d::core::filletCorner(sketch, first.index, second.index, radius)) {
+        statusBar()->showMessage(
+            tr("Roh sa nedá zaobliť: čiary sa musia stretávať v jednom bode a polomer sa musí zmestiť."),
+            6000);
+        return;
+    }
+    m_viewport->clearEntity();
+    commitSketch(std::move(sketch));
+}
+
 void MainWindow::appendToSketch(const Sketch& fragment) {
     const Feature* feature = m_document.find(m_activeSketch);
     if (feature == nullptr || !feature->sketch) {
@@ -1292,6 +1343,7 @@ void MainWindow::appendToSketch(const Sketch& fragment) {
     const int circleBase = static_cast<int>(sketch.circles.size());
     sketch.lines.insert(sketch.lines.end(), fragment.lines.begin(), fragment.lines.end());
     sketch.circles.insert(sketch.circles.end(), fragment.circles.begin(), fragment.circles.end());
+    sketch.arcs.insert(sketch.arcs.end(), fragment.arcs.begin(), fragment.arcs.end());
     for (SketchConstraint constraint : fragment.constraints) {
         constraint.entity += constraint.type == ConstraintType::Diameter ? circleBase : lineBase;
         sketch.constraints.push_back(constraint);
@@ -1307,6 +1359,7 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
     }
     bool accepted = false;
     const QString label = dimension.type == ConstraintType::Diameter ? tr("Priemer (mm):")
+                          : dimension.type == ConstraintType::Radius ? tr("Polomer (mm):")
                           : dimension.type == ConstraintType::Length ? tr("Dĺžka (mm):")
                                                                      : tr("Vzdialenosť (mm):");
     const double value = QInputDialog::getDouble(this, tr("Kóta"), label, dimension.value, 0.001,
@@ -1344,11 +1397,13 @@ void MainWindow::setEntitySize(Viewport::Entity entity, double value) {
     }
     const bool isLine = entity.kind == Viewport::Entity::Kind::Line;
     const bool isCircle = entity.kind == Viewport::Entity::Kind::Circle;
-    if (!isLine && !isCircle) {
+    const bool isArc = entity.kind == Viewport::Entity::Kind::Arc;
+    if (!isLine && !isCircle && !isArc) {
         return;
     }
     Sketch sketch = *feature->sketch;
-    const ConstraintType type = isLine ? ConstraintType::Length : ConstraintType::Diameter;
+    const ConstraintType type = isLine ? ConstraintType::Length
+                                : isArc ? ConstraintType::Radius : ConstraintType::Diameter;
 
     // Reuse the driving dimension of this entity when it has one.
     for (SketchConstraint& constraint : sketch.constraints) {
@@ -1382,6 +1437,15 @@ void MainWindow::setEntitySize(Viewport::Entity entity, double value) {
             return;
         }
         dimension.label = {circle.center.x + circle.radius * 1.5, circle.center.y + circle.radius * 1.2};
+    } else if (isArc && entity.index < static_cast<int>(sketch.arcs.size())) {
+        const auto& arc = sketch.arcs[static_cast<std::size_t>(entity.index)];
+        if (ctrl3d::core::radiusOf(arc) == value) {
+            return;
+        }
+        // Text beyond the middle of the arc.
+        const double mx = (arc.a.x + arc.b.x) / 2.0 - arc.center.x;
+        const double my = (arc.a.y + arc.b.y) / 2.0 - arc.center.y;
+        dimension.label = {arc.center.x + mx * 1.6, arc.center.y + my * 1.6};
     } else {
         return;
     }

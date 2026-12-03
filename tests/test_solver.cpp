@@ -315,3 +315,94 @@ TEST_CASE("removing an entity drops and renumbers relations") {
     removeCircle(sketch, 0);
     CHECK(sketch.constraints[1].entity2 == 0);
 }
+
+TEST_CASE("a slot made of two lines and two arcs is one profile") {
+    Sketch sketch;
+    // Bottom line left to right, right arc up, top line right to left, left arc down.
+    sketch.lines = {{{0, -5}, {20, -5}}, {{20, 5}, {0, 5}}};
+    sketch.arcs = {{{20, 0}, {20, -5}, {20, 5}}, {{0, 0}, {0, 5}, {0, -5}}};
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    const double expected = 20.0 * 10.0 + 3.14159265358979 * 25.0;
+    CHECK(area(profiles[0].outer) == Approx(expected).margin(1e-6));
+    REQUIRE(profiles[0].outer.edges.size() == 4);
+    // The outer boundary runs counter-clockwise, and so do both arcs.
+    for (const LoopEdge& edge : profiles[0].outer.edges) {
+        CHECK((!edge.isArc || edge.counterClockwise));
+    }
+
+    // A circle inside the slot becomes its hole; the slot inside a big circle is a hole itself.
+    sketch.circles = {{{10, 0}, 2}};
+    REQUIRE(findProfiles(sketch).size() == 1);
+    CHECK(findProfiles(sketch)[0].holes.size() == 1);
+    sketch.circles = {{{10, 0}, 60}};
+    const std::vector<Profile> nested = findProfiles(sketch);
+    REQUIRE(nested.size() == 1);
+    REQUIRE(nested[0].holes.size() == 1);
+    for (const LoopEdge& edge : nested[0].holes[0].edges) {
+        CHECK((!edge.isArc || !edge.counterClockwise));  // holes run clockwise
+    }
+    CHECK(area(nested[0].holes[0]) == Approx(expected).margin(1e-6));
+}
+
+TEST_CASE("a line and an arc close a half disc") {
+    Sketch sketch;
+    sketch.lines = {{{-10, 0}, {10, 0}}};
+    sketch.arcs = {{{0, 0}, {10, 0}, {-10, 0}}};
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    CHECK(area(profiles[0].outer) == Approx(3.14159265358979 * 50.0).margin(1e-6));
+}
+
+TEST_CASE("an arc keeps its ends on one circle and obeys a radius dimension") {
+    Sketch sketch;
+    sketch.arcs = {{{10, 10}, {20, 10}, {10, 21}}};  // ends at slightly different distances
+    REQUIRE(solve(sketch));
+    const SketchArc& arc = sketch.arcs[0];
+    CHECK(std::hypot(arc.a.x - arc.center.x, arc.a.y - arc.center.y) ==
+          Approx(std::hypot(arc.b.x - arc.center.x, arc.b.y - arc.center.y)).margin(1e-6));
+
+    sketch.constraints.push_back(dimension(ConstraintType::Radius, 0, 15.0));
+    REQUIRE(solve(sketch));
+    CHECK(radiusOf(sketch.arcs[0]) == Approx(15.0).margin(1e-6));
+    CHECK(std::hypot(sketch.arcs[0].b.x - sketch.arcs[0].center.x,
+                     sketch.arcs[0].b.y - sketch.arcs[0].center.y) == Approx(15.0).margin(1e-6));
+}
+
+TEST_CASE("a corner fillet stays tangent and follows its radius") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(filletCorner(sketch, 0, 1, 5.0));  // bottom right corner
+    REQUIRE(sketch.arcs.size() == 1);
+    CHECK(sketch.lines[0].b.x == Approx(55.0));
+    CHECK(sketch.lines[1].a.y == Approx(15.0));
+    CHECK(sketch.arcs[0].center.x == Approx(55.0));
+    CHECK(sketch.arcs[0].center.y == Approx(15.0));
+    REQUIRE(solve(sketch));
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    const double quarter = 3.14159265358979 * 25.0 / 4.0;
+    CHECK(area(profiles[0].outer) == Approx(50.0 * 30.0 - 25.0 + quarter).margin(1e-5));
+
+    // A bigger radius: the arc grows and still touches both lines.
+    sketch.constraints.back().value = 8.0;
+    REQUIRE(solve(sketch));
+    const SketchArc& arc = sketch.arcs[0];
+    CHECK(radiusOf(arc) == Approx(8.0).margin(1e-6));
+    CHECK(sketch.lines[0].a.y - arc.center.y == Approx(-8.0).margin(1e-5));  // bottom line below the centre
+    CHECK(sketch.lines[1].a.x - arc.center.x == Approx(8.0).margin(1e-5));   // right line beside it
+    CHECK(findProfiles(sketch).size() == 1);
+
+    Sketch tooBig = rectangle(0, 0, 10, 10);
+    tooBig.lines[0].a = {1, 0};  // off the origin
+    CHECK_FALSE(filletCorner(tooBig, 0, 1, 50.0));
+    CHECK_FALSE(filletCorner(tooBig, 0, 2, 2.0));  // opposite sides share no corner
+}
+
+TEST_CASE("removing an arc drops its dimension and tangency") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(filletCorner(sketch, 0, 1, 5.0));
+    const std::size_t before = sketch.constraints.size();
+    removeArc(sketch, 0);
+    CHECK(sketch.arcs.empty());
+    CHECK(sketch.constraints.size() == before - 3);
+}

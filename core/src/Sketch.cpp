@@ -31,12 +31,8 @@ Point2 boundaryPoint(const Loop& loop) {
     return loop.points.front();
 }
 
-bool contains(const Loop& loop, const Point2& p) {
-    if (loop.isCircle) {
-        return std::hypot(p.x - loop.center.x, p.y - loop.center.y) < loop.radius;
-    }
+bool insidePolygon(const std::vector<Point2>& pts, const Point2& p) {
     bool inside = false;
-    const auto& pts = loop.points;
     for (std::size_t i = 0, j = pts.size() - 1; i < pts.size(); j = i++) {
         const bool crosses = (pts[i].y > p.y) != (pts[j].y > p.y);
         if (crosses &&
@@ -47,12 +43,31 @@ bool contains(const Loop& loop, const Point2& p) {
     return inside;
 }
 
+bool contains(const Loop& loop, const Point2& p) {
+    if (loop.isCircle) {
+        return std::hypot(p.x - loop.center.x, p.y - loop.center.y) < loop.radius;
+    }
+    return insidePolygon(loop.edges.empty() ? loop.points : outline(loop), p);
+}
+
 void orient(Loop& loop, bool counterClockwise) {
     if (loop.isCircle) {
         return;
     }
-    if ((signedArea(loop.points) > 0.0) != counterClockwise) {
-        std::reverse(loop.points.begin(), loop.points.end());
+    if ((signedArea(outline(loop)) > 0.0) == counterClockwise) {
+        return;
+    }
+    const std::size_t n = loop.points.size();
+    std::reverse(loop.points.begin(), loop.points.end());
+    if (!loop.edges.empty()) {
+        // New edge k runs from old point n-1-k to old point n-2-k: old edge
+        // n-2-k travelled backwards.
+        std::vector<LoopEdge> edges(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            edges[k] = loop.edges[(2 * n - 2 - k) % n];
+            edges[k].counterClockwise = !edges[k].counterClockwise;
+        }
+        loop.edges = std::move(edges);
     }
 }
 
@@ -67,11 +82,14 @@ EntityKind firstEntityKind(ConstraintType type) {
         case ConstraintType::Perpendicular:
         case ConstraintType::Equal:
         case ConstraintType::Tangent:
+        case ConstraintType::TangentArc:
             return EntityKind::Line;
         case ConstraintType::Diameter:
         case ConstraintType::EqualRadius:
         case ConstraintType::Concentric:
             return EntityKind::Circle;
+        case ConstraintType::Radius:
+            return EntityKind::Arc;
         case ConstraintType::DistanceX:
         case ConstraintType::DistanceY:
         case ConstraintType::Coincident:
@@ -90,6 +108,8 @@ EntityKind secondEntityKind(ConstraintType type) {
         case ConstraintType::Concentric:
         case ConstraintType::Tangent:
             return EntityKind::Circle;
+        case ConstraintType::TangentArc:
+            return EntityKind::Arc;
         default:
             break;
     }
@@ -104,13 +124,20 @@ bool usesPoints(ConstraintType type) {
 namespace {
 
 // Drops constraints that use entity 'index' of the given kind and shifts
-// higher indices down by one. isLine selects lines, otherwise circles.
-void forgetEntity(Sketch& sketch, int index, bool isLine) {
-    const EntityKind kind = isLine ? EntityKind::Line : EntityKind::Circle;
+// higher indices down by one.
+void forgetEntity(Sketch& sketch, int index, EntityKind kind) {
     const auto pointOnEntity = [&](const PointRef& ref) {
-        const bool onLine = ref.kind == PointKind::LineStart || ref.kind == PointKind::LineEnd;
-        const bool onCircle = ref.kind == PointKind::CircleCenter;
-        return (isLine ? onLine : onCircle) ? ref.index : -1;
+        EntityKind owner = EntityKind::None;
+        switch (ref.kind) {
+            case PointKind::LineStart:
+            case PointKind::LineEnd:      owner = EntityKind::Line; break;
+            case PointKind::CircleCenter: owner = EntityKind::Circle; break;
+            case PointKind::ArcStart:
+            case PointKind::ArcEnd:
+            case PointKind::ArcCenter:    owner = EntityKind::Arc; break;
+            case PointKind::Origin:       break;
+        }
+        return owner == kind ? ref.index : -1;
     };
 
     std::vector<SketchConstraint> kept;
@@ -148,7 +175,7 @@ void removeLine(Sketch& sketch, int index) {
         return;
     }
     sketch.lines.erase(sketch.lines.begin() + index);
-    forgetEntity(sketch, index, true);
+    forgetEntity(sketch, index, EntityKind::Line);
 }
 
 void removeCircle(Sketch& sketch, int index) {
@@ -156,7 +183,92 @@ void removeCircle(Sketch& sketch, int index) {
         return;
     }
     sketch.circles.erase(sketch.circles.begin() + index);
-    forgetEntity(sketch, index, false);
+    forgetEntity(sketch, index, EntityKind::Circle);
+}
+
+void removeArc(Sketch& sketch, int index) {
+    if (index < 0 || index >= static_cast<int>(sketch.arcs.size())) {
+        return;
+    }
+    sketch.arcs.erase(sketch.arcs.begin() + index);
+    forgetEntity(sketch, index, EntityKind::Arc);
+}
+
+bool filletCorner(Sketch& sketch, int line1, int line2, double radius) {
+    const int count = static_cast<int>(sketch.lines.size());
+    if (line1 < 0 || line2 < 0 || line1 >= count || line2 >= count || line1 == line2 ||
+        radius <= 0.0) {
+        return false;
+    }
+    SketchLine& first = sketch.lines[static_cast<std::size_t>(line1)];
+    SketchLine& second = sketch.lines[static_cast<std::size_t>(line2)];
+    // The shared corner, and for each line which end it is.
+    Point2* corner1 = nullptr;
+    Point2* corner2 = nullptr;
+    for (Point2* p : {&first.a, &first.b}) {
+        for (Point2* q : {&second.a, &second.b}) {
+            if (corner1 == nullptr && near(*p, *q, 1e-6)) {
+                corner1 = p;
+                corner2 = q;
+            }
+        }
+    }
+    if (corner1 == nullptr) {
+        return false;
+    }
+    const Point2 corner = *corner1;
+    const Point2 far1 = corner1 == &first.a ? first.b : first.a;
+    const Point2 far2 = corner2 == &second.a ? second.b : second.a;
+    const double length1 = std::hypot(far1.x - corner.x, far1.y - corner.y);
+    const double length2 = std::hypot(far2.x - corner.x, far2.y - corner.y);
+    if (length1 < 1e-9 || length2 < 1e-9) {
+        return false;
+    }
+    const Point2 u{(far1.x - corner.x) / length1, (far1.y - corner.y) / length1};
+    const Point2 v{(far2.x - corner.x) / length2, (far2.y - corner.y) / length2};
+    const double cosine = std::clamp(u.x * v.x + u.y * v.y, -1.0, 1.0);
+    const double angle = std::acos(cosine);
+    if (angle < 1e-3 || angle > kPi - 1e-3) {
+        return false;  // the lines are parallel
+    }
+    const double setback = radius / std::tan(angle / 2.0);
+    if (setback >= length1 - 1e-9 || setback >= length2 - 1e-9) {
+        return false;
+    }
+    const Point2 touch1{corner.x + u.x * setback, corner.y + u.y * setback};
+    const Point2 touch2{corner.x + v.x * setback, corner.y + v.y * setback};
+    const double toCentre = radius / std::sin(angle / 2.0);
+    const double bisectorLength = std::hypot(u.x + v.x, u.y + v.y);
+    const Point2 center{corner.x + (u.x + v.x) / bisectorLength * toCentre,
+                        corner.y + (u.y + v.y) / bisectorLength * toCentre};
+
+    *corner1 = touch1;
+    *corner2 = touch2;
+    // The arc runs counter-clockwise from a to b.
+    const double cross = (touch1.x - center.x) * (touch2.y - center.y) -
+                         (touch1.y - center.y) * (touch2.x - center.x);
+    SketchArc arc;
+    arc.center = center;
+    arc.a = cross > 0.0 ? touch1 : touch2;
+    arc.b = cross > 0.0 ? touch2 : touch1;
+    sketch.arcs.push_back(arc);
+    const int arcIndex = static_cast<int>(sketch.arcs.size()) - 1;
+
+    for (const int line : {line1, line2}) {
+        SketchConstraint tangent;
+        tangent.type = ConstraintType::TangentArc;
+        tangent.entity = line;
+        tangent.entity2 = arcIndex;
+        sketch.constraints.push_back(tangent);
+    }
+    SketchConstraint size;
+    size.type = ConstraintType::Radius;
+    size.entity = arcIndex;
+    size.value = radius;
+    // Text outside the corner, on the far side of the arc from its centre.
+    size.label = {corner.x + (corner.x - center.x) * 0.6, corner.y + (corner.y - center.y) * 0.6};
+    sketch.constraints.push_back(size);
+    return true;
 }
 
 void removeConstraint(Sketch& sketch, int index) {
@@ -170,43 +282,135 @@ double area(const Loop& loop) {
     if (loop.isCircle) {
         return kPi * loop.radius * loop.radius;
     }
-    return std::abs(signedArea(loop.points));
+    if (loop.edges.empty()) {
+        return std::abs(signedArea(loop.points));
+    }
+    // Polygon through the points, plus the exact circular segment of each arc.
+    double sum = signedArea(loop.points);
+    for (std::size_t i = 0; i < loop.points.size(); ++i) {
+        const LoopEdge& edge = loop.edges[i];
+        if (!edge.isArc) {
+            continue;
+        }
+        const Point2& p = loop.points[i];
+        const Point2& q = loop.points[(i + 1) % loop.points.size()];
+        const double radius = std::hypot(p.x - edge.center.x, p.y - edge.center.y);
+        double sweep = std::atan2(q.y - edge.center.y, q.x - edge.center.x) -
+                       std::atan2(p.y - edge.center.y, p.x - edge.center.x);
+        if (edge.counterClockwise) {
+            while (sweep <= 0.0) sweep += 2.0 * kPi;
+        } else {
+            while (sweep >= 0.0) sweep -= 2.0 * kPi;
+        }
+        sum += radius * radius * (sweep - std::sin(sweep)) / 2.0;
+    }
+    return std::abs(sum);
+}
+
+double radiusOf(const SketchArc& arc) {
+    return std::hypot(arc.a.x - arc.center.x, arc.a.y - arc.center.y);
+}
+
+std::vector<Point2> outline(const Loop& loop, double chordAngle) {
+    std::vector<Point2> result;
+    if (loop.isCircle) {
+        const int steps = std::max(8, static_cast<int>(std::ceil(2.0 * kPi / chordAngle)));
+        for (int i = 0; i < steps; ++i) {
+            const double angle = i * 2.0 * kPi / steps;
+            result.push_back({loop.center.x + loop.radius * std::cos(angle),
+                              loop.center.y + loop.radius * std::sin(angle)});
+        }
+        return result;
+    }
+    if (loop.edges.empty()) {
+        return loop.points;
+    }
+    for (std::size_t i = 0; i < loop.points.size(); ++i) {
+        const Point2& p = loop.points[i];
+        result.push_back(p);
+        const LoopEdge& edge = loop.edges[i];
+        if (!edge.isArc) {
+            continue;
+        }
+        const Point2& q = loop.points[(i + 1) % loop.points.size()];
+        const double radius = std::hypot(p.x - edge.center.x, p.y - edge.center.y);
+        const double start = std::atan2(p.y - edge.center.y, p.x - edge.center.x);
+        double sweep = std::atan2(q.y - edge.center.y, q.x - edge.center.x) - start;
+        if (edge.counterClockwise) {
+            while (sweep <= 0.0) sweep += 2.0 * kPi;
+        } else {
+            while (sweep >= 0.0) sweep -= 2.0 * kPi;
+        }
+        const int steps = std::max(2, static_cast<int>(std::ceil(std::abs(sweep) / chordAngle)));
+        for (int k = 1; k < steps; ++k) {
+            const double angle = start + sweep * k / steps;
+            result.push_back({edge.center.x + radius * std::cos(angle),
+                              edge.center.y + radius * std::sin(angle)});
+        }
+    }
+    return result;
 }
 
 std::vector<Loop> findLoops(const Sketch& sketch, double tolerance) {
     std::vector<Loop> loops;
-    const auto& lines = sketch.lines;
-    std::vector<bool> used(lines.size(), false);
 
-    for (std::size_t first = 0; first < lines.size(); ++first) {
-        if (used[first] || near(lines[first].a, lines[first].b, tolerance)) {
+    // Lines and arcs as segments that can be walked in either direction.
+    struct Segment {
+        Point2 a;
+        Point2 b;
+        LoopEdge edge;  // as travelled from a to b
+    };
+    std::vector<Segment> segments;
+    for (const SketchLine& line : sketch.lines) {
+        if (!near(line.a, line.b, tolerance)) {
+            segments.push_back({line.a, line.b, {}});
+        }
+    }
+    bool anyArc = false;
+    for (const SketchArc& arc : sketch.arcs) {
+        if (!near(arc.a, arc.b, tolerance) && radiusOf(arc) > tolerance) {
+            segments.push_back({arc.a, arc.b, {true, arc.center, true}});
+            anyArc = true;
+        }
+    }
+    std::vector<bool> used(segments.size(), false);
+
+    for (std::size_t first = 0; first < segments.size(); ++first) {
+        if (used[first]) {
             continue;
         }
         used[first] = true;
-        std::vector<Point2> points = {lines[first].a, lines[first].b};
-        const Point2 start = lines[first].a;
-        Point2 current = lines[first].b;
+        std::vector<Point2> points = {segments[first].a, segments[first].b};
+        std::vector<LoopEdge> edges = {segments[first].edge};
+        bool hasArc = segments[first].edge.isArc;
+        const Point2 start = segments[first].a;
+        Point2 current = segments[first].b;
         bool closed = false;
 
         while (true) {
-            if (points.size() >= 4 && near(current, start, tolerance)) {
+            // Straight lines need three to enclose an area; with an arc two do.
+            if (edges.size() >= (hasArc ? 2u : 3u) && near(current, start, tolerance)) {
                 closed = true;
                 break;
             }
             bool advanced = false;
-            for (std::size_t j = 0; j < lines.size(); ++j) {
-                if (used[j] || near(lines[j].a, lines[j].b, tolerance)) {
+            for (std::size_t j = 0; j < segments.size(); ++j) {
+                if (used[j]) {
                     continue;
                 }
-                if (near(lines[j].a, current, tolerance)) {
-                    current = lines[j].b;
-                } else if (near(lines[j].b, current, tolerance)) {
-                    current = lines[j].a;
+                LoopEdge edge = segments[j].edge;
+                if (near(segments[j].a, current, tolerance)) {
+                    current = segments[j].b;
+                } else if (near(segments[j].b, current, tolerance)) {
+                    current = segments[j].a;
+                    edge.counterClockwise = !edge.counterClockwise;
                 } else {
                     continue;
                 }
                 used[j] = true;
                 points.push_back(current);
+                edges.push_back(edge);
+                hasArc = hasArc || edge.isArc;
                 advanced = true;
                 break;
             }
@@ -219,6 +423,9 @@ std::vector<Loop> findLoops(const Sketch& sketch, double tolerance) {
             points.pop_back();  // the last point repeats the first
             Loop loop;
             loop.points = std::move(points);
+            if (anyArc && hasArc) {
+                loop.edges = std::move(edges);
+            }
             if (area(loop) > tolerance) {
                 loops.push_back(std::move(loop));
             }

@@ -25,6 +25,9 @@ struct System {
     std::vector<int> lineEnd;
     std::vector<int> circleCenter;
     std::vector<int> circleRadius;   // per circle: index of the radius in 'x'
+    std::vector<int> arcCenter;
+    std::vector<int> arcStart;
+    std::vector<int> arcEnd;
 };
 
 bool near(const Point2& p, const Point2& q) {
@@ -53,6 +56,11 @@ System buildSystem(const Sketch& sketch) {
     for (const SketchCircle& circle : sketch.circles) {
         system.circleCenter.push_back(indexOf(circle.center));
     }
+    for (const SketchArc& arc : sketch.arcs) {
+        system.arcCenter.push_back(indexOf(arc.center));
+        system.arcStart.push_back(indexOf(arc.a));
+        system.arcEnd.push_back(indexOf(arc.b));
+    }
     for (const Point2& p : points) {
         system.x.push_back(p.x);
         system.x.push_back(p.y);
@@ -75,6 +83,9 @@ int variableOf(const System& system, const PointRef& ref) {
         case PointKind::LineStart:    return in(system.lineStart) ? system.lineStart[ref.index] : -2;
         case PointKind::LineEnd:      return in(system.lineEnd) ? system.lineEnd[ref.index] : -2;
         case PointKind::CircleCenter: return in(system.circleCenter) ? system.circleCenter[ref.index] : -2;
+        case PointKind::ArcStart:     return in(system.arcStart) ? system.arcStart[ref.index] : -2;
+        case PointKind::ArcEnd:       return in(system.arcEnd) ? system.arcEnd[ref.index] : -2;
+        case PointKind::ArcCenter:    return in(system.arcCenter) ? system.arcCenter[ref.index] : -2;
     }
     return -2;
 }
@@ -98,7 +109,25 @@ struct Row {
 // The sign each distance dimension keeps, so a point stays on its side.
 struct Signs {
     std::vector<double> sign;
+    // Line-arc tangency: variable of the arc end that sits on an end of the
+    // line, or kNoTouch. Where they meet, tangency is "the radius to that
+    // point is perpendicular to the line"; the distance form has a double
+    // root there and would not converge.
+    std::vector<int> touch;
 };
+constexpr int kNoTouch = -3;
+
+// Adds 'factor' times the distance between points p and q to a row.
+void addDistance(Row& row, const std::vector<double>& x, int p, int q, double factor) {
+    const double dx = coordinate(x, p, 0) - coordinate(x, q, 0);
+    const double dy = coordinate(x, p, 1) - coordinate(x, q, 1);
+    const double length = std::max(std::hypot(dx, dy), 1e-12);
+    row.residual += factor * length;
+    row.add(p, 0, factor * dx / length);
+    row.add(p, 1, factor * dy / length);
+    row.add(q, 0, -factor * dx / length);
+    row.add(q, 1, -factor * dy / length);
+}
 
 bool evaluate(const Sketch& sketch, const System& system, const std::vector<double>& x,
               const Signs& signs, std::vector<Row>& rows) {
@@ -291,7 +320,64 @@ bool evaluate(const Sketch& sketch, const System& system, const std::vector<doub
                 row.gradient.emplace_back(r, -1.0);
                 break;
             }
+            case ConstraintType::Radius: {
+                if (constraint.entity < 0 ||
+                    constraint.entity >= static_cast<int>(system.arcCenter.size())) {
+                    return false;
+                }
+                addDistance(row, x, system.arcStart[constraint.entity],
+                            system.arcCenter[constraint.entity], 1.0);
+                row.residual -= constraint.value;
+                break;
+            }
+            case ConstraintType::TangentArc: {
+                if (!onLine || constraint.entity2 < 0 ||
+                    constraint.entity2 >= static_cast<int>(system.arcCenter.size())) {
+                    return false;
+                }
+                const int a = system.lineStart[constraint.entity];
+                const int b = system.lineEnd[constraint.entity];
+                const int centre = system.arcCenter[constraint.entity2];
+                const double ux = coordinate(x, b, 0) - coordinate(x, a, 0);
+                const double uy = coordinate(x, b, 1) - coordinate(x, a, 1);
+                const double wx = coordinate(x, centre, 0) - coordinate(x, a, 0);
+                const double wy = coordinate(x, centre, 1) - coordinate(x, a, 1);
+                const double length = std::max(std::hypot(ux, uy), 1e-12);
+                const int touch = signs.touch[c];
+                if (touch != kNoTouch) {
+                    const double px = coordinate(x, touch, 0) - coordinate(x, centre, 0);
+                    const double py = coordinate(x, touch, 1) - coordinate(x, centre, 1);
+                    row.residual = (ux * px + uy * py) / length;
+                    row.add(b, 0, px / length);
+                    row.add(b, 1, py / length);
+                    row.add(a, 0, -px / length);
+                    row.add(a, 1, -py / length);
+                    row.add(touch, 0, ux / length);
+                    row.add(touch, 1, uy / length);
+                    row.add(centre, 0, -ux / length);
+                    row.add(centre, 1, -uy / length);
+                    break;
+                }
+                const double s = signs.sign[c] / length;
+                row.residual = s * (ux * wy - uy * wx);
+                row.add(b, 0, s * wy);
+                row.add(b, 1, -s * wx);
+                row.add(a, 0, s * (-wy + uy));
+                row.add(a, 1, s * (wx - ux));
+                row.add(centre, 0, -s * uy);
+                row.add(centre, 1, s * ux);
+                // Minus the radius: the distance from the centre to the arc start.
+                addDistance(row, x, system.arcStart[constraint.entity2], centre, -1.0);
+                break;
+            }
         }
+        rows.push_back(std::move(row));
+    }
+    // Every arc keeps both ends at the same distance from its centre.
+    for (std::size_t i = 0; i < system.arcCenter.size(); ++i) {
+        Row row;
+        addDistance(row, x, system.arcStart[i], system.arcCenter[i], 1.0);
+        addDistance(row, x, system.arcEnd[i], system.arcCenter[i], -1.0);
         rows.push_back(std::move(row));
     }
     return true;
@@ -359,6 +445,16 @@ Point2 pointOf(const Sketch& sketch, const PointRef& ref) {
                 return sketch.circles[static_cast<std::size_t>(ref.index)].center;
             }
             break;
+        case PointKind::ArcStart:
+        case PointKind::ArcEnd:
+        case PointKind::ArcCenter:
+            if (ref.index >= 0 && ref.index < static_cast<int>(sketch.arcs.size())) {
+                const SketchArc& arc = sketch.arcs[static_cast<std::size_t>(ref.index)];
+                return ref.kind == PointKind::ArcStart ? arc.a
+                       : ref.kind == PointKind::ArcEnd ? arc.b
+                                                       : arc.center;
+            }
+            break;
     }
     return {0.0, 0.0};
 }
@@ -381,6 +477,11 @@ double measure(const Sketch& sketch, const SketchConstraint& dimension) {
             return std::abs(pointOf(sketch, dimension.b).x - pointOf(sketch, dimension.a).x);
         case ConstraintType::DistanceY:
             return std::abs(pointOf(sketch, dimension.b).y - pointOf(sketch, dimension.a).y);
+        case ConstraintType::Radius:
+            if (dimension.entity >= 0 && dimension.entity < static_cast<int>(sketch.arcs.size())) {
+                return radiusOf(sketch.arcs[static_cast<std::size_t>(dimension.entity)]);
+            }
+            break;
         default:
             break;
     }
@@ -398,7 +499,7 @@ struct Pins {
 constexpr double kPinnedWeight = 1e-6;
 
 bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
-    if (sketch.constraints.empty()) {
+    if (sketch.constraints.empty() && sketch.arcs.empty()) {
         return true;
     }
     for (const SketchConstraint& constraint : sketch.constraints) {
@@ -444,8 +545,34 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
             const double cross = (line.b.x - line.a.x) * (centre.y - line.a.y) -
                                  (line.b.y - line.a.y) * (centre.x - line.a.x);
             sign = cross < 0.0 ? -1.0 : 1.0;
+        } else if (constraint.type == ConstraintType::TangentArc &&
+                   constraint.entity >= 0 &&
+                   constraint.entity < static_cast<int>(sketch.lines.size()) &&
+                   constraint.entity2 >= 0 &&
+                   constraint.entity2 < static_cast<int>(sketch.arcs.size())) {
+            const SketchLine& line = sketch.lines[static_cast<std::size_t>(constraint.entity)];
+            const Point2& centre = sketch.arcs[static_cast<std::size_t>(constraint.entity2)].center;
+            const double cross = (line.b.x - line.a.x) * (centre.y - line.a.y) -
+                                 (line.b.y - line.a.y) * (centre.x - line.a.x);
+            sign = cross < 0.0 ? -1.0 : 1.0;
         }
         signs.sign.push_back(sign);
+
+        int touch = kNoTouch;
+        if (constraint.type == ConstraintType::TangentArc && constraint.entity >= 0 &&
+            constraint.entity < static_cast<int>(system.lineStart.size()) &&
+            constraint.entity2 >= 0 &&
+            constraint.entity2 < static_cast<int>(system.arcStart.size())) {
+            const int lineA = system.lineStart[constraint.entity];
+            const int lineB = system.lineEnd[constraint.entity];
+            for (const int end : {system.arcStart[constraint.entity2],
+                                  system.arcEnd[constraint.entity2]}) {
+                if (end == lineA || end == lineB) {
+                    touch = end;
+                }
+            }
+        }
+        signs.touch.push_back(touch);
     }
 
     std::vector<Row> rows;
@@ -514,6 +641,11 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
         sketch.circles[i].center = point(system.circleCenter[i]);
         sketch.circles[i].radius = x[static_cast<std::size_t>(system.circleRadius[i])];
     }
+    for (std::size_t i = 0; i < sketch.arcs.size(); ++i) {
+        sketch.arcs[i].center = point(system.arcCenter[i]);
+        sketch.arcs[i].a = point(system.arcStart[i]);
+        sketch.arcs[i].b = point(system.arcEnd[i]);
+    }
     return true;
 }
 
@@ -545,6 +677,11 @@ bool dragPoint(Sketch& sketch, const PointRef& point, const Point2& target) {
     for (SketchCircle& circle : moved.circles) {
         follow(circle.center);
     }
+    for (SketchArc& arc : moved.arcs) {
+        follow(arc.center);
+        follow(arc.a);
+        follow(arc.b);
+    }
     Pins pins;
     pins.points.push_back(point);
     if (!solveWith(moved, 1e-7, &pins)) {
@@ -574,6 +711,11 @@ bool dragLine(Sketch& sketch, int line, const Point2& delta) {
     }
     for (SketchCircle& circle : moved.circles) {
         follow(circle.center);
+    }
+    for (SketchArc& arc : moved.arcs) {
+        follow(arc.center);
+        follow(arc.a);
+        follow(arc.b);
     }
     Pins pins;
     pins.points.push_back({PointKind::LineStart, line});

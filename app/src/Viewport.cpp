@@ -20,6 +20,7 @@ using ctrl3d::core::Point2;
 using ctrl3d::core::PointKind;
 using ctrl3d::core::PointRef;
 using ctrl3d::core::Sketch;
+using ctrl3d::core::SketchArc;
 using ctrl3d::core::SketchCircle;
 using ctrl3d::core::SketchConstraint;
 using ctrl3d::core::SketchLine;
@@ -56,6 +57,29 @@ QString formatValue(double value) {
         }
     }
     return text;
+}
+
+// Points along an arc from angle 'start' over 'sweep' radians (signed).
+std::vector<ctrl3d::core::Point2> arcPoints(const ctrl3d::core::Point2& center, double radius,
+                                            double start, double sweep) {
+    const int steps = std::max(2, static_cast<int>(std::ceil(std::abs(sweep) / 0.07)));
+    std::vector<ctrl3d::core::Point2> points;
+    points.reserve(static_cast<std::size_t>(steps) + 1);
+    for (int i = 0; i <= steps; ++i) {
+        const double angle = start + sweep * i / steps;
+        points.push_back({center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)});
+    }
+    return points;
+}
+
+// The points of a sketch arc, which runs counter-clockwise from a to b.
+std::vector<ctrl3d::core::Point2> arcPoints(const ctrl3d::core::SketchArc& arc) {
+    const double start = std::atan2(arc.a.y - arc.center.y, arc.a.x - arc.center.x);
+    double sweep = std::atan2(arc.b.y - arc.center.y, arc.b.x - arc.center.x) - start;
+    while (sweep <= 0.0) {
+        sweep += 2.0 * kPi;
+    }
+    return arcPoints(arc.center, ctrl3d::core::radiusOf(arc), start, sweep);
 }
 
 void drawArrow(QPainter& painter, const QPointF& tip, const QPointF& from) {
@@ -183,6 +207,7 @@ void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
             switch (entity.kind) {
                 case Entity::Kind::Line:      count = static_cast<int>(sketch->lines.size()); break;
                 case Entity::Kind::Circle:    count = static_cast<int>(sketch->circles.size()); break;
+                case Entity::Kind::Arc:       count = static_cast<int>(sketch->arcs.size()); break;
                 case Entity::Kind::Dimension: count = static_cast<int>(sketch->constraints.size()); break;
                 case Entity::Kind::None:      break;
             }
@@ -294,6 +319,7 @@ void Viewport::beginSketch(const Sketch& planeInfo) {
     m_inSketch = true;
     m_sketchFrame = frameOf(planeInfo);
     m_anchor.reset();
+    m_arcStart.reset();
     m_chainStart.reset();
     m_cursor.reset();
     m_dimensionFirst.reset();
@@ -323,6 +349,7 @@ void Viewport::endSketch() {
     m_inSketch = false;
     m_tool = SketchTool::None;
     m_anchor.reset();
+    m_arcStart.reset();
     m_chainStart.reset();
     m_cursor.reset();
     m_dimensionFirst.reset();
@@ -336,6 +363,7 @@ void Viewport::endSketch() {
 void Viewport::setSketchTool(SketchTool tool) {
     m_tool = tool;
     m_anchor.reset();
+    m_arcStart.reset();
     m_chainStart.reset();
     m_dimensionFirst.reset();
     m_pendingDimension.reset();
@@ -387,6 +415,11 @@ Point2 Viewport::snap(const Point2& p, const QPointF& pos) {
         }
         for (const SketchCircle& circle : sketch->circles) {
             targets.push_back(circle.center);
+        }
+        for (const SketchArc& arc : sketch->arcs) {
+            targets.push_back(arc.center);
+            targets.push_back(arc.a);
+            targets.push_back(arc.b);
         }
     }
     if (m_chainStart) {
@@ -506,6 +539,36 @@ void Viewport::sketchClick(const QPointF& pos) {
                 }
             }
             break;
+        case SketchTool::Arc:
+            if (!m_anchor) {
+                m_anchor = p;  // the centre
+                m_arcStart.reset();
+            } else if (!m_arcStart) {
+                if (!same(*m_anchor, p)) {
+                    m_arcStart = p;
+                    m_arcSweep = 0.0;
+                    m_arcLastAngle = std::atan2(p.y - m_anchor->y, p.x - m_anchor->x);
+                }
+            } else {
+                const Point2 center = *m_anchor;
+                const double radius =
+                    std::hypot(m_arcStart->x - center.x, m_arcStart->y - center.y);
+                const double startAngle =
+                    std::atan2(m_arcStart->y - center.y, m_arcStart->x - center.x);
+                const double endAngle = startAngle + m_arcSweep;
+                if (std::abs(m_arcSweep) > 0.02 && radius > 1e-9) {
+                    const Point2 end{center.x + radius * std::cos(endAngle),
+                                     center.y + radius * std::sin(endAngle)};
+                    Sketch fragment;
+                    // Stored arcs run counter-clockwise from a to b.
+                    fragment.arcs.push_back(m_arcSweep > 0.0 ? SketchArc{center, *m_arcStart, end}
+                                                             : SketchArc{center, end, *m_arcStart});
+                    m_anchor.reset();
+                    m_arcStart.reset();
+                    emit fragmentDrawn(fragment);
+                }
+            }
+            break;
         case SketchTool::Dimension:
         case SketchTool::None:
             break;
@@ -541,6 +604,11 @@ std::optional<PointRef> Viewport::pointAt(const QPointF& pos) const {
     }
     for (int i = 0; i < static_cast<int>(sketch->circles.size()); ++i) {
         consider(PointKind::CircleCenter, i);
+    }
+    for (int i = 0; i < static_cast<int>(sketch->arcs.size()); ++i) {
+        consider(PointKind::ArcStart, i);
+        consider(PointKind::ArcEnd, i);
+        consider(PointKind::ArcCenter, i);
     }
     return found;
 }
@@ -583,6 +651,23 @@ int Viewport::circleAt(const Sketch& sketch, const PlaneFrame& frame, const QPoi
     return found;
 }
 
+int Viewport::arcAt(const Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const {
+    int found = -1;
+    double best = kHitPixels;
+    for (int i = 0; i < static_cast<int>(sketch.arcs.size()); ++i) {
+        const std::vector<Point2> points = arcPoints(sketch.arcs[static_cast<std::size_t>(i)]);
+        for (std::size_t k = 1; k < points.size(); ++k) {
+            const double distance = distanceToSegment(pos, projectSketch(frame, points[k - 1]),
+                                                      projectSketch(frame, points[k]));
+            if (distance < best) {
+                best = distance;
+                found = i;
+            }
+        }
+    }
+    return found;
+}
+
 int Viewport::dimensionAt(const QPointF& pos) const {
     for (std::size_t i = 0; i < m_dimensionRects.size(); ++i) {
         if (m_dimensionRects[i].isValid() && m_dimensionRects[i].adjusted(-3, -3, 3, 3).contains(pos)) {
@@ -599,9 +684,13 @@ void Viewport::selectEntityAt(const QPointF& pos, bool add) {
         const int dimension = dimensionAt(pos);
         const int circle = circleAt(*sketch, m_sketchFrame, pos);
         const int line = lineAt(*sketch, m_sketchFrame, pos);
+        const int arc = arcAt(*sketch, m_sketchFrame, pos);
         if (dimension >= 0) {
             entity.kind = Entity::Kind::Dimension;
             entity.index = dimension;
+        } else if (arc >= 0) {
+            entity.kind = Entity::Kind::Arc;
+            entity.index = arc;
         } else if (circle >= 0) {
             entity.kind = Entity::Kind::Circle;
             entity.index = circle;
@@ -725,6 +814,9 @@ void Viewport::dimensionClick(const QPointF& pos) {
         dimension.type = ConstraintType::DistanceX;  // X or Y is decided by the text position
         dimension.a = *m_dimensionFirst;
         dimension.b = *point;
+    } else if (const int arc = arcAt(*sketch, m_sketchFrame, pos); arc >= 0) {
+        dimension.type = ConstraintType::Radius;
+        dimension.entity = arc;
     } else if (circle >= 0) {
         dimension.type = ConstraintType::Diameter;
         dimension.entity = circle;
@@ -787,7 +879,8 @@ void Viewport::pick(const QPointF& pos, bool add) {
     for (int i = static_cast<int>(m_sketches.size()) - 1; i >= 0; --i) {
         const Sketch& sketch = m_sketches[static_cast<std::size_t>(i)];
         const PlaneFrame frame = frameOf(sketch);
-        if (lineAt(sketch, frame, pos) >= 0 || circleAt(sketch, frame, pos) >= 0) {
+        if (lineAt(sketch, frame, pos) >= 0 || circleAt(sketch, frame, pos) >= 0 ||
+            arcAt(sketch, frame, pos) >= 0) {
             emit sketchPicked(i, add);
             return;
         }
@@ -1015,6 +1108,15 @@ void Viewport::drawSketches(QPainter& painter) {
             }
             painter.drawPolygon(polygon);
         }
+        for (std::size_t a = 0; a < sketch.arcs.size(); ++a) {
+            const bool selected = active && isSelected(Entity::Kind::Arc, static_cast<int>(a));
+            painter.setPen(selected ? selectedPen : normalPen);
+            QPolygonF polyline;
+            for (const Point2& point : arcPoints(sketch.arcs[a])) {
+                polyline << projectSketch(frame, point);
+            }
+            painter.drawPolyline(polyline);
+        }
 
         if (!active) {
             continue;
@@ -1028,6 +1130,11 @@ void Viewport::drawSketches(QPainter& painter) {
         }
         for (const SketchCircle& circle : sketch.circles) {
             painter.drawEllipse(projectSketch(frame, circle.center), 2.5, 2.5);
+        }
+        for (const SketchArc& arc : sketch.arcs) {
+            painter.drawEllipse(projectSketch(frame, arc.center), 2.5, 2.5);
+            painter.drawEllipse(projectSketch(frame, arc.a), 2.5, 2.5);
+            painter.drawEllipse(projectSketch(frame, arc.b), 2.5, 2.5);
         }
         painter.setBrush(Qt::NoBrush);
         drawRelations(painter, frame, sketch);
@@ -1119,8 +1226,29 @@ void Viewport::drawDimension(QPainter& painter, const PlaneFrame& frame, const S
             textAt = at({(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
             break;
         }
-        case ConstraintType::Horizontal:
-        case ConstraintType::Vertical:
+        case ConstraintType::Radius: {
+            if (dimension.entity < 0 || dimension.entity >= static_cast<int>(sketch.arcs.size())) {
+                return;
+            }
+            const SketchArc& arc = sketch.arcs[static_cast<std::size_t>(dimension.entity)];
+            const double radius = ctrl3d::core::radiusOf(arc);
+            double ux = dimension.label.x - arc.center.x, uy = dimension.label.y - arc.center.y;
+            const double length = std::hypot(ux, uy);
+            if (length < 1e-9) {
+                ux = 1.0;
+                uy = 0.0;
+            } else {
+                ux /= length;
+                uy /= length;
+            }
+            const Point2 rim = {arc.center.x + ux * radius, arc.center.y + uy * radius};
+            painter.drawLine(at(arc.center), at(length > radius ? dimension.label : rim));
+            drawArrow(painter, at(rim), at(arc.center));
+            textAt = at(dimension.label);
+            text = QStringLiteral("R") + text;
+            break;
+        }
+        default:
             return;
     }
 
@@ -1227,6 +1355,29 @@ void Viewport::drawPreview(QPainter& painter) {
                 size = QStringLiteral("Ø") + formatValue(radius * 2.0);
                 break;
             }
+            case SketchTool::Arc: {
+                const Point2 from = m_arcStart ? *m_arcStart : *m_cursor;
+                const double radius = std::hypot(from.x - m_anchor->x, from.y - m_anchor->y);
+                painter.setPen(QPen(kSketchColor, 1.0, Qt::DashLine));
+                painter.drawLine(anchor, projectSketch(m_sketchFrame, from));
+                if (m_arcStart) {
+                    const double start =
+                        std::atan2(m_arcStart->y - m_anchor->y, m_arcStart->x - m_anchor->x);
+                    QPolygonF polyline;
+                    for (const Point2& point : arcPoints(*m_anchor, radius, start, m_arcSweep)) {
+                        polyline << projectSketch(m_sketchFrame, point);
+                    }
+                    painter.drawLine(anchor, polyline.last());
+                    painter.setPen(QPen(kSketchColor, 1.5));
+                    painter.drawPolyline(polyline);
+                    size = QStringLiteral("R%1  %2°").arg(
+                        formatValue(radius),
+                        QString::number(std::abs(m_arcSweep) * 180.0 / kPi, 'f', 1));
+                } else {
+                    size = QStringLiteral("R") + formatValue(radius);
+                }
+                break;
+            }
             case SketchTool::Dimension:
             case SketchTool::None:
                 break;
@@ -1321,8 +1472,17 @@ void Viewport::drawRelations(QPainter& painter, const PlaneFrame& frame,
         return projectSketch(frame, {circle.center.x + circle.radius * 0.7071,
                                      circle.center.y + circle.radius * 0.7071});
     };
+    const auto arcMiddle = [&](int index) -> std::optional<QPointF> {
+        if (index < 0 || index >= static_cast<int>(sketch.arcs.size())) {
+            return std::nullopt;
+        }
+        const std::vector<Point2> points = arcPoints(sketch.arcs[static_cast<std::size_t>(index)]);
+        return projectSketch(frame, points[points.size() / 2]);
+    };
     const auto anchorOf = [&](ctrl3d::core::EntityKind kind, int index) {
-        return kind == ctrl3d::core::EntityKind::Line ? lineMiddle(index) : circleRim(index);
+        return kind == ctrl3d::core::EntityKind::Line  ? lineMiddle(index)
+               : kind == ctrl3d::core::EntityKind::Arc ? arcMiddle(index)
+                                                       : circleRim(index);
     };
 
     for (const SketchConstraint& constraint : sketch.constraints) {
@@ -1335,7 +1495,8 @@ void Viewport::drawRelations(QPainter& painter, const PlaneFrame& frame,
             case ConstraintType::Equal:
             case ConstraintType::EqualRadius:   text = QStringLiteral("="); break;
             case ConstraintType::Concentric:    text = QStringLiteral("O"); break;
-            case ConstraintType::Tangent:       text = QStringLiteral("T"); break;
+            case ConstraintType::Tangent:
+            case ConstraintType::TangentArc:    text = QStringLiteral("T"); break;
             default:                            break;
         }
         if (text.isEmpty()) {
@@ -1382,6 +1543,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     } else if (event->button() == Qt::RightButton && m_inSketch) {
         // End the line chain, or cancel the shape or dimension in progress.
         m_anchor.reset();
+        m_arcStart.reset();
         m_chainStart.reset();
         m_dimensionFirst.reset();
         m_pendingDimension.reset();
@@ -1417,6 +1579,16 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         m_rawCursor = screenToSketch(event->position());
         if (m_rawCursor) {
             m_cursor = snap(*m_rawCursor, event->position());
+            if (m_tool == SketchTool::Arc && m_anchor && m_arcStart) {
+                // Follow the cursor round the centre, at most one full turn.
+                const double angle =
+                    std::atan2(m_cursor->y - m_anchor->y, m_cursor->x - m_anchor->x);
+                double step = angle - m_arcLastAngle;
+                while (step > kPi) step -= 2.0 * kPi;
+                while (step < -kPi) step += 2.0 * kPi;
+                m_arcSweep = std::clamp(m_arcSweep + step, -2.0 * kPi + 0.01, 2.0 * kPi - 0.01);
+                m_arcLastAngle = angle;
+            }
             if (m_tool != SketchTool::Dimension) {
                 emit statusMessage(
                     tr("X %1   Y %2 mm").arg(formatValue(m_cursor->x), formatValue(m_cursor->y)));
@@ -1473,6 +1645,7 @@ void Viewport::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape) {
         if (m_anchor || m_pendingDimension || m_dimensionFirst) {
             m_anchor.reset();
+            m_arcStart.reset();
             m_chainStart.reset();
             m_pendingDimension.reset();
             m_dimensionFirst.reset();
