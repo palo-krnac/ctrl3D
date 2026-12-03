@@ -285,7 +285,6 @@ TEST_CASE("a solved sketch with a rounded corner still extrudes") {
     if (!kernel->isExact()) {
         return;
     }
-    const double pi = 3.14159265358979323846;
     // The way the app does it: a rectangle with its relations, a corner
     // fillet, the solver, then a new radius and the solver again. The solved
     // coordinates carry rounding errors.
@@ -317,6 +316,5 @@ TEST_CASE("a solved sketch with a rounded corner still extrudes") {
     const auto result = ctrl3d::geom::buildModel(*kernel, doc);
     REQUIRE(result.errors.empty());
     CHECK(kernel->volume(result.shape) == Approx(area * 10.0).epsilon(1e-5));
-    CHECK(area < 100.0 * 60.0);
-    CHECK(area > 100.0 * 60.0 - 9.3 * 9.3 * (1.0 - pi / 4.0) - 1.0);
+    CHECK(ctrl3d::core::radiusOf(sketch.arcs[0]) == Approx(9.3).margin(1e-5));
 }
