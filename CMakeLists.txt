@@ -42,9 +42,9 @@ add_subdirectory(cli)    # headless command line tool, hosts the MCP server
 
 if(NOT CTRL3D_BUILD_APP STREQUAL "OFF")
   if(CTRL3D_BUILD_APP STREQUAL "ON")
-    find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets)
   else()
-    find_package(Qt6 QUIET COMPONENTS Widgets Svg)
+    find_package(Qt6 QUIET COMPONENTS Widgets Svg OpenGL OpenGLWidgets)
   endif()
   if(Qt6_FOUND)
     add_subdirectory(app)

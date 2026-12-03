@@ -10,7 +10,13 @@
 #include <QString>
 #include <QTimer>
 #include <QVector3D>
-#include <QWidget>
+#include <QOpenGLBuffer>
+#include <QOpenGLFunctions>
+#include <QOpenGLShaderProgram>
+#include <QOpenGLVertexArrayObject>
+#include <QOpenGLWidget>
+
+#include <memory>
 
 #include "ctrl3d/core/Sketch.h"
 #include "ctrl3d/geom/Kernel.h"
@@ -36,7 +42,7 @@ class QToolButton;
 // Selection outside a sketch:
 //   left click on an edge, a face or a sketch selects it;
 //   Shift or Ctrl adds to the selection
-class Viewport : public QWidget {
+class Viewport : public QOpenGLWidget, protected QOpenGLFunctions {
     Q_OBJECT
 
 public:
@@ -104,7 +110,8 @@ signals:
     void statusMessage(const QString& text);
 
 protected:
-    void paintEvent(QPaintEvent* event) override;
+    void initializeGL() override;
+    void paintGL() override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -123,6 +130,10 @@ private:
 
     const ctrl3d::core::Sketch* activeSketch() const;
     void invalidate();  // the 3D picture must be rendered again
+    // Drawing with the graphics card. The software renderer stays for
+    // picking, and for drawing when OpenGL cannot be used.
+    void uploadMesh();
+    void drawWithGpu();
     void renderFrame();
     ctrl3d::view::Camera camera(float factor) const;
     QPointF project(const QVector3D& point) const;
@@ -174,6 +185,26 @@ private:
     float m_frameFactor = 2.0f;  // scale the current picture was rendered at
     bool m_fast = false;       // a coarse picture while a big model is turned
     QTimer m_settle;           // brings the full quality picture back
+
+    bool m_gpu = false;        // OpenGL is set up and used for the model
+    std::unique_ptr<QOpenGLShaderProgram> m_faceProgram;
+    std::unique_ptr<QOpenGLShaderProgram> m_lineProgram;
+    QOpenGLBuffer m_faceBuffer{QOpenGLBuffer::VertexBuffer};
+    QOpenGLBuffer m_lineBuffer{QOpenGLBuffer::VertexBuffer};
+    QOpenGLVertexArrayObject m_vertexArray;
+    int m_faceVertices = 0;
+    int m_lineVertices = 0;
+    QVector3D m_meshCenter;
+    float m_meshRadius = 1.0f;
+    quint64 m_meshVersion = 1;  // goes up whenever the mesh is replaced
+    // What the buffers on the card were built from.
+    struct Uploaded {
+        quint64 meshVersion = 0;
+        int selectedFace = -2;
+        std::vector<int> markedFaces;
+        bool dark = false;
+    };
+    Uploaded m_uploaded;
     bool m_gridSnap = false;
 
     std::vector<ctrl3d::core::Sketch> m_sketches;

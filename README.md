@@ -109,3 +109,7 @@ Server zatiaľ beží samostatne, bez okna.
 ## Licencie tretích strán
 
 - Tabler Icons, MIT: `app/resources/icons/LICENSE-tabler.txt`
+
+## Zobrazenie
+
+Model kreslí grafická karta cez OpenGL (vyhladené hrany, plynulé otáčanie veľkých modelov). Ak OpenGL nie je k dispozícii, program sám prejde na softvérové kreslenie. Vynútiť ho možno premennou prostredia `CTRL3D_SOFTWARE=1`.
