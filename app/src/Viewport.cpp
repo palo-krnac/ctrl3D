@@ -5,7 +5,10 @@
 
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <cstddef>
+
 #include <QLineF>
+#include <QMatrix4x4>
 #include <QMatrix3x3>
 #include <QMouseEvent>
 #include <QPainter>
@@ -108,7 +111,7 @@ bool sameRef(const PointRef& a, const PointRef& b) {
 
 }  // namespace
 
-Viewport::Viewport(QWidget* parent) : QWidget(parent) {
+Viewport::Viewport(QWidget* parent) : QOpenGLWidget(parent) {
     m_settle.setSingleShot(true);
     m_settle.setInterval(180);
     connect(&m_settle, &QTimer::timeout, this, [this] {
@@ -198,6 +201,7 @@ void Viewport::invalidate() {
 
 void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
     m_mesh = mesh;
+    ++m_meshVersion;
     m_selectedFace = -1;
     m_selectedEdges.clear();
     if (fit) {
@@ -210,7 +214,7 @@ void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
 }
 
 void Viewport::beginFastView() {
-    if (m_mesh.indices.size() / 3 < 40000) {
+    if (m_gpu || m_mesh.indices.size() / 3 < 40000) {
         return;  // small models render at full quality fast enough
     }
     m_fast = true;
@@ -1098,11 +1102,19 @@ void Viewport::renderFrame() {
     if (m_fast) {
         factor = triangles > 400000 ? 0.5f : 1.0f;
     }
+    if (m_gpu) {
+        factor = 1.0f;  // only picking reads this frame
+    }
     m_frameFactor = factor;
     m_frame.reset(static_cast<int>(width() * factor), static_cast<int>(height() * factor),
                   style.background);
     const ctrl3d::view::Camera cam = camera(factor);
     ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame, m_markedFaces);
+    if (m_gpu) {
+        m_edgeLines.clear();
+        m_image = QImage();
+        return;
+    }
     // The edges are drawn smooth by QPainter over the picture; here only
     // which parts of them are visible is worked out.
     m_edgeLines = ctrl3d::view::visibleEdgeLines(m_mesh, cam, m_frame);
@@ -1121,21 +1133,322 @@ void Viewport::renderFrame() {
                            : wrapped.copy();
 }
 
-void Viewport::paintEvent(QPaintEvent*) {
-    if (m_frameDirty || m_image.size() != size()) {
-        renderFrame();
-        m_frameDirty = false;
+// ---------------------------------------------------------------------------
+// Drawing with the graphics card
+
+namespace {
+
+const char* kFaceVertexShader = R"(
+attribute vec3 aPosition;
+attribute vec4 aDark;
+attribute vec4 aLight;
+uniform mat4 uTransform;
+uniform mat4 uRotation;
+varying vec3 vView;
+varying vec3 vDark;
+varying vec3 vLight;
+void main() {
+    vView = (uRotation * vec4(aPosition, 1.0)).xyz;
+    vDark = aDark.rgb;
+    vLight = aLight.rgb;
+    gl_Position = uTransform * vec4(aPosition, 1.0);
+}
+)";
+
+// Flat shading as in the software renderer: the facet normal comes from the
+// screen-space derivatives of the view position.
+const char* kFaceFragmentShader = R"(
+varying vec3 vView;
+varying vec3 vDark;
+varying vec3 vLight;
+void main() {
+    vec3 normal = normalize(cross(dFdx(vView), dFdy(vView)));
+    float lit = 0.15 + 0.85 * abs(dot(normal, normalize(vec3(0.35, 0.55, 0.75))));
+    gl_FragColor = vec4(mix(vDark, vLight, lit), 1.0);
+}
+)";
+
+const char* kLineVertexShader = R"(
+attribute vec3 aPosition;
+uniform mat4 uTransform;
+void main() {
+    gl_Position = uTransform * vec4(aPosition, 1.0);
+}
+)";
+
+const char* kLineFragmentShader = R"(
+uniform vec4 uColor;
+void main() {
+    gl_FragColor = uColor;
+}
+)";
+
+struct FaceVertex {
+    float position[3];
+    unsigned char dark[4];
+    unsigned char light[4];
+};
+
+std::uint32_t mixColor(std::uint32_t a, std::uint32_t b, float t) {
+    const auto channel = [&](int shift) {
+        const float x = static_cast<float>((a >> shift) & 0xFFu);
+        const float y = static_cast<float>((b >> shift) & 0xFFu);
+        return static_cast<std::uint32_t>(x + (y - x) * t + 0.5f) << shift;
+    };
+    return 0xFF000000u | channel(16) | channel(8) | channel(0);
+}
+
+}  // namespace
+
+void Viewport::initializeGL() {
+    m_gpu = false;
+    m_uploaded = {};
+    if (qEnvironmentVariableIsSet("CTRL3D_SOFTWARE")) {
+        return;  // asked to draw without the graphics card
+    }
+    initializeOpenGLFunctions();
+
+    // OpenGL ES needs the derivatives switched on and a default precision.
+    const bool es = context()->isOpenGLES();
+    const QByteArray fragmentHead =
+        es ? QByteArray("#extension GL_OES_standard_derivatives : enable\nprecision highp float;\n")
+           : QByteArray();
+    const auto build = [&](const char* vertex, const char* fragment) {
+        auto program = std::make_unique<QOpenGLShaderProgram>();
+        const bool ok =
+            program->addShaderFromSourceCode(QOpenGLShader::Vertex, vertex) &&
+            program->addShaderFromSourceCode(QOpenGLShader::Fragment, fragmentHead + fragment) &&
+            program->link();
+        if (!ok) {
+            program.reset();
+        }
+        return program;
+    };
+    m_faceProgram = build(kFaceVertexShader, kFaceFragmentShader);
+    m_lineProgram = build(kLineVertexShader, kLineFragmentShader);
+    if (!m_faceProgram || !m_lineProgram) {
+        m_faceProgram.reset();
+        m_lineProgram.reset();
+        return;  // the software renderer takes over
+    }
+    m_faceBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+    m_lineBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+    if (!m_faceBuffer.create() || !m_lineBuffer.create()) {
+        return;
+    }
+    if (m_vertexArray.isCreated()) {
+        m_vertexArray.destroy();
+    }
+    m_vertexArray.create();  // needed by core profiles, harmless elsewhere
+    m_gpu = true;
+}
+
+// Rebuilds the vertex buffers when the mesh, the selection or the theme changed.
+void Viewport::uploadMesh() {
+    const bool dark = Theme::mode() == Theme::Mode::Dark;
+    if (m_uploaded.meshVersion == m_meshVersion && m_uploaded.selectedFace == m_selectedFace &&
+        m_uploaded.markedFaces == m_markedFaces && m_uploaded.dark == dark) {
+        return;
+    }
+    const std::uint32_t solidDark = dark ? 0xFF4A4A4A : 0xFF7A7A7A;
+    const std::uint32_t solidLight = dark ? 0xFFC8C8C8 : 0xFFEDEDED;
+    const std::uint32_t selection = kSelectionColor.rgb();
+    std::vector<bool> marked;
+    for (const int face : m_markedFaces) {
+        if (face >= 0) {
+            if (static_cast<std::size_t>(face) >= marked.size()) {
+                marked.resize(static_cast<std::size_t>(face) + 1, false);
+            }
+            marked[static_cast<std::size_t>(face)] = true;
+        }
     }
 
+    const std::size_t triangles = m_mesh.indices.size() / 3;
+    std::vector<FaceVertex> vertices;
+    vertices.reserve(triangles * 3);
+    QVector3D low(1e30f, 1e30f, 1e30f), high(-1e30f, -1e30f, -1e30f);
+    for (std::size_t t = 0; t < triangles; ++t) {
+        const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
+        // Colours for a facet turned away from the light and one turned to it.
+        std::uint32_t darkColor = solidDark, lightColor = solidLight;
+        const std::uint32_t own = face < m_mesh.faceColor.size() ? m_mesh.faceColor[face] : 0;
+        if (own != 0) {
+            darkColor = mixColor(0xFF000000u, own, 0.35f);
+            lightColor = own | 0xFF000000u;
+        }
+        float tint = 0.0f;
+        if (static_cast<int>(face) == m_selectedFace) {
+            tint = 0.65f;
+        } else if (face < marked.size() && marked[face]) {
+            tint = 0.4f;
+        }
+        if (tint > 0.0f) {
+            darkColor = mixColor(darkColor, selection, tint);
+            lightColor = mixColor(lightColor, selection, tint);
+        }
+        for (int corner = 0; corner < 3; ++corner) {
+            const std::size_t v = static_cast<std::size_t>(m_mesh.indices[t * 3 + corner]) * 3;
+            if (v + 2 >= m_mesh.positions.size()) {
+                continue;
+            }
+            FaceVertex vertex;
+            for (int axis = 0; axis < 3; ++axis) {
+                vertex.position[axis] = m_mesh.positions[v + static_cast<std::size_t>(axis)];
+            }
+            const QVector3D p(vertex.position[0], vertex.position[1], vertex.position[2]);
+            low = QVector3D(std::min(low.x(), p.x()), std::min(low.y(), p.y()), std::min(low.z(), p.z()));
+            high = QVector3D(std::max(high.x(), p.x()), std::max(high.y(), p.y()), std::max(high.z(), p.z()));
+            const std::uint32_t colors[2] = {darkColor, lightColor};
+            unsigned char* targets[2] = {vertex.dark, vertex.light};
+            for (int k = 0; k < 2; ++k) {
+                targets[k][0] = static_cast<unsigned char>((colors[k] >> 16) & 0xFFu);
+                targets[k][1] = static_cast<unsigned char>((colors[k] >> 8) & 0xFFu);
+                targets[k][2] = static_cast<unsigned char>(colors[k] & 0xFFu);
+                targets[k][3] = 255;
+            }
+            vertices.push_back(vertex);
+        }
+    }
+    m_faceVertices = static_cast<int>(vertices.size());
+    m_faceBuffer.bind();
+    m_faceBuffer.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(FaceVertex)));
+    m_faceBuffer.release();
+
+    if (m_uploaded.meshVersion != m_meshVersion) {
+        // Edges as separate line pieces.
+        std::vector<float> lines;
+        for (const std::vector<float>& edge : m_mesh.edges) {
+            for (std::size_t i = 0; i + 5 < edge.size(); i += 3) {
+                lines.insert(lines.end(), edge.begin() + static_cast<std::ptrdiff_t>(i),
+                             edge.begin() + static_cast<std::ptrdiff_t>(i) + 6);
+            }
+        }
+        m_lineVertices = static_cast<int>(lines.size() / 3);
+        m_lineBuffer.bind();
+        m_lineBuffer.allocate(lines.data(), static_cast<int>(lines.size() * sizeof(float)));
+        m_lineBuffer.release();
+
+        if (m_faceVertices > 0) {
+            m_meshCenter = (low + high) / 2.0f;
+            m_meshRadius = std::max(1e-3f, (high - low).length() / 2.0f);
+        }
+    }
+    m_uploaded.meshVersion = m_meshVersion;
+    m_uploaded.selectedFace = m_selectedFace;
+    m_uploaded.markedFaces = m_markedFaces;
+    m_uploaded.dark = dark;
+}
+
+void Viewport::drawWithGpu() {
+    uploadMesh();
+
+    const qreal ratio = devicePixelRatioF();
+    glViewport(0, 0, static_cast<int>(width() * ratio), static_cast<int>(height() * ratio));
+    const QColor background = Theme::background();
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    glClearColor(background.redF(), background.greenF(), background.blueF(), 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (m_faceVertices == 0 && m_lineVertices == 0) {
+        glDisable(GL_DEPTH_TEST);
+        return;
+    }
+
+    // The same orthographic camera as the software renderer: a model point p
+    // goes to v = R p and then to the pixel (cx + v.x s, cy - v.y s); a larger
+    // v.z is nearer.
+    const ctrl3d::view::Camera cam = camera(1.0f);
+    QMatrix4x4 rotation;  // identity
+    for (int row = 0; row < 3; ++row) {
+        for (int column = 0; column < 3; ++column) {
+            rotation(row, column) = cam.rotation[static_cast<std::size_t>(row * 3 + column)];
+        }
+    }
+    const float w = static_cast<float>(std::max(1, width()));
+    const float h = static_cast<float>(std::max(1, height()));
+    const float depthCenter = (rotation.map(m_meshCenter)).z();
+    const float depthRange = m_meshRadius * 1.05f;
+    QMatrix4x4 screen;  // identity
+    screen(0, 0) = 2.0f * cam.scale / w;
+    screen(0, 3) = 2.0f * cam.cx / w - 1.0f;
+    screen(1, 1) = 2.0f * cam.scale / h;
+    screen(1, 3) = 1.0f - 2.0f * cam.cy / h;
+    screen(2, 2) = -1.0f / depthRange;
+    screen(2, 3) = depthCenter / depthRange;
+    const QMatrix4x4 transform = screen * rotation;
+
+    QOpenGLVertexArrayObject::Binder binder(&m_vertexArray);
+
+    // Faces, pushed back a little so the edges on them win the depth test.
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.0f, 1.0f);
+    m_faceProgram->bind();
+    m_faceProgram->setUniformValue("uTransform", transform);
+    m_faceProgram->setUniformValue("uRotation", rotation);
+    m_faceBuffer.bind();
+    const int stride = static_cast<int>(sizeof(FaceVertex));
+    const int position = m_faceProgram->attributeLocation("aPosition");
+    const int darkColor = m_faceProgram->attributeLocation("aDark");
+    const int lightColor = m_faceProgram->attributeLocation("aLight");
+    m_faceProgram->enableAttributeArray(position);
+    m_faceProgram->setAttributeBuffer(position, GL_FLOAT, 0, 3, stride);
+    glEnableVertexAttribArray(static_cast<GLuint>(darkColor));
+    glVertexAttribPointer(static_cast<GLuint>(darkColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                          reinterpret_cast<const void*>(offsetof(FaceVertex, dark)));
+    glEnableVertexAttribArray(static_cast<GLuint>(lightColor));
+    glVertexAttribPointer(static_cast<GLuint>(lightColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                          reinterpret_cast<const void*>(offsetof(FaceVertex, light)));
+    glDrawArrays(GL_TRIANGLES, 0, m_faceVertices);
+    m_faceProgram->disableAttributeArray(position);
+    glDisableVertexAttribArray(static_cast<GLuint>(darkColor));
+    glDisableVertexAttribArray(static_cast<GLuint>(lightColor));
+    m_faceBuffer.release();
+    m_faceProgram->release();
+    glDisable(GL_POLYGON_OFFSET_FILL);
+
+    // Edges; the card hides the ones behind faces.
+    if (m_lineVertices > 0) {
+        m_lineProgram->bind();
+        m_lineProgram->setUniformValue("uTransform", transform);
+        m_lineProgram->setUniformValue(
+            "uColor", Theme::mode() == Theme::Mode::Dark ? QColor(0, 0, 0) : QColor(0x15, 0x15, 0x15));
+        m_lineBuffer.bind();
+        const int linePosition = m_lineProgram->attributeLocation("aPosition");
+        m_lineProgram->enableAttributeArray(linePosition);
+        m_lineProgram->setAttributeBuffer(linePosition, GL_FLOAT, 0, 3, 3 * static_cast<int>(sizeof(float)));
+        glLineWidth(static_cast<float>(1.4 * ratio));
+        glDrawArrays(GL_LINES, 0, m_lineVertices);
+        m_lineProgram->disableAttributeArray(linePosition);
+        m_lineBuffer.release();
+        m_lineProgram->release();
+    }
+    glDisable(GL_DEPTH_TEST);
+}
+
+void Viewport::paintGL() {
     QPainter painter(this);
-    if (!m_image.isNull()) {
-        painter.drawImage(0, 0, m_image);
+    if (m_gpu) {
+        painter.beginNativePainting();
+        drawWithGpu();
+        painter.endNativePainting();
     } else {
-        painter.fillRect(rect(), Theme::background());
+        if (m_frameDirty || m_image.size() != size()) {
+            renderFrame();
+            m_frameDirty = false;
+        }
+        if (!m_image.isNull()) {
+            painter.drawImage(0, 0, m_image);
+        } else {
+            painter.fillRect(rect(), Theme::background());
+        }
     }
     painter.setRenderHint(QPainter::Antialiasing);
 
-    // Model edges, antialiased.
+    // Model edges of the software picture, antialiased.
     painter.setPen(QPen(Theme::mode() == Theme::Mode::Dark ? QColor(0, 0, 0) : QColor(0x15, 0x15, 0x15),
                         1.3, Qt::SolidLine, Qt::RoundCap));
     for (std::size_t i = 0; i + 3 < m_edgeLines.size(); i += 4) {
@@ -1741,7 +2054,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
             emit sketchEdited(result);
         }
     }
-    QWidget::mouseReleaseEvent(event);
+    QOpenGLWidget::mouseReleaseEvent(event);
 }
 
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
@@ -1796,11 +2109,11 @@ void Viewport::keyPressEvent(QKeyEvent* event) {
         emit deleteEntityRequested();
         return;
     }
-    QWidget::keyPressEvent(event);
+    QOpenGLWidget::keyPressEvent(event);
 }
 
 void Viewport::resizeEvent(QResizeEvent* event) {
-    QWidget::resizeEvent(event);
+    QOpenGLWidget::resizeEvent(event);
     placeOverlay();
     m_frameDirty = true;
     if (m_fitPending) {
