@@ -35,6 +35,7 @@ constexpr double kPi = 3.14159265358979323846;
 const QColor kSketchColor(0x15, 0x65, 0xC0);     // geometry of the sketch being edited
 const QColor kSelectionColor(0x1E, 0x88, 0xE5);  // selected edges, entities and sketches
 const QColor kDimensionColor(0x55, 0x55, 0x55);
+const QColor kRelationColor(0x2E, 0x7D, 0x32);   // marks of sketch relations
 
 double distanceToSegment(const QPointF& p, const QPointF& a, const QPointF& b) {
     const double dx = b.x() - a.x(), dy = b.y() - a.y();
@@ -173,22 +174,25 @@ void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
     m_sketches = std::move(sketches);
     m_activeSketch = activeIndex;
     m_highlighted = std::move(highlighted);
+    m_drag = {};
     const Sketch* sketch = activeSketch();
-    if (sketch == nullptr) {
-        m_entity = {};
-    } else {
-        // Drop a selection that no longer exists (after undo or delete).
+    // Drop a selection that no longer exists (after undo or delete).
+    const auto validate = [&](Entity& entity) {
         int count = 0;
-        switch (m_entity.kind) {
-            case Entity::Kind::Line:      count = static_cast<int>(sketch->lines.size()); break;
-            case Entity::Kind::Circle:    count = static_cast<int>(sketch->circles.size()); break;
-            case Entity::Kind::Dimension: count = static_cast<int>(sketch->constraints.size()); break;
-            case Entity::Kind::None:      break;
+        if (sketch != nullptr) {
+            switch (entity.kind) {
+                case Entity::Kind::Line:      count = static_cast<int>(sketch->lines.size()); break;
+                case Entity::Kind::Circle:    count = static_cast<int>(sketch->circles.size()); break;
+                case Entity::Kind::Dimension: count = static_cast<int>(sketch->constraints.size()); break;
+                case Entity::Kind::None:      break;
+            }
         }
-        if (m_entity.index >= count) {
-            m_entity = {};
+        if (entity.index >= count) {
+            entity = {};
         }
-    }
+    };
+    validate(m_entity);
+    validate(m_entity2);
     update();
 }
 
@@ -295,6 +299,7 @@ void Viewport::beginSketch(const Sketch& planeInfo) {
     m_dimensionFirst.reset();
     m_pendingDimension.reset();
     m_entity = {};
+    m_entity2 = {};
     clearSelection();
 
     // Turn the view to face the plane, from the side the face looks to.
@@ -323,6 +328,7 @@ void Viewport::endSketch() {
     m_dimensionFirst.reset();
     m_pendingDimension.reset();
     m_entity = {};
+    m_entity2 = {};
     setCursor(Qt::ArrowCursor);
     update();
 }
@@ -339,8 +345,11 @@ void Viewport::setSketchTool(SketchTool tool) {
 }
 
 void Viewport::clearEntity() {
-    if (m_entity.kind != Entity::Kind::None) {
+    m_drag = {};
+    if (m_entity.kind != Entity::Kind::None || m_entity2.kind != Entity::Kind::None) {
         m_entity = {};
+    m_entity2 = {};
+        m_entity2 = {};
         emit entitySelected();
         update();
     }
@@ -583,7 +592,7 @@ int Viewport::dimensionAt(const QPointF& pos) const {
     return -1;
 }
 
-void Viewport::selectEntityAt(const QPointF& pos) {
+void Viewport::selectEntityAt(const QPointF& pos, bool add) {
     const Sketch* sketch = activeSketch();
     Entity entity;
     if (sketch != nullptr) {
@@ -601,9 +610,86 @@ void Viewport::selectEntityAt(const QPointF& pos) {
             entity.index = line;
         }
     }
-    m_entity = entity;
+    const bool same = entity.kind == m_entity.kind && entity.index == m_entity.index;
+    if (add && m_entity.kind != Entity::Kind::None && entity.kind != Entity::Kind::None) {
+        if (!same) {
+            m_entity2 = entity;
+        }
+    } else {
+        m_entity = entity;
+        m_entity2 = {};
+    }
     emit entitySelected();
     update();
+}
+
+// ---------------------------------------------------------------------------
+// Dragging geometry
+
+void Viewport::beginDrag(const QPointF& pos) {
+    m_drag = {};
+    const Sketch* sketch = activeSketch();
+    const auto raw = screenToSketch(pos);
+    if (sketch == nullptr || !raw) {
+        return;
+    }
+    const auto point = pointAt(pos);
+    if (point && point->kind != PointKind::Origin) {
+        m_drag.kind = Drag::Kind::Point;
+        m_drag.point = *point;
+    } else if (!point && m_entity.kind == Entity::Kind::Line) {
+        m_drag.kind = Drag::Kind::Line;
+        m_drag.index = m_entity.index;
+    } else if (!point && m_entity.kind == Entity::Kind::Circle) {
+        m_drag.kind = Drag::Kind::Circle;
+        m_drag.index = m_entity.index;
+    } else {
+        return;
+    }
+    m_drag.start = *sketch;
+    m_drag.from = *raw;
+    m_drag.pressed = pos;
+}
+
+void Viewport::continueDrag(const QPointF& pos) {
+    if (m_drag.kind == Drag::Kind::None || m_activeSketch < 0 ||
+        m_activeSketch >= static_cast<int>(m_sketches.size())) {
+        return;
+    }
+    if (!m_drag.moved &&
+        std::hypot(pos.x() - m_drag.pressed.x(), pos.y() - m_drag.pressed.y()) < 4.0) {
+        return;  // a click, not a drag
+    }
+    const auto raw = screenToSketch(pos);
+    if (!raw) {
+        return;
+    }
+    // Always start from the sketch as it was, so the result depends only on
+    // where the cursor is now.
+    Sketch work = m_drag.start;
+    bool moved = false;
+    switch (m_drag.kind) {
+        case Drag::Kind::Point:
+            moved = ctrl3d::core::dragPoint(work, m_drag.point, *raw);
+            break;
+        case Drag::Kind::Line:
+            moved = ctrl3d::core::dragLine(work, m_drag.index,
+                                           {raw->x - m_drag.from.x, raw->y - m_drag.from.y});
+            break;
+        case Drag::Kind::Circle:
+            if (m_drag.index < static_cast<int>(work.circles.size())) {
+                const Point2 center = work.circles[static_cast<std::size_t>(m_drag.index)].center;
+                moved = ctrl3d::core::dragCircle(
+                    work, m_drag.index, std::hypot(raw->x - center.x, raw->y - center.y));
+            }
+            break;
+        case Drag::Kind::None:
+            break;
+    }
+    if (moved) {
+        m_sketches[static_cast<std::size_t>(m_activeSketch)] = std::move(work);
+        m_drag.moved = true;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -905,18 +991,20 @@ void Viewport::drawSketches(QPainter& painter) {
             normalPen = QPen(kSelectionColor, 2.5);
         }
         const QPen selectedPen(kSelectionColor, 3.5);
+        const auto isSelected = [this](Entity::Kind kind, int index) {
+            return (m_entity.kind == kind && m_entity.index == index) ||
+                   (m_entity2.kind == kind && m_entity2.index == index);
+        };
 
         for (std::size_t l = 0; l < sketch.lines.size(); ++l) {
-            const bool selected = active && m_entity.kind == Entity::Kind::Line &&
-                                  m_entity.index == static_cast<int>(l);
+            const bool selected = active && isSelected(Entity::Kind::Line, static_cast<int>(l));
             painter.setPen(selected ? selectedPen : normalPen);
             painter.drawLine(projectSketch(frame, sketch.lines[l].a),
                              projectSketch(frame, sketch.lines[l].b));
         }
         for (std::size_t c = 0; c < sketch.circles.size(); ++c) {
             const SketchCircle& circle = sketch.circles[c];
-            const bool selected = active && m_entity.kind == Entity::Kind::Circle &&
-                                  m_entity.index == static_cast<int>(c);
+            const bool selected = active && isSelected(Entity::Kind::Circle, static_cast<int>(c));
             painter.setPen(selected ? selectedPen : normalPen);
             QPolygonF polygon;
             for (int step = 0; step < 96; ++step) {
@@ -942,6 +1030,7 @@ void Viewport::drawSketches(QPainter& painter) {
             painter.drawEllipse(projectSketch(frame, circle.center), 2.5, 2.5);
         }
         painter.setBrush(Qt::NoBrush);
+        drawRelations(painter, frame, sketch);
 
         m_dimensionRects.assign(sketch.constraints.size(), QRectF());
         for (std::size_t c = 0; c < sketch.constraints.size(); ++c) {
@@ -1192,6 +1281,82 @@ void Viewport::drawTriad(QPainter& painter) const {
 // ---------------------------------------------------------------------------
 // Input
 
+// Small marks beside the geometry for its relations: H, V, parallel,
+// perpendicular, equal, concentric, tangent.
+void Viewport::drawRelations(QPainter& painter, const PlaneFrame& frame,
+                             const Sketch& sketch) const {
+    QFont font = painter.font();
+    font.setPointSizeF(8.0);
+    painter.save();
+    painter.setFont(font);
+
+    std::vector<QPointF> used;  // marks already placed, to stack the next ones
+    const auto mark = [&](QPointF anchor, const QString& text) {
+        anchor += QPointF(7.0, -7.0);
+        for (const QPointF& other : used) {
+            if (std::hypot(other.x() - anchor.x(), other.y() - anchor.y()) < 11.0) {
+                anchor.rx() += 13.0;
+            }
+        }
+        used.push_back(anchor);
+        const QRectF box(anchor.x() - 6.0, anchor.y() - 7.0, 12.0, 14.0);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Theme::panel());
+        painter.drawRoundedRect(box, 2.0, 2.0);
+        painter.setPen(kRelationColor);
+        painter.drawText(box, Qt::AlignCenter, text);
+    };
+    const auto lineMiddle = [&](int index) -> std::optional<QPointF> {
+        if (index < 0 || index >= static_cast<int>(sketch.lines.size())) {
+            return std::nullopt;
+        }
+        const SketchLine& line = sketch.lines[static_cast<std::size_t>(index)];
+        return projectSketch(frame, {(line.a.x + line.b.x) / 2.0, (line.a.y + line.b.y) / 2.0});
+    };
+    const auto circleRim = [&](int index) -> std::optional<QPointF> {
+        if (index < 0 || index >= static_cast<int>(sketch.circles.size())) {
+            return std::nullopt;
+        }
+        const SketchCircle& circle = sketch.circles[static_cast<std::size_t>(index)];
+        return projectSketch(frame, {circle.center.x + circle.radius * 0.7071,
+                                     circle.center.y + circle.radius * 0.7071});
+    };
+    const auto anchorOf = [&](ctrl3d::core::EntityKind kind, int index) {
+        return kind == ctrl3d::core::EntityKind::Line ? lineMiddle(index) : circleRim(index);
+    };
+
+    for (const SketchConstraint& constraint : sketch.constraints) {
+        QString text;
+        switch (constraint.type) {
+            case ConstraintType::Horizontal:    text = QStringLiteral("H"); break;
+            case ConstraintType::Vertical:      text = QStringLiteral("V"); break;
+            case ConstraintType::Parallel:      text = QStringLiteral("//"); break;
+            case ConstraintType::Perpendicular: text = QString(QChar(0x22A5)); break;
+            case ConstraintType::Equal:
+            case ConstraintType::EqualRadius:   text = QStringLiteral("="); break;
+            case ConstraintType::Concentric:    text = QStringLiteral("O"); break;
+            case ConstraintType::Tangent:       text = QStringLiteral("T"); break;
+            default:                            break;
+        }
+        if (text.isEmpty()) {
+            continue;
+        }
+        const auto first = ctrl3d::core::firstEntityKind(constraint.type);
+        const auto second = ctrl3d::core::secondEntityKind(constraint.type);
+        if (first != ctrl3d::core::EntityKind::None) {
+            if (const auto anchor = anchorOf(first, constraint.entity)) {
+                mark(*anchor, text);
+            }
+        }
+        if (second != ctrl3d::core::EntityKind::None) {
+            if (const auto anchor = anchorOf(second, constraint.entity2)) {
+                mark(*anchor, text);
+            }
+        }
+    }
+    painter.restore();
+}
+
 void Viewport::mousePressEvent(QMouseEvent* event) {
     m_lastMouse = event->position();
     setFocus();
@@ -1204,7 +1369,13 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         } else if (m_tool == SketchTool::Dimension) {
             dimensionClick(event->position());
         } else if (m_tool == SketchTool::None) {
-            selectEntityAt(event->position());
+            const Qt::KeyboardModifiers modifiers = event->modifiers();
+            const bool add = modifiers.testFlag(Qt::ShiftModifier) ||
+                             modifiers.testFlag(Qt::ControlModifier);
+            selectEntityAt(event->position(), add);
+            if (!add) {
+                beginDrag(event->position());
+            }
         } else {
             sketchClick(event->position());
         }
@@ -1238,6 +1409,10 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         invalidate();
     }
 
+    if (m_inSketch && event->buttons().testFlag(Qt::LeftButton)) {
+        continueDrag(event->position());
+    }
+
     if (m_inSketch) {
         m_rawCursor = screenToSketch(event->position());
         if (m_rawCursor) {
@@ -1251,6 +1426,19 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         }
         update();  // only the overlays; the 3D picture is cached
     }
+}
+
+void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && m_drag.kind != Drag::Kind::None) {
+        const bool moved = m_drag.moved;
+        m_drag = {};
+        if (moved && m_activeSketch >= 0 && m_activeSketch < static_cast<int>(m_sketches.size())) {
+            // Copy first: the receiver replaces m_sketches.
+            const Sketch result = m_sketches[static_cast<std::size_t>(m_activeSketch)];
+            emit sketchEdited(result);
+        }
+    }
+    QWidget::mouseReleaseEvent(event);
 }
 
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {

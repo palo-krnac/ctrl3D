@@ -58,36 +58,77 @@ void orient(Loop& loop, bool counterClockwise) {
 
 }  // namespace
 
+EntityKind firstEntityKind(ConstraintType type) {
+    switch (type) {
+        case ConstraintType::Horizontal:
+        case ConstraintType::Vertical:
+        case ConstraintType::Length:
+        case ConstraintType::Parallel:
+        case ConstraintType::Perpendicular:
+        case ConstraintType::Equal:
+        case ConstraintType::Tangent:
+            return EntityKind::Line;
+        case ConstraintType::Diameter:
+        case ConstraintType::EqualRadius:
+        case ConstraintType::Concentric:
+            return EntityKind::Circle;
+        case ConstraintType::DistanceX:
+        case ConstraintType::DistanceY:
+        case ConstraintType::Coincident:
+            break;
+    }
+    return EntityKind::None;
+}
+
+EntityKind secondEntityKind(ConstraintType type) {
+    switch (type) {
+        case ConstraintType::Parallel:
+        case ConstraintType::Perpendicular:
+        case ConstraintType::Equal:
+            return EntityKind::Line;
+        case ConstraintType::EqualRadius:
+        case ConstraintType::Concentric:
+        case ConstraintType::Tangent:
+            return EntityKind::Circle;
+        default:
+            break;
+    }
+    return EntityKind::None;
+}
+
+bool usesPoints(ConstraintType type) {
+    return type == ConstraintType::DistanceX || type == ConstraintType::DistanceY ||
+           type == ConstraintType::Coincident;
+}
+
 namespace {
 
 // Drops constraints that use entity 'index' of the given kind and shifts
 // higher indices down by one. isLine selects lines, otherwise circles.
 void forgetEntity(Sketch& sketch, int index, bool isLine) {
-    const auto usesEntity = [&](const SketchConstraint& c) {
-        const bool lineType = c.type == ConstraintType::Horizontal ||
-                              c.type == ConstraintType::Vertical || c.type == ConstraintType::Length;
-        const bool circleType = c.type == ConstraintType::Diameter;
-        return (isLine ? lineType : circleType) ? c.entity : -1;
-    };
+    const EntityKind kind = isLine ? EntityKind::Line : EntityKind::Circle;
     const auto pointOnEntity = [&](const PointRef& ref) {
         const bool onLine = ref.kind == PointKind::LineStart || ref.kind == PointKind::LineEnd;
         const bool onCircle = ref.kind == PointKind::CircleCenter;
         return (isLine ? onLine : onCircle) ? ref.index : -1;
     };
-    const auto isDistance = [](const SketchConstraint& c) {
-        return c.type == ConstraintType::DistanceX || c.type == ConstraintType::DistanceY;
-    };
 
     std::vector<SketchConstraint> kept;
     for (SketchConstraint c : sketch.constraints) {
-        if (usesEntity(c) == index) {
+        const bool first = firstEntityKind(c.type) == kind;
+        const bool second = secondEntityKind(c.type) == kind;
+        const bool points = usesPoints(c.type);
+        if ((first && c.entity == index) || (second && c.entity2 == index)) {
             continue;
         }
-        if (isDistance(c) && (pointOnEntity(c.a) == index || pointOnEntity(c.b) == index)) {
+        if (points && (pointOnEntity(c.a) == index || pointOnEntity(c.b) == index)) {
             continue;
         }
-        if (usesEntity(c) > index) {
+        if (first && c.entity > index) {
             --c.entity;
+        }
+        if (second && c.entity2 > index) {
+            --c.entity2;
         }
         if (pointOnEntity(c.a) > index) {
             --c.a.index;

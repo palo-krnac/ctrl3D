@@ -99,6 +99,11 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_viewport, &Viewport::dimensionPlaced, this, &MainWindow::placeDimension);
     connect(m_viewport, &Viewport::dimensionEditRequested, this, &MainWindow::editDimension);
     connect(m_viewport, &Viewport::entitySelected, this, &MainWindow::updateProperties);
+    connect(m_viewport, &Viewport::sketchEdited, this, [this](const Sketch& sketch) {
+        if (m_activeSketch != 0) {
+            execute(std::make_unique<ctrl3d::core::SetSketchCommand>(m_activeSketch, sketch));
+        }
+    });
     connect(m_viewport, &Viewport::deleteEntityRequested, this, &MainWindow::deleteSelected);
     connect(m_viewport, &Viewport::sketchToolChanged, this, &MainWindow::updateActions);
     connect(m_viewport, &Viewport::statusMessage, this,
@@ -229,6 +234,36 @@ QWidget* MainWindow::buildRibbon() {
     sketch->addAction(m_lineAction);
     sketch->addAction(m_rectangleAction);
     sketch->addAction(m_circleAction);
+    sketch->addSeparator();
+    // Relations between the entities selected with the Select tool.
+    const struct {
+        const char* icon;
+        QString text;
+        QString tip;
+        ConstraintType type;
+    } relations[] = {
+        {"relation-horizontal", tr("Vodorovne"), tr("Vybraná čiara bude vodorovná"),
+         ConstraintType::Horizontal},
+        {"relation-vertical", tr("Zvisle"), tr("Vybraná čiara bude zvislá"),
+         ConstraintType::Vertical},
+        {"relation-parallel", tr("Rovnobežne"),
+         tr("Dve vybrané čiary budú rovnobežné (druhú vyber so Shiftom)"), ConstraintType::Parallel},
+        {"relation-perpendicular", tr("Kolmo"),
+         tr("Dve vybrané čiary budú na seba kolmé (druhú vyber so Shiftom)"),
+         ConstraintType::Perpendicular},
+        {"relation-equal", tr("Rovnaké"),
+         tr("Dve čiary budú rovnako dlhé alebo dve kružnice rovnako veľké"), ConstraintType::Equal},
+        {"relation-concentric", tr("Sústredne"), tr("Dve vybrané kružnice budú mať spoločný stred"),
+         ConstraintType::Concentric},
+        {"relation-tangent", tr("Dotyčnica"), tr("Vybraná čiara sa bude dotýkať vybranej kružnice"),
+         ConstraintType::Tangent},
+    };
+    for (const auto& relation : relations) {
+        QAction* action = makeAction(relation.icon, relation.text, relation.tip);
+        const ConstraintType type = relation.type;
+        connect(action, &QAction::triggered, this, [this, type] { addRelation(type); });
+        sketch->addAction(action);
+    }
 
     QToolBar* sheetMetal = addRibbonTab(tr("Plechy"));
     sheetMetal->addAction(makeStub("file", tr("Základná príruba"), "M3"));     // placeholder
@@ -690,6 +725,55 @@ void MainWindow::updateProperties() {
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
                 later([this, entity, value] { setEntitySize(entity, value); });
             });
+        }
+        // Relations of the selected line or circle, each with a remove button.
+        if (entity.kind == Kind::Line || entity.kind == Kind::Circle) {
+            const auto kind = entity.kind == Kind::Line ? ctrl3d::core::EntityKind::Line
+                                                        : ctrl3d::core::EntityKind::Circle;
+            for (std::size_t c = 0; c < sketch.constraints.size(); ++c) {
+                const SketchConstraint& constraint = sketch.constraints[c];
+                if (constraint.isDimension()) {
+                    continue;
+                }
+                const bool touches =
+                    (ctrl3d::core::firstEntityKind(constraint.type) == kind &&
+                     constraint.entity == entity.index) ||
+                    (ctrl3d::core::secondEntityKind(constraint.type) == kind &&
+                     constraint.entity2 == entity.index);
+                if (!touches) {
+                    continue;
+                }
+                QString name;
+                switch (constraint.type) {
+                    case ConstraintType::Horizontal:    name = tr("Vodorovne"); break;
+                    case ConstraintType::Vertical:      name = tr("Zvisle"); break;
+                    case ConstraintType::Parallel:      name = tr("Rovnobežne"); break;
+                    case ConstraintType::Perpendicular: name = tr("Kolmo"); break;
+                    case ConstraintType::Equal:
+                    case ConstraintType::EqualRadius:   name = tr("Rovnaké"); break;
+                    case ConstraintType::Concentric:    name = tr("Sústredne"); break;
+                    case ConstraintType::Tangent:       name = tr("Dotyčnica"); break;
+                    default:                            name = tr("Väzba"); break;
+                }
+                auto* remove = new QPushButton(tr("Odstrániť"), parent);
+                m_properties->addRow(name + ":", remove);
+                const int index = static_cast<int>(c);
+                connect(remove, &QPushButton::clicked, this, [this, later, index] {
+                    later([this, index] {
+                        const Feature* current = m_document.find(m_activeSketch);
+                        if (current == nullptr || !current->sketch) {
+                            return;
+                        }
+                        Sketch edited = *current->sketch;
+                        ctrl3d::core::removeConstraint(edited, index);
+                        execute(std::make_unique<ctrl3d::core::SetSketchCommand>(
+                            m_activeSketch, std::move(edited)));
+                    });
+                });
+            }
+            if (m_viewport->secondEntity().kind != Kind::None) {
+                note(tr("Vybrané sú dve entity: väzbu medzi nimi pridaj tlačidlom na karte Skica."));
+            }
         } else if (entity.kind == Kind::Dimension &&
                    entity.index < static_cast<int>(sketch.constraints.size())) {
             QDoubleSpinBox* spin =
@@ -714,7 +798,8 @@ void MainWindow::updateProperties() {
                 dimensions += constraint.isDimension() ? 1 : 0;
             }
             note(tr("Skica: %1 čiar, %2 kružníc, %3 kót.\n\nNástrojom Výber klikni na čiaru alebo "
-                    "kružnicu a zmeň jej rozmer tu, alebo použi Inteligentnú kótu.")
+                    "kružnicu a zmeň jej rozmer tu, alebo použi Inteligentnú kótu. Body, čiary a "
+                    "kružnice sa dajú ťahať myšou. Druhú entitu pre väzbu vyber so Shiftom.")
                      .arg(sketch.lines.size())
                      .arg(sketch.circles.size())
                      .arg(dimensions));
@@ -1088,11 +1173,113 @@ bool MainWindow::commitSketch(Sketch sketch) {
     }
     if (!ctrl3d::core::solve(sketch)) {
         statusBar()->showMessage(
-            tr("Táto kóta odporuje iným kótam alebo väzbám, zmena sa nepoužila."), 6000);
+            tr("Zmena odporuje iným kótam alebo väzbám, nepoužila sa."), 6000);
         updateProperties();
         return false;
     }
     return execute(std::make_unique<ctrl3d::core::SetSketchCommand>(m_activeSketch, std::move(sketch)));
+}
+
+void MainWindow::addRelation(ConstraintType type) {
+    const Feature* feature = m_document.find(m_activeSketch);
+    if (feature == nullptr || !feature->sketch) {
+        statusBar()->showMessage(tr("Väzby sa pridávajú počas úpravy skice."), 4000);
+        return;
+    }
+    using Kind = Viewport::Entity::Kind;
+    Viewport::Entity first = m_viewport->selectedEntity();
+    Viewport::Entity second = m_viewport->secondEntity();
+    const auto count = [&](Kind kind) {
+        return (first.kind == kind ? 1 : 0) + (second.kind == kind ? 1 : 0);
+    };
+    const int lines = count(Kind::Line);
+    const int circles = count(Kind::Circle);
+
+    Sketch sketch = *feature->sketch;
+    const auto add = [&](ConstraintType kind, int entity, int entity2) {
+        for (const SketchConstraint& existing : sketch.constraints) {
+            if (existing.type == kind && existing.entity == entity && existing.entity2 == entity2) {
+                return;
+            }
+        }
+        SketchConstraint constraint;
+        constraint.type = kind;
+        constraint.entity = entity;
+        constraint.entity2 = entity2;
+        sketch.constraints.push_back(constraint);
+    };
+    const std::size_t before = sketch.constraints.size();
+    QString hint;
+    switch (type) {
+        case ConstraintType::Horizontal:
+        case ConstraintType::Vertical:
+            if (lines == 0) {
+                hint = tr("Nástrojom Výber najprv klikni na čiaru.");
+                break;
+            }
+            for (const Viewport::Entity& entity : {first, second}) {
+                if (entity.kind != Kind::Line) {
+                    continue;
+                }
+                // Horizontal replaces vertical on the same line and the other way round.
+                const ConstraintType opposite = type == ConstraintType::Horizontal
+                                                    ? ConstraintType::Vertical
+                                                    : ConstraintType::Horizontal;
+                std::erase_if(sketch.constraints, [&](const SketchConstraint& c) {
+                    return c.type == opposite && c.entity == entity.index;
+                });
+                add(type, entity.index, -1);
+            }
+            break;
+        case ConstraintType::Parallel:
+        case ConstraintType::Perpendicular:
+            if (lines != 2) {
+                hint = tr("Vyber dve čiary: na prvú klikni, na druhú klikni so Shiftom.");
+                break;
+            }
+            add(type, first.index, second.index);
+            break;
+        case ConstraintType::Equal:
+            if (lines == 2) {
+                add(ConstraintType::Equal, first.index, second.index);
+            } else if (circles == 2) {
+                add(ConstraintType::EqualRadius, first.index, second.index);
+            } else {
+                hint = tr("Vyber dve čiary alebo dve kružnice (druhú so Shiftom).");
+            }
+            break;
+        case ConstraintType::Concentric:
+            if (circles != 2) {
+                hint = tr("Vyber dve kružnice: na prvú klikni, na druhú klikni so Shiftom.");
+                break;
+            }
+            add(type, first.index, second.index);
+            break;
+        case ConstraintType::Tangent:
+            if (lines != 1 || circles != 1) {
+                hint = tr("Vyber čiaru a kružnicu (druhú so Shiftom).");
+                break;
+            }
+            if (first.kind == Kind::Circle) {
+                std::swap(first, second);
+            }
+            add(type, first.index, second.index);
+            break;
+        default:
+            break;
+    }
+    if (!hint.isEmpty()) {
+        statusBar()->showMessage(hint, 6000);
+        return;
+    }
+    if (sketch.constraints.size() == before && type != ConstraintType::Horizontal &&
+        type != ConstraintType::Vertical) {
+        statusBar()->showMessage(tr("Táto väzba už v skici je."), 4000);
+        return;
+    }
+    if (commitSketch(std::move(sketch))) {
+        updateProperties();
+    }
 }
 
 void MainWindow::appendToSketch(const Sketch& fragment) {

@@ -42,19 +42,35 @@ enum class ConstraintType {
     Diameter,    // dimension: diameter of circle 'entity'
     DistanceX,   // dimension: horizontal distance between points a and b
     DistanceY,   // dimension: vertical distance between points a and b
+    Parallel,       // lines 'entity' and 'entity2' are parallel
+    Perpendicular,  // lines 'entity' and 'entity2' are perpendicular
+    Equal,          // lines 'entity' and 'entity2' have the same length
+    EqualRadius,    // circles 'entity' and 'entity2' have the same radius
+    Concentric,     // circles 'entity' and 'entity2' share their centre
+    Tangent,        // line 'entity' touches circle 'entity2'
+    Coincident,     // points a and b lie on each other
 };
+
+// What kind of entity a constraint's 'entity' or 'entity2' field refers to.
+enum class EntityKind { None, Line, Circle };
+EntityKind firstEntityKind(ConstraintType type);
+EntityKind secondEntityKind(ConstraintType type);
+// True when the constraint works on the points a and b.
+bool usesPoints(ConstraintType type);
 
 // A geometric constraint or a driving dimension of a sketch.
 struct SketchConstraint {
     ConstraintType type = ConstraintType::Horizontal;
     int entity = -1;
+    int entity2 = -1;  // second entity of a relation between two entities
     PointRef a;
     PointRef b;
     double value = 0.0;  // dimensions only, mm
     Point2 label;        // dimensions only: where the text sits
 
     bool isDimension() const {
-        return type != ConstraintType::Horizontal && type != ConstraintType::Vertical;
+        return type == ConstraintType::Length || type == ConstraintType::Diameter ||
+               type == ConstraintType::DistanceX || type == ConstraintType::DistanceY;
     }
 };
 
@@ -110,6 +126,14 @@ void removeConstraint(Sketch& sketch, int index);
 // lying on the origin stay there. Returns false and leaves the sketch
 // untouched when the constraints contradict each other.
 bool solve(Sketch& sketch, double tolerance = 1e-7);
+
+// Dragging with the mouse. The dragged point, line or circle follows the
+// cursor as far as the constraints allow and the rest of the sketch adapts.
+// Each returns false and leaves the sketch untouched when the move is
+// impossible, for example for a point that lies on the origin.
+bool dragPoint(Sketch& sketch, const PointRef& point, const Point2& target);
+bool dragLine(Sketch& sketch, int line, const Point2& delta);
+bool dragCircle(Sketch& sketch, int circle, double radius);
 
 // Closed loops formed by lines that meet end to end, plus every circle.
 // Open chains are ignored.

@@ -90,6 +90,8 @@ private:
     // Sets the length of a line or the diameter of a circle of the edited
     // sketch through a driving dimension, adding one when there is none.
     void setEntitySize(Viewport::Entity entity, double value);
+    // Adds a relation between the entities selected in the sketch.
+    void addRelation(ctrl3d::core::ConstraintType type);
 
     // Features.
     void sweep(bool cut);    // extrude or cut
