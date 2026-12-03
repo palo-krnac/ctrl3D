@@ -135,7 +135,8 @@ void forgetEntity(Sketch& sketch, int index, EntityKind kind) {
             case PointKind::ArcStart:
             case PointKind::ArcEnd:
             case PointKind::ArcCenter:    owner = EntityKind::Arc; break;
-            case PointKind::Origin:       break;
+            case PointKind::Origin:
+            case PointKind::Fixed:        break;
         }
         return owner == kind ? ref.index : -1;
     };
@@ -305,6 +306,72 @@ double area(const Loop& loop) {
         sum += radius * radius * (sweep - std::sin(sweep)) / 2.0;
     }
     return std::abs(sum);
+}
+
+namespace {
+
+double segmentDistance(const Point2& p, const Point2& a, const Point2& b) {
+    const double dx = b.x - a.x, dy = b.y - a.y;
+    const double lengthSquared = dx * dx + dy * dy;
+    double t = lengthSquared > 0.0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared : 0.0;
+    t = std::clamp(t, 0.0, 1.0);
+    return std::hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+double loopDistance(const Loop& loop, const Point2& p) {
+    if (loop.isCircle) {
+        return std::abs(std::hypot(p.x - loop.center.x, p.y - loop.center.y) - loop.radius);
+    }
+    double best = 1e300;
+    const std::size_t n = loop.points.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        const Point2& a = loop.points[i];
+        const Point2& b = loop.points[(i + 1) % n];
+        if (loop.edges.empty() || !loop.edges[i].isArc) {
+            best = std::min(best, segmentDistance(p, a, b));
+            continue;
+        }
+        const LoopEdge& edge = loop.edges[i];
+        const double radius = std::hypot(a.x - edge.center.x, a.y - edge.center.y);
+        const double start = std::atan2(a.y - edge.center.y, a.x - edge.center.x);
+        double sweep = std::atan2(b.y - edge.center.y, b.x - edge.center.x) - start;
+        double angle = std::atan2(p.y - edge.center.y, p.x - edge.center.x) - start;
+        if (edge.counterClockwise) {
+            while (sweep <= 0.0) sweep += 2.0 * kPi;
+            while (angle < 0.0) angle += 2.0 * kPi;
+        } else {
+            while (sweep >= 0.0) sweep -= 2.0 * kPi;
+            while (angle > 0.0) angle -= 2.0 * kPi;
+        }
+        if (std::abs(angle) <= std::abs(sweep)) {
+            best = std::min(best, std::abs(std::hypot(p.x - edge.center.x, p.y - edge.center.y) - radius));
+        } else {
+            best = std::min({best, std::hypot(p.x - a.x, p.y - a.y), std::hypot(p.x - b.x, p.y - b.y)});
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
+double boundaryDistance(const Profile& profile, const Point2& p) {
+    double best = loopDistance(profile.outer, p);
+    for (const Loop& hole : profile.holes) {
+        best = std::min(best, loopDistance(hole, p));
+    }
+    return best;
+}
+
+bool insideProfile(const Profile& profile, const Point2& p) {
+    if (!contains(profile.outer, p)) {
+        return false;
+    }
+    for (const Loop& hole : profile.holes) {
+        if (contains(hole, p)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 double radiusOf(const SketchArc& arc) {

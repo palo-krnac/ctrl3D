@@ -36,11 +36,16 @@ struct SketchArc {
 };
 
 // A point of the sketch that a dimension can refer to.
-enum class PointKind { Origin, LineStart, LineEnd, CircleCenter, ArcStart, ArcEnd, ArcCenter };
+// Fixed is a point that does not belong to the sketch, such as a corner of
+// the model the sketch is drawn on; it stays where 'at' says.
+enum class PointKind {
+    Origin, LineStart, LineEnd, CircleCenter, ArcStart, ArcEnd, ArcCenter, Fixed
+};
 
 struct PointRef {
     PointKind kind = PointKind::Origin;
-    int index = -1;  // line, circle or arc index; unused for Origin
+    int index = -1;  // line, circle or arc index; unused for Origin and Fixed
+    Point2 at;       // Fixed only: the position, in sketch coordinates
 };
 
 enum class ConstraintType {
@@ -134,6 +139,11 @@ double area(const Loop& loop);
 std::vector<Point2> outline(const Loop& loop, double chordAngle = 0.1);
 
 double radiusOf(const SketchArc& arc);
+
+// Distance of a point from the boundary of a profile (its outer loop and
+// holes), and whether the point lies in the material of the profile.
+double boundaryDistance(const Profile& profile, const Point2& p);
+bool insideProfile(const Profile& profile, const Point2& p);
 
 // Position of a referenced point; the origin when the reference is invalid.
 Point2 pointOf(const Sketch& sketch, const PointRef& ref);

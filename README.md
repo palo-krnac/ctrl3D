@@ -69,7 +69,8 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 5. Klikni na plochu telesa, potom **Skica**, nakresli **Kružnicu**, ukonči skicu a daj **Odobratie**. Vznikne diera. Skicu môžeš vybrať aj kliknutím v modeli alebo v strome, s klávesom Shift aj viac naraz.
 6. Klikni na hranu (Shift pridáva ďalšie) a daj **Zaoblenie** alebo **Skosenie**.
 7. Väzby: nástrojom **Výber** klikni na čiaru, so Shiftom na druhú a na karte Skica zvoľ **Rovnobežne**, **Kolmo**, **Rovnaké**, **Sústredne** alebo **Dotyčnica**. Body, čiary a kružnice sa dajú ťahať myšou, kóty a väzby pri tom držia.
-8. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
+8. Skica na ploche modelu: rohy modelu a stredy dier v rovine skice sú zobrazené ako malé štvorčeky. Dá sa na ne prichytiť a **Inteligentnou kótou** okótovať vzdialenosť od nich (klik na štvorček, klik na bod skice).
+9. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
 
 Kvalita zobrazenia, vyhladzovanie hrán, prichytávanie na mriežku a tmavá téma sú v **Nástroje > Nastavenia**.
 
@@ -99,7 +100,7 @@ Server zatiaľ beží samostatne, bez okna.
 ## Čo je dočasné
 
 - **3D okno** kreslí vlastný softvérový renderer (`view/`) s hĺbkovým bufferom a hranami. Nahradí ho PBR zobrazenie vo Filamente.
-- **Skica** ide len na plochy rovnobežné so základnými rovinami. Chýba orezanie, väzba bodu na čiaru a dotykový oblúk.
+- **Skica** ide len na plochy rovnobežné so základnými rovinami. Chýba orezanie, väzba bodu na čiaru a dotykový oblúk. Kóta k rohu modelu si pamätá jeho polohu, pri zmene modelu sa sama neposunie.
 - **Zaoblenie a skosenie** si pamätajú hrany podľa poradia. Po zmene skorších prvkov sa môžu preniesť na iné hrany, kým nebude hotové stabilné pomenovanie.
 - **Ikony CAD príkazov** (vysunutie, zaoblenie, škrupina…) sú najbližšie ikony z Tabler. Vlastné sa dokreslia v rovnakom štýle.
 - **Texty rozhrania** sú po slovensky priamo v kóde cez `tr()`. Preklady sa doplnia.

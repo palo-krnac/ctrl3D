@@ -88,9 +88,18 @@ void Frame::reset(int newWidth, int newHeight, std::uint32_t background) {
 }
 
 void renderMesh(const geom::Mesh& mesh, const Camera& camera, const Style& style,
-                int selectedFace, Frame& frame) {
+                int selectedFace, Frame& frame, const std::vector<int>& markedFaces) {
     if (frame.width <= 0 || frame.height <= 0) {
         return;
+    }
+    std::vector<bool> marked;
+    for (const int face : markedFaces) {
+        if (face >= 0) {
+            if (static_cast<std::size_t>(face) >= marked.size()) {
+                marked.resize(static_cast<std::size_t>(face) + 1, false);
+            }
+            marked[static_cast<std::size_t>(face)] = true;
+        }
     }
     const Vec3 light = normalized({0.35f, 0.55f, 0.75f});
 
@@ -122,6 +131,9 @@ void renderMesh(const geom::Mesh& mesh, const Camera& camera, const Style& style
         }
         if (faceId == selectedFace) {
             pixel = mix(pixel, style.selectedFace, 0.65f);
+        } else if (faceId >= 0 && static_cast<std::size_t>(faceId) < marked.size() &&
+                   marked[static_cast<std::size_t>(faceId)]) {
+            pixel = mix(pixel, style.markedFace, 0.4f);
         }
 
         const int x0 = std::max(0, static_cast<int>(std::floor(std::min({ax, bx, cx}))));
@@ -167,6 +179,49 @@ void renderEdges(const geom::Mesh& mesh, const Camera& camera, const Style& styl
             }
         }
     });
+}
+
+std::vector<float> visibleEdgeLines(const geom::Mesh& mesh, const Camera& camera,
+                                    const Frame& frame) {
+    std::vector<float> lines;
+    for (const std::vector<float>& line : mesh.edges) {
+        for (std::size_t i = 0; i + 5 < line.size(); i += 3) {
+            const Vec3 a = camera.toView({line[i], line[i + 1], line[i + 2]});
+            const Vec3 b = camera.toView({line[i + 3], line[i + 4], line[i + 5]});
+            const float ax = camera.cx + a.x * camera.scale;
+            const float ay = camera.cy - a.y * camera.scale;
+            const float bx = camera.cx + b.x * camera.scale;
+            const float by = camera.cy - b.y * camera.scale;
+            const int steps =
+                std::max(1, static_cast<int>(std::ceil(std::max(std::abs(bx - ax), std::abs(by - ay)))));
+            // Walk the piece about a pixel at a time and keep the visible runs.
+            bool open = false;
+            float startX = 0.0f, startY = 0.0f, lastX = 0.0f, lastY = 0.0f;
+            for (int s = 0; s <= steps; ++s) {
+                const float t = static_cast<float>(s) / static_cast<float>(steps);
+                const float x = ax + (bx - ax) * t;
+                const float y = ay + (by - ay) * t;
+                const float z = a.z + (b.z - a.z) * t;
+                const bool seen = visible(frame, camera, static_cast<int>(std::floor(x)),
+                                          static_cast<int>(std::floor(y)), z);
+                if (seen && !open) {
+                    open = true;
+                    startX = x;
+                    startY = y;
+                }
+                if (!seen && open) {
+                    open = false;
+                    lines.insert(lines.end(), {startX, startY, lastX, lastY});
+                }
+                lastX = x;
+                lastY = y;
+            }
+            if (open) {
+                lines.insert(lines.end(), {startX, startY, lastX, lastY});
+            }
+        }
+    }
+    return lines;
 }
 
 int pickFace(const Frame& frame, int x, int y) {

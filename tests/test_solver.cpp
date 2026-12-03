@@ -406,3 +406,44 @@ TEST_CASE("removing an arc drops its dimension and tangency") {
     CHECK(sketch.arcs.empty());
     CHECK(sketch.constraints.size() == before - 3);
 }
+
+TEST_CASE("a dimension to a fixed point of the model places the sketch") {
+    Sketch sketch;
+    sketch.circles = {{{30, 20}, 5}};
+    PointRef corner;
+    corner.kind = PointKind::Fixed;
+    corner.at = {100.0, 60.0};
+    SketchConstraint dx = dimension(ConstraintType::DistanceX, -1, 15.0);
+    dx.a = corner;
+    dx.b = {PointKind::CircleCenter, 0};
+    SketchConstraint dy = dimension(ConstraintType::DistanceY, -1, 12.0);
+    dy.a = corner;
+    dy.b = {PointKind::CircleCenter, 0};
+    sketch.constraints = {dx, dy};
+    CHECK(measure(sketch, dx) == Approx(70.0));
+    REQUIRE(solve(sketch));
+    // The circle stays on its side of the corner: left of it and below it.
+    CHECK(sketch.circles[0].center.x == Approx(85.0).margin(1e-6));
+    CHECK(sketch.circles[0].center.y == Approx(48.0).margin(1e-6));
+    CHECK(sketch.constraints[0].a.at.x == 100.0);
+}
+
+TEST_CASE("distance from the boundary of a profile and inside test") {
+    Sketch sketch;
+    sketch.lines = {{{0, -5}, {20, -5}}, {{20, 5}, {0, 5}}};
+    sketch.arcs = {{{20, 0}, {20, -5}, {20, 5}}, {{0, 0}, {0, 5}, {0, -5}}};
+    sketch.circles = {{{10, 0}, 2}};
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    const Profile& slot = profiles[0];
+    CHECK(boundaryDistance(slot, {10, -5}) == Approx(0.0).margin(1e-9));
+    CHECK(boundaryDistance(slot, {25, 0}) == Approx(0.0).margin(1e-9));     // on the right arc
+    CHECK(boundaryDistance(slot, {20 + 5 * 0.6, 5 * 0.8}) == Approx(0.0).margin(1e-9));
+    CHECK(boundaryDistance(slot, {12, 0}) == Approx(0.0).margin(1e-9));     // on the hole
+    CHECK(boundaryDistance(slot, {5, 0}) == Approx(3.0).margin(1e-9));      // nearest is the hole
+    CHECK(boundaryDistance(slot, {30, 0}) == Approx(5.0).margin(1e-9));
+    CHECK(insideProfile(slot, {5, 0}));
+    CHECK(insideProfile(slot, {23, 0}));
+    CHECK_FALSE(insideProfile(slot, {10, 0}));   // in the hole
+    CHECK_FALSE(insideProfile(slot, {26, 0}));
+}

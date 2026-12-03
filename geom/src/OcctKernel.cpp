@@ -10,6 +10,7 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -43,6 +44,7 @@
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
@@ -68,6 +70,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 #include <map>
 #include <memory>
 #include <utility>
@@ -140,32 +143,51 @@ TopoDS_Wire wireOf(const core::Loop& loop, const Frame& frame) {
         polygon.Close();
         return polygon.Wire();
     }
-    // Lines and arcs, edge by edge in the order of the points.
-    BRepBuilderAPI_MakeWire wire;
+    // Lines and arcs, edge by edge in the order of the points. Neighbouring
+    // edges share a vertex, and an arc is laid through its two end points and
+    // a middle point, so the wire closes even when solved coordinates are off
+    // the ideal circle by a rounding error.
     const std::size_t count = loop.points.size();
+    std::vector<TopoDS_Vertex> vertices;
+    vertices.reserve(count);
+    for (const core::Point2& p : loop.points) {
+        vertices.push_back(BRepBuilderAPI_MakeVertex(frame.point(p)).Vertex());
+    }
+    BRepBuilderAPI_MakeWire wire;
     for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t next = (i + 1) % count;
         const core::Point2& p = loop.points[i];
-        const core::Point2& q = loop.points[(i + 1) % count];
+        const core::Point2& q = loop.points[next];
         const core::LoopEdge& edge = loop.edges[i];
         if (!edge.isArc) {
-            wire.Add(BRepBuilderAPI_MakeEdge(frame.point(p), frame.point(q)).Edge());
+            BRepBuilderAPI_MakeEdge line(vertices[i], vertices[next]);
+            if (!line.IsDone()) {
+                return TopoDS_Wire();
+            }
+            wire.Add(line.Edge());
             continue;
         }
-        const double radius = std::hypot(p.x - edge.center.x, p.y - edge.center.y);
-        const gp_Circ circle(gp_Ax2(frame.point(edge.center), frame.normal, frame.x), radius);
-        // The circle runs counter-clockwise about the plane normal. A
-        // clockwise arc is built the other way round and then reversed.
-        const core::Point2& from = edge.counterClockwise ? p : q;
-        const core::Point2& to = edge.counterClockwise ? q : p;
-        GC_MakeArcOfCircle arc(circle, frame.point(from), frame.point(to), Standard_True);
+        const double pi = 3.14159265358979323846;
+        const double radius = (std::hypot(p.x - edge.center.x, p.y - edge.center.y) +
+                               std::hypot(q.x - edge.center.x, q.y - edge.center.y)) / 2.0;
+        const double start = std::atan2(p.y - edge.center.y, p.x - edge.center.x);
+        double sweep = std::atan2(q.y - edge.center.y, q.x - edge.center.x) - start;
+        if (edge.counterClockwise) {
+            while (sweep <= 0.0) sweep += 2.0 * pi;
+        } else {
+            while (sweep >= 0.0) sweep -= 2.0 * pi;
+        }
+        const core::Point2 middle{edge.center.x + radius * std::cos(start + sweep / 2.0),
+                                  edge.center.y + radius * std::sin(start + sweep / 2.0)};
+        GC_MakeArcOfCircle arc(frame.point(p), frame.point(middle), frame.point(q));
         if (!arc.IsDone()) {
             return TopoDS_Wire();
         }
-        TopoDS_Edge piece = BRepBuilderAPI_MakeEdge(arc.Value()).Edge();
-        if (!edge.counterClockwise) {
-            piece.Reverse();
+        BRepBuilderAPI_MakeEdge piece(arc.Value(), vertices[i], vertices[next]);
+        if (!piece.IsDone()) {
+            return TopoDS_Wire();
         }
-        wire.Add(piece);
+        wire.Add(piece.Edge());
     }
     return wire.IsDone() ? wire.Wire() : TopoDS_Wire();
 }

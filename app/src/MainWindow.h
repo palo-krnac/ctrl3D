@@ -59,6 +59,7 @@ private:
     void refreshIcons();
     void rebuildModel(bool fit);
     void updateSketchView();
+    std::vector<int> facesOfSelection() const;
     void updateProperties();
     void updateActions();
     void updateTitle();

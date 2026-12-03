@@ -28,7 +28,11 @@ struct System {
     std::vector<int> arcCenter;
     std::vector<int> arcStart;
     std::vector<int> arcEnd;
+    // Positions of the fixed points that constraints refer to. Fixed point i
+    // has the variable index kFirstConstant - i.
+    std::vector<Point2> constants;
 };
+constexpr int kFirstConstant = -10;
 
 bool near(const Point2& p, const Point2& q) {
     return std::hypot(p.x - q.x, p.y - q.y) <= kMergeTolerance;
@@ -61,6 +65,13 @@ System buildSystem(const Sketch& sketch) {
         system.arcStart.push_back(indexOf(arc.a));
         system.arcEnd.push_back(indexOf(arc.b));
     }
+    for (const SketchConstraint& constraint : sketch.constraints) {
+        for (const PointRef* ref : {&constraint.a, &constraint.b}) {
+            if (usesPoints(constraint.type) && ref->kind == PointKind::Fixed) {
+                system.constants.push_back(ref->at);
+            }
+        }
+    }
     for (const Point2& p : points) {
         system.x.push_back(p.x);
         system.x.push_back(p.y);
@@ -86,12 +97,30 @@ int variableOf(const System& system, const PointRef& ref) {
         case PointKind::ArcStart:     return in(system.arcStart) ? system.arcStart[ref.index] : -2;
         case PointKind::ArcEnd:       return in(system.arcEnd) ? system.arcEnd[ref.index] : -2;
         case PointKind::ArcCenter:    return in(system.arcCenter) ? system.arcCenter[ref.index] : -2;
+        case PointKind::Fixed:
+            for (std::size_t i = 0; i < system.constants.size(); ++i) {
+                if (system.constants[i].x == ref.at.x && system.constants[i].y == ref.at.y) {
+                    return kFirstConstant - static_cast<int>(i);
+                }
+            }
+            return -2;
     }
     return -2;
 }
 
+// Fixed positions of the system being solved; set by solveWith for the
+// duration of a solve.
+thread_local const std::vector<Point2>* g_constants = nullptr;
+
 double coordinate(const std::vector<double>& x, int variable, int axis) {
-    return variable == kFixed ? 0.0 : x[static_cast<std::size_t>(variable + axis)];
+    if (variable == kFixed) {
+        return 0.0;
+    }
+    if (variable <= kFirstConstant) {
+        const Point2& p = (*g_constants)[static_cast<std::size_t>(kFirstConstant - variable)];
+        return axis == 0 ? p.x : p.y;
+    }
+    return x[static_cast<std::size_t>(variable + axis)];
 }
 
 // One residual and its sparse gradient (variable index, derivative).
@@ -100,7 +129,7 @@ struct Row {
     std::vector<std::pair<int, double>> gradient;
 
     void add(int variable, int axis, double derivative) {
-        if (variable != kFixed) {
+        if (variable >= 0) {
             gradient.emplace_back(variable + axis, derivative);
         }
     }
@@ -434,6 +463,8 @@ Point2 pointOf(const Sketch& sketch, const PointRef& ref) {
     switch (ref.kind) {
         case PointKind::Origin:
             break;
+        case PointKind::Fixed:
+            return ref.at;
         case PointKind::LineStart:
             if (const SketchLine* l = line()) return l->a;
             break;
@@ -510,6 +541,10 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
 
     System system = buildSystem(sketch);
     std::vector<double>& x = system.x;
+    struct ConstantsScope {
+        explicit ConstantsScope(const std::vector<Point2>* constants) { g_constants = constants; }
+        ~ConstantsScope() { g_constants = nullptr; }
+    } constantsScope(&system.constants);
 
     // Held variables get a tiny weight, so the solver moves everything else
     // first and gives way on them only when nothing else can.

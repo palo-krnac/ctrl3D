@@ -279,3 +279,44 @@ TEST_CASE("profiles with arcs extrude and cut exactly") {
     const double slotArea = 30.0 * 10.0 + pi * 25.0;
     CHECK(kernel->volume(result.shape) == Approx((plateArea - slotArea) * 20.0).epsilon(1e-6));
 }
+
+TEST_CASE("a solved sketch with a rounded corner still extrudes") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    // The way the app does it: a rectangle with its relations, a corner
+    // fillet, the solver, then a new radius and the solver again. The solved
+    // coordinates carry rounding errors.
+    Sketch sketch;
+    addRectangle(sketch, 13.37, 7.11, 113.37, 67.11);
+    for (int i = 0; i < 4; ++i) {
+        ctrl3d::core::SketchConstraint relation;
+        relation.type = i % 2 == 0 ? ctrl3d::core::ConstraintType::Horizontal
+                                   : ctrl3d::core::ConstraintType::Vertical;
+        relation.entity = i;
+        sketch.constraints.push_back(relation);
+    }
+    REQUIRE(ctrl3d::core::filletCorner(sketch, 0, 1, 5.0));
+    REQUIRE(ctrl3d::core::solve(sketch));
+    sketch.constraints.back().value = 9.3;
+    REQUIRE(ctrl3d::core::solve(sketch));
+    // Rounding noise on the arc ends, well above what the solver leaves.
+    sketch.arcs[0].center.x += 3e-7;
+    REQUIRE(findProfiles(sketch).size() == 1);
+    const double area = ctrl3d::core::area(findProfiles(sketch)[0].outer);
+
+    Document doc;
+    Feature plate;
+    plate.type = FeatureType::Sketch;
+    plate.sketch = sketch;
+    const FeatureId plateId = doc.addFeature(plate);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(plateId)}, {"depth", 10.0}});
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(area * 10.0).epsilon(1e-5));
+    CHECK(area < 100.0 * 60.0);
+    CHECK(area > 100.0 * 60.0 - 9.3 * 9.3 * (1.0 - pi / 4.0) - 1.0);
+}

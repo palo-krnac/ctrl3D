@@ -175,3 +175,43 @@ TEST_CASE("a face with its own colour is drawn in that colour") {
     CHECK(green == 0);
     CHECK(blue == 0);
 }
+
+TEST_CASE("visible edge lines cover the front edges and marked faces are tinted") {
+    const geom::Mesh mesh = boxMesh(100, 60, 40);
+    const view::Camera camera = isoCamera(400, 400, 2.0f);
+    view::Style style;
+    view::Frame plain, marked;
+    plain.reset(400, 400, style.background);
+    marked.reset(400, 400, style.background);
+    view::renderMesh(mesh, camera, style, -1, plain);
+    view::renderMesh(mesh, camera, style, -1, marked, {1});
+
+    // Marking a face changes its pixels and nothing else.
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < plain.color.size(); ++i) {
+        if (plain.color[i] != marked.color[i]) {
+            ++changed;
+            REQUIRE(plain.face[i] == 1);
+        }
+    }
+    bool faceOneVisible = false;
+    for (const std::int32_t face : plain.face) {
+        faceOneVisible = faceOneVisible || face == 1;
+    }
+    CHECK((changed > 0) == faceOneVisible);
+
+    const std::vector<float> lines = view::visibleEdgeLines(mesh, camera, plain);
+    REQUIRE(lines.size() % 4 == 0);
+    double visibleLength = 0.0, fullLength = 0.0;
+    for (std::size_t i = 0; i + 3 < lines.size(); i += 4) {
+        visibleLength += std::hypot(lines[i + 2] - lines[i], lines[i + 3] - lines[i + 1]);
+    }
+    for (const auto& line : mesh.edges) {
+        const view::Vec3 a = camera.toView({line[0], line[1], line[2]});
+        const view::Vec3 b = camera.toView({line[3], line[4], line[5]});
+        fullLength += std::hypot((b.x - a.x) * camera.scale, (b.y - a.y) * camera.scale);
+    }
+    // Nine of a box's twelve edges are seen from a corner; three are hidden.
+    CHECK(visibleLength > fullLength * 0.6);
+    CHECK(visibleLength < fullLength * 0.9);
+}

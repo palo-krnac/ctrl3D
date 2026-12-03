@@ -499,6 +499,24 @@ void MainWindow::rebuildModel(bool fit) {
 
 void MainWindow::updateSketchView() {
     const std::vector<FeatureId> selected = selectedFeatures();
+    const auto isSelected = [&](FeatureId id) {
+        return std::find(selected.begin(), selected.end(), id) != selected.end();
+    };
+    // Sketches already used by a feature, and those of the selected features.
+    std::vector<FeatureId> consumed;
+    std::vector<FeatureId> ofSelected;
+    for (const Feature& feature : m_document.features()) {
+        for (const FeatureId id : ctrl3d::geom::sketchesOf(feature)) {
+            consumed.push_back(id);
+            if (isSelected(feature.id)) {
+                ofSelected.push_back(id);
+            }
+        }
+    }
+    const auto contains = [](const std::vector<FeatureId>& list, FeatureId id) {
+        return std::find(list.begin(), list.end(), id) != list.end();
+    };
+
     std::vector<Sketch> sketches;
     std::vector<int> highlighted;
     int active = -1;
@@ -507,17 +525,129 @@ void MainWindow::updateSketchView() {
         if (!feature.sketch || feature.suppressed) {
             continue;
         }
+        const bool isActive = feature.id == m_activeSketch;
+        const bool highlight = isSelected(feature.id) || contains(ofSelected, feature.id);
+        // A sketch that already made a feature stays out of the way until it
+        // or its feature is chosen in the tree.
+        if (!isActive && !highlight && contains(consumed, feature.id)) {
+            continue;
+        }
         const int index = static_cast<int>(sketches.size());
-        if (feature.id == m_activeSketch) {
+        if (isActive) {
             active = index;
         }
-        if (std::find(selected.begin(), selected.end(), feature.id) != selected.end()) {
+        if (highlight) {
             highlighted.push_back(index);
         }
         sketches.push_back(*feature.sketch);
         m_shownSketches.push_back(feature.id);
     }
     m_viewport->setSketches(std::move(sketches), active, std::move(highlighted));
+    m_viewport->setMarkedFaces(facesOfSelection());
+}
+
+// Faces of the body that the selected extrudes and cuts made: the faces that
+// lie on the swept profile of their sketches.
+std::vector<int> MainWindow::facesOfSelection() const {
+    std::vector<int> faces;
+    const ctrl3d::geom::Mesh& mesh = m_viewport->mesh();
+    const std::size_t triangles = mesh.indices.size() / 3;
+    if (m_activeSketch != 0 || triangles == 0 || triangles > 300000) {
+        return faces;
+    }
+    const double tolerance = 0.02;
+    for (const FeatureId id : selectedFeatures()) {
+        const Feature* feature = m_document.find(id);
+        if (feature == nullptr || feature->suppressed ||
+            (feature->type != FeatureType::Extrude && feature->type != FeatureType::Cut)) {
+            continue;
+        }
+        const bool isCut = feature->type == FeatureType::Cut;
+        const auto value = [&](const char* key) {
+            const auto it = feature->params.find(key);
+            return it == feature->params.end() ? 0.0 : it->second;
+        };
+        const double depth = value(ctrl3d::geom::kParamDepth);
+        const bool flip = value(ctrl3d::geom::kParamFlip) != 0.0;
+        const bool through = isCut && value(ctrl3d::geom::kParamThrough) != 0.0;
+
+        for (const FeatureId sketchId : ctrl3d::geom::sketchesOf(*feature)) {
+            const Feature* sketchFeature = m_document.find(sketchId);
+            if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                continue;
+            }
+            const Sketch& sketch = *sketchFeature->sketch;
+            const std::vector<ctrl3d::core::Profile> profiles = ctrl3d::core::findProfiles(sketch);
+            if (profiles.empty()) {
+                continue;
+            }
+            // Axes of the sketch plane; see core::SketchPlane.
+            double ax[3] = {1, 0, 0}, ay[3] = {0, 1, 0}, an[3] = {0, 0, 1};
+            if (sketch.plane == ctrl3d::core::SketchPlane::Top) {
+                ay[1] = 0; ay[2] = -1;
+                an[1] = 1; an[2] = 0;
+            } else if (sketch.plane == ctrl3d::core::SketchPlane::Right) {
+                ax[0] = 0; ax[2] = -1;
+                an[0] = 1; an[2] = 0;
+            }
+            // Heights the feature spans along the plane normal.
+            double low = sketch.offset - depth, high = sketch.offset + depth;
+            if (!isCut) {
+                const double outward = sketch.flipped ? -1.0 : 1.0;
+                const double end = sketch.offset + (flip ? -outward : outward) * depth;
+                low = std::min(sketch.offset, end);
+                high = std::max(sketch.offset, end);
+            }
+
+            // A face belongs when every one of its vertices lies on the swept
+            // boundary, or on an end cap inside the profile.
+            std::vector<signed char> state;  // per face: 0 unseen, 1 fits, -1 does not
+            for (std::size_t t = 0; t < triangles && t < mesh.triangleFace.size(); ++t) {
+                const std::size_t face = mesh.triangleFace[t];
+                if (face >= state.size()) {
+                    state.resize(face + 1, 0);
+                }
+                if (state[face] < 0) {
+                    continue;
+                }
+                bool fits = true;
+                for (int corner = 0; corner < 3 && fits; ++corner) {
+                    const std::size_t v = static_cast<std::size_t>(mesh.indices[t * 3 + corner]) * 3;
+                    if (v + 2 >= mesh.positions.size()) {
+                        fits = false;
+                        break;
+                    }
+                    const double p[3] = {mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]};
+                    const ctrl3d::core::Point2 uv{p[0] * ax[0] + p[1] * ax[1] + p[2] * ax[2],
+                                                  p[0] * ay[0] + p[1] * ay[1] + p[2] * ay[2]};
+                    const double height = p[0] * an[0] + p[1] * an[1] + p[2] * an[2];
+                    if (!through && (height < low - tolerance || height > high + tolerance)) {
+                        fits = false;
+                        break;
+                    }
+                    const bool onCap = !through && (std::abs(height - low) <= tolerance ||
+                                                    std::abs(height - high) <= tolerance);
+                    bool onProfile = false;
+                    for (const ctrl3d::core::Profile& profile : profiles) {
+                        if (ctrl3d::core::boundaryDistance(profile, uv) <= tolerance ||
+                            (onCap && ctrl3d::core::insideProfile(profile, uv))) {
+                            onProfile = true;
+                            break;
+                        }
+                    }
+                    fits = onProfile;
+                }
+                state[face] = fits ? 1 : -1;
+            }
+            for (std::size_t face = 0; face < state.size(); ++face) {
+                if (state[face] > 0 &&
+                    std::find(faces.begin(), faces.end(), static_cast<int>(face)) == faces.end()) {
+                    faces.push_back(static_cast<int>(face));
+                }
+            }
+        }
+    }
+    return faces;
 }
 
 void MainWindow::updateActions() {
