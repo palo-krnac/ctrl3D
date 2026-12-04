@@ -1,5 +1,6 @@
 #include "ctrl3d/mcp/Server.h"
 
+#include <cmath>
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -123,6 +124,7 @@ struct Server::Impl {
                                 {"flipped", sketch.flipped},
                                 {"lines", std::move(lines)},
                                 {"circles", std::move(circles)},
+                                {"arcs", sketch.arcs.size()},
                                 {"closedProfiles", core::findProfiles(sketch).size()}};
         }
         if (!feature.edges.empty()) {
@@ -404,6 +406,12 @@ struct Server::Impl {
                  {"circles",
                   {{"type", "array"},
                    {"description", "Each circle is [cx, cy, radius]"},
+                   {"items", {{"type", "array"}, {"items", {{"type", "number"}}}}}}},
+                 {"arcs",
+                  {{"type", "array"},
+                   {"description",
+                    "Each arc is [cx, cy, x1, y1, x2, y2]: centre, start and end; it runs "
+                    "counter-clockwise from start to end"},
                    {"items", {{"type", "array"}, {"items", {{"type", "number"}}}}}}}},
                 {"plane"}),
             [this](const json& args) {
@@ -461,6 +469,24 @@ struct Server::Impl {
                         }
                         sketch.circles.push_back({{circle[0].get<double>(), circle[1].get<double>()},
                                                   circle[2].get<double>()});
+                    }
+                }
+                if (args.contains("arcs")) {
+                    if (!args["arcs"].is_array()) {
+                        throw ParamError("'arcs' must be an array");
+                    }
+                    for (const json& arc : args["arcs"]) {
+                        numbers(arc, 6, "An arc");
+                        core::SketchArc item{{arc[0].get<double>(), arc[1].get<double>()},
+                                             {arc[2].get<double>(), arc[3].get<double>()},
+                                             {arc[4].get<double>(), arc[5].get<double>()}};
+                        const double radius = core::radiusOf(item);
+                        const double other =
+                            std::hypot(item.b.x - item.center.x, item.b.y - item.center.y);
+                        if (radius <= 0.0 || std::abs(radius - other) > 1e-6 * std::max(1.0, radius)) {
+                            throw ParamError("An arc start and end must be equally far from its centre");
+                        }
+                        sketch.arcs.push_back(item);
                     }
                 }
                 const FeatureId id = addAndReport(std::make_unique<core::AddFeatureCommand>(

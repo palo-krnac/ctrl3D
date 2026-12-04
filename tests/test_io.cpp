@@ -189,3 +189,45 @@ TEST_CASE("documents are saved to and loaded from a file") {
     CHECK_FALSE(ctrl3d::io::load(path, loaded, error));
     CHECK_FALSE(error.empty());
 }
+
+TEST_CASE("sketch relations survive a round trip") {
+    Sketch sketch;
+    sketch.lines = {{{0, 5}, {10, 5}}, {{0, 10}, {10, 10}}};
+    sketch.circles = {{{5, 20}, 2}, {{5, 20}, 4}};
+    const auto relation = [](ConstraintType type, int first, int second) {
+        SketchConstraint constraint;
+        constraint.type = type;
+        constraint.entity = first;
+        constraint.entity2 = second;
+        return constraint;
+    };
+    sketch.constraints.push_back(relation(ConstraintType::Parallel, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::Concentric, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::Tangent, 1, 0));
+    SketchConstraint join;
+    join.type = ConstraintType::Coincident;
+    join.a = {PointKind::LineEnd, 0};
+    join.b = {PointKind::CircleCenter, 1};
+    sketch.constraints.push_back(join);
+
+    Document original;
+    Feature feature;
+    feature.type = FeatureType::Sketch;
+    feature.name = "Sketch1";
+    feature.sketch = sketch;
+    original.addFeature(feature);
+
+    Document loaded;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(original), loaded, error));
+    REQUIRE(loaded.features().back().sketch.has_value());
+    const Sketch& read = *loaded.features().back().sketch;
+    REQUIRE(read.constraints.size() == 4);
+    CHECK(read.constraints[0].type == ConstraintType::Parallel);
+    CHECK(read.constraints[0].entity2 == 1);
+    CHECK(read.constraints[2].type == ConstraintType::Tangent);
+    CHECK(read.constraints[2].entity == 1);
+    CHECK(read.constraints[2].entity2 == 0);
+    CHECK(read.constraints[3].b.kind == PointKind::CircleCenter);
+    CHECK(read.constraints[3].b.index == 1);
+}

@@ -5,6 +5,10 @@
 
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <cstddef>
+
+#include <QLineF>
+#include <QMatrix4x4>
 #include <QMatrix3x3>
 #include <QMouseEvent>
 #include <QPainter>
@@ -20,6 +24,7 @@ using ctrl3d::core::Point2;
 using ctrl3d::core::PointKind;
 using ctrl3d::core::PointRef;
 using ctrl3d::core::Sketch;
+using ctrl3d::core::SketchArc;
 using ctrl3d::core::SketchCircle;
 using ctrl3d::core::SketchConstraint;
 using ctrl3d::core::SketchLine;
@@ -35,6 +40,7 @@ constexpr double kPi = 3.14159265358979323846;
 const QColor kSketchColor(0x15, 0x65, 0xC0);     // geometry of the sketch being edited
 const QColor kSelectionColor(0x1E, 0x88, 0xE5);  // selected edges, entities and sketches
 const QColor kDimensionColor(0x55, 0x55, 0x55);
+const QColor kRelationColor(0x2E, 0x7D, 0x32);   // marks of sketch relations
 
 double distanceToSegment(const QPointF& p, const QPointF& a, const QPointF& b) {
     const double dx = b.x() - a.x(), dy = b.y() - a.y();
@@ -57,6 +63,29 @@ QString formatValue(double value) {
     return text;
 }
 
+// Points along an arc from angle 'start' over 'sweep' radians (signed).
+std::vector<ctrl3d::core::Point2> arcPoints(const ctrl3d::core::Point2& center, double radius,
+                                            double start, double sweep) {
+    const int steps = std::max(2, static_cast<int>(std::ceil(std::abs(sweep) / 0.07)));
+    std::vector<ctrl3d::core::Point2> points;
+    points.reserve(static_cast<std::size_t>(steps) + 1);
+    for (int i = 0; i <= steps; ++i) {
+        const double angle = start + sweep * i / steps;
+        points.push_back({center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)});
+    }
+    return points;
+}
+
+// The points of a sketch arc, which runs counter-clockwise from a to b.
+std::vector<ctrl3d::core::Point2> arcPoints(const ctrl3d::core::SketchArc& arc) {
+    const double start = std::atan2(arc.a.y - arc.center.y, arc.a.x - arc.center.x);
+    double sweep = std::atan2(arc.b.y - arc.center.y, arc.b.x - arc.center.x) - start;
+    while (sweep <= 0.0) {
+        sweep += 2.0 * kPi;
+    }
+    return arcPoints(arc.center, ctrl3d::core::radiusOf(arc), start, sweep);
+}
+
 void drawArrow(QPainter& painter, const QPointF& tip, const QPointF& from) {
     const double dx = tip.x() - from.x(), dy = tip.y() - from.y();
     const double length = std::hypot(dx, dy);
@@ -71,12 +100,24 @@ void drawArrow(QPainter& painter, const QPointF& tip, const QPointF& from) {
 }
 
 bool sameRef(const PointRef& a, const PointRef& b) {
-    return a.kind == b.kind && (a.kind == PointKind::Origin || a.index == b.index);
+    if (a.kind != b.kind) {
+        return false;
+    }
+    if (a.kind == PointKind::Fixed) {
+        return a.at.x == b.at.x && a.at.y == b.at.y;
+    }
+    return a.kind == PointKind::Origin || a.index == b.index;
 }
 
 }  // namespace
 
-Viewport::Viewport(QWidget* parent) : QWidget(parent) {
+Viewport::Viewport(QWidget* parent) : QOpenGLWidget(parent) {
+    m_settle.setSingleShot(true);
+    m_settle.setInterval(180);
+    connect(&m_settle, &QTimer::timeout, this, [this] {
+        m_fast = false;
+        invalidate();
+    });
     setMinimumSize(320, 240);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
@@ -160,12 +201,80 @@ void Viewport::invalidate() {
 
 void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
     m_mesh = mesh;
+    ++m_meshVersion;
     m_selectedFace = -1;
     m_selectedEdges.clear();
     if (fit) {
         zoomToFit();
     }
     invalidate();
+    if (m_inSketch) {
+        collectModelPoints();
+    }
+}
+
+void Viewport::beginFastView() {
+    if (m_gpu || m_mesh.indices.size() / 3 < 40000) {
+        return;  // small models render at full quality fast enough
+    }
+    m_fast = true;
+    m_settle.start();
+}
+
+void Viewport::setMarkedFaces(std::vector<int> faces) {
+    if (faces != m_markedFaces) {
+        m_markedFaces = std::move(faces);
+        invalidate();
+    }
+}
+
+void Viewport::collectModelPoints() {
+    m_modelPoints.clear();
+    const PlaneFrame& frame = m_sketchFrame;
+    const auto add = [&](const Point2& p) {
+        for (const Point2& other : m_modelPoints) {
+            if (std::hypot(other.x - p.x, other.y - p.y) < 1e-6) {
+                return;
+            }
+        }
+        if (std::hypot(p.x, p.y) > 1e-6) {  // the origin is a point already
+            m_modelPoints.push_back(p);
+        }
+    };
+    for (const std::vector<float>& line : m_mesh.edges) {
+        if (line.size() < 6 || m_modelPoints.size() > 2000) {
+            continue;
+        }
+        const std::size_t count = line.size() / 3;
+        const auto at = [&](std::size_t k) {
+            return QVector3D(line[k * 3], line[k * 3 + 1], line[k * 3 + 2]);
+        };
+        const auto inPlane = [&](const QVector3D& p) {
+            return std::abs(QVector3D::dotProduct(p, frame.normal) - frame.offset) < 1e-3f;
+        };
+        const auto toSketch = [&](const QVector3D& p) {
+            return Point2{QVector3D::dotProduct(p, frame.x), QVector3D::dotProduct(p, frame.y)};
+        };
+        const QVector3D first = at(0), last = at(count - 1);
+        if (inPlane(first)) {
+            add(toSketch(first));
+        }
+        if (inPlane(last)) {
+            add(toSketch(last));
+        }
+        // A closed round edge in the plane: its centre.
+        if (count >= 8 && (first - last).length() < 1e-4f) {
+            bool flat = true;
+            QVector3D sum;
+            for (std::size_t k = 0; k + 1 < count; ++k) {
+                flat = flat && inPlane(at(k));
+                sum += at(k);
+            }
+            if (flat) {
+                add(toSketch(sum / static_cast<float>(count - 1)));
+            }
+        }
+    }
 }
 
 void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
@@ -173,22 +282,26 @@ void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
     m_sketches = std::move(sketches);
     m_activeSketch = activeIndex;
     m_highlighted = std::move(highlighted);
+    m_drag = {};
     const Sketch* sketch = activeSketch();
-    if (sketch == nullptr) {
-        m_entity = {};
-    } else {
-        // Drop a selection that no longer exists (after undo or delete).
+    // Drop a selection that no longer exists (after undo or delete).
+    const auto validate = [&](Entity& entity) {
         int count = 0;
-        switch (m_entity.kind) {
-            case Entity::Kind::Line:      count = static_cast<int>(sketch->lines.size()); break;
-            case Entity::Kind::Circle:    count = static_cast<int>(sketch->circles.size()); break;
-            case Entity::Kind::Dimension: count = static_cast<int>(sketch->constraints.size()); break;
-            case Entity::Kind::None:      break;
+        if (sketch != nullptr) {
+            switch (entity.kind) {
+                case Entity::Kind::Line:      count = static_cast<int>(sketch->lines.size()); break;
+                case Entity::Kind::Circle:    count = static_cast<int>(sketch->circles.size()); break;
+                case Entity::Kind::Arc:       count = static_cast<int>(sketch->arcs.size()); break;
+                case Entity::Kind::Dimension: count = static_cast<int>(sketch->constraints.size()); break;
+                case Entity::Kind::None:      break;
+            }
         }
-        if (m_entity.index >= count) {
-            m_entity = {};
+        if (entity.index >= count) {
+            entity = {};
         }
-    }
+    };
+    validate(m_entity);
+    validate(m_entity2);
     update();
 }
 
@@ -289,12 +402,15 @@ Viewport::PlaneFrame Viewport::frameOf(const Sketch& sketch) {
 void Viewport::beginSketch(const Sketch& planeInfo) {
     m_inSketch = true;
     m_sketchFrame = frameOf(planeInfo);
+    collectModelPoints();
     m_anchor.reset();
+    m_arcStart.reset();
     m_chainStart.reset();
     m_cursor.reset();
     m_dimensionFirst.reset();
     m_pendingDimension.reset();
     m_entity = {};
+    m_entity2 = {};
     clearSelection();
 
     // Turn the view to face the plane, from the side the face looks to.
@@ -318,11 +434,13 @@ void Viewport::endSketch() {
     m_inSketch = false;
     m_tool = SketchTool::None;
     m_anchor.reset();
+    m_arcStart.reset();
     m_chainStart.reset();
     m_cursor.reset();
     m_dimensionFirst.reset();
     m_pendingDimension.reset();
     m_entity = {};
+    m_entity2 = {};
     setCursor(Qt::ArrowCursor);
     update();
 }
@@ -330,6 +448,7 @@ void Viewport::endSketch() {
 void Viewport::setSketchTool(SketchTool tool) {
     m_tool = tool;
     m_anchor.reset();
+    m_arcStart.reset();
     m_chainStart.reset();
     m_dimensionFirst.reset();
     m_pendingDimension.reset();
@@ -339,8 +458,11 @@ void Viewport::setSketchTool(SketchTool tool) {
 }
 
 void Viewport::clearEntity() {
-    if (m_entity.kind != Entity::Kind::None) {
+    m_drag = {};
+    if (m_entity.kind != Entity::Kind::None || m_entity2.kind != Entity::Kind::None) {
         m_entity = {};
+    m_entity2 = {};
+        m_entity2 = {};
         emit entitySelected();
         update();
     }
@@ -379,10 +501,16 @@ Point2 Viewport::snap(const Point2& p, const QPointF& pos) {
         for (const SketchCircle& circle : sketch->circles) {
             targets.push_back(circle.center);
         }
+        for (const SketchArc& arc : sketch->arcs) {
+            targets.push_back(arc.center);
+            targets.push_back(arc.a);
+            targets.push_back(arc.b);
+        }
     }
     if (m_chainStart) {
         targets.push_back(*m_chainStart);
     }
+    targets.insert(targets.end(), m_modelPoints.begin(), m_modelPoints.end());
     double best = kSnapPixels;
     std::optional<Point2> found;
     for (const Point2& target : targets) {
@@ -497,6 +625,36 @@ void Viewport::sketchClick(const QPointF& pos) {
                 }
             }
             break;
+        case SketchTool::Arc:
+            if (!m_anchor) {
+                m_anchor = p;  // the centre
+                m_arcStart.reset();
+            } else if (!m_arcStart) {
+                if (!same(*m_anchor, p)) {
+                    m_arcStart = p;
+                    m_arcSweep = 0.0;
+                    m_arcLastAngle = std::atan2(p.y - m_anchor->y, p.x - m_anchor->x);
+                }
+            } else {
+                const Point2 center = *m_anchor;
+                const double radius =
+                    std::hypot(m_arcStart->x - center.x, m_arcStart->y - center.y);
+                const double startAngle =
+                    std::atan2(m_arcStart->y - center.y, m_arcStart->x - center.x);
+                const double endAngle = startAngle + m_arcSweep;
+                if (std::abs(m_arcSweep) > 0.02 && radius > 1e-9) {
+                    const Point2 end{center.x + radius * std::cos(endAngle),
+                                     center.y + radius * std::sin(endAngle)};
+                    Sketch fragment;
+                    // Stored arcs run counter-clockwise from a to b.
+                    fragment.arcs.push_back(m_arcSweep > 0.0 ? SketchArc{center, *m_arcStart, end}
+                                                             : SketchArc{center, end, *m_arcStart});
+                    m_anchor.reset();
+                    m_arcStart.reset();
+                    emit fragmentDrawn(fragment);
+                }
+            }
+            break;
         case SketchTool::Dimension:
         case SketchTool::None:
             break;
@@ -532,6 +690,25 @@ std::optional<PointRef> Viewport::pointAt(const QPointF& pos) const {
     }
     for (int i = 0; i < static_cast<int>(sketch->circles.size()); ++i) {
         consider(PointKind::CircleCenter, i);
+    }
+    for (int i = 0; i < static_cast<int>(sketch->arcs.size()); ++i) {
+        consider(PointKind::ArcStart, i);
+        consider(PointKind::ArcEnd, i);
+        consider(PointKind::ArcCenter, i);
+    }
+    if (found) {
+        return found;  // the sketch's own points win
+    }
+    for (const Point2& p : m_modelPoints) {
+        const QPointF screen = projectSketch(m_sketchFrame, p);
+        const double distance = std::hypot(screen.x() - pos.x(), screen.y() - pos.y());
+        if (distance < best) {
+            best = distance;
+            PointRef ref;
+            ref.kind = PointKind::Fixed;
+            ref.at = p;
+            found = ref;
+        }
     }
     return found;
 }
@@ -574,6 +751,23 @@ int Viewport::circleAt(const Sketch& sketch, const PlaneFrame& frame, const QPoi
     return found;
 }
 
+int Viewport::arcAt(const Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const {
+    int found = -1;
+    double best = kHitPixels;
+    for (int i = 0; i < static_cast<int>(sketch.arcs.size()); ++i) {
+        const std::vector<Point2> points = arcPoints(sketch.arcs[static_cast<std::size_t>(i)]);
+        for (std::size_t k = 1; k < points.size(); ++k) {
+            const double distance = distanceToSegment(pos, projectSketch(frame, points[k - 1]),
+                                                      projectSketch(frame, points[k]));
+            if (distance < best) {
+                best = distance;
+                found = i;
+            }
+        }
+    }
+    return found;
+}
+
 int Viewport::dimensionAt(const QPointF& pos) const {
     for (std::size_t i = 0; i < m_dimensionRects.size(); ++i) {
         if (m_dimensionRects[i].isValid() && m_dimensionRects[i].adjusted(-3, -3, 3, 3).contains(pos)) {
@@ -583,16 +777,20 @@ int Viewport::dimensionAt(const QPointF& pos) const {
     return -1;
 }
 
-void Viewport::selectEntityAt(const QPointF& pos) {
+void Viewport::selectEntityAt(const QPointF& pos, bool add) {
     const Sketch* sketch = activeSketch();
     Entity entity;
     if (sketch != nullptr) {
         const int dimension = dimensionAt(pos);
         const int circle = circleAt(*sketch, m_sketchFrame, pos);
         const int line = lineAt(*sketch, m_sketchFrame, pos);
+        const int arc = arcAt(*sketch, m_sketchFrame, pos);
         if (dimension >= 0) {
             entity.kind = Entity::Kind::Dimension;
             entity.index = dimension;
+        } else if (arc >= 0) {
+            entity.kind = Entity::Kind::Arc;
+            entity.index = arc;
         } else if (circle >= 0) {
             entity.kind = Entity::Kind::Circle;
             entity.index = circle;
@@ -601,9 +799,86 @@ void Viewport::selectEntityAt(const QPointF& pos) {
             entity.index = line;
         }
     }
-    m_entity = entity;
+    const bool same = entity.kind == m_entity.kind && entity.index == m_entity.index;
+    if (add && m_entity.kind != Entity::Kind::None && entity.kind != Entity::Kind::None) {
+        if (!same) {
+            m_entity2 = entity;
+        }
+    } else {
+        m_entity = entity;
+        m_entity2 = {};
+    }
     emit entitySelected();
     update();
+}
+
+// ---------------------------------------------------------------------------
+// Dragging geometry
+
+void Viewport::beginDrag(const QPointF& pos) {
+    m_drag = {};
+    const Sketch* sketch = activeSketch();
+    const auto raw = screenToSketch(pos);
+    if (sketch == nullptr || !raw) {
+        return;
+    }
+    const auto point = pointAt(pos);
+    if (point && point->kind != PointKind::Origin && point->kind != PointKind::Fixed) {
+        m_drag.kind = Drag::Kind::Point;
+        m_drag.point = *point;
+    } else if (!point && m_entity.kind == Entity::Kind::Line) {
+        m_drag.kind = Drag::Kind::Line;
+        m_drag.index = m_entity.index;
+    } else if (!point && m_entity.kind == Entity::Kind::Circle) {
+        m_drag.kind = Drag::Kind::Circle;
+        m_drag.index = m_entity.index;
+    } else {
+        return;
+    }
+    m_drag.start = *sketch;
+    m_drag.from = *raw;
+    m_drag.pressed = pos;
+}
+
+void Viewport::continueDrag(const QPointF& pos) {
+    if (m_drag.kind == Drag::Kind::None || m_activeSketch < 0 ||
+        m_activeSketch >= static_cast<int>(m_sketches.size())) {
+        return;
+    }
+    if (!m_drag.moved &&
+        std::hypot(pos.x() - m_drag.pressed.x(), pos.y() - m_drag.pressed.y()) < 4.0) {
+        return;  // a click, not a drag
+    }
+    const auto raw = screenToSketch(pos);
+    if (!raw) {
+        return;
+    }
+    // Always start from the sketch as it was, so the result depends only on
+    // where the cursor is now.
+    Sketch work = m_drag.start;
+    bool moved = false;
+    switch (m_drag.kind) {
+        case Drag::Kind::Point:
+            moved = ctrl3d::core::dragPoint(work, m_drag.point, *raw);
+            break;
+        case Drag::Kind::Line:
+            moved = ctrl3d::core::dragLine(work, m_drag.index,
+                                           {raw->x - m_drag.from.x, raw->y - m_drag.from.y});
+            break;
+        case Drag::Kind::Circle:
+            if (m_drag.index < static_cast<int>(work.circles.size())) {
+                const Point2 center = work.circles[static_cast<std::size_t>(m_drag.index)].center;
+                moved = ctrl3d::core::dragCircle(
+                    work, m_drag.index, std::hypot(raw->x - center.x, raw->y - center.y));
+            }
+            break;
+        case Drag::Kind::None:
+            break;
+    }
+    if (moved) {
+        m_sketches[static_cast<std::size_t>(m_activeSketch)] = std::move(work);
+        m_drag.moved = true;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -639,6 +914,9 @@ void Viewport::dimensionClick(const QPointF& pos) {
         dimension.type = ConstraintType::DistanceX;  // X or Y is decided by the text position
         dimension.a = *m_dimensionFirst;
         dimension.b = *point;
+    } else if (const int arc = arcAt(*sketch, m_sketchFrame, pos); arc >= 0) {
+        dimension.type = ConstraintType::Radius;
+        dimension.entity = arc;
     } else if (circle >= 0) {
         dimension.type = ConstraintType::Diameter;
         dimension.entity = circle;
@@ -701,13 +979,21 @@ void Viewport::pick(const QPointF& pos, bool add) {
     for (int i = static_cast<int>(m_sketches.size()) - 1; i >= 0; --i) {
         const Sketch& sketch = m_sketches[static_cast<std::size_t>(i)];
         const PlaneFrame frame = frameOf(sketch);
-        if (lineAt(sketch, frame, pos) >= 0 || circleAt(sketch, frame, pos) >= 0) {
+        if (lineAt(sketch, frame, pos) >= 0 || circleAt(sketch, frame, pos) >= 0 ||
+            arcAt(sketch, frame, pos) >= 0) {
             emit sketchPicked(i, add);
             return;
         }
     }
 
-    const float factor = static_cast<float>(m_factor);
+    if (m_fast || m_frameDirty) {
+        // Pick against a full quality picture of the current view.
+        m_fast = false;
+        renderFrame();
+        m_frameDirty = false;
+        update();
+    }
+    const float factor = m_frameFactor;
     const ctrl3d::view::Camera cam = camera(factor);
     const float fx = static_cast<float>(pos.x()) * factor;
     const float fy = static_cast<float>(pos.y()) * factor;
@@ -808,12 +1094,33 @@ void Viewport::renderFrame() {
     style.solidDark = dark ? 0xFF4A4A4A : 0xFF7A7A7A;
     style.solidLight = dark ? 0xFFC8C8C8 : 0xFFEDEDED;
     style.edge = dark ? 0xFF000000 : 0xFF151515;
-    style.edgeWidth = m_factor;
 
-    m_frame.reset(width() * m_factor, height() * m_factor, style.background);
-    const ctrl3d::view::Camera cam = camera(static_cast<float>(m_factor));
-    ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame);
-    ctrl3d::view::renderEdges(m_mesh, cam, style, m_frame);
+    // While a big model is being turned, a coarser picture keeps it moving;
+    // the full quality one follows as soon as the mouse rests.
+    const std::size_t triangles = m_mesh.indices.size() / 3;
+    float factor = static_cast<float>(m_factor);
+    if (m_fast) {
+        factor = triangles > 400000 ? 0.5f : 1.0f;
+    }
+    if (m_gpu) {
+        factor = 1.0f;  // only picking reads this frame
+    }
+    m_frameFactor = factor;
+    m_frame.reset(static_cast<int>(width() * factor), static_cast<int>(height() * factor),
+                  style.background);
+    const ctrl3d::view::Camera cam = camera(factor);
+    ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame, m_markedFaces);
+    if (m_gpu) {
+        m_edgeLines.clear();
+        m_image = QImage();
+        return;
+    }
+    // The edges are drawn smooth by QPainter over the picture; here only
+    // which parts of them are visible is worked out.
+    m_edgeLines = ctrl3d::view::visibleEdgeLines(m_mesh, cam, m_frame);
+    for (float& value : m_edgeLines) {
+        value /= factor;
+    }
 
     if (m_frame.width <= 0 || m_frame.height <= 0) {
         m_image = QImage();
@@ -821,24 +1128,333 @@ void Viewport::renderFrame() {
     }
     const QImage wrapped(reinterpret_cast<const uchar*>(m_frame.color.data()), m_frame.width,
                          m_frame.height, m_frame.width * 4, QImage::Format_RGB32);
-    m_image = m_factor > 1 ? wrapped.scaled(width(), height(), Qt::IgnoreAspectRatio,
+    m_image = factor != 1.0f ? wrapped.scaled(width(), height(), Qt::IgnoreAspectRatio,
                                             Qt::SmoothTransformation)
                            : wrapped.copy();
 }
 
-void Viewport::paintEvent(QPaintEvent*) {
-    if (m_frameDirty || m_image.size() != size()) {
-        renderFrame();
-        m_frameDirty = false;
+// ---------------------------------------------------------------------------
+// Drawing with the graphics card
+
+namespace {
+
+const char* kFaceVertexShader = R"(
+attribute vec3 aPosition;
+attribute vec4 aDark;
+attribute vec4 aLight;
+uniform mat4 uTransform;
+uniform mat4 uRotation;
+varying vec3 vView;
+varying vec3 vDark;
+varying vec3 vLight;
+void main() {
+    vView = (uRotation * vec4(aPosition, 1.0)).xyz;
+    vDark = aDark.rgb;
+    vLight = aLight.rgb;
+    gl_Position = uTransform * vec4(aPosition, 1.0);
+}
+)";
+
+// Flat shading as in the software renderer: the facet normal comes from the
+// screen-space derivatives of the view position.
+const char* kFaceFragmentShader = R"(
+varying vec3 vView;
+varying vec3 vDark;
+varying vec3 vLight;
+void main() {
+    vec3 normal = normalize(cross(dFdx(vView), dFdy(vView)));
+    float lit = 0.15 + 0.85 * abs(dot(normal, normalize(vec3(0.35, 0.55, 0.75))));
+    gl_FragColor = vec4(mix(vDark, vLight, lit), 1.0);
+}
+)";
+
+const char* kLineVertexShader = R"(
+attribute vec3 aPosition;
+uniform mat4 uTransform;
+void main() {
+    gl_Position = uTransform * vec4(aPosition, 1.0);
+}
+)";
+
+const char* kLineFragmentShader = R"(
+uniform vec4 uColor;
+void main() {
+    gl_FragColor = uColor;
+}
+)";
+
+struct FaceVertex {
+    float position[3];
+    unsigned char dark[4];
+    unsigned char light[4];
+};
+
+std::uint32_t mixColor(std::uint32_t a, std::uint32_t b, float t) {
+    const auto channel = [&](int shift) {
+        const float x = static_cast<float>((a >> shift) & 0xFFu);
+        const float y = static_cast<float>((b >> shift) & 0xFFu);
+        return static_cast<std::uint32_t>(x + (y - x) * t + 0.5f) << shift;
+    };
+    return 0xFF000000u | channel(16) | channel(8) | channel(0);
+}
+
+}  // namespace
+
+void Viewport::initializeGL() {
+    m_gpu = false;
+    m_uploaded = {};
+    if (qEnvironmentVariableIsSet("CTRL3D_SOFTWARE")) {
+        return;  // asked to draw without the graphics card
+    }
+    initializeOpenGLFunctions();
+
+    // OpenGL ES needs the derivatives switched on and a default precision.
+    const bool es = context()->isOpenGLES();
+    const QByteArray fragmentHead =
+        es ? QByteArray("#extension GL_OES_standard_derivatives : enable\nprecision highp float;\n")
+           : QByteArray();
+    const auto build = [&](const char* vertex, const char* fragment) {
+        auto program = std::make_unique<QOpenGLShaderProgram>();
+        const bool ok =
+            program->addShaderFromSourceCode(QOpenGLShader::Vertex, vertex) &&
+            program->addShaderFromSourceCode(QOpenGLShader::Fragment, fragmentHead + fragment) &&
+            program->link();
+        if (!ok) {
+            program.reset();
+        }
+        return program;
+    };
+    m_faceProgram = build(kFaceVertexShader, kFaceFragmentShader);
+    m_lineProgram = build(kLineVertexShader, kLineFragmentShader);
+    if (!m_faceProgram || !m_lineProgram) {
+        m_faceProgram.reset();
+        m_lineProgram.reset();
+        return;  // the software renderer takes over
+    }
+    m_faceBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+    m_lineBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+    if (!m_faceBuffer.create() || !m_lineBuffer.create()) {
+        return;
+    }
+    if (m_vertexArray.isCreated()) {
+        m_vertexArray.destroy();
+    }
+    m_vertexArray.create();  // needed by core profiles, harmless elsewhere
+    m_gpu = true;
+}
+
+// Rebuilds the vertex buffers when the mesh, the selection or the theme changed.
+void Viewport::uploadMesh() {
+    const bool dark = Theme::mode() == Theme::Mode::Dark;
+    if (m_uploaded.meshVersion == m_meshVersion && m_uploaded.selectedFace == m_selectedFace &&
+        m_uploaded.markedFaces == m_markedFaces && m_uploaded.dark == dark) {
+        return;
+    }
+    const std::uint32_t solidDark = dark ? 0xFF4A4A4A : 0xFF7A7A7A;
+    const std::uint32_t solidLight = dark ? 0xFFC8C8C8 : 0xFFEDEDED;
+    const std::uint32_t selection = kSelectionColor.rgb();
+    std::vector<bool> marked;
+    for (const int face : m_markedFaces) {
+        if (face >= 0) {
+            if (static_cast<std::size_t>(face) >= marked.size()) {
+                marked.resize(static_cast<std::size_t>(face) + 1, false);
+            }
+            marked[static_cast<std::size_t>(face)] = true;
+        }
     }
 
+    const std::size_t triangles = m_mesh.indices.size() / 3;
+    std::vector<FaceVertex> vertices;
+    vertices.reserve(triangles * 3);
+    QVector3D low(1e30f, 1e30f, 1e30f), high(-1e30f, -1e30f, -1e30f);
+    for (std::size_t t = 0; t < triangles; ++t) {
+        const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
+        // Colours for a facet turned away from the light and one turned to it.
+        std::uint32_t darkColor = solidDark, lightColor = solidLight;
+        const std::uint32_t own = face < m_mesh.faceColor.size() ? m_mesh.faceColor[face] : 0;
+        if (own != 0) {
+            darkColor = mixColor(0xFF000000u, own, 0.35f);
+            lightColor = own | 0xFF000000u;
+        }
+        float tint = 0.0f;
+        if (static_cast<int>(face) == m_selectedFace) {
+            tint = 0.65f;
+        } else if (face < marked.size() && marked[face]) {
+            tint = 0.4f;
+        }
+        if (tint > 0.0f) {
+            darkColor = mixColor(darkColor, selection, tint);
+            lightColor = mixColor(lightColor, selection, tint);
+        }
+        for (int corner = 0; corner < 3; ++corner) {
+            const std::size_t v = static_cast<std::size_t>(m_mesh.indices[t * 3 + corner]) * 3;
+            if (v + 2 >= m_mesh.positions.size()) {
+                continue;
+            }
+            FaceVertex vertex;
+            for (int axis = 0; axis < 3; ++axis) {
+                vertex.position[axis] = m_mesh.positions[v + static_cast<std::size_t>(axis)];
+            }
+            const QVector3D p(vertex.position[0], vertex.position[1], vertex.position[2]);
+            low = QVector3D(std::min(low.x(), p.x()), std::min(low.y(), p.y()), std::min(low.z(), p.z()));
+            high = QVector3D(std::max(high.x(), p.x()), std::max(high.y(), p.y()), std::max(high.z(), p.z()));
+            const std::uint32_t colors[2] = {darkColor, lightColor};
+            unsigned char* targets[2] = {vertex.dark, vertex.light};
+            for (int k = 0; k < 2; ++k) {
+                targets[k][0] = static_cast<unsigned char>((colors[k] >> 16) & 0xFFu);
+                targets[k][1] = static_cast<unsigned char>((colors[k] >> 8) & 0xFFu);
+                targets[k][2] = static_cast<unsigned char>(colors[k] & 0xFFu);
+                targets[k][3] = 255;
+            }
+            vertices.push_back(vertex);
+        }
+    }
+    m_faceVertices = static_cast<int>(vertices.size());
+    m_faceBuffer.bind();
+    m_faceBuffer.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(FaceVertex)));
+    m_faceBuffer.release();
+
+    if (m_uploaded.meshVersion != m_meshVersion) {
+        // Edges as separate line pieces.
+        std::vector<float> lines;
+        for (const std::vector<float>& edge : m_mesh.edges) {
+            for (std::size_t i = 0; i + 5 < edge.size(); i += 3) {
+                lines.insert(lines.end(), edge.begin() + static_cast<std::ptrdiff_t>(i),
+                             edge.begin() + static_cast<std::ptrdiff_t>(i) + 6);
+            }
+        }
+        m_lineVertices = static_cast<int>(lines.size() / 3);
+        m_lineBuffer.bind();
+        m_lineBuffer.allocate(lines.data(), static_cast<int>(lines.size() * sizeof(float)));
+        m_lineBuffer.release();
+
+        if (m_faceVertices > 0) {
+            m_meshCenter = (low + high) / 2.0f;
+            m_meshRadius = std::max(1e-3f, (high - low).length() / 2.0f);
+        }
+    }
+    m_uploaded.meshVersion = m_meshVersion;
+    m_uploaded.selectedFace = m_selectedFace;
+    m_uploaded.markedFaces = m_markedFaces;
+    m_uploaded.dark = dark;
+}
+
+void Viewport::drawWithGpu() {
+    uploadMesh();
+
+    const qreal ratio = devicePixelRatioF();
+    glViewport(0, 0, static_cast<int>(width() * ratio), static_cast<int>(height() * ratio));
+    const QColor background = Theme::background();
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    glClearColor(background.redF(), background.greenF(), background.blueF(), 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (m_faceVertices == 0 && m_lineVertices == 0) {
+        glDisable(GL_DEPTH_TEST);
+        return;
+    }
+
+    // The same orthographic camera as the software renderer: a model point p
+    // goes to v = R p and then to the pixel (cx + v.x s, cy - v.y s); a larger
+    // v.z is nearer.
+    const ctrl3d::view::Camera cam = camera(1.0f);
+    QMatrix4x4 rotation;  // identity
+    for (int row = 0; row < 3; ++row) {
+        for (int column = 0; column < 3; ++column) {
+            rotation(row, column) = cam.rotation[static_cast<std::size_t>(row * 3 + column)];
+        }
+    }
+    const float w = static_cast<float>(std::max(1, width()));
+    const float h = static_cast<float>(std::max(1, height()));
+    const float depthCenter = (rotation.map(m_meshCenter)).z();
+    const float depthRange = m_meshRadius * 1.05f;
+    QMatrix4x4 screen;  // identity
+    screen(0, 0) = 2.0f * cam.scale / w;
+    screen(0, 3) = 2.0f * cam.cx / w - 1.0f;
+    screen(1, 1) = 2.0f * cam.scale / h;
+    screen(1, 3) = 1.0f - 2.0f * cam.cy / h;
+    screen(2, 2) = -1.0f / depthRange;
+    screen(2, 3) = depthCenter / depthRange;
+    const QMatrix4x4 transform = screen * rotation;
+
+    QOpenGLVertexArrayObject::Binder binder(&m_vertexArray);
+
+    // Faces, pushed back a little so the edges on them win the depth test.
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.0f, 1.0f);
+    m_faceProgram->bind();
+    m_faceProgram->setUniformValue("uTransform", transform);
+    m_faceProgram->setUniformValue("uRotation", rotation);
+    m_faceBuffer.bind();
+    const int stride = static_cast<int>(sizeof(FaceVertex));
+    const int position = m_faceProgram->attributeLocation("aPosition");
+    const int darkColor = m_faceProgram->attributeLocation("aDark");
+    const int lightColor = m_faceProgram->attributeLocation("aLight");
+    m_faceProgram->enableAttributeArray(position);
+    m_faceProgram->setAttributeBuffer(position, GL_FLOAT, 0, 3, stride);
+    glEnableVertexAttribArray(static_cast<GLuint>(darkColor));
+    glVertexAttribPointer(static_cast<GLuint>(darkColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                          reinterpret_cast<const void*>(offsetof(FaceVertex, dark)));
+    glEnableVertexAttribArray(static_cast<GLuint>(lightColor));
+    glVertexAttribPointer(static_cast<GLuint>(lightColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                          reinterpret_cast<const void*>(offsetof(FaceVertex, light)));
+    glDrawArrays(GL_TRIANGLES, 0, m_faceVertices);
+    m_faceProgram->disableAttributeArray(position);
+    glDisableVertexAttribArray(static_cast<GLuint>(darkColor));
+    glDisableVertexAttribArray(static_cast<GLuint>(lightColor));
+    m_faceBuffer.release();
+    m_faceProgram->release();
+    glDisable(GL_POLYGON_OFFSET_FILL);
+
+    // Edges; the card hides the ones behind faces.
+    if (m_lineVertices > 0) {
+        m_lineProgram->bind();
+        m_lineProgram->setUniformValue("uTransform", transform);
+        m_lineProgram->setUniformValue(
+            "uColor", Theme::mode() == Theme::Mode::Dark ? QColor(0, 0, 0) : QColor(0x15, 0x15, 0x15));
+        m_lineBuffer.bind();
+        const int linePosition = m_lineProgram->attributeLocation("aPosition");
+        m_lineProgram->enableAttributeArray(linePosition);
+        m_lineProgram->setAttributeBuffer(linePosition, GL_FLOAT, 0, 3, 3 * static_cast<int>(sizeof(float)));
+        glLineWidth(static_cast<float>(1.4 * ratio));
+        glDrawArrays(GL_LINES, 0, m_lineVertices);
+        m_lineProgram->disableAttributeArray(linePosition);
+        m_lineBuffer.release();
+        m_lineProgram->release();
+    }
+    glDisable(GL_DEPTH_TEST);
+}
+
+void Viewport::paintGL() {
     QPainter painter(this);
-    if (!m_image.isNull()) {
-        painter.drawImage(0, 0, m_image);
+    if (m_gpu) {
+        painter.beginNativePainting();
+        drawWithGpu();
+        painter.endNativePainting();
     } else {
-        painter.fillRect(rect(), Theme::background());
+        if (m_frameDirty || m_image.size() != size()) {
+            renderFrame();
+            m_frameDirty = false;
+        }
+        if (!m_image.isNull()) {
+            painter.drawImage(0, 0, m_image);
+        } else {
+            painter.fillRect(rect(), Theme::background());
+        }
     }
     painter.setRenderHint(QPainter::Antialiasing);
+
+    // Model edges of the software picture, antialiased.
+    painter.setPen(QPen(Theme::mode() == Theme::Mode::Dark ? QColor(0, 0, 0) : QColor(0x15, 0x15, 0x15),
+                        1.3, Qt::SolidLine, Qt::RoundCap));
+    for (std::size_t i = 0; i + 3 < m_edgeLines.size(); i += 4) {
+        painter.drawLine(QLineF(m_edgeLines[i], m_edgeLines[i + 1], m_edgeLines[i + 2],
+                                m_edgeLines[i + 3]));
+    }
 
     drawPlanes(painter);
     drawSelectedEdges(painter);
@@ -905,18 +1521,20 @@ void Viewport::drawSketches(QPainter& painter) {
             normalPen = QPen(kSelectionColor, 2.5);
         }
         const QPen selectedPen(kSelectionColor, 3.5);
+        const auto isSelected = [this](Entity::Kind kind, int index) {
+            return (m_entity.kind == kind && m_entity.index == index) ||
+                   (m_entity2.kind == kind && m_entity2.index == index);
+        };
 
         for (std::size_t l = 0; l < sketch.lines.size(); ++l) {
-            const bool selected = active && m_entity.kind == Entity::Kind::Line &&
-                                  m_entity.index == static_cast<int>(l);
+            const bool selected = active && isSelected(Entity::Kind::Line, static_cast<int>(l));
             painter.setPen(selected ? selectedPen : normalPen);
             painter.drawLine(projectSketch(frame, sketch.lines[l].a),
                              projectSketch(frame, sketch.lines[l].b));
         }
         for (std::size_t c = 0; c < sketch.circles.size(); ++c) {
             const SketchCircle& circle = sketch.circles[c];
-            const bool selected = active && m_entity.kind == Entity::Kind::Circle &&
-                                  m_entity.index == static_cast<int>(c);
+            const bool selected = active && isSelected(Entity::Kind::Circle, static_cast<int>(c));
             painter.setPen(selected ? selectedPen : normalPen);
             QPolygonF polygon;
             for (int step = 0; step < 96; ++step) {
@@ -926,6 +1544,15 @@ void Viewport::drawSketches(QPainter& painter) {
                                           circle.center.y + circle.radius * std::sin(angle)});
             }
             painter.drawPolygon(polygon);
+        }
+        for (std::size_t a = 0; a < sketch.arcs.size(); ++a) {
+            const bool selected = active && isSelected(Entity::Kind::Arc, static_cast<int>(a));
+            painter.setPen(selected ? selectedPen : normalPen);
+            QPolygonF polyline;
+            for (const Point2& point : arcPoints(sketch.arcs[a])) {
+                polyline << projectSketch(frame, point);
+            }
+            painter.drawPolyline(polyline);
         }
 
         if (!active) {
@@ -941,7 +1568,19 @@ void Viewport::drawSketches(QPainter& painter) {
         for (const SketchCircle& circle : sketch.circles) {
             painter.drawEllipse(projectSketch(frame, circle.center), 2.5, 2.5);
         }
+        for (const SketchArc& arc : sketch.arcs) {
+            painter.drawEllipse(projectSketch(frame, arc.center), 2.5, 2.5);
+            painter.drawEllipse(projectSketch(frame, arc.a), 2.5, 2.5);
+            painter.drawEllipse(projectSketch(frame, arc.b), 2.5, 2.5);
+        }
         painter.setBrush(Qt::NoBrush);
+        // Points of the model that can be snapped to and dimensioned from.
+        painter.setPen(QPen(kDimensionColor, 1.0));
+        for (const Point2& p : m_modelPoints) {
+            const QPointF screen = projectSketch(frame, p);
+            painter.drawRect(QRectF(screen.x() - 2.5, screen.y() - 2.5, 5.0, 5.0));
+        }
+        drawRelations(painter, frame, sketch);
 
         m_dimensionRects.assign(sketch.constraints.size(), QRectF());
         for (std::size_t c = 0; c < sketch.constraints.size(); ++c) {
@@ -1030,8 +1669,29 @@ void Viewport::drawDimension(QPainter& painter, const PlaneFrame& frame, const S
             textAt = at({(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
             break;
         }
-        case ConstraintType::Horizontal:
-        case ConstraintType::Vertical:
+        case ConstraintType::Radius: {
+            if (dimension.entity < 0 || dimension.entity >= static_cast<int>(sketch.arcs.size())) {
+                return;
+            }
+            const SketchArc& arc = sketch.arcs[static_cast<std::size_t>(dimension.entity)];
+            const double radius = ctrl3d::core::radiusOf(arc);
+            double ux = dimension.label.x - arc.center.x, uy = dimension.label.y - arc.center.y;
+            const double length = std::hypot(ux, uy);
+            if (length < 1e-9) {
+                ux = 1.0;
+                uy = 0.0;
+            } else {
+                ux /= length;
+                uy /= length;
+            }
+            const Point2 rim = {arc.center.x + ux * radius, arc.center.y + uy * radius};
+            painter.drawLine(at(arc.center), at(length > radius ? dimension.label : rim));
+            drawArrow(painter, at(rim), at(arc.center));
+            textAt = at(dimension.label);
+            text = QStringLiteral("R") + text;
+            break;
+        }
+        default:
             return;
     }
 
@@ -1138,6 +1798,29 @@ void Viewport::drawPreview(QPainter& painter) {
                 size = QStringLiteral("Ø") + formatValue(radius * 2.0);
                 break;
             }
+            case SketchTool::Arc: {
+                const Point2 from = m_arcStart ? *m_arcStart : *m_cursor;
+                const double radius = std::hypot(from.x - m_anchor->x, from.y - m_anchor->y);
+                painter.setPen(QPen(kSketchColor, 1.0, Qt::DashLine));
+                painter.drawLine(anchor, projectSketch(m_sketchFrame, from));
+                if (m_arcStart) {
+                    const double start =
+                        std::atan2(m_arcStart->y - m_anchor->y, m_arcStart->x - m_anchor->x);
+                    QPolygonF polyline;
+                    for (const Point2& point : arcPoints(*m_anchor, radius, start, m_arcSweep)) {
+                        polyline << projectSketch(m_sketchFrame, point);
+                    }
+                    painter.drawLine(anchor, polyline.last());
+                    painter.setPen(QPen(kSketchColor, 1.5));
+                    painter.drawPolyline(polyline);
+                    size = QStringLiteral("R%1  %2°").arg(
+                        formatValue(radius),
+                        QString::number(std::abs(m_arcSweep) * 180.0 / kPi, 'f', 1));
+                } else {
+                    size = QStringLiteral("R") + formatValue(radius);
+                }
+                break;
+            }
             case SketchTool::Dimension:
             case SketchTool::None:
                 break;
@@ -1192,6 +1875,92 @@ void Viewport::drawTriad(QPainter& painter) const {
 // ---------------------------------------------------------------------------
 // Input
 
+// Small marks beside the geometry for its relations: H, V, parallel,
+// perpendicular, equal, concentric, tangent.
+void Viewport::drawRelations(QPainter& painter, const PlaneFrame& frame,
+                             const Sketch& sketch) const {
+    QFont font = painter.font();
+    font.setPointSizeF(8.0);
+    painter.save();
+    painter.setFont(font);
+
+    std::vector<QPointF> used;  // marks already placed, to stack the next ones
+    const auto mark = [&](QPointF anchor, const QString& text) {
+        anchor += QPointF(7.0, -7.0);
+        for (const QPointF& other : used) {
+            if (std::hypot(other.x() - anchor.x(), other.y() - anchor.y()) < 11.0) {
+                anchor.rx() += 13.0;
+            }
+        }
+        used.push_back(anchor);
+        const QRectF box(anchor.x() - 6.0, anchor.y() - 7.0, 12.0, 14.0);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Theme::panel());
+        painter.drawRoundedRect(box, 2.0, 2.0);
+        painter.setPen(kRelationColor);
+        painter.drawText(box, Qt::AlignCenter, text);
+    };
+    const auto lineMiddle = [&](int index) -> std::optional<QPointF> {
+        if (index < 0 || index >= static_cast<int>(sketch.lines.size())) {
+            return std::nullopt;
+        }
+        const SketchLine& line = sketch.lines[static_cast<std::size_t>(index)];
+        return projectSketch(frame, {(line.a.x + line.b.x) / 2.0, (line.a.y + line.b.y) / 2.0});
+    };
+    const auto circleRim = [&](int index) -> std::optional<QPointF> {
+        if (index < 0 || index >= static_cast<int>(sketch.circles.size())) {
+            return std::nullopt;
+        }
+        const SketchCircle& circle = sketch.circles[static_cast<std::size_t>(index)];
+        return projectSketch(frame, {circle.center.x + circle.radius * 0.7071,
+                                     circle.center.y + circle.radius * 0.7071});
+    };
+    const auto arcMiddle = [&](int index) -> std::optional<QPointF> {
+        if (index < 0 || index >= static_cast<int>(sketch.arcs.size())) {
+            return std::nullopt;
+        }
+        const std::vector<Point2> points = arcPoints(sketch.arcs[static_cast<std::size_t>(index)]);
+        return projectSketch(frame, points[points.size() / 2]);
+    };
+    const auto anchorOf = [&](ctrl3d::core::EntityKind kind, int index) {
+        return kind == ctrl3d::core::EntityKind::Line  ? lineMiddle(index)
+               : kind == ctrl3d::core::EntityKind::Arc ? arcMiddle(index)
+                                                       : circleRim(index);
+    };
+
+    for (const SketchConstraint& constraint : sketch.constraints) {
+        QString text;
+        switch (constraint.type) {
+            case ConstraintType::Horizontal:    text = QStringLiteral("H"); break;
+            case ConstraintType::Vertical:      text = QStringLiteral("V"); break;
+            case ConstraintType::Parallel:      text = QStringLiteral("//"); break;
+            case ConstraintType::Perpendicular: text = QString(QChar(0x22A5)); break;
+            case ConstraintType::Equal:
+            case ConstraintType::EqualRadius:   text = QStringLiteral("="); break;
+            case ConstraintType::Concentric:    text = QStringLiteral("O"); break;
+            case ConstraintType::Tangent:
+            case ConstraintType::TangentArc:    text = QStringLiteral("T"); break;
+            default:                            break;
+        }
+        if (text.isEmpty()) {
+            continue;
+        }
+        const auto first = ctrl3d::core::firstEntityKind(constraint.type);
+        const auto second = ctrl3d::core::secondEntityKind(constraint.type);
+        if (first != ctrl3d::core::EntityKind::None) {
+            if (const auto anchor = anchorOf(first, constraint.entity)) {
+                mark(*anchor, text);
+            }
+        }
+        if (second != ctrl3d::core::EntityKind::None) {
+            if (const auto anchor = anchorOf(second, constraint.entity2)) {
+                mark(*anchor, text);
+            }
+        }
+    }
+    painter.restore();
+}
+
 void Viewport::mousePressEvent(QMouseEvent* event) {
     m_lastMouse = event->position();
     setFocus();
@@ -1204,13 +1973,20 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         } else if (m_tool == SketchTool::Dimension) {
             dimensionClick(event->position());
         } else if (m_tool == SketchTool::None) {
-            selectEntityAt(event->position());
+            const Qt::KeyboardModifiers modifiers = event->modifiers();
+            const bool add = modifiers.testFlag(Qt::ShiftModifier) ||
+                             modifiers.testFlag(Qt::ControlModifier);
+            selectEntityAt(event->position(), add);
+            if (!add) {
+                beginDrag(event->position());
+            }
         } else {
             sketchClick(event->position());
         }
     } else if (event->button() == Qt::RightButton && m_inSketch) {
         // End the line chain, or cancel the shape or dimension in progress.
         m_anchor.reset();
+        m_arcStart.reset();
         m_chainStart.reset();
         m_dimensionFirst.reset();
         m_pendingDimension.reset();
@@ -1235,13 +2011,28 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
                 QQuaternion::fromAxisAndAngle(1, 0, 0, static_cast<float>(delta.y()) * 0.5f);
             m_rotation = (yaw * pitch * m_rotation).normalized();
         }
+        beginFastView();
         invalidate();
+    }
+
+    if (m_inSketch && event->buttons().testFlag(Qt::LeftButton)) {
+        continueDrag(event->position());
     }
 
     if (m_inSketch) {
         m_rawCursor = screenToSketch(event->position());
         if (m_rawCursor) {
             m_cursor = snap(*m_rawCursor, event->position());
+            if (m_tool == SketchTool::Arc && m_anchor && m_arcStart) {
+                // Follow the cursor round the centre, at most one full turn.
+                const double angle =
+                    std::atan2(m_cursor->y - m_anchor->y, m_cursor->x - m_anchor->x);
+                double step = angle - m_arcLastAngle;
+                while (step > kPi) step -= 2.0 * kPi;
+                while (step < -kPi) step += 2.0 * kPi;
+                m_arcSweep = std::clamp(m_arcSweep + step, -2.0 * kPi + 0.01, 2.0 * kPi - 0.01);
+                m_arcLastAngle = angle;
+            }
             if (m_tool != SketchTool::Dimension) {
                 emit statusMessage(
                     tr("X %1   Y %2 mm").arg(formatValue(m_cursor->x), formatValue(m_cursor->y)));
@@ -1251,6 +2042,19 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         }
         update();  // only the overlays; the 3D picture is cached
     }
+}
+
+void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && m_drag.kind != Drag::Kind::None) {
+        const bool moved = m_drag.moved;
+        m_drag = {};
+        if (moved && m_activeSketch >= 0 && m_activeSketch < static_cast<int>(m_sketches.size())) {
+            // Copy first: the receiver replaces m_sketches.
+            const Sketch result = m_sketches[static_cast<std::size_t>(m_activeSketch)];
+            emit sketchEdited(result);
+        }
+    }
+    QOpenGLWidget::mouseReleaseEvent(event);
 }
 
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
@@ -1278,6 +2082,7 @@ void Viewport::wheelEvent(QWheelEvent* event) {
     const QPointF cursor = event->position() - center;
     m_pan = cursor - (cursor - m_pan) * factor;
     m_scale *= factor;
+    beginFastView();
     invalidate();
 }
 
@@ -1285,6 +2090,7 @@ void Viewport::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape) {
         if (m_anchor || m_pendingDimension || m_dimensionFirst) {
             m_anchor.reset();
+            m_arcStart.reset();
             m_chainStart.reset();
             m_pendingDimension.reset();
             m_dimensionFirst.reset();
@@ -1303,11 +2109,11 @@ void Viewport::keyPressEvent(QKeyEvent* event) {
         emit deleteEntityRequested();
         return;
     }
-    QWidget::keyPressEvent(event);
+    QOpenGLWidget::keyPressEvent(event);
 }
 
 void Viewport::resizeEvent(QResizeEvent* event) {
-    QWidget::resizeEvent(event);
+    QOpenGLWidget::resizeEvent(event);
     placeOverlay();
     m_frameDirty = true;
     if (m_fitPending) {

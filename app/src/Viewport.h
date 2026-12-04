@@ -8,8 +8,15 @@
 #include <QQuaternion>
 #include <QRectF>
 #include <QString>
+#include <QTimer>
 #include <QVector3D>
-#include <QWidget>
+#include <QOpenGLBuffer>
+#include <QOpenGLFunctions>
+#include <QOpenGLShaderProgram>
+#include <QOpenGLVertexArrayObject>
+#include <QOpenGLWidget>
+
+#include <memory>
 
 #include "ctrl3d/core/Sketch.h"
 #include "ctrl3d/geom/Kernel.h"
@@ -29,19 +36,22 @@ class QToolButton;
 //   Shift + middle button drag  zoom
 //   wheel                       zoom at the cursor
 //   middle button double click  zoom to fit
+// Inside a sketch with the Select tool:
+//   left click selects a line, circle or dimension; Shift or Ctrl adds a
+//   second one; dragging a point, a line or a circle moves or resizes it
 // Selection outside a sketch:
 //   left click on an edge, a face or a sketch selects it;
 //   Shift or Ctrl adds to the selection
-class Viewport : public QWidget {
+class Viewport : public QOpenGLWidget, protected QOpenGLFunctions {
     Q_OBJECT
 
 public:
     enum class StandardView { Front, Back, Left, Right, Top, Bottom, Isometric };
-    enum class SketchTool { None, Line, Rectangle, Circle, Dimension };
+    enum class SketchTool { None, Line, Rectangle, Circle, Arc, Dimension };
 
     // What is selected inside the sketch being edited.
     struct Entity {
-        enum class Kind { None, Line, Circle, Dimension };
+        enum class Kind { None, Line, Circle, Arc, Dimension };
         Kind kind = Kind::None;
         int index = -1;
     };
@@ -54,6 +64,9 @@ public:
     void setSketches(std::vector<ctrl3d::core::Sketch> sketches, int activeIndex,
                      std::vector<int> highlighted);
     void setOptions(bool smoothing, bool gridSnap);
+    const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
+    // Faces to tint, for the feature chosen in the tree.
+    void setMarkedFaces(std::vector<int> faces);
     void refreshIcons();
 
     void setStandardView(StandardView view);
@@ -67,6 +80,9 @@ public:
     void setSketchTool(SketchTool tool);
     SketchTool sketchTool() const { return m_tool; }
     Entity selectedEntity() const { return m_entity; }
+    // The entity added to the selection with Shift or Ctrl, for relations
+    // between two entities.
+    Entity secondEntity() const { return m_entity2; }
     void clearEntity();
 
     const std::vector<int>& selectedEdges() const { return m_selectedEdges; }
@@ -84,6 +100,8 @@ signals:
     void dimensionPlaced(const ctrl3d::core::SketchConstraint& dimension);
     void dimensionEditRequested(int constraintIndex);
     void entitySelected();
+    // Geometry of the edited sketch was dragged; the sketch is already solved.
+    void sketchEdited(const ctrl3d::core::Sketch& sketch);
     void deleteEntityRequested();
     // A sketch was clicked outside sketch mode.
     void sketchPicked(int sketchIndex, bool add);
@@ -92,9 +110,11 @@ signals:
     void statusMessage(const QString& text);
 
 protected:
-    void paintEvent(QPaintEvent* event) override;
+    void initializeGL() override;
+    void paintGL() override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
@@ -110,6 +130,10 @@ private:
 
     const ctrl3d::core::Sketch* activeSketch() const;
     void invalidate();  // the 3D picture must be rendered again
+    // Drawing with the graphics card. The software renderer stays for
+    // picking, and for drawing when OpenGL cannot be used.
+    void uploadMesh();
+    void drawWithGpu();
     void renderFrame();
     ctrl3d::view::Camera camera(float factor) const;
     QPointF project(const QVector3D& point) const;
@@ -120,13 +144,22 @@ private:
     ctrl3d::core::Point2 snap(const ctrl3d::core::Point2& p, const QPointF& pos);
     void sketchClick(const QPointF& pos);
     void dimensionClick(const QPointF& pos);
-    void selectEntityAt(const QPointF& pos);
+    void selectEntityAt(const QPointF& pos, bool add);
+    void beginDrag(const QPointF& pos);
+    void continueDrag(const QPointF& pos);
+    void drawRelations(QPainter& painter, const PlaneFrame& frame,
+                       const ctrl3d::core::Sketch& sketch) const;
     std::optional<ctrl3d::core::PointRef> pointAt(const QPointF& pos) const;
     int lineAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
     int circleAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
+    int arcAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
     int dimensionAt(const QPointF& pos) const;
     void finishPendingDimension(const ctrl3d::core::Point2& label);
 
+    // Corners of the model that lie in the sketch plane, and centres of its
+    // round edges there: points to snap to and to dimension from.
+    void collectModelPoints();
+    void beginFastView();
     void buildOverlay();
     void placeOverlay();
     void pick(const QPointF& pos, bool add);
@@ -144,8 +177,34 @@ private:
     ctrl3d::geom::Mesh m_mesh;
     ctrl3d::view::Frame m_frame;
     QImage m_image;            // the rendered 3D picture at widget size
+    std::vector<float> m_edgeLines;  // visible model edges, widget pixels, x1 y1 x2 y2
+    std::vector<int> m_markedFaces;
+    std::vector<ctrl3d::core::Point2> m_modelPoints;
     bool m_frameDirty = true;
     int m_factor = 2;          // render scale: 2 smooths edges, 1 is faster
+    float m_frameFactor = 2.0f;  // scale the current picture was rendered at
+    bool m_fast = false;       // a coarse picture while a big model is turned
+    QTimer m_settle;           // brings the full quality picture back
+
+    bool m_gpu = false;        // OpenGL is set up and used for the model
+    std::unique_ptr<QOpenGLShaderProgram> m_faceProgram;
+    std::unique_ptr<QOpenGLShaderProgram> m_lineProgram;
+    QOpenGLBuffer m_faceBuffer{QOpenGLBuffer::VertexBuffer};
+    QOpenGLBuffer m_lineBuffer{QOpenGLBuffer::VertexBuffer};
+    QOpenGLVertexArrayObject m_vertexArray;
+    int m_faceVertices = 0;
+    int m_lineVertices = 0;
+    QVector3D m_meshCenter;
+    float m_meshRadius = 1.0f;
+    quint64 m_meshVersion = 1;  // goes up whenever the mesh is replaced
+    // What the buffers on the card were built from.
+    struct Uploaded {
+        quint64 meshVersion = 0;
+        int selectedFace = -2;
+        std::vector<int> markedFaces;
+        bool dark = false;
+    };
+    Uploaded m_uploaded;
     bool m_gridSnap = false;
 
     std::vector<ctrl3d::core::Sketch> m_sketches;
@@ -165,12 +224,31 @@ private:
     std::optional<ctrl3d::core::Point2> m_chainStart;  // where the current line chain began
     std::optional<ctrl3d::core::Point2> m_cursor;      // snapped cursor position in the sketch
     std::optional<ctrl3d::core::Point2> m_rawCursor;   // cursor position without snapping
+    // Arc tool: the centre is m_anchor, then the start point; the sweep
+    // follows the cursor round the centre so that arcs over 180° work.
+    std::optional<ctrl3d::core::Point2> m_arcStart;
+    double m_arcSweep = 0.0;      // radians, positive counter-clockwise
+    double m_arcLastAngle = 0.0;
     int m_inference = 0;      // line tool: 1 horizontal, 2 vertical, 0 none
     bool m_snappedToPoint = false;
 
     std::optional<ctrl3d::core::PointRef> m_dimensionFirst;        // first point of a distance
     std::optional<ctrl3d::core::SketchConstraint> m_pendingDimension;  // waiting for placement
     Entity m_entity;
+    Entity m_entity2;
+
+    // Geometry being dragged with the Select tool.
+    struct Drag {
+        enum class Kind { None, Point, Line, Circle };
+        Kind kind = Kind::None;
+        ctrl3d::core::PointRef point;
+        int index = -1;
+        ctrl3d::core::Sketch start;   // the sketch when the button went down
+        ctrl3d::core::Point2 from;    // where the drag started, sketch coordinates
+        QPointF pressed;
+        bool moved = false;
+    };
+    Drag m_drag;
     std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
     int m_selectedFace = -1;

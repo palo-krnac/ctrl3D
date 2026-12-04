@@ -59,6 +59,7 @@ private:
     void refreshIcons();
     void rebuildModel(bool fit);
     void updateSketchView();
+    std::vector<int> facesOfSelection() const;
     void updateProperties();
     void updateActions();
     void updateTitle();
@@ -90,6 +91,10 @@ private:
     // Sets the length of a line or the diameter of a circle of the edited
     // sketch through a driving dimension, adding one when there is none.
     void setEntitySize(Viewport::Entity entity, double value);
+    // Adds a relation between the entities selected in the sketch.
+    void addRelation(ctrl3d::core::ConstraintType type);
+    // Rounds the corner between the two selected lines of the sketch.
+    void filletSketchCorner();
 
     // Features.
     void sweep(bool cut);    // extrude or cut
@@ -125,6 +130,7 @@ private:
     QAction* m_lineAction = nullptr;
     QAction* m_rectangleAction = nullptr;
     QAction* m_circleAction = nullptr;
+    QAction* m_arcAction = nullptr;
     QAction* m_dimensionAction = nullptr;
 
     struct IconAction {
