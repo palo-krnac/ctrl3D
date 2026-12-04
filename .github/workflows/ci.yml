@@ -5,9 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push replaces a running check of the same pull request. Builds of
+# main are never cancelled: they fill the dependency cache every other run
+# starts from, and the first one takes over an hour.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Fast job: core and geometry interface with the stub kernel, no Qt, no OCCT.

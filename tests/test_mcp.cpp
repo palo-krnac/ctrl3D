@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <sstream>
 #include <string>
 
@@ -172,6 +173,29 @@ TEST_CASE("an agent can model a drilled plate") {
     const json chamfered = call(server, "chamfer", {{"distance", 2}, {"edges", {0}}});
     CHECK(chamfered["model"]["errors"].empty());
     CHECK(chamfered["model"]["volume"].get<double>() < (6000.0 - pi * 100.0) * 40.0);
+}
+
+TEST_CASE("a document can be saved and opened again") {
+    Server server;
+    const json sketch = call(server, "add_sketch",
+                             {{"plane", "Right"}, {"circles", {{10, 10, 4}}}});
+    call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 12}});
+
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "ctrl3d_mcp_test.ctrl3d").string();
+    CHECK(call(server, "save_document", {{"path", path}})["path"] == path);
+
+    call(server, "new_document");
+    CHECK(call(server, "get_document")["features"].size() == 4);
+
+    const json reopened = call(server, "open_document", {{"path", path}});
+    REQUIRE(reopened["features"].size() == 6);
+    CHECK(reopened["features"][4]["sketch"]["plane"] == "Right");
+    CHECK(reopened["features"][5]["params"]["depth"] == 12.0);
+    CHECK_FALSE(reopened["canUndo"].get<bool>());
+    std::filesystem::remove(path);
+
+    callExpectingToolError(server, "open_document", {{"path", path}});
 }
 
 TEST_CASE("sketch tools validate their input") {

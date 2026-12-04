@@ -1,0 +1,352 @@
+#include "ctrl3d/io/DocumentFile.h"
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace ctrl3d::io {
+namespace {
+
+using json = nlohmann::json;
+using namespace ctrl3d::core;
+
+// Thrown while reading when the file does not have the expected shape.
+struct FormatError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+const char* planeName(SketchPlane plane) {
+    switch (plane) {
+        case SketchPlane::Top:   return "Top";
+        case SketchPlane::Right: return "Right";
+        case SketchPlane::Front: break;
+    }
+    return "Front";
+}
+
+SketchPlane planeFrom(const std::string& name) {
+    if (name == "Front") return SketchPlane::Front;
+    if (name == "Top") return SketchPlane::Top;
+    if (name == "Right") return SketchPlane::Right;
+    throw FormatError("unknown sketch plane '" + name + "'");
+}
+
+const char* constraintName(ConstraintType type) {
+    switch (type) {
+        case ConstraintType::Horizontal: return "Horizontal";
+        case ConstraintType::Vertical:   return "Vertical";
+        case ConstraintType::Length:     return "Length";
+        case ConstraintType::Diameter:   return "Diameter";
+        case ConstraintType::DistanceX:  return "DistanceX";
+        case ConstraintType::DistanceY:  return "DistanceY";
+    }
+    return "Horizontal";
+}
+
+ConstraintType constraintFrom(const std::string& name) {
+    for (const ConstraintType type :
+         {ConstraintType::Horizontal, ConstraintType::Vertical, ConstraintType::Length,
+          ConstraintType::Diameter, ConstraintType::DistanceX, ConstraintType::DistanceY}) {
+        if (name == constraintName(type)) {
+            return type;
+        }
+    }
+    throw FormatError("unknown constraint '" + name + "'");
+}
+
+const char* pointKindName(PointKind kind) {
+    switch (kind) {
+        case PointKind::LineStart:    return "LineStart";
+        case PointKind::LineEnd:      return "LineEnd";
+        case PointKind::CircleCenter: return "CircleCenter";
+        case PointKind::Origin:       break;
+    }
+    return "Origin";
+}
+
+PointKind pointKindFrom(const std::string& name) {
+    if (name == "Origin") return PointKind::Origin;
+    if (name == "LineStart") return PointKind::LineStart;
+    if (name == "LineEnd") return PointKind::LineEnd;
+    if (name == "CircleCenter") return PointKind::CircleCenter;
+    throw FormatError("unknown point kind '" + name + "'");
+}
+
+json pointRefJson(const PointRef& ref) {
+    return {{"kind", pointKindName(ref.kind)}, {"index", ref.index}};
+}
+
+PointRef pointRefFrom(const json& value) {
+    PointRef ref;
+    ref.kind = pointKindFrom(value.at("kind").get<std::string>());
+    ref.index = value.at("index").get<int>();
+    return ref;
+}
+
+json sketchJson(const Sketch& sketch) {
+    json lines = json::array();
+    for (const SketchLine& line : sketch.lines) {
+        lines.push_back({line.a.x, line.a.y, line.b.x, line.b.y});
+    }
+    json circles = json::array();
+    for (const SketchCircle& circle : sketch.circles) {
+        circles.push_back({circle.center.x, circle.center.y, circle.radius});
+    }
+    json constraints = json::array();
+    for (const SketchConstraint& constraint : sketch.constraints) {
+        json item = {{"type", constraintName(constraint.type)}};
+        switch (constraint.type) {
+            case ConstraintType::Horizontal:
+            case ConstraintType::Vertical:
+                item["entity"] = constraint.entity;
+                break;
+            case ConstraintType::Length:
+            case ConstraintType::Diameter:
+                item["entity"] = constraint.entity;
+                break;
+            case ConstraintType::DistanceX:
+            case ConstraintType::DistanceY:
+                item["a"] = pointRefJson(constraint.a);
+                item["b"] = pointRefJson(constraint.b);
+                break;
+        }
+        if (constraint.isDimension()) {
+            item["value"] = constraint.value;
+            item["label"] = {constraint.label.x, constraint.label.y};
+        }
+        constraints.push_back(std::move(item));
+    }
+    return {{"plane", planeName(sketch.plane)},
+            {"offset", sketch.offset},
+            {"flipped", sketch.flipped},
+            {"lines", std::move(lines)},
+            {"circles", std::move(circles)},
+            {"constraints", std::move(constraints)}};
+}
+
+Sketch sketchFrom(const json& value) {
+    Sketch sketch;
+    sketch.plane = planeFrom(value.at("plane").get<std::string>());
+    sketch.offset = value.value("offset", 0.0);
+    sketch.flipped = value.value("flipped", false);
+    for (const json& line : value.value("lines", json::array())) {
+        if (!line.is_array() || line.size() != 4) {
+            throw FormatError("a sketch line needs four numbers");
+        }
+        sketch.lines.push_back({{line[0].get<double>(), line[1].get<double>()},
+                                {line[2].get<double>(), line[3].get<double>()}});
+    }
+    for (const json& circle : value.value("circles", json::array())) {
+        if (!circle.is_array() || circle.size() != 3) {
+            throw FormatError("a sketch circle needs three numbers");
+        }
+        sketch.circles.push_back({{circle[0].get<double>(), circle[1].get<double>()},
+                                  circle[2].get<double>()});
+    }
+    const int lineCount = static_cast<int>(sketch.lines.size());
+    const int circleCount = static_cast<int>(sketch.circles.size());
+    const auto checkPoint = [&](const PointRef& ref) {
+        const int count = ref.kind == PointKind::CircleCenter ? circleCount : lineCount;
+        if (ref.kind != PointKind::Origin && (ref.index < 0 || ref.index >= count)) {
+            throw FormatError("a dimension refers to a point that does not exist");
+        }
+    };
+    for (const json& item : value.value("constraints", json::array())) {
+        SketchConstraint constraint;
+        constraint.type = constraintFrom(item.at("type").get<std::string>());
+        constraint.entity = item.value("entity", -1);
+        if (item.contains("a")) {
+            constraint.a = pointRefFrom(item.at("a"));
+        }
+        if (item.contains("b")) {
+            constraint.b = pointRefFrom(item.at("b"));
+        }
+        switch (constraint.type) {
+            case ConstraintType::Horizontal:
+            case ConstraintType::Vertical:
+            case ConstraintType::Length:
+                if (constraint.entity < 0 || constraint.entity >= lineCount) {
+                    throw FormatError("a constraint refers to a line that does not exist");
+                }
+                break;
+            case ConstraintType::Diameter:
+                if (constraint.entity < 0 || constraint.entity >= circleCount) {
+                    throw FormatError("a dimension refers to a circle that does not exist");
+                }
+                break;
+            case ConstraintType::DistanceX:
+            case ConstraintType::DistanceY:
+                checkPoint(constraint.a);
+                checkPoint(constraint.b);
+                break;
+        }
+        if (constraint.isDimension()) {
+            constraint.value = item.at("value").get<double>();
+            const json label = item.value("label", json::array({0.0, 0.0}));
+            if (label.is_array() && label.size() == 2) {
+                constraint.label = {label[0].get<double>(), label[1].get<double>()};
+            }
+        }
+        sketch.constraints.push_back(constraint);
+    }
+    return sketch;
+}
+
+json featureJson(const Feature& feature) {
+    json item = {{"id", feature.id},
+                 {"type", std::string(toString(feature.type))},
+                 {"name", feature.name}};
+    if (feature.suppressed) {
+        item["suppressed"] = true;
+    }
+    if (!feature.params.empty()) {
+        json params = json::object();
+        for (const auto& [key, value] : feature.params) {
+            params[key] = value;
+        }
+        item["params"] = std::move(params);
+    }
+    if (feature.sketch) {
+        item["sketch"] = sketchJson(*feature.sketch);
+    }
+    if (!feature.edges.empty()) {
+        item["edges"] = feature.edges;
+    }
+    if (!feature.sketches.empty()) {
+        item["sketches"] = feature.sketches;
+    }
+    if (!feature.path.empty()) {
+        item["path"] = feature.path;
+    }
+    return item;
+}
+
+Feature featureFrom(const json& item) {
+    Feature feature;
+    feature.id = item.at("id").get<FeatureId>();
+    const std::string typeName = item.at("type").get<std::string>();
+    const auto type = featureTypeFromString(typeName);
+    if (!type) {
+        throw FormatError("unknown feature type '" + typeName + "'");
+    }
+    feature.type = *type;
+    feature.name = item.at("name").get<std::string>();
+    if (feature.name.empty()) {
+        throw FormatError("a feature has no name");
+    }
+    feature.suppressed = item.value("suppressed", false);
+    if (item.contains("params")) {
+        for (const auto& [key, value] : item.at("params").items()) {
+            feature.params[key] = value.get<double>();
+        }
+    }
+    if (item.contains("sketch")) {
+        feature.sketch = sketchFrom(item.at("sketch"));
+    } else if (feature.type == FeatureType::Sketch) {
+        feature.sketch = Sketch{};
+    }
+    if (item.contains("edges")) {
+        feature.edges = item.at("edges").get<std::vector<int>>();
+    }
+    if (item.contains("sketches")) {
+        feature.sketches = item.at("sketches").get<std::vector<FeatureId>>();
+    }
+    feature.path = item.value("path", std::string());
+    return feature;
+}
+
+// A UTF-8 path as a filesystem path, on every platform.
+std::filesystem::path pathOf(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
+}  // namespace
+
+std::string toJson(const Document& document) {
+    json features = json::array();
+    const auto& all = document.features();
+    // The origin and the base planes are the same in every part; only what
+    // the user added is stored.
+    const std::size_t base =
+        document.type() == DocumentType::Drawing ? 0 : Document::kBaseFeatureCount;
+    for (std::size_t i = base; i < all.size(); ++i) {
+        features.push_back(featureJson(all[i]));
+    }
+    const json root = {{"format", "ctrl3d"},
+                       {"version", kFormatVersion},
+                       {"type", "Part"},
+                       {"name", document.name()},
+                       {"units", "mm"},
+                       {"rollback", document.rollback()},
+                       {"features", std::move(features)}};
+    return root.dump(2) + "\n";
+}
+
+bool fromJson(const std::string& text, Document& document, std::string& error) {
+    try {
+        const json root = json::parse(text);
+        if (!root.is_object() || root.value("format", "") != "ctrl3d") {
+            throw FormatError("this is not a ctrl3D file");
+        }
+        const int version = root.value("version", 0);
+        if (version < 1 || version > kFormatVersion) {
+            throw FormatError("the file was made by a newer version of ctrl3D (format " +
+                              std::to_string(version) + ")");
+        }
+        if (root.value("type", "Part") != "Part") {
+            throw FormatError("only part files are supported");
+        }
+
+        std::vector<Feature> features;
+        for (const json& item : root.value("features", json::array())) {
+            features.push_back(featureFrom(item));
+        }
+        Document loaded(DocumentType::Part, root.value("name", std::string("Part1")));
+        if (!loaded.restore(std::move(features))) {
+            throw FormatError("two features share an id");
+        }
+        if (root.contains("rollback")) {
+            loaded.setRollback(root.at("rollback").get<std::size_t>());
+        }
+        loaded.markSaved();
+        document = std::move(loaded);
+        return true;
+    } catch (const FormatError& failure) {
+        error = failure.what();
+    } catch (const json::exception& failure) {
+        error = std::string("the file is damaged: ") + failure.what();
+    }
+    return false;
+}
+
+bool save(const Document& document, const std::string& path, std::string& error) {
+    std::ofstream file(pathOf(path), std::ios::binary | std::ios::trunc);
+    if (!file) {
+        error = "the file could not be opened for writing";
+        return false;
+    }
+    file << toJson(document);
+    file.close();
+    if (!file) {
+        error = "writing the file failed";
+        return false;
+    }
+    return true;
+}
+
+bool load(const std::string& path, Document& document, std::string& error) {
+    std::ifstream file(pathOf(path), std::ios::binary);
+    if (!file) {
+        error = "the file could not be opened";
+        return false;
+    }
+    std::ostringstream text;
+    text << file.rdbuf();
+    return fromJson(text.str(), document, error);
+}
+
+}  // namespace ctrl3d::io

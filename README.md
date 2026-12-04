@@ -2,7 +2,7 @@
 
 Bezplatný strojársky 3D CAD pre Windows, Linux a macOS. Ovláda sa tak, ako sú strojári zvyknutí, ikony sú čiernobiele (Tabler) a dôraz je na veľmi kvalitný render.
 
-Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť) a riešič väzieb. Import STEP zachováva farby dielov.
+Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť) a riešič väzieb. Import STEP zachováva farby dielov. Diel sa ukladá do súboru `.ctrl3d`.
 
 Špecifikácia: https://claude.ai/artifact/UWVV7Js6W3tUbmQSzRp9WX
 
@@ -13,6 +13,7 @@ Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica) na
 | `core/` | Dokument a strom prvkov. Čisté C++20, bez Qt a bez OCCT. | nič |
 | `geom/` | Rozhranie geometrie (`Kernel.h`). Jediné miesto, kde sa volá Open CASCADE. | `core` |
 | `app/` | Desktopová aplikácia v Qt 6: pás príkazov, strom, 3D okno, témy, ikony. | `core`, `geom`, Qt 6 |
+| `io/` | Čítanie a zápis súborov `.ctrl3d` (strom prvkov, skice a kóty ako JSON). | `core` |
 | `view/` | Softvérový renderer a výber plôch a hrán pre 3D okno. Bez Qt. | `geom` |
 | `mcp/` | Server Model Context Protocol nad dokumentom. Bez Qt. | `core`, `geom` |
 | `cli/` | `ctrl3d-cli`, nástroj bez okna, v ktorom beží MCP server. | `mcp` |
@@ -86,6 +87,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `get_document` | Dokument a strom prvkov |
 | `new_document` | Nový prázdny diel |
 | `add_sketch`, `extrude`, `cut`, `fillet`, `chamfer`, `set_param` | Modelovanie: skica, vysunutie, odobratie, zaoblenie, skosenie, zmena rozmeru |
+| `save_document`, `open_document` | Uloženie a otvorenie súboru `.ctrl3d` |
 | `get_model` | Prepočet a stav telesa: objem, počty plôch a hrán, chyby |
 | `add_feature`, `remove_feature`, `rename_feature`, `set_suppressed` | Úpravy stromu prvkov |
 | `undo`, `redo` | Späť a znova |

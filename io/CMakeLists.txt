@@ -1,0 +1,9 @@
+add_library(ctrl3d_io STATIC
+  src/DocumentFile.cpp
+)
+add_library(ctrl3d::io ALIAS ctrl3d_io)
+
+target_include_directories(ctrl3d_io PUBLIC include)
+target_link_libraries(ctrl3d_io
+  PUBLIC ctrl3d::core
+  PRIVATE nlohmann_json::nlohmann_json)
