@@ -2,7 +2,7 @@
 
 Bezplatný strojársky 3D CAD pre Windows, Linux a macOS. Ovláda sa tak, ako sú strojári zvyknutí, ikony sú čiernobiele (Tabler) a dôraz je na veľmi kvalitný render.
 
-Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť) a riešič väzieb. Import STEP zachováva farby dielov. Diel sa ukladá do súboru `.ctrl3d`.
+Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica, oblúk, zaoblenie rohu) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť), väzby (vodorovne, zvisle, rovnobežne, kolmo, rovnaké, sústredne, dotyčnica) a riešič; geometria sa dá ťahať myšou. Import STEP zachováva farby dielov. Diel sa ukladá do súboru `.ctrl3d`.
 
 Špecifikácia: https://claude.ai/artifact/UWVV7Js6W3tUbmQSzRp9WX
 
@@ -68,7 +68,9 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 4. Ukonči skicu. Ostane vybraná, takže stačí kliknúť na **Vysunutie** a zadať výšku.
 5. Klikni na plochu telesa, potom **Skica**, nakresli **Kružnicu**, ukonči skicu a daj **Odobratie**. Vznikne diera. Skicu môžeš vybrať aj kliknutím v modeli alebo v strome, s klávesom Shift aj viac naraz.
 6. Klikni na hranu (Shift pridáva ďalšie) a daj **Zaoblenie** alebo **Skosenie**.
-7. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
+7. Väzby: nástrojom **Výber** klikni na čiaru, so Shiftom na druhú a na karte Skica zvoľ **Rovnobežne**, **Kolmo**, **Rovnaké**, **Sústredne** alebo **Dotyčnica**. Body, čiary a kružnice sa dajú ťahať myšou, kóty a väzby pri tom držia.
+8. Skica na ploche modelu: rohy modelu a stredy dier v rovine skice sú zobrazené ako malé štvorčeky. Dá sa na ne prichytiť a **Inteligentnou kótou** okótovať vzdialenosť od nich (klik na štvorček, klik na bod skice).
+9. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
 
 Kvalita zobrazenia, vyhladzovanie hrán, prichytávanie na mriežku a tmavá téma sú v **Nástroje > Nastavenia**.
 
@@ -98,7 +100,7 @@ Server zatiaľ beží samostatne, bez okna.
 ## Čo je dočasné
 
 - **3D okno** kreslí vlastný softvérový renderer (`view/`) s hĺbkovým bufferom a hranami. Nahradí ho PBR zobrazenie vo Filamente.
-- **Skica** ide len na plochy rovnobežné so základnými rovinami. Z väzieb sú zatiaľ len vodorovná a zvislá, geometria sa nedá ťahať myšou.
+- **Skica** ide len na plochy rovnobežné so základnými rovinami. Chýba orezanie, väzba bodu na čiaru a dotykový oblúk. Kóta k rohu modelu si pamätá jeho polohu, pri zmene modelu sa sama neposunie.
 - **Zaoblenie a skosenie** si pamätajú hrany podľa poradia. Po zmene skorších prvkov sa môžu preniesť na iné hrany, kým nebude hotové stabilné pomenovanie.
 - **Ikony CAD príkazov** (vysunutie, zaoblenie, škrupina…) sú najbližšie ikony z Tabler. Vlastné sa dokreslia v rovnakom štýle.
 - **Texty rozhrania** sú po slovensky priamo v kóde cez `tr()`. Preklady sa doplnia.
@@ -107,3 +109,7 @@ Server zatiaľ beží samostatne, bez okna.
 ## Licencie tretích strán
 
 - Tabler Icons, MIT: `app/resources/icons/LICENSE-tabler.txt`
+
+## Zobrazenie
+
+Model kreslí grafická karta cez OpenGL (vyhladené hrany, plynulé otáčanie veľkých modelov). Ak OpenGL nie je k dispozícii, program sám prejde na softvérové kreslenie. Vynútiť ho možno premennou prostredia `CTRL3D_SOFTWARE=1`.

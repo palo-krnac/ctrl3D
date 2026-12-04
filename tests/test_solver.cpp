@@ -171,3 +171,279 @@ TEST_CASE("removing an entity drops its constraints and renumbers the rest") {
     removeLine(sketch, 42);  // ignored
     CHECK(sketch.lines.size() == 3);
 }
+
+namespace {
+
+SketchConstraint relation(ConstraintType type, int first, int second) {
+    SketchConstraint constraint;
+    constraint.type = type;
+    constraint.entity = first;
+    constraint.entity2 = second;
+    return constraint;
+}
+
+double lengthOf(const SketchLine& line) {
+    return std::hypot(line.b.x - line.a.x, line.b.y - line.a.y);
+}
+
+double crossOf(const SketchLine& u, const SketchLine& v) {
+    return (u.b.x - u.a.x) * (v.b.y - v.a.y) - (u.b.y - u.a.y) * (v.b.x - v.a.x);
+}
+
+double dotOf(const SketchLine& u, const SketchLine& v) {
+    return (u.b.x - u.a.x) * (v.b.x - v.a.x) + (u.b.y - u.a.y) * (v.b.y - v.a.y);
+}
+
+}  // namespace
+
+TEST_CASE("parallel, perpendicular and equal relations between lines") {
+    Sketch sketch;
+    sketch.lines = {{{10, 10}, {60, 14}}, {{12, 40}, {55, 30}}, {{80, 5}, {84, 50}}};
+    sketch.constraints.push_back(relation(ConstraintType::Parallel, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::Perpendicular, 0, 2));
+    sketch.constraints.push_back(relation(ConstraintType::Equal, 0, 1));
+    REQUIRE(solve(sketch));
+    CHECK(crossOf(sketch.lines[0], sketch.lines[1]) == Approx(0.0).margin(1e-4));
+    CHECK(dotOf(sketch.lines[0], sketch.lines[2]) == Approx(0.0).margin(1e-4));
+    CHECK(lengthOf(sketch.lines[0]) == Approx(lengthOf(sketch.lines[1])).margin(1e-5));
+    // The second line still points the same way as the first.
+    CHECK(dotOf(sketch.lines[0], sketch.lines[1]) > 0.0);
+}
+
+TEST_CASE("concentric and equal radius relations between circles") {
+    Sketch sketch;
+    sketch.circles = {{{20, 20}, 10}, {{24, 17}, 4}, {{60, 20}, 7}};
+    sketch.constraints.push_back(relation(ConstraintType::Concentric, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::EqualRadius, 0, 2));
+    REQUIRE(solve(sketch));
+    CHECK(sketch.circles[0].center.x == Approx(sketch.circles[1].center.x).margin(1e-6));
+    CHECK(sketch.circles[0].center.y == Approx(sketch.circles[1].center.y).margin(1e-6));
+    CHECK(sketch.circles[0].radius == Approx(sketch.circles[2].radius).margin(1e-6));
+    CHECK(sketch.circles[1].radius == Approx(4.0));
+}
+
+TEST_CASE("a line becomes tangent to a circle") {
+    Sketch sketch;
+    sketch.lines = {{{-30, 14}, {40, 16}}};
+    sketch.circles = {{{5, 2}, 10}};
+    sketch.constraints.push_back(relation(ConstraintType::Tangent, 0, 0));
+    REQUIRE(solve(sketch));
+    const SketchLine& line = sketch.lines[0];
+    const Point2& centre = sketch.circles[0].center;
+    const double distance =
+        std::abs((line.b.x - line.a.x) * (centre.y - line.a.y) -
+                 (line.b.y - line.a.y) * (centre.x - line.a.x)) / lengthOf(line);
+    CHECK(distance == Approx(sketch.circles[0].radius).margin(1e-5));
+}
+
+TEST_CASE("coincident points are brought together and then stay together") {
+    Sketch sketch;
+    sketch.lines = {{{10, 10}, {50, 12}}, {{53, 9}, {70, 40}}};
+    SketchConstraint join;
+    join.type = ConstraintType::Coincident;
+    join.a = {PointKind::LineEnd, 0};
+    join.b = {PointKind::LineStart, 1};
+    sketch.constraints.push_back(join);
+    REQUIRE(solve(sketch));
+    CHECK(sketch.lines[0].b.x == Approx(sketch.lines[1].a.x).margin(1e-6));
+    CHECK(sketch.lines[0].b.y == Approx(sketch.lines[1].a.y).margin(1e-6));
+    REQUIRE(solve(sketch));  // the now redundant constraint does no harm
+}
+
+TEST_CASE("dragging a rectangle corner follows the cursor and keeps the shape") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(dragPoint(sketch, {PointKind::LineEnd, 1}, {75.0, 52.0}));  // top right corner
+    CHECK(sketch.lines[1].b.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[1].b.y == Approx(52.0).margin(1e-3));
+    // Still a rectangle with the opposite corner in place.
+    CHECK(sketch.lines[0].a.x == Approx(10.0).margin(1e-3));
+    CHECK(sketch.lines[0].a.y == Approx(10.0).margin(1e-3));
+    CHECK(sketch.lines[0].b.y == Approx(sketch.lines[0].a.y).margin(1e-6));
+    CHECK(sketch.lines[2].a.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[3].a.x == Approx(sketch.lines[3].b.x).margin(1e-6));
+}
+
+TEST_CASE("a dimension holds while a point is dragged") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    sketch.constraints.push_back(dimension(ConstraintType::Length, 0, 50.0));
+    REQUIRE(dragPoint(sketch, {PointKind::LineEnd, 1}, {90.0, 55.0}));
+    CHECK(lengthOf(sketch.lines[0]) == Approx(50.0).margin(1e-5));
+    CHECK(sketch.lines[1].b.y == Approx(55.0).margin(1e-3));
+}
+
+TEST_CASE("dragging a line moves it, dragging a circle changes its radius") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(dragLine(sketch, 1, {15.0, 0.0}));  // right side
+    CHECK(sketch.lines[1].a.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[0].b.x == Approx(75.0).margin(1e-3));
+    CHECK(sketch.lines[3].a.x == Approx(10.0).margin(1e-3));
+
+    Sketch circles;
+    circles.circles = {{{0, 0}, 10}, {{40, 0}, 5}};
+    circles.constraints.push_back(relation(ConstraintType::EqualRadius, 0, 1));
+    REQUIRE(dragCircle(circles, 0, 8.0));
+    CHECK(circles.circles[0].radius == Approx(8.0).margin(1e-3));
+    CHECK(circles.circles[1].radius == Approx(8.0).margin(1e-3));
+
+    Sketch fixed;
+    fixed.circles = {{{0, 0}, 10}};
+    fixed.constraints.push_back(dimension(ConstraintType::Diameter, 0, 20.0));
+    REQUIRE(dragCircle(fixed, 0, 14.0));
+    CHECK(fixed.circles[0].radius == Approx(10.0).margin(1e-5));  // the dimension wins
+}
+
+TEST_CASE("points on the origin cannot be dragged") {
+    Sketch sketch;
+    sketch.lines = {{{0, 0}, {30, 0}}};
+    CHECK_FALSE(dragPoint(sketch, {PointKind::LineStart, 0}, {5.0, 5.0}));
+    CHECK(sketch.lines[0].a.x == 0.0);
+}
+
+TEST_CASE("removing an entity drops and renumbers relations") {
+    Sketch sketch;
+    sketch.lines = {{{0, 5}, {10, 5}}, {{0, 10}, {10, 11}}, {{0, 20}, {10, 22}}};
+    sketch.circles = {{{5, 5}, 2}, {{20, 5}, 3}};
+    sketch.constraints.push_back(relation(ConstraintType::Parallel, 0, 1));
+    sketch.constraints.push_back(relation(ConstraintType::Parallel, 1, 2));
+    sketch.constraints.push_back(relation(ConstraintType::Tangent, 2, 1));
+    removeLine(sketch, 0);
+    REQUIRE(sketch.constraints.size() == 2);
+    CHECK(sketch.constraints[0].entity == 0);
+    CHECK(sketch.constraints[0].entity2 == 1);
+    CHECK(sketch.constraints[1].entity == 1);
+    CHECK(sketch.constraints[1].entity2 == 1);  // a circle index, untouched
+    removeCircle(sketch, 0);
+    CHECK(sketch.constraints[1].entity2 == 0);
+}
+
+TEST_CASE("a slot made of two lines and two arcs is one profile") {
+    Sketch sketch;
+    // Bottom line left to right, right arc up, top line right to left, left arc down.
+    sketch.lines = {{{0, -5}, {20, -5}}, {{20, 5}, {0, 5}}};
+    sketch.arcs = {{{20, 0}, {20, -5}, {20, 5}}, {{0, 0}, {0, 5}, {0, -5}}};
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    const double expected = 20.0 * 10.0 + 3.14159265358979 * 25.0;
+    CHECK(area(profiles[0].outer) == Approx(expected).margin(1e-6));
+    REQUIRE(profiles[0].outer.edges.size() == 4);
+    // The outer boundary runs counter-clockwise, and so do both arcs.
+    for (const LoopEdge& edge : profiles[0].outer.edges) {
+        CHECK((!edge.isArc || edge.counterClockwise));
+    }
+
+    // A circle inside the slot becomes its hole; the slot inside a big circle is a hole itself.
+    sketch.circles = {{{10, 0}, 2}};
+    REQUIRE(findProfiles(sketch).size() == 1);
+    CHECK(findProfiles(sketch)[0].holes.size() == 1);
+    sketch.circles = {{{10, 0}, 60}};
+    const std::vector<Profile> nested = findProfiles(sketch);
+    REQUIRE(nested.size() == 1);
+    REQUIRE(nested[0].holes.size() == 1);
+    for (const LoopEdge& edge : nested[0].holes[0].edges) {
+        CHECK((!edge.isArc || !edge.counterClockwise));  // holes run clockwise
+    }
+    CHECK(area(nested[0].holes[0]) == Approx(expected).margin(1e-6));
+}
+
+TEST_CASE("a line and an arc close a half disc") {
+    Sketch sketch;
+    sketch.lines = {{{-10, 0}, {10, 0}}};
+    sketch.arcs = {{{0, 0}, {10, 0}, {-10, 0}}};
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    CHECK(area(profiles[0].outer) == Approx(3.14159265358979 * 50.0).margin(1e-6));
+}
+
+TEST_CASE("an arc keeps its ends on one circle and obeys a radius dimension") {
+    Sketch sketch;
+    sketch.arcs = {{{10, 10}, {20, 10}, {10, 21}}};  // ends at slightly different distances
+    REQUIRE(solve(sketch));
+    const SketchArc& arc = sketch.arcs[0];
+    CHECK(std::hypot(arc.a.x - arc.center.x, arc.a.y - arc.center.y) ==
+          Approx(std::hypot(arc.b.x - arc.center.x, arc.b.y - arc.center.y)).margin(1e-6));
+
+    sketch.constraints.push_back(dimension(ConstraintType::Radius, 0, 15.0));
+    REQUIRE(solve(sketch));
+    CHECK(radiusOf(sketch.arcs[0]) == Approx(15.0).margin(1e-6));
+    CHECK(std::hypot(sketch.arcs[0].b.x - sketch.arcs[0].center.x,
+                     sketch.arcs[0].b.y - sketch.arcs[0].center.y) == Approx(15.0).margin(1e-6));
+}
+
+TEST_CASE("a corner fillet stays tangent and follows its radius") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(filletCorner(sketch, 0, 1, 5.0));  // bottom right corner
+    REQUIRE(sketch.arcs.size() == 1);
+    CHECK(sketch.lines[0].b.x == Approx(55.0));
+    CHECK(sketch.lines[1].a.y == Approx(15.0));
+    CHECK(sketch.arcs[0].center.x == Approx(55.0));
+    CHECK(sketch.arcs[0].center.y == Approx(15.0));
+    REQUIRE(solve(sketch));
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    const double quarter = 3.14159265358979 * 25.0 / 4.0;
+    CHECK(area(profiles[0].outer) == Approx(50.0 * 30.0 - 25.0 + quarter).margin(1e-5));
+
+    // A bigger radius: the arc grows and still touches both lines.
+    sketch.constraints.back().value = 8.0;
+    REQUIRE(solve(sketch));
+    const SketchArc& arc = sketch.arcs[0];
+    CHECK(radiusOf(arc) == Approx(8.0).margin(1e-6));
+    CHECK(sketch.lines[0].a.y - arc.center.y == Approx(-8.0).margin(1e-5));  // bottom line below the centre
+    CHECK(sketch.lines[1].a.x - arc.center.x == Approx(8.0).margin(1e-5));   // right line beside it
+    CHECK(findProfiles(sketch).size() == 1);
+
+    Sketch tooBig = rectangle(0, 0, 10, 10);
+    tooBig.lines[0].a = {1, 0};  // off the origin
+    CHECK_FALSE(filletCorner(tooBig, 0, 1, 50.0));
+    CHECK_FALSE(filletCorner(tooBig, 0, 2, 2.0));  // opposite sides share no corner
+}
+
+TEST_CASE("removing an arc drops its dimension and tangency") {
+    Sketch sketch = rectangle(10, 10, 60, 40);
+    REQUIRE(filletCorner(sketch, 0, 1, 5.0));
+    const std::size_t before = sketch.constraints.size();
+    removeArc(sketch, 0);
+    CHECK(sketch.arcs.empty());
+    CHECK(sketch.constraints.size() == before - 3);
+}
+
+TEST_CASE("a dimension to a fixed point of the model places the sketch") {
+    Sketch sketch;
+    sketch.circles = {{{30, 20}, 5}};
+    PointRef corner;
+    corner.kind = PointKind::Fixed;
+    corner.at = {100.0, 60.0};
+    SketchConstraint dx = dimension(ConstraintType::DistanceX, -1, 15.0);
+    dx.a = corner;
+    dx.b = {PointKind::CircleCenter, 0};
+    SketchConstraint dy = dimension(ConstraintType::DistanceY, -1, 12.0);
+    dy.a = corner;
+    dy.b = {PointKind::CircleCenter, 0};
+    sketch.constraints = {dx, dy};
+    CHECK(measure(sketch, dx) == Approx(70.0));
+    REQUIRE(solve(sketch));
+    // The circle stays on its side of the corner: left of it and below it.
+    CHECK(sketch.circles[0].center.x == Approx(85.0).margin(1e-6));
+    CHECK(sketch.circles[0].center.y == Approx(48.0).margin(1e-6));
+    CHECK(sketch.constraints[0].a.at.x == 100.0);
+}
+
+TEST_CASE("distance from the boundary of a profile and inside test") {
+    Sketch sketch;
+    sketch.lines = {{{0, -5}, {20, -5}}, {{20, 5}, {0, 5}}};
+    sketch.arcs = {{{20, 0}, {20, -5}, {20, 5}}, {{0, 0}, {0, 5}, {0, -5}}};
+    sketch.circles = {{{10, 0}, 2}};
+    const std::vector<Profile> profiles = findProfiles(sketch);
+    REQUIRE(profiles.size() == 1);
+    const Profile& slot = profiles[0];
+    CHECK(boundaryDistance(slot, {10, -5}) == Approx(0.0).margin(1e-9));
+    CHECK(boundaryDistance(slot, {25, 0}) == Approx(0.0).margin(1e-9));     // on the right arc
+    CHECK(boundaryDistance(slot, {20 + 5 * 0.6, 5 * 0.8}) == Approx(0.0).margin(1e-9));
+    CHECK(boundaryDistance(slot, {12, 0}) == Approx(0.0).margin(1e-9));     // on the hole
+    CHECK(boundaryDistance(slot, {5, 0}) == Approx(3.0).margin(1e-9));      // nearest is the hole
+    CHECK(boundaryDistance(slot, {30, 0}) == Approx(5.0).margin(1e-9));
+    CHECK(insideProfile(slot, {5, 0}));
+    CHECK(insideProfile(slot, {23, 0}));
+    CHECK_FALSE(insideProfile(slot, {10, 0}));   // in the hole
+    CHECK_FALSE(insideProfile(slot, {26, 0}));
+}

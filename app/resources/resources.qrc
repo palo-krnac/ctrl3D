@@ -44,5 +44,14 @@
     <file alias="view-top.svg">icons/view-top.svg</file>
     <file alias="view-bottom.svg">icons/view-bottom.svg</file>
     <file alias="view-iso.svg">icons/view-iso.svg</file>
+    <file alias="relation-horizontal.svg">icons/relation-horizontal.svg</file>
+    <file alias="relation-vertical.svg">icons/relation-vertical.svg</file>
+    <file alias="relation-parallel.svg">icons/relation-parallel.svg</file>
+    <file alias="relation-perpendicular.svg">icons/relation-perpendicular.svg</file>
+    <file alias="relation-equal.svg">icons/relation-equal.svg</file>
+    <file alias="relation-concentric.svg">icons/relation-concentric.svg</file>
+    <file alias="relation-tangent.svg">icons/relation-tangent.svg</file>
+    <file alias="arc.svg">icons/arc.svg</file>
+    <file alias="sketch-fillet.svg">icons/sketch-fillet.svg</file>
   </qresource>
 </RCC>

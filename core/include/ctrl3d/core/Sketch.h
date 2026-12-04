@@ -27,12 +27,25 @@ struct SketchCircle {
     double radius = 0.0;
 };
 
+// A circular arc that runs counter-clockwise from a to b about its centre.
+// The solver keeps both ends at the same distance from the centre.
+struct SketchArc {
+    Point2 center;
+    Point2 a;
+    Point2 b;
+};
+
 // A point of the sketch that a dimension can refer to.
-enum class PointKind { Origin, LineStart, LineEnd, CircleCenter };
+// Fixed is a point that does not belong to the sketch, such as a corner of
+// the model the sketch is drawn on; it stays where 'at' says.
+enum class PointKind {
+    Origin, LineStart, LineEnd, CircleCenter, ArcStart, ArcEnd, ArcCenter, Fixed
+};
 
 struct PointRef {
     PointKind kind = PointKind::Origin;
-    int index = -1;  // line or circle index; unused for Origin
+    int index = -1;  // line, circle or arc index; unused for Origin and Fixed
+    Point2 at;       // Fixed only: the position, in sketch coordinates
 };
 
 enum class ConstraintType {
@@ -42,19 +55,38 @@ enum class ConstraintType {
     Diameter,    // dimension: diameter of circle 'entity'
     DistanceX,   // dimension: horizontal distance between points a and b
     DistanceY,   // dimension: vertical distance between points a and b
+    Parallel,       // lines 'entity' and 'entity2' are parallel
+    Perpendicular,  // lines 'entity' and 'entity2' are perpendicular
+    Equal,          // lines 'entity' and 'entity2' have the same length
+    EqualRadius,    // circles 'entity' and 'entity2' have the same radius
+    Concentric,     // circles 'entity' and 'entity2' share their centre
+    Tangent,        // line 'entity' touches circle 'entity2'
+    Coincident,     // points a and b lie on each other
+    Radius,         // dimension: radius of arc 'entity'
+    TangentArc,     // line 'entity' touches arc 'entity2'
 };
+
+// What kind of entity a constraint's 'entity' or 'entity2' field refers to.
+enum class EntityKind { None, Line, Circle, Arc };
+EntityKind firstEntityKind(ConstraintType type);
+EntityKind secondEntityKind(ConstraintType type);
+// True when the constraint works on the points a and b.
+bool usesPoints(ConstraintType type);
 
 // A geometric constraint or a driving dimension of a sketch.
 struct SketchConstraint {
     ConstraintType type = ConstraintType::Horizontal;
     int entity = -1;
+    int entity2 = -1;  // second entity of a relation between two entities
     PointRef a;
     PointRef b;
     double value = 0.0;  // dimensions only, mm
     Point2 label;        // dimensions only: where the text sits
 
     bool isDimension() const {
-        return type != ConstraintType::Horizontal && type != ConstraintType::Vertical;
+        return type == ConstraintType::Length || type == ConstraintType::Diameter ||
+               type == ConstraintType::DistanceX || type == ConstraintType::DistanceY ||
+               type == ConstraintType::Radius;
     }
 };
 
@@ -69,15 +101,26 @@ struct Sketch {
     bool flipped = false;
     std::vector<SketchLine> lines;
     std::vector<SketchCircle> circles;
+    std::vector<SketchArc> arcs;
     std::vector<SketchConstraint> constraints;
 
-    bool empty() const { return lines.empty() && circles.empty(); }
+    bool empty() const { return lines.empty() && circles.empty() && arcs.empty(); }
 };
 
-// A closed boundary: either a polygon (points, without repeating the first
-// one) or a full circle.
+// How a loop gets from one of its points to the next.
+struct LoopEdge {
+    bool isArc = false;
+    Point2 center;                 // arcs only
+    bool counterClockwise = true;  // arcs only: direction of travel about the centre
+};
+
+// A closed boundary: either a chain of points (without repeating the first
+// one) joined by straight lines or arcs, or a full circle.
 struct Loop {
     std::vector<Point2> points;
+    // Edge i joins points[i] to points[i + 1], the last one back to the
+    // first. Empty when every edge is straight.
+    std::vector<LoopEdge> edges;
     bool isCircle = false;
     Point2 center;
     double radius = 0.0;
@@ -92,6 +135,16 @@ struct Profile {
 
 double area(const Loop& loop);
 
+// The loop as a polygon, arcs and circles replaced by short chords.
+std::vector<Point2> outline(const Loop& loop, double chordAngle = 0.1);
+
+double radiusOf(const SketchArc& arc);
+
+// Distance of a point from the boundary of a profile (its outer loop and
+// holes), and whether the point lies in the material of the profile.
+double boundaryDistance(const Profile& profile, const Point2& p);
+bool insideProfile(const Profile& profile, const Point2& p);
+
 // Position of a referenced point; the origin when the reference is invalid.
 Point2 pointOf(const Sketch& sketch, const PointRef& ref);
 
@@ -103,13 +156,28 @@ double measure(const Sketch& sketch, const SketchConstraint& dimension);
 // the references of the rest. Out of range indices are ignored.
 void removeLine(Sketch& sketch, int index);
 void removeCircle(Sketch& sketch, int index);
+void removeArc(Sketch& sketch, int index);
 void removeConstraint(Sketch& sketch, int index);
+
+// Rounds the corner where two lines meet with a tangent arc of the given
+// radius, and adds the tangency relations and a radius dimension. Returns
+// false and leaves the sketch untouched when the lines do not share an end
+// or are too short for the radius.
+bool filletCorner(Sketch& sketch, int line1, int line2, double radius);
 
 // Moves the geometry so that every constraint and dimension holds, changing
 // it as little as possible. Line ends that coincide stay together, and points
 // lying on the origin stay there. Returns false and leaves the sketch
 // untouched when the constraints contradict each other.
 bool solve(Sketch& sketch, double tolerance = 1e-7);
+
+// Dragging with the mouse. The dragged point, line or circle follows the
+// cursor as far as the constraints allow and the rest of the sketch adapts.
+// Each returns false and leaves the sketch untouched when the move is
+// impossible, for example for a point that lies on the origin.
+bool dragPoint(Sketch& sketch, const PointRef& point, const Point2& target);
+bool dragLine(Sketch& sketch, int line, const Point2& delta);
+bool dragCircle(Sketch& sketch, int circle, double radius);
 
 // Closed loops formed by lines that meet end to end, plus every circle.
 // Open chains are ignored.

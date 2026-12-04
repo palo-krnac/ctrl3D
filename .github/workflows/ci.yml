@@ -61,6 +61,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VCPKG_ROOT: ${{ github.workspace }}/.vcpkg
+      VCPKG_COMMIT: aa51188912cc6622d21fef9663697914f94e2855
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +88,11 @@ jobs:
       - name: Get vcpkg
         shell: bash
         run: |
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          # A fixed vcpkg commit: with a moving one the package hashes change
+          # and the cached OCCT build stops matching.
+          git init -q "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" fetch -q --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_COMMIT"
+          git -C "$VCPKG_ROOT" checkout -q FETCH_HEAD
           mkdir -p "${{ github.workspace }}/.vcpkg-cache"
 
       - name: Bootstrap vcpkg (Windows)
@@ -103,7 +108,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .vcpkg-cache
-          key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
+          # Never an exact hit: the newest cache for this system is taken, and
+          # a new one is saved below whenever its content changed.
+          key: vcpkg-${{ matrix.os }}-none
           restore-keys: vcpkg-${{ matrix.os }}-
 
       - name: Configure
@@ -111,12 +118,21 @@ jobs:
 
       # Saved right after configure and even when a later step fails, so a
       # compile error in our code never costs another full OCCT build.
+      # The cache is named after the packages in it, so a rebuilt package
+      # always gets saved (a cache cannot be overwritten under the same name).
+      - name: Name the vcpkg packages
+        id: vcpkg-content
+        if: always()
+        shell: bash
+        run: |
+          hash=$(cd .vcpkg-cache && find . -type f | LC_ALL=C sort | git hash-object --stdin | cut -c1-16)
+          echo "key=vcpkg-${{ matrix.os }}-$hash" >> "$GITHUB_OUTPUT"
       - name: Save vcpkg packages
-        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.vcpkg-content.outputs.key != '' && steps.vcpkg-content.outputs.key != steps.vcpkg-cache.outputs.cache-matched-key
         uses: actions/cache/save@v4
         with:
           path: .vcpkg-cache
-          key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
+          key: ${{ steps.vcpkg-content.outputs.key }}
       - name: Build
         run: cmake --build --preset full
       - name: Test

@@ -99,6 +99,11 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_viewport, &Viewport::dimensionPlaced, this, &MainWindow::placeDimension);
     connect(m_viewport, &Viewport::dimensionEditRequested, this, &MainWindow::editDimension);
     connect(m_viewport, &Viewport::entitySelected, this, &MainWindow::updateProperties);
+    connect(m_viewport, &Viewport::sketchEdited, this, [this](const Sketch& sketch) {
+        if (m_activeSketch != 0) {
+            execute(std::make_unique<ctrl3d::core::SetSketchCommand>(m_activeSketch, sketch));
+        }
+    });
     connect(m_viewport, &Viewport::deleteEntityRequested, this, &MainWindow::deleteSelected);
     connect(m_viewport, &Viewport::sketchToolChanged, this, &MainWindow::updateActions);
     connect(m_viewport, &Viewport::statusMessage, this,
@@ -175,6 +180,8 @@ QWidget* MainWindow::buildRibbon() {
     m_lineAction = makeAction("line", tr("Čiara"), tr("Čiara: klikaj body, pravé tlačidlo ukončí"));
     m_rectangleAction = makeAction("rectangle", tr("Obdĺžnik"), tr("Obdĺžnik: dva protiľahlé rohy"));
     m_circleAction = makeAction("circle", tr("Kružnica"), tr("Kružnica: stred a bod na obvode"));
+    m_arcAction = makeAction("arc", tr("Oblúk"),
+                             tr("Oblúk: stred, začiatok a koniec; smer určíš pohybom myši"));
     m_dimensionAction = makeAction(
         "dimensions", tr("Inteligentná kóta"),
         tr("Kóta: klikni na čiaru, kružnicu alebo dva body, potom umiestni text a zadaj hodnotu"));
@@ -185,6 +192,7 @@ QWidget* MainWindow::buildRibbon() {
                  {m_lineAction, Viewport::SketchTool::Line},
                  {m_rectangleAction, Viewport::SketchTool::Rectangle},
                  {m_circleAction, Viewport::SketchTool::Circle},
+                 {m_arcAction, Viewport::SketchTool::Arc},
                  {m_dimensionAction, Viewport::SketchTool::Dimension}};
     for (const auto& item : tools) {
         item.action->setCheckable(true);
@@ -229,6 +237,42 @@ QWidget* MainWindow::buildRibbon() {
     sketch->addAction(m_lineAction);
     sketch->addAction(m_rectangleAction);
     sketch->addAction(m_circleAction);
+    sketch->addAction(m_arcAction);
+    QAction* sketchFillet = makeAction(
+        "sketch-fillet", tr("Zaoblenie rohu"),
+        tr("Zaobliť roh skice: vyber dve čiary, ktoré sa stretávajú (druhú so Shiftom)"));
+    connect(sketchFillet, &QAction::triggered, this, &MainWindow::filletSketchCorner);
+    sketch->addAction(sketchFillet);
+    sketch->addSeparator();
+    // Relations between the entities selected with the Select tool.
+    const struct {
+        const char* icon;
+        QString text;
+        QString tip;
+        ConstraintType type;
+    } relations[] = {
+        {"relation-horizontal", tr("Vodorovne"), tr("Vybraná čiara bude vodorovná"),
+         ConstraintType::Horizontal},
+        {"relation-vertical", tr("Zvisle"), tr("Vybraná čiara bude zvislá"),
+         ConstraintType::Vertical},
+        {"relation-parallel", tr("Rovnobežne"),
+         tr("Dve vybrané čiary budú rovnobežné (druhú vyber so Shiftom)"), ConstraintType::Parallel},
+        {"relation-perpendicular", tr("Kolmo"),
+         tr("Dve vybrané čiary budú na seba kolmé (druhú vyber so Shiftom)"),
+         ConstraintType::Perpendicular},
+        {"relation-equal", tr("Rovnaké"),
+         tr("Dve čiary budú rovnako dlhé alebo dve kružnice rovnako veľké"), ConstraintType::Equal},
+        {"relation-concentric", tr("Sústredne"), tr("Dve vybrané kružnice budú mať spoločný stred"),
+         ConstraintType::Concentric},
+        {"relation-tangent", tr("Dotyčnica"), tr("Vybraná čiara sa bude dotýkať vybranej kružnice"),
+         ConstraintType::Tangent},
+    };
+    for (const auto& relation : relations) {
+        QAction* action = makeAction(relation.icon, relation.text, relation.tip);
+        const ConstraintType type = relation.type;
+        connect(action, &QAction::triggered, this, [this, type] { addRelation(type); });
+        sketch->addAction(action);
+    }
 
     QToolBar* sheetMetal = addRibbonTab(tr("Plechy"));
     sheetMetal->addAction(makeStub("file", tr("Základná príruba"), "M3"));     // placeholder
@@ -455,6 +499,24 @@ void MainWindow::rebuildModel(bool fit) {
 
 void MainWindow::updateSketchView() {
     const std::vector<FeatureId> selected = selectedFeatures();
+    const auto isSelected = [&](FeatureId id) {
+        return std::find(selected.begin(), selected.end(), id) != selected.end();
+    };
+    // Sketches already used by a feature, and those of the selected features.
+    std::vector<FeatureId> consumed;
+    std::vector<FeatureId> ofSelected;
+    for (const Feature& feature : m_document.features()) {
+        for (const FeatureId id : ctrl3d::geom::sketchesOf(feature)) {
+            consumed.push_back(id);
+            if (isSelected(feature.id)) {
+                ofSelected.push_back(id);
+            }
+        }
+    }
+    const auto contains = [](const std::vector<FeatureId>& list, FeatureId id) {
+        return std::find(list.begin(), list.end(), id) != list.end();
+    };
+
     std::vector<Sketch> sketches;
     std::vector<int> highlighted;
     int active = -1;
@@ -463,17 +525,129 @@ void MainWindow::updateSketchView() {
         if (!feature.sketch || feature.suppressed) {
             continue;
         }
+        const bool isActive = feature.id == m_activeSketch;
+        const bool highlight = isSelected(feature.id) || contains(ofSelected, feature.id);
+        // A sketch that already made a feature stays out of the way until it
+        // or its feature is chosen in the tree.
+        if (!isActive && !highlight && contains(consumed, feature.id)) {
+            continue;
+        }
         const int index = static_cast<int>(sketches.size());
-        if (feature.id == m_activeSketch) {
+        if (isActive) {
             active = index;
         }
-        if (std::find(selected.begin(), selected.end(), feature.id) != selected.end()) {
+        if (highlight) {
             highlighted.push_back(index);
         }
         sketches.push_back(*feature.sketch);
         m_shownSketches.push_back(feature.id);
     }
     m_viewport->setSketches(std::move(sketches), active, std::move(highlighted));
+    m_viewport->setMarkedFaces(facesOfSelection());
+}
+
+// Faces of the body that the selected extrudes and cuts made: the faces that
+// lie on the swept profile of their sketches.
+std::vector<int> MainWindow::facesOfSelection() const {
+    std::vector<int> faces;
+    const ctrl3d::geom::Mesh& mesh = m_viewport->mesh();
+    const std::size_t triangles = mesh.indices.size() / 3;
+    if (m_activeSketch != 0 || triangles == 0 || triangles > 300000) {
+        return faces;
+    }
+    const double tolerance = 0.02;
+    for (const FeatureId id : selectedFeatures()) {
+        const Feature* feature = m_document.find(id);
+        if (feature == nullptr || feature->suppressed ||
+            (feature->type != FeatureType::Extrude && feature->type != FeatureType::Cut)) {
+            continue;
+        }
+        const bool isCut = feature->type == FeatureType::Cut;
+        const auto value = [&](const char* key) {
+            const auto it = feature->params.find(key);
+            return it == feature->params.end() ? 0.0 : it->second;
+        };
+        const double depth = value(ctrl3d::geom::kParamDepth);
+        const bool flip = value(ctrl3d::geom::kParamFlip) != 0.0;
+        const bool through = isCut && value(ctrl3d::geom::kParamThrough) != 0.0;
+
+        for (const FeatureId sketchId : ctrl3d::geom::sketchesOf(*feature)) {
+            const Feature* sketchFeature = m_document.find(sketchId);
+            if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                continue;
+            }
+            const Sketch& sketch = *sketchFeature->sketch;
+            const std::vector<ctrl3d::core::Profile> profiles = ctrl3d::core::findProfiles(sketch);
+            if (profiles.empty()) {
+                continue;
+            }
+            // Axes of the sketch plane; see core::SketchPlane.
+            double ax[3] = {1, 0, 0}, ay[3] = {0, 1, 0}, an[3] = {0, 0, 1};
+            if (sketch.plane == ctrl3d::core::SketchPlane::Top) {
+                ay[1] = 0; ay[2] = -1;
+                an[1] = 1; an[2] = 0;
+            } else if (sketch.plane == ctrl3d::core::SketchPlane::Right) {
+                ax[0] = 0; ax[2] = -1;
+                an[0] = 1; an[2] = 0;
+            }
+            // Heights the feature spans along the plane normal.
+            double low = sketch.offset - depth, high = sketch.offset + depth;
+            if (!isCut) {
+                const double outward = sketch.flipped ? -1.0 : 1.0;
+                const double end = sketch.offset + (flip ? -outward : outward) * depth;
+                low = std::min(sketch.offset, end);
+                high = std::max(sketch.offset, end);
+            }
+
+            // A face belongs when every one of its vertices lies on the swept
+            // boundary, or on an end cap inside the profile.
+            std::vector<signed char> state;  // per face: 0 unseen, 1 fits, -1 does not
+            for (std::size_t t = 0; t < triangles && t < mesh.triangleFace.size(); ++t) {
+                const std::size_t face = mesh.triangleFace[t];
+                if (face >= state.size()) {
+                    state.resize(face + 1, 0);
+                }
+                if (state[face] < 0) {
+                    continue;
+                }
+                bool fits = true;
+                for (int corner = 0; corner < 3 && fits; ++corner) {
+                    const std::size_t v = static_cast<std::size_t>(mesh.indices[t * 3 + corner]) * 3;
+                    if (v + 2 >= mesh.positions.size()) {
+                        fits = false;
+                        break;
+                    }
+                    const double p[3] = {mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]};
+                    const ctrl3d::core::Point2 uv{p[0] * ax[0] + p[1] * ax[1] + p[2] * ax[2],
+                                                  p[0] * ay[0] + p[1] * ay[1] + p[2] * ay[2]};
+                    const double height = p[0] * an[0] + p[1] * an[1] + p[2] * an[2];
+                    if (!through && (height < low - tolerance || height > high + tolerance)) {
+                        fits = false;
+                        break;
+                    }
+                    const bool onCap = !through && (std::abs(height - low) <= tolerance ||
+                                                    std::abs(height - high) <= tolerance);
+                    bool onProfile = false;
+                    for (const ctrl3d::core::Profile& profile : profiles) {
+                        if (ctrl3d::core::boundaryDistance(profile, uv) <= tolerance ||
+                            (onCap && ctrl3d::core::insideProfile(profile, uv))) {
+                            onProfile = true;
+                            break;
+                        }
+                    }
+                    fits = onProfile;
+                }
+                state[face] = fits ? 1 : -1;
+            }
+            for (std::size_t face = 0; face < state.size(); ++face) {
+                if (state[face] > 0 &&
+                    std::find(faces.begin(), faces.end(), static_cast<int>(face)) == faces.end()) {
+                    faces.push_back(static_cast<int>(face));
+                }
+            }
+        }
+    }
+    return faces;
 }
 
 void MainWindow::updateActions() {
@@ -485,6 +659,7 @@ void MainWindow::updateActions() {
     m_lineAction->setChecked(sketching && tool == Viewport::SketchTool::Line);
     m_rectangleAction->setChecked(sketching && tool == Viewport::SketchTool::Rectangle);
     m_circleAction->setChecked(sketching && tool == Viewport::SketchTool::Circle);
+    m_arcAction->setChecked(sketching && tool == Viewport::SketchTool::Arc);
     m_dimensionAction->setChecked(sketching && tool == Viewport::SketchTool::Dimension);
     m_undoAction->setEnabled(m_history.canUndo());
     m_redoAction->setEnabled(m_history.canRedo());
@@ -690,6 +865,65 @@ void MainWindow::updateProperties() {
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
                 later([this, entity, value] { setEntitySize(entity, value); });
             });
+        } else if (entity.kind == Kind::Arc &&
+                   entity.index < static_cast<int>(sketch.arcs.size())) {
+            const auto& arc = sketch.arcs[static_cast<std::size_t>(entity.index)];
+            QDoubleSpinBox* spin = makeSpin(ctrl3d::core::radiusOf(arc), parent);
+            m_properties->addRow(tr("Polomer:"), spin);
+            connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
+                later([this, entity, value] { setEntitySize(entity, value); });
+            });
+        }
+        // Relations of the selected line, circle or arc, each with a remove button.
+        if (entity.kind == Kind::Line || entity.kind == Kind::Circle || entity.kind == Kind::Arc) {
+            const auto kind = entity.kind == Kind::Line  ? ctrl3d::core::EntityKind::Line
+                              : entity.kind == Kind::Arc ? ctrl3d::core::EntityKind::Arc
+                                                         : ctrl3d::core::EntityKind::Circle;
+            for (std::size_t c = 0; c < sketch.constraints.size(); ++c) {
+                const SketchConstraint& constraint = sketch.constraints[c];
+                if (constraint.isDimension()) {
+                    continue;
+                }
+                const bool touches =
+                    (ctrl3d::core::firstEntityKind(constraint.type) == kind &&
+                     constraint.entity == entity.index) ||
+                    (ctrl3d::core::secondEntityKind(constraint.type) == kind &&
+                     constraint.entity2 == entity.index);
+                if (!touches) {
+                    continue;
+                }
+                QString name;
+                switch (constraint.type) {
+                    case ConstraintType::Horizontal:    name = tr("Vodorovne"); break;
+                    case ConstraintType::Vertical:      name = tr("Zvisle"); break;
+                    case ConstraintType::Parallel:      name = tr("Rovnobežne"); break;
+                    case ConstraintType::Perpendicular: name = tr("Kolmo"); break;
+                    case ConstraintType::Equal:
+                    case ConstraintType::EqualRadius:   name = tr("Rovnaké"); break;
+                    case ConstraintType::Concentric:    name = tr("Sústredne"); break;
+                    case ConstraintType::Tangent:
+                    case ConstraintType::TangentArc:    name = tr("Dotyčnica"); break;
+                    default:                            name = tr("Väzba"); break;
+                }
+                auto* remove = new QPushButton(tr("Odstrániť"), parent);
+                m_properties->addRow(name + ":", remove);
+                const int index = static_cast<int>(c);
+                connect(remove, &QPushButton::clicked, this, [this, later, index] {
+                    later([this, index] {
+                        const Feature* current = m_document.find(m_activeSketch);
+                        if (current == nullptr || !current->sketch) {
+                            return;
+                        }
+                        Sketch edited = *current->sketch;
+                        ctrl3d::core::removeConstraint(edited, index);
+                        execute(std::make_unique<ctrl3d::core::SetSketchCommand>(
+                            m_activeSketch, std::move(edited)));
+                    });
+                });
+            }
+            if (m_viewport->secondEntity().kind != Kind::None) {
+                note(tr("Vybrané sú dve entity: väzbu medzi nimi pridaj tlačidlom na karte Skica."));
+            }
         } else if (entity.kind == Kind::Dimension &&
                    entity.index < static_cast<int>(sketch.constraints.size())) {
             QDoubleSpinBox* spin =
@@ -713,10 +947,11 @@ void MainWindow::updateProperties() {
             for (const SketchConstraint& constraint : sketch.constraints) {
                 dimensions += constraint.isDimension() ? 1 : 0;
             }
-            note(tr("Skica: %1 čiar, %2 kružníc, %3 kót.\n\nNástrojom Výber klikni na čiaru alebo "
-                    "kružnicu a zmeň jej rozmer tu, alebo použi Inteligentnú kótu.")
+            note(tr("Skica: %1 čiar, %2 kružníc a oblúkov, %3 kót.\n\nNástrojom Výber klikni na čiaru alebo "
+                    "kružnicu a zmeň jej rozmer tu, alebo použi Inteligentnú kótu. Body, čiary a "
+                    "kružnice sa dajú ťahať myšou. Druhú entitu pre väzbu vyber so Shiftom.")
                      .arg(sketch.lines.size())
-                     .arg(sketch.circles.size())
+                     .arg(sketch.circles.size() + sketch.arcs.size())
                      .arg(dimensions));
         }
         return;
@@ -964,6 +1199,7 @@ void MainWindow::deleteSelected() {
         switch (entity.kind) {
             case Viewport::Entity::Kind::Line:      ctrl3d::core::removeLine(sketch, entity.index); break;
             case Viewport::Entity::Kind::Circle:    ctrl3d::core::removeCircle(sketch, entity.index); break;
+            case Viewport::Entity::Kind::Arc:       ctrl3d::core::removeArc(sketch, entity.index); break;
             case Viewport::Entity::Kind::Dimension: ctrl3d::core::removeConstraint(sketch, entity.index); break;
             case Viewport::Entity::Kind::None:      break;
         }
@@ -1088,11 +1324,143 @@ bool MainWindow::commitSketch(Sketch sketch) {
     }
     if (!ctrl3d::core::solve(sketch)) {
         statusBar()->showMessage(
-            tr("Táto kóta odporuje iným kótam alebo väzbám, zmena sa nepoužila."), 6000);
+            tr("Zmena odporuje iným kótam alebo väzbám, nepoužila sa."), 6000);
         updateProperties();
         return false;
     }
     return execute(std::make_unique<ctrl3d::core::SetSketchCommand>(m_activeSketch, std::move(sketch)));
+}
+
+void MainWindow::addRelation(ConstraintType type) {
+    const Feature* feature = m_document.find(m_activeSketch);
+    if (feature == nullptr || !feature->sketch) {
+        statusBar()->showMessage(tr("Väzby sa pridávajú počas úpravy skice."), 4000);
+        return;
+    }
+    using Kind = Viewport::Entity::Kind;
+    Viewport::Entity first = m_viewport->selectedEntity();
+    Viewport::Entity second = m_viewport->secondEntity();
+    const auto count = [&](Kind kind) {
+        return (first.kind == kind ? 1 : 0) + (second.kind == kind ? 1 : 0);
+    };
+    const int lines = count(Kind::Line);
+    const int circles = count(Kind::Circle);
+    const int arcs = count(Kind::Arc);
+
+    Sketch sketch = *feature->sketch;
+    const auto add = [&](ConstraintType kind, int entity, int entity2) {
+        for (const SketchConstraint& existing : sketch.constraints) {
+            if (existing.type == kind && existing.entity == entity && existing.entity2 == entity2) {
+                return;
+            }
+        }
+        SketchConstraint constraint;
+        constraint.type = kind;
+        constraint.entity = entity;
+        constraint.entity2 = entity2;
+        sketch.constraints.push_back(constraint);
+    };
+    const std::size_t before = sketch.constraints.size();
+    QString hint;
+    switch (type) {
+        case ConstraintType::Horizontal:
+        case ConstraintType::Vertical:
+            if (lines == 0) {
+                hint = tr("Nástrojom Výber najprv klikni na čiaru.");
+                break;
+            }
+            for (const Viewport::Entity& entity : {first, second}) {
+                if (entity.kind != Kind::Line) {
+                    continue;
+                }
+                // Horizontal replaces vertical on the same line and the other way round.
+                const ConstraintType opposite = type == ConstraintType::Horizontal
+                                                    ? ConstraintType::Vertical
+                                                    : ConstraintType::Horizontal;
+                std::erase_if(sketch.constraints, [&](const SketchConstraint& c) {
+                    return c.type == opposite && c.entity == entity.index;
+                });
+                add(type, entity.index, -1);
+            }
+            break;
+        case ConstraintType::Parallel:
+        case ConstraintType::Perpendicular:
+            if (lines != 2) {
+                hint = tr("Vyber dve čiary: na prvú klikni, na druhú klikni so Shiftom.");
+                break;
+            }
+            add(type, first.index, second.index);
+            break;
+        case ConstraintType::Equal:
+            if (lines == 2) {
+                add(ConstraintType::Equal, first.index, second.index);
+            } else if (circles == 2) {
+                add(ConstraintType::EqualRadius, first.index, second.index);
+            } else {
+                hint = tr("Vyber dve čiary alebo dve kružnice (druhú so Shiftom).");
+            }
+            break;
+        case ConstraintType::Concentric:
+            if (circles != 2) {
+                hint = tr("Vyber dve kružnice: na prvú klikni, na druhú klikni so Shiftom.");
+                break;
+            }
+            add(type, first.index, second.index);
+            break;
+        case ConstraintType::Tangent:
+            if (lines != 1 || circles + arcs != 1) {
+                hint = tr("Vyber čiaru a kružnicu alebo oblúk (druhú entitu so Shiftom).");
+                break;
+            }
+            if (first.kind != Kind::Line) {
+                std::swap(first, second);
+            }
+            add(arcs == 1 ? ConstraintType::TangentArc : ConstraintType::Tangent, first.index,
+                second.index);
+            break;
+        default:
+            break;
+    }
+    if (!hint.isEmpty()) {
+        statusBar()->showMessage(hint, 6000);
+        return;
+    }
+    if (sketch.constraints.size() == before && type != ConstraintType::Horizontal &&
+        type != ConstraintType::Vertical) {
+        statusBar()->showMessage(tr("Táto väzba už v skici je."), 4000);
+        return;
+    }
+    if (commitSketch(std::move(sketch))) {
+        updateProperties();
+    }
+}
+
+void MainWindow::filletSketchCorner() {
+    const Feature* feature = m_document.find(m_activeSketch);
+    using Kind = Viewport::Entity::Kind;
+    const Viewport::Entity first = m_viewport->selectedEntity();
+    const Viewport::Entity second = m_viewport->secondEntity();
+    if (feature == nullptr || !feature->sketch || first.kind != Kind::Line ||
+        second.kind != Kind::Line) {
+        statusBar()->showMessage(
+            tr("Zaoblenie rohu: nástrojom Výber klikni na jednu čiaru a so Shiftom na druhú."), 6000);
+        return;
+    }
+    bool accepted = false;
+    const double radius = QInputDialog::getDouble(this, tr("Zaoblenie rohu"), tr("Polomer (mm):"),
+                                                  5.0, 0.001, 1000000.0, 3, &accepted);
+    if (!accepted) {
+        return;
+    }
+    Sketch sketch = *feature->sketch;
+    if (!ctrl3d::core::filletCorner(sketch, first.index, second.index, radius)) {
+        statusBar()->showMessage(
+            tr("Roh sa nedá zaobliť: čiary sa musia stretávať v jednom bode a polomer sa musí zmestiť."),
+            6000);
+        return;
+    }
+    m_viewport->clearEntity();
+    commitSketch(std::move(sketch));
 }
 
 void MainWindow::appendToSketch(const Sketch& fragment) {
@@ -1105,6 +1473,7 @@ void MainWindow::appendToSketch(const Sketch& fragment) {
     const int circleBase = static_cast<int>(sketch.circles.size());
     sketch.lines.insert(sketch.lines.end(), fragment.lines.begin(), fragment.lines.end());
     sketch.circles.insert(sketch.circles.end(), fragment.circles.begin(), fragment.circles.end());
+    sketch.arcs.insert(sketch.arcs.end(), fragment.arcs.begin(), fragment.arcs.end());
     for (SketchConstraint constraint : fragment.constraints) {
         constraint.entity += constraint.type == ConstraintType::Diameter ? circleBase : lineBase;
         sketch.constraints.push_back(constraint);
@@ -1120,6 +1489,7 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
     }
     bool accepted = false;
     const QString label = dimension.type == ConstraintType::Diameter ? tr("Priemer (mm):")
+                          : dimension.type == ConstraintType::Radius ? tr("Polomer (mm):")
                           : dimension.type == ConstraintType::Length ? tr("Dĺžka (mm):")
                                                                      : tr("Vzdialenosť (mm):");
     const double value = QInputDialog::getDouble(this, tr("Kóta"), label, dimension.value, 0.001,
@@ -1157,11 +1527,13 @@ void MainWindow::setEntitySize(Viewport::Entity entity, double value) {
     }
     const bool isLine = entity.kind == Viewport::Entity::Kind::Line;
     const bool isCircle = entity.kind == Viewport::Entity::Kind::Circle;
-    if (!isLine && !isCircle) {
+    const bool isArc = entity.kind == Viewport::Entity::Kind::Arc;
+    if (!isLine && !isCircle && !isArc) {
         return;
     }
     Sketch sketch = *feature->sketch;
-    const ConstraintType type = isLine ? ConstraintType::Length : ConstraintType::Diameter;
+    const ConstraintType type = isLine ? ConstraintType::Length
+                                : isArc ? ConstraintType::Radius : ConstraintType::Diameter;
 
     // Reuse the driving dimension of this entity when it has one.
     for (SketchConstraint& constraint : sketch.constraints) {
@@ -1195,6 +1567,15 @@ void MainWindow::setEntitySize(Viewport::Entity entity, double value) {
             return;
         }
         dimension.label = {circle.center.x + circle.radius * 1.5, circle.center.y + circle.radius * 1.2};
+    } else if (isArc && entity.index < static_cast<int>(sketch.arcs.size())) {
+        const auto& arc = sketch.arcs[static_cast<std::size_t>(entity.index)];
+        if (ctrl3d::core::radiusOf(arc) == value) {
+            return;
+        }
+        // Text beyond the middle of the arc.
+        const double mx = (arc.a.x + arc.b.x) / 2.0 - arc.center.x;
+        const double my = (arc.a.y + arc.b.y) / 2.0 - arc.center.y;
+        dimension.label = {arc.center.x + mx * 1.6, arc.center.y + my * 1.6};
     } else {
         return;
     }

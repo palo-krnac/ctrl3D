@@ -23,6 +23,8 @@ target_link_libraries(ctrl3d PRIVATE
   ctrl3d::view
   Qt6::Widgets
   Qt6::Svg
+  Qt6::OpenGL
+  Qt6::OpenGLWidgets
 )
 
 set_target_properties(ctrl3d PROPERTIES

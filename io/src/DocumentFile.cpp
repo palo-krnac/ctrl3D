@@ -35,24 +35,34 @@ SketchPlane planeFrom(const std::string& name) {
     throw FormatError("unknown sketch plane '" + name + "'");
 }
 
+struct ConstraintName {
+    ConstraintType type;
+    const char* name;
+};
+constexpr ConstraintName kConstraintNames[] = {
+    {ConstraintType::Horizontal, "Horizontal"},       {ConstraintType::Vertical, "Vertical"},
+    {ConstraintType::Length, "Length"},               {ConstraintType::Diameter, "Diameter"},
+    {ConstraintType::DistanceX, "DistanceX"},         {ConstraintType::DistanceY, "DistanceY"},
+    {ConstraintType::Parallel, "Parallel"},           {ConstraintType::Perpendicular, "Perpendicular"},
+    {ConstraintType::Equal, "Equal"},                 {ConstraintType::EqualRadius, "EqualRadius"},
+    {ConstraintType::Concentric, "Concentric"},       {ConstraintType::Tangent, "Tangent"},
+    {ConstraintType::Coincident, "Coincident"},       {ConstraintType::Radius, "Radius"},
+    {ConstraintType::TangentArc, "TangentArc"},
+};
+
 const char* constraintName(ConstraintType type) {
-    switch (type) {
-        case ConstraintType::Horizontal: return "Horizontal";
-        case ConstraintType::Vertical:   return "Vertical";
-        case ConstraintType::Length:     return "Length";
-        case ConstraintType::Diameter:   return "Diameter";
-        case ConstraintType::DistanceX:  return "DistanceX";
-        case ConstraintType::DistanceY:  return "DistanceY";
+    for (const ConstraintName& entry : kConstraintNames) {
+        if (entry.type == type) {
+            return entry.name;
+        }
     }
     return "Horizontal";
 }
 
 ConstraintType constraintFrom(const std::string& name) {
-    for (const ConstraintType type :
-         {ConstraintType::Horizontal, ConstraintType::Vertical, ConstraintType::Length,
-          ConstraintType::Diameter, ConstraintType::DistanceX, ConstraintType::DistanceY}) {
-        if (name == constraintName(type)) {
-            return type;
+    for (const ConstraintName& entry : kConstraintNames) {
+        if (name == entry.name) {
+            return entry.type;
         }
     }
     throw FormatError("unknown constraint '" + name + "'");
@@ -63,6 +73,10 @@ const char* pointKindName(PointKind kind) {
         case PointKind::LineStart:    return "LineStart";
         case PointKind::LineEnd:      return "LineEnd";
         case PointKind::CircleCenter: return "CircleCenter";
+        case PointKind::ArcStart:     return "ArcStart";
+        case PointKind::ArcEnd:       return "ArcEnd";
+        case PointKind::ArcCenter:    return "ArcCenter";
+        case PointKind::Fixed:        return "Fixed";
         case PointKind::Origin:       break;
     }
     return "Origin";
@@ -73,17 +87,31 @@ PointKind pointKindFrom(const std::string& name) {
     if (name == "LineStart") return PointKind::LineStart;
     if (name == "LineEnd") return PointKind::LineEnd;
     if (name == "CircleCenter") return PointKind::CircleCenter;
+    if (name == "ArcStart") return PointKind::ArcStart;
+    if (name == "ArcEnd") return PointKind::ArcEnd;
+    if (name == "ArcCenter") return PointKind::ArcCenter;
+    if (name == "Fixed") return PointKind::Fixed;
     throw FormatError("unknown point kind '" + name + "'");
 }
 
 json pointRefJson(const PointRef& ref) {
+    if (ref.kind == PointKind::Fixed) {
+        return {{"kind", pointKindName(ref.kind)}, {"index", -1}, {"at", {ref.at.x, ref.at.y}}};
+    }
     return {{"kind", pointKindName(ref.kind)}, {"index", ref.index}};
 }
 
 PointRef pointRefFrom(const json& value) {
     PointRef ref;
     ref.kind = pointKindFrom(value.at("kind").get<std::string>());
-    ref.index = value.at("index").get<int>();
+    ref.index = value.value("index", -1);
+    if (ref.kind == PointKind::Fixed) {
+        const json at = value.value("at", json::array());
+        if (!at.is_array() || at.size() != 2) {
+            throw FormatError("a fixed point needs its position");
+        }
+        ref.at = {at[0].get<double>(), at[1].get<double>()};
+    }
     return ref;
 }
 
@@ -96,23 +124,22 @@ json sketchJson(const Sketch& sketch) {
     for (const SketchCircle& circle : sketch.circles) {
         circles.push_back({circle.center.x, circle.center.y, circle.radius});
     }
+    json arcs = json::array();
+    for (const SketchArc& arc : sketch.arcs) {
+        arcs.push_back({arc.center.x, arc.center.y, arc.a.x, arc.a.y, arc.b.x, arc.b.y});
+    }
     json constraints = json::array();
     for (const SketchConstraint& constraint : sketch.constraints) {
         json item = {{"type", constraintName(constraint.type)}};
-        switch (constraint.type) {
-            case ConstraintType::Horizontal:
-            case ConstraintType::Vertical:
-                item["entity"] = constraint.entity;
-                break;
-            case ConstraintType::Length:
-            case ConstraintType::Diameter:
-                item["entity"] = constraint.entity;
-                break;
-            case ConstraintType::DistanceX:
-            case ConstraintType::DistanceY:
-                item["a"] = pointRefJson(constraint.a);
-                item["b"] = pointRefJson(constraint.b);
-                break;
+        if (firstEntityKind(constraint.type) != EntityKind::None) {
+            item["entity"] = constraint.entity;
+        }
+        if (secondEntityKind(constraint.type) != EntityKind::None) {
+            item["entity2"] = constraint.entity2;
+        }
+        if (usesPoints(constraint.type)) {
+            item["a"] = pointRefJson(constraint.a);
+            item["b"] = pointRefJson(constraint.b);
         }
         if (constraint.isDimension()) {
             item["value"] = constraint.value;
@@ -125,6 +152,7 @@ json sketchJson(const Sketch& sketch) {
             {"flipped", sketch.flipped},
             {"lines", std::move(lines)},
             {"circles", std::move(circles)},
+            {"arcs", std::move(arcs)},
             {"constraints", std::move(constraints)}};
 }
 
@@ -147,11 +175,24 @@ Sketch sketchFrom(const json& value) {
         sketch.circles.push_back({{circle[0].get<double>(), circle[1].get<double>()},
                                   circle[2].get<double>()});
     }
+    for (const json& arc : value.value("arcs", json::array())) {
+        if (!arc.is_array() || arc.size() != 6) {
+            throw FormatError("a sketch arc needs six numbers");
+        }
+        sketch.arcs.push_back({{arc[0].get<double>(), arc[1].get<double>()},
+                               {arc[2].get<double>(), arc[3].get<double>()},
+                               {arc[4].get<double>(), arc[5].get<double>()}});
+    }
     const int lineCount = static_cast<int>(sketch.lines.size());
     const int circleCount = static_cast<int>(sketch.circles.size());
+    const int arcCount = static_cast<int>(sketch.arcs.size());
     const auto checkPoint = [&](const PointRef& ref) {
-        const int count = ref.kind == PointKind::CircleCenter ? circleCount : lineCount;
-        if (ref.kind != PointKind::Origin && (ref.index < 0 || ref.index >= count)) {
+        const bool onArc = ref.kind == PointKind::ArcStart || ref.kind == PointKind::ArcEnd ||
+                           ref.kind == PointKind::ArcCenter;
+        const int count = onArc ? arcCount
+                          : ref.kind == PointKind::CircleCenter ? circleCount : lineCount;
+        if (ref.kind != PointKind::Origin && ref.kind != PointKind::Fixed &&
+            (ref.index < 0 || ref.index >= count)) {
             throw FormatError("a dimension refers to a point that does not exist");
         }
     };
@@ -159,30 +200,25 @@ Sketch sketchFrom(const json& value) {
         SketchConstraint constraint;
         constraint.type = constraintFrom(item.at("type").get<std::string>());
         constraint.entity = item.value("entity", -1);
+        constraint.entity2 = item.value("entity2", -1);
         if (item.contains("a")) {
             constraint.a = pointRefFrom(item.at("a"));
         }
         if (item.contains("b")) {
             constraint.b = pointRefFrom(item.at("b"));
         }
-        switch (constraint.type) {
-            case ConstraintType::Horizontal:
-            case ConstraintType::Vertical:
-            case ConstraintType::Length:
-                if (constraint.entity < 0 || constraint.entity >= lineCount) {
-                    throw FormatError("a constraint refers to a line that does not exist");
-                }
-                break;
-            case ConstraintType::Diameter:
-                if (constraint.entity < 0 || constraint.entity >= circleCount) {
-                    throw FormatError("a dimension refers to a circle that does not exist");
-                }
-                break;
-            case ConstraintType::DistanceX:
-            case ConstraintType::DistanceY:
-                checkPoint(constraint.a);
-                checkPoint(constraint.b);
-                break;
+        const auto checkEntity = [&](EntityKind kind, int index) {
+            const int count = kind == EntityKind::Line ? lineCount
+                              : kind == EntityKind::Arc ? arcCount : circleCount;
+            if (kind != EntityKind::None && (index < 0 || index >= count)) {
+                throw FormatError("a constraint refers to an entity that does not exist");
+            }
+        };
+        checkEntity(firstEntityKind(constraint.type), constraint.entity);
+        checkEntity(secondEntityKind(constraint.type), constraint.entity2);
+        if (usesPoints(constraint.type)) {
+            checkPoint(constraint.a);
+            checkPoint(constraint.b);
         }
         if (constraint.isDimension()) {
             constraint.value = item.at("value").get<double>();
