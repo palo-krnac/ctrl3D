@@ -15,6 +15,7 @@
 #include "Viewport.h"
 
 class QAction;
+class QCloseEvent;
 class QFormLayout;
 class QTabWidget;
 class QToolBar;
@@ -35,6 +36,9 @@ class MainWindow : public QMainWindow {
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
 
 private:
     void buildMenus();
@@ -61,6 +65,11 @@ private:
     void applySettings();
 
     void newPart();
+    void openDocument();
+    bool saveDocument();
+    bool saveDocumentAs();
+    // Asks to save unsaved changes. False means the user cancelled.
+    bool confirmDiscard();
     void importStep();
     void exportStep();
     void showSettings();
@@ -99,6 +108,7 @@ private:
     ctrl3d::geom::Shape m_shape;
     ctrl3d::core::FeatureId m_activeSketch = 0;  // sketch being edited, 0 for none
     Settings m_settings;
+    QString m_filePath;  // empty until the document is saved or opened
 
     QTabWidget* m_ribbon = nullptr;
     QTreeWidget* m_tree = nullptr;

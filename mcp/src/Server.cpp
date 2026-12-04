@@ -16,6 +16,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
+#include "ctrl3d/io/DocumentFile.h"
 
 namespace ctrl3d::mcp {
 namespace {
@@ -255,6 +256,41 @@ struct Server::Impl {
                     name = args["name"].get<std::string>();
                 }
                 document = Document(DocumentType::Part, std::move(name));
+                history.clear();
+                shape = {};
+                return documentJson();
+            });
+
+        const json pathSchema = objectSchema(
+            {{"path", {{"type", "string"}, {"description", "File path, usually *.ctrl3d"}}}},
+            {"path"});
+        const auto requirePath = [](const json& args) {
+            if (!args.contains("path") || !args["path"].is_string() ||
+                args["path"].get<std::string>().empty()) {
+                throw ParamError("'path' must be a non-empty string");
+            }
+            return args["path"].get<std::string>();
+        };
+        add("save_document",
+            "Saves the document (feature tree, sketches, dimensions) to a .ctrl3d file.",
+            pathSchema, [this, requirePath](const json& args) {
+                const std::string path = requirePath(args);
+                std::string error;
+                if (!io::save(document, path, error)) {
+                    throw ToolError("Saving failed: " + error);
+                }
+                document.markSaved();
+                return json{{"path", path}};
+            });
+        add("open_document",
+            "Opens a .ctrl3d file, replacing the current document. Clears undo history.",
+            pathSchema, [this, requirePath](const json& args) {
+                Document loaded;
+                std::string error;
+                if (!io::load(requirePath(args), loaded, error)) {
+                    throw ToolError("Opening failed: " + error);
+                }
+                document = std::move(loaded);
                 history.clear();
                 shape = {};
                 return documentJson();

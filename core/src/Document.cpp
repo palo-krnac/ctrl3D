@@ -131,6 +131,40 @@ bool Document::insertFeature(std::size_t index, Feature feature, bool beforeRoll
     return true;
 }
 
+bool Document::restore(std::vector<Feature> features) {
+    std::vector<FeatureId> seen;
+    for (std::size_t i = 0; i < m_baseCount; ++i) {
+        seen.push_back(m_features[i].id);
+    }
+    for (const Feature& feature : features) {
+        if (feature.id == 0 || std::find(seen.begin(), seen.end(), feature.id) != seen.end()) {
+            return false;
+        }
+        seen.push_back(feature.id);
+    }
+
+    m_features.resize(m_baseCount);
+    m_counters.clear();
+    for (Feature& feature : features) {
+        m_nextId = std::max(m_nextId, feature.id + 1);
+        // Keep automatic names unique: "Extrude3" means the next is Extrude4.
+        const std::string prefix(toString(feature.type));
+        if (feature.name.size() > prefix.size() && feature.name.compare(0, prefix.size(), prefix) == 0) {
+            const std::string digits = feature.name.substr(prefix.size());
+            if (digits.find_first_not_of("0123456789") == std::string::npos && digits.size() < 9) {
+                m_counters[feature.type] = std::max(m_counters[feature.type], std::stoi(digits));
+            }
+        }
+        if (feature.type != FeatureType::Sketch) {
+            feature.sketch.reset();
+        }
+        m_features.push_back(std::move(feature));
+    }
+    m_rollback = m_features.size();
+    m_modified = false;
+    return true;
+}
+
 bool Document::rename(FeatureId id, std::string name) {
     Feature* feature = findMutable(id);
     if (feature == nullptr || name.empty()) {

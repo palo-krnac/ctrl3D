@@ -46,6 +46,11 @@ public:
     // Replaces the geometry of a Sketch feature.
     bool setSketch(FeatureId id, Sketch sketch);
 
+    // Replaces everything after the base features with the given ones,
+    // keeping their ids, as when a file is opened. Returns false and changes
+    // nothing when an id is zero, repeated or taken by a base feature.
+    bool restore(std::vector<Feature> features);
+
     // Rollback bar: features [0, rollback) are built, the rest are skipped.
     std::size_t rollback() const { return m_rollback; }
     void setRollback(std::size_t position);

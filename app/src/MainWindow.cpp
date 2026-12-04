@@ -8,11 +8,13 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFont>
 #include <QFormLayout>
 #include <QInputDialog>
@@ -21,6 +23,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
 #include <QStatusBar>
@@ -30,6 +33,7 @@
 #include <QVBoxLayout>
 
 #include "ctrl3d/geom/Model.h"
+#include "ctrl3d/io/DocumentFile.h"
 
 #include "Icons.h"
 #include "Theme.h"
@@ -304,13 +308,21 @@ void MainWindow::buildMenus() {
     connect(newAction, &QAction::triggered, this, &MainWindow::newPart);
     file->addAction(newAction);
 
-    QAction* open = makeStub("folder-open", tr("&Otvoriť…"), "M1");
+    QAction* open = makeAction("folder-open", tr("&Otvoriť…"));
     open->setShortcut(QKeySequence::Open);
+    connect(open, &QAction::triggered, this, &MainWindow::openDocument);
     file->addAction(open);
 
-    QAction* save = makeStub("device-floppy", tr("&Uložiť"), "M1");
+    QAction* save = makeAction("device-floppy", tr("&Uložiť"));
     save->setShortcut(QKeySequence::Save);
+    connect(save, &QAction::triggered, this, [this] { saveDocument(); });
     file->addAction(save);
+
+    QAction* saveAs = new QAction(tr("Uložiť &ako…"), this);
+    saveAs->setShortcut(QKeySequence::SaveAs);
+    connect(saveAs, &QAction::triggered, this, [this] { saveDocumentAs(); });
+    file->addAction(saveAs);
+    file->addSeparator();
 
     QAction* importAction = makeAction("file", tr("&Importovať STEP…"));
     connect(importAction, &QAction::triggered, this, &MainWindow::importStep);
@@ -426,6 +438,7 @@ void MainWindow::refreshAll(bool fit) {
     updateSketchView();
     updateProperties();
     updateActions();
+    updateTitle();
 }
 
 void MainWindow::rebuildModel(bool fit) {
@@ -585,7 +598,10 @@ void MainWindow::refreshIcons() {
 }
 
 void MainWindow::updateTitle() {
-    setWindowTitle(QStringLiteral("%1 - ctrl3D").arg(QString::fromStdString(m_document.name())));
+    const QString name = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
+                                              : QFileInfo(m_filePath).fileName();
+    setWindowTitle(QStringLiteral("%1%2 - ctrl3D")
+                       .arg(name, m_document.modified() ? QStringLiteral(" *") : QString()));
 }
 
 std::vector<FeatureId> MainWindow::selectedFeatures() const {
@@ -783,7 +799,88 @@ void MainWindow::updateProperties() {
 // ---------------------------------------------------------------------------
 // File and edit commands
 
+bool MainWindow::confirmDiscard() {
+    if (!m_document.modified()) {
+        return true;
+    }
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, tr("Neuložené zmeny"), tr("Dokument má neuložené zmeny. Uložiť ich?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Save) {
+        return saveDocument();
+    }
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (confirmDiscard()) {
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void MainWindow::openDocument() {
+    if (!confirmDiscard()) {
+        return;
+    }
+    const QString path = QFileDialog::getOpenFileName(this, tr("Otvoriť"), {},
+                                                      tr("ctrl3D diel (*.ctrl3d)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    Document loaded;
+    std::string error;
+    if (!ctrl3d::io::load(path.toStdString(), loaded, error)) {
+        QMessageBox::warning(this, tr("Otvoriť"),
+                             tr("Súbor sa nepodarilo otvoriť:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    m_viewport->endSketch();
+    m_activeSketch = 0;
+    m_document = std::move(loaded);
+    m_history.clear();
+    m_filePath = path;
+    m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    refreshAll(true);
+    statusBar()->showMessage(tr("Otvorené: %1").arg(path), 5000);
+}
+
+bool MainWindow::saveDocument() {
+    if (m_filePath.isEmpty()) {
+        return saveDocumentAs();
+    }
+    std::string error;
+    if (!ctrl3d::io::save(m_document, m_filePath.toStdString(), error)) {
+        QMessageBox::warning(this, tr("Uložiť"),
+                             tr("Súbor sa nepodarilo uložiť:\n%1").arg(QString::fromStdString(error)));
+        return false;
+    }
+    m_document.markSaved();
+    updateTitle();
+    statusBar()->showMessage(tr("Uložené: %1").arg(m_filePath), 5000);
+    return true;
+}
+
+bool MainWindow::saveDocumentAs() {
+    QString path = QFileDialog::getSaveFileName(this, tr("Uložiť ako"), m_filePath,
+                                                tr("ctrl3D diel (*.ctrl3d)"));
+    if (path.isEmpty()) {
+        return false;
+    }
+    if (!path.endsWith(QStringLiteral(".ctrl3d"), Qt::CaseInsensitive)) {
+        path += QStringLiteral(".ctrl3d");
+    }
+    m_document.setName(QFileInfo(path).completeBaseName().toStdString());
+    m_filePath = path;
+    return saveDocument();
+}
+
 void MainWindow::newPart() {
+    if (!confirmDiscard()) {
+        return;
+    }
+    m_filePath.clear();
     m_viewport->endSketch();
     m_activeSketch = 0;
     m_document = Document(DocumentType::Part, "Part1");
