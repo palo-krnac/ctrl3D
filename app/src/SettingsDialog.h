@@ -46,6 +46,7 @@ private:
     QWidget* displayPage();
     QWidget* appearancePage();
     QWidget* languagePage();
+    QWidget* unitsPage();
     QWidget* sketchPage();
     QWidget* mousePage();
     QWidget* shortcutsPage();
@@ -75,6 +76,8 @@ private:
     QComboBox* m_scheme = nullptr;
     QComboBox* m_language = nullptr;
     QCheckBox* m_gridSnap = nullptr;
+    QComboBox* m_units = nullptr;
+    QCheckBox* m_contextBar = nullptr;
 
     BindingRow m_rotate, m_pan, m_zoom;
     QDoubleSpinBox* m_rotateSpeed = nullptr;

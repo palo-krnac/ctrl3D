@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "Theme.h"
 #include "Translator.h"
+#include "Units.h"
 
 int main(int argc, char* argv[]) {
     // The 3D view draws with OpenGL: a depth buffer and smoothed edges.
@@ -34,6 +35,7 @@ int main(int argc, char* argv[]) {
         QApplication::installTranslator(&qtTexts);
     }
 
+    Units::set(settings.imperial ? Units::System::Imperial : Units::System::Metric);
     Theme::apply(app, settings.scheme);
 
     MainWindow window;

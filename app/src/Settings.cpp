@@ -40,6 +40,8 @@ Settings Settings::load() {
     settings.scheme =
         store.value("display/scheme", oldDark ? QStringLiteral("dark") : QStringLiteral("light")).toString();
     settings.language = store.value("ui/language", QStringLiteral("auto")).toString();
+    settings.imperial = store.value("ui/imperial", false).toBool();
+    settings.contextBar = store.value("ui/contextBar", true).toBool();
 
     settings.rotate = loadBinding(store, "mouse/rotate", settings.rotate);
     settings.pan = loadBinding(store, "mouse/pan", settings.pan);
@@ -64,6 +66,8 @@ void Settings::save() const {
     store.setValue("sketch/gridSnap", gridSnap);
     store.setValue("display/scheme", scheme);
     store.setValue("ui/language", language);
+    store.setValue("ui/imperial", imperial);
+    store.setValue("ui/contextBar", contextBar);
 
     saveBinding(store, "mouse/rotate", rotate);
     saveBinding(store, "mouse/pan", pan);

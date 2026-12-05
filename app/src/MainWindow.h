@@ -20,6 +20,8 @@
 class QAction;
 class QCloseEvent;
 class QFormLayout;
+class QFrame;
+class QLabel;
 class QTabBar;
 class QTabWidget;
 class QToolBar;
@@ -248,4 +250,10 @@ private:
     std::vector<QAction*> m_commands;
     std::map<QString, QKeySequence> m_standardShortcuts;  // by command id
     void applyShortcuts();
+    QLabel* m_unitLabel = nullptr;
+    // The small toolbar that appears next to what was clicked.
+    QFrame* m_contextBar = nullptr;
+    void showContextBar(const QPointF& position);
+    void hideContextBar();
+    QAction* command(const QString& id) const;  // the unit of length, in the status bar
 };

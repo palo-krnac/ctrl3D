@@ -467,5 +467,12 @@
  "Tilts every side face": "Minden oldallapot megdönt",
  "Tilted faces: %1": "Megdöntött lapok: %1",
  "First click the flat face the side faces stand on, for example the bottom.": "Előbb kattintson arra a sík lapra, amelyen az oldallapok állnak, például az aljára.",
- "Angle (°, negative = outwards):": "Szög (°, negatív = kifelé):"
+ "Angle (°, negative = outwards):": "Szög (°, negatív = kifelé):",
+ "Units": "Mértékegységek",
+ "Metric (millimetres)": "Metrikus (milliméter)",
+ "Imperial (inches)": "Angolszász (hüvelyk)",
+ "Lengths:": "Hosszak:",
+ "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Csak a megjelenítés és a bevitel változik. A fájlok milliméterben, a szögek fokban, a tömeg grammban és kilogrammban marad.",
+ "Show a small toolbar next to what was clicked": "Kis eszköztár megjelenítése a kattintás helyénél",
+ "Gap between the faces (mm, 0 = touching):": "Hézag a lapok között (mm, 0 = érintkeznek):"
 }

@@ -467,5 +467,12 @@
  "Tilts every side face": "Pochyla wszystkie ściany boczne",
  "Tilted faces: %1": "Pochylone ściany: %1",
  "First click the flat face the side faces stand on, for example the bottom.": "Najpierw kliknij płaską ścianę, na której stoją ściany boczne, na przykład dno.",
- "Angle (°, negative = outwards):": "Kąt (°, ujemny = na zewnątrz):"
+ "Angle (°, negative = outwards):": "Kąt (°, ujemny = na zewnątrz):",
+ "Units": "Jednostki",
+ "Metric (millimetres)": "Metryczne (milimetry)",
+ "Imperial (inches)": "Imperialne (cale)",
+ "Lengths:": "Długości:",
+ "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Zmienia się tylko to, co jest wyświetlane i wpisywane. Pliki pozostają w milimetrach, kąty w stopniach, a masa w gramach i kilogramach.",
+ "Show a small toolbar next to what was clicked": "Pokazuj mały pasek narzędzi obok klikniętego elementu",
+ "Gap between the faces (mm, 0 = touching):": "Odstęp między ścianami (mm, 0 = stykają się):"
 }
