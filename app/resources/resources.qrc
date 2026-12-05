@@ -16,6 +16,9 @@
     <file alias="rotate-360.svg">icons/rotate-360.svg</file>
     <file alias="scissors.svg">icons/scissors.svg</file>
     <file alias="hole.svg">icons/hole.svg</file>
+    <file alias="slot.svg">icons/slot.svg</file>
+    <file alias="offset.svg">icons/offset.svg</file>
+    <file alias="construction.svg">icons/construction.svg</file>
     <file alias="sweep.svg">icons/sweep.svg</file>
     <file alias="loft.svg">icons/loft.svg</file>
     <file alias="angle.svg">icons/angle.svg</file>

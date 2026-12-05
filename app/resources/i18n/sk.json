@@ -448,5 +448,18 @@
  "Straight faces between the sections": "Rovné plochy medzi rezmi",
  "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Spojenie profilov: vyber v strome dve alebo viac skíc s uzavretým profilom v poradí, v akom idú za sebou (Shift pridáva ďalšie).",
  "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Ťahanie po dráhe: vyber v strome skicu s uzavretým profilom a skicu s dráhou (druhú so Shiftom).",
- "The path must be one chain of lines and arcs that follow one another.": "Dráha musí byť jedna reťaz čiar a oblúkov, ktoré na seba nadväzujú."
+ "The path must be one chain of lines and arcs that follow one another.": "Dráha musí byť jedna reťaz čiar a oblúkov, ktoré na seba nadväzujú.",
+ "Slot": "Drážka",
+ "Slot: click the two centres, then set the width": "Drážka: klikni na dva stredy, potom urči šírku",
+ "Offset": "Odsadenie",
+ "Offset: a copy of the closed outline the selected line, arc or circle belongs to, a given distance outside or inside it": "Odsadenie: kópia uzavretého obrysu, ku ktorému patrí vybraná čiara, oblúk alebo kružnica, v zadanej vzdialenosti von alebo dnu",
+ "Mirror Sketch": "Zrkadliť skicu",
+ "Mirror everything in the sketch about the selected line": "Zrkadliť všetko v skici okolo vybranej čiary",
+ "Construction Line": "Konštrukčná čiara",
+ "Turn the selected lines into construction lines, which are not part of a profile, or back": "Zmeniť vybrané čiary na konštrukčné, ktoré nie sú súčasťou profilu, alebo späť",
+ "Mirror: with the Select tool click the line to mirror about, usually a construction line.": "Zrkadlenie: nástrojom Výber klikni na čiaru, okolo ktorej sa má zrkadliť, zvyčajne konštrukčnú.",
+ "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Odsadenie: nástrojom Výber klikni na čiaru, oblúk alebo kružnicu uzavretého obrysu.",
+ "What is selected is not part of a closed outline.": "To, čo je vybrané, nie je súčasťou uzavretého obrysu.",
+ "Distance (mm, negative = inwards):": "Vzdialenosť (mm, záporná = dovnútra):",
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Obrys sa nedá odsadiť tak ďaleko, alebo má ostrý roh pri oblúku."
 }

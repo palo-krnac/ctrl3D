@@ -118,7 +118,11 @@ PointRef pointRefFrom(const json& value) {
 json sketchJson(const Sketch& sketch) {
     json lines = json::array();
     for (const SketchLine& line : sketch.lines) {
-        lines.push_back({line.a.x, line.a.y, line.b.x, line.b.y});
+        json item = {line.a.x, line.a.y, line.b.x, line.b.y};
+        if (line.construction) {
+            item.push_back(1);
+        }
+        lines.push_back(std::move(item));
     }
     json circles = json::array();
     for (const SketchCircle& circle : sketch.circles) {
@@ -177,11 +181,13 @@ Sketch sketchFrom(const json& value) {
         }
     }
     for (const json& line : value.value("lines", json::array())) {
-        if (!line.is_array() || line.size() != 4) {
+        // Four numbers, and a fifth that is 1 for a construction line.
+        if (!line.is_array() || (line.size() != 4 && line.size() != 5)) {
             throw FormatError("a sketch line needs four numbers");
         }
         sketch.lines.push_back({{line[0].get<double>(), line[1].get<double>()},
-                                {line[2].get<double>(), line[3].get<double>()}});
+                                {line[2].get<double>(), line[3].get<double>()},
+                                line.size() == 5 && line[4].get<double>() != 0.0});
     }
     for (const json& circle : value.value("circles", json::array())) {
         if (!circle.is_array() || circle.size() != 3) {
