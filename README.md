@@ -88,7 +88,7 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
 - **Zobrazenie**: kvalita zobrazenia a vyhladzovanie hrán.
 - **Vzhľad**: farebná schéma. Dve čiernobiele (svetlá, tmavá) a štyri s jednou zvýrazňujúcou farbou (Grafit, Oceľ, Polnoc, Piesok). Ikony sú jednofarebné vo všetkých.
-- **Jazyk**: slovenčina, angličtina, nemčina, alebo podľa systému (kde systémový jazyk nie je preložený, použije sa angličtina). Zmena sa prejaví po opätovnom spustení.
+- **Jazyk**: angličtina, slovenčina, čeština, nemčina, poľština, maďarčina, francúzština, španielčina, taliančina, alebo podľa systému (kde systémový jazyk nie je preložený, použije sa angličtina). Zmena sa prejaví po opätovnom spustení.
 - **Skica**: prichytávanie na mriežku.
 - **Myš**: ktoré tlačidlo a kláves otáča, posúva a približuje pohľad, rýchlosť otáčania, krok a smer kolieska, približovanie ku kurzoru.
 - **Klávesové skratky**: skratka každého príkazu sa dá zmeniť, vymazať alebo vrátiť na predvolenú. Nástroje skice majú jednopísmenové skratky (L čiara, R obdĺžnik, C kružnica, A oblúk, T orezať, D kóta).
