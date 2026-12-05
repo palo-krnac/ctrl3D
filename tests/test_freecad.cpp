@@ -1,3 +1,4 @@
+#include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -786,5 +787,56 @@ TEST_CASE("patterns and mirrors come in with the features they repeat") {
     CHECK(mirrored.sources == std::vector<core::FeatureId>{pocket.id});
     CHECK(mirrored.params.at("dirX") == Approx(1.0));
     CHECK(mirrored.params.at("pointX") == Approx(0.0));
+    std::filesystem::remove_all(folder, ignored);
+}
+
+TEST_CASE("a sketch on a slanted plane comes in on a plane of its own") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_slant_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+
+    // The sketch is turned 45 degrees about Y and sits at (5, 0, 10).
+    const std::string document =
+        "<Document>" +
+        objectList({{"PartDesign::Body", "Body"}, {"Sketcher::SketchObject", "Sketch"},
+                    {"PartDesign::Pad", "Pad"}}) +
+        "<ObjectData>" + bodyData({"Sketch", "Pad"}, "Pad") +
+        sketchData("Sketch",
+                   "<PropertyPlacement Px=\"5\" Py=\"0\" Pz=\"10\" Q0=\"0\" Q1=\"0.3826834324\" "
+                   "Q2=\"0\" Q3=\"0.9238795325\" A=\"0\" Ox=\"0\" Oy=\"0\" Oz=\"1\"/>",
+                   rectangleGeometry(0, 0, 40, 30)) +
+        sweepData("Pad", "Sketch", 10, 0, false) + "</ObjectData></Document>";
+    writeFile(folder / "wedge.FCStd",
+              makeZip({{"Document.xml", document}, {"Body.Shape.brp", kShape},
+                       {"Pad.Shape.brp", kShape}}));
+
+    const io::SolidCheck always = [](const core::Document&, const std::string&) { return true; };
+    core::Document assembly;
+    std::vector<std::string> warnings;
+    std::string error;
+    io::FreeCadImportStats stats;
+    REQUIRE(io::importFreeCad((folder / "wedge.FCStd").generic_string(),
+                              (folder / "wedge.ctrl3dasm").generic_string(), assembly, warnings, error,
+                              always, &stats));
+    CHECK(stats.featuresConverted == 1);
+    core::Document part;
+    REQUIRE(io::load(assembly.components()[0].path, part, error));
+    const core::Feature& sketch = part.features()[core::Document::kBaseFeatureCount];
+    REQUIRE(sketch.sketch);
+    REQUIRE(sketch.sketch->frame);
+    const double s = std::sqrt(0.5);
+    CHECK(sketch.sketch->frame->origin[0] == Approx(5.0));
+    CHECK(sketch.sketch->frame->origin[2] == Approx(10.0));
+    CHECK(sketch.sketch->frame->normal[0] == Approx(s).margin(1e-6));
+    CHECK(sketch.sketch->frame->normal[2] == Approx(s).margin(1e-6));
+    // The geometry keeps FreeCAD's own sketch coordinates.
+    REQUIRE(sketch.sketch->lines.size() == 4);
+    CHECK(sketch.sketch->lines[0].b.x == Approx(40.0));
+    CHECK(sketch.sketch->lines[1].b.y == Approx(30.0));
+    const core::Feature& pad = part.features()[core::Document::kBaseFeatureCount + 1];
+    CHECK(pad.type == core::FeatureType::Extrude);
+    CHECK(pad.params.count("flip") == 0);  // along the sketch normal, as in FreeCAD
     std::filesystem::remove_all(folder, ignored);
 }

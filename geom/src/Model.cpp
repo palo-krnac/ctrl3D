@@ -319,7 +319,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                     fail("the sketch has no closed profile");
                     continue;
                 }
-                const Shape solid = kernel.revolve(profiles, sketch.plane, sketch.offset, axisPoint,
+                const Shape solid = kernel.revolve(profiles, core::frameOf(sketch), axisPoint,
                                                    axisDirection, from, to);
                 if (solid.isNull()) {
                     fail(kernel.isExact() ? "the kernel could not revolve the profile; it must lie on "
@@ -386,12 +386,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
             // "Outward" is the side the sketched face looks to. An extrude
             // grows outward; a cut goes the other way, into the body.
             const double outward = sketch.flipped ? -1.0 : 1.0;
+            const core::SketchFrame frame = core::frameOf(sketch);
             const auto sweep = [&](double direction, double length) {
-                double from = direction > 0.0 ? sketch.offset : sketch.offset - length;
+                // Heights above the sketch plane.
+                double from = direction > 0.0 ? 0.0 : -length;
                 if (symmetric) {
-                    from = sketch.offset - length / 2.0;
+                    from = -length / 2.0;
                 }
-                return kernel.extrude(profiles, sketch.plane, from, from + length);
+                return kernel.extrude(profiles, frame, from, from + length);
             };
 
             if (!isCut) {
@@ -416,8 +418,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
 
             Shape tool;
             if (through) {
-                tool = kernel.extrude(profiles, sketch.plane, sketch.offset - kThroughAll,
-                                      sketch.offset + kThroughAll);
+                tool = kernel.extrude(profiles, frame, -kThroughAll, kThroughAll);
             } else {
                 tool = sweep(flip ? outward : -outward, depth);
             }
