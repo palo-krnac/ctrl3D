@@ -23,6 +23,14 @@ struct Measurement {
 // Measures the face (-1 for none) and the edges selected on a mesh.
 Measurement measure(const Mesh& mesh, int face, const std::vector<int>& edges);
 
+// The plane of a flat face: a point on it and its outward unit normal.
+struct FacePlane {
+    std::array<double, 3> point = {0, 0, 0};
+    std::array<double, 3> normal = {0, 0, 1};
+};
+// Nothing when the face does not exist or is not flat.
+std::optional<FacePlane> facePlane(const Mesh& mesh, int face);
+
 // Something clicked on the model with the dimension tool.
 struct MeasureTarget {
     enum class Kind { Vertex, Edge, Face };

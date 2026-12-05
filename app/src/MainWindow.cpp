@@ -1038,6 +1038,11 @@ void MainWindow::rebuildModel(bool fit) {
     m_faceComponent.clear();
     const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document);
     m_shape = built.shape;
+    // Sketches tied to the body went with it; the document shows them where
+    // the build used them.
+    for (const auto& [id, sketch] : built.sketches) {
+        m_document.setSketch(id, sketch);
+    }
     ctrl3d::geom::Mesh mesh = m_shape.isNull() ? ctrl3d::geom::Mesh{}
                                                : m_kernel->tessellate(m_shape, m_settings.meshQuality());
     // The part's material or colour, on every face that has no colour of its
@@ -3198,6 +3203,8 @@ void MainWindow::toggleSketch() {
     Sketch plane;
     if (const auto face = m_viewport->selectedFacePlane()) {
         plane = *face;
+        // The sketch remembers its face and goes with it when the body changes.
+        plane.supportFace = m_viewport->selectedFace();
     } else if (m_viewport->hasSelectedFace()) {
         statusBar()->showMessage(
             tr("A sketch needs a flat face."), 6000);
@@ -3237,6 +3244,27 @@ void MainWindow::startSketch(FeatureId existing) {
     }
     m_viewport->setMeasuring(false);
     m_activeSketch = existing;
+    // What the sketch snaps to and is dimensioned from is the body it was
+    // drawn on. When later features have changed the body since, that one
+    // is built for the purpose.
+    bool changedSince = false;
+    bool past = false;
+    for (const Feature& other : m_document.features()) {
+        if (other.id == existing) {
+            past = true;
+        } else if (past && !other.sketch && m_document.isActive(other.id) && !other.suppressed) {
+            changedSince = true;
+        }
+    }
+    ctrl3d::geom::Mesh drawnOn;
+    if (changedSince) {
+        const ctrl3d::geom::Shape before =
+            ctrl3d::geom::buildModel(*m_kernel, m_document, existing).shape;
+        if (!before.isNull()) {
+            drawnOn = m_kernel->tessellate(before, m_settings.meshQuality());
+        }
+    }
+    m_viewport->setSketchBody(std::move(drawnOn));
     m_viewport->beginSketch(*feature->sketch);
     m_viewport->setSketchTool(feature->sketch->empty() ? Viewport::SketchTool::Line
                                                        : Viewport::SketchTool::None);

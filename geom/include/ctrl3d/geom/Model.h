@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,10 @@ namespace ctrl3d::geom {
 struct BuildResult {
     Shape shape;                      // null when nothing was built
     std::vector<std::string> errors;  // one entry per feature that failed, in English
+    // Sketches that moved with the body they are tied to (drawn on a face,
+    // dimensioned from its edges), as they are now. The build used these;
+    // the caller stores them in the document so that it shows the same.
+    std::map<core::FeatureId, core::Sketch> sketches;
 };
 
 // Name of the Extrude parameter that holds the id of its sketch feature.
@@ -86,7 +91,12 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //   Draft    tilts feature.faces by "angle" from the face "neutral"
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
-BuildResult buildModel(Kernel& kernel, const core::Document& document);
+//   Sketch   builds nothing; one tied to the body is brought up to date
+//            with the body as it is at that point (see SketchFollow.h)
+// With 'stopBefore' the walk ends just before that feature, which gives the
+// body the feature was made on.
+BuildResult buildModel(Kernel& kernel, const core::Document& document,
+                       core::FeatureId stopBefore = 0);
 
 // The half section of a hole: radius across, depth downwards (negative), as a
 // closed outline to revolve about the vertical axis through the origin.

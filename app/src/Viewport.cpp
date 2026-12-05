@@ -259,12 +259,19 @@ void Viewport::setMarkedFaces(std::vector<int> faces) {
     }
 }
 
+void Viewport::setSketchBody(ctrl3d::geom::Mesh body) {
+    m_sketchBody = std::move(body);
+}
+
 void Viewport::collectModelPoints() {
+    using ctrl3d::core::ModelRef;
     m_modelPoints.clear();
     m_modelLines.clear();
+    m_modelPointRefs.clear();
+    m_modelLineEdges.clear();
     m_hoverModelLine = -1;
     const PlaneFrame& frame = m_sketchFrame;
-    const auto add = [&](const Point2& p) {
+    const auto add = [&](const Point2& p, ModelRef::Part part, int edge) {
         for (const Point2& other : m_modelPoints) {
             if (std::hypot(other.x - p.x, other.y - p.y) < 1e-6) {
                 return;
@@ -272,9 +279,14 @@ void Viewport::collectModelPoints() {
         }
         if (std::hypot(p.x, p.y) > 1e-6) {  // the origin is a point already
             m_modelPoints.push_back(p);
+            m_modelPointRefs.push_back({part, edge});
         }
     };
-    for (const std::vector<float>& line : m_mesh.edges) {
+    // The body the sketch was drawn on, when it is not the one on show.
+    const ctrl3d::geom::Mesh& body = m_sketchBody.empty() ? m_mesh : m_sketchBody;
+    for (std::size_t edgeIndex = 0; edgeIndex < body.edges.size(); ++edgeIndex) {
+        const std::vector<float>& line = body.edges[edgeIndex];
+        const int edge = static_cast<int>(edgeIndex);
         if (line.size() < 6 || m_modelPoints.size() > 2000) {
             continue;
         }
@@ -312,13 +324,14 @@ void Viewport::collectModelPoints() {
             }
             if (!known) {
                 m_modelLines.push_back(fallen);
+                m_modelLineEdges.push_back(edge);
             }
         }
         if (inPlane(first)) {
-            add(toSketch(first));
+            add(toSketch(first), ModelRef::Part::Start, edge);
         }
         if (inPlane(last)) {
-            add(toSketch(last));
+            add(toSketch(last), ModelRef::Part::End, edge);
         }
         // A closed round edge in the plane: its centre.
         if (count >= 8 && (first - last).length() < 1e-4f) {
@@ -329,7 +342,7 @@ void Viewport::collectModelPoints() {
                 sum += at(k);
             }
             if (flat) {
-                add(toSketch(sum / static_cast<float>(count - 1)));
+                add(toSketch(sum / static_cast<float>(count - 1)), ModelRef::Part::Centre, edge);
             }
         }
     }
@@ -587,6 +600,7 @@ void Viewport::beginSketch(const Sketch& planeInfo) {
 
 void Viewport::endSketch() {
     m_inSketch = false;
+    m_sketchBody = {};
     m_tool = SketchTool::None;
     m_anchor.reset();
     m_arcStart.reset();
@@ -610,6 +624,8 @@ void Viewport::setSketchTool(SketchTool tool) {
     m_dimensionPaired = false;
     m_pendingDimension.reset();
     m_inference = 0;
+    m_guideAbove.reset();
+    m_guideBeside.reset();
     setCursor(m_inSketch && tool != SketchTool::None ? Qt::CrossCursor : Qt::ArrowCursor);
     update();
 }
@@ -647,6 +663,8 @@ std::optional<Point2> Viewport::screenToSketch(const QPointF& pos) const {
 Point2 Viewport::snap(const Point2& p, const QPointF& pos) {
     m_inference = 0;
     m_snappedToPoint = false;
+    m_guideAbove.reset();
+    m_guideBeside.reset();
 
     // 1. Existing points of the sketch being edited, and the origin.
     std::vector<Point2> targets = {{0.0, 0.0}};
@@ -707,6 +725,37 @@ Point2 Viewport::snap(const Point2& p, const QPointF& pos) {
         } else if (std::abs(dy) > 1e-9 && std::abs(dx) <= std::abs(dy) * limit) {
             result.x = m_anchor->x;
             m_inference = 2;
+        }
+    }
+
+    // 4. Level with an existing point: straight above or below it, or
+    // straight beside it. The cursor takes that coordinate and a faint line
+    // shows which point it lines up with. The nearest such point wins.
+    const bool drawing = m_tool != SketchTool::None && m_tool != SketchTool::Dimension &&
+                         m_tool != SketchTool::Trim;
+    if (drawing && m_scale > 0.0f) {
+        const double reach = 6.0 / m_scale;        // how close counts as level, mm
+        const double apart = kSnapPixels / m_scale;  // nearer than this is the point itself
+        double bestAbove = std::numeric_limits<double>::max();
+        double bestBeside = std::numeric_limits<double>::max();
+        for (const Point2& target : targets) {
+            const double dx = std::abs(target.x - result.x), dy = std::abs(target.y - result.y);
+            if (dx <= reach && dy > apart && dy < bestAbove) {
+                bestAbove = dy;
+                m_guideAbove = target;
+            }
+            if (dy <= reach && dx > apart && dx < bestBeside) {
+                bestBeside = dx;
+                m_guideBeside = target;
+            }
+        }
+        // A line already held level or upright keeps that; the other
+        // coordinate may still line up with something.
+        if (m_guideAbove && m_inference != 2) {
+            result.x = m_guideAbove->x;
+        }
+        if (m_guideBeside && m_inference != 1) {
+            result.y = m_guideBeside->y;
         }
     }
     return result;
@@ -902,7 +951,8 @@ std::optional<PointRef> Viewport::pointAt(const QPointF& pos) const {
     if (found) {
         return found;  // the sketch's own points win
     }
-    for (const Point2& p : m_modelPoints) {
+    for (std::size_t i = 0; i < m_modelPoints.size(); ++i) {
+        const Point2& p = m_modelPoints[i];
         const QPointF screen = projectSketch(m_sketchFrame, p);
         const double distance = std::hypot(screen.x() - pos.x(), screen.y() - pos.y());
         if (distance < best) {
@@ -910,6 +960,9 @@ std::optional<PointRef> Viewport::pointAt(const QPointF& pos) const {
             PointRef ref;
             ref.kind = PointKind::Fixed;
             ref.at = p;
+            if (i < m_modelPointRefs.size()) {
+                ref.model = m_modelPointRefs[i];  // so the point follows the body
+            }
             found = ref;
         }
     }
@@ -1152,6 +1205,9 @@ std::optional<Viewport::DimensionPick> Viewport::dimensionPickAt(const QPointF& 
     if (const int edge = modelLineAt(pos); edge >= 0) {
         pick.kind = DimensionPick::Kind::Edge;
         pick.edge = m_modelLines[static_cast<std::size_t>(edge)];
+        if (static_cast<std::size_t>(edge) < m_modelLineEdges.size()) {
+            pick.modelEdge = m_modelLineEdges[static_cast<std::size_t>(edge)];
+        }
         return pick;
     }
     return std::nullopt;
@@ -1193,7 +1249,10 @@ std::optional<SketchConstraint> Viewport::dimensionBetween(const Sketch& sketch,
         if (other.kind == Kind::Edge) {
             return std::nullopt;  // nothing of the sketch to dimension
         }
-        dimension.b = {PointKind::Fixed, -1, edge.edge.a};
+        dimension.b = {PointKind::Fixed, -1, edge.edge.a, {}};
+        if (edge.modelEdge >= 0) {
+            dimension.b.model = {ctrl3d::core::ModelRef::Part::Edge, edge.modelEdge};
+        }
         dimension.axis = {edge.edge.b.x - edge.edge.a.x, edge.edge.b.y - edge.edge.a.y};
         if (other.kind == Kind::Line) {
             const int count = static_cast<int>(sketch.lines.size());
@@ -2709,6 +2768,27 @@ void Viewport::drawPreview(QPainter& painter) {
         if (!size.isEmpty()) {
             painter.setPen(Theme::foreground());
             painter.drawText(cursor + QPointF(14, -10), size);
+        }
+    }
+
+    // Faint lines to the points the cursor is level with.
+    if (m_guideAbove || m_guideBeside) {
+        QColor faint = kSelectionColor;
+        faint.setAlpha(120);
+        painter.setPen(QPen(faint, 1.0, Qt::DashLine));
+        painter.setBrush(Qt::NoBrush);
+        for (const auto& guide : {m_guideAbove, m_guideBeside}) {
+            if (!guide) {
+                continue;
+            }
+            // From the point, through the cursor and a little beyond.
+            const QPointF from = projectSketch(m_sketchFrame, *guide);
+            const QPointF along = cursor - from;
+            const double size = std::hypot(along.x(), along.y());
+            if (size > 1.0) {
+                painter.drawLine(from, cursor + along / size * 24.0);
+                painter.drawEllipse(from, 3.5, 3.5);
+            }
         }
     }
 

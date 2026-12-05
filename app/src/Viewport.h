@@ -72,6 +72,11 @@ public:
                      std::vector<int> highlighted);
     // Reference planes to draw beside the three base planes.
     void setReferencePlanes(std::vector<ctrl3d::core::SketchFrame> planes);
+    // The body a sketch about to be edited was drawn on: the body as it is
+    // just before that sketch, which later features may have changed. Its
+    // corners and edges are what the sketch snaps to and is dimensioned
+    // from. Call before beginSketch; an empty mesh means the body on show.
+    void setSketchBody(ctrl3d::geom::Mesh body);
     // Whether the three base planes are drawn.
     void setBasePlanesVisible(bool visible);
     // The green tick at the top right of the picture.
@@ -205,6 +210,7 @@ private:
         ctrl3d::core::PointRef point;  // Point only
         int index = -1;                // line, circle or arc
         ctrl3d::core::SketchLine edge; // Edge only, sketch coordinates
+        int modelEdge = -1;            // Edge only: its id on the body
     };
     int modelLineAt(const QPointF& pos) const;
     std::optional<DimensionPick> dimensionPickAt(const QPointF& pos) const;
@@ -268,6 +274,11 @@ private:
     // Straight edges of the model as they fall on the sketch plane: the
     // dimension tool measures from them.
     std::vector<ctrl3d::core::SketchLine> m_modelLines;
+    // Where on the body each of those points and lines comes from, so that
+    // dimensions taken from them can follow the body.
+    std::vector<ctrl3d::core::ModelRef> m_modelPointRefs;
+    std::vector<int> m_modelLineEdges;
+    ctrl3d::geom::Mesh m_sketchBody;  // see setSketchBody
     int m_hoverModelLine = -1;  // under the cursor of the dimension tool
     ctrl3d::core::SketchState m_sketchState;  // of the sketch being edited
     bool m_frameDirty = true;
@@ -341,6 +352,10 @@ private:
     double m_arcLastAngle = 0.0;
     int m_inference = 0;      // line tool: 1 horizontal, 2 vertical, 0 none
     bool m_snappedToPoint = false;
+    // Points the cursor is level with while drawing: one straight above or
+    // below it, one straight beside it. A faint line is drawn to each.
+    std::optional<ctrl3d::core::Point2> m_guideAbove;
+    std::optional<ctrl3d::core::Point2> m_guideBeside;
 
     std::optional<DimensionPick> m_dimensionFirst;  // what the dimension tool picked first
     bool m_dimensionPaired = false;  // the dimension being placed already has its second pick
