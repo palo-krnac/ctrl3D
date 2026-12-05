@@ -71,6 +71,15 @@ public:
     // from < to). Several profiles become one shape. Null shape on failure.
     virtual Shape extrude(const std::vector<core::Profile>& profiles, core::SketchPlane plane,
                           double from, double to) = 0;
+    // Turns sketch profiles about an axis that lies in the sketch plane, from
+    // angle 'from' to angle 'to' (radians, from < to, at most a full turn
+    // apart). The axis passes through axisPoint along axisDirection, both in
+    // sketch coordinates; 'offset' is the distance of the sketch plane from
+    // the base plane. Null shape on failure, for example when a profile
+    // crosses the axis.
+    virtual Shape revolve(const std::vector<core::Profile>& profiles, core::SketchPlane plane,
+                          double offset, const core::Point2& axisPoint,
+                          const core::Point2& axisDirection, double from, double to) = 0;
     // Boolean union and difference (a minus b). Null shape on failure.
     virtual Shape fuse(const Shape& a, const Shape& b) = 0;
     virtual Shape cut(const Shape& a, const Shape& b) = 0;

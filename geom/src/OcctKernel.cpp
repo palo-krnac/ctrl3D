@@ -11,6 +11,10 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Ax1.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
@@ -322,6 +326,48 @@ Shape readStep(const std::string& path) {
 
 #endif
 
+// The flat faces of sketch profiles on the plane of 'frame', holes cut out.
+bool facesOf(const std::vector<core::Profile>& profiles, const Frame& frame,
+             std::vector<TopoDS_Face>& faces) {
+    const gp_Pln surface(gp_Ax3(frame.point({0.0, 0.0}), frame.normal, frame.x));
+    for (const core::Profile& profile : profiles) {
+        const TopoDS_Wire outer = wireOf(profile.outer, frame);
+        if (outer.IsNull()) {
+            return false;
+        }
+        BRepBuilderAPI_MakeFace face(surface, outer, Standard_True);
+        for (const core::Loop& hole : profile.holes) {
+            TopoDS_Wire wire = wireOf(hole, frame);
+            if (wire.IsNull()) {
+                return false;
+            }
+            if (hole.isCircle) {
+                wire.Reverse();  // holes run clockwise
+            }
+            face.Add(wire);
+        }
+        if (!face.IsDone()) {
+            return false;
+        }
+        faces.push_back(face.Face());
+    }
+    return true;
+}
+
+// Adds 'piece' to 'whole' by a boolean union; the first piece is taken as is.
+bool unite(TopoDS_Shape& whole, const TopoDS_Shape& piece) {
+    if (whole.IsNull()) {
+        whole = piece;
+        return true;
+    }
+    BRepAlgoAPI_Fuse fuser(whole, piece);
+    if (!fuser.IsDone()) {
+        return false;
+    }
+    whole = fuser.Shape();
+    return true;
+}
+
 class OcctKernel final : public Kernel {
     // Shared body of fillet and chamfer.
     template <typename Maker>
@@ -404,38 +450,56 @@ public:
         try {
             Frame frame = frameOf(plane);
             frame.offset = from;
-            const gp_Pln surface(gp_Ax3(frame.point({0.0, 0.0}), frame.normal, frame.x));
             const gp_Vec direction(frame.normal.X() * depth, frame.normal.Y() * depth,
                                    frame.normal.Z() * depth);
+            std::vector<TopoDS_Face> faces;
+            if (!facesOf(profiles, frame, faces)) {
+                return {};
+            }
             TopoDS_Shape result;
-            for (const core::Profile& profile : profiles) {
-                const TopoDS_Wire outer = wireOf(profile.outer, frame);
-                if (outer.IsNull()) {
+            for (const TopoDS_Face& face : faces) {
+                if (!unite(result, BRepPrimAPI_MakePrism(face, direction).Shape())) {
                     return {};
                 }
-                BRepBuilderAPI_MakeFace face(surface, outer, Standard_True);
-                for (const core::Loop& hole : profile.holes) {
-                    TopoDS_Wire wire = wireOf(hole, frame);
-                    if (wire.IsNull()) {
-                        return {};
-                    }
-                    if (hole.isCircle) {
-                        wire.Reverse();  // holes run clockwise
-                    }
-                    face.Add(wire);
+            }
+            return wrap(result);
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape revolve(const std::vector<core::Profile>& profiles, core::SketchPlane plane, double offset,
+                  const core::Point2& axisPoint, const core::Point2& axisDirection, double from,
+                  double to) override {
+        const double sweep = to - from;
+        const double fullTurn = 2.0 * 3.14159265358979323846;
+        if (profiles.empty() || sweep <= 0.0 || sweep > fullTurn + 1e-9 ||
+            std::hypot(axisDirection.x, axisDirection.y) < 1e-12) {
+            return {};
+        }
+        try {
+            Frame frame = frameOf(plane);
+            frame.offset = offset;
+            const gp_Pnt origin = frame.point(axisPoint);
+            const gp_Pnt along = frame.point({axisPoint.x + axisDirection.x, axisPoint.y + axisDirection.y});
+            const gp_Ax1 axis(origin, gp_Dir(gp_Vec(origin, along)));
+            std::vector<TopoDS_Face> faces;
+            if (!facesOf(profiles, frame, faces)) {
+                return {};
+            }
+            TopoDS_Shape result;
+            for (const TopoDS_Face& face : faces) {
+                TopoDS_Shape start = face;
+                if (std::abs(from) > 1e-12) {
+                    gp_Trsf turn;
+                    turn.SetRotation(axis, from);
+                    start = BRepBuilderAPI_Transform(face, turn, Standard_True).Shape();
                 }
-                if (!face.IsDone()) {
+                BRepPrimAPI_MakeRevol turned = sweep >= fullTurn - 1e-9
+                                                   ? BRepPrimAPI_MakeRevol(start, axis)
+                                                   : BRepPrimAPI_MakeRevol(start, axis, sweep);
+                if (!turned.IsDone() || !unite(result, turned.Shape())) {
                     return {};
-                }
-                const TopoDS_Shape prism = BRepPrimAPI_MakePrism(face.Face(), direction).Shape();
-                if (result.IsNull()) {
-                    result = prism;
-                } else {
-                    BRepAlgoAPI_Fuse fuser(result, prism);
-                    if (!fuser.IsDone()) {
-                        return {};
-                    }
-                    result = fuser.Shape();
                 }
             }
             return wrap(result);

@@ -104,6 +104,8 @@ private:
 
     // Features.
     void sweep(bool cut);    // extrude or cut
+    void revolve();
+    bool sketchesForFeature(std::vector<ctrl3d::core::FeatureId>& sketchIds);
     void blend(bool bevel);  // fillet or chamfer
     void editFeature(QTreeWidgetItem* item);
     bool askSweep(bool cut, double& depth, bool& through, bool& flip);

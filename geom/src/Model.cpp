@@ -16,7 +16,8 @@ double param(const core::Feature& feature, const char* key, double fallback) {
 }  // namespace
 
 std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
-    if (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut) {
+    if (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut &&
+        feature.type != core::FeatureType::Revolve) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -82,6 +83,73 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                                           : noKernel);
                 } else {
                     result.shape = blended;
+                }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::Revolve) {
+            const double pi = 3.14159265358979323846;
+            const double degrees = param(feature, kParamAngle, 360.0);
+            const bool removes = param(feature, kParamRevolveCut, 0.0) != 0.0;
+            const core::Point2 axisPoint{param(feature, kParamAxisX, 0.0), param(feature, kParamAxisY, 0.0)};
+            const core::Point2 axisDirection{param(feature, kParamAxisDirX, 0.0),
+                                             param(feature, kParamAxisDirY, 1.0)};
+            const std::vector<core::FeatureId> revolved = sketchesOf(feature);
+            if (revolved.empty()) {
+                fail("has no sketch");
+                continue;
+            }
+            if (degrees <= 0.0 || degrees > 360.0 + 1e-9) {
+                fail("the angle must be between 0 and 360 degrees");
+                continue;
+            }
+            if (removes && result.shape.isNull()) {
+                fail("there is no body to cut");
+                continue;
+            }
+            double from = 0.0, to = degrees * pi / 180.0;
+            if (param(feature, kParamSymmetric, 0.0) != 0.0) {
+                from = -to / 2.0;
+                to = to / 2.0;
+            } else if (param(feature, kParamFlip, 0.0) != 0.0) {
+                from = -to;
+                to = 0.0;
+            }
+            for (const core::FeatureId sketchId : revolved) {
+                const core::Feature* sketchFeature = document.find(sketchId);
+                if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                    fail("its sketch no longer exists");
+                    continue;
+                }
+                if (!document.isActive(sketchId)) {
+                    fail("its sketch is suppressed or rolled back");
+                    continue;
+                }
+                const core::Sketch& sketch = *sketchFeature->sketch;
+                const std::vector<core::Profile> profiles = core::findProfiles(sketch);
+                if (profiles.empty()) {
+                    fail("the sketch has no closed profile");
+                    continue;
+                }
+                const Shape solid = kernel.revolve(profiles, sketch.plane, sketch.offset, axisPoint,
+                                                   axisDirection, from, to);
+                if (solid.isNull()) {
+                    fail(kernel.isExact() ? "the kernel could not revolve the profile; it must lie on "
+                                            "one side of the axis"
+                                          : noKernel);
+                    continue;
+                }
+                if (result.shape.isNull()) {
+                    result.shape = solid;
+                    continue;
+                }
+                const Shape combined = removes ? kernel.cut(result.shape, solid)
+                                               : kernel.fuse(result.shape, solid);
+                if (combined.isNull()) {
+                    fail(removes ? "could not be cut from the body" : "could not be united with the body");
+                } else {
+                    result.shape = combined;
                 }
             }
             continue;
