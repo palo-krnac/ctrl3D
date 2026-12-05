@@ -71,6 +71,14 @@ public:
     void refreshIcons();
 
     void setStandardView(StandardView view);
+    // The camera, to put a document back the way it was left.
+    struct ViewState {
+        QQuaternion rotation;
+        QPointF pan;
+        float scale = 2.0f;
+    };
+    ViewState viewState() const { return {m_rotation, m_pan, m_scale}; }
+    void setViewState(const ViewState& state);
     void zoomToFit();
 
     // Enters sketch mode on the plane described by planeInfo (its plane,

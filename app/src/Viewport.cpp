@@ -305,6 +305,13 @@ void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
     update();
 }
 
+void Viewport::setViewState(const ViewState& state) {
+    m_rotation = state.rotation;
+    m_pan = state.pan;
+    m_scale = state.scale;
+    invalidate();
+}
+
 void Viewport::setOptions(bool smoothing, bool gridSnap) {
     m_factor = smoothing ? 2 : 1;
     m_gridSnap = gridSnap;

@@ -119,3 +119,7 @@ Model kreslí grafická karta cez OpenGL (vyhladené hrany, plynulé otáčanie 
 **Prvky → Materiál** nastaví materiál dielu z knižnice (oceľ, nerez, hliník, mosadz, plasty, drevo…) a prípadne vlastnú farbu. Materiál určuje farbu dielu a hustotu; **Vyhodnotenie → Objem a hmotnosť** potom ukáže aj hmotnosť. Importované STEP diely si svoje farby nechávajú.
 
 V stavovom riadku dole je vidieť, čo model kreslí (názov grafickej karty), koľko má trojuholníkov, koľko pamäte karty zaberá a ako dlho trvá jedna snímka.
+
+## Viac otvorených dokumentov
+
+Každý otvorený diel má vlastnú záložku nad pracovnou plochou, s vlastnou históriou krokov Späť a vlastným pohľadom. **Súbor → Otvoriť** vie otvoriť viac súborov naraz, Ctrl+Tab prepína medzi nimi, Ctrl+W zavrie aktuálny.
