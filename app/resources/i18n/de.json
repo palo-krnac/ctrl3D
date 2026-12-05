@@ -448,5 +448,18 @@
  "Straight faces between the sections": "Gerade Flächen zwischen den Schnitten",
  "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Ausformung: im Baum zwei oder mehr Skizzen mit geschlossenem Profil in ihrer Reihenfolge wählen (Umschalt fügt weitere hinzu).",
  "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Austragung: im Baum die Skizze mit dem geschlossenen Profil und die Skizze mit der Bahn wählen (die zweite mit Umschalt).",
- "The path must be one chain of lines and arcs that follow one another.": "Die Bahn muss eine einzige Kette aus aneinander anschließenden Linien und Bögen sein."
+ "The path must be one chain of lines and arcs that follow one another.": "Die Bahn muss eine einzige Kette aus aneinander anschließenden Linien und Bögen sein.",
+ "Slot": "Langloch",
+ "Slot: click the two centres, then set the width": "Langloch: die zwei Mittelpunkte anklicken, dann die Breite festlegen",
+ "Offset": "Versatz",
+ "Offset: a copy of the closed outline the selected line, arc or circle belongs to, a given distance outside or inside it": "Versatz: Kopie der geschlossenen Kontur, zu der die gewählte Linie, der Bogen oder der Kreis gehört, im angegebenen Abstand nach außen oder innen",
+ "Mirror Sketch": "Skizze spiegeln",
+ "Mirror everything in the sketch about the selected line": "Alles in der Skizze an der gewählten Linie spiegeln",
+ "Construction Line": "Konstruktionslinie",
+ "Turn the selected lines into construction lines, which are not part of a profile, or back": "Gewählte Linien in Konstruktionslinien umwandeln, die nicht zum Profil gehören, oder zurück",
+ "Mirror: with the Select tool click the line to mirror about, usually a construction line.": "Spiegeln: mit dem Werkzeug Auswahl die Linie anklicken, an der gespiegelt werden soll, meist eine Konstruktionslinie.",
+ "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Versatz: mit dem Werkzeug Auswahl eine Linie, einen Bogen oder einen Kreis einer geschlossenen Kontur anklicken.",
+ "What is selected is not part of a closed outline.": "Die Auswahl gehört zu keiner geschlossenen Kontur.",
+ "Distance (mm, negative = inwards):": "Abstand (mm, negativ = nach innen):",
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Die Kontur lässt sich nicht so weit versetzen, oder sie hat eine scharfe Ecke an einem Bogen."
 }

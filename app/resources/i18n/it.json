@@ -448,5 +448,18 @@
  "Straight faces between the sections": "Facce diritte tra le sezioni",
  "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Loft: seleziona nell'albero due o più schizzi con profilo chiuso, nell'ordine in cui si susseguono (Maiusc ne aggiunge altri).",
  "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Sweep: seleziona nell'albero lo schizzo con il profilo chiuso e lo schizzo con il percorso (il secondo con Maiusc).",
- "The path must be one chain of lines and arcs that follow one another.": "Il percorso deve essere un'unica catena di linee e archi consecutivi."
+ "The path must be one chain of lines and arcs that follow one another.": "Il percorso deve essere un'unica catena di linee e archi consecutivi.",
+ "Slot": "Asola",
+ "Slot: click the two centres, then set the width": "Asola: fai clic sui due centri, poi imposta la larghezza",
+ "Offset": "Offset",
+ "Offset: a copy of the closed outline the selected line, arc or circle belongs to, a given distance outside or inside it": "Offset: copia del contorno chiuso a cui appartiene la linea, l'arco o il cerchio selezionato, a una distanza data verso l'esterno o l'interno",
+ "Mirror Sketch": "Specchia schizzo",
+ "Mirror everything in the sketch about the selected line": "Specchia tutto lo schizzo rispetto alla linea selezionata",
+ "Construction Line": "Linea di costruzione",
+ "Turn the selected lines into construction lines, which are not part of a profile, or back": "Trasforma le linee selezionate in linee di costruzione, che non fanno parte di un profilo, o viceversa",
+ "Mirror: with the Select tool click the line to mirror about, usually a construction line.": "Specchia: con lo strumento Selezione fai clic sulla linea rispetto a cui specchiare, di solito una linea di costruzione.",
+ "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Offset: con lo strumento Selezione fai clic su una linea, un arco o un cerchio di un contorno chiuso.",
+ "What is selected is not part of a closed outline.": "Ciò che è selezionato non fa parte di un contorno chiuso.",
+ "Distance (mm, negative = inwards):": "Distanza (mm, negativa = verso l'interno):",
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Il contorno non può essere spostato così tanto, oppure ha uno spigolo vivo su un arco."
 }

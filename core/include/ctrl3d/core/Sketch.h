@@ -22,6 +22,9 @@ enum class SketchPlane { Front, Top, Right };
 struct SketchLine {
     Point2 a;
     Point2 b;
+    // A construction line helps to draw (an axis, a line to mirror about) and
+    // is not part of any profile or path.
+    bool construction = false;
 };
 
 struct SketchCircle {
@@ -213,6 +216,24 @@ bool filletCorner(Sketch& sketch, int line1, int line2, double radius);
 bool trimLine(Sketch& sketch, int line, const Point2& near);
 bool trimCircle(Sketch& sketch, int circle, const Point2& near);
 bool trimArc(Sketch& sketch, int arc, const Point2& near);
+
+// A straight slot: two parallel lines joined by half circles about a and b.
+// Empty when a and b coincide or the radius is not positive.
+Sketch makeSlot(const Point2& a, const Point2& b, double radius);
+
+// Adds a mirror image of every other line, circle and arc about the given
+// line. Geometry that lies on the line itself is left as it is. False for an
+// index out of range or a line without length.
+bool mirrorAbout(Sketch& sketch, int axisLine);
+
+// The closed loop that a line, circle or arc of the sketch belongs to.
+std::optional<Loop> loopThrough(const Sketch& sketch, EntityKind kind, int index);
+
+// A loop moved outwards by 'distance' (inwards when negative), as new
+// geometry: lines stay parallel, arcs keep their centre, sharp corners
+// between lines stay sharp. Nothing when the loop cannot be offset that far
+// or has a sharp corner at an arc.
+std::optional<Sketch> offsetLoop(const Loop& loop, double distance);
 
 // Moves the geometry so that every constraint and dimension holds, changing
 // it as little as possible. Line ends that coincide stay together, and points

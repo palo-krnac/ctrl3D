@@ -252,6 +252,8 @@ QWidget* MainWindow::buildRibbon() {
                              tr("Arc: centre, start and end; move the mouse to set the direction"));
     m_trimAction = makeAction("trim", "scissors", tr("Trim"),
                               tr("Trim: click the part of a line, arc or circle that should go"));
+    m_slotAction = makeAction("slot", "slot", tr("Slot"),
+                              tr("Slot: click the two centres, then set the width"));
     m_dimensionAction = makeAction("smart-dimension", "dimensions", tr("Smart Dimension"),
         tr("Dimension: click a line, a circle or two points, then place the text and enter the "
            "value"));
@@ -271,6 +273,7 @@ QWidget* MainWindow::buildRibbon() {
                  {m_circleAction, Viewport::SketchTool::Circle},
                  {m_arcAction, Viewport::SketchTool::Arc},
                  {m_trimAction, Viewport::SketchTool::Trim},
+                 {m_slotAction, Viewport::SketchTool::Slot},
                  {m_dimensionAction, Viewport::SketchTool::Dimension}};
     for (const auto& item : tools) {
         item.action->setCheckable(true);
@@ -361,11 +364,26 @@ QWidget* MainWindow::buildRibbon() {
     sketch->addAction(m_rectangleAction);
     sketch->addAction(m_circleAction);
     sketch->addAction(m_arcAction);
+    sketch->addAction(m_slotAction);
     sketch->addAction(m_trimAction);
     QAction* sketchFillet = makeAction("corner-fillet", "sketch-fillet", tr("Corner Fillet"),
         tr("Round a sketch corner: select two lines that meet (the second with Shift)"));
     connect(sketchFillet, &QAction::triggered, this, &MainWindow::filletSketchCorner);
     sketch->addAction(sketchFillet);
+    QAction* offsetAction = makeAction("offset", "offset", tr("Offset"),
+        tr("Offset: a copy of the closed outline the selected line, arc or circle belongs to, "
+           "a given distance outside or inside it"));
+    connect(offsetAction, &QAction::triggered, this, &MainWindow::offsetSketch);
+    sketch->addAction(offsetAction);
+    QAction* mirrorSketchAction = makeAction("mirror-sketch", "flip-vertical", tr("Mirror Sketch"),
+        tr("Mirror everything in the sketch about the selected line"));
+    connect(mirrorSketchAction, &QAction::triggered, this, &MainWindow::mirrorSketch);
+    sketch->addAction(mirrorSketchAction);
+    QAction* constructionAction = makeAction("construction-line", "construction", tr("Construction Line"),
+        tr("Turn the selected lines into construction lines, which are not part of a profile, "
+           "or back"));
+    connect(constructionAction, &QAction::triggered, this, &MainWindow::toggleConstruction);
+    sketch->addAction(constructionAction);
     sketch->addSeparator();
     // Relations between the entities selected with the Select tool.
     const struct {
@@ -1139,6 +1157,7 @@ void MainWindow::updateActions() {
     m_circleAction->setChecked(sketching && tool == Viewport::SketchTool::Circle);
     m_arcAction->setChecked(sketching && tool == Viewport::SketchTool::Arc);
     m_trimAction->setChecked(sketching && tool == Viewport::SketchTool::Trim);
+    m_slotAction->setChecked(sketching && tool == Viewport::SketchTool::Slot);
     m_dimensionAction->setChecked(sketching && tool == Viewport::SketchTool::Dimension);
     m_undoAction->setEnabled(m_history.canUndo());
     m_redoAction->setEnabled(m_history.canRedo());
@@ -2919,6 +2938,84 @@ void MainWindow::filletSketchCorner() {
     }
     m_viewport->clearEntity();
     commitSketch(std::move(sketch));
+}
+
+// Construction lines help to draw and are left out of profiles.
+void MainWindow::toggleConstruction() {
+    const Feature* feature = m_document.find(m_activeSketch);
+    using Kind = Viewport::Entity::Kind;
+    if (feature == nullptr || !feature->sketch) {
+        return;
+    }
+    Sketch sketch = *feature->sketch;
+    bool any = false;
+    for (const Viewport::Entity& entity : {m_viewport->selectedEntity(), m_viewport->secondEntity()}) {
+        if (entity.kind == Kind::Line && entity.index >= 0 &&
+            entity.index < static_cast<int>(sketch.lines.size())) {
+            ctrl3d::core::SketchLine& line = sketch.lines[static_cast<std::size_t>(entity.index)];
+            line.construction = !line.construction;
+            any = true;
+        }
+    }
+    if (!any) {
+        statusBar()->showMessage(tr("With the Select tool click a line first."), 6000);
+        return;
+    }
+    commitSketch(std::move(sketch));
+}
+
+void MainWindow::mirrorSketch() {
+    const Feature* feature = m_document.find(m_activeSketch);
+    const Viewport::Entity axis = m_viewport->selectedEntity();
+    if (feature == nullptr || !feature->sketch || axis.kind != Viewport::Entity::Kind::Line) {
+        statusBar()->showMessage(
+            tr("Mirror: with the Select tool click the line to mirror about, usually a construction line."),
+            7000);
+        return;
+    }
+    Sketch sketch = *feature->sketch;
+    if (!ctrl3d::core::mirrorAbout(sketch, axis.index)) {
+        return;
+    }
+    m_viewport->clearEntity();
+    // The images carry no dimensions or relations of their own.
+    execute(std::make_unique<ctrl3d::core::SetSketchCommand>(m_activeSketch, std::move(sketch)));
+}
+
+void MainWindow::offsetSketch() {
+    const Feature* feature = m_document.find(m_activeSketch);
+    using Kind = Viewport::Entity::Kind;
+    const Viewport::Entity picked = m_viewport->selectedEntity();
+    if (feature == nullptr || !feature->sketch || picked.kind == Kind::None ||
+        picked.kind == Kind::Dimension) {
+        statusBar()->showMessage(
+            tr("Offset: with the Select tool click a line, arc or circle of a closed outline."), 7000);
+        return;
+    }
+    const ctrl3d::core::EntityKind kind = picked.kind == Kind::Line     ? ctrl3d::core::EntityKind::Line
+                                          : picked.kind == Kind::Circle ? ctrl3d::core::EntityKind::Circle
+                                                                        : ctrl3d::core::EntityKind::Arc;
+    const std::optional<ctrl3d::core::Loop> loop =
+        ctrl3d::core::loopThrough(*feature->sketch, kind, picked.index);
+    if (!loop) {
+        statusBar()->showMessage(tr("What is selected is not part of a closed outline."), 7000);
+        return;
+    }
+    bool accepted = false;
+    const double distance = QInputDialog::getDouble(
+        this, tr("Offset"), tr("Distance (mm, negative = inwards):"), 2.0, -100000.0, 100000.0, 3,
+        &accepted);
+    if (!accepted || distance == 0.0) {
+        return;
+    }
+    const std::optional<Sketch> copy = ctrl3d::core::offsetLoop(*loop, distance);
+    if (!copy) {
+        statusBar()->showMessage(
+            tr("The outline cannot be offset that far, or it has a sharp corner at an arc."), 7000);
+        return;
+    }
+    m_viewport->clearEntity();
+    appendToSketch(*copy);
 }
 
 void MainWindow::appendToSketch(const Sketch& fragment) {

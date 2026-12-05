@@ -1012,3 +1012,87 @@ TEST_CASE("a profile swept along a path, and sections joined by a loft") {
     REQUIRE(result.errors.empty());
     CHECK(kernel->volume(result.shape) == Approx(30.0 / 3.0 * (400.0 + 100.0 + 200.0)).epsilon(1e-6));
 }
+
+TEST_CASE("construction lines stay out of profiles and paths") {
+    Sketch sketch;
+    addRectangle(sketch, 0, 0, 20, 10);
+    sketch.lines.push_back({{10, -5}, {10, 15}, true});  // an axis through the middle
+    REQUIRE(ctrl3d::core::findProfiles(sketch).size() == 1);
+    CHECK(ctrl3d::core::findLoops(sketch).front().points.size() == 4);
+    // As a real line it would make the sketch a branching chain.
+    Sketch path;
+    path.lines.push_back({{0, 0}, {10, 0}});
+    path.lines.push_back({{10, 0}, {10, 10}});
+    path.lines.push_back({{10, 0}, {20, 0}, true});
+    REQUIRE(ctrl3d::core::findPath(path));
+    CHECK(ctrl3d::core::findPath(path)->points.size() == 3);
+}
+
+TEST_CASE("a slot, a mirror image and an offset are made from what is drawn") {
+    using namespace ctrl3d::core;
+    const double pi = 3.14159265358979323846;
+
+    // A slot 30 long between centres, 5 in radius.
+    const Sketch slot = makeSlot({0, 0}, {30, 0}, 5);
+    REQUIRE(slot.lines.size() == 2);
+    REQUIRE(slot.arcs.size() == 2);
+    const std::vector<Profile> profiles = findProfiles(slot);
+    REQUIRE(profiles.size() == 1);
+    CHECK(std::abs(area(profiles[0].outer)) == Approx(30.0 * 10.0 + pi * 25.0).epsilon(1e-3));
+    CHECK(makeSlot({0, 0}, {0, 0}, 5).empty());
+    CHECK(makeSlot({0, 0}, {30, 0}, 0).empty());
+
+    // Mirror about a vertical construction line at x = 0.
+    Sketch half;
+    half.lines.push_back({{0, -10}, {0, 10}, true});
+    half.lines.push_back({{0, 0}, {10, 0}});
+    half.lines.push_back({{10, 0}, {10, 8}});
+    half.circles.push_back({{5, 4}, 1});
+    half.arcs.push_back({{10, 8}, {12, 8}, {10, 10}});  // a quarter turn, counter-clockwise
+    REQUIRE(mirrorAbout(half, 0));
+    REQUIRE(half.lines.size() == 5);  // the axis itself is not doubled
+    CHECK(half.lines[3].b.x == Approx(-10.0));
+    CHECK(half.lines[4].a.x == Approx(-10.0));
+    REQUIRE(half.circles.size() == 2);
+    CHECK(half.circles[1].center.x == Approx(-5.0));
+    REQUIRE(half.arcs.size() == 2);
+    CHECK(half.arcs[1].center.x == Approx(-10.0));
+    CHECK(half.arcs[1].a.y == Approx(10.0));  // the image runs the other way round
+    CHECK(half.arcs[1].b.x == Approx(-12.0));
+    CHECK_FALSE(mirrorAbout(half, 99));
+
+    // Offset of a rectangle: every side moves out by 2, the corners stay sharp.
+    Sketch box;
+    addRectangle(box, 0, 0, 20, 10);
+    const auto loop = loopThrough(box, EntityKind::Line, 2);
+    REQUIRE(loop);
+    const auto bigger = offsetLoop(*loop, 2.0);
+    REQUIRE(bigger);
+    REQUIRE(bigger->lines.size() == 4);
+    REQUIRE(findProfiles(*bigger).size() == 1);
+    CHECK(std::abs(area(findProfiles(*bigger)[0].outer)) == Approx(24.0 * 14.0));
+    const auto smaller = offsetLoop(*loop, -3.0);
+    REQUIRE(smaller);
+    CHECK(std::abs(area(findProfiles(*smaller)[0].outer)) == Approx(14.0 * 4.0));
+    CHECK_FALSE(offsetLoop(*loop, -6.0));  // more than half its height
+
+    // Offset of a slot: the lines move, the half circles grow about their centres.
+    const auto slotLoop = loopThrough(slot, EntityKind::Arc, 0);
+    REQUIRE(slotLoop);
+    const auto wider = offsetLoop(*slotLoop, 1.0);
+    REQUIRE(wider);
+    REQUIRE(wider->arcs.size() == 2);
+    REQUIRE(findProfiles(*wider).size() == 1);
+    CHECK(std::abs(area(findProfiles(*wider)[0].outer)) == Approx(30.0 * 12.0 + pi * 36.0).epsilon(1e-3));
+    CHECK_FALSE(offsetLoop(*slotLoop, -5.0));  // the half circles would vanish
+
+    // A circle, and something that is in no loop.
+    Sketch ring;
+    ring.circles.push_back({{0, 0}, 5});
+    ring.lines.push_back({{20, 0}, {30, 0}});
+    const auto circle = loopThrough(ring, EntityKind::Circle, 0);
+    REQUIRE(circle);
+    REQUIRE(offsetLoop(*circle, 2.5));
+    CHECK(offsetLoop(*circle, 2.5)->circles[0].radius == Approx(7.5));
+    CHECK_FALSE(loopThrough(ring, EntityKind::Line, 0));
+}

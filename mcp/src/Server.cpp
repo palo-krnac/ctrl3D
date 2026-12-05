@@ -123,7 +123,11 @@ struct Server::Impl {
             const core::Sketch& sketch = *feature.sketch;
             json lines = json::array();
             for (const core::SketchLine& line : sketch.lines) {
-                lines.push_back({line.a.x, line.a.y, line.b.x, line.b.y});
+                json item = {line.a.x, line.a.y, line.b.x, line.b.y};
+                if (line.construction) {
+                    item.push_back(1);
+                }
+                lines.push_back(std::move(item));
             }
             json circles = json::array();
             for (const core::SketchCircle& circle : sketch.circles) {
@@ -746,7 +750,8 @@ struct Server::Impl {
                      {"y", {{"type", "array"}, {"items", {{"type", "number"}}}}}}}}},
                  {"lines",
                   {{"type", "array"},
-                   {"description", "Each line is [x1, y1, x2, y2]"},
+                   {"description", "Each line is [x1, y1, x2, y2]; a fifth number 1 makes it a "
+                                   "construction line, which is not part of any profile"},
                    {"items", {{"type", "array"}, {"items", {{"type", "number"}}}}}}},
                  {"circles",
                   {{"type", "array"},
@@ -812,9 +817,11 @@ struct Server::Impl {
                         throw ParamError("'lines' must be an array");
                     }
                     for (const json& line : args["lines"]) {
-                        numbers(line, 4, "A line");
+                        // A fifth number that is not zero makes a construction line.
+                        numbers(line, line.is_array() && line.size() == 5 ? 5 : 4, "A line");
                         sketch.lines.push_back({{line[0].get<double>(), line[1].get<double>()},
-                                                {line[2].get<double>(), line[3].get<double>()}});
+                                                {line[2].get<double>(), line[3].get<double>()},
+                                                line.size() == 5 && line[4].get<double>() != 0.0});
                     }
                 }
                 if (args.contains("circles")) {
