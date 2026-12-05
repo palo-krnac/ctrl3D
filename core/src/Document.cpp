@@ -5,6 +5,47 @@
 
 namespace ctrl3d::core {
 
+std::optional<SketchFrame> planeFrameOf(const Feature& feature) {
+    if (feature.type != FeatureType::Plane) {
+        return std::nullopt;
+    }
+    const auto triple = [&](const char* prefix, std::array<double, 3>& out) {
+        const char* axes[] = {"X", "Y", "Z"};
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto found = feature.params.find(std::string(prefix) + axes[i]);
+            if (found == feature.params.end()) {
+                return false;
+            }
+            out[i] = found->second;
+        }
+        return true;
+    };
+    std::array<double, 3> origin{}, x{}, y{};
+    if (triple("origin", origin) && triple("x", x) && triple("y", y)) {
+        return makeFrame(origin, x, y);
+    }
+    Sketch base;
+    if (feature.name == "Top Plane") {
+        base.plane = SketchPlane::Top;
+    } else if (feature.name == "Right Plane") {
+        base.plane = SketchPlane::Right;
+    } else if (feature.name != "Front Plane") {
+        return std::nullopt;
+    }
+    return frameOf(base);
+}
+
+std::map<std::string, double> planeParams(const SketchFrame& frame) {
+    std::map<std::string, double> params;
+    const char* axes[] = {"X", "Y", "Z"};
+    for (std::size_t i = 0; i < 3; ++i) {
+        params[std::string("origin") + axes[i]] = frame.origin[i];
+        params[std::string("x") + axes[i]] = frame.x[i];
+        params[std::string("y") + axes[i]] = frame.y[i];
+    }
+    return params;
+}
+
 std::string_view toString(FeatureType type) {
     switch (type) {
         case FeatureType::Origin:  return "Origin";

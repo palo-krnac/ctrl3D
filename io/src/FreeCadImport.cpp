@@ -522,8 +522,7 @@ struct ConvertedSketch {
     std::optional<Axis> global[3];
 };
 
-// Converts a sketch that lies on a plane parallel to a base plane and is
-// made of lines, circles and arcs. Construction geometry is dropped.
+// Converts a sketch made of lines, circles and arcs. Construction geometry is dropped.
 bool convertSketch(const FcObject& object, ConvertedSketch& out) {
     using core::ConstraintType;
     using core::Point2;
@@ -542,13 +541,24 @@ bool convertSketch(const FcObject& object, ConvertedSketch& out) {
             axis = k;
         }
     }
-    if (axis < 0) {
-        return false;  // a slanted plane
-    }
-    // The axes of our plane; see core::SketchPlane.
-    double px[3] = {1, 0, 0}, py[3] = {0, 1, 0};
+    // The axes of our plane; see core::SketchPlane. 'base' is where our
+    // sketch origin sits and 'normal' is our plane normal.
+    double px[3] = {1, 0, 0}, py[3] = {0, 1, 0}, base[3] = {0, 0, 0}, normal[3] = {0, 0, 0};
     core::Sketch& sketch = out.sketch;
-    if (axis == 2) {
+    if (axis < 0) {
+        // A slanted plane: the sketch keeps FreeCAD's own frame.
+        sketch.frame = core::makeFrame({origin[0], origin[1], origin[2]}, {u[0], u[1], u[2]},
+                                       {v[0], v[1], v[2]});
+        if (!sketch.frame) {
+            return false;
+        }
+        for (int k = 0; k < 3; ++k) {
+            px[k] = sketch.frame->x[static_cast<std::size_t>(k)];
+            py[k] = sketch.frame->y[static_cast<std::size_t>(k)];
+            base[k] = origin[k];
+            normal[k] = sketch.frame->normal[static_cast<std::size_t>(k)];
+        }
+    } else if (axis == 2) {
         sketch.plane = core::SketchPlane::Front;
     } else if (axis == 1) {
         sketch.plane = core::SketchPlane::Top;
@@ -559,15 +569,20 @@ bool convertSketch(const FcObject& object, ConvertedSketch& out) {
         px[0] = 0;
         px[2] = -1;
     }
-    sketch.offset = origin[axis];
-    out.normalSign = n[axis] > 0.0 ? 1.0 : -1.0;
+    if (axis >= 0) {
+        sketch.offset = origin[axis];
+        out.normalSign = n[axis] > 0.0 ? 1.0 : -1.0;
+        base[axis] = origin[axis];
+        normal[axis] = 1.0;
+    }
     const bool reflected = out.normalSign < 0.0;
     const auto dot = [](const double a[3], const double b[3]) {
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     };
     const auto toPlane = [&](double x, double y) {
-        const double p[3] = {origin[0] + x * u[0] + y * v[0], origin[1] + x * u[1] + y * v[1],
-                             origin[2] + x * u[2] + y * v[2]};
+        const double p[3] = {origin[0] + x * u[0] + y * v[0] - base[0],
+                             origin[1] + x * u[1] + y * v[1] - base[1],
+                             origin[2] + x * u[2] + y * v[2] - base[2]};
         return Point2{dot(p, px), dot(p, py)};
     };
     const auto axisThrough = [&](double x1, double y1, double x2, double y2) {
@@ -579,8 +594,10 @@ bool convertSketch(const FcObject& object, ConvertedSketch& out) {
     for (int i = 0; i < 3; ++i) {
         double direction[3] = {0, 0, 0};
         direction[i] = 1.0;
-        if (i != axis && std::abs(sketch.offset) < 1e-9) {
-            out.global[i] = ConvertedSketch::Axis{Point2{0, 0},
+        // An axis of the model lies in the plane when the plane passes
+        // through the model origin and the axis is square to its normal.
+        if (std::abs(dot(direction, normal)) < 1e-9 && std::abs(dot(base, normal)) < 1e-9) {
+            out.global[i] = ConvertedSketch::Axis{Point2{-dot(base, px), -dot(base, py)},
                                                   Point2{dot(direction, px), dot(direction, py)}};
         }
     }

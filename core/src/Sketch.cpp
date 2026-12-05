@@ -5,6 +5,103 @@
 #include <cstddef>
 
 namespace ctrl3d::core {
+
+std::array<double, 3> SketchFrame::point(const Point2& p, double height) const {
+    std::array<double, 3> result{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        result[i] = origin[i] + p.x * x[i] + p.y * y[i] + height * normal[i];
+    }
+    return result;
+}
+
+Point2 SketchFrame::project(const std::array<double, 3>& point) const {
+    Point2 result{0.0, 0.0};
+    for (std::size_t i = 0; i < 3; ++i) {
+        result.x += (point[i] - origin[i]) * x[i];
+        result.y += (point[i] - origin[i]) * y[i];
+    }
+    return result;
+}
+
+double SketchFrame::height(const std::array<double, 3>& point) const {
+    double result = 0.0;
+    for (std::size_t i = 0; i < 3; ++i) {
+        result += (point[i] - origin[i]) * normal[i];
+    }
+    return result;
+}
+
+std::optional<SketchFrame> makeFrame(const std::array<double, 3>& origin,
+                                     const std::array<double, 3>& x,
+                                     const std::array<double, 3>& y) {
+    const auto dot = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    };
+    const auto unit = [&](std::array<double, 3>& v) {
+        const double length = std::sqrt(dot(v, v));
+        if (length < 1e-12) {
+            return false;
+        }
+        for (double& value : v) {
+            value /= length;
+        }
+        return true;
+    };
+    SketchFrame frame;
+    frame.origin = origin;
+    frame.x = x;
+    if (!unit(frame.x)) {
+        return std::nullopt;
+    }
+    const double along = dot(y, frame.x);
+    frame.y = {y[0] - along * frame.x[0], y[1] - along * frame.x[1], y[2] - along * frame.x[2]};
+    if (!unit(frame.y)) {
+        return std::nullopt;
+    }
+    frame.normal = {frame.x[1] * frame.y[2] - frame.x[2] * frame.y[1],
+                    frame.x[2] * frame.y[0] - frame.x[0] * frame.y[2],
+                    frame.x[0] * frame.y[1] - frame.x[1] * frame.y[0]};
+    return frame;
+}
+
+std::optional<SketchFrame> frameOnPlane(const std::array<double, 3>& point,
+                                        const std::array<double, 3>& normal) {
+    const double length =
+        std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+    if (length < 1e-12) {
+        return std::nullopt;
+    }
+    const std::array<double, 3> n = {normal[0] / length, normal[1] / length, normal[2] / length};
+    const double distance = point[0] * n[0] + point[1] * n[1] + point[2] * n[2];
+    // Level: Z cross n. A plane square to Z has no level direction of its
+    // own, so the model's X serves.
+    std::array<double, 3> x = {-n[1], n[0], 0.0};
+    if (std::hypot(x[0], x[1]) < 1e-9) {
+        x = {1.0, 0.0, 0.0};
+    }
+    const std::array<double, 3> y = {n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2],
+                                     n[0] * x[1] - n[1] * x[0]};
+    return makeFrame({n[0] * distance, n[1] * distance, n[2] * distance}, x, y);
+}
+
+SketchFrame frameOf(const Sketch& sketch) {
+    if (sketch.frame) {
+        return *sketch.frame;
+    }
+    SketchFrame frame;  // Front
+    if (sketch.plane == SketchPlane::Top) {
+        frame.y = {0, 0, -1};
+        frame.normal = {0, 1, 0};
+    } else if (sketch.plane == SketchPlane::Right) {
+        frame.x = {0, 0, -1};
+        frame.normal = {1, 0, 0};
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        frame.origin[i] = frame.normal[i] * sketch.offset;
+    }
+    return frame;
+}
+
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;

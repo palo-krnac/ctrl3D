@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <optional>
 #include <vector>
 
 namespace ctrl3d::core {
@@ -90,6 +92,35 @@ struct SketchConstraint {
     }
 };
 
+// Where a sketch lies in the model: the point its origin sits at, its two
+// axes and its normal (x cross y), all unit length.
+struct SketchFrame {
+    std::array<double, 3> origin = {0, 0, 0};
+    std::array<double, 3> x = {1, 0, 0};
+    std::array<double, 3> y = {0, 1, 0};
+    std::array<double, 3> normal = {0, 0, 1};
+
+    // The model point of a sketch point, 'height' above the plane.
+    std::array<double, 3> point(const Point2& p, double height = 0.0) const;
+    // The sketch coordinates of a model point, and its height above the plane.
+    Point2 project(const std::array<double, 3>& point) const;
+    double height(const std::array<double, 3>& point) const;
+
+    bool operator==(const SketchFrame&) const = default;
+};
+
+// A frame with the given origin and axes: x is made unit length, y is made
+// square to it, the normal follows. Nothing when the axes do not span a plane.
+std::optional<SketchFrame> makeFrame(const std::array<double, 3>& origin,
+                                     const std::array<double, 3>& x,
+                                     const std::array<double, 3>& y);
+
+// The frame of a plane given by a point and its normal, for a sketch on an
+// inclined face: the model origin drops onto the sketch origin, x runs level
+// (square to the model's Z) and y points up the slope.
+std::optional<SketchFrame> frameOnPlane(const std::array<double, 3>& point,
+                                        const std::array<double, 3>& normal);
+
 // 2D geometry of one sketch feature, in millimetres.
 struct Sketch {
     SketchPlane plane = SketchPlane::Front;
@@ -99,6 +130,9 @@ struct Sketch {
     // True when the sketch was drawn on a face that looks against the plane
     // normal; material is then added against the normal.
     bool flipped = false;
+    // An inclined plane. When set, it is the plane of the sketch and 'plane'
+    // and 'offset' are not used.
+    std::optional<SketchFrame> frame;
     std::vector<SketchLine> lines;
     std::vector<SketchCircle> circles;
     std::vector<SketchArc> arcs;
@@ -106,6 +140,9 @@ struct Sketch {
 
     bool empty() const { return lines.empty() && circles.empty() && arcs.empty(); }
 };
+
+// Where the sketch lies: its base plane moved by its offset, or its own frame.
+SketchFrame frameOf(const Sketch& sketch);
 
 // How a loop gets from one of its points to the next.
 struct LoopEdge {

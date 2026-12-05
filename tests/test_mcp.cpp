@@ -1,3 +1,4 @@
+#include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -359,6 +360,41 @@ TEST_CASE("an agent can repeat and mirror features") {
         }
     }
     CHECK(found);
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+}
+
+TEST_CASE("an agent can sketch on an inclined plane") {
+    Server server;
+    const json plane = call(server, "add_plane", {{"base", "Top"}, {"offset", 25}});
+    CHECK(plane["type"] == "Plane");
+    CHECK(plane["frame"]["origin"][1] == 25.0);
+    CHECK(plane["frame"]["normal"][1] == 1.0);
+
+    const json slope = call(server, "add_plane",
+                            {{"frame", {{"origin", {0, 0, 10}}, {"x", {0, 2, 0}}, {"y", {-1, 0, 1}}}}});
+    const json sketch = call(server, "add_sketch",
+                             {{"frame", {{"origin", slope["frame"]["origin"]},
+                                         {"x", slope["frame"]["x"]},
+                                         {"y", slope["frame"]["y"]}}},
+                              {"circles", {{0, 0, 5}}}});
+    CHECK(sketch["sketch"]["plane"] == "Inclined");
+    CHECK(sketch["sketch"]["frame"]["x"][1] == 1.0);  // made unit length
+    CHECK(sketch["sketch"]["frame"]["normal"][0].get<double>() == Catch::Approx(std::sqrt(0.5)));
+
+    // Neither a plane nor a frame.
+    CHECK(rpc(server, "tools/call",
+              {{"name", "add_sketch"}, {"arguments", {{"circles", {{0, 0, 5}}}}}})
+              .contains("error"));
+
+    // The frame survives saving and opening.
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "ctrl3d_slope.ctrl3d";
+    call(server, "save_document", {{"path", file.generic_string()}});
+    call(server, "new_document");
+    const json opened = call(server, "open_document", {{"path", file.generic_string()}});
+    const json& last = opened["features"][opened["features"].size() - 1];
+    CHECK(last["sketch"]["plane"] == "Inclined");
+    CHECK(last["sketch"]["frame"]["origin"][2] == 10.0);
     std::error_code ignored;
     std::filesystem::remove(file, ignored);
 }

@@ -147,13 +147,19 @@ json sketchJson(const Sketch& sketch) {
         }
         constraints.push_back(std::move(item));
     }
-    return {{"plane", planeName(sketch.plane)},
-            {"offset", sketch.offset},
-            {"flipped", sketch.flipped},
-            {"lines", std::move(lines)},
-            {"circles", std::move(circles)},
-            {"arcs", std::move(arcs)},
-            {"constraints", std::move(constraints)}};
+    json result = {{"plane", planeName(sketch.plane)},
+                   {"offset", sketch.offset},
+                   {"flipped", sketch.flipped},
+                   {"lines", std::move(lines)},
+                   {"circles", std::move(circles)},
+                   {"arcs", std::move(arcs)},
+                   {"constraints", std::move(constraints)}};
+    if (sketch.frame) {
+        result["frame"] = {{"origin", sketch.frame->origin},
+                           {"x", sketch.frame->x},
+                           {"y", sketch.frame->y}};
+    }
+    return result;
 }
 
 Sketch sketchFrom(const json& value) {
@@ -161,6 +167,15 @@ Sketch sketchFrom(const json& value) {
     sketch.plane = planeFrom(value.at("plane").get<std::string>());
     sketch.offset = value.value("offset", 0.0);
     sketch.flipped = value.value("flipped", false);
+    if (value.contains("frame")) {
+        const json& frame = value.at("frame");
+        sketch.frame = core::makeFrame(frame.at("origin").get<std::array<double, 3>>(),
+                                       frame.at("x").get<std::array<double, 3>>(),
+                                       frame.at("y").get<std::array<double, 3>>());
+        if (!sketch.frame) {
+            throw FormatError("the axes of a sketch plane do not span a plane");
+        }
+    }
     for (const json& line : value.value("lines", json::array())) {
         if (!line.is_array() || line.size() != 4) {
             throw FormatError("a sketch line needs four numbers");
