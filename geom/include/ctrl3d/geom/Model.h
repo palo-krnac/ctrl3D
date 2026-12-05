@@ -19,7 +19,17 @@ inline constexpr const char* kParamSketch = "sketch";
 inline constexpr const char* kParamDepth = "depth";
 inline constexpr const char* kParamFlip = "flip";        // Extrude, Cut: 1 reverses the direction
 inline constexpr const char* kParamThrough = "through";  // Cut: 1 cuts through everything
-// Extrude, Cut: 1 spreads the depth evenly to both sides of the sketch plane.
+// Revolve: the angle in degrees (360 by default); the axis as a point and a
+// direction in sketch coordinates; "cut" = 1 removes material instead of
+// adding it. "flip" turns the other way round the axis and "symmetric"
+// spreads the angle to both sides of the sketch plane.
+inline constexpr const char* kParamAngle = "angle";
+inline constexpr const char* kParamAxisX = "axisX";
+inline constexpr const char* kParamAxisY = "axisY";
+inline constexpr const char* kParamAxisDirX = "axisDirX";
+inline constexpr const char* kParamAxisDirY = "axisDirY";
+inline constexpr const char* kParamRevolveCut = "cut";
+// Extrude, Cut, Revolve: 1 spreads the depth evenly to both sides of the sketch plane.
 inline constexpr const char* kParamSymmetric = "symmetric";
 inline constexpr const char* kParamRadius = "radius";      // Fillet
 inline constexpr const char* kParamDistance = "distance";  // Chamfer

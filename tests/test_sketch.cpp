@@ -318,3 +318,81 @@ TEST_CASE("a solved sketch with a rounded corner still extrudes") {
     CHECK(kernel->volume(result.shape) == Approx(area * 10.0).epsilon(1e-5));
     CHECK(ctrl3d::core::radiusOf(sketch.arcs[0]) == Approx(9.3).margin(1e-5));
 }
+
+TEST_CASE("a profile revolved about an axis makes a ring, a part of one, or a groove") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    // A 10 x 5 rectangle, 10 mm away from the sketch's Y axis.
+    Document doc;
+    Feature section;
+    section.type = FeatureType::Sketch;
+    section.sketch = Sketch{};
+    addRectangle(*section.sketch, 10, 0, 20, 5);
+    const FeatureId sectionId = doc.addFeature(section);
+    const double ring = pi * (20.0 * 20.0 - 10.0 * 10.0) * 5.0;
+
+    const FeatureId revolveId = doc.addFeature(
+        FeatureType::Revolve, "", {{"sketch", static_cast<double>(sectionId)}});  // a full turn about Y
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(ring).epsilon(1e-6));
+
+    // A quarter of it, one way, the other way and to both sides: the same
+    // volume, in different places.
+    for (const char* option : {"", "flip", "symmetric"}) {
+        std::map<std::string, double> params = {{"sketch", static_cast<double>(sectionId)}, {"angle", 90.0}};
+        if (*option != 0) {
+            params[option] = 1.0;
+        }
+        REQUIRE(doc.setParams(revolveId, params));
+        result = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(result.errors.empty());
+        const auto properties = kernel->properties(result.shape);
+        CHECK(properties.volume == Approx(ring / 4.0).epsilon(1e-6));
+        if (std::string(option) == "symmetric") {
+            CHECK(properties.center[2] == Approx(0.0).margin(1e-6));  // evenly about the sketch plane
+        } else {
+            CHECK(std::abs(properties.center[2]) > 1.0);
+        }
+    }
+
+    // About a line beside the profile instead: x = 30, so the ring is bigger.
+    REQUIRE(doc.setParams(revolveId, {{"sketch", static_cast<double>(sectionId)},
+                                      {"axisX", 30.0}, {"axisDirX", 0.0}, {"axisDirY", 1.0}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(ring).epsilon(1e-6));  // radii 10..20 again, mirrored
+
+    // A profile across the axis cannot be revolved.
+    Document crossing;
+    Feature across;
+    across.type = FeatureType::Sketch;
+    across.sketch = Sketch{};
+    addRectangle(*across.sketch, -5, 0, 5, 5);
+    const FeatureId acrossId = crossing.addFeature(across);
+    crossing.addFeature(FeatureType::Revolve, "", {{"sketch", static_cast<double>(acrossId)}});
+    CHECK_FALSE(ctrl3d::geom::buildModel(*kernel, crossing).errors.empty());
+
+    // A groove: a shaft of radius 20, then a 4 x 4 notch revolved out of its rim.
+    Document shaft;
+    Feature blank;
+    blank.type = FeatureType::Sketch;
+    blank.sketch = Sketch{};
+    addRectangle(*blank.sketch, 0, 0, 20, 30);
+    const FeatureId blankId = shaft.addFeature(blank);
+    shaft.addFeature(FeatureType::Revolve, "", {{"sketch", static_cast<double>(blankId)}});
+    Feature notch;
+    notch.type = FeatureType::Sketch;
+    notch.sketch = Sketch{};
+    addRectangle(*notch.sketch, 16, 10, 20, 14);
+    const FeatureId notchId = shaft.addFeature(notch);
+    shaft.addFeature(FeatureType::Revolve, "",
+                     {{"sketch", static_cast<double>(notchId)}, {"cut", 1.0}});
+    result = ctrl3d::geom::buildModel(*kernel, shaft);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) ==
+          Approx(pi * 400.0 * 30.0 - pi * (400.0 - 256.0) * 4.0).epsilon(1e-6));
+}

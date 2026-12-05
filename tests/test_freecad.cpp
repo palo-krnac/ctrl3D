@@ -642,3 +642,68 @@ TEST_CASE("an imported body rebuilds into the same solid with the real kernel") 
     }
     std::filesystem::remove_all(folder, ignored);
 }
+
+TEST_CASE("revolutions and grooves come in as revolve features") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_revolve_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+
+    const auto turnData = [](const std::string& name, const std::string& sketch,
+                             const std::string& axisObject, const std::string& axisSub, double angle) {
+        return objectData(name, property("Label", "<String value=\"" + name + "\"/>") +
+                                    property("Profile", "<LinkSub value=\"" + sketch + "\" count=\"1\"><Sub value=\"\"/></LinkSub>") +
+                                    property("ReferenceAxis", "<LinkSub value=\"" + axisObject + "\" count=\"1\"><Sub value=\"" + axisSub + "\"/></LinkSub>") +
+                                    property("Angle", "<Float value=\"" + std::to_string(angle) + "\"/>") +
+                                    property("Midplane", "<Bool value=\"false\"/>") +
+                                    property("Reversed", "<Bool value=\"false\"/>") +
+                                    property("Shape", "<Part file=\"" + name + ".Shape.brp\"/>"));
+    };
+    const std::string document =
+        "<Document>" +
+        objectList({{"PartDesign::Body", "Body"}, {"Sketcher::SketchObject", "Sketch"},
+                    {"PartDesign::Revolution", "Revolution"},
+                    {"Sketcher::SketchObject", "Sketch001"}, {"PartDesign::Groove", "Groove"}}) +
+        "<ObjectData>" + bodyData({"Sketch", "Revolution", "Sketch001", "Groove"}, "Groove") +
+        sketchData("Sketch", placement(0, 0, 0), rectangleGeometry(10, 0, 20, 30)) +
+        turnData("Revolution", "Sketch", "Sketch", "V_Axis", 360) +
+        sketchData("Sketch001", placement(0, 0, 0),
+                   rectangleGeometry(18, 10, 20, 14) + lineGeometry(0, 5, 0, 25, true)) +
+        turnData("Groove", "Sketch001", "Sketch001", "Axis0", 90) + "</ObjectData></Document>";
+    writeFile(folder / "shaft.FCStd",
+              makeZip({{"Document.xml", document}, {"Body.Shape.brp", kShape},
+                       {"Revolution.Shape.brp", kShape}, {"Groove.Shape.brp", kShape}}));
+
+    const io::SolidCheck always = [](const core::Document&, const std::string&) { return true; };
+    core::Document assembly;
+    std::vector<std::string> warnings;
+    std::string error;
+    io::FreeCadImportStats stats;
+    REQUIRE(io::importFreeCad((folder / "shaft.FCStd").generic_string(),
+                              (folder / "shaft.ctrl3dasm").generic_string(), assembly, warnings, error,
+                              always, &stats));
+    CHECK(stats.featuresConverted == 2);
+    CHECK(stats.featuresAsSolid == 0);
+
+    core::Document part;
+    REQUIRE(io::load(assembly.components()[0].path, part, error));
+    const auto& features = part.features();
+    REQUIRE(features.size() == core::Document::kBaseFeatureCount + 4);
+    const core::Feature& revolution = features[core::Document::kBaseFeatureCount + 1];
+    CHECK(revolution.type == core::FeatureType::Revolve);
+    CHECK(revolution.params.at("angle") == Approx(360.0));
+    CHECK(revolution.params.at("axisX") == Approx(0.0));
+    CHECK(revolution.params.at("axisDirX") == Approx(0.0));
+    CHECK(revolution.params.at("axisDirY") == Approx(1.0));
+    CHECK(revolution.params.count("cut") == 0);
+    const core::Feature& groove = features[core::Document::kBaseFeatureCount + 3];
+    CHECK(groove.type == core::FeatureType::Revolve);
+    CHECK(groove.params.at("cut") == Approx(1.0));
+    CHECK(groove.params.at("angle") == Approx(90.0));
+    // The axis is the construction line, which is not part of the profile.
+    CHECK(groove.params.at("axisY") == Approx(5.0));
+    CHECK(groove.params.at("axisDirY") == Approx(20.0));
+    CHECK(features[core::Document::kBaseFeatureCount + 2].sketch->lines.size() == 4);
+    std::filesystem::remove_all(folder, ignored);
+}

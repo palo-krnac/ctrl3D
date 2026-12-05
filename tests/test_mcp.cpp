@@ -291,3 +291,29 @@ TEST_CASE("an agent can mate two components") {
     doc = call(server, "undo");
     CHECK(doc["mates"].size() == 1);
 }
+
+TEST_CASE("an agent can revolve a sketch") {
+    Server server;
+    const json sketch = call(server, "add_sketch",
+                             {{"plane", "Front"},
+                              {"lines", {{10, 0, 20, 0}, {20, 0, 20, 30}, {20, 30, 10, 30}, {10, 30, 10, 0}}}});
+    const json turned = call(server, "revolve", {{"sketch", sketch["id"]}});
+    CHECK(turned["feature"]["type"] == "Revolve");
+    CHECK(turned["feature"]["params"].count("angle") == 0);  // a full turn by default
+
+    const json partial = call(server, "revolve",
+                              {{"sketch", sketch["id"]}, {"angle", 90}, {"axis", "x"},
+                               {"axis_point", {0, -5}}, {"symmetric", true}});
+    const json& params = partial["feature"]["params"];
+    CHECK(params["angle"] == 90.0);
+    CHECK(params["axisDirX"] == 1.0);
+    CHECK(params["axisY"] == -5.0);
+    CHECK(params["symmetric"] == 1.0);
+
+    callExpectingToolError(server, "revolve", {{"sketch", 9999}});
+    const json request = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                          {"params", {{"name", "revolve"},
+                                      {"arguments", {{"sketch", sketch["id"]}, {"angle", 400}}}}}};
+    const json error = json::parse(server.handleMessage(request.dump()));
+    CHECK(error.contains("error"));
+}
