@@ -44,6 +44,7 @@ public:
     geom::Shape cut(const geom::Shape& a, const geom::Shape&) override { return a; }
     geom::Shape fillet(const geom::Shape& s, const std::vector<int>&, double) override { return s; }
     geom::Shape chamfer(const geom::Shape& s, const std::vector<int>&, double) override { return s; }
+    geom::Shape shell(const geom::Shape& s, const std::vector<int>&, double, bool) override { return s; }
     double volume(const geom::Shape& s) override { return s.isNull() ? 0.0 : 1000.0; }
     geom::ShapeProperties properties(const geom::Shape& s) override {
         geom::ShapeProperties result;

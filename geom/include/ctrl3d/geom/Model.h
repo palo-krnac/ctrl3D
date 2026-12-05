@@ -41,6 +41,9 @@ inline constexpr const char* kParamCount = "count";
 inline constexpr const char* kParamSpacing = "spacing";
 inline constexpr const char* kParamCount2 = "count2";
 inline constexpr const char* kParamSpacing2 = "spacing2";
+// Shell: wall thickness in mm; "outward" = 1 grows the walls outwards.
+inline constexpr const char* kParamThickness = "thickness";
+inline constexpr const char* kParamOutward = "outward";
 inline constexpr const char* kParamRadius = "radius";      // Fillet
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
@@ -60,6 +63,7 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            repeat the solids that feature.sources (extrudes, cuts,
 //            revolves, other patterns) added or removed. A Mirror without
 //            sources mirrors the whole body and unites the halves.
+//   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 BuildResult buildModel(Kernel& kernel, const core::Document& document);
 
