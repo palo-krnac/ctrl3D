@@ -147,6 +147,10 @@ Na karte **Zostava** sú väzby **Zhodné** (dve rovné plochy na seba), **Vzdia
 
 Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýbajú väzby rovnobežne, kolmo, uhol a dotyčnica, a hrany či body ako miesta väzby.
 
+Ďalšie väzby len natáčajú: **Rovnobežné**, **Kolmé** a **Uhol** (uhol medzi normálami rovných plôch alebo osami valcových). Komponent pri nich ostáva voľný v posune.
+
+**Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty ako telesá na svojich miestach do jedného súboru. Názvy komponentov a štruktúra podzostáv sa do STEP zatiaľ neprenášajú.
+
 ### Import z FreeCADu
 
 **Súbor → Importovať FreeCAD (.FCStd)** prevedie dokument FreeCADu na zostavu. Každé viditeľné teleso sa stane komponentom na mieste, kde bolo vo FreeCADe; tvary sa uložia ako B-rep súbory do priečinka `<názov>.parts` vedľa zostavy. Podporené sú kontajnery `App::Part`, vstavaný workbench Assembly (od verzie 1.0), Assembly3, Assembly4 a A2plus, odkazy `App::Link` vrátane odkazov na iné `.FCStd` súbory (viac odkazov na jeden diel = viac inštancií jedného súboru).

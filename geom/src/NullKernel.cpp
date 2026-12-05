@@ -63,6 +63,7 @@ public:
         return {};
     }
     Shape transformed(const Shape&, const core::Transform&) override { return {}; }
+    Shape compound(const std::vector<Shape>&) override { return {}; }
     Shape fuse(const Shape&, const Shape&) override { return {}; }
     Shape cut(const Shape&, const Shape&) override { return {}; }
     Shape fillet(const Shape&, const std::vector<int>&, double) override { return {}; }

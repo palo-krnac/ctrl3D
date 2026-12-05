@@ -68,6 +68,29 @@ Transform Transform::inverse() const {
     return out;
 }
 
+const char* toString(Mate::Type type) {
+    switch (type) {
+        case Mate::Type::Coincident:    return "Coincident";
+        case Mate::Type::Distance:      return "Distance";
+        case Mate::Type::Concentric:    return "Concentric";
+        case Mate::Type::Parallel:      return "Parallel";
+        case Mate::Type::Perpendicular: return "Perpendicular";
+        case Mate::Type::Angle:         return "Angle";
+    }
+    return "Coincident";
+}
+
+bool mateTypeFromString(const std::string& text, Mate::Type& type) {
+    for (const Mate::Type each : {Mate::Type::Coincident, Mate::Type::Distance, Mate::Type::Concentric,
+                                  Mate::Type::Parallel, Mate::Type::Perpendicular, Mate::Type::Angle}) {
+        if (text == toString(each)) {
+            type = each;
+            return true;
+        }
+    }
+    return false;
+}
+
 ComponentKind componentKind(const std::string& path) {
     const std::size_t dot = path.find_last_of('.');
     if (dot == std::string::npos) {

@@ -84,6 +84,9 @@ public:
     // A copy of the shape moved, turned or mirrored: the rows of 'placement'
     // are a rotation or a reflection, and a translation. Null on failure.
     virtual Shape transformed(const Shape& shape, const core::Transform& placement) = 0;
+    // Several shapes kept side by side as one, for export. Null shapes are
+    // left out; a null result when nothing is left.
+    virtual Shape compound(const std::vector<Shape>& shapes) = 0;
     // Boolean union and difference (a minus b). Null shape on failure.
     virtual Shape fuse(const Shape& a, const Shape& b) = 0;
     virtual Shape cut(const Shape& a, const Shape& b) = 0;

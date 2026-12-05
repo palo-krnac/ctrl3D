@@ -75,6 +75,11 @@ void residuals(const std::vector<Mate>& mates, const std::map<ComponentId, Trans
             for (int k = 0; k < 3; ++k) {
                 out.push_back(offset[k] - along * a.direction[k]);
             }
+        } else if (mate.type == Mate::Type::Perpendicular || mate.type == Mate::Type::Angle) {
+            // The cosine of the angle between the two directions.
+            const double degrees = mate.type == Mate::Type::Angle ? mate.angle : 90.0;
+            const double wanted = std::cos(degrees * 3.14159265358979323846 / 180.0);
+            out.push_back((dot(a.direction, b.direction) - wanted) * reach);
         } else {
             // The normals are parallel: b's has no part across a's. Which way
             // round they are is settled before the solver starts.
@@ -86,8 +91,10 @@ void residuals(const std::vector<Mate>& mates, const std::map<ComponentId, Trans
             const Vec3 other = cross(a.direction, side);
             out.push_back(dot(b.direction, side) * reach);
             out.push_back(dot(b.direction, other) * reach);
-            const double gap = mate.type == Mate::Type::Distance ? mate.distance : 0.0;
-            out.push_back(dot(sub(b.point, a.point), a.direction) - gap);
+            if (mate.type != Mate::Type::Parallel) {
+                const double gap = mate.type == Mate::Type::Distance ? mate.distance : 0.0;
+                out.push_back(dot(sub(b.point, a.point), a.direction) - gap);
+            }
         }
     }
 }
@@ -192,8 +199,9 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
         return std::find(free.begin(), free.end(), id) != free.end();
     };
     for (const Mate& mate : mates) {
-        if (mate.suppressed || mate.type == Mate::Type::Concentric) {
-            continue;
+        if (mate.suppressed || mate.type == Mate::Type::Concentric ||
+            mate.type == Mate::Type::Parallel) {
+            continue;  // either way round will do
         }
         const auto pa = placements.find(mate.a.component);
         const auto pb = placements.find(mate.b.component);
@@ -202,6 +210,27 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
         }
         const World a = place(mate.a, pa->second);
         const World b = place(mate.b, pb->second);
+        if (mate.type == Mate::Type::Perpendicular || mate.type == Mate::Type::Angle) {
+            // With the directions exactly in line the solver cannot tell
+            // which way to tip them apart: tip one a little first.
+            if (std::abs(dot(a.direction, b.direction)) < 0.9999) {
+                continue;
+            }
+            const bool tipB = isFree(mate.b.component) &&
+                              (mate.b.component != held || !isFree(mate.a.component));
+            const ComponentId tipped = tipB ? mate.b.component : mate.a.component;
+            if (!isFree(tipped)) {
+                continue;
+            }
+            Vec3 about = cross(a.direction, {1, 0, 0});
+            if (dot(about, about) < 0.1) {
+                about = cross(a.direction, {0, 1, 0});
+            }
+            about = unit(about);
+            const double x[6] = {0, 0, 0, about[0] * 0.2, about[1] * 0.2, about[2] * 0.2};
+            placements[tipped] = nudged(placements[tipped], x);
+            continue;
+        }
         const double sign = mate.aligned ? 1.0 : -1.0;  // b should look along sign * a
         const double facing = dot(a.direction, b.direction) * sign;
         if (facing >= 0.0) {
