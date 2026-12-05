@@ -42,6 +42,8 @@ Settings Settings::load() {
     settings.language = store.value("ui/language", QStringLiteral("auto")).toString();
     settings.imperial = store.value("ui/imperial", false).toBool();
     settings.contextBar = store.value("ui/contextBar", true).toBool();
+    settings.hidePlanes = store.value("display/hidePlanes", true).toBool();
+    settings.fitFirstDimension = store.value("sketch/fitFirstDimension", true).toBool();
 
     settings.rotate = loadBinding(store, "mouse/rotate", settings.rotate);
     settings.pan = loadBinding(store, "mouse/pan", settings.pan);
@@ -68,6 +70,8 @@ void Settings::save() const {
     store.setValue("ui/language", language);
     store.setValue("ui/imperial", imperial);
     store.setValue("ui/contextBar", contextBar);
+    store.setValue("display/hidePlanes", hidePlanes);
+    store.setValue("sketch/fitFirstDimension", fitFirstDimension);
 
     saveBinding(store, "mouse/rotate", rotate);
     saveBinding(store, "mouse/pan", pan);

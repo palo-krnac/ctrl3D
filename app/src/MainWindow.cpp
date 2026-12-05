@@ -31,6 +31,7 @@
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
@@ -48,6 +49,7 @@
 
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
+#include "ctrl3d/geom/Stl.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/FreeCadImport.h"
 
@@ -162,9 +164,25 @@ MainWindow::MainWindow(QWidget* parent)
             statusBar()->showMessage(tr("Sketch selected. Extrude or Cut will use it."));
         }
     });
+    connect(m_viewport, &Viewport::confirmRequested, this, &MainWindow::confirmAll);
+    connect(m_viewport, &Viewport::measuringChanged, this, [this] {
+        updateActions();
+        hideContextBar();
+    });
+    connect(m_viewport, &Viewport::measured, this,
+            [this](const QString& text) { statusBar()->showMessage(text); });
+    connect(m_viewport, &Viewport::emptyClicked, this, [this] {
+        // A click on nothing lets go of what was chosen in the tree as well.
+        if (m_activeSketch == 0 && !m_pendingMate.active) {
+            clearTreeSelection();
+            statusBar()->clearMessage();
+        }
+    });
+    connect(m_viewport, &Viewport::entitySelected, this, &MainWindow::updateConfirm);
     connect(m_viewport, &Viewport::modelDragged, this, &MainWindow::dragComponent);
     connect(m_viewport, &Viewport::modelDragFinished, this, &MainWindow::finishComponentDrag);
     connect(m_viewport, &Viewport::selectionChanged, this, [this] {
+        updateConfirm();
         if (isAssembly() && m_pendingMate.active) {
             pickForMate();
             return;
@@ -198,8 +216,11 @@ MainWindow::MainWindow(QWidget* parent)
         if (!m_refreshing) {
             updateSketchView();
             updateProperties();
+            updateConfirm();
         }
     });
+    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_tree, &QTreeWidget::customContextMenuRequested, this, &MainWindow::showTreeMenu);
 
     applySettings();
     refreshAll(true);
@@ -267,8 +288,9 @@ QWidget* MainWindow::buildRibbon() {
     m_slotAction = makeAction("slot", "slot", tr("Slot"),
                               tr("Slot: click the two centres, then set the width"));
     m_dimensionAction = makeAction("smart-dimension", "dimensions", tr("Smart Dimension"),
-        tr("Dimension: click a line, a circle or two points, then place the text and enter the "
-           "value"));
+        tr("Dimension: click a line, a circle or an arc, or two things (points, lines, circles) "
+           "for a distance or an angle, then place the text and enter the value. Outside a "
+           "sketch it measures the model: edges, corners and faces"));
     // One key each while sketching; they can be changed in the settings.
     m_lineAction->setShortcut(QKeySequence(Qt::Key_L));
     m_rectangleAction->setShortcut(QKeySequence(Qt::Key_R));
@@ -504,6 +526,9 @@ QWidget* MainWindow::buildRibbon() {
     weldments->addAction(makeStub("structural-member", "binary-tree", tr("Structural Member"), "M3"));  // placeholder
 
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
+    evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model
+    // Its key works on every tab, not only where its button is on show.
+    addAction(m_dimensionAction);
     QAction* measureAction = makeAction("measure", "ruler-measure", tr("Measure"),
         tr("Length of the selected edges, area of the selected face, distance of two edges or of "
            "an edge and a face; with nothing selected the volume, surface and centre of mass of "
@@ -633,6 +658,10 @@ void MainWindow::buildMenus() {
     QAction* step = makeAction("export-step", "file-export", tr("Export STEP…"));
     connect(step, &QAction::triggered, this, &MainWindow::exportStep);
     file->addAction(step);
+
+    QAction* stl = makeAction("export-stl", "file-export", tr("Export STL for 3D Printing…"));
+    connect(stl, &QAction::triggered, this, &MainWindow::exportStl);
+    file->addAction(stl);
 
     file->addSeparator();
     QAction* closeTab = makeAction("close-document", QString(), tr("&Close Document"));
@@ -821,7 +850,7 @@ void MainWindow::hideContextBar() {
 // face, edges, something in the sketch, a component.
 void MainWindow::showContextBar(const QPointF& position) {
     hideContextBar();
-    if (!m_settings.contextBar || m_pendingMate.active) {
+    if (!m_settings.contextBar || m_pendingMate.active || m_viewport->measuring()) {
         return;
     }
     using Kind = Viewport::Entity::Kind;
@@ -946,6 +975,7 @@ void MainWindow::showSettings() {
     m_settings.save();
     applySettings();
     hideContextBar();
+    updateSketchView();  // the base planes may be shown or hidden now
     updateProperties();  // lengths may be shown in another unit now
     m_viewport->update();
     if (remesh) {
@@ -1036,6 +1066,7 @@ void MainWindow::updateSketchView() {
         m_shownSketches.clear();
         m_viewport->setSketches({}, -1, {});
         m_viewport->setReferencePlanes({});
+        m_viewport->setBasePlanesVisible(!m_settings.hidePlanes || m_document.components().empty());
         const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
         std::vector<int> faces;
         if (!chosen.empty()) {
@@ -1102,6 +1133,15 @@ void MainWindow::updateSketchView() {
         }
     }
     m_viewport->setReferencePlanes(std::move(planes));
+    // The base planes step aside once there is something to look at, and
+    // come back while one of them is chosen in the tree.
+    bool started = !m_shape.isNull();
+    bool planeChosen = false;
+    for (const Feature& feature : m_document.features()) {
+        started = started || (feature.sketch && !feature.sketch->empty());
+        planeChosen = planeChosen || (feature.type == FeatureType::Plane && isSelected(feature.id));
+    }
+    m_viewport->setBasePlanesVisible(!m_settings.hidePlanes || !started || planeChosen);
     m_viewport->setMarkedFaces(facesOfSelection());
 }
 
@@ -1304,7 +1344,9 @@ void MainWindow::updateActions() {
     m_arcAction->setChecked(sketching && tool == Viewport::SketchTool::Arc);
     m_trimAction->setChecked(sketching && tool == Viewport::SketchTool::Trim);
     m_slotAction->setChecked(sketching && tool == Viewport::SketchTool::Slot);
-    m_dimensionAction->setChecked(sketching && tool == Viewport::SketchTool::Dimension);
+    m_dimensionAction->setChecked((sketching && tool == Viewport::SketchTool::Dimension) ||
+                                  (!sketching && m_viewport->measuring()));
+    updateConfirm();
     m_undoAction->setEnabled(m_history.canUndo());
     m_redoAction->setEnabled(m_history.canRedo());
 
@@ -1616,8 +1658,18 @@ void MainWindow::updateProperties() {
             }
         } else if (entity.kind == Kind::Dimension &&
                    entity.index < static_cast<int>(sketch.constraints.size())) {
-            QDoubleSpinBox* spin =
-                makeSpin(sketch.constraints[static_cast<std::size_t>(entity.index)].value, parent);
+            const SketchConstraint& chosen = sketch.constraints[static_cast<std::size_t>(entity.index)];
+            QDoubleSpinBox* spin = nullptr;
+            if (chosen.type == ConstraintType::Angle) {
+                spin = new QDoubleSpinBox(parent);
+                spin->setRange(0.01, 179.99);
+                spin->setDecimals(2);
+                spin->setSuffix(QStringLiteral("°"));
+                spin->setKeyboardTracking(false);
+                spin->setValue(chosen.value);
+            } else {
+                spin = makeSpin(chosen.value, parent);
+            }
             m_properties->addRow(tr("Dimension:"), spin);
             const int index = entity.index;
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, index](double value) {
@@ -2850,6 +2902,258 @@ void MainWindow::deleteSelected() {
     }
 }
 
+void MainWindow::exportStl() {
+    // A printer shows every facet, so the body is split more finely than
+    // for the screen.
+    ctrl3d::geom::Mesh mesh;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    if (isAssembly()) {
+        if (m_assemblyBuilder) {
+            mesh = m_assemblyBuilder->build(m_document, ctrl3d::geom::printQuality()).mesh;
+        }
+    } else if (!m_shape.isNull()) {
+        mesh = m_kernel->tessellate(m_shape, ctrl3d::geom::printQuality());
+    }
+    QApplication::restoreOverrideCursor();
+    if (mesh.empty()) {
+        statusBar()->showMessage(isAssembly() ? tr("Nothing to export: the assembly has no visible solids.")
+                                              : tr("Nothing to export: the model has no body."),
+                                 5000);
+        return;
+    }
+    QString suggested = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
+                                             : QFileInfo(m_filePath).completeBaseName();
+    if (!m_filePath.isEmpty()) {
+        suggested = QFileInfo(m_filePath).dir().filePath(suggested);
+    }
+    QString path = QFileDialog::getSaveFileName(this, tr("Export STL"), suggested + QStringLiteral(".stl"),
+                                                tr("STL (*.stl)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (QFileInfo(path).suffix().isEmpty()) {
+        path += QStringLiteral(".stl");
+    }
+    const bool ok = ctrl3d::geom::writeStl(mesh, path.toStdString());
+    statusBar()->showMessage(ok ? tr("Saved: %1 (%2 triangles, millimetres)")
+                                      .arg(path)
+                                      .arg(mesh.triangleCount())
+                                : tr("Export failed: %1").arg(path),
+                             8000);
+}
+
+// ---------------------------------------------------------------------------
+// Confirming, measuring, the tree menu
+
+void MainWindow::clearTreeSelection() {
+    if (m_tree->selectedItems().isEmpty()) {
+        return;
+    }
+    m_tree->clearSelection();
+    m_tree->setCurrentItem(nullptr);
+}
+
+void MainWindow::updateConfirm() {
+    const bool busy = m_activeSketch != 0 || m_viewport->measuring() ||
+                      !m_tree->selectedItems().isEmpty() || m_viewport->hasSelectedFace() ||
+                      !m_viewport->selectedEdges().empty();
+    m_viewport->setConfirmVisible(busy);
+}
+
+void MainWindow::confirmAll() {
+    hideContextBar();
+    m_pendingMate = {};
+    m_viewport->setMeasuring(false);
+    if (m_activeSketch != 0) {
+        finishSketch();
+    }
+    clearTreeSelection();
+    m_viewport->clearSelection();
+    updateSketchView();
+    updateProperties();
+    updateActions();
+    statusBar()->clearMessage();
+}
+
+void MainWindow::toggleMeasuring() {
+    const bool on = !m_viewport->measuring();
+    if (on) {
+        // The plain model, with nothing marked on it.
+        hideContextBar();
+        clearTreeSelection();
+        m_viewport->clearSelection();
+    }
+    m_viewport->setMeasuring(on);
+    if (on) {
+        statusBar()->showMessage(
+            tr("Measure: click an edge, a face or a corner; a second click gives the distance or "
+               "the angle. Esc ends."));
+    } else {
+        statusBar()->clearMessage();
+    }
+}
+
+void MainWindow::duplicateSelected() {
+    if (isAssembly()) {
+        // A copy of each chosen component, set a little aside so it can be seen.
+        const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+        if (chosen.empty()) {
+            return;
+        }
+        for (const ctrl3d::core::ComponentId id : chosen) {
+            if (const ctrl3d::core::Component* source = m_document.findComponent(id)) {
+                ctrl3d::core::Component copy = *source;
+                copy.id = 0;
+                copy.name.clear();  // named after its file again
+                copy.fixed = false;
+                m_history.execute(m_document,
+                                  std::make_unique<ctrl3d::core::AddComponentCommand>(std::move(copy)));
+            }
+        }
+        refreshAll();
+        statusBar()->showMessage(tr("Copy added in the same place. Drag it or mate it."), 6000);
+        return;
+    }
+    FeatureId last = 0;
+    for (const FeatureId id : selectedFeatures()) {
+        auto command = std::make_unique<ctrl3d::core::DuplicateFeatureCommand>(id);
+        ctrl3d::core::DuplicateFeatureCommand* raw = command.get();
+        if (m_history.execute(m_document, std::move(command))) {
+            last = raw->featureId();
+        }
+    }
+    refreshAll();
+    if (last != 0) {
+        selectFeature(last, false);
+        statusBar()->showMessage(tr("Copy added at the end of the tree."), 5000);
+    } else {
+        statusBar()->showMessage(
+            tr("Only sketches, reference planes and features made from sketches can be duplicated."),
+            6000);
+    }
+}
+
+void MainWindow::renameSelected() {
+    const Feature* feature = m_document.find(selectedFeature());
+    if (feature == nullptr) {
+        return;
+    }
+    bool accepted = false;
+    const QString name = QInputDialog::getText(this, tr("Rename"), tr("Name:"), QLineEdit::Normal,
+                                               displayName(*feature), &accepted)
+                             .trimmed();
+    if (accepted && !name.isEmpty() && name != displayName(*feature)) {
+        if (!execute(std::make_unique<ctrl3d::core::RenameFeatureCommand>(feature->id,
+                                                                          name.toStdString()))) {
+            statusBar()->showMessage(tr("This feature cannot be renamed."), 4000);
+        }
+    }
+}
+
+void MainWindow::suppressSelected(bool suppressed) {
+    bool changed = false;
+    for (const FeatureId id : selectedFeatures()) {
+        changed = m_history.execute(m_document, std::make_unique<ctrl3d::core::SuppressFeatureCommand>(
+                                                    id, suppressed)) || changed;
+    }
+    if (changed) {
+        refreshAll();
+    }
+}
+
+void MainWindow::showTreeMenu(const QPoint& position) {
+    QTreeWidgetItem* item = m_tree->itemAt(position);
+    if (item == nullptr || !item->flags().testFlag(Qt::ItemIsSelectable)) {
+        return;
+    }
+    // The menu is for the selection; a click outside it selects the item.
+    if (!item->isSelected()) {
+        m_tree->clearSelection();
+        item->setSelected(true);
+        m_tree->setCurrentItem(item);
+    }
+    QMenu menu(this);
+    const auto add = [&](const QString& icon, const QString& text, std::function<void()> run,
+                         bool enabled = true) {
+        QAction* action = menu.addAction(icon.isEmpty() ? QIcon() : Icons::get(icon), text);
+        action->setEnabled(enabled);
+        // Run once the menu has closed, so that it may rebuild the tree.
+        connect(action, &QAction::triggered, this, [this, run = std::move(run)] {
+            QMetaObject::invokeMethod(this, run, Qt::QueuedConnection);
+        });
+    };
+
+    if (isAssembly()) {
+        if (selectedComponents().empty()) {
+            if (selectedMates().empty()) {
+                return;
+            }
+            add("x", tr("Delete"), [this] { deleteSelected(); });
+            menu.exec(m_tree->viewport()->mapToGlobal(position));
+            return;
+        }
+        add("folder-open", tr("Open Component"), [this] { openComponent(); });
+        add("eye", tr("Hide / Show"), [this] { toggleComponentFlag(true); });
+        add(QString(), tr("Fixed / Free"), [this] { toggleComponentFlag(false); });
+        menu.addSeparator();
+        add("copy", tr("Duplicate"), [this] { duplicateSelected(); });
+        add("x", tr("Delete"), [this] { deleteSelected(); });
+        menu.exec(m_tree->viewport()->mapToGlobal(position));
+        return;
+    }
+
+    const std::vector<FeatureId> ids = selectedFeatures();
+    const Feature* feature = ids.empty() ? nullptr : m_document.find(ids.front());
+    if (feature == nullptr) {
+        return;
+    }
+    const auto index = m_document.indexOf(feature->id);
+    const bool base = index && *index < Document::kBaseFeatureCount;
+    const bool single = ids.size() == 1;
+    if (m_activeSketch != 0) {
+        add("check", tr("Finish Sketch"), [this] { finishSketch(); });
+        menu.addSeparator();
+    }
+    if (feature->sketch) {
+        add("pencil", tr("Edit Sketch"), [this, id = feature->id] { startSketch(id); },
+            single && feature->id != m_activeSketch);
+    } else if (feature->type == FeatureType::Plane) {
+        add("pencil", tr("Sketch on This Plane"), [this] { toggleSketch(); },
+            single && m_activeSketch == 0);
+    } else if (!base) {
+        const bool editable =
+            feature->type == FeatureType::Extrude || feature->type == FeatureType::Cut ||
+            feature->type == FeatureType::Revolve || feature->type == FeatureType::Hole ||
+            feature->type == FeatureType::LinearPattern ||
+            feature->type == FeatureType::CircularPattern || feature->type == FeatureType::Mirror;
+        add("settings", tr("Edit Feature…"), [this, id = feature->id] {
+            const auto found = m_items.find(id);
+            if (found != m_items.end()) {
+                editFeature(found->second);
+            }
+        }, single && editable && m_activeSketch == 0);
+    }
+    if (!base) {
+        bool anySuppressed = false, canDuplicate = false;
+        for (const FeatureId id : ids) {
+            const Feature* each = m_document.find(id);
+            anySuppressed = anySuppressed || (each != nullptr && each->suppressed);
+            canDuplicate = canDuplicate || ctrl3d::core::DuplicateFeatureCommand::canDuplicate(m_document, id);
+        }
+        const bool idle = m_activeSketch == 0;
+        add(QString(), tr("Rename…"), [this] { renameSelected(); }, single && idle);
+        add("copy", tr("Duplicate"), [this] { duplicateSelected(); }, canDuplicate && idle);
+        add(anySuppressed ? "eye" : QString(), anySuppressed ? tr("Unsuppress") : tr("Suppress"),
+            [this, anySuppressed] { suppressSelected(!anySuppressed); }, idle);
+        menu.addSeparator();
+        add("x", tr("Delete"), [this] { deleteSelected(); }, idle);
+    }
+    if (menu.isEmpty()) {
+        return;
+    }
+    menu.exec(m_tree->viewport()->mapToGlobal(position));
+}
+
 // ---------------------------------------------------------------------------
 // Sketching
 
@@ -2901,6 +3205,7 @@ void MainWindow::startSketch(FeatureId existing) {
     if (m_activeSketch != 0 && m_activeSketch != existing) {
         m_viewport->endSketch();
     }
+    m_viewport->setMeasuring(false);
     m_activeSketch = existing;
     m_viewport->beginSketch(*feature->sketch);
     m_viewport->setSketchTool(feature->sketch->empty() ? Viewport::SketchTool::Line
@@ -2934,6 +3239,12 @@ void MainWindow::finishSketch() {
 }
 
 void MainWindow::chooseTool(Viewport::SketchTool tool) {
+    // Outside a sketch the dimension tool measures the model.
+    if (m_activeSketch == 0 && tool == Viewport::SketchTool::Dimension &&
+        (m_viewport->measuring() || !m_viewport->mesh().empty())) {
+        toggleMeasuring();
+        return;
+    }
     if (m_activeSketch == 0) {
         toggleSketch();
         if (m_activeSketch == 0) {
@@ -3216,20 +3527,44 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
     if (feature == nullptr || !feature->sketch) {
         return;
     }
+    const double measured = dimension.value;
     bool accepted = false;
-    const QString label = dimension.type == ConstraintType::Diameter ? tr("Diameter (mm):")
-                          : dimension.type == ConstraintType::Radius ? tr("Radius (mm):")
-                          : dimension.type == ConstraintType::Length ? tr("Length (mm):")
-                                                                     : tr("Distance (mm):");
-    const double value = askLength(this, tr("Dimension"), label, dimension.value, 0.001,
-                                                 1000000.0, &accepted);
+    double value = 0.0;
+    if (dimension.type == ConstraintType::Angle) {
+        value = QInputDialog::getDouble(this, tr("Dimension"), tr("Angle (°):"), measured, 0.01,
+                                        179.99, 2, &accepted);
+    } else {
+        const QString label = dimension.type == ConstraintType::Diameter ? tr("Diameter (mm):")
+                              : dimension.type == ConstraintType::Radius ? tr("Radius (mm):")
+                              : dimension.type == ConstraintType::Length ? tr("Length (mm):")
+                                                                         : tr("Distance (mm):");
+        value = askLength(this, tr("Dimension"), label, measured, 0.001, 1000000.0, &accepted);
+    }
     if (!accepted) {
         return;
     }
     dimension.value = value;
     Sketch sketch = *feature->sketch;
+
+    // The first dimension of a new part: whatever size the shape was drawn
+    // at, the whole sketch takes the size of this dimension, and fills the view.
+    bool first = m_settings.fitFirstDimension && m_shape.isNull();
+    for (const SketchConstraint& constraint : sketch.constraints) {
+        first = first && !constraint.isDimension();
+    }
+    for (const Feature& other : m_document.features()) {
+        first = first && (other.id == m_activeSketch || !other.sketch || other.sketch->empty());
+    }
+    if (first && dimension.type != ConstraintType::Angle && measured > 1e-9) {
+        const double factor = value / measured;
+        ctrl3d::core::scaleSketch(sketch, factor);
+        dimension.label.x *= factor;
+        dimension.label.y *= factor;
+    }
     sketch.constraints.push_back(dimension);
-    commitSketch(std::move(sketch));
+    if (commitSketch(std::move(sketch)) && first) {
+        m_viewport->zoomToFit();
+    }
 }
 
 void MainWindow::editDimension(int constraintIndex) {
@@ -3241,8 +3576,12 @@ void MainWindow::editDimension(int constraintIndex) {
     Sketch sketch = *feature->sketch;
     SketchConstraint& dimension = sketch.constraints[static_cast<std::size_t>(constraintIndex)];
     bool accepted = false;
-    const double value = askLength(this, tr("Dimension"), tr("Value (mm):"),
-                                                 dimension.value, 0.001, 1000000.0, &accepted);
+    const double value =
+        dimension.type == ConstraintType::Angle
+            ? QInputDialog::getDouble(this, tr("Dimension"), tr("Angle (°):"), dimension.value, 0.01,
+                                      179.99, 2, &accepted)
+            : askLength(this, tr("Dimension"), tr("Value (mm):"), dimension.value, 0.001, 1000000.0,
+                        &accepted);
     if (accepted) {
         dimension.value = value;
         commitSketch(std::move(sketch));

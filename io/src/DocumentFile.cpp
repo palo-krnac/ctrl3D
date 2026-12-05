@@ -48,6 +48,8 @@ constexpr ConstraintName kConstraintNames[] = {
     {ConstraintType::Concentric, "Concentric"},       {ConstraintType::Tangent, "Tangent"},
     {ConstraintType::Coincident, "Coincident"},       {ConstraintType::Radius, "Radius"},
     {ConstraintType::TangentArc, "TangentArc"},       {ConstraintType::PointOnLine, "PointOnLine"},
+    {ConstraintType::Distance, "Distance"},           {ConstraintType::LineDistance, "LineDistance"},
+    {ConstraintType::Angle, "Angle"},
 };
 
 const char* constraintName(ConstraintType type) {
@@ -148,6 +150,9 @@ json sketchJson(const Sketch& sketch) {
         if (constraint.isDimension()) {
             item["value"] = constraint.value;
             item["label"] = {constraint.label.x, constraint.label.y};
+            if (constraint.sector != 0) {
+                item["sector"] = constraint.sector;
+            }
         }
         constraints.push_back(std::move(item));
     }
@@ -247,6 +252,7 @@ Sketch sketchFrom(const json& value) {
             if (label.is_array() && label.size() == 2) {
                 constraint.label = {label[0].get<double>(), label[1].get<double>()};
             }
+            constraint.sector = item.value("sector", 0) & 3;
         }
         sketch.constraints.push_back(constraint);
     }

@@ -11,4 +11,8 @@ namespace Icons {
 // name is the Tabler icon name without extension, for example "cube".
 QIcon get(const QString& name);
 
+// The same icon in one fixed colour, whatever the theme: for the few marks
+// that carry a meaning by their colour, such as the green confirm tick.
+QIcon get(const QString& name, const QColor& color);
+
 }  // namespace Icons

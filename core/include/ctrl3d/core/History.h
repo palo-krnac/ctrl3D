@@ -99,6 +99,30 @@ private:
     bool m_beforeRollback = false;
 };
 
+// Adds a copy of a sketch, a reference plane or a feature made from sketches
+// (extrude, cut, revolve, hole, sweep, loft). A feature gets copies of its
+// sketches too, so the copy can be changed without touching the original.
+// Refused for the base features and for features that only make sense on the
+// body they were made on (fillet, shell, patterns...).
+class DuplicateFeatureCommand final : public Command {
+public:
+    explicit DuplicateFeatureCommand(FeatureId id) : m_source(id) {}
+
+    std::string name() const override { return "Duplicate feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+    // Id of the copy; 0 until the command has run.
+    FeatureId featureId() const { return m_added.empty() ? 0 : m_added.back().id; }
+
+    static bool canDuplicate(const Document& document, FeatureId id);
+
+private:
+    FeatureId m_source;
+    std::vector<Feature> m_added;       // the copies, sketches first
+    std::vector<std::size_t> m_indices;  // where each one sits
+};
+
 class RenameFeatureCommand final : public Command {
 public:
     RenameFeatureCommand(FeatureId id, std::string name) : m_id(id), m_name(std::move(name)) {}

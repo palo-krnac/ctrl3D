@@ -2,6 +2,21 @@
 
 Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR znamená nové funkcie a PATCH opravy; formát súborov sa môže medzi verziami MINOR zmeniť.
 
+## Nevydané
+
+### Diely
+- Inteligentná kóta: priama vzdialenosť dvoch bodov, vzdialenosť bodu od čiary a dvoch rovnobežných čiar, uhol dvoch čiar; kóta medzi dvoma vecami vznikne kliknutím na druhú z nich.
+- Prvá kóta v novom diele prispôsobí skicu zadanému rozmeru a zobrazí ju na celé okno (dá sa vypnúť).
+- Meranie na modeli: Inteligentná kóta mimo skice meria hrany, rohy a plochy dielu aj zostavy.
+- Export STL pre 3D tlač (aj cez MCP nástroj `export_stl`).
+- Duplikovanie skice, referenčnej roviny a prvku zo skice.
+
+### Program
+- Zelená fajka v 3D okne potvrdí rozrobenú prácu a zruší výber; výber zruší aj klik do prázdna.
+- Ponuka pravého tlačidla v strome: úprava, premenovanie, duplikovanie, potlačenie, zmazanie.
+- Základné roviny sa po prvej skici skryjú (dá sa vypnúť).
+- Zobraziť všetko vycentruje model a vyplní ním okno.
+
 ## 0.1.0
 
 Prvé očíslované vydanie. Testovacie zostavenie pre Windows; Linux a macOS sa zatiaľ zostavujú len v CI.

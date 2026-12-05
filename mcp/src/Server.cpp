@@ -19,6 +19,7 @@
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
+#include "ctrl3d/geom/Stl.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/FreeCadImport.h"
 
@@ -1553,6 +1554,33 @@ struct Server::Impl {
                     throw ToolError("Writing the STEP file failed: " + path);
                 }
                 return json{{"path", path}};
+            });
+
+        add("export_stl",
+            "Writes the current body as a binary STL file in millimetres, for 3D printing. The "
+            "body is split into triangles more finely than for display. In an assembly, writes "
+            "every visible component in its place, in one file.",
+            objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() ||
+                    args["path"].get<std::string>().empty()) {
+                    throw ParamError("'path' must be a non-empty string");
+                }
+                const std::string path = args["path"].get<std::string>();
+                geom::Mesh mesh;
+                if (document.type() == DocumentType::Assembly) {
+                    mesh = assemblyBuilder.build(document, geom::printQuality()).mesh;
+                } else if (!shape.isNull()) {
+                    mesh = kernel->tessellate(shape, geom::printQuality());
+                }
+                if (mesh.empty()) {
+                    throw ToolError("There is no body to export. Build one first.");
+                }
+                if (!geom::writeStl(mesh, path)) {
+                    throw ToolError("Writing the STL file failed: " + path);
+                }
+                return json{{"path", path}, {"triangles", mesh.triangleCount()}};
             });
     }
 
