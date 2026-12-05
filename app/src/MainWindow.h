@@ -145,6 +145,7 @@ private:
     // Assemblies.
     bool isAssembly() const { return m_document.type() == ctrl3d::core::DocumentType::Assembly; }
     void newAssembly();
+    void importFreeCad();
     void insertComponents();
     void insertComponentFiles(const QStringList& paths);
     void moveComponent();

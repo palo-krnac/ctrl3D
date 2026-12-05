@@ -82,6 +82,7 @@ public:
     // Reads a B-rep file (.brep, .brp), the kernel's own exchange format;
     // FreeCAD stores its shapes this way. A null shape on failure.
     virtual Shape importBrep(const std::string& path) = 0;
+    virtual bool exportBrep(const Shape& shape, const std::string& path) = 0;
 };
 
 std::unique_ptr<Kernel> createKernel();

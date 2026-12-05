@@ -133,4 +133,10 @@ Každý otvorený diel má vlastnú záložku nad pracovnou plochou, s vlastnou 
 - **Skryť / zobraziť**, **Pevný / voľný**, **Otvoriť komponent** (otvorí jeho súbor v novej záložke; po uložení dielu sa zostava pri návrate prekreslí).
 - Klik na model vyberie komponent, ktorému plocha patrí.
 
-Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže priečinok so zostavou a dielmi sa dá presunúť. Väzby medzi komponentmi a ťahanie myšou zatiaľ nie sú. Import celých zostáv z FreeCADu (`.FCStd`) bude nasledovať; dátový model s ním počíta (komponenty z B-rep súborov, vnorené zostavy, viac inštancií jedného dielu).
+Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže priečinok so zostavou a dielmi sa dá presunúť. Väzby medzi komponentmi a ťahanie myšou zatiaľ nie sú.
+
+### Import z FreeCADu
+
+**Súbor → Importovať FreeCAD (.FCStd)** prevedie dokument FreeCADu na zostavu. Každé viditeľné teleso sa stane komponentom na mieste, kde bolo vo FreeCADe; tvary sa uložia ako B-rep súbory do priečinka `<názov>.parts` vedľa zostavy. Podporené sú kontajnery `App::Part`, vstavaný workbench Assembly (od verzie 1.0), Assembly3, Assembly4 a A2plus, odkazy `App::Link` vrátane odkazov na iné `.FCStd` súbory (viac odkazov na jeden diel = viac inštancií jedného súboru).
+
+Prenáša sa len geometria: história prvkov dielov ani väzby (joints) zostavy sa neimportujú, komponenty ostanú tam, kde boli, a sú pevné. Polia odkazov sa importujú ako jedna inštancia. Farby sa prenesú zo starších súborov; FreeCAD 1.0 ich ukladá inak a zatiaľ sa nečítajú.

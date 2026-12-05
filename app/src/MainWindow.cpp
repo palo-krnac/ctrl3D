@@ -17,6 +17,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QFont>
 #include <QFormLayout>
@@ -40,6 +41,7 @@
 
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/FreeCadImport.h"
 
 #include "Icons.h"
 #include "Theme.h"
@@ -478,6 +480,10 @@ void MainWindow::buildMenus() {
     QAction* importAction = makeAction("file", tr("&Importovať STEP…"));
     connect(importAction, &QAction::triggered, this, &MainWindow::importStep);
     file->addAction(importAction);
+
+    QAction* freecad = makeAction("assembly", tr("Importovať &FreeCAD (.FCStd)…"));
+    connect(freecad, &QAction::triggered, this, &MainWindow::importFreeCad);
+    file->addAction(freecad);
 
     QAction* step = makeAction("file-export", tr("Exportovať STEP…"));
     connect(step, &QAction::triggered, this, &MainWindow::exportStep);
@@ -1542,6 +1548,70 @@ void MainWindow::newAssembly() {
                 QString());
     statusBar()->showMessage(
         tr("Nová zostava. Vložiť komponent pridá diely, zostavy alebo STEP súbory."), 6000);
+}
+
+// A FreeCAD document becomes an assembly saved next to it: its solids as
+// B-rep files in a ".parts" folder, placed where FreeCAD had them.
+void MainWindow::importFreeCad() {
+    if (!m_kernel->isExact()) {
+        statusBar()->showMessage(tr("Import z FreeCADu vyžaduje zostavenie s Open CASCADE."), 5000);
+        return;
+    }
+    const QString source = QFileDialog::getOpenFileName(this, tr("Importovať FreeCAD"), {},
+                                                        tr("FreeCAD (*.FCStd *.fcstd)"));
+    if (source.isEmpty()) {
+        return;
+    }
+    const QFileInfo info(source);
+    QString target = QFileDialog::getSaveFileName(
+        this, tr("Uložiť zostavu ako"),
+        info.dir().filePath(info.completeBaseName() + QStringLiteral(".ctrl3dasm")),
+        tr("ctrl3D zostava (*.ctrl3dasm)"));
+    if (target.isEmpty()) {
+        return;
+    }
+    if (!target.endsWith(QStringLiteral(".ctrl3dasm"), Qt::CaseInsensitive)) {
+        target += QStringLiteral(".ctrl3dasm");
+    }
+    statusBar()->showMessage(tr("Importujem %1…").arg(source));
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::processEvents();
+    Document imported;
+    std::vector<std::string> warnings;
+    std::string error;
+    const bool ok = ctrl3d::io::importFreeCad(source.toStdString(), target.toStdString(), imported,
+                                              warnings, error);
+    QApplication::restoreOverrideCursor();
+    if (!ok) {
+        QMessageBox::warning(this, tr("Import z FreeCADu"),
+                             tr("Súbor sa nepodarilo importovať:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    const int count = static_cast<int>(imported.components().size());
+    if (isPristine()) {
+        m_viewport->endSketch();
+        m_activeSketch = 0;
+        m_document = std::move(imported);
+        m_history.clear();
+        m_filePath = target;
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+        refreshAll(true);
+        updateTitle();
+    } else {
+        addDocument(std::move(imported), target);
+    }
+    if (warnings.empty()) {
+        statusBar()->showMessage(tr("Importované komponenty: %1").arg(count), 8000);
+    } else {
+        QString text = tr("Importované komponenty: %1. Niečo sa preskočilo:").arg(count);
+        for (std::size_t i = 0; i < warnings.size() && i < 12; ++i) {
+            text += QStringLiteral("\n• ") + QString::fromStdString(warnings[i]);
+        }
+        if (warnings.size() > 12) {
+            text += tr("\n… a ďalších %1").arg(warnings.size() - 12);
+        }
+        QMessageBox::information(this, tr("Import z FreeCADu"), text);
+    }
 }
 
 std::vector<ctrl3d::core::ComponentId> MainWindow::selectedComponents() const {
