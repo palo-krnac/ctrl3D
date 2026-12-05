@@ -99,7 +99,11 @@ PointKind pointKindFrom(const std::string& name) {
 
 json pointRefJson(const PointRef& ref) {
     if (ref.kind == PointKind::Fixed) {
-        return {{"kind", pointKindName(ref.kind)}, {"index", -1}, {"at", {ref.at.x, ref.at.y}}};
+        json fixed = {{"kind", pointKindName(ref.kind)}, {"index", -1}, {"at", {ref.at.x, ref.at.y}}};
+        if (ref.model.part != ctrl3d::core::ModelRef::Part::None) {
+            fixed["model"] = {{"edge", ref.model.edge}, {"part", static_cast<int>(ref.model.part)}};
+        }
+        return fixed;
     }
     return {{"kind", pointKindName(ref.kind)}, {"index", ref.index}};
 }
@@ -114,6 +118,14 @@ PointRef pointRefFrom(const json& value) {
             throw FormatError("a fixed point needs its position");
         }
         ref.at = {at[0].get<double>(), at[1].get<double>()};
+        if (value.contains("model") && value.at("model").is_object()) {
+            const json& model = value.at("model");
+            const int part = model.value("part", 0);
+            if (part >= 1 && part <= 4) {
+                ref.model.part = static_cast<ctrl3d::core::ModelRef::Part>(part);
+                ref.model.edge = model.value("edge", -1);
+            }
+        }
     }
     return ref;
 }
@@ -167,6 +179,9 @@ json sketchJson(const Sketch& sketch) {
                    {"circles", std::move(circles)},
                    {"arcs", std::move(arcs)},
                    {"constraints", std::move(constraints)}};
+    if (sketch.supportFace >= 0) {
+        result["supportFace"] = sketch.supportFace;
+    }
     if (sketch.frame) {
         result["frame"] = {{"origin", sketch.frame->origin},
                            {"x", sketch.frame->x},
@@ -180,6 +195,7 @@ Sketch sketchFrom(const json& value) {
     sketch.plane = planeFrom(value.at("plane").get<std::string>());
     sketch.offset = value.value("offset", 0.0);
     sketch.flipped = value.value("flipped", false);
+    sketch.supportFace = value.value("supportFace", -1);
     if (value.contains("frame")) {
         const json& frame = value.at("frame");
         sketch.frame = core::makeFrame(frame.at("origin").get<std::array<double, 3>>(),
