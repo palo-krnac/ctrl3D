@@ -751,7 +751,7 @@ struct Server::Impl {
                     core::Component component;
                     component.path = args["path"].get<std::string>();
                     if (core::componentKind(component.path) == core::ComponentKind::Unknown) {
-                        throw ParamError("This kind of file cannot be placed in an assembly");
+                        throw ToolError("This kind of file cannot be placed in an assembly");
                     }
                     if (args.contains("name") && args["name"].is_string()) {
                         component.name = args["name"].get<std::string>();
