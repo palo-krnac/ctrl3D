@@ -63,19 +63,28 @@ struct MateAnchor {
 //               (or the same way when 'aligned').
 //   Distance:   as Coincident, 'distance' millimetres apart.
 //   Concentric: two round faces share their axis.
+//   Parallel, Perpendicular, Angle: only the directions count (normals of
+//               flat faces, axes of round ones): parallel, square to each
+//               other, or 'angle' degrees apart. The components stay free
+//               to slide.
 struct Mate {
-    enum class Type { Coincident, Distance, Concentric };
+    enum class Type { Coincident, Distance, Concentric, Parallel, Perpendicular, Angle };
     MateId id = 0;
     Type type = Type::Coincident;
     std::string name;
     MateAnchor a;
     MateAnchor b;
     double distance = 0.0;
+    double angle = 0.0;  // Angle only: degrees between the two directions, 0..180
     bool aligned = false;
     bool suppressed = false;
 
     bool operator==(const Mate&) const = default;
 };
+
+// The name of a mate type as it is written to files, and back.
+const char* toString(Mate::Type type);
+bool mateTypeFromString(const std::string& text, Mate::Type& type);
 
 // Moves the components that are not fixed so that every mate holds, moving
 // them as little as possible. 'held' (0 for none) is a component that should

@@ -145,7 +145,11 @@ Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže pri
 
 Na karte **Zostava** sú väzby **Zhodné** (dve rovné plochy na seba), **Vzdialenosť** (rovnobežne v zadanej vzdialenosti) a **Sústredné** (dve valcové plochy, napríklad čap a diera, na spoločnú os). Klikni na väzbu, potom na plochu jedného a na plochu druhého komponentu; druhý komponent príde k prvému. Väzby sú v strome pod **Väzby**; po kliknutí na väzbu sa v paneli Parametre dá zmeniť vzdialenosť, otočiť plochy rovnakým smerom alebo väzbu potlačiť, klávesom Delete ju zmažeš.
 
-Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýbajú väzby rovnobežne, kolmo, uhol a dotyčnica, a hrany či body ako miesta väzby.
+Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýba väzba dotyčnica a hrany či body ako miesta väzby.
+
+Ďalšie väzby len natáčajú: **Rovnobežné**, **Kolmé** a **Uhol** (uhol medzi normálami rovných plôch alebo osami valcových). Komponent pri nich ostáva voľný v posune.
+
+**Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty ako telesá na svojich miestach do jedného súboru. Názvy komponentov a štruktúra podzostáv sa do STEP zatiaľ neprenášajú.
 
 ### Import z FreeCADu
 

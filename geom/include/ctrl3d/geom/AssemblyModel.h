@@ -38,12 +38,17 @@ public:
     AssemblyBuilder(Kernel& kernel, DocumentLoader loader);
 
     AssemblyResult build(const core::Document& assembly, const MeshQuality& quality = {});
+    // The visible components as exact solids, each in its place, kept side by
+    // side as one shape for export. Null when there is nothing to export or
+    // the kernel is not exact; 'errors' receives what could not be read.
+    Shape solids(const core::Document& assembly, std::vector<std::string>& errors);
     // Forgets every loaded file, for a full reload.
     void clear();
 
 private:
     struct Source {
         Mesh mesh;
+        Shape shape;  // the exact solid; a sub-assembly's solids side by side
         double volume = 0.0;
         double massGrams = 0.0;
         std::string error;
@@ -55,6 +60,9 @@ private:
                core::ComponentId topLevel, std::uint32_t inheritedColor,
                const MeshQuality& quality, int depth, AssemblyResult& result);
 
+    Shape solidsOf(const core::Document& assembly, int depth, std::vector<std::string>* errors);
+
+    MeshQuality m_quality;  // of the last build, so an export reuses its cache
     Kernel& m_kernel;
     DocumentLoader m_loader;
     std::map<std::string, Source> m_sources;

@@ -387,6 +387,15 @@ QWidget* MainWindow::buildRibbon() {
     assemblyAction("relation-concentric", tr("Sústredné"),
                    tr("Väzba: dve valcové plochy (čap a diera) na spoločnú os"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Concentric); });
+    assemblyAction("relation-parallel", tr("Rovnobežné"),
+                   tr("Väzba: dve plochy alebo osi rovnobežne; komponent sa len natočí"),
+                   [this] { startMate(ctrl3d::core::Mate::Type::Parallel); });
+    assemblyAction("relation-perpendicular", tr("Kolmé"),
+                   tr("Väzba: dve plochy alebo osi kolmo na seba; komponent sa len natočí"),
+                   [this] { startMate(ctrl3d::core::Mate::Type::Perpendicular); });
+    assemblyAction("angle", tr("Uhol"),
+                   tr("Väzba: zadaný uhol medzi normálami dvoch plôch alebo medzi osami"),
+                   [this] { startMate(ctrl3d::core::Mate::Type::Angle); });
     assembly->addSeparator();
     assemblyAction("eye", tr("Skryť / zobraziť"), tr("Skryť alebo znova zobraziť vybrané komponenty"),
                    [this] { toggleComponentFlag(true); });
@@ -1787,12 +1796,23 @@ void MainWindow::refreshComponentTree() {
                     kind = tr("Vzdialenosť %1").arg(mate.distance, 0, 'f', 2);
                     break;
                 case ctrl3d::core::Mate::Type::Concentric: kind = tr("Sústredné"); break;
+                case ctrl3d::core::Mate::Type::Parallel: kind = tr("Rovnobežné"); break;
+                case ctrl3d::core::Mate::Type::Perpendicular: kind = tr("Kolmé"); break;
+                case ctrl3d::core::Mate::Type::Angle:
+                    kind = tr("Uhol %1°").arg(mate.angle, 0, 'f', 1);
+                    break;
             }
             item->setText(0, tr("%1: %2 – %3").arg(kind, nameOf(mate.a.component), nameOf(mate.b.component)));
-            item->setIcon(0, Icons::get(mate.type == ctrl3d::core::Mate::Type::Concentric
-                                            ? "relation-concentric"
-                                            : mate.type == ctrl3d::core::Mate::Type::Distance
-                                                  ? "dimensions" : "relation-equal"));
+            const char* icon = "relation-equal";
+            switch (mate.type) {
+                case ctrl3d::core::Mate::Type::Coincident: break;
+                case ctrl3d::core::Mate::Type::Distance: icon = "dimensions"; break;
+                case ctrl3d::core::Mate::Type::Concentric: icon = "relation-concentric"; break;
+                case ctrl3d::core::Mate::Type::Parallel: icon = "relation-parallel"; break;
+                case ctrl3d::core::Mate::Type::Perpendicular: icon = "relation-perpendicular"; break;
+                case ctrl3d::core::Mate::Type::Angle: icon = "angle"; break;
+            }
+            item->setIcon(0, Icons::get(icon));
             if (mate.suppressed) {
                 item->setForeground(0, Theme::disabled());
             }
@@ -1881,9 +1901,13 @@ void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
             return;
         }
     }
+    const bool turning = type == ctrl3d::core::Mate::Type::Parallel ||
+                         type == ctrl3d::core::Mate::Type::Perpendicular ||
+                         type == ctrl3d::core::Mate::Type::Angle;
     statusBar()->showMessage(type == ctrl3d::core::Mate::Type::Concentric
                                  ? tr("Sústredné: klikni na valcovú plochu prvého komponentu.")
-                                 : tr("Klikni na rovnú plochu prvého komponentu."));
+                                 : turning ? tr("Klikni na rovnú alebo valcovú plochu prvého komponentu.")
+                                           : tr("Klikni na rovnú plochu prvého komponentu."));
 }
 
 void MainWindow::pickForMate() {
@@ -1891,7 +1915,15 @@ void MainWindow::pickForMate() {
     using ctrl3d::core::MateAnchor;
     const std::optional<MateAnchor> anchor = anchorOfSelectedFace();
     const bool round = m_pendingMate.type == Mate::Type::Concentric;
-    if (!anchor || (anchor->kind == MateAnchor::Kind::Axis) != round) {
+    // Mates that only turn take the normal of a flat face or the axis of a round one.
+    const bool turning = m_pendingMate.type == Mate::Type::Parallel ||
+                         m_pendingMate.type == Mate::Type::Perpendicular ||
+                         m_pendingMate.type == Mate::Type::Angle;
+    if (!anchor && turning) {
+        statusBar()->showMessage(tr("Táto väzba potrebuje rovnú alebo valcovú plochu."), 6000);
+        return;
+    }
+    if (!turning && (!anchor || (anchor->kind == MateAnchor::Kind::Axis) != round)) {
         statusBar()->showMessage(round ? tr("Sústredné potrebuje valcovú plochu (dieru alebo čap).")
                                        : tr("Táto väzba potrebuje rovnú plochu."),
                                  6000);
@@ -1914,6 +1946,15 @@ void MainWindow::pickForMate() {
         bool accepted = false;
         mate.distance = QInputDialog::getDouble(this, tr("Vzdialenosť"), tr("Vzdialenosť plôch (mm):"),
                                                 10.0, 0.0, 1000000.0, 3, &accepted);
+        if (!accepted) {
+            m_pendingMate = {};
+            return;
+        }
+    }
+    if (mate.type == Mate::Type::Angle) {
+        bool accepted = false;
+        mate.angle = QInputDialog::getDouble(this, tr("Uhol"), tr("Uhol medzi smermi (°):"), 45.0, 0.0,
+                                             180.0, 2, &accepted);
         if (!accepted) {
             m_pendingMate = {};
             return;
@@ -2201,7 +2242,17 @@ void MainWindow::componentProperties() {
                 change([value](ctrl3d::core::Mate& each) { each.distance = value; });
             });
         }
-        if (mate->type != ctrl3d::core::Mate::Type::Concentric) {
+        if (mate->type == ctrl3d::core::Mate::Type::Angle) {
+            QDoubleSpinBox* spin = makeSpin(std::max(mate->angle, 0.001), parent);
+            spin->setRange(0.0, 180.0);
+            spin->setValue(mate->angle);
+            m_properties->addRow(tr("Uhol (°):"), spin);
+            connect(spin, &QDoubleSpinBox::valueChanged, this, [change](double value) {
+                change([value](ctrl3d::core::Mate& each) { each.angle = value; });
+            });
+        }
+        if (mate->type == ctrl3d::core::Mate::Type::Coincident ||
+            mate->type == ctrl3d::core::Mate::Type::Distance) {
             auto* aligned = new QCheckBox(tr("Otočiť (plochy rovnakým smerom)"), parent);
             aligned->setChecked(mate->aligned);
             m_properties->addRow(aligned);
@@ -2304,16 +2355,35 @@ void MainWindow::importStep() {
 }
 
 void MainWindow::exportStep() {
+    if (!m_kernel->isExact()) {
+        statusBar()->showMessage(tr("Export STEP vyžaduje zostavenie s Open CASCADE."), 5000);
+        return;
+    }
     if (isAssembly()) {
-        statusBar()->showMessage(tr("Export zostavy do STEP zatiaľ nie je hotový."), 5000);
+        // Every visible component as a solid in its place, in one file.
+        std::vector<std::string> errors;
+        const ctrl3d::geom::Shape solids =
+            m_assemblyBuilder ? m_assemblyBuilder->solids(m_document, errors) : ctrl3d::geom::Shape();
+        if (solids.isNull()) {
+            statusBar()->showMessage(tr("Nie je čo exportovať, zostava nemá viditeľné telesá."), 5000);
+            return;
+        }
+        const QString file = QFileDialog::getSaveFileName(this, tr("Exportovať zostavu do STEP"), {},
+                                                          tr("STEP (*.step *.stp)"));
+        if (file.isEmpty()) {
+            return;
+        }
+        const bool written = m_kernel->exportStep(solids, file.toStdString());
+        statusBar()->showMessage(
+            !written          ? tr("Export zlyhal: %1").arg(file)
+            : errors.empty()  ? tr("Uložené: %1").arg(file)
+                              : tr("Uložené: %1 (niektoré komponenty chýbajú: %2)")
+                                    .arg(file, QString::fromStdString(errors.front())),
+            8000);
         return;
     }
     if (m_shape.isNull()) {
         statusBar()->showMessage(tr("Nie je čo exportovať, model nemá teleso."), 5000);
-        return;
-    }
-    if (!m_kernel->isExact()) {
-        statusBar()->showMessage(tr("Export STEP vyžaduje zostavenie s Open CASCADE."), 5000);
         return;
     }
     const QString path = QFileDialog::getSaveFileName(this, tr("Exportovať STEP"), {},
