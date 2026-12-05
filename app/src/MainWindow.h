@@ -74,6 +74,8 @@ private:
     void importStep();
     void exportStep();
     void showSettings();
+    void showMaterial();
+    static QString formatMass(double grams);
     void undo();
     void redo();
     void deleteSelected();

@@ -312,13 +312,24 @@ std::string toJson(const Document& document) {
     for (std::size_t i = base; i < all.size(); ++i) {
         features.push_back(featureJson(all[i]));
     }
-    const json root = {{"format", "ctrl3d"},
-                       {"version", kFormatVersion},
-                       {"type", "Part"},
-                       {"name", document.name()},
-                       {"units", "mm"},
-                       {"rollback", document.rollback()},
-                       {"features", std::move(features)}};
+    json root = {{"format", "ctrl3d"},
+                 {"version", kFormatVersion},
+                 {"type", "Part"},
+                 {"name", document.name()},
+                 {"units", "mm"},
+                 {"rollback", document.rollback()},
+                 {"features", std::move(features)}};
+    const core::Appearance& appearance = document.appearance();
+    if (!appearance.material.empty() || appearance.color != 0) {
+        json look = json::object();
+        if (!appearance.material.empty()) {
+            look["material"] = appearance.material;
+        }
+        if (appearance.color != 0) {
+            look["color"] = appearance.color & 0xFFFFFFu;
+        }
+        root["appearance"] = std::move(look);
+    }
     return root.dump(2) + "\n";
 }
 
@@ -347,6 +358,18 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
         }
         if (root.contains("rollback")) {
             loaded.setRollback(root.at("rollback").get<std::size_t>());
+        }
+        if (root.contains("appearance") && root.at("appearance").is_object()) {
+            const json& look = root.at("appearance");
+            core::Appearance appearance;
+            appearance.material = look.value("material", std::string());
+            if (core::findMaterial(appearance.material) == nullptr) {
+                appearance.material.clear();  // a material this version does not know
+            }
+            if (look.contains("color")) {
+                appearance.color = 0xFF000000u | (look.at("color").get<std::uint32_t>() & 0xFFFFFFu);
+            }
+            loaded.setAppearance(std::move(appearance));
         }
         loaded.markSaved();
         document = std::move(loaded);
