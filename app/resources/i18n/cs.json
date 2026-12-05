@@ -440,5 +440,13 @@
  "Head depth:": "Hloubka zahloubení:",
  "Countersink angle:": "Úhel zahloubení:",
  "The hole cannot be made: %1": "Díru nelze vytvořit: %1",
- "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Nakresli ve skice kružnici všude, kde má být díra; na její velikosti nezáleží."
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Nakresli ve skice kružnici všude, kde má být díra; na její velikosti nezáleží.",
+ "Sweep": "Tažení po trajektorii",
+ "Run a profile along a path: select the profile sketch and the path sketch in the tree (the second with Shift)": "Vést profil po trajektorii: vyber ve stromu skicu s profilem a skicu s trajektorií (druhou se Shiftem)",
+ "Loft": "Spojení profilů",
+ "Join the profiles of two or more sketches on different planes into one solid: select them in the tree with Shift": "Spojit profily dvou nebo více skic na různých rovinách do jednoho tělesa: vyber je ve stromu se Shiftem",
+ "Straight faces between the sections": "Rovné plochy mezi řezy",
+ "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Spojení profilů: vyber ve stromu dvě nebo více skic s uzavřeným profilem v pořadí, v jakém jdou za sebou (Shift přidává další).",
+ "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Tažení po trajektorii: vyber ve stromu skicu s uzavřeným profilem a skicu s trajektorií (druhou se Shiftem).",
+ "The path must be one chain of lines and arcs that follow one another.": "Trajektorie musí být jeden řetěz čar a oblouků, které na sebe navazují."
 }

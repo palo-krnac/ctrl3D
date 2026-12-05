@@ -32,6 +32,13 @@ public:
                         double, double) override {
         return triangle();
     }
+    geom::Shape sweep(const std::vector<Profile>&, const core::SketchFrame&, const core::Path&,
+                      const core::SketchFrame&) override {
+        return triangle();
+    }
+    geom::Shape loft(const std::vector<core::Loop>&, const std::vector<core::SketchFrame>&, bool) override {
+        return triangle();
+    }
     geom::Shape transformed(const geom::Shape& s, const core::Transform&) override { return s; }
     geom::Shape compound(const std::vector<geom::Shape>& shapes) override {
         ++compounds;

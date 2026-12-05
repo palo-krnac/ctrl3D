@@ -232,6 +232,21 @@ bool dragCircle(Sketch& sketch, int circle, double radius);
 // Open chains are ignored.
 std::vector<Loop> findLoops(const Sketch& sketch, double tolerance = 1e-6);
 
+// A chain of lines and arcs that follow one another, for a sweep to run
+// along: points joined by straight lines or arcs, edge i from points[i] to
+// points[i + 1]. A closed chain repeats its first point at the end.
+struct Path {
+    std::vector<Point2> points;
+    std::vector<LoopEdge> edges;
+    bool closed = false;
+};
+
+// The lines and arcs of a sketch as one chain, when they form exactly one:
+// every end meets at most one other end, and nothing is left over. Circles
+// are ignored. An open chain starts at the free end nearest to 'near'.
+std::optional<Path> findPath(const Sketch& sketch, const Point2& near = {0.0, 0.0},
+                             double tolerance = 1e-6);
+
 // Loops grouped by nesting: a loop inside another becomes its hole, a loop
 // inside a hole is material again.
 std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance = 1e-6);
