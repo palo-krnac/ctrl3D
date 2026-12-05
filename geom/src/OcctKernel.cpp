@@ -482,6 +482,27 @@ public:
         return blend(shape, edges, distance, true);
     }
 
+    ShapeProperties properties(const Shape& shape) override {
+        ShapeProperties result;
+        if (shape.isNull()) {
+            return result;
+        }
+        try {
+            GProp_GProps solid;
+            BRepGProp::VolumeProperties(unwrap(shape), solid);
+            result.volume = solid.Mass();
+            const gp_Pnt center = solid.CentreOfMass();
+            result.center[0] = center.X();
+            result.center[1] = center.Y();
+            result.center[2] = center.Z();
+            GProp_GProps skin;
+            BRepGProp::SurfaceProperties(unwrap(shape), skin);
+            result.area = skin.Mass();
+        } catch (const Standard_Failure&) {
+        }
+        return result;
+    }
+
     double volume(const Shape& shape) override {
         if (shape.isNull()) {
             return 0.0;
