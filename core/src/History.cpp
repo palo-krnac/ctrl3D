@@ -116,6 +116,19 @@ void RenameFeatureCommand::undo(Document& document) {
     document.rename(m_id, m_oldName);
 }
 
+bool SetAppearanceCommand::redo(Document& document) {
+    if (!m_appearance.material.empty() && findMaterial(m_appearance.material) == nullptr) {
+        return false;
+    }
+    m_old = document.appearance();
+    document.setAppearance(m_appearance);
+    return true;
+}
+
+void SetAppearanceCommand::undo(Document& document) {
+    document.setAppearance(m_old);
+}
+
 bool SuppressFeatureCommand::redo(Document& document) {
     const Feature* feature = document.find(m_id);
     if (feature == nullptr) {

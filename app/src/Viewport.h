@@ -8,6 +8,7 @@
 #include <QQuaternion>
 #include <QRectF>
 #include <QString>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QVector3D>
 #include <QOpenGLBuffer>
@@ -108,6 +109,8 @@ signals:
     void sketchToolChanged();
     void selectionChanged();
     void statusMessage(const QString& text);
+    // What draws the model: the graphics card and its load, or the processor.
+    void renderInfoChanged(const QString& text);
 
 protected:
     void initializeGL() override;
@@ -187,6 +190,10 @@ private:
     QTimer m_settle;           // brings the full quality picture back
 
     bool m_gpu = false;        // OpenGL is set up and used for the model
+    QString m_gpuName;         // the card OpenGL reports
+    QString m_renderInfo;      // last text sent with renderInfoChanged
+    QElapsedTimer m_infoClock; // limits how often that text changes
+    void reportRenderInfo(double frameMs);
     std::unique_ptr<QOpenGLShaderProgram> m_faceProgram;
     std::unique_ptr<QOpenGLShaderProgram> m_lineProgram;
     QOpenGLBuffer m_faceBuffer{QOpenGLBuffer::VertexBuffer};

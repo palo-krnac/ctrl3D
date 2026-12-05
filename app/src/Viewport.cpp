@@ -1240,6 +1240,10 @@ void Viewport::initializeGL() {
         m_vertexArray.destroy();
     }
     m_vertexArray.create();  // needed by core profiles, harmless elsewhere
+    const GLubyte* renderer = glGetString(GL_RENDERER);
+    m_gpuName = renderer != nullptr
+                    ? QString::fromLatin1(reinterpret_cast<const char*>(renderer)).trimmed()
+                    : QString();
     m_gpu = true;
 }
 
@@ -1429,16 +1433,51 @@ void Viewport::drawWithGpu() {
     glDisable(GL_DEPTH_TEST);
 }
 
+// Tells the status bar what draws the model and how heavy it is. The text
+// changes at most twice a second so it stays readable.
+void Viewport::reportRenderInfo(double frameMs) {
+    if (m_infoClock.isValid() && m_infoClock.elapsed() < 500 && !m_renderInfo.isEmpty()) {
+        return;
+    }
+    m_infoClock.restart();
+    const double triangles = static_cast<double>(m_mesh.indices.size() / 3);
+    const QString count = triangles >= 1e6   ? tr("%1 mil. trojuholníkov").arg(triangles / 1e6, 0, 'f', 1)
+                          : triangles >= 1e3 ? tr("%1 tis. trojuholníkov").arg(triangles / 1e3, 0, 'f', 0)
+                                             : tr("%1 trojuholníkov").arg(triangles, 0, 'f', 0);
+    QString text;
+    if (m_gpu) {
+        // Memory our own buffers take on the card.
+        const double megabytes =
+            (static_cast<double>(m_faceVertices) * sizeof(FaceVertex) +
+             static_cast<double>(m_lineVertices) * 3.0 * sizeof(float)) / (1024.0 * 1024.0);
+        text = tr("GPU: %1 · %2 · %3 MB · %4 ms/snímka")
+                   .arg(m_gpuName.isEmpty() ? tr("neznáma") : m_gpuName, count)
+                   .arg(megabytes, 0, 'f', megabytes < 10.0 ? 1 : 0)
+                   .arg(frameMs, 0, 'f', 1);
+    } else {
+        text = tr("Kreslenie: procesor (bez GPU) · %1 · %2 ms/snímka").arg(count).arg(frameMs, 0, 'f', 1);
+    }
+    if (text != m_renderInfo) {
+        m_renderInfo = text;
+        emit renderInfoChanged(text);
+    }
+}
+
 void Viewport::paintGL() {
+    QElapsedTimer frameClock;
+    frameClock.start();
     QPainter painter(this);
     if (m_gpu) {
         painter.beginNativePainting();
         drawWithGpu();
+        glFinish();  // so the time below covers the card's work, not just the calls
         painter.endNativePainting();
+        reportRenderInfo(static_cast<double>(frameClock.nsecsElapsed()) / 1e6);
     } else {
         if (m_frameDirty || m_image.size() != size()) {
             renderFrame();
             m_frameDirty = false;
+            reportRenderInfo(static_cast<double>(frameClock.nsecsElapsed()) / 1e6);
         }
         if (!m_image.isNull()) {
             painter.drawImage(0, 0, m_image);

@@ -231,3 +231,21 @@ TEST_CASE("sketch relations survive a round trip") {
     CHECK(read.constraints[3].b.kind == PointKind::CircleCenter);
     CHECK(read.constraints[3].b.index == 1);
 }
+
+TEST_CASE("material and colour survive a round trip") {
+    Document original;
+    ctrl3d::core::Appearance look;
+    look.material = "brass";
+    look.color = 0xFF112233;
+    original.setAppearance(look);
+
+    Document loaded;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(original), loaded, error));
+    CHECK(loaded.appearance().material == "brass");
+    CHECK(loaded.appearance().color == 0xFF112233);
+    CHECK_FALSE(loaded.modified());
+
+    // A plain part stores no appearance at all.
+    CHECK(ctrl3d::io::toJson(Document()).find("appearance") == std::string::npos);
+}

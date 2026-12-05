@@ -53,5 +53,6 @@
     <file alias="relation-tangent.svg">icons/relation-tangent.svg</file>
     <file alias="arc.svg">icons/arc.svg</file>
     <file alias="sketch-fillet.svg">icons/sketch-fillet.svg</file>
+    <file alias="material.svg">icons/material.svg</file>
   </qresource>
 </RCC>

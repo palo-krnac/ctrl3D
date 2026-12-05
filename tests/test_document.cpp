@@ -1,6 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <catch2/catch_approx.hpp>
+
+#include <memory>
+
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/History.h"
 
 using namespace ctrl3d::core;
 
@@ -70,4 +75,41 @@ TEST_CASE("rollback bar decides which features are active") {
         REQUIRE(doc.setSuppressed(sketch, true));
         CHECK_FALSE(doc.isActive(sketch));
     }
+}
+
+TEST_CASE("materials give a part its colour and mass") {
+    using namespace ctrl3d::core;
+    REQUIRE(findMaterial("steel") != nullptr);
+    CHECK(findMaterial("unobtainium") == nullptr);
+
+    Appearance look;
+    CHECK(displayColor(look) == 0);
+    CHECK(massGrams(look, 1000.0) == 0.0);
+    look.material = "steel";
+    CHECK(displayColor(look) == findMaterial("steel")->color);
+    // A steel cube of 10 mm: 1 cm3 at 7.85 g/cm3.
+    CHECK(massGrams(look, 1000.0) == Catch::Approx(7.85));
+    look.color = 0x00FF8800;  // the user's colour wins and becomes opaque
+    CHECK(displayColor(look) == 0xFFFF8800);
+}
+
+TEST_CASE("setting the appearance is undoable and marks the document modified") {
+    using namespace ctrl3d::core;
+    Document doc;
+    History history;
+    doc.markSaved();
+    Appearance look;
+    look.material = "aluminium";
+    REQUIRE(history.execute(doc, std::make_unique<SetAppearanceCommand>(look)));
+    CHECK(doc.appearance().material == "aluminium");
+    CHECK(doc.modified());
+    history.undo(doc);
+    CHECK(doc.appearance().material.empty());
+    history.redo(doc);
+    CHECK(doc.appearance().material == "aluminium");
+
+    Appearance unknown;
+    unknown.material = "unobtainium";
+    CHECK_FALSE(history.execute(doc, std::make_unique<SetAppearanceCommand>(unknown)));
+    CHECK(doc.appearance().material == "aluminium");
 }

@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ctrl3d::core {
+
+// A material of the built-in library.
+struct Material {
+    std::string id;      // stable key stored in files, e.g. "steel"
+    std::string name;    // display name
+    double density;      // kg/m3
+    std::uint32_t color; // 0xFFRRGGBB, the look of a part made of it
+};
+
+// The built-in materials, in display order.
+const std::vector<Material>& materialLibrary();
+// The material with the given id, or nullptr.
+const Material* findMaterial(const std::string& id);
+
+// How a part looks and what it is made of.
+struct Appearance {
+    std::string material;     // id from the library; empty when none is set
+    std::uint32_t color = 0;  // 0xFFRRGGBB chosen by the user; 0 = the material's colour
+
+    bool operator==(const Appearance&) const = default;
+};
+
+// The colour a part is drawn in: the user's colour, else the material's,
+// else 0 for the default grey.
+std::uint32_t displayColor(const Appearance& appearance);
+// Density in kg/m3, or 0 when no material is set.
+double densityOf(const Appearance& appearance);
+// Mass in grams of a body with the given volume in mm3; 0 without a material.
+double massGrams(const Appearance& appearance, double volumeMm3);
+
+}  // namespace ctrl3d::core
