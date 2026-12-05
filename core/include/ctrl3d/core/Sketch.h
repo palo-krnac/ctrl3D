@@ -202,6 +202,16 @@ void removeConstraint(Sketch& sketch, int index);
 // or are too short for the radius.
 bool filletCorner(Sketch& sketch, int line1, int line2, double radius);
 
+// Trims: removes the piece of a line, circle or arc that 'near' points at, up
+// to where other geometry crosses it on either side. An entity that nothing
+// crosses is removed whole; a line or arc cut in its middle becomes two; a
+// circle becomes an arc. Dimensions and relations that no longer make sense
+// (the length of a shortened line, a point that moved) are dropped. Each
+// returns false and leaves the sketch untouched for an index out of range.
+bool trimLine(Sketch& sketch, int line, const Point2& near);
+bool trimCircle(Sketch& sketch, int circle, const Point2& near);
+bool trimArc(Sketch& sketch, int arc, const Point2& near);
+
 // Moves the geometry so that every constraint and dimension holds, changing
 // it as little as possible. Line ends that coincide stay together, and points
 // lying on the origin stay there. Returns false and leaves the sketch

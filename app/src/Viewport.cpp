@@ -675,10 +675,35 @@ void Viewport::sketchClick(const QPointF& pos) {
             }
             break;
         case SketchTool::Dimension:
+        case SketchTool::Trim:
         case SketchTool::None:
             break;
     }
     update();
+}
+
+// Trim: the piece of the line, arc or circle under the cursor goes, up to
+// where other geometry crosses it.
+void Viewport::trimClick(const QPointF& pos) {
+    const Sketch* sketch = activeSketch();
+    const auto raw = screenToSketch(pos);
+    if (sketch == nullptr || !raw) {
+        return;
+    }
+    Sketch result = *sketch;
+    bool trimmed = false;
+    if (const int line = lineAt(*sketch, m_sketchFrame, pos); line >= 0) {
+        trimmed = ctrl3d::core::trimLine(result, line, *raw);
+    } else if (const int arc = arcAt(*sketch, m_sketchFrame, pos); arc >= 0) {
+        trimmed = ctrl3d::core::trimArc(result, arc, *raw);
+    } else if (const int circle = circleAt(*sketch, m_sketchFrame, pos); circle >= 0) {
+        trimmed = ctrl3d::core::trimCircle(result, circle, *raw);
+    }
+    if (trimmed) {
+        m_entity = {};
+        m_entity2 = {};
+        emit sketchEdited(result);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1839,7 +1864,8 @@ void Viewport::drawPreview(QPainter& painter) {
             projectSketch(m_sketchFrame, ctrl3d::core::pointOf(*sketch, *m_dimensionFirst)), 6.0, 6.0);
     }
 
-    if (!m_cursor || m_tool == SketchTool::None || m_tool == SketchTool::Dimension) {
+    if (!m_cursor || m_tool == SketchTool::None || m_tool == SketchTool::Dimension ||
+        m_tool == SketchTool::Trim) {
         return;
     }
     const QPointF cursor = projectSketch(m_sketchFrame, *m_cursor);
@@ -1905,6 +1931,7 @@ void Viewport::drawPreview(QPainter& painter) {
                 break;
             }
             case SketchTool::Dimension:
+            case SketchTool::Trim:
             case SketchTool::None:
                 break;
         }
@@ -2059,6 +2086,8 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             m_modelDragStart = event->position();
         } else if (m_tool == SketchTool::Dimension) {
             dimensionClick(event->position());
+        } else if (m_tool == SketchTool::Trim) {
+            trimClick(event->position());
         } else if (m_tool == SketchTool::None) {
             const Qt::KeyboardModifiers modifiers = event->modifiers();
             const bool add = modifiers.testFlag(Qt::ShiftModifier) ||

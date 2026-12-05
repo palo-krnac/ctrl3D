@@ -234,6 +234,8 @@ QWidget* MainWindow::buildRibbon() {
     m_circleAction = makeAction("circle", tr("Kružnica"), tr("Kružnica: stred a bod na obvode"));
     m_arcAction = makeAction("arc", tr("Oblúk"),
                              tr("Oblúk: stred, začiatok a koniec; smer určíš pohybom myši"));
+    m_trimAction = makeAction("scissors", tr("Orezať"),
+                              tr("Orezať: klikni na časť čiary, oblúka alebo kružnice, ktorá má zmiznúť"));
     m_dimensionAction = makeAction(
         "dimensions", tr("Inteligentná kóta"),
         tr("Kóta: klikni na čiaru, kružnicu alebo dva body, potom umiestni text a zadaj hodnotu"));
@@ -245,6 +247,7 @@ QWidget* MainWindow::buildRibbon() {
                  {m_rectangleAction, Viewport::SketchTool::Rectangle},
                  {m_circleAction, Viewport::SketchTool::Circle},
                  {m_arcAction, Viewport::SketchTool::Arc},
+                 {m_trimAction, Viewport::SketchTool::Trim},
                  {m_dimensionAction, Viewport::SketchTool::Dimension}};
     for (const auto& item : tools) {
         item.action->setCheckable(true);
@@ -314,6 +317,7 @@ QWidget* MainWindow::buildRibbon() {
     sketch->addAction(m_rectangleAction);
     sketch->addAction(m_circleAction);
     sketch->addAction(m_arcAction);
+    sketch->addAction(m_trimAction);
     QAction* sketchFillet = makeAction(
         "sketch-fillet", tr("Zaoblenie rohu"),
         tr("Zaobliť roh skice: vyber dve čiary, ktoré sa stretávajú (druhú so Shiftom)"));
@@ -975,6 +979,7 @@ void MainWindow::updateActions() {
     m_rectangleAction->setChecked(sketching && tool == Viewport::SketchTool::Rectangle);
     m_circleAction->setChecked(sketching && tool == Viewport::SketchTool::Circle);
     m_arcAction->setChecked(sketching && tool == Viewport::SketchTool::Arc);
+    m_trimAction->setChecked(sketching && tool == Viewport::SketchTool::Trim);
     m_dimensionAction->setChecked(sketching && tool == Viewport::SketchTool::Dimension);
     m_undoAction->setEnabled(m_history.canUndo());
     m_redoAction->setEnabled(m_history.canRedo());
@@ -2918,20 +2923,23 @@ void MainWindow::addReferencePlane() {
     }
 }
 
-// Revolve: the profile of a sketch turned about an axis in the sketch plane.
-void MainWindow::revolve() {
-    std::vector<FeatureId> sketchIds;
-    if (!sketchesForFeature(sketchIds)) {
-        return;
-    }
-    const Feature* first = m_document.find(sketchIds.front());
-    const Sketch& sketch = *first->sketch;
-
+// The dialog of a revolve. 'params' holds the present values and receives the
+// chosen ones; when 'editing', the axis can be left as it is.
+bool MainWindow::askRevolve(const Sketch& sketch, std::map<std::string, double>& params,
+                            bool editing) {
+    const auto value = [&](const char* key, double fallback) {
+        const auto found = params.find(key);
+        return found != params.end() ? found->second : fallback;
+    };
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Rotácia"));
     auto* form = new QFormLayout(&dialog);
     // The axis: one of the sketch's own axes, or one of its lines.
     auto* axis = new QComboBox(&dialog);
+    const int keep = editing ? 1 : 0;  // items before the fixed ones
+    if (editing) {
+        axis->addItem(tr("Ponechať súčasnú os"));
+    }
     axis->addItem(tr("Zvislá os skice (Y)"));
     axis->addItem(tr("Vodorovná os skice (X)"));
     const std::size_t shownLines = std::min<std::size_t>(sketch.lines.size(), 20);
@@ -2946,44 +2954,65 @@ void MainWindow::revolve() {
     auto* angle = new QDoubleSpinBox(&dialog);
     angle->setRange(0.1, 360.0);
     angle->setDecimals(2);
-    angle->setValue(360.0);
+    angle->setValue(value(ctrl3d::geom::kParamAngle, 360.0));
     angle->setSuffix(QStringLiteral("°"));
     form->addRow(tr("Uhol:"), angle);
     auto* remove = new QCheckBox(tr("Odobrať materiál (drážka)"), &dialog);
-    remove->setEnabled(!m_shape.isNull());
+    remove->setChecked(value(ctrl3d::geom::kParamRevolveCut, 0.0) != 0.0);
+    remove->setEnabled(editing || !m_shape.isNull());
     form->addRow(remove);
     auto* flip = new QCheckBox(tr("Otočiť smer"), &dialog);
+    flip->setChecked(value(ctrl3d::geom::kParamFlip, 0.0) != 0.0);
     form->addRow(flip);
     auto* symmetric = new QCheckBox(tr("Symetricky na obe strany"), &dialog);
+    symmetric->setChecked(value(ctrl3d::geom::kParamSymmetric, 0.0) != 0.0);
     form->addRow(symmetric);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     form->addRow(buttons);
     if (dialog.exec() != QDialog::Accepted) {
-        return;
+        return false;
     }
 
-    std::map<std::string, double> params = {{ctrl3d::geom::kParamAngle, angle->value()}};
-    const int choice = axis->currentIndex();
-    if (choice == 1) {
-        params[ctrl3d::geom::kParamAxisDirX] = 1.0;
-        params[ctrl3d::geom::kParamAxisDirY] = 0.0;
-    } else if (choice >= 2) {
-        const ctrl3d::core::SketchLine& line = sketch.lines[static_cast<std::size_t>(choice - 2)];
-        params[ctrl3d::geom::kParamAxisX] = line.a.x;
-        params[ctrl3d::geom::kParamAxisY] = line.a.y;
-        params[ctrl3d::geom::kParamAxisDirX] = line.b.x - line.a.x;
-        params[ctrl3d::geom::kParamAxisDirY] = line.b.y - line.a.y;
+    params[ctrl3d::geom::kParamAngle] = angle->value();
+    const int choice = axis->currentIndex() - keep;
+    if (choice >= 0) {
+        params[ctrl3d::geom::kParamAxisX] = 0.0;
+        params[ctrl3d::geom::kParamAxisY] = 0.0;
+        params[ctrl3d::geom::kParamAxisDirX] = choice == 1 ? 1.0 : 0.0;
+        params[ctrl3d::geom::kParamAxisDirY] = choice == 1 ? 0.0 : 1.0;
+        if (choice >= 2) {
+            const ctrl3d::core::SketchLine& line = sketch.lines[static_cast<std::size_t>(choice - 2)];
+            params[ctrl3d::geom::kParamAxisX] = line.a.x;
+            params[ctrl3d::geom::kParamAxisY] = line.a.y;
+            params[ctrl3d::geom::kParamAxisDirX] = line.b.x - line.a.x;
+            params[ctrl3d::geom::kParamAxisDirY] = line.b.y - line.a.y;
+        }
     }
-    if (remove->isChecked()) {
-        params[ctrl3d::geom::kParamRevolveCut] = 1.0;
+    const auto flag = [&](const char* key, bool on) {
+        if (on) {
+            params[key] = 1.0;
+        } else {
+            params.erase(key);
+        }
+    };
+    flag(ctrl3d::geom::kParamRevolveCut, remove->isChecked());
+    flag(ctrl3d::geom::kParamFlip, flip->isChecked());
+    flag(ctrl3d::geom::kParamSymmetric, symmetric->isChecked());
+    return true;
+}
+
+// Revolve: the profile of a sketch turned about an axis in the sketch plane.
+void MainWindow::revolve() {
+    std::vector<FeatureId> sketchIds;
+    if (!sketchesForFeature(sketchIds)) {
+        return;
     }
-    if (flip->isChecked()) {
-        params[ctrl3d::geom::kParamFlip] = 1.0;
-    }
-    if (symmetric->isChecked()) {
-        params[ctrl3d::geom::kParamSymmetric] = 1.0;
+    const Feature* first = m_document.find(sketchIds.front());
+    std::map<std::string, double> params;
+    if (!askRevolve(*first->sketch, params, false)) {
+        return;
     }
     if (m_activeSketch != 0) {
         m_activeSketch = 0;
@@ -3001,6 +3030,178 @@ void MainWindow::revolve() {
     selectFeature(featureId, false);
 }
 
+// The dialog of a pattern or mirror. 'params' holds the present values and
+// receives the chosen ones; when 'editing', the direction, axis or plane can
+// be left as it is. 'what' names the features being repeated.
+bool MainWindow::askRepeat(FeatureType type, const QString& what,
+                           std::map<std::string, double>& params, bool editing) {
+    const auto value = [&](const char* key, double fallback) {
+        const auto found = params.find(key);
+        return found != params.end() ? found->second : fallback;
+    };
+    const bool mirror = type == FeatureType::Mirror;
+    const bool linear = type == FeatureType::LinearPattern;
+    // What the selected face offers: a normal, or an axis.
+    std::optional<ctrl3d::core::MateAnchor> anchor;
+    if (m_viewport->selectedFace() >= 0) {
+        anchor = ctrl3d::geom::faceAnchor(m_viewport->mesh(), m_viewport->selectedFace());
+    }
+    const bool flatFace = anchor && anchor->kind == ctrl3d::core::MateAnchor::Kind::Plane;
+    const bool roundFace = anchor && anchor->kind == ctrl3d::core::MateAnchor::Kind::Axis;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(linear ? tr("Lineárne pole") : mirror ? tr("Zrkadlenie") : tr("Kruhové pole"));
+    auto* form = new QFormLayout(&dialog);
+    form->addRow(tr("Prvky:"), new QLabel(what, &dialog));
+    const auto spin = [&](double shown, double low, double high, int decimals) {
+        auto* box = new QDoubleSpinBox(&dialog);
+        box->setRange(low, high);
+        box->setDecimals(decimals);
+        box->setValue(shown);
+        return box;
+    };
+    const QStringList axes = {tr("X"), tr("Y"), tr("Z")};
+    auto* direction = new QComboBox(&dialog);
+    const int keep = editing ? 1 : 0;  // items before the fixed ones
+    QComboBox* second = nullptr;
+    QDoubleSpinBox* count = nullptr;
+    QDoubleSpinBox* spacing = nullptr;
+    QDoubleSpinBox* count2 = nullptr;
+    QDoubleSpinBox* spacing2 = nullptr;
+    QDoubleSpinBox* angle = nullptr;
+    bool faceOffered = false;
+    if (linear) {
+        if (editing) {
+            direction->addItem(tr("Ponechať súčasný smer"));
+        }
+        direction->addItems(axes);
+        if (flatFace) {
+            direction->addItem(tr("Kolmo na vybranú plochu"));
+        } else if (roundFace) {
+            direction->addItem(tr("Pozdĺž osi vybranej plochy"));
+        }
+        faceOffered = flatFace || roundFace;
+        form->addRow(tr("Smer:"), direction);
+        count = spin(value(ctrl3d::geom::kParamCount, 3), 1, 1000, 0);
+        form->addRow(tr("Počet (aj s pôvodným):"), count);
+        spacing = spin(value(ctrl3d::geom::kParamSpacing, 20), -100000, 100000, 3);
+        spacing->setSuffix(QStringLiteral(" mm"));
+        form->addRow(tr("Rozstup (záporný = opačne):"), spacing);
+        const bool hasSecond = value(ctrl3d::geom::kParamCount2, 1) > 1.5;
+        second = new QComboBox(&dialog);
+        second->addItem(tr("žiadny"));
+        if (hasSecond) {
+            second->addItem(tr("Ponechať súčasný"));
+            second->setCurrentIndex(1);
+        }
+        second->addItems(axes);
+        form->addRow(tr("Druhý smer:"), second);
+        count2 = spin(hasSecond ? value(ctrl3d::geom::kParamCount2, 2) : 2, 2, 1000, 0);
+        form->addRow(tr("Počet v 2. smere:"), count2);
+        spacing2 = spin(value(ctrl3d::geom::kParamSpacing2, 20), -100000, 100000, 3);
+        spacing2->setSuffix(QStringLiteral(" mm"));
+        form->addRow(tr("Rozstup v 2. smere:"), spacing2);
+    } else if (!mirror) {
+        if (editing) {
+            direction->addItem(tr("Ponechať súčasnú os"));
+        }
+        direction->addItem(tr("Os X cez počiatok"));
+        direction->addItem(tr("Os Y cez počiatok"));
+        direction->addItem(tr("Os Z cez počiatok"));
+        if (roundFace) {
+            direction->addItem(tr("Os vybranej valcovej plochy"));
+            faceOffered = true;
+        }
+        if (!editing) {
+            direction->setCurrentIndex(roundFace ? 3 : 2);
+        }
+        form->addRow(tr("Os:"), direction);
+        count = spin(value(ctrl3d::geom::kParamCount, 6), 2, 1000, 0);
+        form->addRow(tr("Počet (aj s pôvodným):"), count);
+        angle = spin(value(ctrl3d::geom::kParamAngle, 360), -360, 360, 2);
+        angle->setSuffix(QStringLiteral("°"));
+        form->addRow(tr("Celkový uhol:"), angle);
+    } else {
+        if (editing) {
+            direction->addItem(tr("Ponechať súčasnú rovinu"));
+        }
+        direction->addItem(tr("Pravá rovina (YZ)"));
+        direction->addItem(tr("Horná rovina (XZ)"));
+        direction->addItem(tr("Predná rovina (XY)"));
+        if (flatFace) {
+            direction->addItem(tr("Vybraná plocha modelu"));
+            faceOffered = true;
+            if (!editing) {
+                direction->setCurrentIndex(3);
+            }
+        }
+        form->addRow(tr("Rovina zrkadlenia:"), direction);
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+
+    const auto setVector = [&](const char* prefix, const std::array<double, 3>& vector) {
+        const char* names3[] = {"X", "Y", "Z"};
+        for (std::size_t i = 0; i < 3; ++i) {
+            params[std::string(prefix) + names3[i]] = vector[i];
+        }
+    };
+    const auto axisVector = [](int index) {
+        std::array<double, 3> vector = {0, 0, 0};
+        vector[static_cast<std::size_t>(index)] = 1.0;
+        return vector;
+    };
+    const int choice = direction->currentIndex() - keep;
+    if (choice >= 3 && faceOffered && anchor) {
+        setVector("dir", anchor->direction);
+        if (!linear) {
+            setVector("point", anchor->point);
+        }
+    } else if (choice >= 0) {
+        setVector("dir", axisVector(choice));
+        if (!linear) {
+            setVector("point", {0.0, 0.0, 0.0});
+        }
+    }
+    if (linear) {
+        params[ctrl3d::geom::kParamCount] = count->value();
+        params[ctrl3d::geom::kParamSpacing] = spacing->value();
+        const bool hadSecond = second->count() == 5;  // with "keep the present one"
+        const int picked = second->currentIndex();
+        if (picked == 0) {
+            for (const char* key : {"dir2X", "dir2Y", "dir2Z", ctrl3d::geom::kParamCount2,
+                                    ctrl3d::geom::kParamSpacing2}) {
+                params.erase(key);
+            }
+        } else {
+            const int axisIndex = picked - (hadSecond ? 2 : 1);
+            if (axisIndex >= 0) {
+                setVector("dir2", axisVector(axisIndex));
+            }
+            params[ctrl3d::geom::kParamCount2] = count2->value();
+            params[ctrl3d::geom::kParamSpacing2] = spacing2->value();
+        }
+    } else if (!mirror) {
+        params[ctrl3d::geom::kParamCount] = count->value();
+        params[ctrl3d::geom::kParamAngle] = angle->value();
+    }
+    Feature probe;
+    probe.type = type;
+    probe.params = params;
+    std::string error;
+    if (ctrl3d::geom::patternPlacements(probe, error).empty()) {
+        statusBar()->showMessage(tr("Pole sa nedá vytvoriť: %1").arg(QString::fromStdString(error)),
+                                 7000);
+        return false;
+    }
+    return true;
+}
+
 // Linear pattern, circular pattern or mirror of the features selected in the
 // tree. Directions, axes and planes are those of the model, or come from the
 // face selected in the view.
@@ -3012,162 +3213,37 @@ void MainWindow::repeatFeatures(FeatureType type) {
         statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 5000);
         return;
     }
-    const auto repeatable = [](const Feature& feature) {
-        switch (feature.type) {
+    std::vector<FeatureId> sources;
+    QStringList names;
+    for (const FeatureId id : selectedFeatures()) {
+        const Feature* feature = m_document.find(id);
+        if (feature == nullptr) {
+            continue;
+        }
+        switch (feature->type) {
             case FeatureType::Extrude:
             case FeatureType::Cut:
             case FeatureType::Revolve:
             case FeatureType::LinearPattern:
             case FeatureType::CircularPattern:
             case FeatureType::Mirror:
-                return true;
+                sources.push_back(id);
+                names << displayName(*feature);
+                break;
             default:
-                return false;
-        }
-    };
-    std::vector<FeatureId> sources;
-    QStringList names;
-    for (const FeatureId id : selectedFeatures()) {
-        const Feature* feature = m_document.find(id);
-        if (feature != nullptr && repeatable(*feature)) {
-            sources.push_back(id);
-            names << QString::fromStdString(feature->name);
+                break;
         }
     }
-    const bool mirror = type == FeatureType::Mirror;
-    if (sources.empty() && !mirror) {
+    if (sources.empty() && type != FeatureType::Mirror) {
         statusBar()->showMessage(
             tr("Najprv vyber v strome prvky, ktoré sa majú opakovať (vysunutie, odobratie, "
                "rotácia alebo pole). Shift pridáva ďalšie."),
             7000);
         return;
     }
-    // What the selected face offers: a normal, or an axis.
-    std::optional<ctrl3d::core::MateAnchor> anchor;
-    if (m_viewport->selectedFace() >= 0) {
-        anchor = ctrl3d::geom::faceAnchor(m_viewport->mesh(), m_viewport->selectedFace());
-    }
-    const bool flatFace = anchor && anchor->kind == ctrl3d::core::MateAnchor::Kind::Plane;
-    const bool roundFace = anchor && anchor->kind == ctrl3d::core::MateAnchor::Kind::Axis;
-
-    QDialog dialog(this);
-    dialog.setWindowTitle(type == FeatureType::LinearPattern     ? tr("Lineárne pole")
-                          : type == FeatureType::CircularPattern ? tr("Kruhové pole")
-                                                                 : tr("Zrkadlenie"));
-    auto* form = new QFormLayout(&dialog);
-    form->addRow(tr("Prvky:"),
-                 new QLabel(sources.empty() ? tr("celé teleso") : names.join(QStringLiteral(", ")),
-                            &dialog));
-    const auto spin = [&](double value, double low, double high, int decimals) {
-        auto* box = new QDoubleSpinBox(&dialog);
-        box->setRange(low, high);
-        box->setDecimals(decimals);
-        box->setValue(value);
-        return box;
-    };
-    const QStringList axes = {tr("X"), tr("Y"), tr("Z")};
-    auto* direction = new QComboBox(&dialog);
-    auto* count = spin(mirror ? 2 : (type == FeatureType::CircularPattern ? 6 : 3), 2, 1000, 0);
-    QComboBox* second = nullptr;
-    QDoubleSpinBox* spacing = nullptr;
-    QDoubleSpinBox* count2 = nullptr;
-    QDoubleSpinBox* spacing2 = nullptr;
-    QDoubleSpinBox* angle = nullptr;
-    if (type == FeatureType::LinearPattern) {
-        direction->addItems(axes);
-        if (flatFace) {
-            direction->addItem(tr("Kolmo na vybranú plochu"));
-        } else if (roundFace) {
-            direction->addItem(tr("Pozdĺž osi vybranej plochy"));
-        }
-        form->addRow(tr("Smer:"), direction);
-        form->addRow(tr("Počet (aj s pôvodným):"), count);
-        spacing = spin(20, -100000, 100000, 3);
-        spacing->setSuffix(QStringLiteral(" mm"));
-        form->addRow(tr("Rozstup (záporný = opačne):"), spacing);
-        second = new QComboBox(&dialog);
-        second->addItem(tr("žiadny"));
-        second->addItems(axes);
-        form->addRow(tr("Druhý smer:"), second);
-        count2 = spin(2, 2, 1000, 0);
-        form->addRow(tr("Počet v 2. smere:"), count2);
-        spacing2 = spin(20, -100000, 100000, 3);
-        spacing2->setSuffix(QStringLiteral(" mm"));
-        form->addRow(tr("Rozstup v 2. smere:"), spacing2);
-    } else if (type == FeatureType::CircularPattern) {
-        direction->addItem(tr("Os X cez počiatok"));
-        direction->addItem(tr("Os Y cez počiatok"));
-        direction->addItem(tr("Os Z cez počiatok"));
-        if (roundFace) {
-            direction->addItem(tr("Os vybranej valcovej plochy"));
-            direction->setCurrentIndex(3);
-        } else {
-            direction->setCurrentIndex(2);
-        }
-        form->addRow(tr("Os:"), direction);
-        form->addRow(tr("Počet (aj s pôvodným):"), count);
-        angle = spin(360, -360, 360, 2);
-        angle->setSuffix(QStringLiteral("°"));
-        form->addRow(tr("Celkový uhol:"), angle);
-    } else {
-        direction->addItem(tr("Pravá rovina (YZ)"));
-        direction->addItem(tr("Horná rovina (XZ)"));
-        direction->addItem(tr("Predná rovina (XY)"));
-        if (flatFace) {
-            direction->addItem(tr("Vybraná plocha modelu"));
-            direction->setCurrentIndex(3);
-        }
-        form->addRow(tr("Rovina zrkadlenia:"), direction);
-        count->hide();
-    }
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    form->addRow(buttons);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
-    }
-
     std::map<std::string, double> params;
-    const auto setVector = [&](const char* prefix, const std::array<double, 3>& value) {
-        const char* names3[] = {"X", "Y", "Z"};
-        for (std::size_t i = 0; i < 3; ++i) {
-            params[std::string(prefix) + names3[i]] = value[i];
-        }
-    };
-    const auto axisVector = [](int index) {
-        std::array<double, 3> value = {0, 0, 0};
-        value[static_cast<std::size_t>(index)] = 1.0;
-        return value;
-    };
-    const int choice = direction->currentIndex();
-    if (choice >= 3 && anchor) {
-        setVector("dir", anchor->direction);
-        if (type != FeatureType::LinearPattern) {
-            setVector("point", anchor->point);
-        }
-    } else {
-        setVector("dir", axisVector(choice));
-    }
-    if (type == FeatureType::LinearPattern) {
-        params[ctrl3d::geom::kParamCount] = count->value();
-        params[ctrl3d::geom::kParamSpacing] = spacing->value();
-        if (second->currentIndex() > 0) {
-            setVector("dir2", axisVector(second->currentIndex() - 1));
-            params[ctrl3d::geom::kParamCount2] = count2->value();
-            params[ctrl3d::geom::kParamSpacing2] = spacing2->value();
-        }
-    } else if (type == FeatureType::CircularPattern) {
-        params[ctrl3d::geom::kParamCount] = count->value();
-        params[ctrl3d::geom::kParamAngle] = angle->value();
-    }
-    Feature probe;
-    probe.type = type;
-    probe.params = params;
-    std::string error;
-    if (ctrl3d::geom::patternPlacements(probe, error).empty()) {
-        statusBar()->showMessage(tr("Pole sa nedá vytvoriť: %1").arg(QString::fromStdString(error)),
-                                 7000);
+    if (!askRepeat(type, sources.empty() ? tr("celé teleso") : names.join(QStringLiteral(", ")),
+                   params, false)) {
         return;
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(type, "", std::move(params));
@@ -3220,11 +3296,38 @@ void MainWindow::editFeature(QTreeWidgetItem* item) {
         return;
     }
 
-    // Double click on a sketch opens it; on an extrude or cut it opens the
-    // same dialog that created it. Other sizes are edited in the panel below
+    // Double click on a sketch opens it; on an extrude, cut, revolve, pattern
+    // or mirror it opens the same dialog that created it. Other sizes are edited in the panel below
     // the tree.
     if (feature->sketch) {
         startSketch(feature->id);
+        return;
+    }
+    if (feature->type == FeatureType::Revolve) {
+        const std::vector<FeatureId> sketchIds = ctrl3d::geom::sketchesOf(*feature);
+        const Feature* sketch = sketchIds.empty() ? nullptr : m_document.find(sketchIds.front());
+        if (sketch == nullptr || !sketch->sketch) {
+            return;
+        }
+        std::map<std::string, double> params = feature->params;
+        if (askRevolve(*sketch->sketch, params, true)) {
+            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
+        }
+        return;
+    }
+    if (feature->type == FeatureType::LinearPattern ||
+        feature->type == FeatureType::CircularPattern || feature->type == FeatureType::Mirror) {
+        QStringList names;
+        for (const FeatureId id : feature->sources) {
+            if (const Feature* source = m_document.find(id)) {
+                names << displayName(*source);
+            }
+        }
+        std::map<std::string, double> params = feature->params;
+        if (askRepeat(feature->type, names.isEmpty() ? tr("celé teleso") : names.join(QStringLiteral(", ")),
+                      params, true)) {
+            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
+        }
         return;
     }
     if (feature->type != FeatureType::Extrude && feature->type != FeatureType::Cut) {
