@@ -17,6 +17,7 @@ add_executable(ctrl3d_tests
   test_io.cpp
   test_kernel.cpp
   test_mcp.cpp
+  test_measure.cpp
   test_raster.cpp
   test_sketch.cpp
   test_solver.cpp

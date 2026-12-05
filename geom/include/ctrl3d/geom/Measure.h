@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -21,5 +22,46 @@ struct Measurement {
 
 // Measures the face (-1 for none) and the edges selected on a mesh.
 Measurement measure(const Mesh& mesh, int face, const std::vector<int>& edges);
+
+// Something clicked on the model with the dimension tool.
+struct MeasureTarget {
+    enum class Kind { Vertex, Edge, Face };
+    Kind kind = Kind::Vertex;
+    int index = -1;                        // edge or face id; unused for a vertex
+    std::array<double, 3> point = {0, 0, 0};  // the vertex, or where the click landed
+
+    bool operator==(const MeasureTarget&) const = default;
+};
+
+// A dimension read off the model: what it is, its value, and the two points
+// it runs between, for drawing it.
+struct Reading {
+    enum class Kind {
+        Length,    // of a straight or curved edge
+        Diameter,  // of a full circular edge
+        Radius,    // of a circular arc
+        Distance,  // between two things
+        Area,      // of a face, mm2
+        Angle,     // between two flat faces or two straight edges, degrees
+    };
+    Kind kind = Kind::Distance;
+    double value = 0.0;
+    std::array<double, 3> from = {0, 0, 0};
+    std::array<double, 3> to = {0, 0, 0};
+    // True when the value comes from the facets of something curved and so
+    // runs slightly short.
+    bool approximate = false;
+};
+
+// One thing on its own: the length of an edge, the diameter or radius of a
+// round one, the area of a face. Nothing for a vertex.
+std::optional<Reading> measureOne(const Mesh& mesh, const MeasureTarget& target);
+
+// Two things: the distance between them. A round edge counts as its centre,
+// so holes are measured centre to centre; parallel edges and parallel flat
+// faces give the distance square to them; two flat faces or two straight
+// edges that are not parallel give their angle.
+std::optional<Reading> measureBetween(const Mesh& mesh, const MeasureTarget& a,
+                                      const MeasureTarget& b);
 
 }  // namespace ctrl3d::geom

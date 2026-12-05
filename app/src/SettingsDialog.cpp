@@ -119,6 +119,10 @@ QWidget* SettingsDialog::displayPage() {
     m_contextBar = new QCheckBox(tr("Show a small toolbar next to what was clicked"), page);
     m_contextBar->setChecked(m_settings.contextBar);
     form->addRow(QString(), m_contextBar);
+    m_hidePlanes = new QCheckBox(tr("Hide the base planes once the part has a sketch"), page);
+    m_hidePlanes->setChecked(m_settings.hidePlanes);
+    form->addRow(QString(), m_hidePlanes);
+    form->addRow(QString(), hint(tr("A plane shows again while it is selected in the tree."), page));
     return page;
 }
 
@@ -172,6 +176,12 @@ QWidget* SettingsDialog::sketchPage() {
     m_gridSnap->setChecked(m_settings.gridSnap);
     form->addRow(m_gridSnap);
     form->addRow(hint(tr("The grid follows the zoom: the closer, the finer the step."), page));
+    m_fitFirstDimension =
+        new QCheckBox(tr("The first dimension of a new part scales the sketch and fits the view"), page);
+    m_fitFirstDimension->setChecked(m_settings.fitFirstDimension);
+    form->addRow(m_fitFirstDimension);
+    form->addRow(hint(tr("Whatever size the first shape was drawn at, it takes the size of its "
+                         "first dimension and fills the view."), page));
     return page;
 }
 
@@ -426,6 +436,8 @@ Settings SettingsDialog::result() const {
     settings.gridSnap = m_gridSnap->isChecked();
     settings.imperial = m_units->currentIndex() == 1;
     settings.contextBar = m_contextBar->isChecked();
+    settings.hidePlanes = m_hidePlanes->isChecked();
+    settings.fitFirstDimension = m_fitFirstDimension->isChecked();
     settings.rotate = bindingOf(m_rotate);
     settings.pan = bindingOf(m_pan);
     settings.zoom = bindingOf(m_zoom);

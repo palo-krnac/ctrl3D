@@ -110,3 +110,55 @@ TEST_CASE("a new command clears the redo stack") {
     CHECK_FALSE(history.redo(doc));
     CHECK(history.undoCount() == 1);
 }
+
+TEST_CASE("duplicating a feature copies its sketches too, in one undo step") {
+    Document doc;
+    History history;
+
+    Sketch profile;
+    profile.circles.push_back({{0, 0}, 10});
+    auto addSketch = std::make_unique<AddFeatureCommand>(FeatureType::Sketch, "",
+                                                          std::map<std::string, double>{}, profile);
+    AddFeatureCommand* sketchCommand = addSketch.get();
+    REQUIRE(history.execute(doc, std::move(addSketch)));
+    const FeatureId sketch = sketchCommand->featureId();
+
+    auto addExtrude = std::make_unique<AddFeatureCommand>(
+        FeatureType::Extrude, "", std::map<std::string, double>{{"depth", 25.0}});
+    addExtrude->setSketches({sketch});
+    AddFeatureCommand* extrudeCommand = addExtrude.get();
+    REQUIRE(history.execute(doc, std::move(addExtrude)));
+    const FeatureId extrude = extrudeCommand->featureId();
+    const std::size_t before = doc.features().size();
+
+    auto duplicate = std::make_unique<DuplicateFeatureCommand>(extrude);
+    DuplicateFeatureCommand* raw = duplicate.get();
+    REQUIRE(history.execute(doc, std::move(duplicate)));
+    REQUIRE(doc.features().size() == before + 2);
+    const Feature* copy = doc.find(raw->featureId());
+    REQUIRE(copy != nullptr);
+    CHECK(copy->type == FeatureType::Extrude);
+    CHECK(copy->name == "Extrude2");
+    CHECK(copy->params.at("depth") == 25.0);
+    REQUIRE(copy->sketches.size() == 1);
+    CHECK(copy->sketches[0] != sketch);
+    const Feature* copiedSketch = doc.find(copy->sketches[0]);
+    REQUIRE(copiedSketch != nullptr);
+    REQUIRE(copiedSketch->sketch);
+    CHECK(copiedSketch->sketch->circles.size() == 1);
+    const FeatureId copyId = copy->id;
+    const FeatureId copiedSketchId = copiedSketch->id;
+
+    REQUIRE(history.undo(doc));
+    CHECK(doc.features().size() == before);
+    REQUIRE(history.redo(doc));
+    CHECK(doc.features().size() == before + 2);
+    CHECK(doc.find(copyId) != nullptr);
+    CHECK(doc.find(copiedSketchId) != nullptr);
+
+    // A sketch on its own is copied alone; base features are refused.
+    REQUIRE(history.execute(doc, std::make_unique<DuplicateFeatureCommand>(sketch)));
+    CHECK(doc.features().size() == before + 3);
+    CHECK_FALSE(DuplicateFeatureCommand::canDuplicate(doc, doc.features().front().id));
+    CHECK_FALSE(history.execute(doc, std::make_unique<DuplicateFeatureCommand>(doc.features()[1].id)));
+}

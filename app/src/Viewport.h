@@ -22,6 +22,7 @@
 #include "Settings.h"
 #include "ctrl3d/core/Sketch.h"
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/view/Raster.h"
 
 class QToolButton;
@@ -43,7 +44,11 @@ class QToolButton;
 //   second one; dragging a point, a line or a circle moves or resizes it
 // Selection outside a sketch:
 //   left click on an edge, a face or a sketch selects it;
-//   Shift or Ctrl adds to the selection
+//   Shift or Ctrl adds to the selection; a click on nothing clears it
+// Measuring (the dimension tool outside a sketch):
+//   a click on an edge shows its length, diameter or radius, on a face its
+//   area; a second click on a corner, an edge or a face shows the distance
+//   or the angle between the two
 class Viewport : public QOpenGLWidget, protected QOpenGLFunctions {
     Q_OBJECT
 
@@ -67,6 +72,14 @@ public:
                      std::vector<int> highlighted);
     // Reference planes to draw beside the three base planes.
     void setReferencePlanes(std::vector<ctrl3d::core::SketchFrame> planes);
+    // Whether the three base planes are drawn.
+    void setBasePlanesVisible(bool visible);
+    // The green tick at the top right of the picture.
+    void setConfirmVisible(bool visible);
+    // Measuring on the model: clicks read dimensions off it instead of
+    // selecting. The readings stay on screen until measuring ends.
+    void setMeasuring(bool on);
+    bool measuring() const { return m_measuring; }
     void setOptions(bool smoothing, bool gridSnap);
     // Which mouse buttons and keys turn, move and zoom the view, and how fast.
     void setNavigation(const Settings& settings);
@@ -129,6 +142,13 @@ signals:
     void sketchPicked(int sketchIndex, bool add);
     void sketchToolChanged();
     void selectionChanged();
+    // A click outside a sketch that hit neither the model nor a sketch.
+    void emptyClicked();
+    // The green tick was clicked, or Enter pressed.
+    void confirmRequested();
+    void measuringChanged();
+    // What was just measured, as a line of text.
+    void measured(const QString& text);
     // The left button is dragged over the model, outside a sketch: how far,
     // in model millimetres across the screen, since the button went down.
     void modelDragged(const QVector3D& offset);
@@ -173,6 +193,34 @@ private:
     ctrl3d::core::Point2 snap(const ctrl3d::core::Point2& p, const QPointF& pos);
     void sketchClick(const QPointF& pos);
     void dimensionClick(const QPointF& pos);
+    // What the dimension tool was pointed at.
+    struct DimensionPick {
+        enum class Kind { Point, Line, Circle, Arc };
+        Kind kind = Kind::Point;
+        ctrl3d::core::PointRef point;  // Point only
+        int index = -1;                // line, circle or arc
+    };
+    std::optional<DimensionPick> dimensionPickAt(const QPointF& pos) const;
+    // The dimension of one thing (length, diameter, radius), or of two
+    // (distance, distance from a line, angle). Nothing when there is none.
+    static std::optional<ctrl3d::core::SketchConstraint> dimensionOf(const DimensionPick& pick);
+    static std::optional<ctrl3d::core::SketchConstraint> dimensionBetween(
+        const ctrl3d::core::Sketch& sketch, const DimensionPick& first,
+        const DimensionPick& second);
+    // Puts the text of a dimension at 'label' and lets its place decide what
+    // is measured: across, up and down or straight between two points, and
+    // which of the angles between two lines.
+    static void settleDimension(const ctrl3d::core::Sketch& sketch,
+                                ctrl3d::core::SketchConstraint& dimension,
+                                const ctrl3d::core::Point2& label);
+
+    // Measuring on the model.
+    std::optional<ctrl3d::geom::MeasureTarget> measureTargetAt(const QPointF& pos);
+    void measureClick(const QPointF& pos);
+    void drawMeasurements(QPainter& painter) const;
+    void drawMeasureTarget(QPainter& painter, const ctrl3d::geom::MeasureTarget& target) const;
+    void drawReading(QPainter& painter, const ctrl3d::geom::Reading& reading) const;
+    static QString readingText(const ctrl3d::geom::Reading& reading, bool detailed);
     void selectEntityAt(const QPointF& pos, bool add);
     void beginDrag(const QPointF& pos);
     void continueDrag(const QPointF& pos);
@@ -282,7 +330,8 @@ private:
     int m_inference = 0;      // line tool: 1 horizontal, 2 vertical, 0 none
     bool m_snappedToPoint = false;
 
-    std::optional<ctrl3d::core::PointRef> m_dimensionFirst;        // first point of a distance
+    std::optional<DimensionPick> m_dimensionFirst;  // what the dimension tool picked first
+    bool m_dimensionPaired = false;  // the dimension being placed already has its second pick
     std::optional<ctrl3d::core::SketchConstraint> m_pendingDimension;  // waiting for placement
     Entity m_entity;
     Entity m_entity2;
@@ -303,6 +352,14 @@ private:
 
     int m_selectedFace = -1;
     std::vector<int> m_selectedEdges;
+
+    bool m_planesVisible = true;
+    bool m_measuring = false;
+    std::optional<ctrl3d::geom::MeasureTarget> m_measureFirst;  // waiting for a second pick
+    std::optional<ctrl3d::geom::MeasureTarget> m_measureHover;  // under the cursor
+    std::optional<ctrl3d::geom::Reading> m_measureCurrent;      // of the pick in progress
+    std::vector<ctrl3d::geom::Reading> m_readings;              // finished ones, kept on screen
+    QToolButton* m_confirm = nullptr;
 
     QWidget* m_overlay = nullptr;  // view buttons floating at the top of the picture
     struct OverlayButton {

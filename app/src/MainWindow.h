@@ -81,12 +81,24 @@ private:
     bool confirmDiscard();
     void importStep();
     void exportStep();
+    void exportStl();
     void showSettings();
     void showMaterial();
     static QString formatMass(double grams);
     void undo();
     void redo();
     void deleteSelected();
+    // The green tick: finishes the sketch or the measuring in progress and
+    // clears every selection, so the plain model is on show.
+    void confirmAll();
+    void updateConfirm();
+    void clearTreeSelection();
+    // The menu of the right mouse button in the tree.
+    void showTreeMenu(const QPoint& position);
+    void duplicateSelected();
+    void renameSelected();
+    void suppressSelected(bool suppressed);
+    void toggleMeasuring();
 
     // Sketching.
     void toggleSketch();

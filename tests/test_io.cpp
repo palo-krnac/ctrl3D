@@ -249,3 +249,47 @@ TEST_CASE("material and colour survive a round trip") {
     // A plain part stores no appearance at all.
     CHECK(ctrl3d::io::toJson(Document()).find("appearance") == std::string::npos);
 }
+
+TEST_CASE("the new dimension types survive a round trip through JSON") {
+    Document doc(DocumentType::Part, "Angles");
+    Feature feature;
+    feature.type = FeatureType::Sketch;
+    feature.sketch = Sketch{};
+    feature.sketch->lines = {{{0, 0}, {100, 0}}, {{0, 0}, {50, 50}}};
+    SketchConstraint angle;
+    angle.type = ConstraintType::Angle;
+    angle.entity = 0;
+    angle.entity2 = 1;
+    angle.value = 135.0;
+    angle.sector = 1;
+    angle.label = {-20.0, 15.0};
+    feature.sketch->constraints.push_back(angle);
+    SketchConstraint gap;
+    gap.type = ConstraintType::LineDistance;
+    gap.entity = 0;
+    gap.a = {PointKind::LineEnd, 1};
+    gap.value = 50.0;
+    feature.sketch->constraints.push_back(gap);
+    SketchConstraint aligned;
+    aligned.type = ConstraintType::Distance;
+    aligned.a = {PointKind::Origin, -1};
+    aligned.b = {PointKind::LineEnd, 1};
+    aligned.value = 70.7;
+    feature.sketch->constraints.push_back(aligned);
+    doc.addFeature(feature);
+
+    Document loaded;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(doc), loaded, error));
+    const Sketch& sketch = *loaded.features().back().sketch;
+    REQUIRE(sketch.constraints.size() == 3);
+    CHECK(sketch.constraints[0].type == ConstraintType::Angle);
+    CHECK(sketch.constraints[0].entity2 == 1);
+    CHECK(sketch.constraints[0].sector == 1);
+    CHECK(sketch.constraints[0].value == 135.0);
+    CHECK(sketch.constraints[1].type == ConstraintType::LineDistance);
+    CHECK(sketch.constraints[1].entity == 0);
+    CHECK(sketch.constraints[1].a.kind == PointKind::LineEnd);
+    CHECK(sketch.constraints[2].type == ConstraintType::Distance);
+    CHECK(sketch.constraints[2].b.index == 1);
+}

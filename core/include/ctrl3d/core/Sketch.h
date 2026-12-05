@@ -70,6 +70,9 @@ enum class ConstraintType {
     Radius,         // dimension: radius of arc 'entity'
     TangentArc,     // line 'entity' touches arc 'entity2'
     PointOnLine,    // point a lies on line 'entity', or on its extension
+    Distance,       // dimension: straight distance between points a and b
+    LineDistance,   // dimension: distance of point a from line 'entity', square to it
+    Angle,          // dimension: angle between lines 'entity' and 'entity2', degrees
 };
 
 // What kind of entity a constraint's 'entity' or 'entity2' field refers to.
@@ -86,13 +89,18 @@ struct SketchConstraint {
     int entity2 = -1;  // second entity of a relation between two entities
     PointRef a;
     PointRef b;
-    double value = 0.0;  // dimensions only, mm
+    double value = 0.0;  // dimensions only: mm, or degrees for an angle
     Point2 label;        // dimensions only: where the text sits
+    // Angle only: which of the four angles the two lines make. Bit 0 turns
+    // the direction of the first line round, bit 1 that of the second; the
+    // angle is measured between the two directions.
+    int sector = 0;
 
     bool isDimension() const {
         return type == ConstraintType::Length || type == ConstraintType::Diameter ||
                type == ConstraintType::DistanceX || type == ConstraintType::DistanceY ||
-               type == ConstraintType::Radius;
+               type == ConstraintType::Radius || type == ConstraintType::Distance ||
+               type == ConstraintType::LineDistance || type == ConstraintType::Angle;
     }
 };
 
@@ -192,6 +200,19 @@ Point2 pointOf(const Sketch& sketch, const PointRef& ref);
 // Current measured value of what a dimension constrains (its length,
 // diameter or distance), whatever its stored value says.
 double measure(const Sketch& sketch, const SketchConstraint& dimension);
+
+// The sector (see SketchConstraint::sector) of the angle between two lines
+// that 'near' lies in, so that an angle dimension measures the angle the user
+// pointed at. 0 when a line index is out of range or the lines are parallel.
+int angleSector(const Sketch& sketch, int line1, int line2, const Point2& near);
+
+// Where two lines meet, extended as far as needed. Nothing when they are
+// parallel or an index is out of range.
+std::optional<Point2> lineIntersection(const Sketch& sketch, int line1, int line2);
+
+// Scales the whole sketch about its origin: geometry, the values of its
+// length dimensions and where their texts sit. Angles stay as they are.
+void scaleSketch(Sketch& sketch, double factor);
 
 // Removes one entity and every constraint that refers to it, and renumbers
 // the references of the rest. Out of range indices are ignored.

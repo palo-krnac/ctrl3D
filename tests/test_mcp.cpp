@@ -121,6 +121,7 @@ TEST_CASE("tool failures are reported as tool errors, not protocol errors") {
     callExpectingToolError(server, "remove_feature", {{"id", doc["features"][0]["id"]}});
     callExpectingToolError(server, "remove_feature", {{"id", 9999}});
     callExpectingToolError(server, "export_step", {{"path", "nowhere.step"}});
+    callExpectingToolError(server, "export_stl", {{"path", "nowhere.stl"}});
 }
 
 TEST_CASE("the kernel tools make a box") {
