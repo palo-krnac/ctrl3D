@@ -16,6 +16,7 @@
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
+#include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/io/DocumentFile.h"
@@ -84,6 +85,10 @@ struct Server::Impl {
     core::History history;
     std::unique_ptr<geom::Kernel> kernel = geom::createKernel();
     geom::Shape shape;
+    geom::AssemblyBuilder assemblyBuilder{
+        *kernel, [](const std::string& path, Document& out, std::string& error) {
+            return io::load(path, out, error);
+        }};
     std::map<std::string, Tool> tools;
     std::vector<std::string> toolOrder;
 
@@ -138,7 +143,75 @@ struct Server::Impl {
     }
 
     // Rebuilds the solid from the feature tree and describes the result.
+    static json componentJson(const core::Component& component) {
+        json result = {{"id", component.id},
+                       {"name", component.name},
+                       {"path", component.path},
+                       {"placement", component.placement.m},
+                       {"fixed", component.fixed},
+                       {"hidden", component.hidden}};
+        if (component.color != 0) {
+            char color[8];
+            std::snprintf(color, sizeof(color), "#%06X", component.color & 0xFFFFFFu);
+            result["color"] = color;
+        }
+        return result;
+    }
+
+    const core::Component& requireComponent(const json& args) const {
+        if (!args.contains("id") || !args["id"].is_number_unsigned()) {
+            throw ParamError("'id' must be a component id");
+        }
+        const core::Component* component =
+            document.findComponent(args["id"].get<core::ComponentId>());
+        if (component == nullptr) {
+            throw ToolError("No component with this id");
+        }
+        return *component;
+    }
+
+    // Reads "placement" (twelve numbers, the rows of [R | t]) or "position"
+    // ([x, y, z], keeping the rotation) into a placement.
+    static void readPlacement(const json& args, core::Transform& placement) {
+        if (args.contains("placement")) {
+            const json& value = args["placement"];
+            if (!value.is_array() || value.size() != 12) {
+                throw ParamError("'placement' must be twelve numbers: the rows of [R | t]");
+            }
+            for (std::size_t i = 0; i < 12; ++i) {
+                if (!value[i].is_number()) {
+                    throw ParamError("'placement' must be twelve numbers: the rows of [R | t]");
+                }
+                placement.m[i] = value[i].get<double>();
+            }
+        }
+        if (args.contains("position")) {
+            const json& value = args["position"];
+            if (!value.is_array() || value.size() != 3 || !value[0].is_number() ||
+                !value[1].is_number() || !value[2].is_number()) {
+                throw ParamError("'position' must be [x, y, z] in mm");
+            }
+            placement.m[3] = value[0].get<double>();
+            placement.m[7] = value[1].get<double>();
+            placement.m[11] = value[2].get<double>();
+        }
+    }
+
+    // Rebuilds the solid from the feature tree and describes the result.
     json modelJson() {
+        if (document.type() == DocumentType::Assembly) {
+            const geom::AssemblyResult built = assemblyBuilder.build(document);
+            json result = {{"hasBody", !built.mesh.indices.empty()},
+                           {"exactKernel", kernel->isExact()},
+                           {"errors", built.errors},
+                           {"components", document.components().size()},
+                           {"volume", built.volume},
+                           {"triangles", built.mesh.indices.size() / 3}};
+            if (built.massGrams > 0.0) {
+                result["massGrams"] = built.massGrams;
+            }
+            return result;
+        }
         const geom::BuildResult built = geom::buildModel(*kernel, document);
         shape = built.shape;
         json result = {{"hasBody", !shape.isNull()},
@@ -230,6 +303,13 @@ struct Server::Impl {
                 {"type", type},
                 {"units", "mm"},
                 {"material", document.appearance().material},
+                {"components", [this] {
+                     json list = json::array();
+                     for (const core::Component& component : document.components()) {
+                         list.push_back(componentJson(component));
+                     }
+                     return list;
+                 }()},
                 {"features", std::move(features)},
                 {"rollback", document.rollback()},
                 {"modified", document.modified()},
@@ -622,6 +702,108 @@ struct Server::Impl {
                 command->setPath(args["path"].get<std::string>());
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("new_assembly",
+            "Discards the current document and starts an empty assembly. Components are added "
+            "with add_component; save it with save_document as *.ctrl3dasm.",
+            objectSchema({{"name", {{"type", "string"}}}}),
+            [this](const json& args) {
+                std::string name = "Assembly1";
+                if (args.contains("name") && args["name"].is_string() &&
+                    !args["name"].get<std::string>().empty()) {
+                    name = args["name"].get<std::string>();
+                }
+                document = Document(DocumentType::Assembly, std::move(name));
+                history.clear();
+                shape = {};
+                return documentJson();
+            });
+
+        const json placementProperties = {
+            {"placement",
+             {{"type", "array"},
+              {"items", {{"type", "number"}}},
+              {"description", "Twelve numbers: the three rows of [R | t], translation in mm"}}},
+            {"position",
+             {{"type", "array"},
+              {"items", {{"type", "number"}}},
+              {"description", "[x, y, z] in mm; keeps the rotation"}}}};
+
+        {
+            json properties = placementProperties;
+            properties["path"] = {{"type", "string"},
+                                  {"description",
+                                   "A part (*.ctrl3d), an assembly (*.ctrl3dasm) or geometry "
+                                   "(*.step, *.stp, *.brep, *.brp)"}};
+            properties["name"] = {{"type", "string"}};
+            add("add_component",
+                "Places a file in the open assembly as a new component. Several components may "
+                "use the same file. Undoable.",
+                objectSchema(properties, {"path"}),
+                [this](const json& args) {
+                    if (document.type() != DocumentType::Assembly) {
+                        throw ToolError("The open document is not an assembly; use new_assembly");
+                    }
+                    if (!args.contains("path") || !args["path"].is_string()) {
+                        throw ParamError("'path' must be a string");
+                    }
+                    core::Component component;
+                    component.path = args["path"].get<std::string>();
+                    if (core::componentKind(component.path) == core::ComponentKind::Unknown) {
+                        throw ParamError("This kind of file cannot be placed in an assembly");
+                    }
+                    if (args.contains("name") && args["name"].is_string()) {
+                        component.name = args["name"].get<std::string>();
+                    }
+                    readPlacement(args, component.placement);
+                    auto command = std::make_unique<core::AddComponentCommand>(std::move(component));
+                    core::AddComponentCommand* added = command.get();
+                    if (!history.execute(document, std::move(command))) {
+                        throw ToolError("The component could not be added");
+                    }
+                    json result = componentJson(*document.findComponent(added->id()));
+                    result["model"] = modelJson();
+                    return result;
+                });
+        }
+
+        {
+            json properties = placementProperties;
+            properties["id"] = {{"type", "integer"}};
+            properties["name"] = {{"type", "string"}};
+            properties["hidden"] = {{"type", "boolean"}};
+            properties["fixed"] = {{"type", "boolean"}};
+            add("set_component",
+                "Changes a component of the assembly: its placement or position, name, hidden or "
+                "fixed state. Fields left out stay as they are. Undoable.",
+                objectSchema(properties, {"id"}),
+                [this](const json& args) {
+                    core::Component component = requireComponent(args);
+                    readPlacement(args, component.placement);
+                    if (args.contains("name") && args["name"].is_string() &&
+                        !args["name"].get<std::string>().empty()) {
+                        component.name = args["name"].get<std::string>();
+                    }
+                    if (args.contains("hidden") && args["hidden"].is_boolean()) {
+                        component.hidden = args["hidden"].get<bool>();
+                    }
+                    if (args.contains("fixed") && args["fixed"].is_boolean()) {
+                        component.fixed = args["fixed"].get<bool>();
+                    }
+                    const core::ComponentId id = component.id;
+                    history.execute(document,
+                                    std::make_unique<core::SetComponentCommand>(id, std::move(component)));
+                    return componentJson(*document.findComponent(id));
+                });
+        }
+
+        add("remove_component", "Removes a component from the assembly. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}}, {"id"}),
+            [this](const json& args) {
+                const core::ComponentId id = requireComponent(args).id;
+                history.execute(document, std::make_unique<core::RemoveComponentCommand>(id));
+                return documentJson();
             });
 
         add("get_model",

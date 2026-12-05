@@ -231,3 +231,32 @@ TEST_CASE("the stdio transport answers line by line") {
     CHECK(json::parse(line)["id"] == 2);
     CHECK_FALSE(std::getline(lines, line));
 }
+
+TEST_CASE("an agent can put an assembly together") {
+    Server server;
+    callExpectingToolError(server, "add_component", {{"path", "/p/a.ctrl3d"}});  // a part is open
+
+    json doc = call(server, "new_assembly", {{"name", "Machine"}});
+    CHECK(doc["type"] == "Assembly");
+    CHECK(doc["components"].empty());
+
+    const json first =
+        call(server, "add_component", {{"path", "/p/plate.ctrl3d"}, {"position", {10, 20, 30}}});
+    CHECK(first["name"] == "plate<1>");
+    CHECK(first["placement"][3] == 10.0);
+    CHECK(first["placement"][11] == 30.0);
+    const json second = call(server, "add_component", {{"path", "/p/plate.ctrl3d"}});
+    CHECK(second["name"] == "plate<2>");
+    callExpectingToolError(server, "add_component", {{"path", "/p/readme.txt"}});
+
+    const json moved = call(server, "set_component",
+                            {{"id", second["id"]}, {"position", {0, 0, 99}}, {"hidden", true}});
+    CHECK(moved["placement"][11] == 99.0);
+    CHECK(moved["hidden"].get<bool>());
+
+    doc = call(server, "remove_component", {{"id", first["id"]}});
+    REQUIRE(doc["components"].size() == 1);
+    doc = call(server, "undo");
+    CHECK(doc["components"].size() == 2);
+    CHECK(call(server, "get_model")["components"] == 2);
+}
