@@ -113,6 +113,9 @@ struct Server::Impl {
                        {"suppressed", feature.suppressed},
                        {"active", document.isActive(feature.id)},
                        {"params", std::move(params)}};
+        if (!feature.sources.empty()) {
+            result["features"] = feature.sources;
+        }
         if (feature.sketch) {
             const core::Sketch& sketch = *feature.sketch;
             json lines = json::array();
@@ -310,6 +313,90 @@ struct Server::Impl {
         }
         const FeatureId id =
             addAndReport(std::make_unique<core::AddFeatureCommand>(type, "", std::move(params)));
+        return {{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+    }
+
+    // Shared by linear_pattern, circular_pattern and mirror.
+    json repeat(const json& args, FeatureType type) {
+        std::vector<FeatureId> sources;
+        if (args.contains("features")) {
+            if (!args["features"].is_array()) {
+                throw ParamError("'features' must be an array of feature ids");
+            }
+            for (const json& item : args["features"]) {
+                if (!item.is_number_integer() || item.get<long long>() < 0) {
+                    throw ParamError("'features' must be an array of feature ids");
+                }
+                const FeatureId id = static_cast<FeatureId>(item.get<long long>());
+                const Feature& source = requireFeature(id);
+                switch (source.type) {
+                    case FeatureType::Extrude:
+                    case FeatureType::Cut:
+                    case FeatureType::Revolve:
+                    case FeatureType::LinearPattern:
+                    case FeatureType::CircularPattern:
+                    case FeatureType::Mirror:
+                        break;
+                    default:
+                        throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: only "
+                                        "extrudes, cuts, revolves and patterns can");
+                }
+                sources.push_back(id);
+            }
+        }
+        if (sources.empty() && type != FeatureType::Mirror) {
+            throw ParamError("'features' must name at least one feature to repeat");
+        }
+        std::map<std::string, double> params;
+        const auto triple = [&](const char* key, const char* prefix) {
+            if (!args.contains(key)) {
+                return;
+            }
+            const json& value = args[key];
+            if (!value.is_array() || value.size() != 3 || !value[0].is_number() ||
+                !value[1].is_number() || !value[2].is_number()) {
+                throw ParamError(std::string("'") + key + "' must be [x, y, z]");
+            }
+            const char* axes[] = {"X", "Y", "Z"};
+            for (std::size_t i = 0; i < 3; ++i) {
+                params[std::string(prefix) + axes[i]] = value[i].get<double>();
+            }
+        };
+        const auto number = [&](const char* key, const char* name) {
+            if (!args.contains(key)) {
+                return;
+            }
+            if (!args[key].is_number()) {
+                throw ParamError(std::string("'") + key + "' must be a number");
+            }
+            params[name] = args[key].get<double>();
+        };
+        if (type == FeatureType::LinearPattern) {
+            triple("direction", "dir");
+            triple("direction2", "dir2");
+            number("count", geom::kParamCount);
+            number("spacing", geom::kParamSpacing);
+            number("count2", geom::kParamCount2);
+            number("spacing2", geom::kParamSpacing2);
+        } else if (type == FeatureType::CircularPattern) {
+            triple("axis_point", "point");
+            triple("axis_direction", "dir");
+            number("count", geom::kParamCount);
+            number("angle", geom::kParamAngle);
+        } else {
+            triple("plane_point", "point");
+            triple("plane_normal", "dir");
+        }
+        Feature probe;
+        probe.type = type;
+        probe.params = params;
+        std::string error;
+        if (geom::patternPlacements(probe, error).empty()) {
+            throw ToolError("The pattern cannot be built: " + error);
+        }
+        auto command = std::make_unique<core::AddFeatureCommand>(type, "", std::move(params));
+        command->setSources(std::move(sources));
+        const FeatureId id = addAndReport(std::move(command));
         return {{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
     }
 
@@ -760,6 +847,45 @@ struct Server::Impl {
                     FeatureType::Revolve, "", std::move(params)));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
+
+        const json vector3 = {{"type", "array"}, {"items", {{"type", "number"}}}};
+        const json idList = {{"type", "array"}, {"items", {{"type", "integer"}}}};
+        add("linear_pattern",
+            "Repeats what features added or removed (extrudes, cuts, revolves, other patterns) "
+            "along a direction in model coordinates: 'count' instances including the original, "
+            "'spacing' mm apart along 'direction' ([1,0,0] by default). An optional second "
+            "direction ('direction2', 'count2', 'spacing2') makes a grid. Undoable.",
+            objectSchema({{"features", idList},
+                          {"direction", vector3},
+                          {"count", {{"type", "integer"}}},
+                          {"spacing", {{"type", "number"}}},
+                          {"direction2", vector3},
+                          {"count2", {{"type", "integer"}}},
+                          {"spacing2", {{"type", "number"}}}},
+                         {"features", "count", "spacing"}),
+            [this](const json& args) { return repeat(args, FeatureType::LinearPattern); });
+
+        add("circular_pattern",
+            "Repeats what features added or removed round an axis in model coordinates: 'count' "
+            "instances including the original, about the axis through 'axis_point' (origin by "
+            "default) along 'axis_direction' ([0,0,1] by default). 'angle' is the whole spread in "
+            "degrees; with 360 (default) the instances are evenly spaced all round. Undoable.",
+            objectSchema({{"features", idList},
+                          {"axis_point", vector3},
+                          {"axis_direction", vector3},
+                          {"count", {{"type", "integer"}}},
+                          {"angle", {{"type", "number"}}}},
+                         {"features", "count"}),
+            [this](const json& args) { return repeat(args, FeatureType::CircularPattern); });
+
+        add("mirror",
+            "Mirrors what features added or removed across the plane through 'plane_point' "
+            "(origin by default) with normal 'plane_normal' ([1,0,0] by default), in model "
+            "coordinates. Without 'features' the whole body is mirrored and united with itself. "
+            "Undoable.",
+            objectSchema({{"features", idList}, {"plane_point", vector3}, {"plane_normal", vector3}},
+                         {}),
+            [this](const json& args) { return repeat(args, FeatureType::Mirror); });
 
         add("cut",
             "Removes material: cuts the closed profiles of a sketch 'depth' mm into the body "

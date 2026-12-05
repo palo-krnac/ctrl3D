@@ -62,6 +62,7 @@ public:
                   const core::Point2&, double, double) override {
         return {};
     }
+    Shape transformed(const Shape&, const core::Transform&) override { return {}; }
     Shape fuse(const Shape&, const Shape&) override { return {}; }
     Shape cut(const Shape&, const Shape&) override { return {}; }
     Shape fillet(const Shape&, const std::vector<int>&, double) override { return {}; }

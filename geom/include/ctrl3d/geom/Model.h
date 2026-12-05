@@ -31,6 +31,16 @@ inline constexpr const char* kParamAxisDirY = "axisDirY";
 inline constexpr const char* kParamRevolveCut = "cut";
 // Extrude, Cut, Revolve: 1 spreads the depth evenly to both sides of the sketch plane.
 inline constexpr const char* kParamSymmetric = "symmetric";
+// Patterns and Mirror, in model coordinates. "dirX/Y/Z" is the direction of a
+// linear pattern, the axis of a circular one or the normal of a mirror plane;
+// "pointX/Y/Z" is a point on that axis or plane. "count" includes the
+// original. Linear: "spacing" between instances, and optionally a second
+// direction "dir2X/Y/Z" with "count2" and "spacing2". Circular: "angle" is
+// the whole spread in degrees; 360 spaces the instances evenly all round.
+inline constexpr const char* kParamCount = "count";
+inline constexpr const char* kParamSpacing = "spacing";
+inline constexpr const char* kParamCount2 = "count2";
+inline constexpr const char* kParamSpacing2 = "spacing2";
 inline constexpr const char* kParamRadius = "radius";      // Fillet
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
@@ -45,8 +55,17 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            through everything on both sides
 //   Fillet   param "radius", feature.edges (empty = all edges)
 //   Chamfer  param "distance", feature.edges (empty = all edges)
+//   Revolve  turns the profiles about an axis; see the parameters above
+//   LinearPattern, CircularPattern, Mirror
+//            repeat the solids that feature.sources (extrudes, cuts,
+//            revolves, other patterns) added or removed. A Mirror without
+//            sources mirrors the whole body and unites the halves.
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 BuildResult buildModel(Kernel& kernel, const core::Document& document);
+
+// Where a pattern or mirror feature puts its copies, the original left out.
+// Empty with 'error' set when its parameters make no sense.
+std::vector<core::Transform> patternPlacements(const core::Feature& feature, std::string& error);
 
 // Whether the part builds into the same solid as the B-rep file holds:
 // equal volume, surface area and centre of mass. Used to check a part

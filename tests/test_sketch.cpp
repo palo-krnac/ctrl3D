@@ -396,3 +396,157 @@ TEST_CASE("a profile revolved about an axis makes a ring, a part of one, or a gr
     CHECK(kernel->volume(result.shape) ==
           Approx(pi * 400.0 * 30.0 - pi * (400.0 - 256.0) * 4.0).epsilon(1e-6));
 }
+
+TEST_CASE("patterns and mirrors place their copies") {
+    using ctrl3d::core::Transform;
+    using ctrl3d::geom::patternPlacements;
+    std::string error;
+
+    Feature grid;
+    grid.type = FeatureType::LinearPattern;
+    grid.params = {{"count", 3}, {"spacing", 20}, {"dir2Y", 1}, {"count2", 2}, {"spacing2", 40}};
+    std::vector<Transform> placements = patternPlacements(grid, error);  // along X by default
+    REQUIRE(placements.size() == 5);
+    CHECK(placements[1].apply({1, 2, 3})[0] == Approx(41.0));
+    CHECK(placements[4].apply({1, 2, 3})[0] == Approx(41.0));
+    CHECK(placements[4].apply({1, 2, 3})[1] == Approx(42.0));
+
+    Feature round;
+    round.type = FeatureType::CircularPattern;
+    round.params = {{"count", 4}, {"pointX", 10}};  // about a Z axis through (10, 0, 0), all round
+    placements = patternPlacements(round, error);
+    REQUIRE(placements.size() == 3);
+    const auto quarter = placements[0].apply({20, 0, 7});
+    CHECK(quarter[0] == Approx(10.0).margin(1e-9));
+    CHECK(quarter[1] == Approx(10.0));
+    CHECK(quarter[2] == Approx(7.0));
+    round.params["angle"] = 90.0;  // the same four spread over a quarter turn
+    round.params["count"] = 3.0;
+    placements = patternPlacements(round, error);
+    REQUIRE(placements.size() == 2);
+    CHECK(placements[1].apply({20, 0, 0})[1] == Approx(10.0));
+
+    Feature mirror;
+    mirror.type = FeatureType::Mirror;
+    mirror.params = {{"pointX", 5}};  // the plane x = 5
+    placements = patternPlacements(mirror, error);
+    REQUIRE(placements.size() == 1);
+    const auto image = placements[0].apply({0, 1, 2});
+    CHECK(image[0] == Approx(10.0));
+    CHECK(image[1] == Approx(1.0));
+    CHECK(image[2] == Approx(2.0));
+
+    grid.params = {{"count", 1}};
+    CHECK(patternPlacements(grid, error).empty());
+    CHECK_FALSE(error.empty());
+    grid.params = {{"count", 3}};  // no spacing
+    CHECK(patternPlacements(grid, error).empty());
+    round.params = {{"count", 4}, {"dirZ", 0}};
+    round.params["dirX"] = 0.0;
+    round.params["dirY"] = 0.0;
+    CHECK(patternPlacements(round, error).empty());
+}
+
+TEST_CASE("a pattern without a kernel or without sources reports why") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    Feature pattern;
+    pattern.type = FeatureType::LinearPattern;
+    pattern.params = {{"count", 2}, {"spacing", 10}};
+    doc.addFeature(pattern);
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.size() == 1);  // no body, whichever kernel
+}
+
+TEST_CASE("holes repeated in a grid, round an axis and across a plane") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    Document doc;
+    Feature outline;
+    outline.type = FeatureType::Sketch;
+    outline.sketch = Sketch{};
+    addRectangle(*outline.sketch, 0, 0, 100, 60);
+    const FeatureId outlineId = doc.addFeature(outline);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(outlineId)}, {"depth", 10.0}});
+    Feature spot;
+    spot.type = FeatureType::Sketch;
+    spot.sketch = Sketch{};
+    spot.sketch->circles.push_back({{10, 10}, 3});
+    const FeatureId spotId = doc.addFeature(spot);
+    const FeatureId holeId = doc.addFeature(
+        FeatureType::Cut, "", {{"sketch", static_cast<double>(spotId)}, {"through", 1.0}});
+    const double plate = 100.0 * 60.0 * 10.0, hole = pi * 9.0 * 10.0;
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    REQUIRE(kernel->volume(result.shape) == Approx(plate - hole).epsilon(1e-6));
+
+    // Four by two.
+    Feature grid;
+    grid.type = FeatureType::LinearPattern;
+    grid.sources = {holeId};
+    grid.params = {{"count", 4}, {"spacing", 20}, {"dir2Y", 1}, {"count2", 2}, {"spacing2", 40}};
+    const FeatureId gridId = doc.addFeature(grid);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(plate - 8 * hole).epsilon(1e-6));
+
+    // The hole and its grid mirrored across x = 50: columns at 10, 30, 50, 70
+    // land on 90, 70, 50, 30, so one new column appears.
+    Feature across;
+    across.type = FeatureType::Mirror;
+    across.sources = {holeId, gridId};
+    across.params = {{"pointX", 50}};
+    const FeatureId acrossId = doc.addFeature(across);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(plate - 10 * hole).epsilon(1e-6));
+
+    // The whole body mirrored across its end face: twice the plate.
+    Feature whole;
+    whole.type = FeatureType::Mirror;  // the plane x = 0
+    doc.addFeature(whole);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const auto doubled = kernel->properties(result.shape);
+    CHECK(doubled.volume == Approx(2 * (plate - 10 * hole)).epsilon(1e-6));
+    CHECK(doubled.center[0] == Approx(0.0).margin(1e-6));
+
+    // A suppressed source cannot be repeated.
+    REQUIRE(doc.setSuppressed(holeId, true));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(result.errors.size() >= 2);
+    REQUIRE(doc.setSuppressed(holeId, false));
+    (void)acrossId;
+
+    // Round an axis: one hole at (20, 0) of a 60 x 60 plate, six times round Z.
+    Document disc;
+    Feature square;
+    square.type = FeatureType::Sketch;
+    square.sketch = Sketch{};
+    addRectangle(*square.sketch, -30, -30, 30, 30);
+    const FeatureId squareId = disc.addFeature(square);
+    disc.addFeature(FeatureType::Extrude, "",
+                    {{"sketch", static_cast<double>(squareId)}, {"depth", 5.0}});
+    Feature bore;
+    bore.type = FeatureType::Sketch;
+    bore.sketch = Sketch{};
+    bore.sketch->circles.push_back({{20, 0}, 3});
+    const FeatureId boreId = disc.addFeature(bore);
+    const FeatureId drilledId = disc.addFeature(
+        FeatureType::Cut, "", {{"sketch", static_cast<double>(boreId)}, {"through", 1.0}});
+    Feature ring;
+    ring.type = FeatureType::CircularPattern;
+    ring.sources = {drilledId};
+    ring.params = {{"count", 6}};
+    disc.addFeature(ring);
+    result = ctrl3d::geom::buildModel(*kernel, disc);
+    REQUIRE(result.errors.empty());
+    const auto drilled = kernel->properties(result.shape);
+    CHECK(drilled.volume == Approx(3600.0 * 5.0 - 6 * pi * 9.0 * 5.0).epsilon(1e-6));
+    CHECK(drilled.center[0] == Approx(0.0).margin(1e-6));
+    CHECK(drilled.center[1] == Approx(0.0).margin(1e-6));
+}

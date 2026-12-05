@@ -508,6 +508,26 @@ public:
         }
     }
 
+    Shape transformed(const Shape& shape, const core::Transform& placement) override {
+        if (shape.isNull()) {
+            return {};
+        }
+        try {
+            const std::array<double, 12>& m = placement.m;
+            gp_Trsf trsf;
+            // A reflection comes out as a turn with scale -1, which the
+            // transform below handles like any mirror.
+            trsf.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+            BRepBuilderAPI_Transform mover(unwrap(shape), trsf, Standard_True);
+            if (!mover.IsDone()) {
+                return {};
+            }
+            return wrap(mover.Shape(), colorsOf(shape));
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
     Shape fuse(const Shape& a, const Shape& b) override {
         if (a.isNull() || b.isNull()) {
             return {};
