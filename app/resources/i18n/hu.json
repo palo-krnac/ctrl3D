@@ -512,5 +512,9 @@
  "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Távolság: %1   ΔX %2   ΔY %3   ΔZ %4",
  "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Méret a modell egy élétől: kattintson a vázlat egy pontjára, vonalára vagy körére.",
  "Diameter: %1   ·   circumference %2": "Átmérő: %1   ·   kerület %2",
- "Radius: %1   ·   arc length %2": "Sugár: %1   ·   ívhossz %2"
+ "Radius: %1   ·   arc length %2": "Sugár: %1   ·   ívhossz %2",
+ "Sketch: a dimension or relation is broken": "Vázlat: egy méret vagy kényszer hibás",
+ "Sketch fully defined": "A vázlat teljesen határozott",
+ "Sketch under defined: %1 free": "A vázlat alulhatározott: %1 szabad",
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "A méretek és kényszerek által rögzített geometria sötét; ami még elmozdulhat, kék. Méretezze az origótól vagy a modelltől, amíg semmi sem marad kék."
 }

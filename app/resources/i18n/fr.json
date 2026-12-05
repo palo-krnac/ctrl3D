@@ -512,5 +512,9 @@
  "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Distance : %1   ΔX %2   ΔY %3   ΔZ %4",
  "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Cote depuis une arête du modèle : cliquez sur un point, une ligne ou un cercle de l'esquisse.",
  "Diameter: %1   ·   circumference %2": "Diamètre : %1   ·   circonférence %2",
- "Radius: %1   ·   arc length %2": "Rayon : %1   ·   longueur de l'arc %2"
+ "Radius: %1   ·   arc length %2": "Rayon : %1   ·   longueur de l'arc %2",
+ "Sketch: a dimension or relation is broken": "Esquisse : une cote ou une relation est rompue",
+ "Sketch fully defined": "Esquisse entièrement contrainte",
+ "Sketch under defined: %1 free": "Esquisse sous-contrainte : %1 libres",
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La géométrie maintenue par les cotes et les relations est dessinée en foncé ; ce qui peut encore bouger est bleu. Cotez-la depuis l'origine ou depuis le modèle jusqu'à ce qu'il ne reste rien de bleu."
 }

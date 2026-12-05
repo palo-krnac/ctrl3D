@@ -9,6 +9,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Kóty od rovných hrán modelu v skici: vzdialenosť bodu, kružnice a rovnobežnej čiary od hrany, uhol čiary k hrane.
 - Šikmá čiara sa dá okótovať aj vodorovne alebo zvisle, podľa miesta textu; text kóty sa dá presunúť myšou.
 - Meranie kruhovej hrany ukáže aj obvod alebo presnú dĺžku oblúka.
+- Určenosť skice: geometria držaná kótami a väzbami je tmavá, voľná modrá; stavový riadok ukazuje, či je skica plne určená a koľko voľností ostáva.
 - Prvá kóta v novom diele prispôsobí skicu zadanému rozmeru a zobrazí ju na celé okno (dá sa vypnúť).
 - Meranie na modeli: Inteligentná kóta mimo skice meria hrany, rohy a plochy dielu aj zostavy.
 - Export STL pre 3D tlač (aj cez MCP nástroj `export_stl`).

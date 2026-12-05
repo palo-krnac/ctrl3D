@@ -512,5 +512,9 @@
  "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Distancia: %1   ΔX %2   ΔY %3   ΔZ %4",
  "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Cota desde una arista del modelo: haga clic en un punto, una línea o un círculo del croquis.",
  "Diameter: %1   ·   circumference %2": "Diámetro: %1   ·   circunferencia %2",
- "Radius: %1   ·   arc length %2": "Radio: %1   ·   longitud del arco %2"
+ "Radius: %1   ·   arc length %2": "Radio: %1   ·   longitud del arco %2",
+ "Sketch: a dimension or relation is broken": "Croquis: una cota o relación está dañada",
+ "Sketch fully defined": "Croquis completamente definido",
+ "Sketch under defined: %1 free": "Croquis insuficientemente definido: %1 libres",
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometría que las cotas y relaciones mantienen en su sitio se dibuja oscura; lo que aún puede moverse es azul. Acótela desde el origen o desde el modelo hasta que no quede nada azul."
 }

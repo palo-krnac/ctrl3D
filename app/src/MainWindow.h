@@ -263,6 +263,8 @@ private:
     std::map<QString, QKeySequence> m_standardShortcuts;  // by command id
     void applyShortcuts();
     QLabel* m_unitLabel = nullptr;
+    QLabel* m_sketchStateLabel = nullptr;  // "fully defined" and the like, while sketching
+    void updateSketchState();
     // The small toolbar that appears next to what was clicked.
     QFrame* m_contextBar = nullptr;
     void showContextBar(const QPointF& position);

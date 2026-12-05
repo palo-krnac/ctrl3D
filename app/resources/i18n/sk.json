@@ -512,5 +512,9 @@
  "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Vzdialenosť: %1   ΔX %2   ΔY %3   ΔZ %4",
  "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Kóta od hrany modelu: klikni na bod, čiaru alebo kružnicu skice.",
  "Diameter: %1   ·   circumference %2": "Priemer: %1   ·   obvod %2",
- "Radius: %1   ·   arc length %2": "Polomer: %1   ·   dĺžka oblúka %2"
+ "Radius: %1   ·   arc length %2": "Polomer: %1   ·   dĺžka oblúka %2",
+ "Sketch: a dimension or relation is broken": "Skica: niektorá kóta alebo väzba je poškodená",
+ "Sketch fully defined": "Skica je plne určená",
+ "Sketch under defined: %1 free": "Skica nie je určená: voľné %1",
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometria, ktorú držia kóty a väzby, je nakreslená tmavo; čo sa ešte môže hýbať, je modré. Okótuj ju od počiatku alebo od modelu, kým nič modré neostane."
 }
