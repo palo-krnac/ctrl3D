@@ -305,6 +305,16 @@ QWidget* MainWindow::buildRibbon() {
                                   tr("Bevel the selected edges"));
     connect(chamfer, &QAction::triggered, this, [this] { blend(true); });
     features->addAction(chamfer);
+    QAction* sweepAction = makeAction("sweep", "sweep", tr("Sweep"),
+                                      tr("Run a profile along a path: select the profile sketch and "
+                                         "the path sketch in the tree (the second with Shift)"));
+    connect(sweepAction, &QAction::triggered, this, [this] { addSweepOrLoft(false); });
+    features->addAction(sweepAction);
+    QAction* loftAction = makeAction("loft", "loft", tr("Loft"),
+                                     tr("Join the profiles of two or more sketches on different planes "
+                                        "into one solid: select them in the tree with Shift"));
+    connect(loftAction, &QAction::triggered, this, [this] { addSweepOrLoft(true); });
+    features->addAction(loftAction);
     QAction* holeAction = makeAction("hole", "hole", tr("Hole"),
                                      tr("Drill a hole, counterbore or countersink at every circle of the "
                                         "selected sketch"));
@@ -1167,7 +1177,9 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"CircularPattern", tr("Circular Pattern")},
                      {"Mirror", tr("Mirror")},
                      {"Shell", tr("Shell")},
-                     {"Hole", tr("Hole")}};
+                     {"Hole", tr("Hole")},
+                     {"Sweep", tr("Sweep")},
+                     {"Loft", tr("Loft")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
         bool isNumber = false;
@@ -1221,6 +1233,8 @@ void MainWindow::refreshTree() {
             case FeatureType::Mirror:  item->setIcon(0, Icons::get("flip-vertical")); break;
             case FeatureType::Shell:   item->setIcon(0, Icons::get("box")); break;
             case FeatureType::Hole:    item->setIcon(0, Icons::get("hole")); break;
+            case FeatureType::Sweep:   item->setIcon(0, Icons::get("sweep")); break;
+            case FeatureType::Loft:    item->setIcon(0, Icons::get("loft")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
             case FeatureType::Chamfer: item->setIcon(0, Icons::get("square-rounded")); break;
             case FeatureType::Import:  item->setIcon(0, Icons::get("file")); break;
@@ -1530,6 +1544,13 @@ void MainWindow::updateProperties() {
             numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0);
             numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0);
             note(tr("Repeated features: %1").arg(feature->sources.size()));
+            break;
+        case FeatureType::Sweep:
+            flagRow(tr("Remove material"), ctrl3d::geom::kParamRevolveCut);
+            break;
+        case FeatureType::Loft:
+            flagRow(tr("Straight faces between the sections"), ctrl3d::geom::kParamRuled);
+            flagRow(tr("Remove material"), ctrl3d::geom::kParamRevolveCut);
             break;
         case FeatureType::Hole:
             numberRow(tr("Diameter:"), ctrl3d::geom::kParamDiameter, 6.0);
@@ -3322,6 +3343,85 @@ bool MainWindow::askHole(std::map<std::string, double>& params) {
     return true;
 }
 
+// Sweep: a profile sketch run along a path sketch. Loft: the profiles of
+// several sketches joined into one solid. Both take the sketches selected in
+// the tree.
+void MainWindow::addSweepOrLoft(bool loft) {
+    if (isAssembly()) {
+        return;
+    }
+    std::vector<FeatureId> sketchIds;
+    for (const FeatureId id : selectedFeatures()) {
+        const Feature* feature = m_document.find(id);
+        if (feature != nullptr && feature->sketch) {
+            sketchIds.push_back(id);
+        }
+    }
+    const auto closed = [&](FeatureId id) {
+        return !ctrl3d::core::findProfiles(*m_document.find(id)->sketch).empty();
+    };
+    if (loft) {
+        if (sketchIds.size() < 2 || !std::all_of(sketchIds.begin(), sketchIds.end(), closed)) {
+            statusBar()->showMessage(
+                tr("Loft: select in the tree two or more sketches with a closed profile, in the "
+                   "order they follow one another (Shift adds more)."),
+                8000);
+            return;
+        }
+    } else {
+        if (sketchIds.size() != 2 || (!closed(sketchIds[0]) && !closed(sketchIds[1]))) {
+            statusBar()->showMessage(
+                tr("Sweep: select in the tree the sketch with the closed profile and the sketch "
+                   "with the path (the second with Shift)."),
+                8000);
+            return;
+        }
+        // The profile first; when both are closed, the one selected first.
+        if (!closed(sketchIds[0])) {
+            std::swap(sketchIds[0], sketchIds[1]);
+        }
+        if (!ctrl3d::core::findPath(*m_document.find(sketchIds[1])->sketch)) {
+            statusBar()->showMessage(
+                tr("The path must be one chain of lines and arcs that follow one another."), 8000);
+            return;
+        }
+    }
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(loft ? tr("Loft") : tr("Sweep"));
+    auto* form = new QFormLayout(&dialog);
+    QCheckBox* ruled = nullptr;
+    if (loft) {
+        ruled = new QCheckBox(tr("Straight faces between the sections"), &dialog);
+        form->addRow(ruled);
+    }
+    auto* remove = new QCheckBox(tr("Remove material"), &dialog);
+    remove->setEnabled(!m_shape.isNull());
+    form->addRow(remove);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    std::map<std::string, double> params;
+    if (remove->isChecked()) {
+        params[ctrl3d::geom::kParamRevolveCut] = 1.0;
+    }
+    if (ruled != nullptr && ruled->isChecked()) {
+        params[ctrl3d::geom::kParamRuled] = 1.0;
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(
+        loft ? FeatureType::Loft : FeatureType::Sweep, "", std::move(params));
+    command->setSketches(sketchIds);
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
 // Hole: drilled at the centre of every circle of the selected sketch.
 void MainWindow::addHole() {
     if (isAssembly()) {
@@ -3741,6 +3841,8 @@ void MainWindow::repeatFeatures(FeatureType type) {
             case FeatureType::CircularPattern:
             case FeatureType::Mirror:
             case FeatureType::Hole:
+            case FeatureType::Sweep:
+            case FeatureType::Loft:
                 sources.push_back(id);
                 names << displayName(*feature);
                 break;

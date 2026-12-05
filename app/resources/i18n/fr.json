@@ -440,5 +440,13 @@
  "Head depth:": "Profondeur de la tête :",
  "Countersink angle:": "Angle de fraisure :",
  "The hole cannot be made: %1": "Le perçage ne peut pas être créé : %1",
- "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Dessinez un cercle dans l'esquisse partout où il faut un trou ; sa taille n'a pas d'importance."
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Dessinez un cercle dans l'esquisse partout où il faut un trou ; sa taille n'a pas d'importance.",
+ "Sweep": "Balayage",
+ "Run a profile along a path: select the profile sketch and the path sketch in the tree (the second with Shift)": "Faire suivre une trajectoire à un profil : sélectionnez dans l'arbre l'esquisse du profil et celle de la trajectoire (la seconde avec Maj)",
+ "Loft": "Lissage",
+ "Join the profiles of two or more sketches on different planes into one solid: select them in the tree with Shift": "Relier les profils de deux esquisses ou plus, situées sur des plans différents, en un seul solide : sélectionnez-les dans l'arbre avec Maj",
+ "Straight faces between the sections": "Faces droites entre les sections",
+ "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Lissage : sélectionnez dans l'arbre au moins deux esquisses à profil fermé, dans l'ordre où elles se suivent (Maj en ajoute d'autres).",
+ "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Balayage : sélectionnez dans l'arbre l'esquisse au profil fermé et l'esquisse de la trajectoire (la seconde avec Maj).",
+ "The path must be one chain of lines and arcs that follow one another.": "La trajectoire doit être une seule chaîne de lignes et d'arcs qui se suivent."
 }

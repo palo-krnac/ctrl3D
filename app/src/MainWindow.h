@@ -114,6 +114,7 @@ private:
     void addReferencePlane();
     void addShell();
     void addHole();
+    void addSweepOrLoft(bool loft);
     bool askHole(std::map<std::string, double>& params);
     void measureSelection();
     void repeatFeatures(ctrl3d::core::FeatureType type);  // patterns and mirror

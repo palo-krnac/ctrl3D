@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace ctrl3d::geom {
@@ -20,7 +21,8 @@ double param(const core::Feature& feature, const char* key, double fallback) {
 
 std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
     if (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut &&
-        feature.type != core::FeatureType::Revolve && feature.type != core::FeatureType::Hole) {
+        feature.type != core::FeatureType::Revolve && feature.type != core::FeatureType::Hole &&
+        feature.type != core::FeatureType::Sweep && feature.type != core::FeatureType::Loft) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -255,6 +257,93 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                 } else {
                     result.shape = blended;
                 }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::Sweep || feature.type == core::FeatureType::Loft) {
+            const bool isSweep = feature.type == core::FeatureType::Sweep;
+            const bool removes = param(feature, kParamRevolveCut, 0.0) != 0.0;
+            const std::vector<core::FeatureId> used = sketchesOf(feature);
+            if (used.size() < 2) {
+                fail(isSweep ? "needs a profile sketch and a path sketch" : "needs at least two sketches");
+                continue;
+            }
+            std::vector<const core::Sketch*> sketches;
+            for (const core::FeatureId sketchId : used) {
+                const core::Feature* sketchFeature = document.find(sketchId);
+                if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                    fail("one of its sketches no longer exists");
+                } else if (!document.isActive(sketchId)) {
+                    fail("one of its sketches is suppressed or rolled back");
+                } else {
+                    sketches.push_back(&*sketchFeature->sketch);
+                }
+            }
+            if (sketches.size() != used.size()) {
+                continue;
+            }
+            if (removes && result.shape.isNull()) {
+                fail("there is no body to cut");
+                continue;
+            }
+            Shape solid;
+            if (isSweep) {
+                const std::vector<core::Profile> profiles = core::findProfiles(*sketches[0]);
+                if (profiles.empty()) {
+                    fail("the profile sketch has no closed profile");
+                    continue;
+                }
+                const core::SketchFrame plane = core::frameOf(*sketches[0]);
+                const core::SketchFrame pathPlane = core::frameOf(*sketches[1]);
+                // The path starts at its end that is nearer to the profile.
+                core::Point2 middle{0.0, 0.0};
+                const std::vector<core::Point2> around = core::outline(profiles.front().outer);
+                for (const core::Point2& p : around) {
+                    middle.x += p.x / static_cast<double>(around.size());
+                    middle.y += p.y / static_cast<double>(around.size());
+                }
+                const std::optional<core::Path> path =
+                    core::findPath(*sketches[1], pathPlane.project(plane.point(middle)));
+                if (!path) {
+                    fail("the path sketch must be one chain of lines and arcs");
+                    continue;
+                }
+                solid = kernel.sweep(profiles, plane, *path, pathPlane);
+            } else {
+                std::vector<core::Loop> sections;
+                std::vector<core::SketchFrame> frames;
+                for (const core::Sketch* sketch : sketches) {
+                    const std::vector<core::Profile> profiles = core::findProfiles(*sketch);
+                    if (profiles.empty()) {
+                        break;
+                    }
+                    sections.push_back(profiles.front().outer);
+                    frames.push_back(core::frameOf(*sketch));
+                }
+                if (sections.size() != sketches.size()) {
+                    fail("every sketch of a loft needs a closed profile");
+                    continue;
+                }
+                solid = kernel.loft(sections, frames, param(feature, kParamRuled, 0.0) != 0.0);
+            }
+            if (solid.isNull()) {
+                fail(!kernel.isExact() ? noKernel
+                     : isSweep     ? "the kernel could not sweep the profile along the path"
+                                   : "the kernel could not join the sections");
+                continue;
+            }
+            tools[feature.id].push_back({solid, removes});
+            if (result.shape.isNull()) {
+                result.shape = solid;
+                continue;
+            }
+            const Shape combined = removes ? kernel.cut(result.shape, solid)
+                                           : kernel.fuse(result.shape, solid);
+            if (combined.isNull()) {
+                fail(removes ? "could not be cut from the body" : "could not be united with the body");
+            } else {
+                result.shape = combined;
             }
             continue;
         }

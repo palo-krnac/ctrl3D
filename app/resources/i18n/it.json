@@ -440,5 +440,13 @@
  "Head depth:": "Profondità della testa:",
  "Countersink angle:": "Angolo di svasatura:",
  "The hole cannot be made: %1": "Impossibile creare il foro: %1",
- "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Disegna un cerchio nello schizzo ovunque debba esserci un foro; la sua dimensione non conta."
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Disegna un cerchio nello schizzo ovunque debba esserci un foro; la sua dimensione non conta.",
+ "Sweep": "Sweep",
+ "Run a profile along a path: select the profile sketch and the path sketch in the tree (the second with Shift)": "Fai scorrere un profilo lungo un percorso: seleziona nell'albero lo schizzo del profilo e quello del percorso (il secondo con Maiusc)",
+ "Loft": "Loft",
+ "Join the profiles of two or more sketches on different planes into one solid: select them in the tree with Shift": "Unisci i profili di due o più schizzi su piani diversi in un unico solido: selezionali nell'albero con Maiusc",
+ "Straight faces between the sections": "Facce diritte tra le sezioni",
+ "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Loft: seleziona nell'albero due o più schizzi con profilo chiuso, nell'ordine in cui si susseguono (Maiusc ne aggiunge altri).",
+ "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Sweep: seleziona nell'albero lo schizzo con il profilo chiuso e lo schizzo con il percorso (il secondo con Maiusc).",
+ "The path must be one chain of lines and arcs that follow one another.": "Il percorso deve essere un'unica catena di linee e archi consecutivi."
 }

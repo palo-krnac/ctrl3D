@@ -418,3 +418,24 @@ TEST_CASE("an agent can drill holes") {
     const json lines = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 0, 10, 0}}}});
     callExpectingToolError(server, "hole", {{"sketch", lines["id"]}, {"diameter", 5}, {"depth", 5}});
 }
+
+TEST_CASE("an agent can sweep and loft") {
+    Server server;
+    const json disc = call(server, "add_sketch", {{"plane", "Front"}, {"circles", {{0, 0, 2}}}});
+    const json route = call(server, "add_sketch",
+                            {{"plane", "Right"}, {"lines", {{0, 0, -30, 0}, {-30, 0, -30, 20}}}});
+    const json swept = call(server, "sweep", {{"profile", disc["id"]}, {"path", route["id"]}});
+    CHECK(swept["feature"]["type"] == "Sweep");
+    // A path that branches is refused, and so is a profile that is not closed.
+    const json fork = call(server, "add_sketch",
+                           {{"plane", "Right"},
+                            {"lines", {{0, 0, -30, 0}, {-30, 0, -30, 20}, {-30, 0, -30, -20}}}});
+    callExpectingToolError(server, "sweep", {{"profile", disc["id"]}, {"path", fork["id"]}});
+    callExpectingToolError(server, "sweep", {{"profile", route["id"]}, {"path", route["id"]}});
+
+    const json top = call(server, "add_sketch", {{"plane", "Front"}, {"offset", 30}, {"circles", {{0, 0, 5}}}});
+    const json lofted = call(server, "loft", {{"sketches", {disc["id"], top["id"]}}, {"ruled", true}});
+    CHECK(lofted["feature"]["type"] == "Loft");
+    CHECK(lofted["feature"]["params"]["ruled"] == 1.0);
+    callExpectingToolError(server, "loft", {{"sketches", {disc["id"], route["id"]}}});
+}
