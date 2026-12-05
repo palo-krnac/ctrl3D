@@ -4,13 +4,56 @@
 
 #include <QSettings>
 
+namespace {
+
+MouseBinding loadBinding(QSettings& store, const QString& key, const MouseBinding& fallback) {
+    MouseBinding binding = fallback;
+    const int button = store.value(key + "/button", static_cast<int>(fallback.button)).toInt();
+    const int modifier = store.value(key + "/modifier", static_cast<int>(fallback.modifier)).toInt();
+    if (button == static_cast<int>(Qt::MiddleButton) || button == static_cast<int>(Qt::RightButton)) {
+        binding.button = static_cast<Qt::MouseButton>(button);
+    }
+    for (const Qt::KeyboardModifier each :
+         {Qt::NoModifier, Qt::ControlModifier, Qt::ShiftModifier, Qt::AltModifier}) {
+        if (modifier == static_cast<int>(each)) {
+            binding.modifier = each;
+        }
+    }
+    return binding;
+}
+
+void saveBinding(QSettings& store, const QString& key, const MouseBinding& binding) {
+    store.setValue(key + "/button", static_cast<int>(binding.button));
+    store.setValue(key + "/modifier", static_cast<int>(binding.modifier));
+}
+
+}  // namespace
+
 Settings Settings::load() {
     QSettings store;
     Settings settings;
     settings.quality = std::clamp(store.value("display/quality", 1).toInt(), 0, 2);
     settings.smoothing = store.value("display/smoothing", true).toBool();
     settings.gridSnap = store.value("sketch/gridSnap", false).toBool();
-    settings.dark = store.value("display/dark", false).toBool();
+    // Before colour schemes there was only a switch for the dark theme.
+    const bool oldDark = store.value("display/dark", false).toBool();
+    settings.scheme =
+        store.value("display/scheme", oldDark ? QStringLiteral("dark") : QStringLiteral("light")).toString();
+    settings.language = store.value("ui/language", QStringLiteral("auto")).toString();
+
+    settings.rotate = loadBinding(store, "mouse/rotate", settings.rotate);
+    settings.pan = loadBinding(store, "mouse/pan", settings.pan);
+    settings.zoom = loadBinding(store, "mouse/zoom", settings.zoom);
+    settings.rotateSpeed = std::clamp(store.value("mouse/rotateSpeed", 0.5).toDouble(), 0.05, 2.0);
+    settings.wheelStep = std::clamp(store.value("mouse/wheelStep", 15).toInt(), 2, 60);
+    settings.invertWheel = store.value("mouse/invertWheel", false).toBool();
+    settings.zoomToCursor = store.value("mouse/zoomToCursor", true).toBool();
+
+    store.beginGroup("shortcuts");
+    for (const QString& id : store.childKeys()) {
+        settings.shortcuts[id] = QKeySequence(store.value(id).toString(), QKeySequence::PortableText);
+    }
+    store.endGroup();
     return settings;
 }
 
@@ -19,7 +62,23 @@ void Settings::save() const {
     store.setValue("display/quality", quality);
     store.setValue("display/smoothing", smoothing);
     store.setValue("sketch/gridSnap", gridSnap);
-    store.setValue("display/dark", dark);
+    store.setValue("display/scheme", scheme);
+    store.setValue("ui/language", language);
+
+    saveBinding(store, "mouse/rotate", rotate);
+    saveBinding(store, "mouse/pan", pan);
+    saveBinding(store, "mouse/zoom", zoom);
+    store.setValue("mouse/rotateSpeed", rotateSpeed);
+    store.setValue("mouse/wheelStep", wheelStep);
+    store.setValue("mouse/invertWheel", invertWheel);
+    store.setValue("mouse/zoomToCursor", zoomToCursor);
+
+    store.remove("shortcuts");
+    store.beginGroup("shortcuts");
+    for (const auto& [id, sequence] : shortcuts) {
+        store.setValue(id, sequence.toString(QKeySequence::PortableText));
+    }
+    store.endGroup();
 }
 
 ctrl3d::geom::MeshQuality Settings::meshQuality() const {

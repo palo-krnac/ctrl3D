@@ -1,8 +1,12 @@
 #include <QApplication>
+#include <QLibraryInfo>
+#include <QTranslator>
 #include <QSurfaceFormat>
 
 #include "MainWindow.h"
+#include "Settings.h"
 #include "Theme.h"
+#include "Translator.h"
 
 int main(int argc, char* argv[]) {
     // The 3D view draws with OpenGL: a depth buffer and smoothed edges.
@@ -16,7 +20,21 @@ int main(int argc, char* argv[]) {
     QApplication::setOrganizationName("ctrl32");
     QApplication::setApplicationVersion(CTRL3D_VERSION);
 
-    Theme::apply(app, Theme::Mode::Light);
+    // The window is written in Slovak; any other language comes from a table.
+    const Settings settings = Settings::load();
+    const QString language = TableTranslator::resolve(settings.language);
+    TableTranslator translator;
+    if (translator.loadLanguage(language)) {
+        QApplication::installTranslator(&translator);
+    }
+    // Qt's own texts (OK, Cancel, the file dialogs), where they are installed.
+    QTranslator qtTexts;
+    if (qtTexts.load(QStringLiteral("qtbase_") + language,
+                     QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
+        QApplication::installTranslator(&qtTexts);
+    }
+
+    Theme::apply(app, settings.scheme);
 
     MainWindow window;
     window.resize(1440, 900);
