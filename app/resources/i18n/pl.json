@@ -426,5 +426,19 @@
  "Drawing: processor (no GPU) · %1 · %2 ms/frame": "Rysowanie: procesor (bez GPU) · %1 · %2 ms/klatkę",
  "  horizontal": "  poziomo",
  "  vertical": "  pionowo",
- "X %1   Y %2 mm": "X %1   Y %2 mm"
+ "X %1   Y %2 mm": "X %1   Y %2 mm",
+ "Hole": "Otwór",
+ "Drill a hole, counterbore or countersink at every circle of the selected sketch": "Wykonaj otwór, pogłębienie walcowe lub stożkowe w środku każdego okręgu wybranego szkicu",
+ "Head diameter:": "Średnica pogłębienia:",
+ "Double click the feature in the tree to change the kind of hole.": "Rodzaj otworu zmienisz dwuklikiem na operacji w drzewie.",
+ "Plain hole": "Otwór zwykły",
+ "Counterbore": "Pogłębienie walcowe",
+ "Countersink": "Pogłębienie stożkowe",
+ "Kind:": "Rodzaj:",
+ "Own sizes": "Własne wymiary",
+ "For screw:": "Dla śruby:",
+ "Head depth:": "Głębokość pogłębienia:",
+ "Countersink angle:": "Kąt pogłębienia:",
+ "The hole cannot be made: %1": "Nie można wykonać otworu: %1",
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Narysuj w szkicu okrąg wszędzie tam, gdzie ma być otwór; jego wielkość nie ma znaczenia."
 }

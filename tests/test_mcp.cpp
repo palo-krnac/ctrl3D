@@ -398,3 +398,23 @@ TEST_CASE("an agent can sketch on an inclined plane") {
     std::error_code ignored;
     std::filesystem::remove(file, ignored);
 }
+
+TEST_CASE("an agent can drill holes") {
+    Server server;
+    const json spots = call(server, "add_sketch",
+                            {{"plane", "Front"}, {"offset", 10}, {"circles", {{20, 30, 1}, {70, 30, 1}}}});
+    const json hole = call(server, "hole",
+                           {{"sketch", spots["id"]}, {"diameter", 6.6}, {"through", true},
+                            {"kind", "counterbore"}, {"head_diameter", 11}, {"head_depth", 6.8}});
+    CHECK(hole["feature"]["type"] == "Hole");
+    CHECK(hole["feature"]["params"]["holeType"] == 1.0);
+    CHECK(hole["feature"]["params"]["headDepth"] == 6.8);
+    CHECK(hole["feature"]["params"]["through"] == 1.0);
+
+    // A head narrower than the bore, and a sketch with nothing to drill at.
+    callExpectingToolError(server, "hole",
+                           {{"sketch", spots["id"]}, {"diameter", 6.6}, {"depth", 5},
+                            {"kind", "countersink"}, {"head_diameter", 5}});
+    const json lines = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 0, 10, 0}}}});
+    callExpectingToolError(server, "hole", {{"sketch", lines["id"]}, {"diameter", 5}, {"depth", 5}});
+}
