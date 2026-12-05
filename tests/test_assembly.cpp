@@ -28,6 +28,10 @@ public:
     geom::Shape extrude(const std::vector<Profile>&, SketchPlane, double, double) override {
         return triangle();
     }
+    geom::Shape revolve(const std::vector<Profile>&, SketchPlane, double, const Point2&, const Point2&,
+                        double, double) override {
+        return triangle();
+    }
     geom::Shape fuse(const geom::Shape& a, const geom::Shape& b) override { return a.isNull() ? b : a; }
     geom::Shape cut(const geom::Shape& a, const geom::Shape&) override { return a; }
     geom::Shape fillet(const geom::Shape& s, const std::vector<int>&, double) override { return s; }

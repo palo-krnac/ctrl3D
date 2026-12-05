@@ -696,6 +696,71 @@ struct Server::Impl {
             "face the sketch lies on, and unites the result with the body. Returns the feature "
             "and the rebuilt model (volume, counts, errors). Undoable.",
             sweepSchema, [this](const json& args) { return sweep(args, FeatureType::Extrude); });
+        add("revolve",
+            "Turns the closed profiles of a sketch about an axis that lies in the sketch plane, "
+            "and unites the result with the body, or removes it with 'cut' (a groove). The axis "
+            "is 'y' (default) or 'x', the sketch's own axes, or given by 'axis_point' and "
+            "'axis_direction' in sketch coordinates. 'angle' is in degrees, 360 by default; "
+            "'flip' turns the other way, 'symmetric' spreads the angle to both sides of the "
+            "sketch plane. The profile must lie on one side of the axis. Undoable.",
+            objectSchema({{"sketch", {{"type", "integer"}}},
+                          {"angle", {{"type", "number"}}},
+                          {"axis", {{"type", "string"}, {"enum", {"x", "y"}}}},
+                          {"axis_point", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"axis_direction", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"cut", {{"type", "boolean"}}},
+                          {"flip", {{"type", "boolean"}}},
+                          {"symmetric", {{"type", "boolean"}}}},
+                         {"sketch"}),
+            [this](const json& args) {
+                const FeatureId sketchId = requireId(args, "sketch");
+                const Feature& sketch = requireFeature(sketchId);
+                if (!sketch.sketch) {
+                    throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
+                }
+                if (core::findProfiles(*sketch.sketch).empty()) {
+                    throw ToolError("The sketch has no closed profile");
+                }
+                std::map<std::string, double> params = {
+                    {geom::kParamSketch, static_cast<double>(sketchId)}};
+                if (args.contains("angle")) {
+                    if (!args["angle"].is_number() || args["angle"].get<double>() <= 0.0 ||
+                        args["angle"].get<double>() > 360.0) {
+                        throw ParamError("'angle' must be between 0 and 360 degrees");
+                    }
+                    params[geom::kParamAngle] = args["angle"].get<double>();
+                }
+                if (args.value("axis", std::string("y")) == "x") {
+                    params[geom::kParamAxisDirX] = 1.0;
+                    params[geom::kParamAxisDirY] = 0.0;
+                }
+                const auto pair = [&](const char* key, const char* first, const char* second) {
+                    if (!args.contains(key)) {
+                        return;
+                    }
+                    const json& value = args[key];
+                    if (!value.is_array() || value.size() != 2 || !value[0].is_number() ||
+                        !value[1].is_number()) {
+                        throw ParamError(std::string("'") + key + "' must be [x, y]");
+                    }
+                    params[first] = value[0].get<double>();
+                    params[second] = value[1].get<double>();
+                };
+                pair("axis_point", geom::kParamAxisX, geom::kParamAxisY);
+                pair("axis_direction", geom::kParamAxisDirX, geom::kParamAxisDirY);
+                const std::pair<const char*, const char*> flags[] = {
+                    {"cut", geom::kParamRevolveCut}, {"flip", geom::kParamFlip},
+                    {"symmetric", geom::kParamSymmetric}};
+                for (const auto& [name, key] : flags) {
+                    if (args.contains(name) && args[name].is_boolean() && args[name].get<bool>()) {
+                        params[key] = 1.0;
+                    }
+                }
+                const FeatureId id = addAndReport(std::make_unique<core::AddFeatureCommand>(
+                    FeatureType::Revolve, "", std::move(params)));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
         add("cut",
             "Removes material: cuts the closed profiles of a sketch 'depth' mm into the body "
             "(the side with material is found automatically), or through everything with "
