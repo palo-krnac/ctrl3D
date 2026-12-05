@@ -31,6 +31,7 @@
 #include <QPushButton>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
 #include <QTreeWidget>
@@ -80,6 +81,26 @@ MainWindow::MainWindow(QWidget* parent)
 
     m_viewport = new Viewport(central);
     layout->addWidget(buildRibbon());
+
+    // One tab per open document.
+    m_tabs = new QTabBar(central);
+    m_tabs->setDocumentMode(true);
+    m_tabs->setExpanding(false);
+    m_tabs->setTabsClosable(true);
+    m_tabs->setDrawBase(false);
+    m_tabs->addTab(QString());
+    m_open.resize(1);
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int index) {
+        if (!m_switching && index >= 0) {
+            switchTo(index);
+        }
+    });
+    connect(m_tabs, &QTabBar::tabCloseRequested, this, [this](int index) {
+        if (!m_switching) {
+            closeDocument(index);
+        }
+    });
+    layout->addWidget(m_tabs);
 
     auto* splitter = new QSplitter(Qt::Horizontal, central);
     splitter->addWidget(buildLeftPanel());
@@ -401,6 +422,18 @@ void MainWindow::buildMenus() {
     file->addAction(step);
 
     file->addSeparator();
+    QAction* closeTab = new QAction(tr("&Zavrieť dokument"), this);
+    closeTab->setShortcut(QKeySequence::Close);
+    connect(closeTab, &QAction::triggered, this, [this] { closeDocument(m_current); });
+    file->addAction(closeTab);
+    QAction* nextTab = new QAction(tr("Ďalší dokument"), this);
+    nextTab->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab));
+    connect(nextTab, &QAction::triggered, this, [this] {
+        if (m_open.size() > 1) {
+            switchTo((m_current + 1) % static_cast<int>(m_open.size()));
+        }
+    });
+    file->addAction(nextTab);
     QAction* quit = new QAction(tr("&Koniec"), this);
     quit->setShortcut(QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close);
@@ -908,8 +941,12 @@ void MainWindow::refreshIcons() {
 void MainWindow::updateTitle() {
     const QString name = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
                                               : QFileInfo(m_filePath).fileName();
-    setWindowTitle(QStringLiteral("%1%2 - ctrl3D")
-                       .arg(name, m_document.modified() ? QStringLiteral(" *") : QString()));
+    const QString mark = m_document.modified() ? QStringLiteral(" *") : QString();
+    setWindowTitle(QStringLiteral("%1%2 - ctrl3D").arg(name, mark));
+    if (m_tabs != nullptr && m_current < m_tabs->count()) {
+        m_tabs->setTabText(m_current, name + mark);
+        m_tabs->setTabToolTip(m_current, m_filePath);
+    }
 }
 
 std::vector<FeatureId> MainWindow::selectedFeatures() const {
@@ -1181,37 +1218,159 @@ bool MainWindow::confirmDiscard() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (confirmDiscard()) {
-        event->accept();
-    } else {
-        event->ignore();
+    // Every document with unsaved changes gets its question.
+    for (int i = 0; i < static_cast<int>(m_open.size()); ++i) {
+        const bool modified = i == m_current ? m_document.modified()
+                                             : m_open[static_cast<std::size_t>(i)].document.modified();
+        if (!modified) {
+            continue;
+        }
+        switchTo(i);
+        if (!confirmDiscard()) {
+            event->ignore();
+            return;
+        }
     }
+    event->accept();
 }
 
-void MainWindow::openDocument() {
-    if (!confirmDiscard()) {
+// ---------------------------------------------------------------------------
+// Open documents
+
+// Parks the current document in its slot.
+void MainWindow::stashCurrent() {
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_ribbon->setCurrentIndex(0);
+    }
+    OpenDocument& slot = m_open[static_cast<std::size_t>(m_current)];
+    slot.document = std::move(m_document);
+    slot.history = std::move(m_history);
+    slot.path = m_filePath;
+    slot.view = m_viewport->viewState();
+    slot.hasView = true;
+}
+
+// Makes the document of a slot the current one.
+void MainWindow::loadSlot(int index) {
+    m_current = index;
+    OpenDocument& slot = m_open[static_cast<std::size_t>(index)];
+    m_document = std::move(slot.document);
+    m_history = std::move(slot.history);
+    m_filePath = slot.path;
+    m_activeSketch = 0;
+    m_viewport->endSketch();
+    refreshAll(!slot.hasView);
+    if (slot.hasView) {
+        m_viewport->setViewState(slot.view);
+    }
+    m_switching = true;
+    m_tabs->setCurrentIndex(index);
+    m_switching = false;
+    updateTitle();
+}
+
+void MainWindow::switchTo(int index) {
+    if (index == m_current || index < 0 || index >= static_cast<int>(m_open.size())) {
         return;
     }
-    const QString path = QFileDialog::getOpenFileName(this, tr("Otvoriť"), {},
-                                                      tr("ctrl3D diel (*.ctrl3d)"));
-    if (path.isEmpty()) {
-        return;
+    stashCurrent();
+    loadSlot(index);
+}
+
+// Opens a document in a new tab and shows it.
+void MainWindow::addDocument(Document document, const QString& path) {
+    stashCurrent();
+    OpenDocument slot;
+    slot.document = std::move(document);
+    slot.path = path;
+    m_open.push_back(std::move(slot));
+    m_switching = true;
+    m_tabs->addTab(QString());
+    m_switching = false;
+    m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    loadSlot(static_cast<int>(m_open.size()) - 1);
+}
+
+// An untouched new part: opening a file may take its place.
+bool MainWindow::isPristine() const {
+    return m_filePath.isEmpty() && !m_document.modified() && !m_history.canUndo() &&
+           !m_history.canRedo() &&
+           m_document.features().size() <= Document::kBaseFeatureCount;
+}
+
+bool MainWindow::closeDocument(int index) {
+    if (index < 0 || index >= static_cast<int>(m_open.size())) {
+        return false;
+    }
+    switchTo(index);
+    if (!confirmDiscard()) {
+        return false;
+    }
+    if (m_open.size() == 1) {
+        // The last one: an empty part takes its place.
+        m_filePath.clear();
+        m_viewport->endSketch();
+        m_activeSketch = 0;
+        m_document = Document(DocumentType::Part, "Part1");
+        m_history.clear();
+        m_partCounter = 1;
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+        refreshAll(true);
+        updateTitle();
+        return true;
+    }
+    m_open.erase(m_open.begin() + index);
+    m_switching = true;
+    m_tabs->removeTab(index);
+    m_switching = false;
+    loadSlot(std::min(index, static_cast<int>(m_open.size()) - 1));
+    return true;
+}
+
+bool MainWindow::openFile(const QString& path) {
+    // Already open: just show it.
+    const QString wanted = QFileInfo(path).canonicalFilePath();
+    for (int i = 0; i < static_cast<int>(m_open.size()); ++i) {
+        const QString& other = i == m_current ? m_filePath : m_open[static_cast<std::size_t>(i)].path;
+        if (!other.isEmpty() && !wanted.isEmpty() && QFileInfo(other).canonicalFilePath() == wanted) {
+            switchTo(i);
+            return true;
+        }
     }
     Document loaded;
     std::string error;
     if (!ctrl3d::io::load(path.toStdString(), loaded, error)) {
         QMessageBox::warning(this, tr("Otvoriť"),
-                             tr("Súbor sa nepodarilo otvoriť:\n%1").arg(QString::fromStdString(error)));
-        return;
+                             tr("Súbor %1 sa nepodarilo otvoriť:\n%2")
+                                 .arg(path, QString::fromStdString(error)));
+        return false;
     }
-    m_viewport->endSketch();
-    m_activeSketch = 0;
-    m_document = std::move(loaded);
-    m_history.clear();
-    m_filePath = path;
-    m_viewport->setStandardView(Viewport::StandardView::Isometric);
-    refreshAll(true);
-    statusBar()->showMessage(tr("Otvorené: %1").arg(path), 5000);
+    if (isPristine()) {
+        // Take the place of the untouched empty part.
+        m_viewport->endSketch();
+        m_activeSketch = 0;
+        m_document = std::move(loaded);
+        m_history.clear();
+        m_filePath = path;
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+        refreshAll(true);
+        updateTitle();
+    } else {
+        addDocument(std::move(loaded), path);
+    }
+    return true;
+}
+
+void MainWindow::openDocument() {
+    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Otvoriť"), {},
+                                                            tr("ctrl3D diel (*.ctrl3d)"));
+    for (const QString& path : paths) {
+        if (openFile(path)) {
+            statusBar()->showMessage(tr("Otvorené: %1").arg(path), 5000);
+        }
+    }
 }
 
 bool MainWindow::saveDocument() {
@@ -1245,17 +1404,8 @@ bool MainWindow::saveDocumentAs() {
 }
 
 void MainWindow::newPart() {
-    if (!confirmDiscard()) {
-        return;
-    }
-    m_filePath.clear();
-    m_viewport->endSketch();
-    m_activeSketch = 0;
-    m_document = Document(DocumentType::Part, "Part1");
-    m_history.clear();
-    m_viewport->setStandardView(Viewport::StandardView::Isometric);
-    refreshAll(true);
-    updateTitle();
+    ++m_partCounter;
+    addDocument(Document(DocumentType::Part, "Part" + std::to_string(m_partCounter)), QString());
     statusBar()->showMessage(tr("Nový diel"), 3000);
 }
 

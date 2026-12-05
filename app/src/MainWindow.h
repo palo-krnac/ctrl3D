@@ -17,6 +17,7 @@
 class QAction;
 class QCloseEvent;
 class QFormLayout;
+class QTabBar;
 class QTabWidget;
 class QToolBar;
 class QTreeWidget;
@@ -116,6 +117,29 @@ private:
     ctrl3d::core::FeatureId m_activeSketch = 0;  // sketch being edited, 0 for none
     Settings m_settings;
     QString m_filePath;  // empty until the document is saved or opened
+
+    // Several documents can be open, one per tab. The members above belong to
+    // the document of the current tab; the others wait here.
+    struct OpenDocument {
+        ctrl3d::core::Document document;
+        ctrl3d::core::History history;
+        QString path;
+        bool hasView = false;
+        Viewport::ViewState view;
+    };
+    std::vector<OpenDocument> m_open;  // one per tab; the current one is parked empty
+    int m_current = 0;
+    int m_partCounter = 1;             // for the names Part1, Part2...
+    QTabBar* m_tabs = nullptr;
+    bool m_switching = false;          // tabs are being changed by the program
+
+    void stashCurrent();
+    void loadSlot(int index);
+    void switchTo(int index);
+    void addDocument(ctrl3d::core::Document document, const QString& path);
+    bool closeDocument(int index);
+    bool isPristine() const;
+    bool openFile(const QString& path);
 
     QTabWidget* m_ribbon = nullptr;
     QTreeWidget* m_tree = nullptr;
