@@ -72,10 +72,13 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 6. Klikni na hranu (Shift pridáva ďalšie) a daj **Zaoblenie** alebo **Skosenie**.
 7. Väzby: nástrojom **Výber** klikni na čiaru, so Shiftom na druhú a na karte Skica zvoľ **Rovnobežne**, **Kolmo**, **Rovnaké**, **Sústredne** alebo **Dotyčnica**. Body, čiary a kružnice sa dajú ťahať myšou, kóty a väzby pri tom držia.
    **Orezať** odstráni časť čiary, oblúka alebo kružnice, na ktorú klikneš, po najbližšie priesečníky s ostatnou geometriou. Čiara preťatá v strede sa rozdelí na dve, kružnica sa zmení na oblúk, a čo nič nepretína, zmizne celé. Kóty a väzby, ktoré po orezaní nedávajú zmysel (dĺžka skrátenej čiary, bod, ktorý sa posunul), sa zahodia.
+   **Na čiaru** pritiahne bližší koniec prvej vybranej čiary na druhú čiaru (alebo jej predĺženie) a drží ho tam. Rovnakú väzbu dostane aj koniec, ktorý vznikol orezaním o čiaru, takže pri pohybe tej čiary ide s ňou.
 8. Skica na ploche modelu: rohy modelu a stredy dier v rovine skice sú zobrazené ako malé štvorčeky. Dá sa na ne prichytiť a **Inteligentnou kótou** okótovať vzdialenosť od nich (klik na štvorček, klik na bod skice).
    Skica ide na ktorúkoľvek rovnú plochu, aj šikmú: pohľad sa natočí kolmo na ňu, os X skice beží vodorovne a os Y stúpa po ploche. **Referenčná rovina** vytvorí rovinu rovnobežnú s vybranou plochou alebo s rovinou vybranou v strome, v zadanej vzdialenosti; v okne je nakreslená čiarkovane. Vyber ju v strome a daj **Skica**. Skica si polohu roviny skopíruje, takže neskorší posun roviny ju už nepresunie.
    Dvojklik na Vysunutie, Odobratie, Rotáciu, pole alebo Zrkadlenie v strome otvorí to isté okno ako pri vytvorení, takže sa dá zmeniť aj os rotácie, smer poľa či rovina zrkadlenia.
 9. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
+
+**Merať** (karta Vyhodnotenie) ukáže dĺžku vybraných hrán, plochu vybranej plochy a najmenšiu vzdialenosť dvoch hrán alebo hrany a plochy. Bez výberu ukáže objem, povrch, ťažisko a hmotnosť telesa.
 
 Kvalita zobrazenia, vyhladzovanie hrán, prichytávanie na mriežku a tmavá téma sú v **Nástroje > Nastavenia**.
 

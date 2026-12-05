@@ -322,6 +322,33 @@ bool evaluate(const Sketch& sketch, const System& system, const std::vector<doub
                 }
                 break;
             }
+            case ConstraintType::PointOnLine: {
+                const int p = variableOf(system, constraint.a);
+                if (!onLine || p == -2) {
+                    return false;
+                }
+                const int a = system.lineStart[constraint.entity];
+                const int b = system.lineEnd[constraint.entity];
+                const double ux = coordinate(x, b, 0) - coordinate(x, a, 0);
+                const double uy = coordinate(x, b, 1) - coordinate(x, a, 1);
+                const double length = std::max(std::hypot(ux, uy), 1e-12);
+                const double nx = -uy / length, ny = ux / length;
+                const double px = coordinate(x, p, 0) - coordinate(x, a, 0);
+                const double py = coordinate(x, p, 1) - coordinate(x, a, 1);
+                // Distance of the point from the line; moving an end of the
+                // line moves the foot in proportion to how near it is.
+                const double t = (px * ux + py * uy) / (length * length);
+                row.residual = px * nx + py * ny;
+                if (p != a && p != b) {
+                    row.add(p, 0, nx);
+                    row.add(p, 1, ny);
+                    row.add(a, 0, -nx * (1.0 - t));
+                    row.add(a, 1, -ny * (1.0 - t));
+                    row.add(b, 0, -nx * t);
+                    row.add(b, 1, -ny * t);
+                }
+                break;
+            }
             case ConstraintType::Tangent: {
                 if (!onLine || constraint.entity2 < 0 ||
                     constraint.entity2 >= static_cast<int>(system.circleRadius.size())) {

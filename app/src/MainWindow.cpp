@@ -29,6 +29,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
@@ -40,6 +41,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
+#include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/FreeCadImport.h"
@@ -346,6 +348,9 @@ QWidget* MainWindow::buildRibbon() {
          ConstraintType::Concentric},
         {"relation-tangent", tr("Dotyčnica"), tr("Vybraná čiara sa bude dotýkať vybranej kružnice"),
          ConstraintType::Tangent},
+        {"relation-on-line", tr("Na čiaru"),
+         tr("Bližší koniec prvej vybranej čiary bude ležať na druhej čiare alebo jej predĺžení"),
+         ConstraintType::PointOnLine},
     };
     for (const auto& relation : relations) {
         QAction* action = makeAction(relation.icon, relation.text, relation.tip);
@@ -407,7 +412,12 @@ QWidget* MainWindow::buildRibbon() {
     weldments->addAction(makeStub("binary-tree", tr("Konštrukčný profil"), "M3"));  // placeholder
 
     QToolBar* evaluate = addRibbonTab(tr("Vyhodnotenie"));
-    evaluate->addAction(makeStub("ruler-measure", tr("Merať"), "M1"));
+    QAction* measureAction = makeAction(
+        "ruler-measure", tr("Merať"),
+        tr("Dĺžka vybraných hrán, plocha vybranej plochy, vzdialenosť dvoch hrán alebo hrany a plochy; "
+           "bez výberu objem, povrch a ťažisko telesa"));
+    connect(measureAction, &QAction::triggered, this, &MainWindow::measureSelection);
+    evaluate->addAction(measureAction);
     QAction* mass = makeAction("cube", tr("Objem a hmotnosť"), tr("Objem a hmotnosť telesa"));
     connect(mass, &QAction::triggered, this, [this] {
         if (isAssembly()) {
@@ -1257,6 +1267,7 @@ void MainWindow::updateProperties() {
                     case ConstraintType::Concentric:    name = tr("Sústredne"); break;
                     case ConstraintType::Tangent:
                     case ConstraintType::TangentArc:    name = tr("Dotyčnica"); break;
+                    case ConstraintType::PointOnLine:   name = tr("Koniec na čiare"); break;
                     default:                            name = tr("Väzba"); break;
                 }
                 auto* remove = new QPushButton(tr("Odstrániť"), parent);
@@ -2579,6 +2590,29 @@ void MainWindow::addRelation(ConstraintType type) {
             }
             add(type, first.index, second.index);
             break;
+        case ConstraintType::PointOnLine: {
+            if (lines != 2) {
+                hint = tr("Vyber dve čiary: prvú, ktorej koniec sa má pritiahnuť, a so Shiftom "
+                          "druhú, na ktorej má ležať.");
+                break;
+            }
+            // The end of the first line that is nearer to the second one.
+            const ctrl3d::core::SketchLine& moved = sketch.lines[static_cast<std::size_t>(first.index)];
+            const ctrl3d::core::SketchLine& target = sketch.lines[static_cast<std::size_t>(second.index)];
+            const double ux = target.b.x - target.a.x, uy = target.b.y - target.a.y;
+            const double length = std::max(std::hypot(ux, uy), 1e-12);
+            const auto away = [&](const ctrl3d::core::Point2& p) {
+                return std::abs((p.x - target.a.x) * -uy + (p.y - target.a.y) * ux) / length;
+            };
+            SketchConstraint onLine;
+            onLine.type = ConstraintType::PointOnLine;
+            onLine.entity = second.index;
+            onLine.a.kind = away(moved.a) <= away(moved.b) ? ctrl3d::core::PointKind::LineStart
+                                                           : ctrl3d::core::PointKind::LineEnd;
+            onLine.a.index = first.index;
+            sketch.constraints.push_back(onLine);
+            break;
+        }
         case ConstraintType::Tangent:
             if (lines != 1 || circles + arcs != 1) {
                 hint = tr("Vyber čiaru a kružnicu alebo oblúk (druhú entitu so Shiftom).");
@@ -2878,6 +2912,47 @@ void MainWindow::sweep(bool cut) {
     const FeatureId featureId = added->featureId();
     refreshAll(true);
     selectFeature(featureId, false);
+}
+
+// Measure: what is selected in the view, or the whole body when nothing is.
+void MainWindow::measureSelection() {
+    const auto number = [](double value, int decimals = 3) {
+        return QLocale().toString(value, 'f', decimals);
+    };
+    QStringList lines;
+    const ctrl3d::geom::Measurement measured = ctrl3d::geom::measure(
+        m_viewport->mesh(), m_viewport->selectedFace(), m_viewport->selectedEdges());
+    if (measured.edges == 1) {
+        lines << tr("Dĺžka hrany: %1 mm").arg(number(measured.edgeLength));
+    } else if (measured.edges > 1) {
+        lines << tr("Súčet dĺžok %1 hrán: %2 mm").arg(measured.edges).arg(number(measured.edgeLength));
+    }
+    if (measured.hasFace) {
+        lines << tr("Plocha: %1 mm²").arg(number(measured.faceArea, 2));
+    }
+    if (measured.distance) {
+        lines << (measured.hasFace ? tr("Najmenšia vzdialenosť hrany od plochy: %1 mm")
+                                   : tr("Najmenšia vzdialenosť hrán: %1 mm"))
+                     .arg(number(*measured.distance));
+    }
+    if (lines.isEmpty()) {
+        if (isAssembly() || m_shape.isNull()) {
+            statusBar()->showMessage(
+                tr("Vyber hranu alebo plochu modelu. Shift pridáva ďalšie hrany."), 6000);
+            return;
+        }
+        const ctrl3d::geom::ShapeProperties body = m_kernel->properties(m_shape);
+        lines << tr("Objem: %1 mm³").arg(number(body.volume, 2))
+              << tr("Povrch: %1 mm²").arg(number(body.area, 2))
+              << tr("Ťažisko: X %1  Y %2  Z %3 mm")
+                     .arg(number(body.center[0]), number(body.center[1]), number(body.center[2]))
+              << tr("Hmotnosť: %1")
+                     .arg(formatMass(ctrl3d::core::massGrams(m_document.appearance(), body.volume)));
+    } else {
+        lines << tr("Zakrivené hrany a plochy sa merajú na zobrazenej sieti, vychádzajú o málo kratšie.");
+    }
+    statusBar()->showMessage(lines.front(), 10000);
+    QMessageBox::information(this, tr("Meranie"), lines.join(QLatin1Char('\n')));
 }
 
 // A reference plane: parallel to the selected flat face, or to the plane
