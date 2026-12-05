@@ -1,5 +1,7 @@
 #include "ctrl3d/geom/Model.h"
 
+#include "ctrl3d/geom/SketchFollow.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -197,7 +199,7 @@ std::vector<core::Transform> patternPlacements(const core::Feature& feature, std
     return placements;
 }
 
-BuildResult buildModel(Kernel& kernel, const core::Document& document) {
+BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore) {
     BuildResult result;
     // What each feature added to or removed from the body, for patterns.
     struct Tool {
@@ -206,13 +208,38 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
     };
     std::map<core::FeatureId, std::vector<Tool>> tools;
 
+    // A sketch as the build sees it: brought up to date when it is tied to the body.
+    const auto sketchOf = [&](const core::Feature& owner) -> const core::Sketch& {
+        const auto moved = result.sketches.find(owner.id);
+        return moved != result.sketches.end() ? moved->second : *owner.sketch;
+    };
+
     for (const core::Feature& feature : document.features()) {
+        if (stopBefore != 0 && feature.id == stopBefore) {
+            break;
+        }
         if (!document.isActive(feature.id)) {
             continue;
         }
         const auto fail = [&](const std::string& reason) {
             result.errors.push_back(feature.name + ": " + reason);
         };
+
+        if (feature.type == core::FeatureType::Sketch) {
+            // A sketch drawn on the body, or dimensioned from it, goes where
+            // the body has gone since.
+            if (feature.sketch && !result.shape.isNull() && followsModel(*feature.sketch)) {
+                core::Sketch sketch = *feature.sketch;
+                std::string error;
+                if (followModel(kernel.tessellate(result.shape), sketch, &error)) {
+                    result.sketches[feature.id] = std::move(sketch);
+                }
+                if (!error.empty()) {
+                    fail(error);
+                }
+            }
+            continue;
+        }
         const char* noKernel = "this build has no solid modelling kernel";
 
         if (feature.type == core::FeatureType::Import) {
@@ -277,7 +304,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                 } else if (!document.isActive(sketchId)) {
                     fail("one of its sketches is suppressed or rolled back");
                 } else {
-                    sketches.push_back(&*sketchFeature->sketch);
+                    sketches.push_back(&sketchOf(*sketchFeature));
                 }
             }
             if (sketches.size() != used.size()) {
@@ -376,7 +403,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                     fail("its sketch is suppressed or rolled back");
                     continue;
                 }
-                const core::Sketch& sketch = *sketchFeature->sketch;
+                const core::Sketch& sketch = sketchOf(*sketchFeature);
                 if (sketch.circles.empty()) {
                     fail("the sketch has no circle to mark where to drill");
                     continue;
@@ -581,7 +608,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                     fail("its sketch is suppressed or rolled back");
                     continue;
                 }
-                const core::Sketch& sketch = *sketchFeature->sketch;
+                const core::Sketch& sketch = sketchOf(*sketchFeature);
                 const std::vector<core::Profile> profiles = core::findProfiles(sketch);
                 if (profiles.empty()) {
                     fail("the sketch has no closed profile");
@@ -644,7 +671,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                 fail("its sketch is suppressed or rolled back");
                 continue;
             }
-            const core::Sketch& sketch = *sketchFeature->sketch;
+            const core::Sketch& sketch = sketchOf(*sketchFeature);
             const std::vector<core::Profile> profiles = core::findProfiles(sketch);
             if (profiles.empty()) {
                 fail("the sketch has no closed profile");
