@@ -84,6 +84,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, std::vector<CommandInfo
     addPage(QStringLiteral("eye"), tr("Display"), displayPage());
     addPage(QStringLiteral("sun"), tr("Appearance"), appearancePage());
     addPage(QStringLiteral("file"), tr("Language"), languagePage());
+    addPage(QStringLiteral("ruler-measure"), tr("Units"), unitsPage());
     addPage(QStringLiteral("pencil"), tr("Sketch"), sketchPage());
     addPage(QStringLiteral("pointer"), tr("Mouse"), mousePage());
     addPage(QStringLiteral("settings"), tr("Keyboard Shortcuts"), shortcutsPage());
@@ -115,6 +116,9 @@ QWidget* SettingsDialog::displayPage() {
     m_smoothing = new QCheckBox(tr("Smooth edges"), page);
     m_smoothing->setChecked(m_settings.smoothing);
     form->addRow(QString(), m_smoothing);
+    m_contextBar = new QCheckBox(tr("Show a small toolbar next to what was clicked"), page);
+    m_contextBar->setChecked(m_settings.contextBar);
+    form->addRow(QString(), m_contextBar);
     return page;
 }
 
@@ -145,6 +149,19 @@ QWidget* SettingsDialog::languagePage() {
     form->addRow(tr("Program language:"), m_language);
     form->addRow(QString(), hint(tr("A change of language takes effect when the program is "
                                     "started again."), page));
+    return page;
+}
+
+QWidget* SettingsDialog::unitsPage() {
+    auto* page = new QWidget(this);
+    QFormLayout* form = pageLayout(page);
+    m_units = new QComboBox(page);
+    m_units->addItem(tr("Metric (millimetres)"));
+    m_units->addItem(tr("Imperial (inches)"));
+    m_units->setCurrentIndex(m_settings.imperial ? 1 : 0);
+    form->addRow(tr("Lengths:"), m_units);
+    form->addRow(QString(), hint(tr("Only what is shown and typed changes. Files stay in millimetres, "
+                                    "angles in degrees and mass in grams and kilograms."), page));
     return page;
 }
 
@@ -374,7 +391,7 @@ void SettingsDialog::accept() {
     // Two drags must not share a button and key, and two commands a shortcut.
     const MouseBinding rotate = bindingOf(m_rotate), pan = bindingOf(m_pan), zoom = bindingOf(m_zoom);
     if (rotate == pan || rotate == zoom || pan == zoom) {
-        m_menu->setCurrentRow(4);
+        m_menu->setCurrentRow(5);
         QMessageBox::warning(this, tr("Settings"),
                              tr("Rotate, pan and zoom must each have a different button or a "
                                 "different key."));
@@ -386,7 +403,7 @@ void SettingsDialog::accept() {
         }
         for (std::size_t j = i + 1; j < m_commands.size(); ++j) {
             if (m_commands[i].current == m_commands[j].current) {
-                m_menu->setCurrentRow(5);
+                m_menu->setCurrentRow(6);
                 QMessageBox::warning(
                     this, tr("Settings"),
                     tr("Two commands have the shortcut %1: “%2” and “%3”. Change or clear one of "
@@ -407,6 +424,8 @@ Settings SettingsDialog::result() const {
     settings.scheme = m_scheme->currentData().toString();
     settings.language = m_language->currentData().toString();
     settings.gridSnap = m_gridSnap->isChecked();
+    settings.imperial = m_units->currentIndex() == 1;
+    settings.contextBar = m_contextBar->isChecked();
     settings.rotate = bindingOf(m_rotate);
     settings.pan = bindingOf(m_pan);
     settings.zoom = bindingOf(m_zoom);

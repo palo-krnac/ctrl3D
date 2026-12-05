@@ -467,5 +467,12 @@
  "Tilts every side face": "Skláňa všetky bočné plochy",
  "Tilted faces: %1": "Sklonené plochy: %1",
  "First click the flat face the side faces stand on, for example the bottom.": "Najprv klikni na rovnú plochu, na ktorej bočné plochy stoja, napríklad dno.",
- "Angle (°, negative = outwards):": "Uhol (°, záporný = von):"
+ "Angle (°, negative = outwards):": "Uhol (°, záporný = von):",
+ "Units": "Jednotky",
+ "Metric (millimetres)": "Metrické (milimetre)",
+ "Imperial (inches)": "Imperiálne (palce)",
+ "Lengths:": "Dĺžky:",
+ "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Mení sa len to, čo sa zobrazuje a zadáva. Súbory ostávajú v milimetroch, uhly v stupňoch a hmotnosť v gramoch a kilogramoch.",
+ "Show a small toolbar next to what was clicked": "Zobrazovať malý panel nástrojov pri tom, na čo sa kliklo",
+ "Gap between the faces (mm, 0 = touching):": "Medzera medzi plochami (mm, 0 = dotýkajú sa):"
 }

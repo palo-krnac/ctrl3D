@@ -93,9 +93,14 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 - **Zobrazenie**: kvalita zobrazenia a vyhladzovanie hrán.
 - **Vzhľad**: farebná schéma. Dve čiernobiele (svetlá, tmavá) a štyri s jednou zvýrazňujúcou farbou (Grafit, Oceľ, Polnoc, Piesok). Ikony sú jednofarebné vo všetkých.
 - **Jazyk**: angličtina, slovenčina, čeština, nemčina, poľština, maďarčina, francúzština, španielčina, taliančina, alebo podľa systému (kde systémový jazyk nie je preložený, použije sa angličtina). Zmena sa prejaví po opätovnom spustení.
+- **Jednotky**: milimetre alebo palce. Mení sa len zobrazovanie a zadávanie dĺžok; súbory ostávajú v milimetroch, uhly v stupňoch, hmotnosť v gramoch a kilogramoch.
 - **Skica**: prichytávanie na mriežku.
 - **Myš**: ktoré tlačidlo a kláves otáča, posúva a približuje pohľad, rýchlosť otáčania, krok a smer kolieska, približovanie ku kurzoru.
 - **Klávesové skratky**: skratka každého príkazu sa dá zmeniť, vymazať alebo vrátiť na predvolenú. Nástroje skice majú jednopísmenové skratky (L čiara, R obdĺžnik, C kružnica, A oblúk, T orezať, D kóta).
+
+### Malý panel pri kliknutí
+
+Po kliknutí v 3D okne sa pri kurzore objaví malý panel s príkazmi, ktoré sa hodia k tomu, na čo sa kliklo: pri ploche Skica, Diera, Škrupina, Úkos, Referenčná rovina a Merať; pri hranách Zaoblenie, Skosenie a Merať; v skici väzby a nástroje podľa vybraných entít; v zostave väzby, posun, otočenie a skrytie komponentu. Vypnúť sa dá v Nastaveniach > Zobrazenie.
 
 ### Preklady
 
@@ -165,6 +170,8 @@ Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže pri
 Na karte **Zostava** sú väzby **Zhodné** (dve rovné plochy na seba), **Vzdialenosť** (rovnobežne v zadanej vzdialenosti) a **Sústredné** (dve valcové plochy, napríklad čap a diera, na spoločnú os). Klikni na väzbu, potom na plochu jedného a na plochu druhého komponentu; druhý komponent príde k prvému. Väzby sú v strome pod **Väzby**; po kliknutí na väzbu sa v paneli Parametre dá zmeniť vzdialenosť, otočiť plochy rovnakým smerom alebo väzbu potlačiť, klávesom Delete ju zmažeš.
 
 Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýba väzba dotyčnica a hrany či body ako miesta väzby.
+
+Väzba **Zhodné** sa pri vytvorení pýta na medzeru medzi plochami: nula znamená dotyk, väčšia hodnota spraví z väzby Vzdialenosť. Tú istú hodnotu možno neskôr zmeniť v paneli Parametre.
 
 Ďalšie väzby len natáčajú: **Rovnobežné**, **Kolmé** a **Uhol** (uhol medzi normálami rovných plôch alebo osami valcových). Komponent pri nich ostáva voľný v posune.
 
