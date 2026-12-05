@@ -63,6 +63,7 @@ public:
     Shape fillet(const Shape&, const std::vector<int>&, double) override { return {}; }
     Shape chamfer(const Shape&, const std::vector<int>&, double) override { return {}; }
     double volume(const Shape&) override { return 0.0; }
+    ShapeProperties properties(const Shape&) override { return {}; }
 
     bool exportStep(const Shape&, const std::string&) override { return false; }
     Shape importStep(const std::string&) override { return {}; }

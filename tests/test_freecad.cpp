@@ -9,6 +9,9 @@
 #include <vector>
 
 #include "../io/src/Zip.h"
+#include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Model.h"
+#include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/FreeCadImport.h"
 
 using namespace ctrl3d;
@@ -278,5 +281,364 @@ TEST_CASE("a link to another FreeCAD file brings that file's part in") {
     CHECK(std::filesystem::exists(folder / "machine.parts" / "screw_Screw.brep"));
     REQUIRE(warnings.size() == 1);
     CHECK(warnings[0].find("gone.FCStd") != std::string::npos);
+    std::filesystem::remove_all(folder, ignored);
+}
+
+
+namespace {
+
+std::string lineGeometry(double x1, double y1, double x2, double y2, bool construction = false) {
+    return std::string("<Geometry type=\"Part::GeomLineSegment\" id=\"1\">") +
+           "<GeoExtensions count=\"1\"><GeoExtension type=\"Sketcher::SketchGeometryExtension\" "
+           "geometryModeFlags=\"000000000000000000000000000000" + (construction ? "10" : "00") +
+           "\"/></GeoExtensions><LineSegment StartX=\"" + std::to_string(x1) + "\" StartY=\"" +
+           std::to_string(y1) + "\" StartZ=\"0\" EndX=\"" + std::to_string(x2) + "\" EndY=\"" +
+           std::to_string(y2) + "\" EndZ=\"0\"/><Construction value=\"0\"/></Geometry>";
+}
+
+std::string circleGeometry(double x, double y, double radius) {
+    return "<Geometry type=\"Part::GeomCircle\"><Circle CenterX=\"" + std::to_string(x) +
+           "\" CenterY=\"" + std::to_string(y) + "\" CenterZ=\"0\" NormalX=\"0\" NormalY=\"0\" "
+           "NormalZ=\"1\" AngleXU=\"0\" Radius=\"" + std::to_string(radius) + "\"/></Geometry>";
+}
+
+std::string rectangleGeometry(double x1, double y1, double x2, double y2) {
+    return lineGeometry(x1, y1, x2, y1) + lineGeometry(x2, y1, x2, y2) + lineGeometry(x2, y2, x1, y2) +
+           lineGeometry(x1, y2, x1, y1);
+}
+
+std::string constraint(int type, double value, int first, int firstPos = 0, int second = -2000,
+                       int secondPos = 0) {
+    return "<Constrain Name=\"\" Type=\"" + std::to_string(type) + "\" Value=\"" +
+           std::to_string(value) + "\" IsDriving=\"1\" IsActive=\"1\" First=\"" + std::to_string(first) +
+           "\" FirstPos=\"" + std::to_string(firstPos) + "\" Second=\"" + std::to_string(second) +
+           "\" SecondPos=\"" + std::to_string(secondPos) + "\" Third=\"-2000\" ThirdPos=\"0\"/>";
+}
+
+std::string sketchData(const std::string& name, const std::string& placementXml,
+                       const std::string& geometry, const std::string& constraints = {}) {
+    return objectData(name, property("Label", "<String value=\"" + name + "\"/>") +
+                                property("Placement", placementXml) +
+                                property("Shape", "<Part file=\"" + name + ".Shape.brp\"/>") +
+                                property("Geometry", "<GeometryList count=\"1\">" + geometry + "</GeometryList>") +
+                                property("Constraints", "<ConstraintList count=\"1\">" + constraints + "</ConstraintList>"));
+}
+
+std::string sweepData(const std::string& name, const std::string& sketch, double length, int type,
+                      bool reversed) {
+    return objectData(name, property("Label", "<String value=\"" + name + "\"/>") +
+                                property("Profile", "<LinkSub value=\"" + sketch + "\" count=\"1\"><Sub value=\"\"/></LinkSub>") +
+                                property("Length", "<Float value=\"" + std::to_string(length) + "\"/>") +
+                                property("Type", "<Integer value=\"" + std::to_string(type) + "\"/>") +
+                                property("Reversed", reversed ? "<Bool value=\"true\"/>" : "<Bool value=\"false\"/>") +
+                                property("Midplane", "<Bool value=\"false\"/>") +
+                                property("TaperAngle", "<Float value=\"0\"/>") +
+                                property("Shape", "<Part file=\"" + name + ".Shape.brp\"/>"));
+}
+
+std::string bodyData(std::initializer_list<const char*> members, const char* tip) {
+    return objectData("Body", property("Label", "<String value=\"Bracket\"/>") +
+                                  property("Placement", placement(5, 0, 0)) +
+                                  property("Shape", "<Part file=\"Body.Shape.brp\"/>") +
+                                  property("Group", group(members)) +
+                                  property("Tip", std::string("<Link value=\"") + tip + "\"/>"));
+}
+
+std::string objectList(const std::vector<std::pair<const char*, const char*>>& objects) {
+    std::string out = "<Objects Count=\"1\">";
+    for (const auto& [type, name] : objects) {
+        out += std::string("<Object type=\"") + type + "\" name=\"" + name + "\"/>";
+    }
+    return out + "</Objects>";
+}
+
+std::string readFile(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+}
+
+const core::Feature* lastOfType(const core::Document& part, core::FeatureType type) {
+    const core::Feature* found = nullptr;
+    for (const core::Feature& feature : part.features()) {
+        if (feature.type == type) {
+            found = &feature;
+        }
+    }
+    return found;
+}
+
+// A shape file that carries a placement: the last line names location 1.
+const std::string kPlacedShape = std::string(200, 'x') + "\n+1 1\n";
+
+}  // namespace
+
+TEST_CASE("the history of a FreeCAD body becomes a ctrl3D feature tree") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_history_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+
+    // A sketch on FreeCAD's XZ plane (turned a quarter about X: its normal is
+    // -Y), padded; a circle on the XY plane pocketed through; two edges filleted.
+    const std::string onXZ = "<PropertyPlacement Px=\"0\" Py=\"0\" Pz=\"0\" Q0=\"0.70710678118\" "
+                             "Q1=\"0\" Q2=\"0\" Q3=\"0.70710678118\"/>";
+    const std::string document =
+        "<Document>" +
+        objectList({{"PartDesign::Body", "Body"}, {"Sketcher::SketchObject", "Sketch"},
+                    {"PartDesign::Pad", "Pad"}, {"Sketcher::SketchObject", "Sketch001"},
+                    {"PartDesign::Pocket", "Pocket"}, {"PartDesign::Fillet", "Fillet"},
+                    {"PartDesign::Pad", "AfterTip"}}) +
+        "<ObjectData>" + bodyData({"Sketch", "Pad", "Sketch001", "Pocket", "Fillet", "AfterTip"}, "Fillet") +
+        sketchData("Sketch", onXZ,
+                   rectangleGeometry(0, 0, 40, 30) + lineGeometry(0, 0, 40, 30, true),
+                   constraint(2, 0, 0) + constraint(6, 40, 0) + constraint(1, 0, 0, 2, 1, 1) +
+                       constraint(8, 30, 1) + constraint(2, 0, 4)) +
+        sweepData("Pad", "Sketch", 10, 0, false) +
+        sketchData("Sketch001", placement(0, 0, 0), circleGeometry(20, -5, 4), constraint(11, 4, 0)) +
+        sweepData("Pocket", "Sketch001", 5, 1, false) +
+        objectData("Fillet", property("Label", "<String value=\"Fillet\"/>") +
+                                 property("Base", "<LinkSub value=\"Pocket\" count=\"2\"><Sub value=\"Edge3\"/><Sub value=\"Edge7\"/></LinkSub>") +
+                                 property("Radius", "<Float value=\"2\"/>") +
+                                 property("Shape", "<Part file=\"Fillet.Shape.brp\"/>")) +
+        sweepData("AfterTip", "Sketch", 99, 0, false) + "</ObjectData></Document>";
+    writeFile(folder / "bracket.FCStd",
+              makeZip({{"Document.xml", document}, {"Body.Shape.brp", kPlacedShape},
+                       {"Pad.Shape.brp", kShape}, {"Pocket.Shape.brp", kShape},
+                       {"Fillet.Shape.brp", kShape}, {"AfterTip.Shape.brp", kShape},
+                       {"Sketch.Shape.brp", kShape}, {"Sketch001.Shape.brp", kShape}}));
+
+    // A check that refuses the first idea for the pad (the flipped one), to
+    // see the importer try the next.
+    int asked = 0;
+    const io::SolidCheck check = [&](const core::Document& part, const std::string& reference) {
+        ++asked;
+        CHECK(std::filesystem::exists(reference));
+        const core::Feature& last = part.features().back();
+        return !(last.type == core::FeatureType::Extrude && last.params.count("flip") != 0);
+    };
+
+    core::Document assembly;
+    std::vector<std::string> warnings;
+    std::string error;
+    io::FreeCadImportStats stats;
+    REQUIRE(io::importFreeCad((folder / "bracket.FCStd").generic_string(),
+                              (folder / "bracket.ctrl3dasm").generic_string(), assembly, warnings,
+                              error, check, &stats));
+    CHECK(stats.components == 1);
+    CHECK(stats.partsWithHistory == 1);
+    CHECK(stats.featuresConverted == 3);
+    CHECK(stats.featuresAsSolid == 0);
+    CHECK(asked == 5);  // pad twice, pocket, fillet, and the finished body
+
+    REQUIRE(assembly.components().size() == 1);
+    const core::Component& component = assembly.components()[0];
+    CHECK(component.name == "Bracket");
+    CHECK(component.placement.m[3] == Approx(5.0));  // the body's placement stays on the component
+    REQUIRE(component.path.size() > 7);
+    CHECK(component.path.substr(component.path.size() - 7) == ".ctrl3d");
+    // The check files are gone again.
+    for (const auto& entry : std::filesystem::directory_iterator(folder / "bracket.parts")) {
+        CHECK(entry.path().filename().string().rfind("_check_", 0) != 0);
+    }
+
+    core::Document part;
+    REQUIRE(io::load(component.path, part, error));
+    CHECK(part.name() == "Bracket");
+    const auto& features = part.features();
+    REQUIRE(features.size() == core::Document::kBaseFeatureCount + 5);
+    const core::Feature& sketch = features[core::Document::kBaseFeatureCount];
+    const core::Feature& pad = features[core::Document::kBaseFeatureCount + 1];
+    const core::Feature& hole = features[core::Document::kBaseFeatureCount + 2];
+    const core::Feature& pocket = features[core::Document::kBaseFeatureCount + 3];
+    const core::Feature& fillet = features[core::Document::kBaseFeatureCount + 4];
+
+    // The XZ sketch lands on our Top plane; FreeCAD's sketch Y is world Z,
+    // which is minus our plane's y. The construction line is dropped.
+    REQUIRE(sketch.sketch.has_value());
+    CHECK(sketch.sketch->plane == core::SketchPlane::Top);
+    CHECK(sketch.sketch->offset == Approx(0.0).margin(1e-9));
+    REQUIRE(sketch.sketch->lines.size() == 4);
+    CHECK(sketch.sketch->lines[0].b.x == Approx(40.0));
+    CHECK(sketch.sketch->lines[1].b.y == Approx(-30.0));
+    // Horizontal, the length of the first line and the height of the second;
+    // the coincidence and the constraint on the construction line are left out.
+    REQUIRE(sketch.sketch->constraints.size() == 3);
+    CHECK(sketch.sketch->constraints[0].type == core::ConstraintType::Horizontal);
+    CHECK(sketch.sketch->constraints[1].type == core::ConstraintType::Length);
+    CHECK(sketch.sketch->constraints[1].value == Approx(40.0));
+    CHECK(sketch.sketch->constraints[2].type == core::ConstraintType::DistanceY);
+    CHECK(sketch.sketch->constraints[2].value == Approx(30.0));
+    CHECK(core::measure(*sketch.sketch, sketch.sketch->constraints[2]) == Approx(30.0));
+
+    CHECK(pad.type == core::FeatureType::Extrude);
+    CHECK(pad.name == "Pad");
+    CHECK(pad.params.at("depth") == Approx(10.0));
+    CHECK(pad.params.count("flip") == 0);  // the second idea was taken
+    CHECK(pad.params.at("sketch") == static_cast<double>(sketch.id));
+
+    REQUIRE(hole.sketch.has_value());
+    CHECK(hole.sketch->plane == core::SketchPlane::Front);
+    REQUIRE(hole.sketch->circles.size() == 1);
+    CHECK(hole.sketch->circles[0].center.y == Approx(-5.0));
+    REQUIRE(hole.sketch->constraints.size() == 1);
+    CHECK(hole.sketch->constraints[0].type == core::ConstraintType::Diameter);
+    CHECK(hole.sketch->constraints[0].value == Approx(8.0));
+
+    CHECK(pocket.type == core::FeatureType::Cut);
+    CHECK(pocket.params.at("through") == 1.0);
+    CHECK(fillet.type == core::FeatureType::Fillet);
+    CHECK(fillet.params.at("radius") == Approx(2.0));
+    CHECK(fillet.edges == std::vector<int>{2, 6});
+    std::filesystem::remove_all(folder, ignored);
+}
+
+TEST_CASE("a feature that cannot be rebuilt becomes the solid the history starts from") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_fold_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+
+    const std::string document =
+        "<Document>" +
+        objectList({{"PartDesign::Body", "Body"}, {"Sketcher::SketchObject", "Sketch"},
+                    {"PartDesign::Pad", "Pad"}, {"PartDesign::Revolution", "Revolution"},
+                    {"Sketcher::SketchObject", "Sketch001"}, {"PartDesign::Pocket", "Pocket"}}) +
+        "<ObjectData>" + bodyData({"Sketch", "Pad", "Revolution", "Sketch001", "Pocket"}, "Pocket") +
+        sketchData("Sketch", placement(0, 0, 0), rectangleGeometry(0, 0, 40, 30)) +
+        sweepData("Pad", "Sketch", 10, 0, false) +
+        objectData("Revolution", property("Label", "<String value=\"Revolution\"/>") +
+                                     property("Shape", "<Part file=\"Revolution.Shape.brp\"/>")) +
+        sketchData("Sketch001", placement(0, 0, 10), circleGeometry(20, 15, 4)) +
+        sweepData("Pocket", "Sketch001", 5, 0, false) + "</ObjectData></Document>";
+    writeFile(folder / "shaft.FCStd",
+              makeZip({{"Document.xml", document}, {"Body.Shape.brp", kPlacedShape},
+                       {"Pad.Shape.brp", kShape}, {"Revolution.Shape.brp", kPlacedShape},
+                       {"Pocket.Shape.brp", kShape}}));
+
+    const io::SolidCheck always = [](const core::Document&, const std::string&) { return true; };
+    core::Document assembly;
+    std::vector<std::string> warnings;
+    std::string error;
+    io::FreeCadImportStats stats;
+    REQUIRE(io::importFreeCad((folder / "shaft.FCStd").generic_string(),
+                              (folder / "shaft.ctrl3dasm").generic_string(), assembly, warnings, error,
+                              always, &stats));
+    CHECK(stats.partsWithHistory == 1);
+    CHECK(stats.featuresConverted == 1);  // the pocket
+    CHECK(stats.featuresAsSolid == 2);    // the pad and the revolution
+
+    core::Document part;
+    REQUIRE(io::load(assembly.components()[0].path, part, error));
+    const auto& features = part.features();
+    REQUIRE(features.size() == core::Document::kBaseFeatureCount + 3);
+    const core::Feature& base = features[core::Document::kBaseFeatureCount];
+    CHECK(base.type == core::FeatureType::Import);
+    CHECK(base.name == "Revolution");
+    // The base solid sits beside the part, without the placement FreeCAD wrote into it.
+    REQUIRE(std::filesystem::exists(base.path));
+    const std::string solid = readFile(base.path);
+    CHECK(solid.substr(solid.size() - 5) == "+1 0\n");
+    CHECK(features[core::Document::kBaseFeatureCount + 1].sketch->offset == Approx(10.0));
+    CHECK(features[core::Document::kBaseFeatureCount + 2].type == core::FeatureType::Cut);
+    CHECK(features[core::Document::kBaseFeatureCount + 2].params.at("depth") == Approx(5.0));
+
+    // Without a check nothing is converted: the body comes in as a solid.
+    REQUIRE(io::importFreeCad((folder / "shaft.FCStd").generic_string(),
+                              (folder / "plain.ctrl3dasm").generic_string(), assembly, warnings, error));
+    const std::string& path = assembly.components()[0].path;
+    CHECK(path.substr(path.size() - 5) == ".brep");
+    // And a check that never agrees gives the same.
+    const io::SolidCheck never = [](const core::Document&, const std::string&) { return false; };
+    REQUIRE(io::importFreeCad((folder / "shaft.FCStd").generic_string(),
+                              (folder / "never.ctrl3dasm").generic_string(), assembly, warnings, error,
+                              never, &stats));
+    CHECK(stats.partsWithHistory == 0);
+    CHECK(assembly.components()[0].path.substr(assembly.components()[0].path.size() - 5) == ".brep");
+    std::filesystem::remove_all(folder, ignored);
+}
+
+TEST_CASE("an imported body rebuilds into the same solid with the real kernel") {
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) {
+        return;  // needs solid modelling
+    }
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_exact_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+    const double pi = 3.14159265358979323846;
+
+    // The reference shapes, made the way FreeCAD would have: a 40 x 30 plate
+    // padded 10 up from the XY plane, then a hole of radius 5 pocketed 4 deep
+    // from its top face.
+    core::Document reference;
+    core::Feature plate;
+    plate.type = core::FeatureType::Sketch;
+    plate.sketch = core::Sketch{};
+    plate.sketch->lines = {{{0, 0}, {40, 0}}, {{40, 0}, {40, 30}}, {{40, 30}, {0, 30}}, {{0, 30}, {0, 0}}};
+    const core::FeatureId plateId = reference.addFeature(plate);
+    reference.addFeature(core::FeatureType::Extrude, "",
+                         {{"sketch", static_cast<double>(plateId)}, {"depth", 10.0}});
+    const geom::Shape padded = geom::buildModel(*kernel, reference).shape;
+    core::Feature hole;
+    hole.type = core::FeatureType::Sketch;
+    hole.sketch = core::Sketch{};
+    hole.sketch->offset = 10.0;
+    hole.sketch->circles = {{{20, 15}, 5}};
+    const core::FeatureId holeId = reference.addFeature(hole);
+    reference.addFeature(core::FeatureType::Cut, "",
+                         {{"sketch", static_cast<double>(holeId)}, {"depth", 4.0}});
+    const geom::Shape pocketed = geom::buildModel(*kernel, reference).shape;
+    REQUIRE_FALSE(padded.isNull());
+    REQUIRE_FALSE(pocketed.isNull());
+    REQUIRE(kernel->exportBrep(padded, (folder / "pad.brep").generic_string()));
+    REQUIRE(kernel->exportBrep(pocketed, (folder / "pocket.brep").generic_string()));
+    const std::string padShape = readFile(folder / "pad.brep");
+    const std::string pocketShape = readFile(folder / "pocket.brep");
+
+    const io::SolidCheck check = [&](const core::Document& part, const std::string& brep) {
+        return geom::sameSolid(*kernel, part, brep);
+    };
+    // Once described the way FreeCAD does, and once with both directions
+    // stated the wrong way round: the check must still find the right ones.
+    for (const bool wrongWay : {false, true}) {
+        const std::string document =
+            "<Document>" +
+            objectList({{"PartDesign::Body", "Body"}, {"Sketcher::SketchObject", "Sketch"},
+                        {"PartDesign::Pad", "Pad"}, {"Sketcher::SketchObject", "Sketch001"},
+                        {"PartDesign::Pocket", "Pocket"}}) +
+            "<ObjectData>" + bodyData({"Sketch", "Pad", "Sketch001", "Pocket"}, "Pocket") +
+            sketchData("Sketch", placement(0, 0, 0), rectangleGeometry(0, 0, 40, 30)) +
+            sweepData("Pad", "Sketch", 10, 0, wrongWay) +
+            sketchData("Sketch001", placement(0, 0, 10), circleGeometry(20, 15, 5)) +
+            sweepData("Pocket", "Sketch001", 4, 0, wrongWay) + "</ObjectData></Document>";
+        const std::string name = wrongWay ? "wrong" : "right";
+        writeFile(folder / (name + ".FCStd"),
+                  makeZip({{"Document.xml", document}, {"Body.Shape.brp", pocketShape},
+                           {"Pad.Shape.brp", padShape}, {"Pocket.Shape.brp", pocketShape}}));
+
+        core::Document assembly;
+        std::vector<std::string> warnings;
+        std::string error;
+        io::FreeCadImportStats stats;
+        REQUIRE(io::importFreeCad((folder / (name + ".FCStd")).generic_string(),
+                                  (folder / (name + ".ctrl3dasm")).generic_string(), assembly,
+                                  warnings, error, check, &stats));
+        INFO("described the wrong way round: " << wrongWay);
+        CHECK(stats.partsWithHistory == 1);
+        CHECK(stats.featuresConverted == 2);
+        CHECK(stats.featuresAsSolid == 0);
+
+        core::Document part;
+        REQUIRE(io::load(assembly.components()[0].path, part, error));
+        REQUIRE(lastOfType(part, core::FeatureType::Extrude) != nullptr);
+        REQUIRE(lastOfType(part, core::FeatureType::Cut) != nullptr);
+        const geom::BuildResult rebuilt = geom::buildModel(*kernel, part);
+        REQUIRE(rebuilt.errors.empty());
+        CHECK(kernel->volume(rebuilt.shape) == Approx(40.0 * 30.0 * 10.0 - pi * 25.0 * 4.0).epsilon(1e-6));
+    }
     std::filesystem::remove_all(folder, ignored);
 }
