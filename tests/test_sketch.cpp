@@ -650,3 +650,99 @@ TEST_CASE("a sketch on an inclined plane extrudes along its normal") {
     CHECK(kernel->volume(result.shape) == Approx(1200.0 - pi * 4.0 * 4.0).epsilon(1e-6));
     (void)blockId;
 }
+
+TEST_CASE("trimming removes the piece between crossings") {
+    using ctrl3d::core::ConstraintType;
+    using ctrl3d::core::PointKind;
+    using ctrl3d::core::SketchConstraint;
+
+    // A long horizontal line crossed by two vertical ones at x = 10 and x = 30.
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {40, 0}});
+    sketch.lines.push_back({{10, -5}, {10, 5}});
+    sketch.lines.push_back({{30, -5}, {30, 5}});
+    SketchConstraint level;
+    level.type = ConstraintType::Horizontal;
+    level.entity = 0;
+    sketch.constraints.push_back(level);
+    SketchConstraint length;
+    length.type = ConstraintType::Length;
+    length.entity = 0;
+    length.value = 40;
+    sketch.constraints.push_back(length);
+    SketchConstraint tie;  // the far end of the long line, tied to the origin
+    tie.type = ConstraintType::DistanceX;
+    tie.a.kind = PointKind::Origin;
+    tie.b.kind = PointKind::LineEnd;
+    tie.b.index = 0;
+    tie.value = 40;
+    sketch.constraints.push_back(tie);
+
+    // The middle goes: two lines remain, the dimension of the far end follows it.
+    Sketch middle = sketch;
+    REQUIRE(ctrl3d::core::trimLine(middle, 0, {20, 0.3}));
+    REQUIRE(middle.lines.size() == 4);
+    CHECK(middle.lines[0].a.x == Approx(0.0));
+    CHECK(middle.lines[0].b.x == Approx(10.0));
+    CHECK(middle.lines[3].a.x == Approx(30.0));
+    CHECK(middle.lines[3].b.x == Approx(40.0));
+    int levels = 0, lengths = 0, ties = 0;
+    for (const SketchConstraint& c : middle.constraints) {
+        levels += c.type == ConstraintType::Horizontal;
+        lengths += c.type == ConstraintType::Length;
+        if (c.type == ConstraintType::DistanceX) {
+            ++ties;
+            CHECK(c.b.index == 3);
+        }
+    }
+    CHECK(levels == 2);   // both halves stay level
+    CHECK(lengths == 0);  // 40 mm no longer fits either
+    CHECK(ties == 1);
+    CHECK(ctrl3d::core::solve(middle));
+
+    // An end goes: the line is shortened, and what held that end is dropped.
+    Sketch end = sketch;
+    REQUIRE(ctrl3d::core::trimLine(end, 0, {37, 0}));
+    REQUIRE(end.lines.size() == 3);
+    CHECK(end.lines[0].b.x == Approx(30.0));
+    CHECK(end.constraints.size() == 1);  // only "horizontal" is left
+    Sketch start = sketch;
+    REQUIRE(ctrl3d::core::trimLine(start, 0, {2, 0}));
+    CHECK(start.lines[0].a.x == Approx(10.0));
+    CHECK(start.lines[0].b.x == Approx(40.0));
+
+    // A line nothing crosses goes whole.
+    REQUIRE(ctrl3d::core::trimLine(start, 1, {10, 4}));  // crossed by line 0 at its middle: upper half goes
+    CHECK(start.lines[1].b.y == Approx(0.0));
+    Sketch lone;
+    lone.lines.push_back({{0, 0}, {5, 5}});
+    REQUIRE(ctrl3d::core::trimLine(lone, 0, {1, 1}));
+    CHECK(lone.lines.empty());
+    CHECK_FALSE(ctrl3d::core::trimLine(lone, 0, {1, 1}));
+
+    // A circle cut by a line through its centre becomes a half circle.
+    Sketch round;
+    round.circles.push_back({{0, 0}, 10});
+    round.lines.push_back({{-20, 0}, {20, 0}});
+    REQUIRE(ctrl3d::core::trimCircle(round, 0, {0, 10}));  // the upper half goes
+    CHECK(round.circles.empty());
+    REQUIRE(round.arcs.size() == 1);
+    CHECK(round.arcs[0].a.x == Approx(-10.0));  // counter-clockwise through the bottom
+    CHECK(round.arcs[0].b.x == Approx(10.0));
+    CHECK(round.arcs[0].a.y == Approx(0.0).margin(1e-9));
+    // And the line between the arc's ends can go too, leaving its two stubs.
+    REQUIRE(ctrl3d::core::trimLine(round, 0, {0, 0}));
+    REQUIRE(round.lines.size() == 2);
+    CHECK(round.lines[0].b.x == Approx(-10.0));
+    CHECK(round.lines[1].a.x == Approx(10.0));
+
+    // An arc crossed once loses the side that was picked.
+    Sketch bow;
+    bow.arcs.push_back({{0, 0}, {10, 0}, {-10, 0}});  // the upper half circle
+    bow.lines.push_back({{0, 0}, {0, 20}});
+    REQUIRE(ctrl3d::core::trimArc(bow, 0, {-7, 7}));
+    REQUIRE(bow.arcs.size() == 1);
+    CHECK(bow.arcs[0].a.x == Approx(10.0));
+    CHECK(bow.arcs[0].b.x == Approx(0.0).margin(1e-9));
+    CHECK(bow.arcs[0].b.y == Approx(10.0));
+}
