@@ -2,9 +2,11 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <QMainWindow>
+#include <QVector3D>
 #include <QString>
 
 #include "ctrl3d/core/Document.h"
@@ -156,6 +158,30 @@ private:
     void selectComponent(ctrl3d::core::ComponentId id);
     void refreshComponentTree();
     void componentProperties();
+    // Mates.
+    void startMate(ctrl3d::core::Mate::Type type);
+    void pickForMate();
+    std::optional<ctrl3d::core::MateAnchor> anchorOfSelectedFace();
+    std::vector<ctrl3d::core::MateId> selectedMates() const;
+    // Solves the mates for the given components and, when they hold, makes
+    // the result the document's (one undo step). 'held' stays put if it can.
+    bool applyAssembly(std::vector<ctrl3d::core::Component> components,
+                       std::vector<ctrl3d::core::Mate> mates, ctrl3d::core::ComponentId held,
+                       const char* name);
+    void dragComponent(const QVector3D& offset);
+    void finishComponentDrag();
+
+    struct PendingMate {
+        bool active = false;
+        ctrl3d::core::Mate::Type type = ctrl3d::core::Mate::Type::Coincident;
+        std::optional<ctrl3d::core::MateAnchor> first;
+    };
+    PendingMate m_pendingMate;
+    // A component being dragged with the mouse: where everything was when the
+    // drag began, and where the mates have put it since.
+    ctrl3d::core::ComponentId m_dragged = 0;
+    std::vector<ctrl3d::core::Component> m_dragStart;
+    std::vector<ctrl3d::core::Component> m_dragNow;
 
     std::unique_ptr<ctrl3d::geom::AssemblyBuilder> m_assemblyBuilder;
     std::vector<ctrl3d::core::ComponentId> m_faceComponent;  // per face of the shown mesh
