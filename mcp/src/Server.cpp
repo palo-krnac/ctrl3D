@@ -1115,6 +1115,46 @@ struct Server::Impl {
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
 
+        add("draft",
+            "Tilts faces for moulding. 'neutral_face' is the id of a flat face of the present "
+            "body (as in get_model): the faces lean inwards by 'angle' degrees as they rise from "
+            "it through the body, outwards when negative. 'faces' lists the face ids to tilt; "
+            "without it every flat face that stands square on the neutral one. Undoable.",
+            objectSchema({{"neutral_face", {{"type", "integer"}}},
+                          {"angle", {{"type", "number"}}},
+                          {"faces", {{"type", "array"}, {"items", {{"type", "integer"}}}}}},
+                         {"neutral_face", "angle"}),
+            [this](const json& args) {
+                if (!args.contains("neutral_face") || !args["neutral_face"].is_number_integer() ||
+                    args["neutral_face"].get<int>() < 0) {
+                    throw ParamError("'neutral_face' must be a face id");
+                }
+                if (!args.contains("angle") || !args["angle"].is_number() ||
+                    args["angle"].get<double>() == 0.0 || std::abs(args["angle"].get<double>()) > 80.0) {
+                    throw ParamError("'angle' must be between -80 and 80 degrees and not zero");
+                }
+                std::vector<int> faces;
+                if (args.contains("faces")) {
+                    if (!args["faces"].is_array()) {
+                        throw ParamError("'faces' must be an array of face ids");
+                    }
+                    for (const json& face : args["faces"]) {
+                        if (!face.is_number_integer() || face.get<int>() < 0) {
+                            throw ParamError("'faces' must be an array of face ids");
+                        }
+                        faces.push_back(face.get<int>());
+                    }
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(
+                    FeatureType::Draft, "",
+                    std::map<std::string, double>{
+                        {geom::kParamAngle, args["angle"].get<double>()},
+                        {geom::kParamNeutral, static_cast<double>(args["neutral_face"].get<int>())}});
+                command->setFaces(std::move(faces));
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
         add("shell",
             "Hollows the body, leaving walls 'thickness' mm thick, and opens it at 'faces' (face "
             "ids of the present body, as in get_model; at least one). The walls lie inside the "

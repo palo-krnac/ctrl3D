@@ -1096,3 +1096,65 @@ TEST_CASE("a slot, a mirror image and an offset are made from what is drawn") {
     CHECK(offsetLoop(*circle, 2.5)->circles[0].radius == Approx(7.5));
     CHECK_FALSE(loopThrough(ring, EntityKind::Line, 0));
 }
+
+TEST_CASE("a draft tilts the side faces of a block") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    Feature outline;
+    outline.type = FeatureType::Sketch;
+    outline.sketch = Sketch{};
+    addRectangle(*outline.sketch, 0, 0, 40, 30);
+    const FeatureId outlineId = doc.addFeature(outline);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(outlineId)}, {"depth", 20.0}});
+    if (!kernel->isExact()) {
+        return;
+    }
+    // The bottom face: the one whose every corner is at z = 0.
+    const auto solid = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(solid.errors.empty());
+    const ctrl3d::geom::Mesh mesh = kernel->tessellate(solid.shape);
+    std::vector<bool> flat;
+    for (std::size_t t = 0; t < mesh.triangleFace.size(); ++t) {
+        const std::size_t face = mesh.triangleFace[t];
+        if (face >= flat.size()) {
+            flat.resize(face + 1, true);
+        }
+        for (std::size_t corner = 0; corner < 3; ++corner) {
+            const std::size_t v = static_cast<std::size_t>(mesh.indices[t * 3 + corner]) * 3;
+            if (std::abs(mesh.positions[v + 2]) > 1e-4f) {
+                flat[face] = false;
+            }
+        }
+    }
+    int bottom = -1;
+    for (std::size_t face = 0; face < flat.size(); ++face) {
+        if (flat[face]) {
+            bottom = static_cast<int>(face);
+        }
+    }
+    REQUIRE(bottom >= 0);
+
+    // Five degrees inwards from the bottom: the block narrows towards the top.
+    const double t = std::tan(5.0 * 3.14159265358979323846 / 180.0);
+    const double a = 40.0, b = 30.0, h = 20.0;
+    const FeatureId draftId = doc.addFeature(
+        FeatureType::Draft, "", {{"angle", 5.0}, {"neutral", static_cast<double>(bottom)}});
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) ==
+          Approx(a * b * h - (a + b) * t * h * h + 4.0 / 3.0 * t * t * h * h * h).epsilon(1e-6));
+
+    // The other way it widens.
+    REQUIRE(doc.setParams(draftId, {{"angle", -5.0}, {"neutral", static_cast<double>(bottom)}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) ==
+          Approx(a * b * h + (a + b) * t * h * h + 4.0 / 3.0 * t * t * h * h * h).epsilon(1e-6));
+
+    // No angle, or no face to start from, is refused.
+    REQUIRE(doc.setParams(draftId, {{"angle", 0.0}, {"neutral", static_cast<double>(bottom)}}));
+    CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.size() == 1);
+    REQUIRE(doc.setParams(draftId, {{"angle", 5.0}}));
+    CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.size() == 1);
+}

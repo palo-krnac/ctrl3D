@@ -114,6 +114,7 @@ private:
     void addReferencePlane();
     void addShell();
     void addHole();
+    void addDraft();
     void toggleConstruction();
     void mirrorSketch();
     void offsetSketch();

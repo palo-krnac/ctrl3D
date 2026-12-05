@@ -461,5 +461,11 @@
  "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Décalage : avec l'outil Sélection, cliquez une ligne, un arc ou un cercle d'un contour fermé.",
  "What is selected is not part of a closed outline.": "La sélection ne fait pas partie d'un contour fermé.",
  "Distance (mm, negative = inwards):": "Distance (mm, négative = vers l'intérieur) :",
- "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Le contour ne peut pas être décalé aussi loin, ou il a un angle vif au niveau d'un arc."
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Le contour ne peut pas être décalé aussi loin, ou il a un angle vif au niveau d'un arc.",
+ "Draft": "Dépouille",
+ "Tilt the side faces for moulding: select the flat face they stand on and enter the angle": "Incliner les faces latérales pour le démoulage : sélectionnez la face plane sur laquelle elles reposent et saisissez l'angle",
+ "Tilts every side face": "Incline toutes les faces latérales",
+ "Tilted faces: %1": "Faces inclinées : %1",
+ "First click the flat face the side faces stand on, for example the bottom.": "Cliquez d'abord la face plane sur laquelle reposent les faces latérales, par exemple le fond.",
+ "Angle (°, negative = outwards):": "Angle (°, négatif = vers l'extérieur) :"
 }

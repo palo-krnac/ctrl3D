@@ -12,6 +12,8 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <gp_Trsf.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <TopTools_ListOfShape.hxx>
@@ -700,6 +702,76 @@ public:
             maker.MakeThickSolidByJoin(occ, open, outward ? thickness : -thickness, 1e-6,
                                        BRepOffset_Skin, Standard_False, Standard_False,
                                        GeomAbs_Intersection);
+            maker.Build();
+            if (!maker.IsDone() || maker.Shape().IsNull()) {
+                return {};
+            }
+            return wrap(maker.Shape(), colorsOf(shape));
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape draft(const Shape& shape, const std::vector<int>& faces, int neutral,
+                double angle) override {
+        if (shape.isNull() || std::abs(angle) < 1e-9 || std::abs(angle) > 1.5) {
+            return {};
+        }
+        try {
+            const TopoDS_Shape& occ = unwrap(shape);
+            TopTools_IndexedMapOfShape all;
+            TopExp::MapShapes(occ, TopAbs_FACE, all);
+            if (neutral < 0 || neutral >= all.Extent()) {
+                return {};
+            }
+            // The plane of a flat face, with its normal pointing out of the body.
+            const auto planeOf = [](const TopoDS_Face& face, gp_Pln& plane) {
+                BRepAdaptor_Surface surface(face);
+                if (surface.GetType() != GeomAbs_Plane) {
+                    return false;
+                }
+                plane = surface.Plane();
+                if (face.Orientation() == TopAbs_REVERSED) {
+                    plane = gp_Pln(plane.Location(), plane.Axis().Direction().Reversed());
+                }
+                return true;
+            };
+            gp_Pln neutralPlane;
+            if (!planeOf(TopoDS::Face(all(neutral + 1)), neutralPlane)) {
+                return {};
+            }
+            // The faces rise from the neutral plane into the body.
+            const gp_Dir up = neutralPlane.Axis().Direction().Reversed();
+            BRepOffsetAPI_DraftAngle maker(occ);
+            int added = 0;
+            const auto add = [&](int index) {
+                const TopoDS_Face face = TopoDS::Face(all(index + 1));
+                maker.Add(face, up, angle, neutralPlane);
+                if (!maker.AddDone()) {
+                    maker.Remove(face);
+                    return false;
+                }
+                ++added;
+                return true;
+            };
+            if (faces.empty()) {
+                for (int index = 0; index < all.Extent(); ++index) {
+                    gp_Pln plane;
+                    if (index != neutral && planeOf(TopoDS::Face(all(index + 1)), plane) &&
+                        std::abs(plane.Axis().Direction().Dot(up)) < 1e-6) {
+                        add(index);
+                    }
+                }
+            } else {
+                for (const int index : faces) {
+                    if (index < 0 || index >= all.Extent() || !add(index)) {
+                        return {};
+                    }
+                }
+            }
+            if (added == 0) {
+                return {};
+            }
             maker.Build();
             if (!maker.IsDone() || maker.Shape().IsNull()) {
                 return {};

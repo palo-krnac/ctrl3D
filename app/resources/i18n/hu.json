@@ -461,5 +461,11 @@
  "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Eltolás: a Kijelölés eszközzel kattintson egy zárt körvonal vonalára, ívére vagy körére.",
  "What is selected is not part of a closed outline.": "A kijelölt elem nem része zárt körvonalnak.",
  "Distance (mm, negative = inwards):": "Távolság (mm, negatív = befelé):",
- "The outline cannot be offset that far, or it has a sharp corner at an arc.": "A körvonal nem tolható el ennyire, vagy éles sarka van egy ívnél."
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "A körvonal nem tolható el ennyire, vagy éles sarka van egy ívnél.",
+ "Draft": "Oldalferdeség",
+ "Tilt the side faces for moulding: select the flat face they stand on and enter the angle": "Az oldallapok megdöntése a kiformázáshoz: válassza ki a sík lapot, amelyen állnak, és adja meg a szöget",
+ "Tilts every side face": "Minden oldallapot megdönt",
+ "Tilted faces: %1": "Megdöntött lapok: %1",
+ "First click the flat face the side faces stand on, for example the bottom.": "Előbb kattintson arra a sík lapra, amelyen az oldallapok állnak, például az aljára.",
+ "Angle (°, negative = outwards):": "Szög (°, negatív = kifelé):"
 }
