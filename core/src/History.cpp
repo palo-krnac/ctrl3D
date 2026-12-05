@@ -78,6 +78,75 @@ void AddFeatureCommand::undo(Document& document) {
     document.removeFeature(m_feature.id);
 }
 
+bool DuplicateFeatureCommand::canDuplicate(const Document& document, FeatureId id) {
+    const Feature* feature = document.find(id);
+    const auto index = document.indexOf(id);
+    if (feature == nullptr || !index || *index < Document::kBaseFeatureCount) {
+        return false;
+    }
+    switch (feature->type) {
+        case FeatureType::Sketch:
+        case FeatureType::Plane:
+        case FeatureType::Extrude:
+        case FeatureType::Cut:
+        case FeatureType::Revolve:
+        case FeatureType::Hole:
+        case FeatureType::Sweep:
+        case FeatureType::Loft:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool DuplicateFeatureCommand::redo(Document& document) {
+    if (!m_added.empty()) {
+        // Redo: the same copies back in the same places, ids kept.
+        for (std::size_t i = 0; i < m_added.size(); ++i) {
+            if (!document.insertFeature(m_indices[i], m_added[i], true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (!canDuplicate(document, m_source)) {
+        return false;
+    }
+    Feature copy = *document.find(m_source);
+    const auto add = [&](Feature feature) {
+        feature.id = 0;
+        feature.name.clear();  // an automatic name such as "Sketch3"
+        const FeatureId id = document.addFeature(std::move(feature));
+        m_added.push_back(*document.find(id));
+        m_indices.push_back(*document.indexOf(id));
+        return id;
+    };
+    // The sketches the feature is made from, listed or named by "sketch".
+    std::vector<FeatureId> sketches = copy.sketches;
+    const auto single = copy.params.find("sketch");
+    if (sketches.empty() && single != copy.params.end()) {
+        sketches.push_back(static_cast<FeatureId>(single->second));
+    }
+    std::vector<FeatureId> copies;
+    for (const FeatureId sketchId : sketches) {
+        const Feature* sketch = document.find(sketchId);
+        copies.push_back(sketch != nullptr && sketch->sketch ? add(*sketch) : sketchId);
+    }
+    if (!copy.sketches.empty()) {
+        copy.sketches = copies;
+    } else if (!copies.empty()) {
+        copy.params["sketch"] = static_cast<double>(copies.front());
+    }
+    add(std::move(copy));
+    return true;
+}
+
+void DuplicateFeatureCommand::undo(Document& document) {
+    for (auto it = m_added.rbegin(); it != m_added.rend(); ++it) {
+        document.removeFeature(it->id);
+    }
+}
+
 bool RemoveFeatureCommand::redo(Document& document) {
     const Feature* feature = document.find(m_id);
     const auto index = document.indexOf(m_id);

@@ -485,3 +485,121 @@ TEST_CASE("a point held on a line follows the line") {
     removeLine(sketch, 0);
     CHECK(sketch.constraints.empty());
 }
+
+TEST_CASE("an aligned distance holds two points a set distance apart") {
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {30, 40}});
+    SketchConstraint distance;
+    distance.type = ConstraintType::Distance;
+    distance.a = {PointKind::LineStart, 0};
+    distance.b = {PointKind::LineEnd, 0};
+    distance.value = 100.0;
+    CHECK(measure(sketch, distance) == Approx(50.0));
+    sketch.constraints.push_back(distance);
+    REQUIRE(solve(sketch));
+    CHECK(std::hypot(sketch.lines[0].b.x, sketch.lines[0].b.y) == Approx(100.0));
+    // The direction stays: the line only grows.
+    CHECK(sketch.lines[0].b.x == Approx(60.0));
+    CHECK(sketch.lines[0].b.y == Approx(80.0));
+    CHECK(usesPoints(ConstraintType::Distance));
+}
+
+TEST_CASE("a distance from a line keeps a point on its side, square to the line") {
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {100, 0}});      // the line measured from
+    sketch.lines.push_back({{10, -20}, {90, -20}});  // parallel, below it
+    SketchConstraint parallel;
+    parallel.type = ConstraintType::Parallel;
+    parallel.entity = 0;
+    parallel.entity2 = 1;
+    sketch.constraints.push_back(parallel);
+    SketchConstraint gap;
+    gap.type = ConstraintType::LineDistance;
+    gap.entity = 0;
+    gap.a = {PointKind::LineStart, 1};
+    gap.value = 35.0;
+    CHECK(measure(sketch, gap) == Approx(20.0));
+    sketch.constraints.push_back(gap);
+    REQUIRE(solve(sketch));
+    CHECK(measure(sketch, gap) == Approx(35.0));
+    // Still below the line, and still parallel to it.
+    const SketchLine& base = sketch.lines[0];
+    const SketchLine& other = sketch.lines[1];
+    const double side = (base.b.x - base.a.x) * (other.a.y - base.a.y) -
+                        (base.b.y - base.a.y) * (other.a.x - base.a.x);
+    CHECK(side < 0.0);
+    const double cross = (base.b.x - base.a.x) * (other.b.y - other.a.y) -
+                         (base.b.y - base.a.y) * (other.b.x - other.a.x);
+    CHECK(cross == Approx(0.0).margin(1e-5));
+    CHECK(firstEntityKind(ConstraintType::LineDistance) == EntityKind::Line);
+}
+
+TEST_CASE("an angle dimension turns a line to the angle, in the sector that was pointed at") {
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {100, 0}});
+    sketch.lines.push_back({{0, 0}, {50, 50}});  // 45 degrees up from the first
+    SketchConstraint level;
+    level.type = ConstraintType::Horizontal;
+    level.entity = 0;
+    sketch.constraints.push_back(level);
+
+    SketchConstraint angle;
+    angle.type = ConstraintType::Angle;
+    angle.entity = 0;
+    angle.entity2 = 1;
+    angle.sector = angleSector(sketch, 0, 1, {40, 10});  // between the two lines
+    CHECK(angle.sector == 0);
+    CHECK(measure(sketch, angle) == Approx(45.0));
+    angle.value = 30.0;
+    sketch.constraints.push_back(angle);
+    REQUIRE(solve(sketch));
+    CHECK(measure(sketch, angle) == Approx(30.0));
+    CHECK(sketch.lines[1].b.y > 0.0);  // it did not flip below the first line
+    CHECK(std::atan2(sketch.lines[1].b.y, sketch.lines[1].b.x) == Approx(30.0 * 3.14159265358979 / 180.0));
+
+    // The other side of the first line: the angle that adds up to 180.
+    Sketch other;
+    other.lines = {{{0, 0}, {100, 0}}, {{0, 0}, {50, 50}}};
+    SketchConstraint wide;
+    wide.type = ConstraintType::Angle;
+    wide.entity = 0;
+    wide.entity2 = 1;
+    wide.sector = angleSector(other, 0, 1, {-40, 10});
+    CHECK(wide.sector == 1);
+    CHECK(measure(other, wide) == Approx(135.0));
+    CHECK(secondEntityKind(ConstraintType::Angle) == EntityKind::Line);
+}
+
+TEST_CASE("lines that do not touch still meet for an angle") {
+    Sketch sketch;
+    sketch.lines = {{{10, 0}, {50, 0}}, {{0, 10}, {0, 40}}};
+    const auto meet = lineIntersection(sketch, 0, 1);
+    REQUIRE(meet);
+    CHECK(meet->x == Approx(0.0).margin(1e-9));
+    CHECK(meet->y == Approx(0.0).margin(1e-9));
+    sketch.lines.push_back({{10, 5}, {50, 5}});
+    CHECK_FALSE(lineIntersection(sketch, 0, 2));
+    CHECK(angleSector(sketch, 0, 2, {1, 1}) == 0);
+}
+
+TEST_CASE("scaling a sketch scales its lengths and leaves its angles") {
+    Sketch sketch = rectangle(0, 0, 100, 60);
+    sketch.circles.push_back({{50, 30}, 10});
+    SketchConstraint width = dimension(ConstraintType::Length, 0, 100.0);
+    width.label = {50, -10};
+    sketch.constraints.push_back(width);
+    SketchConstraint angle = dimension(ConstraintType::Angle, 0, 90.0);
+    angle.entity2 = 1;
+    sketch.constraints.push_back(angle);
+
+    scaleSketch(sketch, 0.5);
+    CHECK(sketch.lines[0].b.x == Approx(50.0));
+    CHECK(sketch.lines[2].a.y == Approx(30.0));
+    CHECK(sketch.circles[0].radius == Approx(5.0));
+    CHECK(sketch.circles[0].center.x == Approx(25.0));
+    CHECK(sketch.constraints[4].value == Approx(50.0));
+    CHECK(sketch.constraints[4].label.y == Approx(-5.0));
+    CHECK(sketch.constraints[5].value == Approx(90.0));
+    REQUIRE(solve(sketch));
+    CHECK(sketch.lines[0].b.x == Approx(50.0));
+}

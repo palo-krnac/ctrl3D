@@ -78,6 +78,8 @@ private:
     QCheckBox* m_gridSnap = nullptr;
     QComboBox* m_units = nullptr;
     QCheckBox* m_contextBar = nullptr;
+    QCheckBox* m_hidePlanes = nullptr;
+    QCheckBox* m_fitFirstDimension = nullptr;
 
     BindingRow m_rotate, m_pan, m_zoom;
     QDoubleSpinBox* m_rotateSpeed = nullptr;

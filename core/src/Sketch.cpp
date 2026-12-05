@@ -181,6 +181,8 @@ EntityKind firstEntityKind(ConstraintType type) {
         case ConstraintType::Tangent:
         case ConstraintType::TangentArc:
         case ConstraintType::PointOnLine:
+        case ConstraintType::LineDistance:
+        case ConstraintType::Angle:
             return EntityKind::Line;
         case ConstraintType::Diameter:
         case ConstraintType::EqualRadius:
@@ -190,6 +192,7 @@ EntityKind firstEntityKind(ConstraintType type) {
             return EntityKind::Arc;
         case ConstraintType::DistanceX:
         case ConstraintType::DistanceY:
+        case ConstraintType::Distance:
         case ConstraintType::Coincident:
             break;
     }
@@ -201,6 +204,7 @@ EntityKind secondEntityKind(ConstraintType type) {
         case ConstraintType::Parallel:
         case ConstraintType::Perpendicular:
         case ConstraintType::Equal:
+        case ConstraintType::Angle:
             return EntityKind::Line;
         case ConstraintType::EqualRadius:
         case ConstraintType::Concentric:
@@ -216,7 +220,8 @@ EntityKind secondEntityKind(ConstraintType type) {
 
 bool usesPoints(ConstraintType type) {
     return type == ConstraintType::DistanceX || type == ConstraintType::DistanceY ||
-           type == ConstraintType::Coincident || type == ConstraintType::PointOnLine;
+           type == ConstraintType::Coincident || type == ConstraintType::PointOnLine ||
+           type == ConstraintType::Distance || type == ConstraintType::LineDistance;
 }
 
 namespace {

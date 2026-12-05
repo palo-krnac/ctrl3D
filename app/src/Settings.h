@@ -25,6 +25,12 @@ struct Settings {
     QString language = QStringLiteral("auto"); // "auto" or a language code such as "en"
     bool imperial = false;  // lengths in inches instead of millimetres
     bool contextBar = true; // a small toolbar appears next to what was clicked
+    // The three base planes leave the picture once the part has a sketch or a
+    // body; they come back while one of them is chosen in the tree.
+    bool hidePlanes = true;
+    // The first dimension of a new part brings the whole sketch to its size
+    // and fits it to the view.
+    bool fitFirstDimension = true;
 
     // Mouse in the 3D view.
     MouseBinding rotate{Qt::MiddleButton, Qt::NoModifier};

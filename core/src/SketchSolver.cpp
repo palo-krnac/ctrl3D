@@ -18,6 +18,7 @@ namespace {
 
 constexpr double kMergeTolerance = 1e-6;
 constexpr int kFixed = -1;  // variable index of a point pinned to the origin
+constexpr double kDegree = 3.14159265358979323846 / 180.0;
 
 struct System {
     std::vector<double> x;           // unknowns: point coordinates (x, y pairs), then radii
@@ -376,6 +377,78 @@ bool evaluate(const Sketch& sketch, const System& system, const std::vector<doub
                 row.gradient.emplace_back(r, -1.0);
                 break;
             }
+            case ConstraintType::Distance: {
+                const int a = variableOf(system, constraint.a);
+                const int b = variableOf(system, constraint.b);
+                if (a == -2 || b == -2) {
+                    return false;
+                }
+                addDistance(row, x, b, a, 1.0);
+                row.residual -= constraint.value;
+                break;
+            }
+            case ConstraintType::LineDistance: {
+                const int p = variableOf(system, constraint.a);
+                if (!onLine || p == -2) {
+                    return false;
+                }
+                const int a = system.lineStart[constraint.entity];
+                const int b = system.lineEnd[constraint.entity];
+                const double ux = coordinate(x, b, 0) - coordinate(x, a, 0);
+                const double uy = coordinate(x, b, 1) - coordinate(x, a, 1);
+                const double length = std::max(std::hypot(ux, uy), 1e-12);
+                const double s = signs.sign[c];
+                const double nx = -s * uy / length, ny = s * ux / length;
+                const double px = coordinate(x, p, 0) - coordinate(x, a, 0);
+                const double py = coordinate(x, p, 1) - coordinate(x, a, 1);
+                // As PointOnLine, with the point kept 'value' away on its side.
+                const double t = (px * ux + py * uy) / (length * length);
+                row.residual = px * nx + py * ny - constraint.value;
+                row.add(p, 0, nx);
+                row.add(p, 1, ny);
+                row.add(a, 0, -nx * (1.0 - t));
+                row.add(a, 1, -ny * (1.0 - t));
+                row.add(b, 0, -nx * t);
+                row.add(b, 1, -ny * t);
+                break;
+            }
+            case ConstraintType::Angle: {
+                const bool onSecond = constraint.entity2 >= 0 &&
+                                      constraint.entity2 < static_cast<int>(sketch.lines.size());
+                if (!onLine || !onSecond) {
+                    return false;
+                }
+                const int a = system.lineStart[constraint.entity];
+                const int b = system.lineEnd[constraint.entity];
+                const int c2 = system.lineStart[constraint.entity2];
+                const int d = system.lineEnd[constraint.entity2];
+                const double s1 = (constraint.sector & 1) != 0 ? -1.0 : 1.0;
+                const double s2 = (constraint.sector & 2) != 0 ? -1.0 : 1.0;
+                const double ux = s1 * (coordinate(x, b, 0) - coordinate(x, a, 0));
+                const double uy = s1 * (coordinate(x, b, 1) - coordinate(x, a, 1));
+                const double vx = s2 * (coordinate(x, d, 0) - coordinate(x, c2, 0));
+                const double vy = s2 * (coordinate(x, d, 1) - coordinate(x, c2, 1));
+                const double uu = std::max(ux * ux + uy * uy, 1e-24);
+                const double vv = std::max(vx * vx + vy * vy, 1e-24);
+                // The turn from the first direction to the second keeps the
+                // way round it started with. Scaled by the longer line, so
+                // the residual is a distance like the others.
+                const double turn = signs.sign[c];
+                const double scale = std::sqrt(std::max(uu, vv));
+                const double angle = std::atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+                row.residual = scale * (turn * angle - constraint.value * kDegree);
+                const double k1 = -turn * scale * s1 / uu;  // d(angle)/d(first direction)
+                const double k2 = turn * scale * s2 / vv;
+                row.add(b, 0, k1 * -uy);
+                row.add(b, 1, k1 * ux);
+                row.add(a, 0, k1 * uy);
+                row.add(a, 1, k1 * -ux);
+                row.add(d, 0, k2 * -vy);
+                row.add(d, 1, k2 * vx);
+                row.add(c2, 0, k2 * vy);
+                row.add(c2, 1, k2 * -vx);
+                break;
+            }
             case ConstraintType::Radius: {
                 if (constraint.entity < 0 ||
                     constraint.entity >= static_cast<int>(system.arcCenter.size())) {
@@ -540,10 +613,101 @@ double measure(const Sketch& sketch, const SketchConstraint& dimension) {
                 return radiusOf(sketch.arcs[static_cast<std::size_t>(dimension.entity)]);
             }
             break;
+        case ConstraintType::Distance: {
+            const Point2 a = pointOf(sketch, dimension.a), b = pointOf(sketch, dimension.b);
+            return std::hypot(b.x - a.x, b.y - a.y);
+        }
+        case ConstraintType::LineDistance:
+            if (dimension.entity >= 0 && dimension.entity < static_cast<int>(sketch.lines.size())) {
+                const SketchLine& line = sketch.lines[static_cast<std::size_t>(dimension.entity)];
+                const Point2 p = pointOf(sketch, dimension.a);
+                const double ux = line.b.x - line.a.x, uy = line.b.y - line.a.y;
+                const double length = std::hypot(ux, uy);
+                if (length > 1e-12) {
+                    return std::abs(ux * (p.y - line.a.y) - uy * (p.x - line.a.x)) / length;
+                }
+            }
+            break;
+        case ConstraintType::Angle: {
+            const int count = static_cast<int>(sketch.lines.size());
+            if (dimension.entity >= 0 && dimension.entity < count && dimension.entity2 >= 0 &&
+                dimension.entity2 < count) {
+                const SketchLine& first = sketch.lines[static_cast<std::size_t>(dimension.entity)];
+                const SketchLine& second = sketch.lines[static_cast<std::size_t>(dimension.entity2)];
+                const double s1 = (dimension.sector & 1) != 0 ? -1.0 : 1.0;
+                const double s2 = (dimension.sector & 2) != 0 ? -1.0 : 1.0;
+                const double ux = s1 * (first.b.x - first.a.x), uy = s1 * (first.b.y - first.a.y);
+                const double vx = s2 * (second.b.x - second.a.x), vy = s2 * (second.b.y - second.a.y);
+                return std::abs(std::atan2(ux * vy - uy * vx, ux * vx + uy * vy)) / kDegree;
+            }
+            break;
+        }
         default:
             break;
     }
     return 0.0;
+}
+
+std::optional<Point2> lineIntersection(const Sketch& sketch, int line1, int line2) {
+    const int count = static_cast<int>(sketch.lines.size());
+    if (line1 < 0 || line2 < 0 || line1 >= count || line2 >= count) {
+        return std::nullopt;
+    }
+    const SketchLine& first = sketch.lines[static_cast<std::size_t>(line1)];
+    const SketchLine& second = sketch.lines[static_cast<std::size_t>(line2)];
+    const double ux = first.b.x - first.a.x, uy = first.b.y - first.a.y;
+    const double vx = second.b.x - second.a.x, vy = second.b.y - second.a.y;
+    const double cross = ux * vy - uy * vx;
+    if (std::abs(cross) <= 1e-9 * std::max(1.0, std::hypot(ux, uy) * std::hypot(vx, vy))) {
+        return std::nullopt;
+    }
+    const double t = ((second.a.x - first.a.x) * vy - (second.a.y - first.a.y) * vx) / cross;
+    return Point2{first.a.x + ux * t, first.a.y + uy * t};
+}
+
+int angleSector(const Sketch& sketch, int line1, int line2, const Point2& near) {
+    const auto meet = lineIntersection(sketch, line1, line2);
+    if (!meet) {
+        return 0;
+    }
+    const SketchLine& first = sketch.lines[static_cast<std::size_t>(line1)];
+    const SketchLine& second = sketch.lines[static_cast<std::size_t>(line2)];
+    const double ux = first.b.x - first.a.x, uy = first.b.y - first.a.y;
+    const double vx = second.b.x - second.a.x, vy = second.b.y - second.a.y;
+    const double wx = near.x - meet->x, wy = near.y - meet->y;
+    // near = meet + alpha * u + beta * v; the signs name the sector.
+    const double cross = ux * vy - uy * vx;
+    const double alpha = (wx * vy - wy * vx) / cross;
+    const double beta = (ux * wy - uy * wx) / cross;
+    return (alpha < 0.0 ? 1 : 0) | (beta < 0.0 ? 2 : 0);
+}
+
+void scaleSketch(Sketch& sketch, double factor) {
+    const auto scale = [factor](Point2& p) {
+        p.x *= factor;
+        p.y *= factor;
+    };
+    for (SketchLine& line : sketch.lines) {
+        scale(line.a);
+        scale(line.b);
+    }
+    for (SketchCircle& circle : sketch.circles) {
+        scale(circle.center);
+        circle.radius *= factor;
+    }
+    for (SketchArc& arc : sketch.arcs) {
+        scale(arc.center);
+        scale(arc.a);
+        scale(arc.b);
+    }
+    for (SketchConstraint& constraint : sketch.constraints) {
+        scale(constraint.label);
+        scale(constraint.a.at);
+        scale(constraint.b.at);
+        if (constraint.isDimension() && constraint.type != ConstraintType::Angle) {
+            constraint.value *= factor;
+        }
+    }
 }
 
 namespace {
@@ -617,6 +781,25 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
             const double cross = (line.b.x - line.a.x) * (centre.y - line.a.y) -
                                  (line.b.y - line.a.y) * (centre.x - line.a.x);
             sign = cross < 0.0 ? -1.0 : 1.0;
+        }
+        if (constraint.type == ConstraintType::LineDistance && constraint.entity >= 0 &&
+            constraint.entity < static_cast<int>(sketch.lines.size())) {
+            const SketchLine& line = sketch.lines[static_cast<std::size_t>(constraint.entity)];
+            const Point2 p = pointOf(sketch, constraint.a);
+            const double cross = (line.b.x - line.a.x) * (p.y - line.a.y) -
+                                 (line.b.y - line.a.y) * (p.x - line.a.x);
+            sign = cross < 0.0 ? -1.0 : 1.0;
+        } else if (constraint.type == ConstraintType::Angle && constraint.entity >= 0 &&
+                   constraint.entity < static_cast<int>(sketch.lines.size()) &&
+                   constraint.entity2 >= 0 &&
+                   constraint.entity2 < static_cast<int>(sketch.lines.size())) {
+            const SketchLine& first = sketch.lines[static_cast<std::size_t>(constraint.entity)];
+            const SketchLine& second = sketch.lines[static_cast<std::size_t>(constraint.entity2)];
+            const double flip = ((constraint.sector & 1) != 0) != ((constraint.sector & 2) != 0)
+                                    ? -1.0 : 1.0;
+            const double cross = (first.b.x - first.a.x) * (second.b.y - second.a.y) -
+                                 (first.b.y - first.a.y) * (second.b.x - second.a.x);
+            sign = flip * cross < 0.0 ? -1.0 : 1.0;
         }
         signs.sign.push_back(sign);
 
