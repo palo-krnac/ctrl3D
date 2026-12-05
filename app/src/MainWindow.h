@@ -113,6 +113,8 @@ private:
                    std::map<std::string, double>& params, bool editing);
     void addReferencePlane();
     void addShell();
+    void addHole();
+    bool askHole(std::map<std::string, double>& params);
     void measureSelection();
     void repeatFeatures(ctrl3d::core::FeatureType type);  // patterns and mirror
     bool sketchesForFeature(std::vector<ctrl3d::core::FeatureId>& sketchIds);

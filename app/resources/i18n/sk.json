@@ -426,5 +426,19 @@
  "Right": "Sprava",
  "Top": "Zhora",
  "Bottom": "Zdola",
- "Isometric": "Izometria"
+ "Isometric": "Izometria",
+ "Hole": "Diera",
+ "Drill a hole, counterbore or countersink at every circle of the selected sketch": "Vyvŕtať dieru, valcové alebo kužeľové zahĺbenie v strede každej kružnice vybranej skice",
+ "Head diameter:": "Priemer zahĺbenia:",
+ "Double click the feature in the tree to change the kind of hole.": "Druh diery zmeníš dvojklikom na prvok v strome.",
+ "Plain hole": "Obyčajná diera",
+ "Counterbore": "Valcové zahĺbenie",
+ "Countersink": "Kužeľové zahĺbenie",
+ "Kind:": "Druh:",
+ "Own sizes": "Vlastné rozmery",
+ "For screw:": "Pre skrutku:",
+ "Head depth:": "Hĺbka zahĺbenia:",
+ "Countersink angle:": "Uhol zahĺbenia:",
+ "The hole cannot be made: %1": "Diera sa nedá vytvoriť: %1",
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Nakresli v skici kružnicu všade, kde má byť diera; na jej veľkosti nezáleží."
 }

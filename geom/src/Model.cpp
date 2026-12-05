@@ -20,7 +20,7 @@ double param(const core::Feature& feature, const char* key, double fallback) {
 
 std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
     if (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut &&
-        feature.type != core::FeatureType::Revolve) {
+        feature.type != core::FeatureType::Revolve && feature.type != core::FeatureType::Hole) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -31,6 +31,58 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
         return {};
     }
     return {static_cast<core::FeatureId>(it->second)};
+}
+
+std::vector<core::Point2> holeSection(const core::Feature& feature, std::string& error) {
+    std::vector<core::Point2> outline;
+    const double radius = param(feature, kParamDiameter, 0.0) / 2.0;
+    const bool through = param(feature, kParamThrough, 0.0) != 0.0;
+    const double depth = through ? kThroughAll : param(feature, kParamDepth, 0.0);
+    const int type = static_cast<int>(std::lround(param(feature, kParamHoleType, 0.0)));
+    const double headRadius = param(feature, kParamHeadDiameter, 0.0) / 2.0;
+    if (radius <= 0.0) {
+        error = "the diameter must be greater than zero";
+        return outline;
+    }
+    if (depth <= 0.0) {
+        error = "the depth must be greater than zero";
+        return outline;
+    }
+    // Round the axis and down the wall, counter-clockwise seen from the front:
+    // bottom on the axis, bottom at the wall, up the wall, the head, the top.
+    outline.push_back({0.0, -depth});
+    outline.push_back({radius, -depth});
+    if (type == 1 || type == 2) {
+        double headDepth = param(feature, kParamHeadDepth, 0.0);
+        if (type == 2) {
+            const double angle = param(feature, kParamHeadAngle, 90.0);
+            if (angle <= 0.0 || angle >= 180.0) {
+                error = "the countersink angle must be between 0 and 180 degrees";
+                outline.clear();
+                return outline;
+            }
+            headDepth = (headRadius - radius) / std::tan(angle * 3.14159265358979323846 / 360.0);
+        }
+        if (headRadius <= radius) {
+            error = "the head must be wider than the hole";
+            outline.clear();
+            return outline;
+        }
+        if (headDepth <= 0.0 || headDepth >= depth) {
+            error = "the head must be shallower than the hole";
+            outline.clear();
+            return outline;
+        }
+        outline.push_back({radius, -headDepth});
+        if (type == 1) {
+            outline.push_back({headRadius, -headDepth});
+        }
+        outline.push_back({headRadius, 0.0});
+    } else {
+        outline.push_back({radius, 0.0});
+    }
+    outline.push_back({0.0, 0.0});
+    return outline;
 }
 
 std::vector<core::Transform> patternPlacements(const core::Feature& feature, std::string& error) {
@@ -202,6 +254,88 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                                           : noKernel);
                 } else {
                     result.shape = blended;
+                }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::Hole) {
+            std::string error;
+            const std::vector<core::Point2> section = holeSection(feature, error);
+            const std::vector<core::FeatureId> placed = sketchesOf(feature);
+            if (section.empty()) {
+                fail(error);
+                continue;
+            }
+            if (placed.empty()) {
+                fail("has no sketch");
+                continue;
+            }
+            if (result.shape.isNull()) {
+                fail("there is no body to drill");
+                continue;
+            }
+            core::Profile profile;
+            profile.outer.points = section;
+            for (const core::FeatureId sketchId : placed) {
+                const core::Feature* sketchFeature = document.find(sketchId);
+                if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                    fail("its sketch no longer exists");
+                    continue;
+                }
+                if (!document.isActive(sketchId)) {
+                    fail("its sketch is suppressed or rolled back");
+                    continue;
+                }
+                const core::Sketch& sketch = *sketchFeature->sketch;
+                if (sketch.circles.empty()) {
+                    fail("the sketch has no circle to mark where to drill");
+                    continue;
+                }
+                const core::SketchFrame plane = core::frameOf(sketch);
+                // Into the body: against the way the sketched face looks.
+                const bool flip = param(feature, kParamFlip, 0.0) != 0.0;
+                const double into = (sketch.flipped ? 1.0 : -1.0) * (flip ? -1.0 : 1.0);
+                const auto drill = [&](const core::SketchCircle& circle, double direction) {
+                    // A frame that stands on the sketch plane at the centre of
+                    // the circle: its y runs out of the body, so the section's
+                    // depth, which is negative, goes in.
+                    core::SketchFrame standing;
+                    standing.origin = plane.point(circle.center);
+                    standing.x = plane.x;
+                    for (std::size_t i = 0; i < 3; ++i) {
+                        standing.y[i] = -direction * plane.normal[i];
+                    }
+                    standing.normal = {standing.x[1] * standing.y[2] - standing.x[2] * standing.y[1],
+                                       standing.x[2] * standing.y[0] - standing.x[0] * standing.y[2],
+                                       standing.x[0] * standing.y[1] - standing.x[1] * standing.y[0]};
+                    return kernel.revolve({profile}, standing, {0.0, 0.0}, {0.0, 1.0}, 0.0,
+                                          2.0 * 3.14159265358979323846);
+                };
+                for (const core::SketchCircle& circle : sketch.circles) {
+                    Shape tool = drill(circle, into);
+                    if (tool.isNull()) {
+                        fail(kernel.isExact() ? "the kernel could not make the hole" : noKernel);
+                        break;
+                    }
+                    Shape remaining = kernel.cut(result.shape, tool);
+                    if (remaining.isNull()) {
+                        fail("could not be cut from the body");
+                        break;
+                    }
+                    // A sketch on a base plane does not say on which side the
+                    // body lies. If nothing was removed, drill the other way.
+                    const double before = kernel.volume(result.shape);
+                    if (!flip && std::abs(kernel.volume(remaining) - before) <= before * 1e-9) {
+                        const Shape otherTool = drill(circle, -into);
+                        const Shape other = otherTool.isNull() ? Shape() : kernel.cut(result.shape, otherTool);
+                        if (!other.isNull()) {
+                            remaining = other;
+                            tool = otherTool;
+                        }
+                    }
+                    tools[feature.id].push_back({tool, true});
+                    result.shape = remaining;
                 }
             }
             continue;

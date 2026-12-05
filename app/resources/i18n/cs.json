@@ -426,5 +426,19 @@
  "Drawing: processor (no GPU) · %1 · %2 ms/frame": "Kreslení: procesor (bez GPU) · %1 · %2 ms/snímek",
  "  horizontal": "  vodorovně",
  "  vertical": "  svisle",
- "X %1   Y %2 mm": "X %1   Y %2 mm"
+ "X %1   Y %2 mm": "X %1   Y %2 mm",
+ "Hole": "Díra",
+ "Drill a hole, counterbore or countersink at every circle of the selected sketch": "Vyvrtat díru, válcové nebo kuželové zahloubení ve středu každé kružnice vybrané skici",
+ "Head diameter:": "Průměr zahloubení:",
+ "Double click the feature in the tree to change the kind of hole.": "Druh díry změníš dvojklikem na prvek ve stromu.",
+ "Plain hole": "Obyčejná díra",
+ "Counterbore": "Válcové zahloubení",
+ "Countersink": "Kuželové zahloubení",
+ "Kind:": "Druh:",
+ "Own sizes": "Vlastní rozměry",
+ "For screw:": "Pro šroub:",
+ "Head depth:": "Hloubka zahloubení:",
+ "Countersink angle:": "Úhel zahloubení:",
+ "The hole cannot be made: %1": "Díru nelze vytvořit: %1",
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Nakresli ve skice kružnici všude, kde má být díra; na její velikosti nezáleží."
 }

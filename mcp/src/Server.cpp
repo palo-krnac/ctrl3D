@@ -342,6 +342,7 @@ struct Server::Impl {
                     case FeatureType::LinearPattern:
                     case FeatureType::CircularPattern:
                     case FeatureType::Mirror:
+                    case FeatureType::Hole:
                         break;
                     default:
                         throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: only "
@@ -965,6 +966,72 @@ struct Server::Impl {
             objectSchema({{"features", idList}, {"plane_point", vector3}, {"plane_normal", vector3}},
                          {}),
             [this](const json& args) { return repeat(args, FeatureType::Mirror); });
+
+        add("hole",
+            "Drills a hole at the centre of every circle of a sketch, square to the sketch plane "
+            "and into the body. 'diameter' of the bore; 'depth', or 'through' for through "
+            "everything; 'kind' is plain (default), counterbore ('head_diameter', 'head_depth') "
+            "or countersink ('head_diameter', 'head_angle' in degrees, 90 by default). 'flip' "
+            "drills the other way. Undoable.",
+            objectSchema({{"sketch", {{"type", "integer"}}},
+                          {"diameter", {{"type", "number"}}},
+                          {"depth", {{"type", "number"}}},
+                          {"through", {{"type", "boolean"}}},
+                          {"kind", {{"type", "string"}, {"enum", {"plain", "counterbore", "countersink"}}}},
+                          {"head_diameter", {{"type", "number"}}},
+                          {"head_depth", {{"type", "number"}}},
+                          {"head_angle", {{"type", "number"}}},
+                          {"flip", {{"type", "boolean"}}}},
+                         {"sketch", "diameter"}),
+            [this](const json& args) {
+                const FeatureId sketchId = requireId(args, "sketch");
+                const Feature& sketch = requireFeature(sketchId);
+                if (!sketch.sketch) {
+                    throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
+                }
+                if (sketch.sketch->circles.empty()) {
+                    throw ToolError("The sketch has no circle to mark where to drill");
+                }
+                std::map<std::string, double> params = {
+                    {geom::kParamSketch, static_cast<double>(sketchId)},
+                    {geom::kParamDiameter, requirePositive(args, "diameter")}};
+                const auto number = [&](const char* key, const char* name) {
+                    if (args.contains(key)) {
+                        if (!args[key].is_number()) {
+                            throw ParamError(std::string("'") + key + "' must be a number");
+                        }
+                        params[name] = args[key].get<double>();
+                    }
+                };
+                number("depth", geom::kParamDepth);
+                number("head_diameter", geom::kParamHeadDiameter);
+                number("head_depth", geom::kParamHeadDepth);
+                number("head_angle", geom::kParamHeadAngle);
+                const std::string kind = args.value("kind", std::string("plain"));
+                if (kind == "counterbore") {
+                    params[geom::kParamHoleType] = 1.0;
+                } else if (kind == "countersink") {
+                    params[geom::kParamHoleType] = 2.0;
+                } else if (kind != "plain") {
+                    throw ParamError("'kind' must be plain, counterbore or countersink");
+                }
+                for (const auto& [name, key] : {std::pair<const char*, const char*>{"through", geom::kParamThrough},
+                                                {"flip", geom::kParamFlip}}) {
+                    if (args.contains(name) && args[name].is_boolean() && args[name].get<bool>()) {
+                        params[key] = 1.0;
+                    }
+                }
+                Feature probe;
+                probe.type = FeatureType::Hole;
+                probe.params = params;
+                std::string error;
+                if (geom::holeSection(probe, error).empty()) {
+                    throw ToolError("The hole cannot be made: " + error);
+                }
+                const FeatureId id = addAndReport(std::make_unique<core::AddFeatureCommand>(
+                    FeatureType::Hole, "", std::move(params)));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
 
         add("shell",
             "Hollows the body, leaving walls 'thickness' mm thick, and opens it at 'faces' (face "

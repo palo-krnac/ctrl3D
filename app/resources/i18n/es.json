@@ -426,5 +426,19 @@
  "Drawing: processor (no GPU) · %1 · %2 ms/frame": "Dibujo: procesador (sin GPU) · %1 · %2 ms/fotograma",
  "  horizontal": "  horizontal",
  "  vertical": "  vertical",
- "X %1   Y %2 mm": "X %1   Y %2 mm"
+ "X %1   Y %2 mm": "X %1   Y %2 mm",
+ "Hole": "Taladro",
+ "Drill a hole, counterbore or countersink at every circle of the selected sketch": "Taladrar un agujero, un refrentado o un avellanado en el centro de cada círculo del croquis seleccionado",
+ "Head diameter:": "Diámetro de la cabeza:",
+ "Double click the feature in the tree to change the kind of hole.": "Haga doble clic en la operación en el árbol para cambiar el tipo de taladro.",
+ "Plain hole": "Taladro simple",
+ "Counterbore": "Refrentado",
+ "Countersink": "Avellanado",
+ "Kind:": "Tipo:",
+ "Own sizes": "Medidas propias",
+ "For screw:": "Para tornillo:",
+ "Head depth:": "Profundidad de la cabeza:",
+ "Countersink angle:": "Ángulo de avellanado:",
+ "The hole cannot be made: %1": "No se puede crear el taladro: %1",
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Dibuje un círculo en el croquis allí donde deba haber un taladro; su tamaño no importa."
 }

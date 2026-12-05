@@ -426,5 +426,19 @@
  "Right": "Rechts",
  "Top": "Oben",
  "Bottom": "Unten",
- "Isometric": "Isometrisch"
+ "Isometric": "Isometrisch",
+ "Hole": "Bohrung",
+ "Drill a hole, counterbore or countersink at every circle of the selected sketch": "Bohrung, Zylindersenkung oder Kegelsenkung in der Mitte jedes Kreises der gewählten Skizze erzeugen",
+ "Head diameter:": "Senkdurchmesser:",
+ "Double click the feature in the tree to change the kind of hole.": "Die Art der Bohrung lässt sich per Doppelklick auf das Feature im Baum ändern.",
+ "Plain hole": "Einfache Bohrung",
+ "Counterbore": "Zylindersenkung",
+ "Countersink": "Kegelsenkung",
+ "Kind:": "Art:",
+ "Own sizes": "Eigene Maße",
+ "For screw:": "Für Schraube:",
+ "Head depth:": "Senktiefe:",
+ "Countersink angle:": "Senkwinkel:",
+ "The hole cannot be made: %1": "Die Bohrung lässt sich nicht erstellen: %1",
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "In der Skizze überall dort einen Kreis zeichnen, wo eine Bohrung sein soll; seine Größe spielt keine Rolle."
 }
