@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include "SettingsDialog.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -195,15 +197,23 @@ MainWindow::MainWindow(QWidget* parent)
 // ---------------------------------------------------------------------------
 // Building the interface
 
-QAction* MainWindow::makeAction(const QString& icon, const QString& text, const QString& tip) {
-    auto* action = new QAction(Icons::get(icon), text, this);
+// Every command of the window is made here. 'id' names it in the settings
+// (keyboard shortcuts), whatever language the window speaks.
+QAction* MainWindow::makeAction(const QString& id, const QString& icon, const QString& text,
+                                const QString& tip) {
+    auto* action = icon.isEmpty() ? new QAction(text, this) : new QAction(Icons::get(icon), text, this);
     action->setToolTip(tip.isEmpty() ? text : tip);
-    m_iconActions.push_back({action, icon});
+    action->setObjectName(id);
+    if (!icon.isEmpty()) {
+        m_iconActions.push_back({action, icon});
+    }
+    m_commands.push_back(action);
     return action;
 }
 
-QAction* MainWindow::makeStub(const QString& icon, const QString& text, const QString& milestone) {
-    QAction* action = makeAction(icon, text);
+QAction* MainWindow::makeStub(const QString& id, const QString& icon, const QString& text,
+                              const QString& milestone) {
+    QAction* action = makeAction(id, icon, text);
     connect(action, &QAction::triggered, this, [this, text, milestone] {
         statusBar()->showMessage(tr("%1: pripravuje sa (%2)").arg(text, milestone), 4000);
     });
@@ -225,22 +235,28 @@ QWidget* MainWindow::buildRibbon() {
     m_ribbon->setFixedHeight(104);
 
     // Sketch tools, shared by the Features and Sketch tabs.
-    m_sketchAction = makeAction("pencil", tr("Skica"),
+    m_sketchAction = makeAction("skica", "pencil", tr("Skica"),
                                 tr("Začať skicu na vybranej rovine alebo ploche, alebo ju ukončiť"));
     m_sketchAction->setCheckable(true);
     connect(m_sketchAction, &QAction::triggered, this, &MainWindow::toggleSketch);
 
-    m_selectAction = makeAction("pointer", tr("Výber"), tr("Vybrať čiaru, kružnicu alebo kótu (Esc)"));
-    m_lineAction = makeAction("line", tr("Čiara"), tr("Čiara: klikaj body, pravé tlačidlo ukončí"));
-    m_rectangleAction = makeAction("rectangle", tr("Obdĺžnik"), tr("Obdĺžnik: dva protiľahlé rohy"));
-    m_circleAction = makeAction("circle", tr("Kružnica"), tr("Kružnica: stred a bod na obvode"));
-    m_arcAction = makeAction("arc", tr("Oblúk"),
+    m_selectAction = makeAction("vyber", "pointer", tr("Výber"), tr("Vybrať čiaru, kružnicu alebo kótu (Esc)"));
+    m_lineAction = makeAction("ciara", "line", tr("Čiara"), tr("Čiara: klikaj body, pravé tlačidlo ukončí"));
+    m_rectangleAction = makeAction("obdlznik", "rectangle", tr("Obdĺžnik"), tr("Obdĺžnik: dva protiľahlé rohy"));
+    m_circleAction = makeAction("kruznica", "circle", tr("Kružnica"), tr("Kružnica: stred a bod na obvode"));
+    m_arcAction = makeAction("obluk", "arc", tr("Oblúk"),
                              tr("Oblúk: stred, začiatok a koniec; smer určíš pohybom myši"));
-    m_trimAction = makeAction("scissors", tr("Orezať"),
+    m_trimAction = makeAction("orezat", "scissors", tr("Orezať"),
                               tr("Orezať: klikni na časť čiary, oblúka alebo kružnice, ktorá má zmiznúť"));
-    m_dimensionAction = makeAction(
-        "dimensions", tr("Inteligentná kóta"),
+    m_dimensionAction = makeAction("inteligentna-kota", "dimensions", tr("Inteligentná kóta"),
         tr("Kóta: klikni na čiaru, kružnicu alebo dva body, potom umiestni text a zadaj hodnotu"));
+    // One key each while sketching; they can be changed in the settings.
+    m_lineAction->setShortcut(QKeySequence(Qt::Key_L));
+    m_rectangleAction->setShortcut(QKeySequence(Qt::Key_R));
+    m_circleAction->setShortcut(QKeySequence(Qt::Key_C));
+    m_arcAction->setShortcut(QKeySequence(Qt::Key_A));
+    m_trimAction->setShortcut(QKeySequence(Qt::Key_T));
+    m_dimensionAction->setShortcut(QKeySequence(Qt::Key_D));
     const struct {
         QAction* action;
         Viewport::SketchTool tool;
@@ -262,53 +278,52 @@ QWidget* MainWindow::buildRibbon() {
     QToolBar* features = addRibbonTab(tr("Prvky"));
     features->addAction(m_sketchAction);
     features->addSeparator();
-    QAction* extrude = makeAction("arrow-bar-up", tr("Vysunutie"),               // placeholder
+    QAction* extrude = makeAction("vysunutie", "arrow-bar-up", tr("Vysunutie"),               // placeholder
                                   tr("Pridať materiál vysunutím vybranej skice"));
     connect(extrude, &QAction::triggered, this, [this] { sweep(false); });
     features->addAction(extrude);
-    QAction* cut = makeAction("cut", tr("Odobratie"),                            // placeholder
+    QAction* cut = makeAction("odobratie", "cut", tr("Odobratie"),                            // placeholder
                               tr("Odobrať materiál podľa vybranej skice, napríklad dieru"));
     connect(cut, &QAction::triggered, this, [this] { sweep(true); });
     features->addAction(cut);
-    QAction* revolveAction = makeAction("rotate-360", tr("Rotácia"),
+    QAction* revolveAction = makeAction("rotacia", "rotate-360", tr("Rotácia"),
                                         tr("Otočiť profil skice okolo osi: pridá alebo odoberie materiál"));
     connect(revolveAction, &QAction::triggered, this, &MainWindow::revolve);
     features->addAction(revolveAction);
     features->addSeparator();
-    QAction* fillet = makeAction("circle-dashed", tr("Zaoblenie"),               // placeholder
+    QAction* fillet = makeAction("zaoblenie", "circle-dashed", tr("Zaoblenie"),               // placeholder
                                  tr("Zaobliť vybrané hrany"));
     connect(fillet, &QAction::triggered, this, [this] { blend(false); });
     features->addAction(fillet);
-    QAction* chamfer = makeAction("square-rounded", tr("Skosenie"),              // placeholder
+    QAction* chamfer = makeAction("skosenie", "square-rounded", tr("Skosenie"),              // placeholder
                                   tr("Skosiť vybrané hrany"));
     connect(chamfer, &QAction::triggered, this, [this] { blend(true); });
     features->addAction(chamfer);
-    QAction* shellAction = makeAction("box", tr("Škrupina"),                     // placeholder
+    QAction* shellAction = makeAction("skrupina", "box", tr("Škrupina"),                     // placeholder
                                       tr("Vydutiť teleso: vybraná plocha sa otvorí a ostanú steny zadanej hrúbky"));
     connect(shellAction, &QAction::triggered, this, &MainWindow::addShell);
     features->addAction(shellAction);
     features->addSeparator();
-    QAction* linearPattern = makeAction("layout-grid", tr("Lineárne pole"),
+    QAction* linearPattern = makeAction("linearne-pole", "layout-grid", tr("Lineárne pole"),
                                         tr("Zopakovať vybrané prvky v rade alebo v mriežke"));
     connect(linearPattern, &QAction::triggered, this,
             [this] { repeatFeatures(FeatureType::LinearPattern); });
     features->addAction(linearPattern);
-    QAction* circularPattern = makeAction("circular-pattern", tr("Kruhové pole"),
+    QAction* circularPattern = makeAction("kruhove-pole", "circular-pattern", tr("Kruhové pole"),
                                           tr("Zopakovať vybrané prvky okolo osi"));
     connect(circularPattern, &QAction::triggered, this,
             [this] { repeatFeatures(FeatureType::CircularPattern); });
     features->addAction(circularPattern);
-    QAction* mirrorAction = makeAction("flip-vertical", tr("Zrkadlenie"),
+    QAction* mirrorAction = makeAction("zrkadlenie", "flip-vertical", tr("Zrkadlenie"),
                                        tr("Zrkadliť vybrané prvky alebo celé teleso cez rovinu"));
     connect(mirrorAction, &QAction::triggered, this, [this] { repeatFeatures(FeatureType::Mirror); });
     features->addAction(mirrorAction);
-    QAction* referencePlane = makeAction(
-        "stack-2", tr("Referenčná rovina"),
+    QAction* referencePlane = makeAction("referencna-rovina", "stack-2", tr("Referenčná rovina"),
         tr("Rovina rovnobežná s vybranou plochou alebo rovinou, v zadanej vzdialenosti"));
     connect(referencePlane, &QAction::triggered, this, &MainWindow::addReferencePlane);
     features->addAction(referencePlane);
     features->addSeparator();
-    QAction* material = makeAction("material", tr("Materiál"), tr("Materiál a farba dielu"));
+    QAction* material = makeAction("material", "material", tr("Materiál"), tr("Materiál a farba dielu"));
     connect(material, &QAction::triggered, this, &MainWindow::showMaterial);
     features->addAction(material);
 
@@ -323,8 +338,7 @@ QWidget* MainWindow::buildRibbon() {
     sketch->addAction(m_circleAction);
     sketch->addAction(m_arcAction);
     sketch->addAction(m_trimAction);
-    QAction* sketchFillet = makeAction(
-        "sketch-fillet", tr("Zaoblenie rohu"),
+    QAction* sketchFillet = makeAction("zaoblenie-rohu", "sketch-fillet", tr("Zaoblenie rohu"),
         tr("Zaobliť roh skice: vyber dve čiary, ktoré sa stretávajú (druhú so Shiftom)"));
     connect(sketchFillet, &QAction::triggered, this, &MainWindow::filletSketchCorner);
     sketch->addAction(sketchFillet);
@@ -356,7 +370,8 @@ QWidget* MainWindow::buildRibbon() {
          ConstraintType::PointOnLine},
     };
     for (const auto& relation : relations) {
-        QAction* action = makeAction(relation.icon, relation.text, relation.tip);
+        QAction* action = makeAction(QString::fromLatin1(relation.icon), relation.icon, relation.text,
+                                     relation.tip);
         const ConstraintType type = relation.type;
         connect(action, &QAction::triggered, this, [this, type] { addRelation(type); });
         sketch->addAction(action);
@@ -366,49 +381,49 @@ QWidget* MainWindow::buildRibbon() {
     m_sketchTab = 1;
     QToolBar* assembly = addRibbonTab(tr("Zostava"));
     m_assemblyTab = m_ribbon->count() - 1;
-    const auto assemblyAction = [&](const char* icon, const QString& text, const QString& tip,
-                                    auto handler) {
-        QAction* action = makeAction(icon, text, tip);
+    const auto assemblyAction = [&](const char* id, const char* icon, const QString& text,
+                                    const QString& tip, auto handler) {
+        QAction* action = makeAction(QStringLiteral("assembly-") + QLatin1String(id), icon, text, tip);
         connect(action, &QAction::triggered, this, handler);
         assembly->addAction(action);
     };
-    assemblyAction("file-plus", tr("Vložiť komponent"),
+    assemblyAction("vlozit-komponent", "file-plus", tr("Vložiť komponent"),
                    tr("Vložiť diel, zostavu alebo STEP súbor do zostavy"),
                    [this] { insertComponents(); });
     assembly->addSeparator();
-    assemblyAction("arrow-bar-up", tr("Posunúť"), tr("Posunúť vybraný komponent o zadanú vzdialenosť"),
+    assemblyAction("posunut", "arrow-bar-up", tr("Posunúť"), tr("Posunúť vybraný komponent o zadanú vzdialenosť"),
                    [this] { moveComponent(); });
-    assemblyAction("rotate-360", tr("Otočiť"), tr("Otočiť vybraný komponent okolo jeho osi"),
+    assemblyAction("otocit", "rotate-360", tr("Otočiť"), tr("Otočiť vybraný komponent okolo jeho osi"),
                    [this] { rotateComponent(); });
     assembly->addSeparator();
-    assemblyAction("relation-equal", tr("Zhodné"),
+    assemblyAction("zhodne", "relation-equal", tr("Zhodné"),
                    tr("Väzba: dve rovné plochy na seba. Klikni na plochu jedného a potom druhého komponentu."),
                    [this] { startMate(ctrl3d::core::Mate::Type::Coincident); });
-    assemblyAction("dimensions", tr("Vzdialenosť"),
+    assemblyAction("vzdialenost", "dimensions", tr("Vzdialenosť"),
                    tr("Väzba: dve rovné plochy rovnobežne v zadanej vzdialenosti"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Distance); });
-    assemblyAction("relation-concentric", tr("Sústredné"),
+    assemblyAction("sustredne", "relation-concentric", tr("Sústredné"),
                    tr("Väzba: dve valcové plochy (čap a diera) na spoločnú os"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Concentric); });
-    assemblyAction("relation-parallel", tr("Rovnobežné"),
+    assemblyAction("rovnobezne", "relation-parallel", tr("Rovnobežné"),
                    tr("Väzba: dve plochy alebo osi rovnobežne; komponent sa len natočí"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Parallel); });
-    assemblyAction("relation-perpendicular", tr("Kolmé"),
+    assemblyAction("kolme", "relation-perpendicular", tr("Kolmé"),
                    tr("Väzba: dve plochy alebo osi kolmo na seba; komponent sa len natočí"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Perpendicular); });
-    assemblyAction("angle", tr("Uhol"),
+    assemblyAction("uhol", "angle", tr("Uhol"),
                    tr("Väzba: zadaný uhol medzi normálami dvoch plôch alebo medzi osami"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Angle); });
     assembly->addSeparator();
-    assemblyAction("eye", tr("Skryť / zobraziť"), tr("Skryť alebo znova zobraziť vybrané komponenty"),
+    assemblyAction("skryt-zobrazit", "eye", tr("Skryť / zobraziť"), tr("Skryť alebo znova zobraziť vybrané komponenty"),
                    [this] { toggleComponentFlag(true); });
-    assemblyAction("focus-centered", tr("Pevný / voľný"),
+    assemblyAction("pevny-volny", "focus-centered", tr("Pevný / voľný"),
                    tr("Pevný komponent sa nedá posúvať"), [this] { toggleComponentFlag(false); });
     assembly->addSeparator();
-    assemblyAction("folder-open", tr("Otvoriť komponent"),
+    assemblyAction("otvorit-komponent", "folder-open", tr("Otvoriť komponent"),
                    tr("Otvoriť súbor vybraného komponentu v novej záložke"),
                    [this] { openComponent(); });
-    assemblyAction("refresh", tr("Načítať znova"), tr("Znova načítať všetky súbory komponentov"),
+    assemblyAction("nacitat-znova", "refresh", tr("Načítať znova"), tr("Znova načítať všetky súbory komponentov"),
                    [this] {
                        if (m_assemblyBuilder) {
                            m_assemblyBuilder->clear();
@@ -417,20 +432,19 @@ QWidget* MainWindow::buildRibbon() {
                    });
 
     QToolBar* sheetMetal = addRibbonTab(tr("Plechy"));
-    sheetMetal->addAction(makeStub("file", tr("Základná príruba"), "M3"));     // placeholder
-    sheetMetal->addAction(makeStub("file-export", tr("Rozvin"), "M3"));        // placeholder
+    sheetMetal->addAction(makeStub("zakladna-priruba", "file", tr("Základná príruba"), "M3"));     // placeholder
+    sheetMetal->addAction(makeStub("rozvin", "file-export", tr("Rozvin"), "M3"));        // placeholder
 
     QToolBar* weldments = addRibbonTab(tr("Zvárance"));
-    weldments->addAction(makeStub("binary-tree", tr("Konštrukčný profil"), "M3"));  // placeholder
+    weldments->addAction(makeStub("konstrukcny-profil", "binary-tree", tr("Konštrukčný profil"), "M3"));  // placeholder
 
     QToolBar* evaluate = addRibbonTab(tr("Vyhodnotenie"));
-    QAction* measureAction = makeAction(
-        "ruler-measure", tr("Merať"),
+    QAction* measureAction = makeAction("merat", "ruler-measure", tr("Merať"),
         tr("Dĺžka vybraných hrán, plocha vybranej plochy, vzdialenosť dvoch hrán alebo hrany a plochy; "
            "bez výberu objem, povrch a ťažisko telesa"));
     connect(measureAction, &QAction::triggered, this, &MainWindow::measureSelection);
     evaluate->addAction(measureAction);
-    QAction* mass = makeAction("cube", tr("Objem a hmotnosť"), tr("Objem a hmotnosť telesa"));
+    QAction* mass = makeAction("objem-a-hmotnost", "cube", tr("Objem a hmotnosť"), tr("Objem a hmotnosť telesa"));
     connect(mass, &QAction::triggered, this, [this] {
         if (isAssembly()) {
             QString text = tr("Objem zostavy: %1 mm³").arg(m_assemblyVolume, 0, 'f', 2);
@@ -458,14 +472,14 @@ QWidget* MainWindow::buildRibbon() {
         statusBar()->showMessage(text);
     });
     evaluate->addAction(mass);
-    QAction* materialEvaluate = makeAction("material", tr("Materiál"), tr("Materiál a farba dielu"));
+    QAction* materialEvaluate = makeAction("material-2", "material", tr("Materiál"), tr("Materiál a farba dielu"));
     connect(materialEvaluate, &QAction::triggered, this, &MainWindow::showMaterial);
     evaluate->addAction(materialEvaluate);
 
     QToolBar* render = addRibbonTab(tr("Render"));
-    render->addAction(makeStub("photo", tr("Finálny render"), "M4"));
-    render->addAction(makeStub("camera", tr("Kamera"), "M4"));
-    render->addAction(makeStub("sun", tr("Scéna a svetlo"), "M4"));
+    render->addAction(makeStub("finalny-render", "photo", tr("Finálny render"), "M4"));
+    render->addAction(makeStub("kamera", "camera", tr("Kamera"), "M4"));
+    render->addAction(makeStub("scena-a-svetlo", "sun", tr("Scéna a svetlo"), "M4"));
 
     return m_ribbon;
 }
@@ -515,49 +529,49 @@ QWidget* MainWindow::buildTaskPane() {
 
 void MainWindow::buildMenus() {
     QMenu* file = menuBar()->addMenu(tr("&Súbor"));
-    QAction* newAction = makeAction("file-plus", tr("&Nový diel"));
+    QAction* newAction = makeAction("novy-diel", "file-plus", tr("&Nový diel"));
     newAction->setShortcut(QKeySequence::New);
     connect(newAction, &QAction::triggered, this, &MainWindow::newPart);
     file->addAction(newAction);
 
-    QAction* newAssemblyAction = makeAction("assembly", tr("Nová &zostava"));
+    QAction* newAssemblyAction = makeAction("nova-zostava", "assembly", tr("Nová &zostava"));
     connect(newAssemblyAction, &QAction::triggered, this, &MainWindow::newAssembly);
     file->addAction(newAssemblyAction);
 
-    QAction* open = makeAction("folder-open", tr("&Otvoriť…"));
+    QAction* open = makeAction("otvorit", "folder-open", tr("&Otvoriť…"));
     open->setShortcut(QKeySequence::Open);
     connect(open, &QAction::triggered, this, &MainWindow::openDocument);
     file->addAction(open);
 
-    QAction* save = makeAction("device-floppy", tr("&Uložiť"));
+    QAction* save = makeAction("ulozit", "device-floppy", tr("&Uložiť"));
     save->setShortcut(QKeySequence::Save);
     connect(save, &QAction::triggered, this, [this] { saveDocument(); });
     file->addAction(save);
 
-    QAction* saveAs = new QAction(tr("Uložiť &ako…"), this);
+    QAction* saveAs = makeAction("ulozit-ako", QString(), tr("Uložiť &ako…"));
     saveAs->setShortcut(QKeySequence::SaveAs);
     connect(saveAs, &QAction::triggered, this, [this] { saveDocumentAs(); });
     file->addAction(saveAs);
     file->addSeparator();
 
-    QAction* importAction = makeAction("file", tr("&Importovať STEP…"));
+    QAction* importAction = makeAction("importovat-step", "file", tr("&Importovať STEP…"));
     connect(importAction, &QAction::triggered, this, &MainWindow::importStep);
     file->addAction(importAction);
 
-    QAction* freecad = makeAction("assembly", tr("Importovať &FreeCAD (.FCStd)…"));
+    QAction* freecad = makeAction("importovat-freecad-fcstd", "assembly", tr("Importovať &FreeCAD (.FCStd)…"));
     connect(freecad, &QAction::triggered, this, &MainWindow::importFreeCad);
     file->addAction(freecad);
 
-    QAction* step = makeAction("file-export", tr("Exportovať STEP…"));
+    QAction* step = makeAction("exportovat-step", "file-export", tr("Exportovať STEP…"));
     connect(step, &QAction::triggered, this, &MainWindow::exportStep);
     file->addAction(step);
 
     file->addSeparator();
-    QAction* closeTab = new QAction(tr("&Zavrieť dokument"), this);
+    QAction* closeTab = makeAction("zavriet-dokument", QString(), tr("&Zavrieť dokument"));
     closeTab->setShortcut(QKeySequence::Close);
     connect(closeTab, &QAction::triggered, this, [this] { closeDocument(m_current); });
     file->addAction(closeTab);
-    QAction* nextTab = new QAction(tr("Ďalší dokument"), this);
+    QAction* nextTab = makeAction("dalsi-dokument", QString(), tr("Ďalší dokument"));
     nextTab->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab));
     connect(nextTab, &QAction::triggered, this, [this] {
         if (m_open.size() > 1) {
@@ -565,34 +579,34 @@ void MainWindow::buildMenus() {
         }
     });
     file->addAction(nextTab);
-    QAction* quit = new QAction(tr("&Koniec"), this);
+    QAction* quit = makeAction("koniec", QString(), tr("&Koniec"));
     quit->setShortcut(QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close);
     file->addAction(quit);
 
     QMenu* edit = menuBar()->addMenu(tr("&Upraviť"));
-    m_undoAction = makeAction("arrow-back-up", tr("&Späť"));
+    m_undoAction = makeAction("spat", "arrow-back-up", tr("&Späť"));
     m_undoAction->setShortcut(QKeySequence::Undo);
     connect(m_undoAction, &QAction::triggered, this, &MainWindow::undo);
     edit->addAction(m_undoAction);
 
-    m_redoAction = makeAction("arrow-forward-up", tr("&Znova"));
+    m_redoAction = makeAction("znova", "arrow-forward-up", tr("&Znova"));
     m_redoAction->setShortcut(QKeySequence::Redo);
     connect(m_redoAction, &QAction::triggered, this, &MainWindow::redo);
     edit->addAction(m_redoAction);
 
-    QAction* remove = makeAction("x", tr("Z&mazať"));
+    QAction* remove = makeAction("zmazat", "x", tr("Z&mazať"));
     remove->setShortcut(QKeySequence::Delete);
     connect(remove, &QAction::triggered, this, &MainWindow::deleteSelected);
     edit->addAction(remove);
 
-    QAction* rebuild = makeAction("refresh", tr("&Prepočítať"));
+    QAction* rebuild = makeAction("prepocitat", "refresh", tr("&Prepočítať"));
     rebuild->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     connect(rebuild, &QAction::triggered, this, [this] { refreshAll(); });
     edit->addAction(rebuild);
 
     QMenu* tools = menuBar()->addMenu(tr("&Nástroje"));
-    QAction* settings = makeAction("settings", tr("&Nastavenia…"));
+    QAction* settings = makeAction("nastavenia", "settings", tr("&Nastavenia…"));
     connect(settings, &QAction::triggered, this, &MainWindow::showSettings);
     tools->addAction(settings);
 }
@@ -601,8 +615,10 @@ void MainWindow::buildMenus() {
 // Settings
 
 void MainWindow::applySettings() {
-    Theme::apply(*qApp, m_settings.dark ? Theme::Mode::Dark : Theme::Mode::Light);
+    Theme::apply(*qApp, m_settings.scheme);
     m_viewport->setOptions(m_settings.smoothing, m_settings.gridSnap);
+    m_viewport->setNavigation(m_settings);
+    applyShortcuts();
     refreshIcons();
 }
 
@@ -704,45 +720,43 @@ void MainWindow::showMaterial() {
     }
 }
 
+// The shortcut every command has: the user's own where there is one, else
+// the one it was made with.
+void MainWindow::applyShortcuts() {
+    for (QAction* action : m_commands) {
+        const QString id = action->objectName();
+        if (m_standardShortcuts.find(id) == m_standardShortcuts.end()) {
+            m_standardShortcuts[id] = action->shortcut();
+        }
+        const auto changed = m_settings.shortcuts.find(id);
+        action->setShortcut(changed != m_settings.shortcuts.end() ? changed->second
+                                                                  : m_standardShortcuts[id]);
+    }
+}
+
 void MainWindow::showSettings() {
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Nastavenia"));
-    auto* form = new QFormLayout(&dialog);
-
-    auto* quality = new QComboBox(&dialog);
-    quality->addItems({tr("Nízka (rýchle)"), tr("Stredná"), tr("Vysoká (hladké oblúky)")});
-    quality->setCurrentIndex(m_settings.quality);
-    form->addRow(tr("Kvalita zobrazenia:"), quality);
-
-    auto* smoothing = new QCheckBox(tr("Vyhladzovať hrany"), &dialog);
-    smoothing->setChecked(m_settings.smoothing);
-    form->addRow(QString(), smoothing);
-
-    auto* gridSnap = new QCheckBox(tr("Prichytávať body skice na mriežku"), &dialog);
-    gridSnap->setChecked(m_settings.gridSnap);
-    form->addRow(tr("Skica:"), gridSnap);
-
-    auto* dark = new QCheckBox(tr("Tmavá téma"), &dialog);
-    dark->setChecked(m_settings.dark);
-    form->addRow(tr("Vzhľad:"), dark);
-
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    form->addRow(buttons);
-
+    std::vector<CommandInfo> commands;
+    for (QAction* action : m_commands) {
+        QString title = action->text();
+        title.remove(QLatin1Char('&'));
+        commands.push_back({action->objectName(), title, action->shortcut(),
+                            m_standardShortcuts[action->objectName()]});
+    }
+    SettingsDialog dialog(m_settings, std::move(commands), this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    const bool remesh = quality->currentIndex() != m_settings.quality;
-    m_settings.quality = quality->currentIndex();
-    m_settings.smoothing = smoothing->isChecked();
-    m_settings.gridSnap = gridSnap->isChecked();
-    m_settings.dark = dark->isChecked();
+    const Settings chosen = dialog.result();
+    const bool remesh = chosen.quality != m_settings.quality;
+    const bool language = chosen.language != m_settings.language;
+    m_settings = chosen;
     m_settings.save();
     applySettings();
     if (remesh) {
         rebuildModel(false);
+    }
+    if (language) {
+        statusBar()->showMessage(tr("Jazyk sa zmení po opätovnom spustení programu."), 8000);
     }
 }
 

@@ -1,13 +1,41 @@
 #pragma once
 
+#include <map>
+
+#include <QKeySequence>
+#include <QString>
+#include <Qt>
+
 #include "ctrl3d/geom/Kernel.h"
+
+// What a mouse drag in the 3D view does, and with which button and key.
+struct MouseBinding {
+    Qt::MouseButton button = Qt::MiddleButton;
+    Qt::KeyboardModifier modifier = Qt::NoModifier;  // none, Ctrl, Shift or Alt
+
+    bool operator==(const MouseBinding&) const = default;
+};
 
 // User settings, kept between sessions with QSettings.
 struct Settings {
     int quality = 1;        // display quality: 0 low, 1 medium, 2 high
     bool smoothing = true;  // render at double size and scale down (smooth edges)
     bool gridSnap = false;  // snap sketch points to a round-number grid
-    bool dark = false;      // dark theme
+    QString scheme = QStringLiteral("light");  // colour scheme id, see Theme
+    QString language = QStringLiteral("auto"); // "auto" or a language code such as "en"
+
+    // Mouse in the 3D view.
+    MouseBinding rotate{Qt::MiddleButton, Qt::NoModifier};
+    MouseBinding pan{Qt::MiddleButton, Qt::ControlModifier};
+    MouseBinding zoom{Qt::MiddleButton, Qt::ShiftModifier};
+    double rotateSpeed = 0.5;   // degrees per pixel
+    int wheelStep = 15;         // percent of zoom per wheel notch
+    bool invertWheel = false;
+    bool zoomToCursor = true;   // the point under the cursor stays put while zooming
+
+    // Keyboard shortcuts the user changed, by command id. An empty sequence
+    // means the command has none. Commands not listed keep their default.
+    std::map<QString, QKeySequence> shortcuts;
 
     static Settings load();
     void save() const;

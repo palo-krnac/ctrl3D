@@ -331,6 +331,37 @@ void Viewport::setOptions(bool smoothing, bool gridSnap) {
     invalidate();
 }
 
+void Viewport::setNavigation(const Settings& settings) {
+    m_rotateBinding = settings.rotate;
+    m_panBinding = settings.pan;
+    m_zoomBinding = settings.zoom;
+    m_rotateSpeed = static_cast<float>(settings.rotateSpeed);
+    m_wheelFactor = 1.0f + static_cast<float>(settings.wheelStep) / 100.0f;
+    m_invertWheel = settings.invertWheel;
+    m_zoomToCursor = settings.zoomToCursor;
+}
+
+// What dragging with these buttons and keys does to the view. The binding
+// must match exactly: Ctrl + middle is not also plain middle.
+Viewport::Drag3D Viewport::navigationFor(Qt::MouseButtons buttons,
+                                         Qt::KeyboardModifiers modifiers) const {
+    const Qt::KeyboardModifiers held =
+        modifiers & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
+    const auto matches = [&](const MouseBinding& binding) {
+        return buttons.testFlag(binding.button) && held == Qt::KeyboardModifiers(binding.modifier);
+    };
+    if (matches(m_rotateBinding)) {
+        return Drag3D::Rotate;
+    }
+    if (matches(m_panBinding)) {
+        return Drag3D::Pan;
+    }
+    if (matches(m_zoomBinding)) {
+        return Drag3D::Zoom;
+    }
+    return Drag3D::None;
+}
+
 const Sketch* Viewport::activeSketch() const {
     if (m_activeSketch < 0 || m_activeSketch >= static_cast<int>(m_sketches.size())) {
         return nullptr;
@@ -2100,14 +2131,10 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         } else {
             sketchClick(event->position());
         }
-    } else if (event->button() == Qt::RightButton && m_inSketch) {
-        // End the line chain, or cancel the shape or dimension in progress.
-        m_anchor.reset();
-        m_arcStart.reset();
-        m_chainStart.reset();
-        m_dimensionFirst.reset();
-        m_pendingDimension.reset();
-        update();
+    } else if (event->button() == Qt::RightButton) {
+        // A right click in a sketch ends the line chain; it is told from a
+        // right drag (which may turn the view) when the button comes up.
+        m_rightDragged = false;
     }
 }
 
@@ -2128,18 +2155,21 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         }
     }
 
-    if (event->buttons().testFlag(Qt::MiddleButton)) {
-        const Qt::KeyboardModifiers modifiers = event->modifiers();
-        if (modifiers.testFlag(Qt::ControlModifier)) {
+    const Drag3D navigation = navigationFor(event->buttons(), event->modifiers());
+    if (navigation != Drag3D::None) {
+        if (navigation == Drag3D::Pan) {
             m_pan += delta;
-        } else if (modifiers.testFlag(Qt::ShiftModifier)) {
+        } else if (navigation == Drag3D::Zoom) {
             m_scale *= std::pow(1.01f, static_cast<float>(-delta.y()));
         } else {
-            const QQuaternion yaw =
-                QQuaternion::fromAxisAndAngle(0, 1, 0, static_cast<float>(delta.x()) * 0.5f);
-            const QQuaternion pitch =
-                QQuaternion::fromAxisAndAngle(1, 0, 0, static_cast<float>(delta.y()) * 0.5f);
+            const QQuaternion yaw = QQuaternion::fromAxisAndAngle(
+                0, 1, 0, static_cast<float>(delta.x()) * m_rotateSpeed);
+            const QQuaternion pitch = QQuaternion::fromAxisAndAngle(
+                1, 0, 0, static_cast<float>(delta.y()) * m_rotateSpeed);
             m_rotation = (yaw * pitch * m_rotation).normalized();
+        }
+        if (event->buttons().testFlag(Qt::RightButton)) {
+            m_rightDragged = true;
         }
         beginFastView();
         invalidate();
@@ -2175,6 +2205,15 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::RightButton && m_inSketch && !m_rightDragged) {
+        // End the line chain, or cancel the shape or dimension in progress.
+        m_anchor.reset();
+        m_arcStart.reset();
+        m_chainStart.reset();
+        m_dimensionFirst.reset();
+        m_pendingDimension.reset();
+        update();
+    }
     if (event->button() == Qt::LeftButton && m_modelDrag) {
         const bool moved = m_modelDragMoved;
         m_modelDrag = false;
@@ -2212,12 +2251,15 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void Viewport::wheelEvent(QWheelEvent* event) {
-    const float steps = static_cast<float>(event->angleDelta().y()) / 120.0f;
-    const float factor = std::pow(1.15f, steps);
+    float steps = static_cast<float>(event->angleDelta().y()) / 120.0f;
+    if (m_invertWheel) {
+        steps = -steps;
+    }
+    const float factor = std::pow(m_wheelFactor, steps);
 
-    // Keep the point under the cursor fixed while zooming.
+    // Keep the point under the cursor fixed while zooming, or the middle of the view.
     const QPointF center(width() / 2.0, height() / 2.0);
-    const QPointF cursor = event->position() - center;
+    const QPointF cursor = m_zoomToCursor ? event->position() - center : QPointF(0, 0);
     m_pan = cursor - (cursor - m_pan) * factor;
     m_scale *= factor;
     beginFastView();

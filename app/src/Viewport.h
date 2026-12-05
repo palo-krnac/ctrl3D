@@ -19,6 +19,7 @@
 
 #include <memory>
 
+#include "Settings.h"
 #include "ctrl3d/core/Sketch.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/view/Raster.h"
@@ -67,6 +68,8 @@ public:
     // Reference planes to draw beside the three base planes.
     void setReferencePlanes(std::vector<ctrl3d::core::SketchFrame> planes);
     void setOptions(bool smoothing, bool gridSnap);
+    // Which mouse buttons and keys turn, move and zoom the view, and how fast.
+    void setNavigation(const Settings& settings);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
     int selectedFace() const { return m_selectedFace; }  // -1 for none
     // Replaces the mesh with one of the same faces, moved: the selection and
@@ -236,6 +239,17 @@ private:
     };
     Uploaded m_uploaded;
     bool m_gridSnap = false;
+    // Mouse navigation; see Settings.
+    enum class Drag3D { None, Rotate, Pan, Zoom };
+    Drag3D navigationFor(Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers) const;
+    MouseBinding m_rotateBinding{Qt::MiddleButton, Qt::NoModifier};
+    MouseBinding m_panBinding{Qt::MiddleButton, Qt::ControlModifier};
+    MouseBinding m_zoomBinding{Qt::MiddleButton, Qt::ShiftModifier};
+    float m_rotateSpeed = 0.5f;
+    float m_wheelFactor = 1.15f;
+    bool m_invertWheel = false;
+    bool m_zoomToCursor = true;
+    bool m_rightDragged = false;  // the right button moved the view since it went down
 
     std::vector<ctrl3d::core::Sketch> m_sketches;
     std::vector<ctrl3d::core::SketchFrame> m_referencePlanes;

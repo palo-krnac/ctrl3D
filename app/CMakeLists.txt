@@ -13,6 +13,10 @@ qt_add_executable(ctrl3d
   src/Icons.cpp
   src/Settings.h
   src/Settings.cpp
+  src/SettingsDialog.h
+  src/SettingsDialog.cpp
+  src/Translator.h
+  src/Translator.cpp
   resources/resources.qrc
 )
 
