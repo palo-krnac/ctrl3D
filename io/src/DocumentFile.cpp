@@ -314,11 +314,31 @@ std::string toJson(const Document& document) {
     }
     json root = {{"format", "ctrl3d"},
                  {"version", kFormatVersion},
-                 {"type", "Part"},
+                 {"type", document.type() == DocumentType::Assembly ? "Assembly" : "Part"},
                  {"name", document.name()},
                  {"units", "mm"},
                  {"rollback", document.rollback()},
                  {"features", std::move(features)}};
+    if (document.type() == DocumentType::Assembly) {
+        json components = json::array();
+        for (const core::Component& component : document.components()) {
+            json item = {{"id", component.id},
+                         {"name", component.name},
+                         {"path", component.path},
+                         {"placement", component.placement.m}};
+            if (component.color != 0) {
+                item["color"] = component.color & 0xFFFFFFu;
+            }
+            if (component.fixed) {
+                item["fixed"] = true;
+            }
+            if (component.hidden) {
+                item["hidden"] = true;
+            }
+            components.push_back(std::move(item));
+        }
+        root["components"] = std::move(components);
+    }
     const core::Appearance& appearance = document.appearance();
     if (!appearance.material.empty() || appearance.color != 0) {
         json look = json::object();
@@ -344,20 +364,49 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
             throw FormatError("the file was made by a newer version of ctrl3D (format " +
                               std::to_string(version) + ")");
         }
-        if (root.value("type", "Part") != "Part") {
-            throw FormatError("only part files are supported");
+        const std::string type = root.value("type", "Part");
+        if (type != "Part" && type != "Assembly") {
+            throw FormatError("this kind of document is not supported");
         }
+        const bool isAssembly = type == "Assembly";
 
         std::vector<Feature> features;
         for (const json& item : root.value("features", json::array())) {
             features.push_back(featureFrom(item));
         }
-        Document loaded(DocumentType::Part, root.value("name", std::string("Part1")));
+        Document loaded(isAssembly ? DocumentType::Assembly : DocumentType::Part,
+                        root.value("name", std::string(isAssembly ? "Assembly1" : "Part1")));
         if (!loaded.restore(std::move(features))) {
             throw FormatError("two features share an id");
         }
         if (root.contains("rollback")) {
             loaded.setRollback(root.at("rollback").get<std::size_t>());
+        }
+        if (isAssembly) {
+            std::vector<core::Component> components;
+            for (const json& item : root.value("components", json::array())) {
+                core::Component component;
+                component.id = item.at("id").get<core::ComponentId>();
+                component.name = item.value("name", std::string());
+                component.path = item.at("path").get<std::string>();
+                const json placement = item.value("placement", json::array());
+                if (!placement.is_array() || placement.size() != 12) {
+                    throw FormatError("a component placement needs twelve numbers");
+                }
+                for (std::size_t i = 0; i < 12; ++i) {
+                    component.placement.m[i] = placement[i].get<double>();
+                }
+                if (item.contains("color")) {
+                    component.color =
+                        0xFF000000u | (item.at("color").get<std::uint32_t>() & 0xFFFFFFu);
+                }
+                component.fixed = item.value("fixed", false);
+                component.hidden = item.value("hidden", false);
+                components.push_back(std::move(component));
+            }
+            if (!loaded.restoreComponents(std::move(components))) {
+                throw FormatError("two components share an id");
+            }
         }
         if (root.contains("appearance") && root.at("appearance").is_object()) {
             const json& look = root.at("appearance");
@@ -382,13 +431,51 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
     return false;
 }
 
+namespace {
+
+// Component paths are absolute in memory and relative to the assembly file
+// on disk, so an assembly can be moved together with its parts.
+std::string utf8Of(const std::filesystem::path& path) {
+    const std::u8string text = path.generic_u8string();
+    return std::string(text.begin(), text.end());
+}
+
+Document withComponentPaths(const Document& document, const std::string& filePath, bool toRelative) {
+    Document copy = document;
+    if (copy.type() != DocumentType::Assembly) {
+        return copy;
+    }
+    std::error_code ignored;
+    const std::filesystem::path folder =
+        std::filesystem::absolute(pathOf(filePath), ignored).parent_path();
+    std::vector<core::Component> components = copy.components();
+    for (core::Component& component : components) {
+        const std::filesystem::path original = pathOf(component.path);
+        if (toRelative) {
+            if (original.is_absolute()) {
+                std::error_code failed;
+                const std::filesystem::path relative = std::filesystem::relative(original, folder, failed);
+                if (!failed && !relative.empty()) {
+                    component.path = utf8Of(relative);
+                }
+            }
+        } else if (original.is_relative()) {
+            component.path = utf8Of((folder / original).lexically_normal());
+        }
+    }
+    copy.restoreComponents(std::move(components));
+    return copy;
+}
+
+}  // namespace
+
 bool save(const Document& document, const std::string& path, std::string& error) {
     std::ofstream file(pathOf(path), std::ios::binary | std::ios::trunc);
     if (!file) {
         error = "the file could not be opened for writing";
         return false;
     }
-    file << toJson(document);
+    file << toJson(withComponentPaths(document, path, true));
     file.close();
     if (!file) {
         error = "writing the file failed";
@@ -405,7 +492,14 @@ bool load(const std::string& path, Document& document, std::string& error) {
     }
     std::ostringstream text;
     text << file.rdbuf();
-    return fromJson(text.str(), document, error);
+    if (!fromJson(text.str(), document, error)) {
+        return false;
+    }
+    if (document.type() == DocumentType::Assembly) {
+        document = withComponentPaths(document, path, false);
+        document.markSaved();
+    }
+    return true;
 }
 
 }  // namespace ctrl3d::io

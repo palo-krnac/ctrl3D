@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Assembly.h"
 #include "ctrl3d/core/Feature.h"
 #include "ctrl3d/core/Material.h"
 
@@ -57,6 +58,20 @@ public:
     void setRollback(std::size_t position);
     bool isActive(FeatureId id) const;
 
+    // Components of an assembly, in tree order. Parts have none.
+    const std::vector<Component>& components() const { return m_components; }
+    const Component* findComponent(ComponentId id) const;
+    // Appends a component; an empty name gets one from its file. Returns its id.
+    ComponentId addComponent(Component component);
+    // Puts back a removed component at its old place, keeping its id (undo).
+    bool insertComponent(std::size_t index, Component component);
+    std::optional<std::size_t> componentIndex(ComponentId id) const;
+    bool removeComponent(ComponentId id);
+    // Replaces everything but the id of a component.
+    bool setComponent(ComponentId id, Component component);
+    // Replaces all components, keeping their ids, as when a file is opened.
+    bool restoreComponents(std::vector<Component> components);
+
     // Material and colour of the part.
     const Appearance& appearance() const { return m_appearance; }
     void setAppearance(Appearance appearance);
@@ -74,6 +89,8 @@ private:
     DocumentType m_type;
     std::string m_name;
     Appearance m_appearance;
+    std::vector<Component> m_components;
+    ComponentId m_nextComponentId = 1;
     std::vector<Feature> m_features;
     std::map<FeatureType, int> m_counters;
     std::size_t m_rollback = 0;

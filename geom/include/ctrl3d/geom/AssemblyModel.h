@@ -1,0 +1,56 @@
+#pragma once
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/geom/Kernel.h"
+
+namespace ctrl3d::geom {
+
+// Reads a ctrl3D part or assembly file into a document. Supplied by the
+// caller so this layer does not depend on the file format.
+using DocumentLoader =
+    std::function<bool(const std::string& path, core::Document& document, std::string& error)>;
+
+struct AssemblyResult {
+    Mesh mesh;                                   // every visible component, placed
+    std::vector<core::ComponentId> faceComponent; // per face of the mesh: the top-level component
+    double volume = 0.0;                         // mm3, visible and hidden components alike
+    double massGrams = 0.0;                      // of the parts that have a material
+    std::vector<std::string> errors;
+};
+
+// Builds the picture of an assembly. Each file is loaded, built and meshed
+// once and then placed for every component that uses it; the cache lives as
+// long as the builder, and a file is read again when it changed on disk.
+class AssemblyBuilder {
+public:
+    AssemblyBuilder(Kernel& kernel, DocumentLoader loader);
+
+    AssemblyResult build(const core::Document& assembly, const MeshQuality& quality = {});
+    // Forgets every loaded file, for a full reload.
+    void clear();
+
+private:
+    struct Source {
+        Mesh mesh;
+        double volume = 0.0;
+        double massGrams = 0.0;
+        std::string error;
+        long long stamp = 0;  // modification time when it was read
+        double chord = 0.0;   // mesh quality it was built with
+    };
+    const Source& source(const std::string& path, const MeshQuality& quality, int depth);
+    void place(const core::Document& assembly, const core::Transform& parent,
+               core::ComponentId topLevel, std::uint32_t inheritedColor,
+               const MeshQuality& quality, int depth, AssemblyResult& result);
+
+    Kernel& m_kernel;
+    DocumentLoader m_loader;
+    std::map<std::string, Source> m_sources;
+};
+
+}  // namespace ctrl3d::geom

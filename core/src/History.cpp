@@ -116,6 +116,50 @@ void RenameFeatureCommand::undo(Document& document) {
     document.rename(m_id, m_oldName);
 }
 
+bool AddComponentCommand::redo(Document& document) {
+    if (m_component.id != 0) {
+        // Redo after undo: back at the end with the id it had.
+        return document.insertComponent(document.components().size(), m_component);
+    }
+    if (m_component.path.empty()) {
+        return false;
+    }
+    const ComponentId id = document.addComponent(m_component);
+    m_component = *document.findComponent(id);
+    return true;
+}
+
+void AddComponentCommand::undo(Document& document) {
+    document.removeComponent(m_component.id);
+}
+
+bool RemoveComponentCommand::redo(Document& document) {
+    const auto index = document.componentIndex(m_id);
+    if (!index) {
+        return false;
+    }
+    m_index = *index;
+    m_removed = document.components()[*index];
+    return document.removeComponent(m_id);
+}
+
+void RemoveComponentCommand::undo(Document& document) {
+    document.insertComponent(m_index, m_removed);
+}
+
+bool SetComponentCommand::redo(Document& document) {
+    const Component* current = document.findComponent(m_id);
+    if (current == nullptr) {
+        return false;
+    }
+    m_old = *current;
+    return document.setComponent(m_id, m_component);
+}
+
+void SetComponentCommand::undo(Document& document) {
+    document.setComponent(m_id, m_old);
+}
+
 bool SetAppearanceCommand::redo(Document& document) {
     if (!m_appearance.material.empty() && findMaterial(m_appearance.material) == nullptr) {
         return false;

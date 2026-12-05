@@ -9,6 +9,7 @@
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
+#include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
 
 #include "Settings.h"
@@ -140,6 +141,30 @@ private:
     int m_partCounter = 1;             // for the names Part1, Part2...
     QTabBar* m_tabs = nullptr;
     bool m_switching = false;          // tabs are being changed by the program
+
+    // Assemblies.
+    bool isAssembly() const { return m_document.type() == ctrl3d::core::DocumentType::Assembly; }
+    void newAssembly();
+    void importFreeCad();
+    void insertComponents();
+    void insertComponentFiles(const QStringList& paths);
+    void moveComponent();
+    void rotateComponent();
+    void toggleComponentFlag(bool hidden);
+    void openComponent();
+    std::vector<ctrl3d::core::ComponentId> selectedComponents() const;
+    void selectComponent(ctrl3d::core::ComponentId id);
+    void refreshComponentTree();
+    void componentProperties();
+
+    std::unique_ptr<ctrl3d::geom::AssemblyBuilder> m_assemblyBuilder;
+    std::vector<ctrl3d::core::ComponentId> m_faceComponent;  // per face of the shown mesh
+    double m_assemblyVolume = 0.0;
+    double m_assemblyMass = 0.0;
+    int m_assemblyCounter = 0;
+    int m_featuresTab = -1;  // ribbon tab indices
+    int m_sketchTab = -1;
+    int m_assemblyTab = -1;
 
     void stashCurrent();
     void loadSlot(int index);

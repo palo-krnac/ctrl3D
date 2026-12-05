@@ -123,3 +123,20 @@ V stavovom riadku dole je vidieť, čo model kreslí (názov grafickej karty), k
 ## Viac otvorených dokumentov
 
 Každý otvorený diel má vlastnú záložku nad pracovnou plochou, s vlastnou históriou krokov Späť a vlastným pohľadom. **Súbor → Otvoriť** vie otvoriť viac súborov naraz, Ctrl+Tab prepína medzi nimi, Ctrl+W zavrie aktuálny.
+
+## Zostavy
+
+**Súbor → Nová zostava** otvorí zostavu (súbor `.ctrl3dasm`). Na karte **Zostava**:
+
+- **Vložiť komponent** pridá diel (`.ctrl3d`), inú zostavu (`.ctrl3dasm`) alebo hotovú geometriu (`.step`, `.stp`, `.brep`). Ten istý súbor možno vložiť viackrát. Prvý komponent je pevný.
+- Polohu komponentu nastavíš v paneli Parametre (X, Y, Z) alebo cez **Posunúť** a **Otočiť**.
+- **Skryť / zobraziť**, **Pevný / voľný**, **Otvoriť komponent** (otvorí jeho súbor v novej záložke; po uložení dielu sa zostava pri návrate prekreslí).
+- Klik na model vyberie komponent, ktorému plocha patrí.
+
+Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže priečinok so zostavou a dielmi sa dá presunúť. Väzby medzi komponentmi a ťahanie myšou zatiaľ nie sú.
+
+### Import z FreeCADu
+
+**Súbor → Importovať FreeCAD (.FCStd)** prevedie dokument FreeCADu na zostavu. Každé viditeľné teleso sa stane komponentom na mieste, kde bolo vo FreeCADe; tvary sa uložia ako B-rep súbory do priečinka `<názov>.parts` vedľa zostavy. Podporené sú kontajnery `App::Part`, vstavaný workbench Assembly (od verzie 1.0), Assembly3, Assembly4 a A2plus, odkazy `App::Link` vrátane odkazov na iné `.FCStd` súbory (viac odkazov na jeden diel = viac inštancií jedného súboru).
+
+Prenáša sa len geometria: história prvkov dielov ani väzby (joints) zostavy sa neimportujú, komponenty ostanú tam, kde boli, a sú pevné. Polia odkazov sa importujú ako jedna inštancia. Farby sa prenesú zo starších súborov; FreeCAD 1.0 ich ukladá inak a zatiaľ sa nečítajú.
