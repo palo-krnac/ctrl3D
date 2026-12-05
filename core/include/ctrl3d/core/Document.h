@@ -72,6 +72,14 @@ public:
     // Replaces all components, keeping their ids, as when a file is opened.
     bool restoreComponents(std::vector<Component> components);
 
+    // Mates between the components of an assembly.
+    const std::vector<Mate>& mates() const { return m_mates; }
+    const Mate* findMate(MateId id) const;
+    // Replaces the components and mates of an assembly in one go, keeping the
+    // ids they carry; entries with id 0 get a new one, and a mate without a
+    // name gets one. Returns false when two entries share an id.
+    bool setAssembly(std::vector<Component> components, std::vector<Mate> mates);
+
     // Material and colour of the part.
     const Appearance& appearance() const { return m_appearance; }
     void setAppearance(Appearance appearance);
@@ -91,6 +99,8 @@ private:
     Appearance m_appearance;
     std::vector<Component> m_components;
     ComponentId m_nextComponentId = 1;
+    std::vector<Mate> m_mates;
+    MateId m_nextMateId = 1;
     std::vector<Feature> m_features;
     std::map<FeatureType, int> m_counters;
     std::size_t m_rollback = 0;

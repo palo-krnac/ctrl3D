@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ctrl3d::core {
 
@@ -40,6 +41,49 @@ struct Component {
 
     bool operator==(const Component&) const = default;
 };
+
+using MateId = std::uint64_t;
+
+// What a mate holds on to on a component: a flat face (a point on it and its
+// outward normal) or the axis of a round face (a point on it and its
+// direction). Kept in the component's own coordinates, so it stays valid
+// when the component moves.
+struct MateAnchor {
+    enum class Kind { Plane, Axis };
+    ComponentId component = 0;
+    Kind kind = Kind::Plane;
+    std::array<double, 3> point = {0, 0, 0};
+    std::array<double, 3> direction = {0, 0, 1};
+
+    bool operator==(const MateAnchor&) const = default;
+};
+
+// A relation between two components.
+//   Coincident: two flat faces lie in one plane, facing each other
+//               (or the same way when 'aligned').
+//   Distance:   as Coincident, 'distance' millimetres apart.
+//   Concentric: two round faces share their axis.
+struct Mate {
+    enum class Type { Coincident, Distance, Concentric };
+    MateId id = 0;
+    Type type = Type::Coincident;
+    std::string name;
+    MateAnchor a;
+    MateAnchor b;
+    double distance = 0.0;
+    bool aligned = false;
+    bool suppressed = false;
+
+    bool operator==(const Mate&) const = default;
+};
+
+// Moves the components that are not fixed so that every mate holds, moving
+// them as little as possible. 'held' (0 for none) is a component that should
+// stay where it is as far as the mates allow, for example the one being
+// dragged. Returns false and leaves the components untouched when the mates
+// cannot all be met; 'error' then says why.
+bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mates,
+                ComponentId held = 0, std::string* error = nullptr);
 
 // What kind of file a component path names, by its extension.
 enum class ComponentKind { Part, Assembly, Solid, Unknown };
