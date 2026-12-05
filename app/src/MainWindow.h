@@ -51,9 +51,11 @@ private:
     QWidget* buildTaskPane();
 
     // Creates an action with a Tabler icon that follows the theme.
-    QAction* makeAction(const QString& icon, const QString& text, const QString& tip = {});
+    QAction* makeAction(const QString& id, const QString& icon, const QString& text,
+                        const QString& tip = {});
     // Same, wired to a "not implemented yet" status message.
-    QAction* makeStub(const QString& icon, const QString& text, const QString& milestone);
+    QAction* makeStub(const QString& id, const QString& icon, const QString& text,
+                      const QString& milestone);
     QToolBar* addRibbonTab(const QString& title);
 
     // Runs a command and refreshes the tree, the model and the view.
@@ -234,4 +236,8 @@ private:
         QString icon;
     };
     std::vector<IconAction> m_iconActions;
+    // Every command, for the keyboard shortcuts; its id is its object name.
+    std::vector<QAction*> m_commands;
+    std::map<QString, QKeySequence> m_standardShortcuts;  // by command id
+    void applyShortcuts();
 };

@@ -1,0 +1,88 @@
+#pragma once
+
+#include <vector>
+
+#include <QDialog>
+#include <QKeySequence>
+#include <QString>
+
+#include "Settings.h"
+
+class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
+class QKeySequenceEdit;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QSpinBox;
+class QStackedWidget;
+class QTreeWidget;
+class QTreeWidgetItem;
+
+// A command of the main window, for the keyboard shortcuts page.
+struct CommandInfo {
+    QString id;
+    QString title;
+    QKeySequence current;
+    QKeySequence standard;  // what it has when the user changed nothing
+};
+
+// The settings window: a menu of sections on the left, the chosen section
+// on the right. Nothing is applied until it is accepted.
+class SettingsDialog : public QDialog {
+    Q_OBJECT
+
+public:
+    SettingsDialog(const Settings& settings, std::vector<CommandInfo> commands,
+                   QWidget* parent = nullptr);
+
+    // The settings as edited. Call after the dialog was accepted.
+    Settings result() const;
+
+    void accept() override;
+
+private:
+    QWidget* displayPage();
+    QWidget* appearancePage();
+    QWidget* languagePage();
+    QWidget* sketchPage();
+    QWidget* mousePage();
+    QWidget* shortcutsPage();
+    void addPage(const QString& icon, const QString& title, QWidget* page);
+
+    struct BindingRow {
+        QComboBox* button = nullptr;
+        QComboBox* modifier = nullptr;
+    };
+    BindingRow bindingRow(const MouseBinding& binding);
+    static MouseBinding bindingOf(const BindingRow& row);
+    static void showBinding(const BindingRow& row, const MouseBinding& binding);
+
+    void fillShortcuts();
+    void shortcutSelected();
+    void setSelectedShortcut(const QKeySequence& sequence);
+
+    Settings m_settings;
+    std::vector<CommandInfo> m_commands;
+
+    QListWidget* m_menu = nullptr;
+    QStackedWidget* m_pages = nullptr;
+    QLabel* m_title = nullptr;
+
+    QComboBox* m_quality = nullptr;
+    QCheckBox* m_smoothing = nullptr;
+    QComboBox* m_scheme = nullptr;
+    QComboBox* m_language = nullptr;
+    QCheckBox* m_gridSnap = nullptr;
+
+    BindingRow m_rotate, m_pan, m_zoom;
+    QDoubleSpinBox* m_rotateSpeed = nullptr;
+    QSpinBox* m_wheelStep = nullptr;
+    QCheckBox* m_invertWheel = nullptr;
+    QCheckBox* m_zoomToCursor = nullptr;
+
+    QLineEdit* m_filter = nullptr;
+    QTreeWidget* m_shortcuts = nullptr;
+    QKeySequenceEdit* m_sequence = nullptr;
+};

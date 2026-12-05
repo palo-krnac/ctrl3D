@@ -82,7 +82,20 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
 **Merať** (karta Vyhodnotenie) ukáže dĺžku vybraných hrán, plochu vybranej plochy a najmenšiu vzdialenosť dvoch hrán alebo hrany a plochy. Bez výberu ukáže objem, povrch, ťažisko a hmotnosť telesa.
 
-Kvalita zobrazenia, vyhladzovanie hrán, prichytávanie na mriežku a tmavá téma sú v **Nástroje > Nastavenia**.
+## Nastavenia
+
+**Nástroje > Nastavenia** otvorí okno s ponukou sekcií vľavo:
+
+- **Zobrazenie**: kvalita zobrazenia a vyhladzovanie hrán.
+- **Vzhľad**: farebná schéma. Dve čiernobiele (svetlá, tmavá) a štyri s jednou zvýrazňujúcou farbou (Grafit, Oceľ, Polnoc, Piesok). Ikony sú jednofarebné vo všetkých.
+- **Jazyk**: slovenčina, angličtina, nemčina, alebo podľa systému (kde systémový jazyk nie je preložený, použije sa angličtina). Zmena sa prejaví po opätovnom spustení.
+- **Skica**: prichytávanie na mriežku.
+- **Myš**: ktoré tlačidlo a kláves otáča, posúva a približuje pohľad, rýchlosť otáčania, krok a smer kolieska, približovanie ku kurzoru.
+- **Klávesové skratky**: skratka každého príkazu sa dá zmeniť, vymazať alebo vrátiť na predvolenú. Nástroje skice majú jednopísmenové skratky (L čiara, R obdĺžnik, C kružnica, A oblúk, T orezať, D kóta).
+
+### Preklady
+
+Okno je napísané po slovensky. Každý ďalší jazyk je tabuľka `app/resources/i18n/<kód>.json`, ktorá každému slovenskému textu priradí preklad. `python3 tools/i18n.py check` ukáže, čo v ktorej tabuľke chýba; v CI musí byť anglická tabuľka úplná. Text, ktorý tabuľke chýba, sa zobrazí po anglicky.
 
 ## MCP: ovládanie cez AI agenta
 
