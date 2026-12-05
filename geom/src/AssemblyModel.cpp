@@ -130,6 +130,9 @@ std::optional<core::MateAnchor> faceAnchor(const Mesh& mesh, int face) {
 
     // Round: every facet normal is square to one axis, and every vertex is at
     // one distance from it.
+    if (normals.size() < 6) {
+        return std::nullopt;  // too few facets to tell a round face from a kink
+    }
     const Vec first = normals.front();
     Vec second = first;
     double least = 2.0;
