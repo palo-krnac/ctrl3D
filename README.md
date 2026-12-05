@@ -123,3 +123,14 @@ V stavovom riadku dole je vidieť, čo model kreslí (názov grafickej karty), k
 ## Viac otvorených dokumentov
 
 Každý otvorený diel má vlastnú záložku nad pracovnou plochou, s vlastnou históriou krokov Späť a vlastným pohľadom. **Súbor → Otvoriť** vie otvoriť viac súborov naraz, Ctrl+Tab prepína medzi nimi, Ctrl+W zavrie aktuálny.
+
+## Zostavy
+
+**Súbor → Nová zostava** otvorí zostavu (súbor `.ctrl3dasm`). Na karte **Zostava**:
+
+- **Vložiť komponent** pridá diel (`.ctrl3d`), inú zostavu (`.ctrl3dasm`) alebo hotovú geometriu (`.step`, `.stp`, `.brep`). Ten istý súbor možno vložiť viackrát. Prvý komponent je pevný.
+- Polohu komponentu nastavíš v paneli Parametre (X, Y, Z) alebo cez **Posunúť** a **Otočiť**.
+- **Skryť / zobraziť**, **Pevný / voľný**, **Otvoriť komponent** (otvorí jeho súbor v novej záložke; po uložení dielu sa zostava pri návrate prekreslí).
+- Klik na model vyberie komponent, ktorému plocha patrí.
+
+Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže priečinok so zostavou a dielmi sa dá presunúť. Väzby medzi komponentmi a ťahanie myšou zatiaľ nie sú. Import celých zostáv z FreeCADu (`.FCStd`) bude nasledovať; dátový model s ním počíta (komponenty z B-rep súborov, vnorené zostavy, viac inštancií jedného dielu).

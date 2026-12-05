@@ -35,6 +35,7 @@
 #include <QTabWidget>
 #include <QToolBar>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 #include "ctrl3d/geom/Model.h"
@@ -143,6 +144,14 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
     connect(m_viewport, &Viewport::selectionChanged, this, [this] {
+        if (isAssembly()) {
+            // A click on the model picks the component the face belongs to.
+            const int face = m_viewport->selectedFace();
+            if (face >= 0 && face < static_cast<int>(m_faceComponent.size())) {
+                selectComponent(m_faceComponent[static_cast<std::size_t>(face)]);
+            }
+            return;
+        }
         const int edges = static_cast<int>(m_viewport->selectedEdges().size());
         if (edges > 0) {
             statusBar()->showMessage(
@@ -153,7 +162,13 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this,
-            [this](QTreeWidgetItem* item, int) { editFeature(item); });
+            [this](QTreeWidgetItem* item, int) {
+                if (isAssembly()) {
+                    openComponent();
+                } else {
+                    editFeature(item);
+                }
+            });
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] {
         if (!m_refreshing) {
             updateSketchView();
@@ -306,6 +321,41 @@ QWidget* MainWindow::buildRibbon() {
         sketch->addAction(action);
     }
 
+    m_featuresTab = 0;
+    m_sketchTab = 1;
+    QToolBar* assembly = addRibbonTab(tr("Zostava"));
+    m_assemblyTab = m_ribbon->count() - 1;
+    const auto assemblyAction = [&](const char* icon, const QString& text, const QString& tip,
+                                    auto handler) {
+        QAction* action = makeAction(icon, text, tip);
+        connect(action, &QAction::triggered, this, handler);
+        assembly->addAction(action);
+    };
+    assemblyAction("file-plus", tr("Vložiť komponent"),
+                   tr("Vložiť diel, zostavu alebo STEP súbor do zostavy"),
+                   [this] { insertComponents(); });
+    assembly->addSeparator();
+    assemblyAction("arrow-bar-up", tr("Posunúť"), tr("Posunúť vybraný komponent o zadanú vzdialenosť"),
+                   [this] { moveComponent(); });
+    assemblyAction("rotate-360", tr("Otočiť"), tr("Otočiť vybraný komponent okolo jeho osi"),
+                   [this] { rotateComponent(); });
+    assembly->addSeparator();
+    assemblyAction("eye", tr("Skryť / zobraziť"), tr("Skryť alebo znova zobraziť vybrané komponenty"),
+                   [this] { toggleComponentFlag(true); });
+    assemblyAction("focus-centered", tr("Pevný / voľný"),
+                   tr("Pevný komponent sa nedá posúvať"), [this] { toggleComponentFlag(false); });
+    assembly->addSeparator();
+    assemblyAction("folder-open", tr("Otvoriť komponent"),
+                   tr("Otvoriť súbor vybraného komponentu v novej záložke"),
+                   [this] { openComponent(); });
+    assemblyAction("refresh", tr("Načítať znova"), tr("Znova načítať všetky súbory komponentov"),
+                   [this] {
+                       if (m_assemblyBuilder) {
+                           m_assemblyBuilder->clear();
+                       }
+                       refreshAll();
+                   });
+
     QToolBar* sheetMetal = addRibbonTab(tr("Plechy"));
     sheetMetal->addAction(makeStub("file", tr("Základná príruba"), "M3"));     // placeholder
     sheetMetal->addAction(makeStub("file-export", tr("Rozvin"), "M3"));        // placeholder
@@ -317,6 +367,14 @@ QWidget* MainWindow::buildRibbon() {
     evaluate->addAction(makeStub("ruler-measure", tr("Merať"), "M1"));
     QAction* mass = makeAction("cube", tr("Objem a hmotnosť"), tr("Objem a hmotnosť telesa"));
     connect(mass, &QAction::triggered, this, [this] {
+        if (isAssembly()) {
+            QString text = tr("Objem zostavy: %1 mm³").arg(m_assemblyVolume, 0, 'f', 2);
+            if (m_assemblyMass > 0.0) {
+                text += tr(" · Hmotnosť dielov s materiálom: %1").arg(formatMass(m_assemblyMass));
+            }
+            statusBar()->showMessage(text);
+            return;
+        }
         if (m_shape.isNull()) {
             statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 4000);
             return;
@@ -396,6 +454,10 @@ void MainWindow::buildMenus() {
     newAction->setShortcut(QKeySequence::New);
     connect(newAction, &QAction::triggered, this, &MainWindow::newPart);
     file->addAction(newAction);
+
+    QAction* newAssemblyAction = makeAction("assembly", tr("Nová &zostava"));
+    connect(newAssemblyAction, &QAction::triggered, this, &MainWindow::newAssembly);
+    file->addAction(newAssemblyAction);
 
     QAction* open = makeAction("folder-open", tr("&Otvoriť…"));
     open->setShortcut(QKeySequence::Open);
@@ -488,6 +550,11 @@ QString MainWindow::formatMass(double grams) {
 // Material and colour of the part: a material from the library gives the
 // part its colour and density; the colour can be overridden.
 void MainWindow::showMaterial() {
+    if (isAssembly()) {
+        statusBar()->showMessage(
+            tr("Materiál sa nastavuje v diele. Otvor komponent a nastav ho tam."), 6000);
+        return;
+    }
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Materiál a farba"));
     auto* form = new QFormLayout(&dialog);
@@ -636,6 +703,27 @@ void MainWindow::refreshAll(bool fit) {
 }
 
 void MainWindow::rebuildModel(bool fit) {
+    if (isAssembly()) {
+        if (!m_assemblyBuilder) {
+            m_assemblyBuilder = std::make_unique<ctrl3d::geom::AssemblyBuilder>(
+                *m_kernel, [](const std::string& path, Document& out, std::string& error) {
+                    return ctrl3d::io::load(path, out, error);
+                });
+        }
+        ctrl3d::geom::AssemblyResult built =
+            m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+        m_shape = {};
+        m_faceComponent = std::move(built.faceComponent);
+        m_assemblyVolume = built.volume;
+        m_assemblyMass = built.massGrams;
+        m_viewport->setMesh(built.mesh, fit);
+        if (!built.errors.empty()) {
+            statusBar()->showMessage(
+                tr("Zostava: %1").arg(QString::fromStdString(built.errors.front())), 8000);
+        }
+        return;
+    }
+    m_faceComponent.clear();
     const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document);
     m_shape = built.shape;
     ctrl3d::geom::Mesh mesh = m_shape.isNull() ? ctrl3d::geom::Mesh{}
@@ -664,6 +752,22 @@ void MainWindow::rebuildModel(bool fit) {
 }
 
 void MainWindow::updateSketchView() {
+    if (isAssembly()) {
+        // No sketches here; the faces of the selected components are tinted.
+        m_shownSketches.clear();
+        m_viewport->setSketches({}, -1, {});
+        const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+        std::vector<int> faces;
+        if (!chosen.empty()) {
+            for (std::size_t face = 0; face < m_faceComponent.size(); ++face) {
+                if (std::find(chosen.begin(), chosen.end(), m_faceComponent[face]) != chosen.end()) {
+                    faces.push_back(static_cast<int>(face));
+                }
+            }
+        }
+        m_viewport->setMarkedFaces(std::move(faces));
+        return;
+    }
     const std::vector<FeatureId> selected = selectedFeatures();
     const auto isSelected = [&](FeatureId id) {
         return std::find(selected.begin(), selected.end(), id) != selected.end();
@@ -829,6 +933,20 @@ void MainWindow::updateActions() {
     m_dimensionAction->setChecked(sketching && tool == Viewport::SketchTool::Dimension);
     m_undoAction->setEnabled(m_history.canUndo());
     m_redoAction->setEnabled(m_history.canRedo());
+
+    // Part tools for parts, assembly tools for assemblies.
+    const bool assembly = isAssembly();
+    if (m_assemblyTab >= 0) {
+        m_ribbon->setTabEnabled(m_featuresTab, !assembly);
+        m_ribbon->setTabEnabled(m_sketchTab, !assembly);
+        m_ribbon->setTabEnabled(m_assemblyTab, assembly);
+        const int current = m_ribbon->currentIndex();
+        if (assembly && (current == m_featuresTab || current == m_sketchTab)) {
+            m_ribbon->setCurrentIndex(m_assemblyTab);
+        } else if (!assembly && current == m_assemblyTab) {
+            m_ribbon->setCurrentIndex(m_featuresTab);
+        }
+    }
 }
 
 QString MainWindow::displayName(const Feature& feature) const {
@@ -858,6 +976,10 @@ QString MainWindow::displayName(const Feature& feature) const {
 }
 
 void MainWindow::refreshTree() {
+    if (isAssembly()) {
+        refreshComponentTree();
+        return;
+    }
     const std::vector<FeatureId> previous = selectedFeatures();
     m_refreshing = true;
     m_tree->clear();
@@ -1004,6 +1126,11 @@ void MainWindow::updateProperties() {
     const auto later = [this](std::function<void()> change) {
         QMetaObject::invokeMethod(this, std::move(change), Qt::QueuedConnection);
     };
+
+    if (isAssembly()) {
+        componentProperties();
+        return;
+    }
 
     // 1. Inside a sketch: the selected line, circle or dimension.
     if (m_activeSketch != 0) {
@@ -1364,8 +1491,9 @@ bool MainWindow::openFile(const QString& path) {
 }
 
 void MainWindow::openDocument() {
-    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Otvoriť"), {},
-                                                            tr("ctrl3D diel (*.ctrl3d)"));
+    const QStringList paths = QFileDialog::getOpenFileNames(
+        this, tr("Otvoriť"), {},
+        tr("ctrl3D diely a zostavy (*.ctrl3d *.ctrl3dasm);;ctrl3D diel (*.ctrl3d);;ctrl3D zostava (*.ctrl3dasm)"));
     for (const QString& path : paths) {
         if (openFile(path)) {
             statusBar()->showMessage(tr("Otvorené: %1").arg(path), 5000);
@@ -1390,17 +1518,304 @@ bool MainWindow::saveDocument() {
 }
 
 bool MainWindow::saveDocumentAs() {
-    QString path = QFileDialog::getSaveFileName(this, tr("Uložiť ako"), m_filePath,
-                                                tr("ctrl3D diel (*.ctrl3d)"));
+    const QString extension = isAssembly() ? QStringLiteral(".ctrl3dasm") : QStringLiteral(".ctrl3d");
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("Uložiť ako"), m_filePath,
+        isAssembly() ? tr("ctrl3D zostava (*.ctrl3dasm)") : tr("ctrl3D diel (*.ctrl3d)"));
     if (path.isEmpty()) {
         return false;
     }
-    if (!path.endsWith(QStringLiteral(".ctrl3d"), Qt::CaseInsensitive)) {
-        path += QStringLiteral(".ctrl3d");
+    if (!path.endsWith(extension, Qt::CaseInsensitive)) {
+        path += extension;
     }
     m_document.setName(QFileInfo(path).completeBaseName().toStdString());
     m_filePath = path;
     return saveDocument();
+}
+
+// ---------------------------------------------------------------------------
+// Assemblies
+
+void MainWindow::newAssembly() {
+    ++m_assemblyCounter;
+    addDocument(Document(DocumentType::Assembly, "Assembly" + std::to_string(m_assemblyCounter)),
+                QString());
+    statusBar()->showMessage(
+        tr("Nová zostava. Vložiť komponent pridá diely, zostavy alebo STEP súbory."), 6000);
+}
+
+std::vector<ctrl3d::core::ComponentId> MainWindow::selectedComponents() const {
+    std::vector<ctrl3d::core::ComponentId> ids;
+    if (m_tree == nullptr) {
+        return ids;
+    }
+    for (const QTreeWidgetItem* item : m_tree->selectedItems()) {
+        const QVariant value = item->data(0, Qt::UserRole + 1);
+        if (value.isValid()) {
+            ids.push_back(static_cast<ctrl3d::core::ComponentId>(value.toULongLong()));
+        }
+    }
+    return ids;
+}
+
+void MainWindow::selectComponent(ctrl3d::core::ComponentId id) {
+    for (QTreeWidgetItemIterator it(m_tree); *it != nullptr; ++it) {
+        const QVariant value = (*it)->data(0, Qt::UserRole + 1);
+        if (value.isValid() && value.toULongLong() == id) {
+            m_tree->setCurrentItem(*it);  // selects it and reports the change
+            return;
+        }
+    }
+}
+
+void MainWindow::refreshComponentTree() {
+    const std::vector<ctrl3d::core::ComponentId> previous = selectedComponents();
+    m_refreshing = true;
+    m_tree->clear();
+    m_items.clear();
+
+    auto* root = new QTreeWidgetItem(m_tree);
+    root->setText(0, QString::fromStdString(m_document.name()));
+    root->setIcon(0, Icons::get("assembly"));
+    root->setFlags(root->flags() & ~Qt::ItemIsSelectable);
+    for (const ctrl3d::core::Component& component : m_document.components()) {
+        auto* item = new QTreeWidgetItem(root);
+        QString text = QString::fromStdString(component.name);
+        if (component.fixed) {
+            text += tr(" (pevný)");
+        }
+        if (component.hidden) {
+            text += tr(" (skrytý)");
+            item->setForeground(0, Theme::disabled());
+        }
+        item->setText(0, text);
+        item->setToolTip(0, QString::fromStdString(component.path));
+        switch (ctrl3d::core::componentKind(component.path)) {
+            case ctrl3d::core::ComponentKind::Assembly: item->setIcon(0, Icons::get("assembly")); break;
+            case ctrl3d::core::ComponentKind::Part:     item->setIcon(0, Icons::get("cube")); break;
+            default:                                    item->setIcon(0, Icons::get("file")); break;
+        }
+        item->setData(0, Qt::UserRole + 1, QVariant::fromValue<qulonglong>(component.id));
+        if (std::find(previous.begin(), previous.end(), component.id) != previous.end()) {
+            item->setSelected(true);
+        }
+    }
+    root->setExpanded(true);
+    m_refreshing = false;
+}
+
+void MainWindow::insertComponents() {
+    if (!isAssembly()) {
+        return;
+    }
+    const QStringList paths = QFileDialog::getOpenFileNames(
+        this, tr("Vložiť komponent"), {},
+        tr("Diely, zostavy a geometria (*.ctrl3d *.ctrl3dasm *.step *.stp *.brep *.brp);;"
+           "ctrl3D diel (*.ctrl3d);;ctrl3D zostava (*.ctrl3dasm);;STEP (*.step *.stp);;B-rep (*.brep *.brp)"));
+    insertComponentFiles(paths);
+}
+
+void MainWindow::insertComponentFiles(const QStringList& paths) {
+    ctrl3d::core::ComponentId last = 0;
+    for (const QString& path : paths) {
+        if (!m_filePath.isEmpty() &&
+            QFileInfo(path).canonicalFilePath() == QFileInfo(m_filePath).canonicalFilePath()) {
+            statusBar()->showMessage(tr("Zostava nemôže obsahovať samu seba."), 6000);
+            continue;
+        }
+        ctrl3d::core::Component component;
+        component.path = QFileInfo(path).absoluteFilePath().toStdString();
+        // The first component is the base of the assembly: it stays put.
+        component.fixed = m_document.components().empty();
+        auto command = std::make_unique<ctrl3d::core::AddComponentCommand>(std::move(component));
+        ctrl3d::core::AddComponentCommand* added = command.get();
+        if (m_history.execute(m_document, std::move(command))) {
+            last = added->id();
+        }
+    }
+    if (last == 0) {
+        return;
+    }
+    refreshAll(true);
+    selectComponent(last);
+    statusBar()->showMessage(
+        tr("Vložené do počiatku zostavy. Polohu zmeníš v paneli Parametre alebo cez Posunúť a Otočiť."),
+        8000);
+}
+
+void MainWindow::moveComponent() {
+    const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+    const ctrl3d::core::Component* component =
+        chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
+    if (component == nullptr) {
+        statusBar()->showMessage(tr("Vyber jeden komponent."), 4000);
+        return;
+    }
+    if (component->fixed) {
+        statusBar()->showMessage(tr("Komponent je pevný. Najprv ho uvoľni (Pevný / voľný)."), 6000);
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Posunúť komponent"));
+    auto* form = new QFormLayout(&dialog);
+    QDoubleSpinBox* offsets[3];
+    const QString labels[3] = {tr("O X (mm):"), tr("O Y (mm):"), tr("O Z (mm):")};
+    for (int axis = 0; axis < 3; ++axis) {
+        offsets[axis] = new QDoubleSpinBox(&dialog);
+        offsets[axis]->setRange(-1e6, 1e6);
+        offsets[axis]->setDecimals(3);
+        form->addRow(labels[axis], offsets[axis]);
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    ctrl3d::core::Component moved = *component;
+    moved.placement.m[3] += offsets[0]->value();
+    moved.placement.m[7] += offsets[1]->value();
+    moved.placement.m[11] += offsets[2]->value();
+    execute(std::make_unique<ctrl3d::core::SetComponentCommand>(moved.id, moved));
+}
+
+void MainWindow::rotateComponent() {
+    const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+    const ctrl3d::core::Component* component =
+        chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
+    if (component == nullptr) {
+        statusBar()->showMessage(tr("Vyber jeden komponent."), 4000);
+        return;
+    }
+    if (component->fixed) {
+        statusBar()->showMessage(tr("Komponent je pevný. Najprv ho uvoľni (Pevný / voľný)."), 6000);
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Otočiť komponent"));
+    auto* form = new QFormLayout(&dialog);
+    auto* axis = new QComboBox(&dialog);
+    axis->addItems({tr("X zostavy"), tr("Y zostavy"), tr("Z zostavy")});
+    axis->setCurrentIndex(2);
+    form->addRow(tr("Okolo osi:"), axis);
+    auto* angle = new QDoubleSpinBox(&dialog);
+    angle->setRange(-360.0, 360.0);
+    angle->setDecimals(2);
+    angle->setValue(90.0);
+    angle->setSuffix(QStringLiteral("°"));
+    form->addRow(tr("Uhol:"), angle);
+    auto* note = new QLabel(tr("Otáča sa na mieste, okolo počiatku komponentu."), &dialog);
+    form->addRow(note);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const double radians = angle->value() * 3.14159265358979323846 / 180.0;
+    const ctrl3d::core::Transform turn = ctrl3d::core::Transform::rotation(
+        axis->currentIndex() == 0 ? 1.0 : 0.0, axis->currentIndex() == 1 ? 1.0 : 0.0,
+        axis->currentIndex() == 2 ? 1.0 : 0.0, radians);
+    ctrl3d::core::Component turned = *component;
+    // Turn the orientation, keep the position of the component's origin.
+    const double x = turned.placement.m[3], y = turned.placement.m[7], z = turned.placement.m[11];
+    turned.placement = turn * turned.placement;
+    turned.placement.m[3] = x;
+    turned.placement.m[7] = y;
+    turned.placement.m[11] = z;
+    execute(std::make_unique<ctrl3d::core::SetComponentCommand>(turned.id, turned));
+}
+
+void MainWindow::toggleComponentFlag(bool hidden) {
+    const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+    if (chosen.empty()) {
+        statusBar()->showMessage(tr("Vyber komponent v strome."), 4000);
+        return;
+    }
+    for (const ctrl3d::core::ComponentId id : chosen) {
+        const ctrl3d::core::Component* component = m_document.findComponent(id);
+        if (component == nullptr) {
+            continue;
+        }
+        ctrl3d::core::Component changed = *component;
+        if (hidden) {
+            changed.hidden = !changed.hidden;
+        } else {
+            changed.fixed = !changed.fixed;
+        }
+        m_history.execute(m_document,
+                          std::make_unique<ctrl3d::core::SetComponentCommand>(id, std::move(changed)));
+    }
+    refreshAll();
+}
+
+void MainWindow::openComponent() {
+    const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+    const ctrl3d::core::Component* component =
+        chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
+    if (component == nullptr) {
+        statusBar()->showMessage(tr("Vyber jeden komponent."), 4000);
+        return;
+    }
+    const ctrl3d::core::ComponentKind kind = ctrl3d::core::componentKind(component->path);
+    if (kind != ctrl3d::core::ComponentKind::Part && kind != ctrl3d::core::ComponentKind::Assembly) {
+        statusBar()->showMessage(tr("Tento komponent je hotová geometria, nedá sa upravovať."), 6000);
+        return;
+    }
+    openFile(QString::fromStdString(component->path));
+}
+
+// The properties panel for the selected component: where it is and how it is shown.
+void MainWindow::componentProperties() {
+    QWidget* parent = m_properties->parentWidget();
+    const auto note = [&](const QString& text) {
+        auto* label = new QLabel(text, parent);
+        label->setWordWrap(true);
+        m_properties->addRow(label);
+    };
+    const auto later = [this](std::function<void()> change) {
+        QMetaObject::invokeMethod(this, std::move(change), Qt::QueuedConnection);
+    };
+    const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+    const ctrl3d::core::Component* component =
+        chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
+    if (component == nullptr) {
+        note(chosen.size() > 1
+                 ? tr("Vybraných komponentov: %1.").arg(chosen.size())
+                 : tr("Zostava: %1 komponentov. Klikni na komponent v strome alebo na modeli.")
+                       .arg(m_document.components().size()));
+        return;
+    }
+    const ctrl3d::core::ComponentId id = component->id;
+    note(QString::fromStdString(component->name));
+    note(QString::fromStdString(component->path));
+
+    const QString labels[3] = {tr("X:"), tr("Y:"), tr("Z:")};
+    const std::size_t cells[3] = {3, 7, 11};
+    for (int axis = 0; axis < 3; ++axis) {
+        QDoubleSpinBox* spin = makeSpin(component->placement.m[cells[axis]], parent);
+        spin->setRange(-1e6, 1e6);
+        spin->setValue(component->placement.m[cells[axis]]);
+        spin->setEnabled(!component->fixed);
+        m_properties->addRow(labels[axis], spin);
+        const std::size_t slot = cells[axis];
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id, slot](double value) {
+            later([this, id, slot, value] {
+                const ctrl3d::core::Component* current = m_document.findComponent(id);
+                if (current == nullptr || current->placement.m[slot] == value) {
+                    return;
+                }
+                ctrl3d::core::Component moved = *current;
+                moved.placement.m[slot] = value;
+                execute(std::make_unique<ctrl3d::core::SetComponentCommand>(id, moved));
+            });
+        });
+    }
+    if (component->fixed) {
+        note(tr("Komponent je pevný, jeho poloha sa nemení."));
+    }
 }
 
 void MainWindow::newPart() {
@@ -1417,6 +1832,10 @@ void MainWindow::importStep() {
     const QString path = QFileDialog::getOpenFileName(this, tr("Importovať STEP"), {},
                                                       tr("STEP (*.step *.stp *.STEP *.STP)"));
     if (path.isEmpty()) {
+        return;
+    }
+    if (isAssembly()) {
+        insertComponentFiles({path});  // in an assembly a STEP file is a component
         return;
     }
     if (m_activeSketch != 0) {
@@ -1439,6 +1858,10 @@ void MainWindow::importStep() {
 }
 
 void MainWindow::exportStep() {
+    if (isAssembly()) {
+        statusBar()->showMessage(tr("Export zostavy do STEP zatiaľ nie je hotový."), 5000);
+        return;
+    }
     if (m_shape.isNull()) {
         statusBar()->showMessage(tr("Nie je čo exportovať, model nemá teleso."), 5000);
         return;
@@ -1491,6 +1914,18 @@ void MainWindow::deleteSelected() {
         return;
     }
 
+    if (isAssembly()) {
+        const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
+        if (chosen.empty()) {
+            statusBar()->showMessage(tr("Vyber komponent v strome alebo na modeli."), 4000);
+            return;
+        }
+        for (const ctrl3d::core::ComponentId id : chosen) {
+            m_history.execute(m_document, std::make_unique<ctrl3d::core::RemoveComponentCommand>(id));
+        }
+        refreshAll();
+        return;
+    }
     const std::vector<FeatureId> ids = selectedFeatures();
     if (ids.empty()) {
         statusBar()->showMessage(tr("Vyber prvok v strome."), 4000);
