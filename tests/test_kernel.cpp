@@ -4,7 +4,10 @@
 #include <filesystem>
 #include <string>
 
+#include <cmath>
+
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Measure.h"
 
 using namespace ctrl3d::geom;
 
@@ -48,4 +51,42 @@ TEST_CASE("a shape survives a trip through a B-rep file") {
     CHECK(kernel->importBrep(path + ".missing").isNull());
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
+}
+
+TEST_CASE("edges and faces of a mesh can be measured") {
+    // The stub box: 40 x 30 x 20, faces and edges in a known order.
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (kernel->isExact()) {
+        return;  // the order of faces and edges is the stub's
+    }
+    const ctrl3d::geom::Mesh mesh = kernel->tessellate(kernel->makeBox(40, 30, 20));
+    using ctrl3d::geom::measure;
+
+    const auto bottom = measure(mesh, 0, {});
+    CHECK(bottom.hasFace);
+    CHECK(bottom.faceArea == Catch::Approx(1200.0));
+    CHECK_FALSE(bottom.distance);
+
+    const auto edge = measure(mesh, -1, {0});  // along X at the bottom
+    CHECK(edge.edges == 1);
+    CHECK(edge.edgeLength == Catch::Approx(40.0));
+    CHECK_FALSE(edge.distance);
+
+    // Edge 0 runs along X at y = 0, z = 0; edge 6 along X at y = 30, z = 20.
+    const auto across = measure(mesh, -1, {0, 6});
+    CHECK(across.edgeLength == Catch::Approx(80.0));
+    REQUIRE(across.distance);
+    CHECK(*across.distance == Catch::Approx(std::hypot(30.0, 20.0)));
+    // Edges that share a corner are no distance apart.
+    REQUIRE(measure(mesh, -1, {0, 1}).distance);
+    CHECK(*measure(mesh, -1, {0, 1}).distance == Catch::Approx(0.0).margin(1e-9));
+
+    // A top edge is 20 mm above the bottom face.
+    const auto above = measure(mesh, 0, {4});
+    REQUIRE(above.distance);
+    CHECK(*above.distance == Catch::Approx(20.0));
+    // Nothing selected, or something that does not exist.
+    CHECK(measure(mesh, -1, {}).edges == 0);
+    CHECK(measure(mesh, 99, {99}).edges == 0);
+    CHECK_FALSE(measure(mesh, 99, {99}).hasFace);
 }

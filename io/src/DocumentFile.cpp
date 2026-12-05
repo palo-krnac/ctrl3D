@@ -47,7 +47,7 @@ constexpr ConstraintName kConstraintNames[] = {
     {ConstraintType::Equal, "Equal"},                 {ConstraintType::EqualRadius, "EqualRadius"},
     {ConstraintType::Concentric, "Concentric"},       {ConstraintType::Tangent, "Tangent"},
     {ConstraintType::Coincident, "Coincident"},       {ConstraintType::Radius, "Radius"},
-    {ConstraintType::TangentArc, "TangentArc"},
+    {ConstraintType::TangentArc, "TangentArc"},       {ConstraintType::PointOnLine, "PointOnLine"},
 };
 
 const char* constraintName(ConstraintType type) {

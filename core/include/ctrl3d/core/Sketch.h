@@ -66,6 +66,7 @@ enum class ConstraintType {
     Coincident,     // points a and b lie on each other
     Radius,         // dimension: radius of arc 'entity'
     TangentArc,     // line 'entity' touches arc 'entity2'
+    PointOnLine,    // point a lies on line 'entity', or on its extension
 };
 
 // What kind of entity a constraint's 'entity' or 'entity2' field refers to.
@@ -206,7 +207,8 @@ bool filletCorner(Sketch& sketch, int line1, int line2, double radius);
 // to where other geometry crosses it on either side. An entity that nothing
 // crosses is removed whole; a line or arc cut in its middle becomes two; a
 // circle becomes an arc. Dimensions and relations that no longer make sense
-// (the length of a shortened line, a point that moved) are dropped. Each
+// (the length of a shortened line, a point that moved) are dropped, and an
+// end cut off by a line is tied to that line with PointOnLine. Each
 // returns false and leaves the sketch untouched for an index out of range.
 bool trimLine(Sketch& sketch, int line, const Point2& near);
 bool trimCircle(Sketch& sketch, int circle, const Point2& near);
