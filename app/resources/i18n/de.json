@@ -474,5 +474,9 @@
  "Lengths:": "Längen:",
  "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Nur Anzeige und Eingabe ändern sich. Dateien bleiben in Millimetern, Winkel in Grad und Masse in Gramm und Kilogramm.",
  "Show a small toolbar next to what was clicked": "Kleine Werkzeugleiste neben dem Angeklickten anzeigen",
- "Gap between the faces (mm, 0 = touching):": "Spalt zwischen den Flächen (mm, 0 = berührend):"
+ "Gap between the faces (mm, 0 = touching):": "Spalt zwischen den Flächen (mm, 0 = berührend):",
+ "&Help": "&Hilfe",
+ "&About ctrl3D": "Ü&ber ctrl3D",
+ "About ctrl3D": "Über ctrl3D",
+ "ctrl3D %1\n\nGeometry kernel: %2": "ctrl3D %1\n\nGeometriekern: %2"
 }

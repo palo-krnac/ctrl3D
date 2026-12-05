@@ -474,5 +474,9 @@
  "Lengths:": "Délky:",
  "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Mění se jen to, co se zobrazuje a zadává. Soubory zůstávají v milimetrech, úhly ve stupních a hmotnost v gramech a kilogramech.",
  "Show a small toolbar next to what was clicked": "Zobrazovat malý panel nástrojů u toho, na co se kliklo",
- "Gap between the faces (mm, 0 = touching):": "Mezera mezi plochami (mm, 0 = dotýkají se):"
+ "Gap between the faces (mm, 0 = touching):": "Mezera mezi plochami (mm, 0 = dotýkají se):",
+ "&Help": "&Nápověda",
+ "&About ctrl3D": "&O programu ctrl3D",
+ "About ctrl3D": "O programu ctrl3D",
+ "ctrl3D %1\n\nGeometry kernel: %2": "ctrl3D %1\n\nGeometrické jádro: %2"
 }
