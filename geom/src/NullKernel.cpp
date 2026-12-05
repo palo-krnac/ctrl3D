@@ -66,6 +66,7 @@ public:
 
     bool exportStep(const Shape&, const std::string&) override { return false; }
     Shape importStep(const std::string&) override { return {}; }
+    Shape importBrep(const std::string&) override { return {}; }
 };
 
 }  // namespace

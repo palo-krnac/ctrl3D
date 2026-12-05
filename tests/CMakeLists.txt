@@ -10,6 +10,7 @@ if(NOT Catch2_FOUND)
 endif()
 
 add_executable(ctrl3d_tests
+  test_assembly.cpp
   test_document.cpp
   test_history.cpp
   test_io.cpp

@@ -1,5 +1,6 @@
 add_library(ctrl3d_core STATIC
   src/Document.cpp
+  src/Assembly.cpp
   src/History.cpp
   src/Material.cpp
   src/Sketch.cpp

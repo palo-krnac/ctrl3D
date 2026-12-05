@@ -79,6 +79,9 @@ public:
     virtual bool exportStep(const Shape& shape, const std::string& path) = 0;
     // Reads a STEP file (UTF-8 path). Null shape when it cannot be read.
     virtual Shape importStep(const std::string& path) = 0;
+    // Reads a B-rep file (.brep, .brp), the kernel's own exchange format;
+    // FreeCAD stores its shapes this way. A null shape on failure.
+    virtual Shape importBrep(const std::string& path) = 0;
 };
 
 std::unique_ptr<Kernel> createKernel();
