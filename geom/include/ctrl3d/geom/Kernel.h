@@ -109,6 +109,13 @@ public:
     // from it when 'outward'. Null shape on failure.
     virtual Shape shell(const Shape& shape, const std::vector<int>& faces, double thickness,
                         bool outward) = 0;
+    // Tilts faces for moulding. 'neutral' is the id of a flat face: where it
+    // meets a tilted face nothing moves, and the faces lean inwards by
+    // 'angle' radians as they rise from it through the body (outwards when
+    // negative). 'faces' are the ids to tilt; when empty, every flat face
+    // that stands square on the neutral one. Null shape on failure.
+    virtual Shape draft(const Shape& shape, const std::vector<int>& faces, int neutral,
+                        double angle) = 0;
     // Volume in cubic millimetres; 0 for a null shape.
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;

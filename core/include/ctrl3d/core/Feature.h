@@ -27,6 +27,7 @@ enum class FeatureType {
     Hole,
     Sweep,
     Loft,
+    Draft,
     Fillet,
     Chamfer,
     Import,
@@ -51,7 +52,7 @@ struct Feature {
     // Edge ids the feature applies to (Fillet, Chamfer). Empty means all edges.
     // The ids refer to the body as it is just before this feature.
     std::vector<int> edges;
-    // Face ids a Shell opens. They refer to the body as it is just before
+    // Face ids a Shell opens, or a Draft tilts (empty: every side face). They refer to the body as it is just before
     // the feature, like the edge ids.
     std::vector<int> faces;
     // Sketch features an Extrude or Cut uses. When empty, the numeric

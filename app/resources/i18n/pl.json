@@ -461,5 +461,11 @@
  "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Odsunięcie: narzędziem Wybór kliknij linię, łuk lub okrąg zamkniętego konturu.",
  "What is selected is not part of a closed outline.": "Wybrany element nie należy do zamkniętego konturu.",
  "Distance (mm, negative = inwards):": "Odległość (mm, ujemna = do środka):",
- "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Konturu nie można odsunąć tak daleko albo ma ostry narożnik przy łuku."
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Konturu nie można odsunąć tak daleko albo ma ostry narożnik przy łuku.",
+ "Draft": "Pochylenie",
+ "Tilt the side faces for moulding: select the flat face they stand on and enter the angle": "Pochyl ściany boczne do odformowania: wybierz płaską ścianę, na której stoją, i podaj kąt",
+ "Tilts every side face": "Pochyla wszystkie ściany boczne",
+ "Tilted faces: %1": "Pochylone ściany: %1",
+ "First click the flat face the side faces stand on, for example the bottom.": "Najpierw kliknij płaską ścianę, na której stoją ściany boczne, na przykład dno.",
+ "Angle (°, negative = outwards):": "Kąt (°, ujemny = na zewnątrz):"
 }
