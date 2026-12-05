@@ -1,7 +1,10 @@
 #include "ctrl3d/geom/Model.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
+#include <string>
 
 namespace ctrl3d::geom {
 namespace {
@@ -30,8 +33,124 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
     return {static_cast<core::FeatureId>(it->second)};
 }
 
+std::vector<core::Transform> patternPlacements(const core::Feature& feature, std::string& error) {
+    using core::Transform;
+    std::vector<Transform> placements;
+    const auto vector = [&](const char* prefix, std::array<double, 3> fallback) {
+        const std::string name(prefix);
+        return std::array<double, 3>{param(feature, (name + "X").c_str(), fallback[0]),
+                                     param(feature, (name + "Y").c_str(), fallback[1]),
+                                     param(feature, (name + "Z").c_str(), fallback[2])};
+    };
+    const auto unit = [](std::array<double, 3>& v) {
+        const double length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (length < 1e-12) {
+            return false;
+        }
+        for (double& value : v) {
+            value /= length;
+        }
+        return true;
+    };
+    const int limit = 2000;
+    if (feature.type == core::FeatureType::LinearPattern) {
+        std::array<double, 3> first = vector("dir", {1, 0, 0});
+        std::array<double, 3> second = vector("dir2", {0, 0, 0});
+        const int count = static_cast<int>(std::lround(param(feature, kParamCount, 2.0)));
+        int count2 = static_cast<int>(std::lround(param(feature, kParamCount2, 1.0)));
+        const double spacing = param(feature, kParamSpacing, 0.0);
+        const double spacing2 = param(feature, kParamSpacing2, 0.0);
+        if (!unit(first)) {
+            error = "the direction has no length";
+            return placements;
+        }
+        if (count2 > 1 && !unit(second)) {
+            error = "the second direction has no length";
+            return placements;
+        }
+        if (count < 1 || count2 < 1 || count * count2 < 2) {
+            error = "needs at least two instances";
+            return placements;
+        }
+        if (count * count2 > limit) {
+            error = "too many instances";
+            return placements;
+        }
+        if ((count > 1 && std::abs(spacing) < 1e-9) || (count2 > 1 && std::abs(spacing2) < 1e-9)) {
+            error = "the spacing must not be zero";
+            return placements;
+        }
+        for (int j = 0; j < count2; ++j) {
+            for (int i = 0; i < count; ++i) {
+                if (i == 0 && j == 0) {
+                    continue;
+                }
+                const double a = i * spacing, b = j * spacing2;
+                placements.push_back(Transform::translation(first[0] * a + second[0] * b,
+                                                            first[1] * a + second[1] * b,
+                                                            first[2] * a + second[2] * b));
+            }
+        }
+    } else if (feature.type == core::FeatureType::CircularPattern) {
+        std::array<double, 3> axis = vector("dir", {0, 0, 1});
+        const std::array<double, 3> point = vector("point", {0, 0, 0});
+        const int count = static_cast<int>(std::lround(param(feature, kParamCount, 2.0)));
+        const double degrees = param(feature, kParamAngle, 360.0);
+        if (!unit(axis)) {
+            error = "the axis has no direction";
+            return placements;
+        }
+        if (count < 2) {
+            error = "needs at least two instances";
+            return placements;
+        }
+        if (count > limit) {
+            error = "too many instances";
+            return placements;
+        }
+        if (std::abs(degrees) < 1e-9 || std::abs(degrees) > 360.0 + 1e-9) {
+            error = "the angle must be between 0 and 360 degrees";
+            return placements;
+        }
+        const double pi = 3.14159265358979323846;
+        const bool full = std::abs(degrees) > 360.0 - 1e-9;
+        const double step = degrees * pi / 180.0 / (full ? count : count - 1);
+        for (int i = 1; i < count; ++i) {
+            placements.push_back(Transform::translation(point[0], point[1], point[2]) *
+                                 Transform::rotation(axis[0], axis[1], axis[2], step * i) *
+                                 Transform::translation(-point[0], -point[1], -point[2]));
+        }
+    } else if (feature.type == core::FeatureType::Mirror) {
+        std::array<double, 3> n = vector("dir", {1, 0, 0});
+        const std::array<double, 3> point = vector("point", {0, 0, 0});
+        if (!unit(n)) {
+            error = "the mirror plane has no normal";
+            return placements;
+        }
+        // x' = x - 2 n (n . (x - p))
+        const double along = n[0] * point[0] + n[1] * point[1] + n[2] * point[2];
+        Transform mirror;
+        for (int row = 0; row < 3; ++row) {
+            for (int column = 0; column < 3; ++column) {
+                mirror.m[static_cast<std::size_t>(row * 4 + column)] =
+                    (row == column ? 1.0 : 0.0) - 2.0 * n[static_cast<std::size_t>(row)] *
+                                                      n[static_cast<std::size_t>(column)];
+            }
+            mirror.m[static_cast<std::size_t>(row * 4 + 3)] = 2.0 * along * n[static_cast<std::size_t>(row)];
+        }
+        placements.push_back(mirror);
+    }
+    return placements;
+}
+
 BuildResult buildModel(Kernel& kernel, const core::Document& document) {
     BuildResult result;
+    // What each feature added to or removed from the body, for patterns.
+    struct Tool {
+        Shape shape;
+        bool removes = false;
+    };
+    std::map<core::FeatureId, std::vector<Tool>> tools;
 
     for (const core::Feature& feature : document.features()) {
         if (!document.isActive(feature.id)) {
@@ -83,6 +202,74 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                                           : noKernel);
                 } else {
                     result.shape = blended;
+                }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::LinearPattern ||
+            feature.type == core::FeatureType::CircularPattern ||
+            feature.type == core::FeatureType::Mirror) {
+            std::string error;
+            const std::vector<core::Transform> placements = patternPlacements(feature, error);
+            if (placements.empty()) {
+                fail(error);
+                continue;
+            }
+            if (result.shape.isNull()) {
+                fail("there is no body yet");
+                continue;
+            }
+            if (feature.sources.empty()) {
+                if (feature.type != core::FeatureType::Mirror) {
+                    fail("has no features to repeat");
+                    continue;
+                }
+                // The whole body, mirrored and united with itself.
+                const Shape other = kernel.transformed(result.shape, placements.front());
+                const Shape united = other.isNull() ? Shape() : kernel.fuse(result.shape, other);
+                if (united.isNull()) {
+                    fail(kernel.isExact() ? "the body could not be mirrored" : noKernel);
+                } else {
+                    result.shape = united;
+                }
+                continue;
+            }
+            std::vector<Tool> repeated;
+            bool complete = true;
+            for (const core::FeatureId sourceId : feature.sources) {
+                const core::Feature* source = document.find(sourceId);
+                const auto found = tools.find(sourceId);
+                if (source == nullptr) {
+                    fail("a feature it repeats no longer exists");
+                    complete = false;
+                } else if (found == tools.end() || found->second.empty()) {
+                    fail("'" + source->name + "' cannot be repeated: it is suppressed, failed, comes "
+                         "later in the tree, or is not an extrude, cut, revolve or pattern");
+                    complete = false;
+                } else {
+                    repeated.insert(repeated.end(), found->second.begin(), found->second.end());
+                }
+            }
+            if (!complete) {
+                continue;
+            }
+            for (const core::Transform& placement : placements) {
+                for (const Tool& tool : repeated) {
+                    const Shape moved = kernel.transformed(tool.shape, placement);
+                    const Shape combined = moved.isNull() ? Shape()
+                                           : tool.removes ? kernel.cut(result.shape, moved)
+                                                          : kernel.fuse(result.shape, moved);
+                    if (combined.isNull()) {
+                        fail(kernel.isExact() ? "an instance could not be built" : noKernel);
+                        complete = false;
+                        break;
+                    }
+                    result.shape = combined;
+                    tools[feature.id].push_back({moved, tool.removes});
+                }
+                if (!complete) {
+                    break;
                 }
             }
             continue;
@@ -140,6 +327,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                                           : noKernel);
                     continue;
                 }
+                tools[feature.id].push_back({solid, removes});
                 if (result.shape.isNull()) {
                     result.shape = solid;
                     continue;
@@ -212,6 +400,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
                     fail(kernel.isExact() ? "the kernel could not extrude the profile" : noKernel);
                     continue;
                 }
+                tools[feature.id].push_back({solid, false});
                 if (result.shape.isNull()) {
                     result.shape = solid;
                     continue;
@@ -246,11 +435,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
             const double before = kernel.volume(result.shape);
             if (!through && !flip && !symmetric &&
                 std::abs(kernel.volume(remaining) - before) <= before * 1e-9) {
-                const Shape other = kernel.cut(result.shape, sweep(outward, depth));
+                const Shape otherTool = sweep(outward, depth);
+                const Shape other = kernel.cut(result.shape, otherTool);
                 if (!other.isNull()) {
                     remaining = other;
+                    tool = otherTool;
                 }
             }
+            tools[feature.id].push_back({tool, true});
             result.shape = remaining;
         }
     }

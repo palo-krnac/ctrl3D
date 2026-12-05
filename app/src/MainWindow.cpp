@@ -280,7 +280,20 @@ QWidget* MainWindow::buildRibbon() {
     features->addAction(chamfer);
     features->addAction(makeStub("box", tr("Škrupina"), "M1"));                  // placeholder
     features->addSeparator();
-    features->addAction(makeStub("layout-grid", tr("Pole"), "M1"));
+    QAction* linearPattern = makeAction("layout-grid", tr("Lineárne pole"),
+                                        tr("Zopakovať vybrané prvky v rade alebo v mriežke"));
+    connect(linearPattern, &QAction::triggered, this,
+            [this] { repeatFeatures(FeatureType::LinearPattern); });
+    features->addAction(linearPattern);
+    QAction* circularPattern = makeAction("circular-pattern", tr("Kruhové pole"),
+                                          tr("Zopakovať vybrané prvky okolo osi"));
+    connect(circularPattern, &QAction::triggered, this,
+            [this] { repeatFeatures(FeatureType::CircularPattern); });
+    features->addAction(circularPattern);
+    QAction* mirrorAction = makeAction("flip-vertical", tr("Zrkadlenie"),
+                                       tr("Zrkadliť vybrané prvky alebo celé teleso cez rovinu"));
+    connect(mirrorAction, &QAction::triggered, this, [this] { repeatFeatures(FeatureType::Mirror); });
+    features->addAction(mirrorAction);
     features->addAction(makeStub("stack-2", tr("Referenčná rovina"), "M1"));
     features->addSeparator();
     QAction* material = makeAction("material", tr("Materiál"), tr("Materiál a farba dielu"));
@@ -1038,6 +1051,9 @@ void MainWindow::refreshTree() {
             case FeatureType::Extrude: item->setIcon(0, Icons::get("arrow-bar-up")); break;
             case FeatureType::Cut:     item->setIcon(0, Icons::get("cut")); break;
             case FeatureType::Revolve: item->setIcon(0, Icons::get("rotate-360")); break;
+            case FeatureType::LinearPattern:   item->setIcon(0, Icons::get("layout-grid")); break;
+            case FeatureType::CircularPattern: item->setIcon(0, Icons::get("circular-pattern")); break;
+            case FeatureType::Mirror:  item->setIcon(0, Icons::get("flip-vertical")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
             case FeatureType::Chamfer: item->setIcon(0, Icons::get("square-rounded")); break;
             case FeatureType::Import:  item->setIcon(0, Icons::get("file")); break;
@@ -1330,6 +1346,24 @@ void MainWindow::updateProperties() {
             flagRow(tr("Odobrať materiál"), ctrl3d::geom::kParamRevolveCut);
             flagRow(tr("Otočiť smer"), ctrl3d::geom::kParamFlip);
             flagRow(tr("Symetricky"), ctrl3d::geom::kParamSymmetric);
+            break;
+        case FeatureType::LinearPattern:
+            numberRow(tr("Počet:"), ctrl3d::geom::kParamCount, 2.0);
+            numberRow(tr("Rozstup:"), ctrl3d::geom::kParamSpacing, 10.0);
+            if (feature->params.count(ctrl3d::geom::kParamCount2) != 0) {
+                numberRow(tr("Počet v 2. smere:"), ctrl3d::geom::kParamCount2, 1.0);
+                numberRow(tr("Rozstup v 2. smere:"), ctrl3d::geom::kParamSpacing2, 10.0);
+            }
+            note(tr("Opakované prvky: %1").arg(feature->sources.size()));
+            break;
+        case FeatureType::CircularPattern:
+            numberRow(tr("Počet:"), ctrl3d::geom::kParamCount, 2.0);
+            numberRow(tr("Uhol (°):"), ctrl3d::geom::kParamAngle, 360.0);
+            note(tr("Opakované prvky: %1").arg(feature->sources.size()));
+            break;
+        case FeatureType::Mirror:
+            note(feature->sources.empty() ? tr("Zrkadlí celé teleso")
+                                          : tr("Zrkadlené prvky: %1").arg(feature->sources.size()));
             break;
         case FeatureType::Fillet:
             numberRow(tr("Polomer:"), ctrl3d::geom::kParamRadius, 2.0);
@@ -2911,6 +2945,183 @@ void MainWindow::revolve() {
     const FeatureId featureId = added->featureId();
     refreshAll(true);
     selectFeature(featureId, false);
+}
+
+// Linear pattern, circular pattern or mirror of the features selected in the
+// tree. Directions, axes and planes are those of the model, or come from the
+// face selected in the view.
+void MainWindow::repeatFeatures(FeatureType type) {
+    if (isAssembly()) {
+        return;
+    }
+    if (m_shape.isNull()) {
+        statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 5000);
+        return;
+    }
+    const auto repeatable = [](const Feature& feature) {
+        switch (feature.type) {
+            case FeatureType::Extrude:
+            case FeatureType::Cut:
+            case FeatureType::Revolve:
+            case FeatureType::LinearPattern:
+            case FeatureType::CircularPattern:
+            case FeatureType::Mirror:
+                return true;
+            default:
+                return false;
+        }
+    };
+    std::vector<FeatureId> sources;
+    QStringList names;
+    for (const FeatureId id : selectedFeatures()) {
+        const Feature* feature = m_document.find(id);
+        if (feature != nullptr && repeatable(*feature)) {
+            sources.push_back(id);
+            names << QString::fromStdString(feature->name);
+        }
+    }
+    const bool mirror = type == FeatureType::Mirror;
+    if (sources.empty() && !mirror) {
+        statusBar()->showMessage(
+            tr("Najprv vyber v strome prvky, ktoré sa majú opakovať (vysunutie, odobratie, "
+               "rotácia alebo pole). Shift pridáva ďalšie."),
+            7000);
+        return;
+    }
+    // What the selected face offers: a normal, or an axis.
+    std::optional<ctrl3d::core::MateAnchor> anchor;
+    if (m_viewport->selectedFace() >= 0) {
+        anchor = ctrl3d::geom::faceAnchor(m_viewport->mesh(), m_viewport->selectedFace());
+    }
+    const bool flatFace = anchor && anchor->kind == ctrl3d::core::MateAnchor::Kind::Plane;
+    const bool roundFace = anchor && anchor->kind == ctrl3d::core::MateAnchor::Kind::Axis;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(type == FeatureType::LinearPattern     ? tr("Lineárne pole")
+                          : type == FeatureType::CircularPattern ? tr("Kruhové pole")
+                                                                 : tr("Zrkadlenie"));
+    auto* form = new QFormLayout(&dialog);
+    form->addRow(tr("Prvky:"),
+                 new QLabel(sources.empty() ? tr("celé teleso") : names.join(QStringLiteral(", ")),
+                            &dialog));
+    const auto spin = [&](double value, double low, double high, int decimals) {
+        auto* box = new QDoubleSpinBox(&dialog);
+        box->setRange(low, high);
+        box->setDecimals(decimals);
+        box->setValue(value);
+        return box;
+    };
+    const QStringList axes = {tr("X"), tr("Y"), tr("Z")};
+    auto* direction = new QComboBox(&dialog);
+    auto* count = spin(mirror ? 2 : (type == FeatureType::CircularPattern ? 6 : 3), 2, 1000, 0);
+    QComboBox* second = nullptr;
+    QDoubleSpinBox* spacing = nullptr;
+    QDoubleSpinBox* count2 = nullptr;
+    QDoubleSpinBox* spacing2 = nullptr;
+    QDoubleSpinBox* angle = nullptr;
+    if (type == FeatureType::LinearPattern) {
+        direction->addItems(axes);
+        if (flatFace) {
+            direction->addItem(tr("Kolmo na vybranú plochu"));
+        } else if (roundFace) {
+            direction->addItem(tr("Pozdĺž osi vybranej plochy"));
+        }
+        form->addRow(tr("Smer:"), direction);
+        form->addRow(tr("Počet (aj s pôvodným):"), count);
+        spacing = spin(20, -100000, 100000, 3);
+        spacing->setSuffix(QStringLiteral(" mm"));
+        form->addRow(tr("Rozstup (záporný = opačne):"), spacing);
+        second = new QComboBox(&dialog);
+        second->addItem(tr("žiadny"));
+        second->addItems(axes);
+        form->addRow(tr("Druhý smer:"), second);
+        count2 = spin(2, 2, 1000, 0);
+        form->addRow(tr("Počet v 2. smere:"), count2);
+        spacing2 = spin(20, -100000, 100000, 3);
+        spacing2->setSuffix(QStringLiteral(" mm"));
+        form->addRow(tr("Rozstup v 2. smere:"), spacing2);
+    } else if (type == FeatureType::CircularPattern) {
+        direction->addItem(tr("Os X cez počiatok"));
+        direction->addItem(tr("Os Y cez počiatok"));
+        direction->addItem(tr("Os Z cez počiatok"));
+        if (roundFace) {
+            direction->addItem(tr("Os vybranej valcovej plochy"));
+            direction->setCurrentIndex(3);
+        } else {
+            direction->setCurrentIndex(2);
+        }
+        form->addRow(tr("Os:"), direction);
+        form->addRow(tr("Počet (aj s pôvodným):"), count);
+        angle = spin(360, -360, 360, 2);
+        angle->setSuffix(QStringLiteral("°"));
+        form->addRow(tr("Celkový uhol:"), angle);
+    } else {
+        direction->addItem(tr("Pravá rovina (YZ)"));
+        direction->addItem(tr("Horná rovina (XZ)"));
+        direction->addItem(tr("Predná rovina (XY)"));
+        if (flatFace) {
+            direction->addItem(tr("Vybraná plocha modelu"));
+            direction->setCurrentIndex(3);
+        }
+        form->addRow(tr("Rovina zrkadlenia:"), direction);
+        count->hide();
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    std::map<std::string, double> params;
+    const auto setVector = [&](const char* prefix, const std::array<double, 3>& value) {
+        const char* names3[] = {"X", "Y", "Z"};
+        for (std::size_t i = 0; i < 3; ++i) {
+            params[std::string(prefix) + names3[i]] = value[i];
+        }
+    };
+    const auto axisVector = [](int index) {
+        std::array<double, 3> value = {0, 0, 0};
+        value[static_cast<std::size_t>(index)] = 1.0;
+        return value;
+    };
+    const int choice = direction->currentIndex();
+    if (choice >= 3 && anchor) {
+        setVector("dir", anchor->direction);
+        if (type != FeatureType::LinearPattern) {
+            setVector("point", anchor->point);
+        }
+    } else {
+        setVector("dir", axisVector(choice));
+    }
+    if (type == FeatureType::LinearPattern) {
+        params[ctrl3d::geom::kParamCount] = count->value();
+        params[ctrl3d::geom::kParamSpacing] = spacing->value();
+        if (second->currentIndex() > 0) {
+            setVector("dir2", axisVector(second->currentIndex() - 1));
+            params[ctrl3d::geom::kParamCount2] = count2->value();
+            params[ctrl3d::geom::kParamSpacing2] = spacing2->value();
+        }
+    } else if (type == FeatureType::CircularPattern) {
+        params[ctrl3d::geom::kParamCount] = count->value();
+        params[ctrl3d::geom::kParamAngle] = angle->value();
+    }
+    Feature probe;
+    probe.type = type;
+    probe.params = params;
+    std::string error;
+    if (ctrl3d::geom::patternPlacements(probe, error).empty()) {
+        statusBar()->showMessage(tr("Pole sa nedá vytvoriť: %1").arg(QString::fromStdString(error)),
+                                 7000);
+        return;
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(type, "", std::move(params));
+    command->setSources(std::move(sources));
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    if (execute(std::move(command))) {
+        selectFeature(added->featureId(), false);
+    }
 }
 
 void MainWindow::blend(bool bevel) {

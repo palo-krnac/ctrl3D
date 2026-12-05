@@ -32,6 +32,7 @@ public:
                         double, double) override {
         return triangle();
     }
+    geom::Shape transformed(const geom::Shape& s, const core::Transform&) override { return s; }
     geom::Shape fuse(const geom::Shape& a, const geom::Shape& b) override { return a.isNull() ? b : a; }
     geom::Shape cut(const geom::Shape& a, const geom::Shape&) override { return a; }
     geom::Shape fillet(const geom::Shape& s, const std::vector<int>&, double) override { return s; }

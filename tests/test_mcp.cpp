@@ -317,3 +317,48 @@ TEST_CASE("an agent can revolve a sketch") {
     const json error = json::parse(server.handleMessage(request.dump()));
     CHECK(error.contains("error"));
 }
+
+TEST_CASE("an agent can repeat and mirror features") {
+    Server server;
+    const json plate = call(server, "add_sketch",
+                            {{"plane", "Front"},
+                             {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}}});
+    const json body = call(server, "extrude", {{"sketch", plate["id"]}, {"depth", 10}});
+    const json id = body["feature"]["id"];
+
+    const json grid = call(server, "linear_pattern",
+                           {{"features", {id}}, {"count", 3}, {"spacing", 20},
+                            {"direction2", {0, 1, 0}}, {"count2", 2}, {"spacing2", 40}});
+    CHECK(grid["feature"]["type"] == "LinearPattern");
+    CHECK(grid["feature"]["features"] == json::array({id}));
+    CHECK(grid["feature"]["params"]["dir2Y"] == 1.0);
+
+    const json ring = call(server, "circular_pattern",
+                           {{"features", {id, grid["feature"]["id"]}}, {"count", 6},
+                            {"axis_point", {50, 30, 0}}});
+    CHECK(ring["feature"]["params"]["pointX"] == 50.0);
+    const json half = call(server, "mirror", {{"plane_point", {100, 0, 0}}});
+    CHECK(half["feature"]["type"] == "Mirror");
+    CHECK_FALSE(half["feature"].contains("features"));
+
+    // A sketch is not something to repeat, and a pattern of one is none.
+    callExpectingToolError(server, "linear_pattern",
+                           {{"features", {plate["id"]}}, {"count", 2}, {"spacing", 5}});
+    callExpectingToolError(server, "linear_pattern", {{"features", {id}}, {"count", 1}, {"spacing", 5}});
+    callExpectingToolError(server, "mirror", {{"plane_normal", {0, 0, 0}}});
+
+    // The sources survive saving and opening.
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "ctrl3d_pattern.ctrl3d";
+    call(server, "save_document", {{"path", file.generic_string()}});
+    call(server, "new_document");
+    const json opened = call(server, "open_document", {{"path", file.generic_string()}});
+    bool found = false;
+    for (const json& feature : opened["features"]) {
+        if (feature["type"] == "CircularPattern") {
+            found = feature["features"].size() == 2;
+        }
+    }
+    CHECK(found);
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+}

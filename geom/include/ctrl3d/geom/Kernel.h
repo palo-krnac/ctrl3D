@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Assembly.h"
 #include "ctrl3d/core/Sketch.h"
 
 namespace ctrl3d::geom {
@@ -80,6 +81,9 @@ public:
     virtual Shape revolve(const std::vector<core::Profile>& profiles, core::SketchPlane plane,
                           double offset, const core::Point2& axisPoint,
                           const core::Point2& axisDirection, double from, double to) = 0;
+    // A copy of the shape moved, turned or mirrored: the rows of 'placement'
+    // are a rotation or a reflection, and a translation. Null on failure.
+    virtual Shape transformed(const Shape& shape, const core::Transform& placement) = 0;
     // Boolean union and difference (a minus b). Null shape on failure.
     virtual Shape fuse(const Shape& a, const Shape& b) = 0;
     virtual Shape cut(const Shape& a, const Shape& b) = 0;
