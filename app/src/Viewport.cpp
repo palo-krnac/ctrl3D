@@ -705,6 +705,27 @@ void Viewport::sketchClick(const QPointF& pos) {
                 }
             }
             break;
+        case SketchTool::Slot:
+            // The two centres, then a point that gives the half width.
+            if (!m_anchor) {
+                m_anchor = p;
+                m_arcStart.reset();
+            } else if (!m_arcStart) {
+                if (!same(*m_anchor, p)) {
+                    m_arcStart = p;
+                }
+            } else {
+                const double ux = m_arcStart->x - m_anchor->x, uy = m_arcStart->y - m_anchor->y;
+                const double radius =
+                    std::abs((p.x - m_anchor->x) * -uy + (p.y - m_anchor->y) * ux) / std::hypot(ux, uy);
+                const Sketch fragment = ctrl3d::core::makeSlot(*m_anchor, *m_arcStart, radius);
+                if (!fragment.empty()) {
+                    m_anchor.reset();
+                    m_arcStart.reset();
+                    emit fragmentDrawn(fragment);
+                }
+            }
+            break;
         case SketchTool::Dimension:
         case SketchTool::Trim:
         case SketchTool::None:
@@ -1667,7 +1688,12 @@ void Viewport::drawSketches(QPainter& painter) {
 
         for (std::size_t l = 0; l < sketch.lines.size(); ++l) {
             const bool selected = active && isSelected(Entity::Kind::Line, static_cast<int>(l));
-            painter.setPen(selected ? selectedPen : normalPen);
+            QPen pen = selected ? selectedPen : normalPen;
+            if (sketch.lines[l].construction) {
+                pen.setStyle(Qt::DashDotLine);
+                pen.setWidthF(std::max(1.0, pen.widthF() - 1.0));
+            }
+            painter.setPen(pen);
             painter.drawLine(projectSketch(frame, sketch.lines[l].a),
                              projectSketch(frame, sketch.lines[l].b));
         }
@@ -1958,6 +1984,39 @@ void Viewport::drawPreview(QPainter& painter) {
                         QString::number(std::abs(m_arcSweep) * 180.0 / kPi, 'f', 1));
                 } else {
                     size = QStringLiteral("R") + formatValue(radius);
+                }
+                break;
+            }
+            case SketchTool::Slot: {
+                // The axis, and once it is set the outline at the width the cursor gives.
+                const Point2 end = m_arcStart ? *m_arcStart : *m_cursor;
+                painter.setPen(QPen(kSketchColor, 1.0, Qt::DashLine));
+                painter.drawLine(anchor, projectSketch(m_sketchFrame, end));
+                if (m_arcStart) {
+                    const double ux = end.x - m_anchor->x, uy = end.y - m_anchor->y;
+                    const double length = std::hypot(ux, uy);
+                    const double radius =
+                        std::abs((m_cursor->x - m_anchor->x) * -uy + (m_cursor->y - m_anchor->y) * ux) /
+                        std::max(length, 1e-12);
+                    const double along = std::atan2(uy, ux);
+                    QPolygonF outline;
+                    for (int step = 0; step <= 24; ++step) {  // round the far end
+                        const double angle = along - kPi / 2.0 + step * kPi / 24.0;
+                        outline << projectSketch(m_sketchFrame, {end.x + radius * std::cos(angle),
+                                                                 end.y + radius * std::sin(angle)});
+                    }
+                    for (int step = 0; step <= 24; ++step) {  // and back round the near end
+                        const double angle = along + kPi / 2.0 + step * kPi / 24.0;
+                        outline << projectSketch(m_sketchFrame,
+                                                 {m_anchor->x + radius * std::cos(angle),
+                                                  m_anchor->y + radius * std::sin(angle)});
+                    }
+                    painter.setPen(QPen(kSketchColor, 1.5));
+                    painter.drawPolygon(outline);
+                    size = QStringLiteral("%1 × %2").arg(formatValue(length + 2.0 * radius),
+                                                         formatValue(2.0 * radius));
+                } else {
+                    size = formatValue(std::hypot(end.x - m_anchor->x, end.y - m_anchor->y));
                 }
                 break;
             }
