@@ -63,5 +63,11 @@
   <qresource prefix="/i18n">
     <file alias="sk.json">i18n/sk.json</file>
     <file alias="de.json">i18n/de.json</file>
+    <file alias="cs.json">i18n/cs.json</file>
+    <file alias="pl.json">i18n/pl.json</file>
+    <file alias="hu.json">i18n/hu.json</file>
+    <file alias="fr.json">i18n/fr.json</file>
+    <file alias="es.json">i18n/es.json</file>
+    <file alias="it.json">i18n/it.json</file>
   </qresource>
 </RCC>
