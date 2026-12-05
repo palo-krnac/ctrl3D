@@ -20,6 +20,7 @@
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/FreeCadImport.h"
 
 namespace ctrl3d::mcp {
 namespace {
@@ -702,6 +703,37 @@ struct Server::Impl {
                 command->setPath(args["path"].get<std::string>());
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("import_freecad",
+            "Imports a FreeCAD document (*.FCStd) as an assembly: every visible solid becomes a "
+            "component placed where FreeCAD had it (App::Part, the Assembly workbench, Assembly3, "
+            "Assembly4, A2plus, links to other files). Shapes are written next to "
+            "'assembly_path' in a '.parts' folder. Geometry only: no feature history, no joints. "
+            "Replaces the open document; not undoable.",
+            objectSchema({{"path", {{"type", "string"}, {"description", "The *.FCStd file"}}},
+                          {"assembly_path",
+                           {{"type", "string"}, {"description", "Where to save the *.ctrl3dasm"}}}},
+                         {"path", "assembly_path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() ||
+                    !args.contains("assembly_path") || !args["assembly_path"].is_string()) {
+                    throw ParamError("'path' and 'assembly_path' must be strings");
+                }
+                Document imported;
+                std::vector<std::string> warnings;
+                std::string error;
+                if (!io::importFreeCad(args["path"].get<std::string>(),
+                                       args["assembly_path"].get<std::string>(), imported, warnings,
+                                       error)) {
+                    throw ToolError("Import failed: " + error);
+                }
+                document = std::move(imported);
+                history.clear();
+                shape = {};
+                json result = documentJson();
+                result["warnings"] = warnings;
+                return result;
             });
 
         add("new_assembly",

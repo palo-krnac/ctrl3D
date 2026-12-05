@@ -616,6 +616,17 @@ public:
         }
     }
 
+    bool exportBrep(const Shape& shape, const std::string& path) override {
+        if (shape.isNull()) {
+            return false;
+        }
+        try {
+            return BRepTools::Write(unwrap(shape), path.c_str()) == Standard_True;
+        } catch (const Standard_Failure&) {
+            return false;
+        }
+    }
+
     bool exportStep(const Shape& shape, const std::string& path) override {
         if (shape.isNull()) {
             return false;

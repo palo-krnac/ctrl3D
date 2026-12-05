@@ -39,6 +39,7 @@ public:
     bool exportStep(const geom::Shape&, const std::string&) override { return false; }
     geom::Shape importStep(const std::string&) override { return triangle(); }
     geom::Shape importBrep(const std::string&) override { return triangle(); }
+    bool exportBrep(const geom::Shape&, const std::string&) override { return false; }
 
 private:
     static geom::Shape triangle() {
