@@ -1660,7 +1660,7 @@ void MainWindow::updateProperties() {
                    entity.index < static_cast<int>(sketch.constraints.size())) {
             const SketchConstraint& chosen = sketch.constraints[static_cast<std::size_t>(entity.index)];
             QDoubleSpinBox* spin = nullptr;
-            if (chosen.type == ConstraintType::Angle) {
+            if (chosen.type == ConstraintType::Angle || chosen.type == ConstraintType::EdgeAngle) {
                 spin = new QDoubleSpinBox(parent);
                 spin->setRange(0.01, 179.99);
                 spin->setDecimals(2);
@@ -3530,7 +3530,9 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
     const double measured = dimension.value;
     bool accepted = false;
     double value = 0.0;
-    if (dimension.type == ConstraintType::Angle) {
+    const bool isAngle =
+        dimension.type == ConstraintType::Angle || dimension.type == ConstraintType::EdgeAngle;
+    if (isAngle) {
         value = QInputDialog::getDouble(this, tr("Dimension"), tr("Angle (°):"), measured, 0.01,
                                         179.99, 2, &accepted);
     } else {
@@ -3555,7 +3557,7 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
     for (const Feature& other : m_document.features()) {
         first = first && (other.id == m_activeSketch || !other.sketch || other.sketch->empty());
     }
-    if (first && dimension.type != ConstraintType::Angle && measured > 1e-9) {
+    if (first && !isAngle && measured > 1e-9) {
         const double factor = value / measured;
         ctrl3d::core::scaleSketch(sketch, factor);
         dimension.label.x *= factor;
@@ -3577,7 +3579,7 @@ void MainWindow::editDimension(int constraintIndex) {
     SketchConstraint& dimension = sketch.constraints[static_cast<std::size_t>(constraintIndex)];
     bool accepted = false;
     const double value =
-        dimension.type == ConstraintType::Angle
+        dimension.type == ConstraintType::Angle || dimension.type == ConstraintType::EdgeAngle
             ? QInputDialog::getDouble(this, tr("Dimension"), tr("Angle (°):"), dimension.value, 0.01,
                                       179.99, 2, &accepted)
             : askLength(this, tr("Dimension"), tr("Value (mm):"), dimension.value, 0.001, 1000000.0,

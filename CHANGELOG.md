@@ -6,6 +6,9 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 
 ### Diely
 - Inteligentná kóta: priama vzdialenosť dvoch bodov, vzdialenosť bodu od čiary a dvoch rovnobežných čiar, uhol dvoch čiar; kóta medzi dvoma vecami vznikne kliknutím na druhú z nich.
+- Kóty od rovných hrán modelu v skici: vzdialenosť bodu, kružnice a rovnobežnej čiary od hrany, uhol čiary k hrane.
+- Šikmá čiara sa dá okótovať aj vodorovne alebo zvisle, podľa miesta textu; text kóty sa dá presunúť myšou.
+- Meranie kruhovej hrany ukáže aj obvod alebo presnú dĺžku oblúka.
 - Prvá kóta v novom diele prispôsobí skicu zadanému rozmeru a zobrazí ju na celé okno (dá sa vypnúť).
 - Meranie na modeli: Inteligentná kóta mimo skice meria hrany, rohy a plochy dielu aj zostavy.
 - Export STL pre 3D tlač (aj cez MCP nástroj `export_stl`).

@@ -172,6 +172,7 @@ struct EdgeShape {
     bool closed = false;  // a full circle
     Vec centre{};
     double radius = 0.0;
+    double arcLength = 0.0;  // round edges only: the length along the true arc
     Vec direction{};      // straight edges only, unit length
 };
 
@@ -230,6 +231,16 @@ std::optional<EdgeShape> edgeShape(const Mesh& mesh, int index) {
             shape.round = false;
             break;
         }
+    }
+    if (shape.round) {
+        // The true length of the arc, not that of its chords: the angle each
+        // chord spans, added up, times the radius.
+        double angle = 0.0;
+        for (std::size_t i = 0; i + 1 < n; ++i) {
+            const double chord = length(sub(shape.points[i + 1], shape.points[i]));
+            angle += 2.0 * std::asin(std::clamp(chord / (2.0 * shape.radius), 0.0, 1.0));
+        }
+        shape.arcLength = shape.radius * angle;
     }
     return shape;
 }
@@ -509,12 +520,14 @@ std::optional<Reading> measureOne(const Mesh& mesh, const MeasureTarget& target)
         if (edge->round && edge->closed) {
             reading.kind = Reading::Kind::Diameter;
             reading.value = 2.0 * edge->radius;
+            reading.along = edge->arcLength;
             const Vec rim = edge->points.front();
             reading.from = out(rim);
             reading.to = out(sub(mul(edge->centre, 2.0), rim));
         } else if (edge->round) {
             reading.kind = Reading::Kind::Radius;
             reading.value = edge->radius;
+            reading.along = edge->arcLength;
             reading.from = out(edge->centre);
             reading.to = out(edge->points[edge->points.size() / 2]);
         } else {
