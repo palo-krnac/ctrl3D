@@ -111,6 +111,10 @@ public:
     void clearSelection();
 
 signals:
+    // The left button went down and came up in one place: a click, not a drag.
+    void clicked(const QPointF& position);
+    // Any button went down in the view.
+    void pressed();
     // New geometry drawn in the sketch. Constraint indices in the fragment
     // count from its own first line and circle.
     void fragmentDrawn(const ctrl3d::core::Sketch& fragment);
@@ -249,7 +253,8 @@ private:
     float m_wheelFactor = 1.15f;
     bool m_invertWheel = false;
     bool m_zoomToCursor = true;
-    bool m_rightDragged = false;  // the right button moved the view since it went down
+    bool m_rightDragged = false;
+    QPointF m_pressPosition;  // where the left button went down  // the right button moved the view since it went down
 
     std::vector<ctrl3d::core::Sketch> m_sketches;
     std::vector<ctrl3d::core::SketchFrame> m_referencePlanes;

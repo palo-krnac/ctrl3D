@@ -23,6 +23,8 @@ struct Settings {
     bool gridSnap = false;  // snap sketch points to a round-number grid
     QString scheme = QStringLiteral("light");  // colour scheme id, see Theme
     QString language = QStringLiteral("auto"); // "auto" or a language code such as "en"
+    bool imperial = false;  // lengths in inches instead of millimetres
+    bool contextBar = true; // a small toolbar appears next to what was clicked
 
     // Mouse in the 3D view.
     MouseBinding rotate{Qt::MiddleButton, Qt::NoModifier};

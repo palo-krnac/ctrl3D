@@ -467,5 +467,12 @@
  "Tilts every side face": "Inclina todas las caras laterales",
  "Tilted faces: %1": "Caras inclinadas: %1",
  "First click the flat face the side faces stand on, for example the bottom.": "Primero haga clic en la cara plana sobre la que se apoyan las caras laterales, por ejemplo el fondo.",
- "Angle (°, negative = outwards):": "Ángulo (°, negativo = hacia fuera):"
+ "Angle (°, negative = outwards):": "Ángulo (°, negativo = hacia fuera):",
+ "Units": "Unidades",
+ "Metric (millimetres)": "Métrico (milímetros)",
+ "Imperial (inches)": "Imperial (pulgadas)",
+ "Lengths:": "Longitudes:",
+ "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Solo cambia lo que se muestra y se escribe. Los archivos siguen en milímetros, los ángulos en grados y la masa en gramos y kilogramos.",
+ "Show a small toolbar next to what was clicked": "Mostrar una pequeña barra de herramientas junto a lo que se ha pulsado",
+ "Gap between the faces (mm, 0 = touching):": "Separación entre las caras (mm, 0 = en contacto):"
 }

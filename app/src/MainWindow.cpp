@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "SettingsDialog.h"
+#include "Units.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -25,6 +26,8 @@
 #include <QFont>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QFrame>
+#include <QToolButton>
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
@@ -63,12 +66,18 @@ using ctrl3d::core::SketchPlane;
 
 namespace {
 
-QDoubleSpinBox* makeSpin(double value, QWidget* parent) {
-    auto* spin = new QDoubleSpinBox(parent);
-    spin->setDecimals(3);
-    spin->setRange(0.001, 1000000.0);
-    spin->setSuffix(QStringLiteral(" mm"));
-    spin->setKeyboardTracking(false);  // apply on Enter or when leaving the field
+// A field of the Parameters panel: a length in the unit of the settings, or a
+// plain number (an angle, a count).
+QDoubleSpinBox* makeSpin(double value, QWidget* parent, bool length = true) {
+    QDoubleSpinBox* spin = nullptr;
+    if (length) {
+        spin = new LengthSpin(parent);
+    } else {
+        spin = new QDoubleSpinBox(parent);
+        spin->setDecimals(3);
+        spin->setRange(0.001, 1000000.0);
+        spin->setKeyboardTracking(false);  // apply on Enter or when leaving the field
+    }
     spin->setValue(value);
     return spin;
 }
@@ -128,13 +137,16 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_viewport, &Viewport::renderInfoChanged, renderInfo, &QLabel::setText);
     statusBar()->addPermanentWidget(
         new QLabel(tr("Kernel: %1").arg(QString::fromStdString(m_kernel->name()))));
-    statusBar()->addPermanentWidget(new QLabel(tr("mm")));
+    m_unitLabel = new QLabel(Units::suffix(), this);
+    statusBar()->addPermanentWidget(m_unitLabel);
     statusBar()->showMessage(tr("Select a plane or a face and click Sketch."));
 
     connect(m_viewport, &Viewport::fragmentDrawn, this, &MainWindow::appendToSketch);
     connect(m_viewport, &Viewport::dimensionPlaced, this, &MainWindow::placeDimension);
     connect(m_viewport, &Viewport::dimensionEditRequested, this, &MainWindow::editDimension);
     connect(m_viewport, &Viewport::entitySelected, this, &MainWindow::updateProperties);
+    connect(m_viewport, &Viewport::pressed, this, &MainWindow::hideContextBar);
+    connect(m_viewport, &Viewport::clicked, this, &MainWindow::showContextBar);
     connect(m_viewport, &Viewport::sketchEdited, this, [this](const Sketch& sketch) {
         if (m_activeSketch != 0) {
             execute(std::make_unique<ctrl3d::core::SetSketchCommand>(m_activeSketch, sketch));
@@ -501,7 +513,8 @@ QWidget* MainWindow::buildRibbon() {
     QAction* mass = makeAction("volume-and-mass", "cube", tr("Volume and Mass"), tr("Volume and mass of the body"));
     connect(mass, &QAction::triggered, this, [this] {
         if (isAssembly()) {
-            QString text = tr("Assembly volume: %1 mm³").arg(m_assemblyVolume, 0, 'f', 2);
+            QString text = Units::retag(
+                tr("Assembly volume: %1 mm³").arg(Units::format(m_assemblyVolume, 3, 2)));
             if (m_assemblyMass > 0.0) {
                 text += tr(" · Mass of the parts with a material: %1").arg(formatMass(m_assemblyMass));
             }
@@ -513,7 +526,7 @@ QWidget* MainWindow::buildRibbon() {
             return;
         }
         const double volume = m_kernel->volume(m_shape);
-        QString text = tr("Volume: %1 mm³").arg(volume, 0, 'f', 2);
+        QString text = Units::retag(tr("Volume: %1 mm³").arg(Units::format(volume, 3, 2)));
         const ctrl3d::core::Material* material =
             ctrl3d::core::findMaterial(m_document.appearance().material);
         if (material != nullptr) {
@@ -673,6 +686,10 @@ void MainWindow::applySettings() {
     Theme::apply(*qApp, m_settings.scheme);
     m_viewport->setOptions(m_settings.smoothing, m_settings.gridSnap);
     m_viewport->setNavigation(m_settings);
+    Units::set(m_settings.imperial ? Units::System::Imperial : Units::System::Metric);
+    if (m_unitLabel != nullptr) {
+        m_unitLabel->setText(Units::suffix());
+    }
     applyShortcuts();
     refreshIcons();
 }
@@ -775,6 +792,117 @@ void MainWindow::showMaterial() {
     }
 }
 
+QAction* MainWindow::command(const QString& id) const {
+    for (QAction* action : m_commands) {
+        if (action->objectName() == id) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+void MainWindow::hideContextBar() {
+    if (m_contextBar != nullptr) {
+        m_contextBar->hide();
+    }
+}
+
+// A click in the view brings up the commands that fit what was clicked: a
+// face, edges, something in the sketch, a component.
+void MainWindow::showContextBar(const QPointF& position) {
+    hideContextBar();
+    if (!m_settings.contextBar || m_pendingMate.active) {
+        return;
+    }
+    using Kind = Viewport::Entity::Kind;
+    QStringList ids;
+    if (m_activeSketch != 0) {
+        if (m_viewport->sketchTool() != Viewport::SketchTool::None) {
+            return;  // a drawing tool is at work
+        }
+        const Viewport::Entity first = m_viewport->selectedEntity();
+        const Viewport::Entity second = m_viewport->secondEntity();
+        const auto count = [&](Kind kind) {
+            return (first.kind == kind ? 1 : 0) + (second.kind == kind ? 1 : 0);
+        };
+        const int lines = count(Kind::Line), round = count(Kind::Circle) + count(Kind::Arc);
+        if (lines == 2) {
+            ids << "relation-parallel" << "relation-perpendicular" << "relation-equal" << "relation-on-line"
+                << "corner-fillet";
+        } else if (lines == 1 && round == 1) {
+            ids << "relation-tangent";
+        } else if (round == 2) {
+            ids << "relation-equal" << "relation-concentric";
+        } else if (lines == 1) {
+            ids << "relation-horizontal" << "relation-vertical" << "smart-dimension" << "construction-line"
+                << "offset" << "mirror-sketch" << "delete";
+        } else if (round == 1) {
+            ids << "smart-dimension" << "offset" << "delete";
+        } else if (first.kind == Kind::Dimension) {
+            ids << "delete";
+        }
+    } else if (isAssembly()) {
+        if (m_viewport->hasSelectedFace()) {
+            ids << "assembly-coincident" << "assembly-distance" << "assembly-concentric"
+                << "assembly-parallel" << "assembly-perpendicular" << "assembly-angle" << "assembly-move"
+                << "assembly-rotate" << "assembly-hide-show" << "assembly-fixed-free"
+                << "assembly-open-component";
+        }
+    } else if (!m_viewport->selectedEdges().empty()) {
+        ids << "fillet" << "chamfer" << "measure";
+    } else if (m_viewport->hasSelectedFace()) {
+        ids << "sketch" << "hole" << "shell" << "draft" << "reference-plane" << "measure";
+    } else if (!selectedFeatures().empty()) {
+        const Feature* feature = m_document.find(selectedFeatures().front());
+        if (feature != nullptr && feature->sketch) {
+            ids << "extrude" << "cut" << "revolve" << "hole" << "sketch";
+        }
+    }
+    if (ids.isEmpty()) {
+        return;
+    }
+    if (m_contextBar == nullptr) {
+        m_contextBar = new QFrame(m_viewport);
+        m_contextBar->setObjectName(QStringLiteral("contextBar"));
+        m_contextBar->setFrameShape(QFrame::StyledPanel);
+        m_contextBar->setAutoFillBackground(true);
+        auto* row = new QHBoxLayout(m_contextBar);
+        row->setContentsMargins(3, 3, 3, 3);
+        row->setSpacing(1);
+    }
+    QLayout* row = m_contextBar->layout();
+    while (QLayoutItem* item = row->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    for (const QString& id : ids) {
+        QAction* action = command(id);
+        if (action == nullptr || !action->isEnabled()) {
+            continue;
+        }
+        auto* button = new QToolButton(m_contextBar);
+        button->setDefaultAction(action);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setIconSize(QSize(20, 20));
+        button->setAutoRaise(true);
+        connect(button, &QToolButton::triggered, this, &MainWindow::hideContextBar);
+        row->addWidget(button);
+    }
+    if (row->count() == 0) {
+        return;
+    }
+    m_contextBar->adjustSize();
+    // Up and to the right of the cursor, kept inside the view.
+    const QSize size = m_contextBar->sizeHint();
+    const int x = std::clamp(static_cast<int>(position.x()) + 14, 4,
+                             std::max(4, m_viewport->width() - size.width() - 4));
+    const int y = std::clamp(static_cast<int>(position.y()) - size.height() - 14, 4,
+                             std::max(4, m_viewport->height() - size.height() - 4));
+    m_contextBar->move(x, y);
+    m_contextBar->show();
+    m_contextBar->raise();
+}
+
 // The shortcut every command has: the user's own where there is one, else
 // the one it was made with.
 void MainWindow::applyShortcuts() {
@@ -807,6 +935,9 @@ void MainWindow::showSettings() {
     m_settings = chosen;
     m_settings.save();
     applySettings();
+    hideContextBar();
+    updateProperties();  // lengths may be shown in another unit now
+    m_viewport->update();
     if (remesh) {
         rebuildModel(false);
     }
@@ -1406,9 +1537,9 @@ void MainWindow::updateProperties() {
             QDoubleSpinBox* spin = makeSpin(circle.radius * 2.0, parent);
             m_properties->addRow(tr("Diameter:"), spin);
             m_properties->addRow(tr("Centre X:"),
-                                 new QLabel(QString::number(circle.center.x, 'f', 3) + " mm", parent));
+                                 new QLabel(Units::format(circle.center.x) + " " + Units::suffix(), parent));
             m_properties->addRow(tr("Centre Y:"),
-                                 new QLabel(QString::number(circle.center.y, 'f', 3) + " mm", parent));
+                                 new QLabel(Units::format(circle.center.y) + " " + Units::suffix(), parent));
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
                 later([this, entity, value] { setEntitySize(entity, value); });
             });
@@ -1519,8 +1650,9 @@ void MainWindow::updateProperties() {
         return;
     }
     const FeatureId id = feature->id;
-    const auto numberRow = [&](const QString& label, const char* key, double fallback) {
-        QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, fallback), parent);
+    const auto numberRow = [&](const QString& label, const char* key, double fallback,
+                               bool length = true) {
+        QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, fallback), parent, length);
         m_properties->addRow(label, spin);
         const std::string name = key;
         connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id, name](double value) {
@@ -1552,27 +1684,27 @@ void MainWindow::updateProperties() {
             flagRow(tr("Reverse direction"), ctrl3d::geom::kParamFlip);
             break;
         case FeatureType::Revolve:
-            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0);
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0, false);
             flagRow(tr("Remove material"), ctrl3d::geom::kParamRevolveCut);
             flagRow(tr("Reverse direction"), ctrl3d::geom::kParamFlip);
             flagRow(tr("Symmetric"), ctrl3d::geom::kParamSymmetric);
             break;
         case FeatureType::LinearPattern:
-            numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0);
+            numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0, false);
             numberRow(tr("Spacing:"), ctrl3d::geom::kParamSpacing, 10.0);
             if (feature->params.count(ctrl3d::geom::kParamCount2) != 0) {
-                numberRow(tr("Count in 2nd direction:"), ctrl3d::geom::kParamCount2, 1.0);
+                numberRow(tr("Count in 2nd direction:"), ctrl3d::geom::kParamCount2, 1.0, false);
                 numberRow(tr("Spacing in 2nd direction:"), ctrl3d::geom::kParamSpacing2, 10.0);
             }
             note(tr("Repeated features: %1").arg(feature->sources.size()));
             break;
         case FeatureType::CircularPattern:
-            numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0);
-            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0);
+            numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0, false);
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0, false);
             note(tr("Repeated features: %1").arg(feature->sources.size()));
             break;
         case FeatureType::Draft:
-            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 3.0);
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 3.0, false);
             note(feature->faces.empty() ? tr("Tilts every side face")
                                         : tr("Tilted faces: %1").arg(feature->faces.size()));
             break;
@@ -2151,11 +2283,24 @@ void MainWindow::pickForMate() {
     mate.b = *anchor;
     if (mate.type == Mate::Type::Distance) {
         bool accepted = false;
-        mate.distance = QInputDialog::getDouble(this, tr("Distance"), tr("Distance of the faces (mm):"),
-                                                10.0, 0.0, 1000000.0, 3, &accepted);
+        mate.distance = askLength(this, tr("Distance"), tr("Distance of the faces (mm):"),
+                                                10.0, 0.0, 1000000.0, &accepted);
         if (!accepted) {
             m_pendingMate = {};
             return;
+        }
+    }
+    if (mate.type == Mate::Type::Coincident) {
+        // Faces can sit on each other or a gap apart: zero keeps them together.
+        bool accepted = false;
+        mate.distance = askLength(this, tr("Coincident"), tr("Gap between the faces (mm, 0 = touching):"),
+                                  0.0, 0.0, 1000000.0, &accepted);
+        if (!accepted) {
+            m_pendingMate = {};
+            return;
+        }
+        if (mate.distance > 0.0) {
+            mate.type = Mate::Type::Distance;
         }
     }
     if (mate.type == Mate::Type::Angle) {
@@ -2292,10 +2437,11 @@ void MainWindow::moveComponent() {
     QDoubleSpinBox* offsets[3];
     const QString labels[3] = {tr("By X (mm):"), tr("By Y (mm):"), tr("By Z (mm):")};
     for (int axis = 0; axis < 3; ++axis) {
-        offsets[axis] = new QDoubleSpinBox(&dialog);
+        offsets[axis] = new LengthSpin(&dialog);
         offsets[axis]->setRange(-1e6, 1e6);
-        offsets[axis]->setDecimals(3);
-        form->addRow(labels[axis], offsets[axis]);
+        offsets[axis]->setValue(0.0);
+        // The field shows the unit, so the label need not.
+        form->addRow(QString(labels[axis]).replace(QStringLiteral(" (mm)"), QString()), offsets[axis]);
     }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -2444,17 +2590,24 @@ void MainWindow::componentProperties() {
                 }
             });
         };
-        if (mate->type == ctrl3d::core::Mate::Type::Distance) {
-            QDoubleSpinBox* spin = makeSpin(std::max(mate->distance, 0.001), parent);
+        if (mate->type == ctrl3d::core::Mate::Type::Distance ||
+            mate->type == ctrl3d::core::Mate::Type::Coincident) {
+            // One field for both: faces that touch are a gap of zero.
+            const bool apart = mate->type == ctrl3d::core::Mate::Type::Distance;
+            QDoubleSpinBox* spin = makeSpin(1.0, parent);
             spin->setRange(0.0, 1e6);
-            spin->setValue(mate->distance);
+            spin->setValue(apart ? mate->distance : 0.0);
             m_properties->addRow(tr("Distance:"), spin);
             connect(spin, &QDoubleSpinBox::valueChanged, this, [change](double value) {
-                change([value](ctrl3d::core::Mate& each) { each.distance = value; });
+                change([value](ctrl3d::core::Mate& each) {
+                    each.distance = value;
+                    each.type = value > 0.0 ? ctrl3d::core::Mate::Type::Distance
+                                            : ctrl3d::core::Mate::Type::Coincident;
+                });
             });
         }
         if (mate->type == ctrl3d::core::Mate::Type::Angle) {
-            QDoubleSpinBox* spin = makeSpin(std::max(mate->angle, 0.001), parent);
+            QDoubleSpinBox* spin = makeSpin(std::max(mate->angle, 0.001), parent, false);
             spin->setRange(0.0, 180.0);
             spin->setValue(mate->angle);
             m_properties->addRow(tr("Angle (°):"), spin);
@@ -2935,8 +3088,8 @@ void MainWindow::filletSketchCorner() {
         return;
     }
     bool accepted = false;
-    const double radius = QInputDialog::getDouble(this, tr("Corner Fillet"), tr("Radius (mm):"),
-                                                  5.0, 0.001, 1000000.0, 3, &accepted);
+    const double radius = askLength(this, tr("Corner Fillet"), tr("Radius (mm):"),
+                                                  5.0, 0.001, 1000000.0, &accepted);
     if (!accepted) {
         return;
     }
@@ -3014,9 +3167,8 @@ void MainWindow::offsetSketch() {
         return;
     }
     bool accepted = false;
-    const double distance = QInputDialog::getDouble(
-        this, tr("Offset"), tr("Distance (mm, negative = inwards):"), 2.0, -100000.0, 100000.0, 3,
-        &accepted);
+    const double distance = askLength(
+        this, tr("Offset"), tr("Distance (mm, negative = inwards):"), 2.0, -100000.0, 100000.0, &accepted);
     if (!accepted || distance == 0.0) {
         return;
     }
@@ -3059,8 +3211,8 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
                           : dimension.type == ConstraintType::Radius ? tr("Radius (mm):")
                           : dimension.type == ConstraintType::Length ? tr("Length (mm):")
                                                                      : tr("Distance (mm):");
-    const double value = QInputDialog::getDouble(this, tr("Dimension"), label, dimension.value, 0.001,
-                                                 1000000.0, 3, &accepted);
+    const double value = askLength(this, tr("Dimension"), label, dimension.value, 0.001,
+                                                 1000000.0, &accepted);
     if (!accepted) {
         return;
     }
@@ -3079,8 +3231,8 @@ void MainWindow::editDimension(int constraintIndex) {
     Sketch sketch = *feature->sketch;
     SketchConstraint& dimension = sketch.constraints[static_cast<std::size_t>(constraintIndex)];
     bool accepted = false;
-    const double value = QInputDialog::getDouble(this, tr("Dimension"), tr("Value (mm):"),
-                                                 dimension.value, 0.001, 1000000.0, 3, &accepted);
+    const double value = askLength(this, tr("Dimension"), tr("Value (mm):"),
+                                                 dimension.value, 0.001, 1000000.0, &accepted);
     if (accepted) {
         dimension.value = value;
         commitSketch(std::move(sketch));
@@ -3278,8 +3430,10 @@ void MainWindow::sweep(bool cut) {
 
 // Measure: what is selected in the view, or the whole body when nothing is.
 void MainWindow::measureSelection() {
-    const auto number = [](double value, int decimals = 3) {
-        return QLocale().toString(value, 'f', decimals);
+    // Numbers in the unit of the settings: a length, an area (power 2), a volume (power 3).
+    const auto number = [](double value, int decimals = 3, int power = 1) {
+        return Units::format(value, power, Units::system() == Units::System::Imperial ? decimals + 1
+                                                                                       : decimals);
     };
     QStringList lines;
     const ctrl3d::geom::Measurement measured = ctrl3d::geom::measure(
@@ -3290,7 +3444,7 @@ void MainWindow::measureSelection() {
         lines << tr("Total length of %1 edges: %2 mm").arg(measured.edges).arg(number(measured.edgeLength));
     }
     if (measured.hasFace) {
-        lines << tr("Area: %1 mm²").arg(number(measured.faceArea, 2));
+        lines << tr("Area: %1 mm²").arg(number(measured.faceArea, 2, 2));
     }
     if (measured.distance) {
         lines << (measured.hasFace ? tr("Smallest distance of the edge from the face: %1 mm")
@@ -3304,8 +3458,8 @@ void MainWindow::measureSelection() {
             return;
         }
         const ctrl3d::geom::ShapeProperties body = m_kernel->properties(m_shape);
-        lines << tr("Volume: %1 mm³").arg(number(body.volume, 2))
-              << tr("Surface: %1 mm²").arg(number(body.area, 2))
+        lines << tr("Volume: %1 mm³").arg(number(body.volume, 2, 3))
+              << tr("Surface: %1 mm²").arg(number(body.area, 2, 2))
               << tr("Centre of mass: X %1  Y %2  Z %3 mm")
                      .arg(number(body.center[0]), number(body.center[1]), number(body.center[2]))
               << tr("Mass: %1")
@@ -3313,6 +3467,9 @@ void MainWindow::measureSelection() {
     } else {
         lines << tr("Curved edges and faces are measured on the displayed mesh and come out "
                     "slightly short.");
+    }
+    for (QString& line : lines) {
+        line = Units::retag(line);
     }
     statusBar()->showMessage(lines.front(), 10000);
     QMessageBox::information(this, tr("Measurement"), lines.join(QLatin1Char('\n')));
@@ -3351,11 +3508,9 @@ bool MainWindow::askHole(std::map<std::string, double>& params) {
     }
     form->addRow(tr("For screw:"), screw);
     const auto spin = [&](double shown, double high) {
-        auto* box = new QDoubleSpinBox(&dialog);
+        auto* box = new LengthSpin(&dialog);
         box->setRange(0.01, high);
-        box->setDecimals(3);
         box->setValue(shown);
-        box->setSuffix(QStringLiteral(" mm"));
         return box;
     };
     auto* diameter = spin(value(ctrl3d::geom::kParamDiameter, 6.6), 10000.0);
@@ -3618,8 +3773,8 @@ void MainWindow::addShell() {
         return;
     }
     bool accepted = false;
-    const double thickness = QInputDialog::getDouble(this, tr("Shell"), tr("Wall thickness (mm):"),
-                                                     2.0, 0.001, 10000.0, 3, &accepted);
+    const double thickness = askLength(this, tr("Shell"), tr("Wall thickness (mm):"),
+                                                     2.0, 0.001, 10000.0, &accepted);
     if (!accepted) {
         return;
     }
@@ -3658,10 +3813,10 @@ void MainWindow::addReferencePlane() {
         return;
     }
     bool accepted = false;
-    const double distance = QInputDialog::getDouble(
+    const double distance = askLength(
         this, tr("Reference Plane"), tr("Distance from the selected plane (mm, negative = the "
                                           "other way):"),
-        10.0, -100000.0, 100000.0, 3, &accepted);
+        10.0, -100000.0, 100000.0, &accepted);
     if (!accepted) {
         return;
     }
@@ -3838,8 +3993,9 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         form->addRow(tr("Direction:"), direction);
         count = spin(value(ctrl3d::geom::kParamCount, 3), 1, 1000, 0);
         form->addRow(tr("Count (with the original):"), count);
-        spacing = spin(value(ctrl3d::geom::kParamSpacing, 20), -100000, 100000, 3);
-        spacing->setSuffix(QStringLiteral(" mm"));
+        spacing = new LengthSpin(&dialog);
+        spacing->setRange(-100000, 100000);
+        spacing->setValue(value(ctrl3d::geom::kParamSpacing, 20));
         form->addRow(tr("Spacing (negative = the other way):"), spacing);
         const bool hasSecond = value(ctrl3d::geom::kParamCount2, 1) > 1.5;
         second = new QComboBox(&dialog);
@@ -3852,8 +4008,9 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         form->addRow(tr("Second direction:"), second);
         count2 = spin(hasSecond ? value(ctrl3d::geom::kParamCount2, 2) : 2, 2, 1000, 0);
         form->addRow(tr("Count in 2nd direction:"), count2);
-        spacing2 = spin(value(ctrl3d::geom::kParamSpacing2, 20), -100000, 100000, 3);
-        spacing2->setSuffix(QStringLiteral(" mm"));
+        spacing2 = new LengthSpin(&dialog);
+        spacing2->setRange(-100000, 100000);
+        spacing2->setValue(value(ctrl3d::geom::kParamSpacing2, 20));
         form->addRow(tr("Spacing in 2nd direction:"), spacing2);
     } else if (!mirror) {
         if (editing) {
@@ -4024,10 +4181,10 @@ void MainWindow::blend(bool bevel) {
     }
 
     bool accepted = false;
-    const double size = QInputDialog::getDouble(
+    const double size = askLength(
         this, bevel ? tr("Chamfer") : tr("Fillet"),
         bevel ? tr("Chamfer size (mm):") : tr("Fillet radius (mm):"), 2.0, 0.001,
-        10000.0, 3, &accepted);
+        10000.0, &accepted);
     if (!accepted) {
         return;
     }
