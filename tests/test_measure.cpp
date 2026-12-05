@@ -88,11 +88,13 @@ TEST_CASE("one edge or face reads its length, diameter, radius or area") {
     REQUIRE(diameter);
     CHECK(diameter->kind == Reading::Kind::Diameter);
     CHECK(diameter->value == Approx(10.0).epsilon(1e-4));
+    CHECK(diameter->along == Approx(10.0 * 3.14159265358979).epsilon(1e-4));
 
     const auto radius = measureOne(mesh, edge(13));
     REQUIRE(radius);
     CHECK(radius->kind == Reading::Kind::Radius);
     CHECK(radius->value == Approx(8.0).epsilon(1e-4));
+    CHECK(radius->along == Approx(4.0 * 3.14159265358979).epsilon(1e-4));
     CHECK(radius->from[0] == Approx(0.0).margin(1e-3));
 
     const auto area = measureOne(mesh, face(1));

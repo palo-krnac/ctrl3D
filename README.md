@@ -68,7 +68,10 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
    - dva body: vodorovná alebo zvislá vzdialenosť, keď text položíš nad, pod alebo vedľa nich, a priama (šikmá) vzdialenosť, keď ho položíš medzi ne;
    - dve rovnobežné čiary, alebo čiara a bod: vzdialenosť kolmo na čiaru;
    - dve rôznobežné čiary: uhol; ktorý zo štyroch, určí miesto, kam položíš text;
-   - kružnica alebo oblúk s niečím ďalším: meria sa od stredu.
+   - kružnica alebo oblúk s niečím ďalším: meria sa od stredu;
+   - šikmá čiara sama: text vedľa nej dá jej dĺžku, text nad ňou alebo pod ňou vodorovný rozmer, text naboku zvislý rozmer.
+
+   Text kóty sa dá nástrojom **Výber** chytiť a presunúť; dvojklik naň zmení hodnotu.
 
    Prvá kóta v novom diele prispôsobí celú skicu zadanému rozmeru a zobrazí ju na celé okno, takže nezáleží na tom, v akej veľkosti si tvar nakreslil. Vypína sa v nastaveniach (Skica).
 4. Ukonči skicu. Ostane vybraná, takže stačí kliknúť na **Vysunutie** a zadať výšku.
@@ -85,6 +88,8 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
    **Na čiaru** pritiahne bližší koniec prvej vybranej čiary na druhú čiaru (alebo jej predĺženie) a drží ho tam. Rovnakú väzbu dostane aj koniec, ktorý vznikol orezaním o čiaru, takže pri pohybe tej čiary ide s ňou.
    Ďalšie nástroje skice: **Drážka** (dva stredy a šírka), **Odsadenie** (kópia uzavretého obrysu v zadanej vzdialenosti von alebo dnu), **Zrkadliť skicu** (všetko okolo vybranej čiary) a **Konštrukčná čiara** (vybraná čiara sa kreslí bodkočiarkovane, nie je súčasťou profilu a hodí sa ako os zrkadlenia alebo rotácie).
 8. Skica na ploche modelu: rohy modelu a stredy dier v rovine skice sú zobrazené ako malé štvorčeky. Dá sa na ne prichytiť a **Inteligentnou kótou** okótovať vzdialenosť od nich (klik na štvorček, klik na bod skice).
+   Kótovať sa dá aj od **rovných hrán modelu**: s Inteligentnou kótou prejdi na hranu (zvýrazní sa čiarkovane), klikni na ňu a potom na bod, kružnicu alebo čiaru skice. Bod a kružnica dostanú vzdialenosť kolmo na hranu, rovnobežná čiara tiež, rôznobežná čiara uhol. Hrana sa berie tak, ako sa premieta do roviny skice, takže funguje aj hrana pod skicou alebo nad ňou. Kóta si polohu hrany zapamätá; keď sa model neskôr zmení, kóta sa za hranou neposunie.
+   Pri skici na telese ukáže „Zobraziť všetko“ teleso aj skicu.
    Skica ide na ktorúkoľvek rovnú plochu, aj šikmú: pohľad sa natočí kolmo na ňu, os X skice beží vodorovne a os Y stúpa po ploche. **Referenčná rovina** vytvorí rovinu rovnobežnú s vybranou plochou alebo s rovinou vybranou v strome, v zadanej vzdialenosti; v okne je nakreslená čiarkovane. Vyber ju v strome a daj **Skica**. Skica si polohu roviny skopíruje, takže neskorší posun roviny ju už nepresunie.
    Dvojklik na Vysunutie, Odobratie, Rotáciu, pole alebo Zrkadlenie v strome otvorí to isté okno ako pri vytvorení, takže sa dá zmeniť aj os rotácie, smer poľa či rovina zrkadlenia.
    Keď v strome vyberieš Zaoblenie alebo Skosenie, plochy, ktoré vytvorilo, sa na modeli zvýraznia rovnako ako pri vysunutí a odobratí.
@@ -96,7 +101,7 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
 **Základné roviny** zmiznú z obrazu, len čo má diel skicu alebo teleso. Znova sa ukážu, kým je niektorá z nich vybraná v strome. Vypína sa v nastaveniach (Zobrazenie).
 
-**Meranie na modeli**: **Inteligentná kóta** mimo skice (karta Skica alebo Vyhodnotenie, kláves D) meria priamo diel alebo zostavu. Klik na hranu ukáže jej dĺžku, pri kruhovej hrane priemer alebo polomer; klik na plochu jej obsah. Druhý klik na roh, hranu alebo plochu ukáže vzdialenosť medzi nimi (aj rozdiely v X, Y a Z v stavovom riadku), pri rôznobežných plochách alebo hranách uhol. Kruhová hrana sa meria od stredu, takže rozstup dier vyjde od osi po os; rovnobežné hrany a plochy dávajú kolmú vzdialenosť. Namerané kóty ostávajú v obraze; Esc ich postupne zruší a ukončí meranie.
+**Meranie na modeli**: **Inteligentná kóta** mimo skice (karta Skica alebo Vyhodnotenie, kláves D) meria priamo diel alebo zostavu. Klik na hranu ukáže jej dĺžku, pri kruhovej hrane priemer alebo polomer; klik na plochu jej obsah. Druhý klik na roh, hranu alebo plochu ukáže vzdialenosť medzi nimi (aj rozdiely v X, Y a Z v stavovom riadku), pri rôznobežných plochách alebo hranách uhol. Pri kruhovej hrane ukáže stavový riadok aj obvod alebo dĺžku oblúka. Kruhová hrana sa meria od stredu, takže rozstup dier vyjde od osi po os; rovnobežné hrany a plochy dávajú kolmú vzdialenosť. Namerané kóty ostávajú v obraze; Esc ich postupne zruší a ukončí meranie.
 
 **Export STL** (Súbor > Exportovať STL pre 3D tlač) zapíše diel alebo zostavu ako binárny súbor STL v milimetroch. Teleso sa pre tlač delí na trojuholníky jemnejšie než pre obrazovku.
 

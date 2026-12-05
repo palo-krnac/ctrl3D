@@ -51,6 +51,9 @@ struct Reading {
     // True when the value comes from the facets of something curved and so
     // runs slightly short.
     bool approximate = false;
+    // Diameter and Radius only: the length along the round edge itself, the
+    // circumference or the length of the arc.
+    double along = 0.0;
 };
 
 // One thing on its own: the length of an edge, the diameter or radius of a

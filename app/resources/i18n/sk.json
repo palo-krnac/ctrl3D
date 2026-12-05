@@ -507,9 +507,10 @@
  "   ·   click a second corner, edge or face for the distance": "   ·   klikni na druhý roh, hranu alebo plochu a ukáže sa vzdialenosť",
  "Measure: click a second corner, an edge or a face.": "Meranie: klikni na druhý roh, hranu alebo plochu.",
  "Length: %1": "Dĺžka: %1",
- "Diameter: %1": "Priemer: %1",
- "Radius: %1": "Polomer: %1",
  "Area: %1": "Plocha: %1",
  "Angle: %1": "Uhol: %1",
- "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Vzdialenosť: %1   ΔX %2   ΔY %3   ΔZ %4"
+ "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Vzdialenosť: %1   ΔX %2   ΔY %3   ΔZ %4",
+ "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Kóta od hrany modelu: klikni na bod, čiaru alebo kružnicu skice.",
+ "Diameter: %1   ·   circumference %2": "Priemer: %1   ·   obvod %2",
+ "Radius: %1   ·   arc length %2": "Polomer: %1   ·   dĺžka oblúka %2"
 }

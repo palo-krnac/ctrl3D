@@ -507,9 +507,10 @@
  "   ·   click a second corner, edge or face for the distance": "   ·   kattintson egy második sarokra, élre vagy lapra a távolsághoz",
  "Measure: click a second corner, an edge or a face.": "Mérés: kattintson egy második sarokra, élre vagy lapra.",
  "Length: %1": "Hossz: %1",
- "Diameter: %1": "Átmérő: %1",
- "Radius: %1": "Sugár: %1",
  "Area: %1": "Terület: %1",
  "Angle: %1": "Szög: %1",
- "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Távolság: %1   ΔX %2   ΔY %3   ΔZ %4"
+ "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Távolság: %1   ΔX %2   ΔY %3   ΔZ %4",
+ "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Méret a modell egy élétől: kattintson a vázlat egy pontjára, vonalára vagy körére.",
+ "Diameter: %1   ·   circumference %2": "Átmérő: %1   ·   kerület %2",
+ "Radius: %1   ·   arc length %2": "Sugár: %1   ·   ívhossz %2"
 }

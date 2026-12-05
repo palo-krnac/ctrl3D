@@ -195,11 +195,14 @@ private:
     void dimensionClick(const QPointF& pos);
     // What the dimension tool was pointed at.
     struct DimensionPick {
-        enum class Kind { Point, Line, Circle, Arc };
+        // Edge is a straight edge of the model, as it falls on the sketch plane.
+        enum class Kind { Point, Line, Circle, Arc, Edge };
         Kind kind = Kind::Point;
         ctrl3d::core::PointRef point;  // Point only
         int index = -1;                // line, circle or arc
+        ctrl3d::core::SketchLine edge; // Edge only, sketch coordinates
     };
+    int modelLineAt(const QPointF& pos) const;
     std::optional<DimensionPick> dimensionPickAt(const QPointF& pos) const;
     // The dimension of one thing (length, diameter, radius), or of two
     // (distance, distance from a line, angle). Nothing when there is none.
@@ -258,6 +261,10 @@ private:
     std::vector<float> m_edgeLines;  // visible model edges, widget pixels, x1 y1 x2 y2
     std::vector<int> m_markedFaces;
     std::vector<ctrl3d::core::Point2> m_modelPoints;
+    // Straight edges of the model as they fall on the sketch plane: the
+    // dimension tool measures from them.
+    std::vector<ctrl3d::core::SketchLine> m_modelLines;
+    int m_hoverModelLine = -1;  // under the cursor of the dimension tool
     bool m_frameDirty = true;
     int m_factor = 2;          // render scale: 2 smooths edges, 1 is faster
     float m_frameFactor = 2.0f;  // scale the current picture was rendered at
@@ -338,7 +345,7 @@ private:
 
     // Geometry being dragged with the Select tool.
     struct Drag {
-        enum class Kind { None, Point, Line, Circle };
+        enum class Kind { None, Point, Line, Circle, Label };  // Label: the text of a dimension
         Kind kind = Kind::None;
         ctrl3d::core::PointRef point;
         int index = -1;
