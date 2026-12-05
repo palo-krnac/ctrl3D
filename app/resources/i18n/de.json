@@ -461,5 +461,11 @@
  "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Versatz: mit dem Werkzeug Auswahl eine Linie, einen Bogen oder einen Kreis einer geschlossenen Kontur anklicken.",
  "What is selected is not part of a closed outline.": "Die Auswahl gehört zu keiner geschlossenen Kontur.",
  "Distance (mm, negative = inwards):": "Abstand (mm, negativ = nach innen):",
- "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Die Kontur lässt sich nicht so weit versetzen, oder sie hat eine scharfe Ecke an einem Bogen."
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Die Kontur lässt sich nicht so weit versetzen, oder sie hat eine scharfe Ecke an einem Bogen.",
+ "Draft": "Formschräge",
+ "Tilt the side faces for moulding: select the flat face they stand on and enter the angle": "Seitenflächen zum Entformen neigen: die ebene Fläche wählen, auf der sie stehen, und den Winkel eingeben",
+ "Tilts every side face": "Neigt alle Seitenflächen",
+ "Tilted faces: %1": "Geneigte Flächen: %1",
+ "First click the flat face the side faces stand on, for example the bottom.": "Zuerst die ebene Fläche anklicken, auf der die Seitenflächen stehen, zum Beispiel den Boden.",
+ "Angle (°, negative = outwards):": "Winkel (°, negativ = nach außen):"
 }

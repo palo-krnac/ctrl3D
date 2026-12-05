@@ -323,6 +323,11 @@ QWidget* MainWindow::buildRibbon() {
                                         "selected sketch"));
     connect(holeAction, &QAction::triggered, this, &MainWindow::addHole);
     features->addAction(holeAction);
+    QAction* draftAction = makeAction("draft", "draft", tr("Draft"),
+                                      tr("Tilt the side faces for moulding: select the flat face they "
+                                         "stand on and enter the angle"));
+    connect(draftAction, &QAction::triggered, this, &MainWindow::addDraft);
+    features->addAction(draftAction);
     QAction* shellAction = makeAction("shell", "box", tr("Shell"),                     // placeholder
                                       tr("Hollow the body: the selected face is opened and walls "
                                          "of the given thickness remain"));
@@ -1198,6 +1203,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Shell", tr("Shell")},
                      {"Hole", tr("Hole")},
                      {"Sweep", tr("Sweep")},
+                     {"Draft", tr("Draft")},
                      {"Loft", tr("Loft")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
@@ -1252,6 +1258,7 @@ void MainWindow::refreshTree() {
             case FeatureType::Mirror:  item->setIcon(0, Icons::get("flip-vertical")); break;
             case FeatureType::Shell:   item->setIcon(0, Icons::get("box")); break;
             case FeatureType::Hole:    item->setIcon(0, Icons::get("hole")); break;
+            case FeatureType::Draft:   item->setIcon(0, Icons::get("draft")); break;
             case FeatureType::Sweep:   item->setIcon(0, Icons::get("sweep")); break;
             case FeatureType::Loft:    item->setIcon(0, Icons::get("loft")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
@@ -1563,6 +1570,11 @@ void MainWindow::updateProperties() {
             numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0);
             numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0);
             note(tr("Repeated features: %1").arg(feature->sources.size()));
+            break;
+        case FeatureType::Draft:
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 3.0);
+            note(feature->faces.empty() ? tr("Tilts every side face")
+                                        : tr("Tilted faces: %1").arg(feature->faces.size()));
             break;
         case FeatureType::Sweep:
             flagRow(tr("Remove material"), ctrl3d::geom::kParamRevolveCut);
@@ -3557,6 +3569,38 @@ void MainWindow::addHole() {
     const FeatureId featureId = added->featureId();
     refreshAll(true);
     selectFeature(featureId, false);
+}
+
+// Draft: the side faces lean inwards from the selected flat face.
+void MainWindow::addDraft() {
+    if (isAssembly()) {
+        return;
+    }
+    if (m_shape.isNull()) {
+        statusBar()->showMessage(tr("The model has no body yet."), 5000);
+        return;
+    }
+    const int face = m_viewport->selectedFace();
+    const auto anchor = face >= 0 ? ctrl3d::geom::faceAnchor(m_viewport->mesh(), face) : std::nullopt;
+    if (!anchor || anchor->kind != ctrl3d::core::MateAnchor::Kind::Plane) {
+        statusBar()->showMessage(
+            tr("First click the flat face the side faces stand on, for example the bottom."), 7000);
+        return;
+    }
+    bool accepted = false;
+    const double angle = QInputDialog::getDouble(
+        this, tr("Draft"), tr("Angle (°, negative = outwards):"), 3.0, -80.0, 80.0, 2, &accepted);
+    if (!accepted || angle == 0.0) {
+        return;
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(
+        FeatureType::Draft, "",
+        std::map<std::string, double>{{ctrl3d::geom::kParamAngle, angle},
+                                      {ctrl3d::geom::kParamNeutral, static_cast<double>(face)}});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    if (execute(std::move(command))) {
+        selectFeature(added->featureId(), false);
+    }
 }
 
 // Shell: the body is hollowed and opened at the selected face.

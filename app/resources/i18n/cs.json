@@ -461,5 +461,11 @@
  "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Odsazení: nástrojem Výběr klikni na čáru, oblouk nebo kružnici uzavřeného obrysu.",
  "What is selected is not part of a closed outline.": "To, co je vybráno, není součástí uzavřeného obrysu.",
  "Distance (mm, negative = inwards):": "Vzdálenost (mm, záporná = dovnitř):",
- "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Obrys nelze odsadit tak daleko, nebo má ostrý roh u oblouku."
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Obrys nelze odsadit tak daleko, nebo má ostrý roh u oblouku.",
+ "Draft": "Úkos",
+ "Tilt the side faces for moulding: select the flat face they stand on and enter the angle": "Sklonit boční plochy pro odformování: vyber rovnou plochu, na které stojí, a zadej úhel",
+ "Tilts every side face": "Sklání všechny boční plochy",
+ "Tilted faces: %1": "Skloněné plochy: %1",
+ "First click the flat face the side faces stand on, for example the bottom.": "Nejprve klikni na rovnou plochu, na které boční plochy stojí, například dno.",
+ "Angle (°, negative = outwards):": "Úhel (°, záporný = ven):"
 }

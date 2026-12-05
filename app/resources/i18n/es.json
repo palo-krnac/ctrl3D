@@ -461,5 +461,11 @@
  "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Equidistancia: con la herramienta Seleccionar haga clic en una línea, un arco o un círculo de un contorno cerrado.",
  "What is selected is not part of a closed outline.": "Lo seleccionado no forma parte de un contorno cerrado.",
  "Distance (mm, negative = inwards):": "Distancia (mm, negativa = hacia dentro):",
- "The outline cannot be offset that far, or it has a sharp corner at an arc.": "El contorno no se puede desplazar tanto, o tiene una esquina viva en un arco."
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "El contorno no se puede desplazar tanto, o tiene una esquina viva en un arco.",
+ "Draft": "Ángulo de salida",
+ "Tilt the side faces for moulding: select the flat face they stand on and enter the angle": "Inclinar las caras laterales para el desmoldeo: seleccione la cara plana sobre la que se apoyan e introduzca el ángulo",
+ "Tilts every side face": "Inclina todas las caras laterales",
+ "Tilted faces: %1": "Caras inclinadas: %1",
+ "First click the flat face the side faces stand on, for example the bottom.": "Primero haga clic en la cara plana sobre la que se apoyan las caras laterales, por ejemplo el fondo.",
+ "Angle (°, negative = outwards):": "Ángulo (°, negativo = hacia fuera):"
 }
