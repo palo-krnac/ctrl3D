@@ -145,6 +145,59 @@ bool Document::restoreComponents(std::vector<Component> components) {
     return true;
 }
 
+const Mate* Document::findMate(MateId id) const {
+    for (const Mate& mate : m_mates) {
+        if (mate.id == id) {
+            return &mate;
+        }
+    }
+    return nullptr;
+}
+
+bool Document::setAssembly(std::vector<Component> components, std::vector<Mate> mates) {
+    for (std::size_t i = 0; i < components.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (components[i].id != 0 && components[i].id == components[j].id) {
+                return false;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < mates.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (mates[i].id != 0 && mates[i].id == mates[j].id) {
+                return false;
+            }
+        }
+    }
+    for (const Component& component : components) {
+        m_nextComponentId = std::max(m_nextComponentId, component.id + 1);
+    }
+    for (Component& component : components) {
+        if (component.id == 0) {
+            component.id = m_nextComponentId++;
+        }
+    }
+    for (const Mate& mate : mates) {
+        m_nextMateId = std::max(m_nextMateId, mate.id + 1);
+    }
+    for (Mate& mate : mates) {
+        if (mate.id == 0) {
+            mate.id = m_nextMateId++;
+        }
+        if (mate.name.empty()) {
+            const char* base = mate.type == Mate::Type::Concentric ? "Concentric"
+                               : mate.type == Mate::Type::Distance ? "Distance" : "Coincident";
+            mate.name = base + std::to_string(mate.id);
+        }
+    }
+    if (!(components == m_components) || !(mates == m_mates)) {
+        m_components = std::move(components);
+        m_mates = std::move(mates);
+        m_modified = true;
+    }
+    return true;
+}
+
 void Document::setAppearance(Appearance appearance) {
     if (!(appearance == m_appearance)) {
         m_appearance = std::move(appearance);

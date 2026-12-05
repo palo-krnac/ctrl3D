@@ -159,6 +159,49 @@ struct Server::Impl {
         return result;
     }
 
+    static json anchorJson(const core::MateAnchor& anchor) {
+        return {{"component", anchor.component},
+                {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
+                {"point", anchor.point},
+                {"direction", anchor.direction}};
+    }
+
+    static json mateJson(const core::Mate& mate) {
+        return {{"id", mate.id},
+                {"name", mate.name},
+                {"type", mate.type == core::Mate::Type::Concentric ? "Concentric"
+                         : mate.type == core::Mate::Type::Distance ? "Distance" : "Coincident"},
+                {"a", anchorJson(mate.a)},
+                {"b", anchorJson(mate.b)},
+                {"distance", mate.distance},
+                {"aligned", mate.aligned},
+                {"suppressed", mate.suppressed}};
+    }
+
+    core::MateAnchor readAnchor(const json& value, core::MateAnchor::Kind kind) const {
+        if (!value.is_object() || !value.contains("component") ||
+            !value["component"].is_number_unsigned() || !value.contains("point") ||
+            !value.contains("direction") || !value["point"].is_array() ||
+            value["point"].size() != 3 || !value["direction"].is_array() ||
+            value["direction"].size() != 3) {
+            throw ParamError("a mate side needs 'component', 'point' [x,y,z] and 'direction' [x,y,z]");
+        }
+        core::MateAnchor anchor;
+        anchor.kind = kind;
+        anchor.component = value["component"].get<core::ComponentId>();
+        if (document.findComponent(anchor.component) == nullptr) {
+            throw ToolError("No component with this id");
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (!value["point"][i].is_number() || !value["direction"][i].is_number()) {
+                throw ParamError("'point' and 'direction' must be numbers");
+            }
+            anchor.point[i] = value["point"][i].get<double>();
+            anchor.direction[i] = value["direction"][i].get<double>();
+        }
+        return anchor;
+    }
+
     const core::Component& requireComponent(const json& args) const {
         if (!args.contains("id") || !args["id"].is_number_unsigned()) {
             throw ParamError("'id' must be a component id");
@@ -304,6 +347,13 @@ struct Server::Impl {
                 {"type", type},
                 {"units", "mm"},
                 {"material", document.appearance().material},
+                {"mates", [this] {
+                     json list = json::array();
+                     for (const core::Mate& mate : document.mates()) {
+                         list.push_back(mateJson(mate));
+                     }
+                     return list;
+                 }()},
                 {"components", [this] {
                      json list = json::array();
                      for (const core::Component& component : document.components()) {
@@ -838,6 +888,82 @@ struct Server::Impl {
                     return componentJson(*document.findComponent(id));
                 });
         }
+
+        add("add_mate",
+            "Adds a mate between two components and moves the free ones so that it holds. "
+            "'type' is Coincident (two flat faces in one plane, facing each other), Distance "
+            "(the same, 'distance' mm apart) or Concentric (two round faces on one axis). Each "
+            "side gives the component id and, in the component's own coordinates, a point and "
+            "a direction: the outward normal of the flat face, or the direction of the axis. "
+            "'aligned' makes flat faces look the same way. Fails when the mates cannot all "
+            "hold. Undoable.",
+            objectSchema({{"type", {{"type", "string"}, {"enum", {"Coincident", "Distance", "Concentric"}}}},
+                          {"a", {{"type", "object"}}},
+                          {"b", {{"type", "object"}}},
+                          {"distance", {{"type", "number"}}},
+                          {"aligned", {{"type", "boolean"}}}},
+                         {"type", "a", "b"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) {
+                    throw ToolError("The open document is not an assembly");
+                }
+                const std::string type = args.value("type", std::string());
+                core::Mate mate;
+                if (type == "Coincident") {
+                    mate.type = core::Mate::Type::Coincident;
+                } else if (type == "Distance") {
+                    mate.type = core::Mate::Type::Distance;
+                } else if (type == "Concentric") {
+                    mate.type = core::Mate::Type::Concentric;
+                } else {
+                    throw ParamError("'type' must be Coincident, Distance or Concentric");
+                }
+                const auto kind = mate.type == core::Mate::Type::Concentric
+                                      ? core::MateAnchor::Kind::Axis : core::MateAnchor::Kind::Plane;
+                if (!args.contains("a") || !args.contains("b")) {
+                    throw ParamError("'a' and 'b' are required");
+                }
+                mate.a = readAnchor(args["a"], kind);
+                mate.b = readAnchor(args["b"], kind);
+                if (mate.a.component == mate.b.component) {
+                    throw ToolError("A mate needs two different components");
+                }
+                if (args.contains("distance") && args["distance"].is_number()) {
+                    mate.distance = args["distance"].get<double>();
+                }
+                if (args.contains("aligned") && args["aligned"].is_boolean()) {
+                    mate.aligned = args["aligned"].get<bool>();
+                }
+                std::vector<core::Component> components = document.components();
+                std::vector<core::Mate> mates = document.mates();
+                mates.push_back(mate);
+                std::string error;
+                if (!core::solveMates(components, mates, mate.a.component, &error)) {
+                    throw ToolError("The mate cannot hold: " + error);
+                }
+                history.execute(document, std::make_unique<core::SetAssemblyCommand>(
+                                              std::move(components), std::move(mates), "Add mate"));
+                return documentJson();
+            });
+
+        add("remove_mate", "Removes a mate from the assembly. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}}, {"id"}),
+            [this](const json& args) {
+                if (!args.contains("id") || !args["id"].is_number_unsigned() ||
+                    document.findMate(args["id"].get<core::MateId>()) == nullptr) {
+                    throw ToolError("No mate with this id");
+                }
+                const core::MateId id = args["id"].get<core::MateId>();
+                std::vector<core::Mate> mates;
+                for (const core::Mate& mate : document.mates()) {
+                    if (mate.id != id) {
+                        mates.push_back(mate);
+                    }
+                }
+                history.execute(document, std::make_unique<core::SetAssemblyCommand>(
+                                              document.components(), std::move(mates), "Remove mate"));
+                return documentJson();
+            });
 
         add("remove_component", "Removes a component from the assembly. Undoable.",
             objectSchema({{"id", {{"type", "integer"}}}}, {"id"}),

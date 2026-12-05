@@ -67,6 +67,9 @@ public:
     void setOptions(bool smoothing, bool gridSnap);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
     int selectedFace() const { return m_selectedFace; }  // -1 for none
+    // Replaces the mesh with one of the same faces, moved: the selection and
+    // the view stay. Used while components of an assembly are dragged.
+    void updateMesh(const ctrl3d::geom::Mesh& mesh);
     // Faces to tint, for the feature chosen in the tree.
     void setMarkedFaces(std::vector<int> faces);
     void refreshIcons();
@@ -117,6 +120,10 @@ signals:
     void sketchPicked(int sketchIndex, bool add);
     void sketchToolChanged();
     void selectionChanged();
+    // The left button is dragged over the model, outside a sketch: how far,
+    // in model millimetres across the screen, since the button went down.
+    void modelDragged(const QVector3D& offset);
+    void modelDragFinished();
     void statusMessage(const QString& text);
     // What draws the model: the graphics card and its load, or the processor.
     void renderInfoChanged(const QString& text);
@@ -197,6 +204,9 @@ private:
     float m_frameFactor = 2.0f;  // scale the current picture was rendered at
     bool m_fast = false;       // a coarse picture while a big model is turned
     QTimer m_settle;           // brings the full quality picture back
+    bool m_modelDrag = false;  // the left button went down on the model
+    bool m_modelDragMoved = false;
+    QPointF m_modelDragStart;
 
     bool m_gpu = false;        // OpenGL is set up and used for the model
     QString m_gpuName;         // the card OpenGL reports

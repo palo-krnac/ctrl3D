@@ -160,6 +160,22 @@ void SetComponentCommand::undo(Document& document) {
     document.setComponent(m_id, m_old);
 }
 
+bool SetAssemblyCommand::redo(Document& document) {
+    m_oldComponents = document.components();
+    m_oldMates = document.mates();
+    if (!document.setAssembly(m_components, m_mates)) {
+        return false;
+    }
+    // Keep the ids and names the document gave, so a redo repeats them.
+    m_components = document.components();
+    m_mates = document.mates();
+    return true;
+}
+
+void SetAssemblyCommand::undo(Document& document) {
+    document.setAssembly(m_oldComponents, m_oldMates);
+}
+
 bool SetAppearanceCommand::redo(Document& document) {
     if (!m_appearance.material.empty() && findMaterial(m_appearance.material) == nullptr) {
         return false;

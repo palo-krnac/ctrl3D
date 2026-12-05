@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,12 @@ struct AssemblyResult {
     double massGrams = 0.0;                      // of the parts that have a material
     std::vector<std::string> errors;
 };
+
+// What a mate can hold on to on a face of a mesh: the plane of a flat face
+// (a point on it and its outward normal) or the axis of a round one (a point
+// on the axis and its direction), in the coordinates of the mesh. The
+// component is left unset. Nothing for other kinds of faces.
+std::optional<core::MateAnchor> faceAnchor(const Mesh& mesh, int face);
 
 // Builds the picture of an assembly. Each file is loaded, built and meshed
 // once and then placed for every component that uses it; the cache lives as
