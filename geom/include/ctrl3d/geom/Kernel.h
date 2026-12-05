@@ -94,6 +94,12 @@ public:
     // list means every edge. Null shape on failure.
     virtual Shape fillet(const Shape& shape, const std::vector<int>& edges, double radius) = 0;
     virtual Shape chamfer(const Shape& shape, const std::vector<int>& edges, double distance) = 0;
+    // Hollows a solid, leaving walls 'thickness' mm thick, and opens it at the
+    // faces given by face id (see Mesh::triangleFace); at least one is
+    // needed. The walls grow inwards from the present surface, or outwards
+    // from it when 'outward'. Null shape on failure.
+    virtual Shape shell(const Shape& shape, const std::vector<int>& faces, double thickness,
+                        bool outward) = 0;
     // Volume in cubic millimetres; 0 for a null shape.
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;

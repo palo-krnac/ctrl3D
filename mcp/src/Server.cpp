@@ -116,6 +116,9 @@ struct Server::Impl {
         if (!feature.sources.empty()) {
             result["features"] = feature.sources;
         }
+        if (!feature.faces.empty()) {
+            result["faces"] = feature.faces;
+        }
         if (feature.sketch) {
             const core::Sketch& sketch = *feature.sketch;
             json lines = json::array();
@@ -962,6 +965,38 @@ struct Server::Impl {
             objectSchema({{"features", idList}, {"plane_point", vector3}, {"plane_normal", vector3}},
                          {}),
             [this](const json& args) { return repeat(args, FeatureType::Mirror); });
+
+        add("shell",
+            "Hollows the body, leaving walls 'thickness' mm thick, and opens it at 'faces' (face "
+            "ids of the present body, as in get_model; at least one). The walls lie inside the "
+            "present surface, or outside it with 'outward'. Undoable.",
+            objectSchema({{"faces", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+                          {"thickness", {{"type", "number"}}},
+                          {"outward", {{"type", "boolean"}}}},
+                         {"faces", "thickness"}),
+            [this](const json& args) {
+                const double thickness = requirePositive(args, "thickness");
+                std::vector<int> faces;
+                if (!args.contains("faces") || !args["faces"].is_array() || args["faces"].empty()) {
+                    throw ParamError("'faces' must be a non-empty array of face ids");
+                }
+                for (const json& face : args["faces"]) {
+                    if (!face.is_number_integer() || face.get<int>() < 0) {
+                        throw ParamError("'faces' must be a non-empty array of face ids");
+                    }
+                    faces.push_back(face.get<int>());
+                }
+                std::map<std::string, double> params = {{geom::kParamThickness, thickness}};
+                if (args.contains("outward") && args["outward"].is_boolean() &&
+                    args["outward"].get<bool>()) {
+                    params[geom::kParamOutward] = 1.0;
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Shell, "",
+                                                                         std::move(params));
+                command->setFaces(std::move(faces));
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
 
         add("cut",
             "Removes material: cuts the closed profiles of a sketch 'depth' mm into the body "

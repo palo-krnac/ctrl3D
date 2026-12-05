@@ -12,6 +12,8 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <gp_Trsf.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <gp_Ax1.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
@@ -579,6 +581,37 @@ public:
 
     Shape chamfer(const Shape& shape, const std::vector<int>& edges, double distance) override {
         return blend(shape, edges, distance, true);
+    }
+
+    Shape shell(const Shape& shape, const std::vector<int>& faces, double thickness,
+                bool outward) override {
+        if (shape.isNull() || faces.empty() || thickness <= 0.0) {
+            return {};
+        }
+        try {
+            const TopoDS_Shape& occ = unwrap(shape);
+            TopTools_IndexedMapOfShape all;
+            TopExp::MapShapes(occ, TopAbs_FACE, all);
+            TopTools_ListOfShape open;
+            for (const int face : faces) {
+                if (face < 0 || face >= all.Extent()) {
+                    return {};
+                }
+                open.Append(all(face + 1));
+            }
+            BRepOffsetAPI_MakeThickSolid maker;
+            // A negative offset puts the wall inside the present surface.
+            maker.MakeThickSolidByJoin(occ, open, outward ? thickness : -thickness, 1e-6,
+                                       BRepOffset_Skin, Standard_False, Standard_False,
+                                       GeomAbs_Intersection);
+            maker.Build();
+            if (!maker.IsDone() || maker.Shape().IsNull()) {
+                return {};
+            }
+            return wrap(maker.Shape(), colorsOf(shape));
+        } catch (const Standard_Failure&) {
+            return {};
+        }
     }
 
     ShapeProperties properties(const Shape& shape) override {

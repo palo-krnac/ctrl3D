@@ -73,6 +73,9 @@ public:
     // Edges a Fillet or Chamfer applies to. Call before the command runs.
     void setEdges(std::vector<int> edges) { m_feature.edges = std::move(edges); }
 
+    // Faces a Shell opens. Call before the command runs.
+    void setFaces(std::vector<int> faces) { m_feature.faces = std::move(faces); }
+
     // Id of the added feature; 0 until the command has run.
     FeatureId featureId() const { return m_feature.id; }
 

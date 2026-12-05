@@ -110,6 +110,7 @@ private:
     bool askRepeat(ctrl3d::core::FeatureType type, const QString& what,
                    std::map<std::string, double>& params, bool editing);
     void addReferencePlane();
+    void addShell();
     void measureSelection();
     void repeatFeatures(ctrl3d::core::FeatureType type);  // patterns and mirror
     bool sketchesForFeature(std::vector<ctrl3d::core::FeatureId>& sketchIds);

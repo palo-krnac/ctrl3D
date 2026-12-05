@@ -267,6 +267,9 @@ json featureJson(const Feature& feature) {
     if (!feature.edges.empty()) {
         item["edges"] = feature.edges;
     }
+    if (!feature.faces.empty()) {
+        item["faces"] = feature.faces;
+    }
     if (!feature.sketches.empty()) {
         item["sketches"] = feature.sketches;
     }
@@ -305,6 +308,9 @@ Feature featureFrom(const json& item) {
     }
     if (item.contains("edges")) {
         feature.edges = item.at("edges").get<std::vector<int>>();
+    }
+    if (item.contains("faces")) {
+        feature.faces = item.at("faces").get<std::vector<int>>();
     }
     if (item.contains("sketches")) {
         feature.sketches = item.at("sketches").get<std::vector<FeatureId>>();

@@ -68,6 +68,7 @@ public:
     Shape cut(const Shape&, const Shape&) override { return {}; }
     Shape fillet(const Shape&, const std::vector<int>&, double) override { return {}; }
     Shape chamfer(const Shape&, const std::vector<int>&, double) override { return {}; }
+    Shape shell(const Shape&, const std::vector<int>&, double, bool) override { return {}; }
     double volume(const Shape&) override { return 0.0; }
     ShapeProperties properties(const Shape&) override { return {}; }
 
