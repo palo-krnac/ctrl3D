@@ -20,7 +20,7 @@ int main(int argc, char* argv[]) {
     QApplication::setOrganizationName("ctrl32");
     QApplication::setApplicationVersion(CTRL3D_VERSION);
 
-    // The window is written in Slovak; any other language comes from a table.
+    // The window is written in English; any other language comes from a table.
     const Settings settings = Settings::load();
     const QString language = TableTranslator::resolve(settings.language);
     TableTranslator translator;

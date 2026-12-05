@@ -52,7 +52,7 @@ const int kIdRole = Qt::UserRole;
 SettingsDialog::SettingsDialog(const Settings& settings, std::vector<CommandInfo> commands,
                                QWidget* parent)
     : QDialog(parent), m_settings(settings), m_commands(std::move(commands)) {
-    setWindowTitle(tr("Nastavenia"));
+    setWindowTitle(tr("Settings"));
     resize(820, 560);
 
     auto* outer = new QHBoxLayout(this);
@@ -74,19 +74,19 @@ SettingsDialog::SettingsDialog(const Settings& settings, std::vector<CommandInfo
     m_pages = new QStackedWidget(this);
     right->addWidget(m_pages, 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Uložiť"));
-    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Zrušiť"));
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Save"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancel"));
     connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &SettingsDialog::reject);
     right->addWidget(buttons);
     outer->addLayout(right, 1);
 
-    addPage(QStringLiteral("eye"), tr("Zobrazenie"), displayPage());
-    addPage(QStringLiteral("sun"), tr("Vzhľad"), appearancePage());
-    addPage(QStringLiteral("file"), tr("Jazyk"), languagePage());
-    addPage(QStringLiteral("pencil"), tr("Skica"), sketchPage());
-    addPage(QStringLiteral("pointer"), tr("Myš"), mousePage());
-    addPage(QStringLiteral("settings"), tr("Klávesové skratky"), shortcutsPage());
+    addPage(QStringLiteral("eye"), tr("Display"), displayPage());
+    addPage(QStringLiteral("sun"), tr("Appearance"), appearancePage());
+    addPage(QStringLiteral("file"), tr("Language"), languagePage());
+    addPage(QStringLiteral("pencil"), tr("Sketch"), sketchPage());
+    addPage(QStringLiteral("pointer"), tr("Mouse"), mousePage());
+    addPage(QStringLiteral("settings"), tr("Keyboard Shortcuts"), shortcutsPage());
 
     connect(m_menu, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row < 0) {
@@ -107,12 +107,12 @@ QWidget* SettingsDialog::displayPage() {
     auto* page = new QWidget(this);
     QFormLayout* form = pageLayout(page);
     m_quality = new QComboBox(page);
-    m_quality->addItems({tr("Nízka (rýchle)"), tr("Stredná"), tr("Vysoká (hladké oblúky)")});
+    m_quality->addItems({tr("Low (fast)"), tr("Medium"), tr("High (smooth curves)")});
     m_quality->setCurrentIndex(m_settings.quality);
-    form->addRow(tr("Kvalita zobrazenia:"), m_quality);
-    form->addRow(QString(), hint(tr("Vyššia kvalita delí oblé plochy jemnejšie. Veľké zostavy sa pri "
-                                    "nej otáčajú pomalšie."), page));
-    m_smoothing = new QCheckBox(tr("Vyhladzovať hrany"), page);
+    form->addRow(tr("Display quality:"), m_quality);
+    form->addRow(QString(), hint(tr("Higher quality splits round faces more finely. Large "
+                                    "assemblies turn more slowly with it."), page));
+    m_smoothing = new QCheckBox(tr("Smooth edges"), page);
     m_smoothing->setChecked(m_settings.smoothing);
     form->addRow(QString(), m_smoothing);
     return page;
@@ -126,10 +126,10 @@ QWidget* SettingsDialog::appearancePage() {
         m_scheme->addItem(Theme::schemeName(id), id);
     }
     m_scheme->setCurrentIndex(std::max(0, m_scheme->findData(m_settings.scheme)));
-    form->addRow(tr("Farebná schéma:"), m_scheme);
-    form->addRow(QString(), hint(tr("Čiernobiele schémy nepoužívajú žiadnu farbu. Ostatné označujú "
-                                    "aktívny nástroj a výber jednou farbou; ikony ostávajú "
-                                    "jednofarebné vo všetkých."), page));
+    form->addRow(tr("Colour scheme:"), m_scheme);
+    form->addRow(QString(), hint(tr("The black-and-white schemes use no colour at all. The "
+                                    "others mark the active tool and the selection with one "
+                                    "colour; icons stay monochrome in all of them."), page));
     return page;
 }
 
@@ -137,33 +137,34 @@ QWidget* SettingsDialog::languagePage() {
     auto* page = new QWidget(this);
     QFormLayout* form = pageLayout(page);
     m_language = new QComboBox(page);
-    m_language->addItem(tr("Podľa systému"), QStringLiteral("auto"));
+    m_language->addItem(tr("Follow the system"), QStringLiteral("auto"));
     for (const QString& code : TableTranslator::available()) {
         m_language->addItem(TableTranslator::nativeName(code), code);
     }
     m_language->setCurrentIndex(std::max(0, m_language->findData(m_settings.language)));
-    form->addRow(tr("Jazyk programu:"), m_language);
-    form->addRow(QString(), hint(tr("Zmena jazyka sa prejaví po opätovnom spustení programu."), page));
+    form->addRow(tr("Program language:"), m_language);
+    form->addRow(QString(), hint(tr("A change of language takes effect when the program is "
+                                    "started again."), page));
     return page;
 }
 
 QWidget* SettingsDialog::sketchPage() {
     auto* page = new QWidget(this);
     QFormLayout* form = pageLayout(page);
-    m_gridSnap = new QCheckBox(tr("Prichytávať body skice na mriežku"), page);
+    m_gridSnap = new QCheckBox(tr("Snap sketch points to the grid"), page);
     m_gridSnap->setChecked(m_settings.gridSnap);
     form->addRow(m_gridSnap);
-    form->addRow(hint(tr("Mriežka sa riadi priblížením: čím bližšie, tým jemnejší krok."), page));
+    form->addRow(hint(tr("The grid follows the zoom: the closer, the finer the step."), page));
     return page;
 }
 
 SettingsDialog::BindingRow SettingsDialog::bindingRow(const MouseBinding& binding) {
     BindingRow row;
     row.button = new QComboBox(this);
-    row.button->addItem(tr("Stredné tlačidlo (koliesko)"), static_cast<int>(Qt::MiddleButton));
-    row.button->addItem(tr("Pravé tlačidlo"), static_cast<int>(Qt::RightButton));
+    row.button->addItem(tr("Middle button (wheel)"), static_cast<int>(Qt::MiddleButton));
+    row.button->addItem(tr("Right button"), static_cast<int>(Qt::RightButton));
     row.modifier = new QComboBox(this);
-    row.modifier->addItem(tr("bez klávesu"), static_cast<int>(Qt::NoModifier));
+    row.modifier->addItem(tr("no key"), static_cast<int>(Qt::NoModifier));
     row.modifier->addItem(QStringLiteral("Ctrl"), static_cast<int>(Qt::ControlModifier));
     row.modifier->addItem(QStringLiteral("Shift"), static_cast<int>(Qt::ShiftModifier));
     row.modifier->addItem(QStringLiteral("Alt"), static_cast<int>(Qt::AltModifier));
@@ -190,7 +191,7 @@ QWidget* SettingsDialog::mousePage() {
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(12);
 
-    auto* buttonsBox = new QGroupBox(tr("Tlačidlá v 3D okne"), page);
+    auto* buttonsBox = new QGroupBox(tr("Buttons in the 3D view"), page);
     auto* buttonsForm = new QFormLayout(buttonsBox);
     const auto addBinding = [&](const QString& label, BindingRow& row, const MouseBinding& binding) {
         row = bindingRow(binding);
@@ -200,36 +201,37 @@ QWidget* SettingsDialog::mousePage() {
         line->addWidget(row.modifier, 1);
         buttonsForm->addRow(label, line);
     };
-    addBinding(tr("Otáčanie:"), m_rotate, m_settings.rotate);
-    addBinding(tr("Posun:"), m_pan, m_settings.pan);
-    addBinding(tr("Priblíženie ťahaním:"), m_zoom, m_settings.zoom);
-    buttonsForm->addRow(hint(tr("Ľavé tlačidlo vyberá a kreslí. Dvojklik stredným tlačidlom zobrazí "
-                                "celý model. V skici pravé tlačidlo ukončí reťaz čiar."), buttonsBox));
+    addBinding(tr("Rotate:"), m_rotate, m_settings.rotate);
+    addBinding(tr("Pan:"), m_pan, m_settings.pan);
+    addBinding(tr("Zoom by dragging:"), m_zoom, m_settings.zoom);
+    buttonsForm->addRow(hint(tr("The left button selects and draws. A double click with the "
+                                "middle button shows the whole model. In a sketch the right button "
+                                "ends a chain of lines."), buttonsBox));
     outer->addWidget(buttonsBox);
 
-    auto* speedBox = new QGroupBox(tr("Rýchlosť a koliesko"), page);
+    auto* speedBox = new QGroupBox(tr("Speed and wheel"), page);
     auto* speedForm = new QFormLayout(speedBox);
     m_rotateSpeed = new QDoubleSpinBox(speedBox);
     m_rotateSpeed->setRange(0.05, 2.0);
     m_rotateSpeed->setSingleStep(0.05);
     m_rotateSpeed->setDecimals(2);
-    m_rotateSpeed->setSuffix(tr(" ° na bod"));
+    m_rotateSpeed->setSuffix(tr(" ° per pixel"));
     m_rotateSpeed->setValue(m_settings.rotateSpeed);
-    speedForm->addRow(tr("Rýchlosť otáčania:"), m_rotateSpeed);
+    speedForm->addRow(tr("Rotation speed:"), m_rotateSpeed);
     m_wheelStep = new QSpinBox(speedBox);
     m_wheelStep->setRange(2, 60);
     m_wheelStep->setSuffix(QStringLiteral(" %"));
     m_wheelStep->setValue(m_settings.wheelStep);
-    speedForm->addRow(tr("Krok kolieska:"), m_wheelStep);
-    m_invertWheel = new QCheckBox(tr("Obrátiť smer kolieska"), speedBox);
+    speedForm->addRow(tr("Wheel step:"), m_wheelStep);
+    m_invertWheel = new QCheckBox(tr("Reverse the wheel direction"), speedBox);
     m_invertWheel->setChecked(m_settings.invertWheel);
     speedForm->addRow(m_invertWheel);
-    m_zoomToCursor = new QCheckBox(tr("Približovať k miestu pod kurzorom"), speedBox);
+    m_zoomToCursor = new QCheckBox(tr("Zoom towards the place under the cursor"), speedBox);
     m_zoomToCursor->setChecked(m_settings.zoomToCursor);
     speedForm->addRow(m_zoomToCursor);
     outer->addWidget(speedBox);
 
-    auto* defaults = new QPushButton(tr("Predvolené nastavenie myši"), page);
+    auto* defaults = new QPushButton(tr("Default mouse settings"), page);
     connect(defaults, &QPushButton::clicked, this, [this] {
         const Settings standard;
         showBinding(m_rotate, standard.rotate);
@@ -255,13 +257,13 @@ QWidget* SettingsDialog::shortcutsPage() {
     outer->setSpacing(10);
 
     m_filter = new QLineEdit(page);
-    m_filter->setPlaceholderText(tr("Hľadať príkaz…"));
+    m_filter->setPlaceholderText(tr("Search for a command…"));
     m_filter->setClearButtonEnabled(true);
     outer->addWidget(m_filter);
 
     m_shortcuts = new QTreeWidget(page);
     m_shortcuts->setColumnCount(3);
-    m_shortcuts->setHeaderLabels({tr("Príkaz"), tr("Skratka"), tr("Predvolená")});
+    m_shortcuts->setHeaderLabels({tr("Command"), tr("Shortcut"), tr("Default")});
     m_shortcuts->setRootIsDecorated(false);
     m_shortcuts->setUniformRowHeights(true);
     m_shortcuts->header()->setStretchLastSection(false);
@@ -271,19 +273,19 @@ QWidget* SettingsDialog::shortcutsPage() {
     outer->addWidget(m_shortcuts, 1);
 
     auto* line = new QHBoxLayout;
-    line->addWidget(new QLabel(tr("Nová skratka:"), page));
+    line->addWidget(new QLabel(tr("New shortcut:"), page));
     m_sequence = new QKeySequenceEdit(page);
     m_sequence->setEnabled(false);
     line->addWidget(m_sequence, 1);
-    auto* clear = new QPushButton(tr("Vymazať"), page);
-    auto* standard = new QPushButton(tr("Predvolená"), page);
-    auto* all = new QPushButton(tr("Obnoviť všetky"), page);
+    auto* clear = new QPushButton(tr("Clear"), page);
+    auto* standard = new QPushButton(tr("Default"), page);
+    auto* all = new QPushButton(tr("Restore all"), page);
     line->addWidget(clear);
     line->addWidget(standard);
     line->addWidget(all);
     outer->addLayout(line);
-    outer->addWidget(hint(tr("Vyber príkaz, klikni do poľa a stlač klávesy. Jedno písmeno bez Ctrl "
-                             "je tiež skratka (napríklad L pre čiaru)."), page));
+    outer->addWidget(hint(tr("Select a command, click the field and press the keys. A single "
+                             "letter without Ctrl is a shortcut too (for example L for a line)."), page));
 
     fillShortcuts();
 
@@ -373,9 +375,9 @@ void SettingsDialog::accept() {
     const MouseBinding rotate = bindingOf(m_rotate), pan = bindingOf(m_pan), zoom = bindingOf(m_zoom);
     if (rotate == pan || rotate == zoom || pan == zoom) {
         m_menu->setCurrentRow(4);
-        QMessageBox::warning(this, tr("Nastavenia"),
-                             tr("Otáčanie, posun a priblíženie musia mať každé iné tlačidlo alebo "
-                                "iný kláves."));
+        QMessageBox::warning(this, tr("Settings"),
+                             tr("Rotate, pan and zoom must each have a different button or a "
+                                "different key."));
         return;
     }
     for (std::size_t i = 0; i < m_commands.size(); ++i) {
@@ -386,8 +388,9 @@ void SettingsDialog::accept() {
             if (m_commands[i].current == m_commands[j].current) {
                 m_menu->setCurrentRow(5);
                 QMessageBox::warning(
-                    this, tr("Nastavenia"),
-                    tr("Skratku %1 majú dva príkazy: „%2“ a „%3“. Jednému ju zmeň alebo vymaž.")
+                    this, tr("Settings"),
+                    tr("Two commands have the shortcut %1: “%2” and “%3”. Change or clear one of "
+                       "them.")
                         .arg(m_commands[i].current.toString(QKeySequence::NativeText),
                              m_commands[i].title, m_commands[j].title));
                 return;

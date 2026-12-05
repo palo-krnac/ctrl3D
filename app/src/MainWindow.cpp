@@ -127,9 +127,9 @@ MainWindow::MainWindow(QWidget* parent)
     statusBar()->addPermanentWidget(renderInfo);
     connect(m_viewport, &Viewport::renderInfoChanged, renderInfo, &QLabel::setText);
     statusBar()->addPermanentWidget(
-        new QLabel(tr("Jadro: %1").arg(QString::fromStdString(m_kernel->name()))));
+        new QLabel(tr("Kernel: %1").arg(QString::fromStdString(m_kernel->name()))));
     statusBar()->addPermanentWidget(new QLabel(tr("mm")));
-    statusBar()->showMessage(tr("Vyber rovinu alebo plochu a klikni na Skica."));
+    statusBar()->showMessage(tr("Select a plane or a face and click Sketch."));
 
     connect(m_viewport, &Viewport::fragmentDrawn, this, &MainWindow::appendToSketch);
     connect(m_viewport, &Viewport::dimensionPlaced, this, &MainWindow::placeDimension);
@@ -147,7 +147,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_viewport, &Viewport::sketchPicked, this, [this](int index, bool add) {
         if (index >= 0 && index < static_cast<int>(m_shownSketches.size())) {
             selectFeature(m_shownSketches[static_cast<std::size_t>(index)], add);
-            statusBar()->showMessage(tr("Vybraná skica. Vysunutie alebo Odobratie ju použije."));
+            statusBar()->showMessage(tr("Sketch selected. Extrude or Cut will use it."));
         }
     });
     connect(m_viewport, &Viewport::modelDragged, this, &MainWindow::dragComponent);
@@ -168,10 +168,10 @@ MainWindow::MainWindow(QWidget* parent)
         const int edges = static_cast<int>(m_viewport->selectedEdges().size());
         if (edges > 0) {
             statusBar()->showMessage(
-                tr("Vybrané hrany: %1. Shift pridáva ďalšie. Zaoblenie alebo Skosenie ich upraví.")
+                tr("Selected edges: %1. Shift adds more. Fillet or Chamfer will change them.")
                     .arg(edges));
         } else if (m_viewport->hasSelectedFace()) {
-            statusBar()->showMessage(tr("Vybraná plocha. Skica na nej začne kreslenie."));
+            statusBar()->showMessage(tr("Face selected. Sketch starts drawing on it."));
         }
     });
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this,
@@ -215,7 +215,7 @@ QAction* MainWindow::makeStub(const QString& id, const QString& icon, const QStr
                               const QString& milestone) {
     QAction* action = makeAction(id, icon, text);
     connect(action, &QAction::triggered, this, [this, text, milestone] {
-        statusBar()->showMessage(tr("%1: pripravuje sa (%2)").arg(text, milestone), 4000);
+        statusBar()->showMessage(tr("%1: coming soon (%2)").arg(text, milestone), 4000);
     });
     return action;
 }
@@ -235,21 +235,26 @@ QWidget* MainWindow::buildRibbon() {
     m_ribbon->setFixedHeight(104);
 
     // Sketch tools, shared by the Features and Sketch tabs.
-    m_sketchAction = makeAction("skica", "pencil", tr("Skica"),
-                                tr("Začať skicu na vybranej rovine alebo ploche, alebo ju ukončiť"));
+    m_sketchAction = makeAction("sketch", "pencil", tr("Sketch"),
+                                tr("Start a sketch on the selected plane or face, or finish it"));
     m_sketchAction->setCheckable(true);
     connect(m_sketchAction, &QAction::triggered, this, &MainWindow::toggleSketch);
 
-    m_selectAction = makeAction("vyber", "pointer", tr("Výber"), tr("Vybrať čiaru, kružnicu alebo kótu (Esc)"));
-    m_lineAction = makeAction("ciara", "line", tr("Čiara"), tr("Čiara: klikaj body, pravé tlačidlo ukončí"));
-    m_rectangleAction = makeAction("obdlznik", "rectangle", tr("Obdĺžnik"), tr("Obdĺžnik: dva protiľahlé rohy"));
-    m_circleAction = makeAction("kruznica", "circle", tr("Kružnica"), tr("Kružnica: stred a bod na obvode"));
-    m_arcAction = makeAction("obluk", "arc", tr("Oblúk"),
-                             tr("Oblúk: stred, začiatok a koniec; smer určíš pohybom myši"));
-    m_trimAction = makeAction("orezat", "scissors", tr("Orezať"),
-                              tr("Orezať: klikni na časť čiary, oblúka alebo kružnice, ktorá má zmiznúť"));
-    m_dimensionAction = makeAction("inteligentna-kota", "dimensions", tr("Inteligentná kóta"),
-        tr("Kóta: klikni na čiaru, kružnicu alebo dva body, potom umiestni text a zadaj hodnotu"));
+    m_selectAction = makeAction("select", "pointer", tr("Select"), tr("Select a line, circle or "
+                                                                    "dimension (Esc)"));
+    m_lineAction = makeAction("line", "line", tr("Line"), tr("Line: click points, the right "
+                                                               "button ends it"));
+    m_rectangleAction = makeAction("rectangle", "rectangle", tr("Rectangle"), tr("Rectangle: two opposite "
+                                                                               "corners"));
+    m_circleAction = makeAction("circle", "circle", tr("Circle"), tr("Circle: centre and a point "
+                                                                         "on it"));
+    m_arcAction = makeAction("arc", "arc", tr("Arc"),
+                             tr("Arc: centre, start and end; move the mouse to set the direction"));
+    m_trimAction = makeAction("trim", "scissors", tr("Trim"),
+                              tr("Trim: click the part of a line, arc or circle that should go"));
+    m_dimensionAction = makeAction("smart-dimension", "dimensions", tr("Smart Dimension"),
+        tr("Dimension: click a line, a circle or two points, then place the text and enter the "
+           "value"));
     // One key each while sketching; they can be changed in the settings.
     m_lineAction->setShortcut(QKeySequence(Qt::Key_L));
     m_rectangleAction->setShortcut(QKeySequence(Qt::Key_R));
@@ -275,59 +280,63 @@ QWidget* MainWindow::buildRibbon() {
 
     // Icons marked "placeholder" are the nearest Tabler icons. The CAD-specific
     // ones (extrude, fillet, shell, ...) will be drawn in the same style.
-    QToolBar* features = addRibbonTab(tr("Prvky"));
+    QToolBar* features = addRibbonTab(tr("Features"));
     features->addAction(m_sketchAction);
     features->addSeparator();
-    QAction* extrude = makeAction("vysunutie", "arrow-bar-up", tr("Vysunutie"),               // placeholder
-                                  tr("Pridať materiál vysunutím vybranej skice"));
+    QAction* extrude = makeAction("extrude", "arrow-bar-up", tr("Extrude"),               // placeholder
+                                  tr("Add material by extruding the selected sketch"));
     connect(extrude, &QAction::triggered, this, [this] { sweep(false); });
     features->addAction(extrude);
-    QAction* cut = makeAction("odobratie", "cut", tr("Odobratie"),                            // placeholder
-                              tr("Odobrať materiál podľa vybranej skice, napríklad dieru"));
+    QAction* cut = makeAction("cut", "cut", tr("Cut"),                            // placeholder
+                              tr("Remove material by the selected sketch, for example a hole"));
     connect(cut, &QAction::triggered, this, [this] { sweep(true); });
     features->addAction(cut);
-    QAction* revolveAction = makeAction("rotacia", "rotate-360", tr("Rotácia"),
-                                        tr("Otočiť profil skice okolo osi: pridá alebo odoberie materiál"));
+    QAction* revolveAction = makeAction("revolve", "rotate-360", tr("Revolve"),
+                                        tr("Turn the sketch profile about an axis: adds or "
+                                           "removes material"));
     connect(revolveAction, &QAction::triggered, this, &MainWindow::revolve);
     features->addAction(revolveAction);
     features->addSeparator();
-    QAction* fillet = makeAction("zaoblenie", "circle-dashed", tr("Zaoblenie"),               // placeholder
-                                 tr("Zaobliť vybrané hrany"));
+    QAction* fillet = makeAction("fillet", "circle-dashed", tr("Fillet"),               // placeholder
+                                 tr("Round the selected edges"));
     connect(fillet, &QAction::triggered, this, [this] { blend(false); });
     features->addAction(fillet);
-    QAction* chamfer = makeAction("skosenie", "square-rounded", tr("Skosenie"),              // placeholder
-                                  tr("Skosiť vybrané hrany"));
+    QAction* chamfer = makeAction("chamfer", "square-rounded", tr("Chamfer"),              // placeholder
+                                  tr("Bevel the selected edges"));
     connect(chamfer, &QAction::triggered, this, [this] { blend(true); });
     features->addAction(chamfer);
-    QAction* shellAction = makeAction("skrupina", "box", tr("Škrupina"),                     // placeholder
-                                      tr("Vydutiť teleso: vybraná plocha sa otvorí a ostanú steny zadanej hrúbky"));
+    QAction* shellAction = makeAction("shell", "box", tr("Shell"),                     // placeholder
+                                      tr("Hollow the body: the selected face is opened and walls "
+                                         "of the given thickness remain"));
     connect(shellAction, &QAction::triggered, this, &MainWindow::addShell);
     features->addAction(shellAction);
     features->addSeparator();
-    QAction* linearPattern = makeAction("linearne-pole", "layout-grid", tr("Lineárne pole"),
-                                        tr("Zopakovať vybrané prvky v rade alebo v mriežke"));
+    QAction* linearPattern = makeAction("linear-pattern", "layout-grid", tr("Linear Pattern"),
+                                        tr("Repeat the selected features in a row or a grid"));
     connect(linearPattern, &QAction::triggered, this,
             [this] { repeatFeatures(FeatureType::LinearPattern); });
     features->addAction(linearPattern);
-    QAction* circularPattern = makeAction("kruhove-pole", "circular-pattern", tr("Kruhové pole"),
-                                          tr("Zopakovať vybrané prvky okolo osi"));
+    QAction* circularPattern = makeAction("circular-pattern", "circular-pattern", tr("Circular Pattern"),
+                                          tr("Repeat the selected features about an axis"));
     connect(circularPattern, &QAction::triggered, this,
             [this] { repeatFeatures(FeatureType::CircularPattern); });
     features->addAction(circularPattern);
-    QAction* mirrorAction = makeAction("zrkadlenie", "flip-vertical", tr("Zrkadlenie"),
-                                       tr("Zrkadliť vybrané prvky alebo celé teleso cez rovinu"));
+    QAction* mirrorAction = makeAction("mirror", "flip-vertical", tr("Mirror"),
+                                       tr("Mirror the selected features or the whole body across "
+                                          "a plane"));
     connect(mirrorAction, &QAction::triggered, this, [this] { repeatFeatures(FeatureType::Mirror); });
     features->addAction(mirrorAction);
-    QAction* referencePlane = makeAction("referencna-rovina", "stack-2", tr("Referenčná rovina"),
-        tr("Rovina rovnobežná s vybranou plochou alebo rovinou, v zadanej vzdialenosti"));
+    QAction* referencePlane = makeAction("reference-plane", "stack-2", tr("Reference Plane"),
+        tr("A plane parallel to the selected face or plane, at a given distance"));
     connect(referencePlane, &QAction::triggered, this, &MainWindow::addReferencePlane);
     features->addAction(referencePlane);
     features->addSeparator();
-    QAction* material = makeAction("material", "material", tr("Materiál"), tr("Materiál a farba dielu"));
+    QAction* material = makeAction("material", "material", tr("Material"), tr("Material and colour of the "
+                                                                              "part"));
     connect(material, &QAction::triggered, this, &MainWindow::showMaterial);
     features->addAction(material);
 
-    QToolBar* sketch = addRibbonTab(tr("Skica"));
+    QToolBar* sketch = addRibbonTab(tr("Sketch"));
     sketch->addAction(m_sketchAction);
     sketch->addSeparator();
     sketch->addAction(m_selectAction);
@@ -338,8 +347,8 @@ QWidget* MainWindow::buildRibbon() {
     sketch->addAction(m_circleAction);
     sketch->addAction(m_arcAction);
     sketch->addAction(m_trimAction);
-    QAction* sketchFillet = makeAction("zaoblenie-rohu", "sketch-fillet", tr("Zaoblenie rohu"),
-        tr("Zaobliť roh skice: vyber dve čiary, ktoré sa stretávajú (druhú so Shiftom)"));
+    QAction* sketchFillet = makeAction("corner-fillet", "sketch-fillet", tr("Corner Fillet"),
+        tr("Round a sketch corner: select two lines that meet (the second with Shift)"));
     connect(sketchFillet, &QAction::triggered, this, &MainWindow::filletSketchCorner);
     sketch->addAction(sketchFillet);
     sketch->addSeparator();
@@ -350,23 +359,24 @@ QWidget* MainWindow::buildRibbon() {
         QString tip;
         ConstraintType type;
     } relations[] = {
-        {"relation-horizontal", tr("Vodorovne"), tr("Vybraná čiara bude vodorovná"),
+        {"relation-horizontal", tr("Horizontal"), tr("The selected line becomes horizontal"),
          ConstraintType::Horizontal},
-        {"relation-vertical", tr("Zvisle"), tr("Vybraná čiara bude zvislá"),
+        {"relation-vertical", tr("Vertical"), tr("The selected line becomes vertical"),
          ConstraintType::Vertical},
-        {"relation-parallel", tr("Rovnobežne"),
-         tr("Dve vybrané čiary budú rovnobežné (druhú vyber so Shiftom)"), ConstraintType::Parallel},
-        {"relation-perpendicular", tr("Kolmo"),
-         tr("Dve vybrané čiary budú na seba kolmé (druhú vyber so Shiftom)"),
+        {"relation-parallel", tr("Parallel"),
+         tr("The two selected lines become parallel (select the second with Shift)"), ConstraintType::Parallel},
+        {"relation-perpendicular", tr("Perpendicular"),
+         tr("The two selected lines become perpendicular (select the second with Shift)"),
          ConstraintType::Perpendicular},
-        {"relation-equal", tr("Rovnaké"),
-         tr("Dve čiary budú rovnako dlhé alebo dve kružnice rovnako veľké"), ConstraintType::Equal},
-        {"relation-concentric", tr("Sústredne"), tr("Dve vybrané kružnice budú mať spoločný stred"),
+        {"relation-equal", tr("Equal"),
+         tr("Two lines get the same length or two circles the same size"), ConstraintType::Equal},
+        {"relation-concentric", tr("Concentric"), tr("The two selected circles share their centre"),
          ConstraintType::Concentric},
-        {"relation-tangent", tr("Dotyčnica"), tr("Vybraná čiara sa bude dotýkať vybranej kružnice"),
+        {"relation-tangent", tr("Tangent"), tr("The selected line touches the selected circle"),
          ConstraintType::Tangent},
-        {"relation-on-line", tr("Na čiaru"),
-         tr("Bližší koniec prvej vybranej čiary bude ležať na druhej čiare alebo jej predĺžení"),
+        {"relation-on-line", tr("On Line"),
+         tr("The nearer end of the first selected line will lie on the second line or its "
+            "extension"),
          ConstraintType::PointOnLine},
     };
     for (const auto& relation : relations) {
@@ -379,7 +389,7 @@ QWidget* MainWindow::buildRibbon() {
 
     m_featuresTab = 0;
     m_sketchTab = 1;
-    QToolBar* assembly = addRibbonTab(tr("Zostava"));
+    QToolBar* assembly = addRibbonTab(tr("Assembly"));
     m_assemblyTab = m_ribbon->count() - 1;
     const auto assemblyAction = [&](const char* id, const char* icon, const QString& text,
                                     const QString& tip, auto handler) {
@@ -387,43 +397,48 @@ QWidget* MainWindow::buildRibbon() {
         connect(action, &QAction::triggered, this, handler);
         assembly->addAction(action);
     };
-    assemblyAction("vlozit-komponent", "file-plus", tr("Vložiť komponent"),
-                   tr("Vložiť diel, zostavu alebo STEP súbor do zostavy"),
+    assemblyAction("insert-component", "file-plus", tr("Insert Component"),
+                   tr("Insert a part, an assembly or a STEP file into the assembly"),
                    [this] { insertComponents(); });
     assembly->addSeparator();
-    assemblyAction("posunut", "arrow-bar-up", tr("Posunúť"), tr("Posunúť vybraný komponent o zadanú vzdialenosť"),
+    assemblyAction("move", "arrow-bar-up", tr("Move"), tr("Move the selected component by "
+                                                                "a given distance"),
                    [this] { moveComponent(); });
-    assemblyAction("otocit", "rotate-360", tr("Otočiť"), tr("Otočiť vybraný komponent okolo jeho osi"),
+    assemblyAction("rotate", "rotate-360", tr("Rotate"), tr("Turn the selected component about "
+                                                            "its axis"),
                    [this] { rotateComponent(); });
     assembly->addSeparator();
-    assemblyAction("zhodne", "relation-equal", tr("Zhodné"),
-                   tr("Väzba: dve rovné plochy na seba. Klikni na plochu jedného a potom druhého komponentu."),
+    assemblyAction("coincident", "relation-equal", tr("Coincident"),
+                   tr("Mate: two flat faces onto each other. Click a face of one component, then "
+                      "of the other."),
                    [this] { startMate(ctrl3d::core::Mate::Type::Coincident); });
-    assemblyAction("vzdialenost", "dimensions", tr("Vzdialenosť"),
-                   tr("Väzba: dve rovné plochy rovnobežne v zadanej vzdialenosti"),
+    assemblyAction("distance", "dimensions", tr("Distance"),
+                   tr("Mate: two flat faces parallel at a given distance"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Distance); });
-    assemblyAction("sustredne", "relation-concentric", tr("Sústredné"),
-                   tr("Väzba: dve valcové plochy (čap a diera) na spoločnú os"),
+    assemblyAction("concentric", "relation-concentric", tr("Concentric"),
+                   tr("Mate: two round faces (pin and hole) on a common axis"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Concentric); });
-    assemblyAction("rovnobezne", "relation-parallel", tr("Rovnobežné"),
-                   tr("Väzba: dve plochy alebo osi rovnobežne; komponent sa len natočí"),
+    assemblyAction("parallel", "relation-parallel", tr("Parallel"),
+                   tr("Mate: two faces or axes parallel; the component only turns"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Parallel); });
-    assemblyAction("kolme", "relation-perpendicular", tr("Kolmé"),
-                   tr("Väzba: dve plochy alebo osi kolmo na seba; komponent sa len natočí"),
+    assemblyAction("perpendicular", "relation-perpendicular", tr("Perpendicular"),
+                   tr("Mate: two faces or axes perpendicular; the component only turns"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Perpendicular); });
-    assemblyAction("uhol", "angle", tr("Uhol"),
-                   tr("Väzba: zadaný uhol medzi normálami dvoch plôch alebo medzi osami"),
+    assemblyAction("angle", "angle", tr("Angle"),
+                   tr("Mate: a given angle between the normals of two faces or between two axes"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Angle); });
     assembly->addSeparator();
-    assemblyAction("skryt-zobrazit", "eye", tr("Skryť / zobraziť"), tr("Skryť alebo znova zobraziť vybrané komponenty"),
+    assemblyAction("hide-show", "eye", tr("Hide / Show"), tr("Hide the selected "
+                                                                       "components or show them again"),
                    [this] { toggleComponentFlag(true); });
-    assemblyAction("pevny-volny", "focus-centered", tr("Pevný / voľný"),
-                   tr("Pevný komponent sa nedá posúvať"), [this] { toggleComponentFlag(false); });
+    assemblyAction("fixed-free", "focus-centered", tr("Fixed / Free"),
+                   tr("A fixed component cannot be moved"), [this] { toggleComponentFlag(false); });
     assembly->addSeparator();
-    assemblyAction("otvorit-komponent", "folder-open", tr("Otvoriť komponent"),
-                   tr("Otvoriť súbor vybraného komponentu v novej záložke"),
+    assemblyAction("open-component", "folder-open", tr("Open Component"),
+                   tr("Open the file of the selected component in a new tab"),
                    [this] { openComponent(); });
-    assemblyAction("nacitat-znova", "refresh", tr("Načítať znova"), tr("Znova načítať všetky súbory komponentov"),
+    assemblyAction("reload", "refresh", tr("Reload"), tr("Read all component files "
+                                                                       "again"),
                    [this] {
                        if (m_assemblyBuilder) {
                            m_assemblyBuilder->clear();
@@ -431,55 +446,57 @@ QWidget* MainWindow::buildRibbon() {
                        refreshAll();
                    });
 
-    QToolBar* sheetMetal = addRibbonTab(tr("Plechy"));
-    sheetMetal->addAction(makeStub("zakladna-priruba", "file", tr("Základná príruba"), "M3"));     // placeholder
-    sheetMetal->addAction(makeStub("rozvin", "file-export", tr("Rozvin"), "M3"));        // placeholder
+    QToolBar* sheetMetal = addRibbonTab(tr("Sheet Metal"));
+    sheetMetal->addAction(makeStub("base-flange", "file", tr("Base Flange"), "M3"));     // placeholder
+    sheetMetal->addAction(makeStub("flat-pattern", "file-export", tr("Flat Pattern"), "M3"));        // placeholder
 
-    QToolBar* weldments = addRibbonTab(tr("Zvárance"));
-    weldments->addAction(makeStub("konstrukcny-profil", "binary-tree", tr("Konštrukčný profil"), "M3"));  // placeholder
+    QToolBar* weldments = addRibbonTab(tr("Weldments"));
+    weldments->addAction(makeStub("structural-member", "binary-tree", tr("Structural Member"), "M3"));  // placeholder
 
-    QToolBar* evaluate = addRibbonTab(tr("Vyhodnotenie"));
-    QAction* measureAction = makeAction("merat", "ruler-measure", tr("Merať"),
-        tr("Dĺžka vybraných hrán, plocha vybranej plochy, vzdialenosť dvoch hrán alebo hrany a plochy; "
-           "bez výberu objem, povrch a ťažisko telesa"));
+    QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
+    QAction* measureAction = makeAction("measure", "ruler-measure", tr("Measure"),
+        tr("Length of the selected edges, area of the selected face, distance of two edges or of "
+           "an edge and a face; with nothing selected the volume, surface and centre of mass of "
+           "the body"));
     connect(measureAction, &QAction::triggered, this, &MainWindow::measureSelection);
     evaluate->addAction(measureAction);
-    QAction* mass = makeAction("objem-a-hmotnost", "cube", tr("Objem a hmotnosť"), tr("Objem a hmotnosť telesa"));
+    QAction* mass = makeAction("volume-and-mass", "cube", tr("Volume and Mass"), tr("Volume and mass of the body"));
     connect(mass, &QAction::triggered, this, [this] {
         if (isAssembly()) {
-            QString text = tr("Objem zostavy: %1 mm³").arg(m_assemblyVolume, 0, 'f', 2);
+            QString text = tr("Assembly volume: %1 mm³").arg(m_assemblyVolume, 0, 'f', 2);
             if (m_assemblyMass > 0.0) {
-                text += tr(" · Hmotnosť dielov s materiálom: %1").arg(formatMass(m_assemblyMass));
+                text += tr(" · Mass of the parts with a material: %1").arg(formatMass(m_assemblyMass));
             }
             statusBar()->showMessage(text);
             return;
         }
         if (m_shape.isNull()) {
-            statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 4000);
+            statusBar()->showMessage(tr("The model has no body yet."), 4000);
             return;
         }
         const double volume = m_kernel->volume(m_shape);
-        QString text = tr("Objem: %1 mm³").arg(volume, 0, 'f', 2);
+        QString text = tr("Volume: %1 mm³").arg(volume, 0, 'f', 2);
         const ctrl3d::core::Material* material =
             ctrl3d::core::findMaterial(m_document.appearance().material);
         if (material != nullptr) {
-            text += tr(" · Hmotnosť: %1 (%2)")
+            text += tr(" · Mass: %1 (%2)")
                         .arg(formatMass(ctrl3d::core::massGrams(m_document.appearance(), volume)),
                              QString::fromStdString(material->name));
         } else {
-            text += tr(" · Hmotnosť: najprv nastav materiál");
+            text += tr(" · Mass: set a material first");
         }
         statusBar()->showMessage(text);
     });
     evaluate->addAction(mass);
-    QAction* materialEvaluate = makeAction("material-2", "material", tr("Materiál"), tr("Materiál a farba dielu"));
+    QAction* materialEvaluate = makeAction("material-2", "material", tr("Material"), tr("Material and colour of the "
+                                                                                        "part"));
     connect(materialEvaluate, &QAction::triggered, this, &MainWindow::showMaterial);
     evaluate->addAction(materialEvaluate);
 
     QToolBar* render = addRibbonTab(tr("Render"));
-    render->addAction(makeStub("finalny-render", "photo", tr("Finálny render"), "M4"));
-    render->addAction(makeStub("kamera", "camera", tr("Kamera"), "M4"));
-    render->addAction(makeStub("scena-a-svetlo", "sun", tr("Scéna a svetlo"), "M4"));
+    render->addAction(makeStub("final-render", "photo", tr("Final Render"), "M4"));
+    render->addAction(makeStub("camera", "camera", tr("Camera"), "M4"));
+    render->addAction(makeStub("scene-and-light", "sun", tr("Scene and Light"), "M4"));
 
     return m_ribbon;
 }
@@ -498,7 +515,7 @@ QWidget* MainWindow::buildLeftPanel() {
     auto* panel = new QWidget(splitter);
     auto* panelLayout = new QVBoxLayout(panel);
     panelLayout->setContentsMargins(8, 6, 8, 6);
-    auto* title = new QLabel(tr("Parametre"), panel);
+    auto* title = new QLabel(tr("Parameters"), panel);
     QFont bold = title->font();
     bold.setBold(true);
     title->setFont(bold);
@@ -518,9 +535,9 @@ QWidget* MainWindow::buildLeftPanel() {
 QWidget* MainWindow::buildTaskPane() {
     auto* pane = new QTabWidget(this);
     pane->setDocumentMode(true);
-    for (const QString& title : {tr("Knižnica"), tr("Materiály"), tr("Vzhľady")}) {
+    for (const QString& title : {tr("Library"), tr("Materials"), tr("Appearances")}) {
         auto* list = new QListWidget(pane);
-        list->addItem(tr("Zatiaľ prázdne"));
+        list->addItem(tr("Empty for now"));
         list->setEnabled(false);
         pane->addTab(list, title);
     }
@@ -528,50 +545,50 @@ QWidget* MainWindow::buildTaskPane() {
 }
 
 void MainWindow::buildMenus() {
-    QMenu* file = menuBar()->addMenu(tr("&Súbor"));
-    QAction* newAction = makeAction("novy-diel", "file-plus", tr("&Nový diel"));
+    QMenu* file = menuBar()->addMenu(tr("&File"));
+    QAction* newAction = makeAction("new-part", "file-plus", tr("&New Part"));
     newAction->setShortcut(QKeySequence::New);
     connect(newAction, &QAction::triggered, this, &MainWindow::newPart);
     file->addAction(newAction);
 
-    QAction* newAssemblyAction = makeAction("nova-zostava", "assembly", tr("Nová &zostava"));
+    QAction* newAssemblyAction = makeAction("new-assembly", "assembly", tr("New &Assembly"));
     connect(newAssemblyAction, &QAction::triggered, this, &MainWindow::newAssembly);
     file->addAction(newAssemblyAction);
 
-    QAction* open = makeAction("otvorit", "folder-open", tr("&Otvoriť…"));
+    QAction* open = makeAction("open", "folder-open", tr("&Open…"));
     open->setShortcut(QKeySequence::Open);
     connect(open, &QAction::triggered, this, &MainWindow::openDocument);
     file->addAction(open);
 
-    QAction* save = makeAction("ulozit", "device-floppy", tr("&Uložiť"));
+    QAction* save = makeAction("save", "device-floppy", tr("&Save"));
     save->setShortcut(QKeySequence::Save);
     connect(save, &QAction::triggered, this, [this] { saveDocument(); });
     file->addAction(save);
 
-    QAction* saveAs = makeAction("ulozit-ako", QString(), tr("Uložiť &ako…"));
+    QAction* saveAs = makeAction("save-as", QString(), tr("Save &As…"));
     saveAs->setShortcut(QKeySequence::SaveAs);
     connect(saveAs, &QAction::triggered, this, [this] { saveDocumentAs(); });
     file->addAction(saveAs);
     file->addSeparator();
 
-    QAction* importAction = makeAction("importovat-step", "file", tr("&Importovať STEP…"));
+    QAction* importAction = makeAction("import-step", "file", tr("&Import STEP…"));
     connect(importAction, &QAction::triggered, this, &MainWindow::importStep);
     file->addAction(importAction);
 
-    QAction* freecad = makeAction("importovat-freecad-fcstd", "assembly", tr("Importovať &FreeCAD (.FCStd)…"));
+    QAction* freecad = makeAction("import-freecad-fcstd", "assembly", tr("Import &FreeCAD (.FCStd)…"));
     connect(freecad, &QAction::triggered, this, &MainWindow::importFreeCad);
     file->addAction(freecad);
 
-    QAction* step = makeAction("exportovat-step", "file-export", tr("Exportovať STEP…"));
+    QAction* step = makeAction("export-step", "file-export", tr("Export STEP…"));
     connect(step, &QAction::triggered, this, &MainWindow::exportStep);
     file->addAction(step);
 
     file->addSeparator();
-    QAction* closeTab = makeAction("zavriet-dokument", QString(), tr("&Zavrieť dokument"));
+    QAction* closeTab = makeAction("close-document", QString(), tr("&Close Document"));
     closeTab->setShortcut(QKeySequence::Close);
     connect(closeTab, &QAction::triggered, this, [this] { closeDocument(m_current); });
     file->addAction(closeTab);
-    QAction* nextTab = makeAction("dalsi-dokument", QString(), tr("Ďalší dokument"));
+    QAction* nextTab = makeAction("next-document", QString(), tr("Next Document"));
     nextTab->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab));
     connect(nextTab, &QAction::triggered, this, [this] {
         if (m_open.size() > 1) {
@@ -579,34 +596,34 @@ void MainWindow::buildMenus() {
         }
     });
     file->addAction(nextTab);
-    QAction* quit = makeAction("koniec", QString(), tr("&Koniec"));
+    QAction* quit = makeAction("quit", QString(), tr("&Quit"));
     quit->setShortcut(QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close);
     file->addAction(quit);
 
-    QMenu* edit = menuBar()->addMenu(tr("&Upraviť"));
-    m_undoAction = makeAction("spat", "arrow-back-up", tr("&Späť"));
+    QMenu* edit = menuBar()->addMenu(tr("&Edit"));
+    m_undoAction = makeAction("undo", "arrow-back-up", tr("&Undo"));
     m_undoAction->setShortcut(QKeySequence::Undo);
     connect(m_undoAction, &QAction::triggered, this, &MainWindow::undo);
     edit->addAction(m_undoAction);
 
-    m_redoAction = makeAction("znova", "arrow-forward-up", tr("&Znova"));
+    m_redoAction = makeAction("redo", "arrow-forward-up", tr("&Redo"));
     m_redoAction->setShortcut(QKeySequence::Redo);
     connect(m_redoAction, &QAction::triggered, this, &MainWindow::redo);
     edit->addAction(m_redoAction);
 
-    QAction* remove = makeAction("zmazat", "x", tr("Z&mazať"));
+    QAction* remove = makeAction("delete", "x", tr("&Delete"));
     remove->setShortcut(QKeySequence::Delete);
     connect(remove, &QAction::triggered, this, &MainWindow::deleteSelected);
     edit->addAction(remove);
 
-    QAction* rebuild = makeAction("prepocitat", "refresh", tr("&Prepočítať"));
+    QAction* rebuild = makeAction("rebuild", "refresh", tr("Re&build"));
     rebuild->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     connect(rebuild, &QAction::triggered, this, [this] { refreshAll(); });
     edit->addAction(rebuild);
 
-    QMenu* tools = menuBar()->addMenu(tr("&Nástroje"));
-    QAction* settings = makeAction("nastavenia", "settings", tr("&Nastavenia…"));
+    QMenu* tools = menuBar()->addMenu(tr("&Tools"));
+    QAction* settings = makeAction("settings", "settings", tr("&Settings…"));
     connect(settings, &QAction::triggered, this, &MainWindow::showSettings);
     tools->addAction(settings);
 }
@@ -637,37 +654,37 @@ QString MainWindow::formatMass(double grams) {
 void MainWindow::showMaterial() {
     if (isAssembly()) {
         statusBar()->showMessage(
-            tr("Materiál sa nastavuje v diele. Otvor komponent a nastav ho tam."), 6000);
+            tr("The material is set in the part. Open the component and set it there."), 6000);
         return;
     }
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Materiál a farba"));
+    dialog.setWindowTitle(tr("Material and Colour"));
     auto* form = new QFormLayout(&dialog);
 
     const ctrl3d::core::Appearance current = m_document.appearance();
     auto* material = new QComboBox(&dialog);
-    material->addItem(tr("Bez materiálu"), QString());
+    material->addItem(tr("No material"), QString());
     for (const ctrl3d::core::Material& item : ctrl3d::core::materialLibrary()) {
         material->addItem(QString::fromStdString(item.name), QString::fromStdString(item.id));
     }
     material->setCurrentIndex(
         std::max(0, material->findData(QString::fromStdString(current.material))));
-    form->addRow(tr("Materiál:"), material);
+    form->addRow(tr("Material:"), material);
 
     auto* density = new QLabel(&dialog);
-    form->addRow(tr("Hustota:"), density);
+    form->addRow(tr("Density:"), density);
     auto* massLabel = new QLabel(&dialog);
-    form->addRow(tr("Hmotnosť:"), massLabel);
+    form->addRow(tr("Mass:"), massLabel);
 
     // The chosen colour; 0 means the colour of the material.
     auto color = std::make_shared<std::uint32_t>(current.color);
     auto* swatch = new QPushButton(&dialog);
     swatch->setFixedHeight(28);
-    auto* byMaterial = new QPushButton(tr("Podľa materiálu"), &dialog);
+    auto* byMaterial = new QPushButton(tr("By material"), &dialog);
     auto* colorRow = new QHBoxLayout;
     colorRow->addWidget(swatch, 1);
     colorRow->addWidget(byMaterial);
-    form->addRow(tr("Farba:"), colorRow);
+    form->addRow(tr("Colour:"), colorRow);
 
     const double volume = m_shape.isNull() ? 0.0 : m_kernel->volume(m_shape);
     const auto chosen = [material, color] {
@@ -687,14 +704,14 @@ void MainWindow::showMaterial() {
         const QColor fill = shown != 0 ? QColor::fromRgb(shown) : QColor(0xC8, 0xC8, 0xC8);
         swatch->setStyleSheet(
             QStringLiteral("background-color: %1; border: 1px solid #808080;").arg(fill.name()));
-        swatch->setText(*color != 0 ? tr("vlastná") : QString());
+        swatch->setText(*color != 0 ? tr("custom") : QString());
         byMaterial->setEnabled(*color != 0);
     };
     connect(material, &QComboBox::currentIndexChanged, &dialog, refresh);
     connect(swatch, &QPushButton::clicked, &dialog, [=, &dialog] {
         const std::uint32_t shown = ctrl3d::core::displayColor(chosen());
         const QColor picked = QColorDialog::getColor(
-            shown != 0 ? QColor::fromRgb(shown) : QColor(0xC8, 0xC8, 0xC8), &dialog, tr("Farba dielu"));
+            shown != 0 ? QColor::fromRgb(shown) : QColor(0xC8, 0xC8, 0xC8), &dialog, tr("Part colour"));
         if (picked.isValid()) {
             *color = 0xFF000000u | (picked.rgb() & 0xFFFFFFu);
             refresh();
@@ -756,7 +773,7 @@ void MainWindow::showSettings() {
         rebuildModel(false);
     }
     if (language) {
-        statusBar()->showMessage(tr("Jazyk sa zmení po opätovnom spustení programu."), 8000);
+        statusBar()->showMessage(tr("The language changes when the program is started again."), 8000);
     }
 }
 
@@ -802,7 +819,7 @@ void MainWindow::rebuildModel(bool fit) {
         m_viewport->setMesh(built.mesh, fit);
         if (!built.errors.empty()) {
             statusBar()->showMessage(
-                tr("Zostava: %1").arg(QString::fromStdString(built.errors.front())), 8000);
+                tr("Assembly: %1").arg(QString::fromStdString(built.errors.front())), 8000);
         }
         return;
     }
@@ -830,7 +847,7 @@ void MainWindow::rebuildModel(bool fit) {
     m_viewport->setMesh(mesh, fit);
     if (!built.errors.empty()) {
         statusBar()->showMessage(
-            tr("Prepočet: %1").arg(QString::fromStdString(built.errors.front())), 8000);
+            tr("Rebuild: %1").arg(QString::fromStdString(built.errors.front())), 8000);
     }
 }
 
@@ -1099,7 +1116,7 @@ std::vector<int> MainWindow::facesOfSelection() const {
 void MainWindow::updateActions() {
     const bool sketching = m_activeSketch != 0;
     m_sketchAction->setChecked(sketching);
-    m_sketchAction->setText(sketching ? tr("Ukončiť skicu") : tr("Skica"));
+    m_sketchAction->setText(sketching ? tr("Finish Sketch") : tr("Sketch"));
     const Viewport::SketchTool tool = m_viewport->sketchTool();
     m_selectAction->setChecked(sketching && tool == Viewport::SketchTool::None);
     m_lineAction->setChecked(sketching && tool == Viewport::SketchTool::Line);
@@ -1128,23 +1145,23 @@ void MainWindow::updateActions() {
 
 QString MainWindow::displayName(const Feature& feature) const {
     // The core keeps English names; they are translated for display here.
-    if (feature.name == "Front Plane") return tr("Predná rovina");
-    if (feature.name == "Top Plane") return tr("Horná rovina");
-    if (feature.name == "Right Plane") return tr("Pravá rovina");
-    if (feature.name == "Origin") return tr("Počiatok");
+    if (feature.name == "Front Plane") return tr("Front Plane");
+    if (feature.name == "Top Plane") return tr("Top Plane");
+    if (feature.name == "Right Plane") return tr("Right Plane");
+    if (feature.name == "Origin") return tr("Origin");
 
     const QString name = QString::fromStdString(feature.name);
     const struct {
         const char* english;
         QString local;
-    } automatic[] = {{"Sketch", tr("Skica")},     {"Extrude", tr("Vysunutie")},
-                     {"Cut", tr("Odobratie")},    {"Revolve", tr("Rotácia")},
-                     {"Fillet", tr("Zaoblenie")}, {"Chamfer", tr("Skosenie")},
-                     {"Plane", tr("Rovina")},     {"Import", tr("Import")},
-                     {"LinearPattern", tr("Lineárne pole")},
-                     {"CircularPattern", tr("Kruhové pole")},
-                     {"Mirror", tr("Zrkadlenie")},
-                     {"Shell", tr("Škrupina")}};
+    } automatic[] = {{"Sketch", tr("Sketch")},     {"Extrude", tr("Extrude")},
+                     {"Cut", tr("Cut")},    {"Revolve", tr("Revolve")},
+                     {"Fillet", tr("Fillet")}, {"Chamfer", tr("Chamfer")},
+                     {"Plane", tr("Plane")},     {"Import", tr("Import")},
+                     {"LinearPattern", tr("Linear Pattern")},
+                     {"CircularPattern", tr("Circular Pattern")},
+                     {"Mirror", tr("Mirror")},
+                     {"Shell", tr("Shell")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
         bool isNumber = false;
@@ -1182,7 +1199,7 @@ void MainWindow::refreshTree() {
     const auto fill = [&](QTreeWidgetItem* item, const Feature& feature) {
         QString text = displayName(feature);
         if (feature.id == m_activeSketch) {
-            text += tr(" (upravuje sa)");
+            text += tr(" (being edited)");
         }
         item->setText(0, text);
         item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(feature.id));
@@ -1332,7 +1349,7 @@ void MainWindow::updateProperties() {
             probe.type = ConstraintType::Length;
             probe.entity = entity.index;
             QDoubleSpinBox* spin = makeSpin(ctrl3d::core::measure(sketch, probe), parent);
-            m_properties->addRow(tr("Dĺžka:"), spin);
+            m_properties->addRow(tr("Length:"), spin);
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
                 later([this, entity, value] { setEntitySize(entity, value); });
             });
@@ -1340,10 +1357,10 @@ void MainWindow::updateProperties() {
                    entity.index < static_cast<int>(sketch.circles.size())) {
             const auto& circle = sketch.circles[static_cast<std::size_t>(entity.index)];
             QDoubleSpinBox* spin = makeSpin(circle.radius * 2.0, parent);
-            m_properties->addRow(tr("Priemer:"), spin);
-            m_properties->addRow(tr("Stred X:"),
+            m_properties->addRow(tr("Diameter:"), spin);
+            m_properties->addRow(tr("Centre X:"),
                                  new QLabel(QString::number(circle.center.x, 'f', 3) + " mm", parent));
-            m_properties->addRow(tr("Stred Y:"),
+            m_properties->addRow(tr("Centre Y:"),
                                  new QLabel(QString::number(circle.center.y, 'f', 3) + " mm", parent));
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
                 later([this, entity, value] { setEntitySize(entity, value); });
@@ -1352,7 +1369,7 @@ void MainWindow::updateProperties() {
                    entity.index < static_cast<int>(sketch.arcs.size())) {
             const auto& arc = sketch.arcs[static_cast<std::size_t>(entity.index)];
             QDoubleSpinBox* spin = makeSpin(ctrl3d::core::radiusOf(arc), parent);
-            m_properties->addRow(tr("Polomer:"), spin);
+            m_properties->addRow(tr("Radius:"), spin);
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, entity](double value) {
                 later([this, entity, value] { setEntitySize(entity, value); });
             });
@@ -1377,19 +1394,19 @@ void MainWindow::updateProperties() {
                 }
                 QString name;
                 switch (constraint.type) {
-                    case ConstraintType::Horizontal:    name = tr("Vodorovne"); break;
-                    case ConstraintType::Vertical:      name = tr("Zvisle"); break;
-                    case ConstraintType::Parallel:      name = tr("Rovnobežne"); break;
-                    case ConstraintType::Perpendicular: name = tr("Kolmo"); break;
+                    case ConstraintType::Horizontal:    name = tr("Horizontal"); break;
+                    case ConstraintType::Vertical:      name = tr("Vertical"); break;
+                    case ConstraintType::Parallel:      name = tr("Parallel"); break;
+                    case ConstraintType::Perpendicular: name = tr("Perpendicular"); break;
                     case ConstraintType::Equal:
-                    case ConstraintType::EqualRadius:   name = tr("Rovnaké"); break;
-                    case ConstraintType::Concentric:    name = tr("Sústredne"); break;
+                    case ConstraintType::EqualRadius:   name = tr("Equal"); break;
+                    case ConstraintType::Concentric:    name = tr("Concentric"); break;
                     case ConstraintType::Tangent:
-                    case ConstraintType::TangentArc:    name = tr("Dotyčnica"); break;
-                    case ConstraintType::PointOnLine:   name = tr("Koniec na čiare"); break;
-                    default:                            name = tr("Väzba"); break;
+                    case ConstraintType::TangentArc:    name = tr("Tangent"); break;
+                    case ConstraintType::PointOnLine:   name = tr("End on line"); break;
+                    default:                            name = tr("Relation"); break;
                 }
-                auto* remove = new QPushButton(tr("Odstrániť"), parent);
+                auto* remove = new QPushButton(tr("Remove"), parent);
                 m_properties->addRow(name + ":", remove);
                 const int index = static_cast<int>(c);
                 connect(remove, &QPushButton::clicked, this, [this, later, index] {
@@ -1406,13 +1423,14 @@ void MainWindow::updateProperties() {
                 });
             }
             if (m_viewport->secondEntity().kind != Kind::None) {
-                note(tr("Vybrané sú dve entity: väzbu medzi nimi pridaj tlačidlom na karte Skica."));
+                note(tr("Two entities are selected: add a relation between them with a button on "
+                        "the Sketch tab."));
             }
         } else if (entity.kind == Kind::Dimension &&
                    entity.index < static_cast<int>(sketch.constraints.size())) {
             QDoubleSpinBox* spin =
                 makeSpin(sketch.constraints[static_cast<std::size_t>(entity.index)].value, parent);
-            m_properties->addRow(tr("Kóta:"), spin);
+            m_properties->addRow(tr("Dimension:"), spin);
             const int index = entity.index;
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, index](double value) {
                 later([this, index, value] {
@@ -1431,9 +1449,10 @@ void MainWindow::updateProperties() {
             for (const SketchConstraint& constraint : sketch.constraints) {
                 dimensions += constraint.isDimension() ? 1 : 0;
             }
-            note(tr("Skica: %1 čiar, %2 kružníc a oblúkov, %3 kót.\n\nNástrojom Výber klikni na čiaru alebo "
-                    "kružnicu a zmeň jej rozmer tu, alebo použi Inteligentnú kótu. Body, čiary a "
-                    "kružnice sa dajú ťahať myšou. Druhú entitu pre väzbu vyber so Shiftom.")
+            note(tr("Sketch: %1 lines, %2 circles and arcs, %3 dimensions.\n\nWith the Select "
+                    "tool click a line or a circle and change its size here, or use Smart "
+                    "Dimension. Points, lines and circles can be dragged with the mouse. Select "
+                    "the second entity for a relation with Shift.")
                      .arg(sketch.lines.size())
                      .arg(sketch.circles.size() + sketch.arcs.size())
                      .arg(dimensions));
@@ -1444,12 +1463,12 @@ void MainWindow::updateProperties() {
     // 2. A feature selected in the tree.
     const std::vector<FeatureId> selected = selectedFeatures();
     if (selected.size() > 1) {
-        note(tr("Vybrané prvky: %1").arg(selected.size()));
+        note(tr("Selected features: %1").arg(selected.size()));
         return;
     }
     const Feature* feature = selected.empty() ? nullptr : m_document.find(selected.front());
     if (feature == nullptr) {
-        note(tr("Vyber prvok v strome alebo skicu v modeli."));
+        note(tr("Select a feature in the tree or a sketch in the model."));
         return;
     }
     const FeatureId id = feature->id;
@@ -1477,58 +1496,58 @@ void MainWindow::updateProperties() {
 
     switch (feature->type) {
         case FeatureType::Extrude:
-            numberRow(tr("Výška:"), ctrl3d::geom::kParamDepth, 10.0);
-            flagRow(tr("Otočiť smer"), ctrl3d::geom::kParamFlip);
+            numberRow(tr("Height:"), ctrl3d::geom::kParamDepth, 10.0);
+            flagRow(tr("Reverse direction"), ctrl3d::geom::kParamFlip);
             break;
         case FeatureType::Cut:
-            numberRow(tr("Hĺbka:"), ctrl3d::geom::kParamDepth, 10.0);
-            flagRow(tr("Cez všetko"), ctrl3d::geom::kParamThrough);
-            flagRow(tr("Otočiť smer"), ctrl3d::geom::kParamFlip);
+            numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 10.0);
+            flagRow(tr("Through all"), ctrl3d::geom::kParamThrough);
+            flagRow(tr("Reverse direction"), ctrl3d::geom::kParamFlip);
             break;
         case FeatureType::Revolve:
-            numberRow(tr("Uhol (°):"), ctrl3d::geom::kParamAngle, 360.0);
-            flagRow(tr("Odobrať materiál"), ctrl3d::geom::kParamRevolveCut);
-            flagRow(tr("Otočiť smer"), ctrl3d::geom::kParamFlip);
-            flagRow(tr("Symetricky"), ctrl3d::geom::kParamSymmetric);
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0);
+            flagRow(tr("Remove material"), ctrl3d::geom::kParamRevolveCut);
+            flagRow(tr("Reverse direction"), ctrl3d::geom::kParamFlip);
+            flagRow(tr("Symmetric"), ctrl3d::geom::kParamSymmetric);
             break;
         case FeatureType::LinearPattern:
-            numberRow(tr("Počet:"), ctrl3d::geom::kParamCount, 2.0);
-            numberRow(tr("Rozstup:"), ctrl3d::geom::kParamSpacing, 10.0);
+            numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0);
+            numberRow(tr("Spacing:"), ctrl3d::geom::kParamSpacing, 10.0);
             if (feature->params.count(ctrl3d::geom::kParamCount2) != 0) {
-                numberRow(tr("Počet v 2. smere:"), ctrl3d::geom::kParamCount2, 1.0);
-                numberRow(tr("Rozstup v 2. smere:"), ctrl3d::geom::kParamSpacing2, 10.0);
+                numberRow(tr("Count in 2nd direction:"), ctrl3d::geom::kParamCount2, 1.0);
+                numberRow(tr("Spacing in 2nd direction:"), ctrl3d::geom::kParamSpacing2, 10.0);
             }
-            note(tr("Opakované prvky: %1").arg(feature->sources.size()));
+            note(tr("Repeated features: %1").arg(feature->sources.size()));
             break;
         case FeatureType::CircularPattern:
-            numberRow(tr("Počet:"), ctrl3d::geom::kParamCount, 2.0);
-            numberRow(tr("Uhol (°):"), ctrl3d::geom::kParamAngle, 360.0);
-            note(tr("Opakované prvky: %1").arg(feature->sources.size()));
+            numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0);
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0);
+            note(tr("Repeated features: %1").arg(feature->sources.size()));
             break;
         case FeatureType::Shell:
-            numberRow(tr("Hrúbka steny:"), ctrl3d::geom::kParamThickness, 2.0);
-            flagRow(tr("Steny von z telesa"), ctrl3d::geom::kParamOutward);
-            note(tr("Otvorené plochy: %1").arg(feature->faces.size()));
+            numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamThickness, 2.0);
+            flagRow(tr("Walls outside the body"), ctrl3d::geom::kParamOutward);
+            note(tr("Open faces: %1").arg(feature->faces.size()));
             break;
         case FeatureType::Mirror:
-            note(feature->sources.empty() ? tr("Zrkadlí celé teleso")
-                                          : tr("Zrkadlené prvky: %1").arg(feature->sources.size()));
+            note(feature->sources.empty() ? tr("Mirrors the whole body")
+                                          : tr("Mirrored features: %1").arg(feature->sources.size()));
             break;
         case FeatureType::Fillet:
-            numberRow(tr("Polomer:"), ctrl3d::geom::kParamRadius, 2.0);
-            note(tr("Hrany: %1").arg(feature->edges.size()));
+            numberRow(tr("Radius:"), ctrl3d::geom::kParamRadius, 2.0);
+            note(tr("Edges: %1").arg(feature->edges.size()));
             break;
         case FeatureType::Chamfer:
-            numberRow(tr("Veľkosť:"), ctrl3d::geom::kParamDistance, 2.0);
-            note(tr("Hrany: %1").arg(feature->edges.size()));
+            numberRow(tr("Size:"), ctrl3d::geom::kParamDistance, 2.0);
+            note(tr("Edges: %1").arg(feature->edges.size()));
             break;
         case FeatureType::Sketch: {
             if (feature->sketch) {
-                note(tr("%1 čiar, %2 kružníc")
+                note(tr("%1 lines, %2 circles")
                          .arg(feature->sketch->lines.size())
                          .arg(feature->sketch->circles.size()));
             }
-            auto* edit = new QPushButton(tr("Upraviť skicu"), parent);
+            auto* edit = new QPushButton(tr("Edit Sketch"), parent);
             m_properties->addRow(edit);
             connect(edit, &QPushButton::clicked, this, [this, later, id] {
                 later([this, id] { startSketch(id); });
@@ -1552,7 +1571,7 @@ bool MainWindow::confirmDiscard() {
         return true;
     }
     const QMessageBox::StandardButton answer = QMessageBox::question(
-        this, tr("Neuložené zmeny"), tr("Dokument má neuložené zmeny. Uložiť ich?"),
+        this, tr("Unsaved changes"), tr("The document has unsaved changes. Save them?"),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (answer == QMessageBox::Save) {
         return saveDocument();
@@ -1685,8 +1704,8 @@ bool MainWindow::openFile(const QString& path) {
     Document loaded;
     std::string error;
     if (!ctrl3d::io::load(path.toStdString(), loaded, error)) {
-        QMessageBox::warning(this, tr("Otvoriť"),
-                             tr("Súbor %1 sa nepodarilo otvoriť:\n%2")
+        QMessageBox::warning(this, tr("Open"),
+                             tr("The file %1 could not be opened:\n%2")
                                  .arg(path, QString::fromStdString(error)));
         return false;
     }
@@ -1708,11 +1727,12 @@ bool MainWindow::openFile(const QString& path) {
 
 void MainWindow::openDocument() {
     const QStringList paths = QFileDialog::getOpenFileNames(
-        this, tr("Otvoriť"), {},
-        tr("ctrl3D diely a zostavy (*.ctrl3d *.ctrl3dasm);;ctrl3D diel (*.ctrl3d);;ctrl3D zostava (*.ctrl3dasm)"));
+        this, tr("Open"), {},
+        tr("ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D "
+           "assembly (*.ctrl3dasm)"));
     for (const QString& path : paths) {
         if (openFile(path)) {
-            statusBar()->showMessage(tr("Otvorené: %1").arg(path), 5000);
+            statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
         }
     }
 }
@@ -1723,21 +1743,21 @@ bool MainWindow::saveDocument() {
     }
     std::string error;
     if (!ctrl3d::io::save(m_document, m_filePath.toStdString(), error)) {
-        QMessageBox::warning(this, tr("Uložiť"),
-                             tr("Súbor sa nepodarilo uložiť:\n%1").arg(QString::fromStdString(error)));
+        QMessageBox::warning(this, tr("Save"),
+                             tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
         return false;
     }
     m_document.markSaved();
     updateTitle();
-    statusBar()->showMessage(tr("Uložené: %1").arg(m_filePath), 5000);
+    statusBar()->showMessage(tr("Saved: %1").arg(m_filePath), 5000);
     return true;
 }
 
 bool MainWindow::saveDocumentAs() {
     const QString extension = isAssembly() ? QStringLiteral(".ctrl3dasm") : QStringLiteral(".ctrl3d");
     QString path = QFileDialog::getSaveFileName(
-        this, tr("Uložiť ako"), m_filePath,
-        isAssembly() ? tr("ctrl3D zostava (*.ctrl3dasm)") : tr("ctrl3D diel (*.ctrl3d)"));
+        this, tr("Save As"), m_filePath,
+        isAssembly() ? tr("ctrl3D assembly (*.ctrl3dasm)") : tr("ctrl3D part (*.ctrl3d)"));
     if (path.isEmpty()) {
         return false;
     }
@@ -1757,33 +1777,33 @@ void MainWindow::newAssembly() {
     addDocument(Document(DocumentType::Assembly, "Assembly" + std::to_string(m_assemblyCounter)),
                 QString());
     statusBar()->showMessage(
-        tr("Nová zostava. Vložiť komponent pridá diely, zostavy alebo STEP súbory."), 6000);
+        tr("New assembly. Insert Component adds parts, assemblies or STEP files."), 6000);
 }
 
 // A FreeCAD document becomes an assembly saved next to it: its solids as
 // B-rep files in a ".parts" folder, placed where FreeCAD had them.
 void MainWindow::importFreeCad() {
     if (!m_kernel->isExact()) {
-        statusBar()->showMessage(tr("Import z FreeCADu vyžaduje zostavenie s Open CASCADE."), 5000);
+        statusBar()->showMessage(tr("Importing from FreeCAD needs a build with Open CASCADE."), 5000);
         return;
     }
-    const QString source = QFileDialog::getOpenFileName(this, tr("Importovať FreeCAD"), {},
+    const QString source = QFileDialog::getOpenFileName(this, tr("Import FreeCAD"), {},
                                                         tr("FreeCAD (*.FCStd *.fcstd)"));
     if (source.isEmpty()) {
         return;
     }
     const QFileInfo info(source);
     QString target = QFileDialog::getSaveFileName(
-        this, tr("Uložiť zostavu ako"),
+        this, tr("Save Assembly As"),
         info.dir().filePath(info.completeBaseName() + QStringLiteral(".ctrl3dasm")),
-        tr("ctrl3D zostava (*.ctrl3dasm)"));
+        tr("ctrl3D assembly (*.ctrl3dasm)"));
     if (target.isEmpty()) {
         return;
     }
     if (!target.endsWith(QStringLiteral(".ctrl3dasm"), Qt::CaseInsensitive)) {
         target += QStringLiteral(".ctrl3dasm");
     }
-    statusBar()->showMessage(tr("Importujem %1…").arg(source));
+    statusBar()->showMessage(tr("Importing %1…").arg(source));
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QApplication::processEvents();
     Document imported;
@@ -1799,8 +1819,8 @@ void MainWindow::importFreeCad() {
                                               warnings, error, check, &stats);
     QApplication::restoreOverrideCursor();
     if (!ok) {
-        QMessageBox::warning(this, tr("Import z FreeCADu"),
-                             tr("Súbor sa nepodarilo importovať:\n%1").arg(QString::fromStdString(error)));
+        QMessageBox::warning(this, tr("Import from FreeCAD"),
+                             tr("The file could not be imported:\n%1").arg(QString::fromStdString(error)));
         return;
     }
     const int count = static_cast<int>(imported.components().size());
@@ -1817,21 +1837,21 @@ void MainWindow::importFreeCad() {
         addDocument(std::move(imported), target);
     }
     const QString history =
-        tr("Diely s históriou: %1 (upraviteľné prvky: %2, prvky ponechané ako teleso: %3).")
+        tr("Parts with history: %1 (editable features: %2, features kept as a solid: %3).")
             .arg(stats.partsWithHistory)
             .arg(stats.featuresConverted)
             .arg(stats.featuresAsSolid);
     if (warnings.empty()) {
-        statusBar()->showMessage(tr("Importované komponenty: %1. %2").arg(count).arg(history), 12000);
+        statusBar()->showMessage(tr("Imported components: %1. %2").arg(count).arg(history), 12000);
     } else {
-        QString text = tr("Importované komponenty: %1. %2\nNiečo sa preskočilo:").arg(count).arg(history);
+        QString text = tr("Imported components: %1. %2\nSomething was skipped:").arg(count).arg(history);
         for (std::size_t i = 0; i < warnings.size() && i < 12; ++i) {
             text += QStringLiteral("\n• ") + QString::fromStdString(warnings[i]);
         }
         if (warnings.size() > 12) {
-            text += tr("\n… a ďalších %1").arg(warnings.size() - 12);
+            text += tr("\n… and %1 more").arg(warnings.size() - 12);
         }
-        QMessageBox::information(this, tr("Import z FreeCADu"), text);
+        QMessageBox::information(this, tr("Import from FreeCAD"), text);
     }
 }
 
@@ -1874,10 +1894,10 @@ void MainWindow::refreshComponentTree() {
         auto* item = new QTreeWidgetItem(root);
         QString text = QString::fromStdString(component.name);
         if (component.fixed) {
-            text += tr(" (pevný)");
+            text += tr(" (fixed)");
         }
         if (component.hidden) {
-            text += tr(" (skrytý)");
+            text += tr(" (hidden)");
             item->setForeground(0, Theme::disabled());
         }
         item->setText(0, text);
@@ -1895,7 +1915,7 @@ void MainWindow::refreshComponentTree() {
     if (!m_document.mates().empty()) {
         const std::vector<ctrl3d::core::MateId> chosenMates = previousMates;
         auto* group = new QTreeWidgetItem(root);
-        group->setText(0, tr("Väzby"));
+        group->setText(0, tr("Mates"));
         group->setIcon(0, Icons::get("binary-tree"));
         group->setFlags(group->flags() & ~Qt::ItemIsSelectable);
         const auto nameOf = [&](ctrl3d::core::ComponentId id) {
@@ -1906,15 +1926,15 @@ void MainWindow::refreshComponentTree() {
             auto* item = new QTreeWidgetItem(group);
             QString kind;
             switch (mate.type) {
-                case ctrl3d::core::Mate::Type::Coincident: kind = tr("Zhodné"); break;
+                case ctrl3d::core::Mate::Type::Coincident: kind = tr("Coincident"); break;
                 case ctrl3d::core::Mate::Type::Distance:
-                    kind = tr("Vzdialenosť %1").arg(mate.distance, 0, 'f', 2);
+                    kind = tr("Distance %1").arg(mate.distance, 0, 'f', 2);
                     break;
-                case ctrl3d::core::Mate::Type::Concentric: kind = tr("Sústredné"); break;
-                case ctrl3d::core::Mate::Type::Parallel: kind = tr("Rovnobežné"); break;
-                case ctrl3d::core::Mate::Type::Perpendicular: kind = tr("Kolmé"); break;
+                case ctrl3d::core::Mate::Type::Concentric: kind = tr("Concentric"); break;
+                case ctrl3d::core::Mate::Type::Parallel: kind = tr("Parallel"); break;
+                case ctrl3d::core::Mate::Type::Perpendicular: kind = tr("Perpendicular"); break;
                 case ctrl3d::core::Mate::Type::Angle:
-                    kind = tr("Uhol %1°").arg(mate.angle, 0, 'f', 1);
+                    kind = tr("Angle %1°").arg(mate.angle, 0, 'f', 1);
                     break;
             }
             item->setText(0, tr("%1: %2 – %3").arg(kind, nameOf(mate.a.component), nameOf(mate.b.component)));
@@ -1965,7 +1985,8 @@ bool MainWindow::applyAssembly(std::vector<ctrl3d::core::Component> components,
     std::string error;
     if (!ctrl3d::core::solveMates(components, mates, held, &error)) {
         statusBar()->showMessage(
-            tr("Väzby to nedovolia: komponenty sa nedajú uložiť tak, aby všetky väzby platili."), 8000);
+            tr("The mates do not allow it: the components cannot be placed so that every mate "
+               "holds."), 8000);
         return false;
     }
     return execute(std::make_unique<ctrl3d::core::SetAssemblyCommand>(std::move(components),
@@ -2003,7 +2024,7 @@ void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
     }
     if (m_pendingMate.active && m_pendingMate.type == type) {
         m_pendingMate = {};
-        statusBar()->showMessage(tr("Väzba zrušená."), 3000);
+        statusBar()->showMessage(tr("Mate cancelled."), 3000);
         return;
     }
     m_pendingMate = {};
@@ -2020,9 +2041,10 @@ void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
                          type == ctrl3d::core::Mate::Type::Perpendicular ||
                          type == ctrl3d::core::Mate::Type::Angle;
     statusBar()->showMessage(type == ctrl3d::core::Mate::Type::Concentric
-                                 ? tr("Sústredné: klikni na valcovú plochu prvého komponentu.")
-                                 : turning ? tr("Klikni na rovnú alebo valcovú plochu prvého komponentu.")
-                                           : tr("Klikni na rovnú plochu prvého komponentu."));
+                                 ? tr("Concentric: click a round face of the first component.")
+                                 : turning ? tr("Click a flat or round face of the first "
+                                                "component.")
+                                           : tr("Click a flat face of the first component."));
 }
 
 void MainWindow::pickForMate() {
@@ -2035,22 +2057,22 @@ void MainWindow::pickForMate() {
                          m_pendingMate.type == Mate::Type::Perpendicular ||
                          m_pendingMate.type == Mate::Type::Angle;
     if (!anchor && turning) {
-        statusBar()->showMessage(tr("Táto väzba potrebuje rovnú alebo valcovú plochu."), 6000);
+        statusBar()->showMessage(tr("This mate needs a flat or a round face."), 6000);
         return;
     }
     if (!turning && (!anchor || (anchor->kind == MateAnchor::Kind::Axis) != round)) {
-        statusBar()->showMessage(round ? tr("Sústredné potrebuje valcovú plochu (dieru alebo čap).")
-                                       : tr("Táto väzba potrebuje rovnú plochu."),
+        statusBar()->showMessage(round ? tr("Concentric needs a round face (a hole or a pin).")
+                                       : tr("This mate needs a flat face."),
                                  6000);
         return;
     }
     if (!m_pendingMate.first) {
         m_pendingMate.first = anchor;
-        statusBar()->showMessage(tr("Teraz klikni na plochu druhého komponentu."));
+        statusBar()->showMessage(tr("Now click a face of the second component."));
         return;
     }
     if (anchor->component == m_pendingMate.first->component) {
-        statusBar()->showMessage(tr("Druhá plocha musí byť na inom komponente."), 6000);
+        statusBar()->showMessage(tr("The second face must be on another component."), 6000);
         return;
     }
     Mate mate;
@@ -2059,7 +2081,7 @@ void MainWindow::pickForMate() {
     mate.b = *anchor;
     if (mate.type == Mate::Type::Distance) {
         bool accepted = false;
-        mate.distance = QInputDialog::getDouble(this, tr("Vzdialenosť"), tr("Vzdialenosť plôch (mm):"),
+        mate.distance = QInputDialog::getDouble(this, tr("Distance"), tr("Distance of the faces (mm):"),
                                                 10.0, 0.0, 1000000.0, 3, &accepted);
         if (!accepted) {
             m_pendingMate = {};
@@ -2068,7 +2090,8 @@ void MainWindow::pickForMate() {
     }
     if (mate.type == Mate::Type::Angle) {
         bool accepted = false;
-        mate.angle = QInputDialog::getDouble(this, tr("Uhol"), tr("Uhol medzi smermi (°):"), 45.0, 0.0,
+        mate.angle = QInputDialog::getDouble(this, tr("Angle"), tr("Angle between the directions "
+                                                                  "(°):"), 45.0, 0.0,
                                              180.0, 2, &accepted);
         if (!accepted) {
             m_pendingMate = {};
@@ -2080,7 +2103,8 @@ void MainWindow::pickForMate() {
     mates.push_back(mate);
     // The component clicked second comes to the first one.
     if (applyAssembly(m_document.components(), std::move(mates), mate.a.component, "Add mate")) {
-        statusBar()->showMessage(tr("Väzba pridaná. Otočiť alebo zmeniť ju možno v paneli Parametre."), 6000);
+        statusBar()->showMessage(tr("Mate added. It can be flipped or changed in the Parameters "
+                                    "panel."), 6000);
     }
 }
 
@@ -2144,9 +2168,10 @@ void MainWindow::insertComponents() {
         return;
     }
     const QStringList paths = QFileDialog::getOpenFileNames(
-        this, tr("Vložiť komponent"), {},
-        tr("Diely, zostavy a geometria (*.ctrl3d *.ctrl3dasm *.step *.stp *.brep *.brp);;"
-           "ctrl3D diel (*.ctrl3d);;ctrl3D zostava (*.ctrl3dasm);;STEP (*.step *.stp);;B-rep (*.brep *.brp)"));
+        this, tr("Insert Component"), {},
+        tr("Parts, assemblies and geometry (*.ctrl3d *.ctrl3dasm *.step *.stp *.brep "
+           "*.brp);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step "
+           "*.stp);;B-rep (*.brep *.brp)"));
     insertComponentFiles(paths);
 }
 
@@ -2155,7 +2180,7 @@ void MainWindow::insertComponentFiles(const QStringList& paths) {
     for (const QString& path : paths) {
         if (!m_filePath.isEmpty() &&
             QFileInfo(path).canonicalFilePath() == QFileInfo(m_filePath).canonicalFilePath()) {
-            statusBar()->showMessage(tr("Zostava nemôže obsahovať samu seba."), 6000);
+            statusBar()->showMessage(tr("An assembly cannot contain itself."), 6000);
             continue;
         }
         ctrl3d::core::Component component;
@@ -2174,7 +2199,8 @@ void MainWindow::insertComponentFiles(const QStringList& paths) {
     refreshAll(true);
     selectComponent(last);
     statusBar()->showMessage(
-        tr("Vložené do počiatku zostavy. Polohu zmeníš v paneli Parametre alebo cez Posunúť a Otočiť."),
+        tr("Inserted at the origin of the assembly. Change the position in the Parameters panel "
+           "or with Move and Rotate."),
         8000);
 }
 
@@ -2183,18 +2209,18 @@ void MainWindow::moveComponent() {
     const ctrl3d::core::Component* component =
         chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
     if (component == nullptr) {
-        statusBar()->showMessage(tr("Vyber jeden komponent."), 4000);
+        statusBar()->showMessage(tr("Select one component."), 4000);
         return;
     }
     if (component->fixed) {
-        statusBar()->showMessage(tr("Komponent je pevný. Najprv ho uvoľni (Pevný / voľný)."), 6000);
+        statusBar()->showMessage(tr("The component is fixed. Free it first (Fixed / Free)."), 6000);
         return;
     }
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Posunúť komponent"));
+    dialog.setWindowTitle(tr("Move Component"));
     auto* form = new QFormLayout(&dialog);
     QDoubleSpinBox* offsets[3];
-    const QString labels[3] = {tr("O X (mm):"), tr("O Y (mm):"), tr("O Z (mm):")};
+    const QString labels[3] = {tr("By X (mm):"), tr("By Y (mm):"), tr("By Z (mm):")};
     for (int axis = 0; axis < 3; ++axis) {
         offsets[axis] = new QDoubleSpinBox(&dialog);
         offsets[axis]->setRange(-1e6, 1e6);
@@ -2226,27 +2252,27 @@ void MainWindow::rotateComponent() {
     const ctrl3d::core::Component* component =
         chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
     if (component == nullptr) {
-        statusBar()->showMessage(tr("Vyber jeden komponent."), 4000);
+        statusBar()->showMessage(tr("Select one component."), 4000);
         return;
     }
     if (component->fixed) {
-        statusBar()->showMessage(tr("Komponent je pevný. Najprv ho uvoľni (Pevný / voľný)."), 6000);
+        statusBar()->showMessage(tr("The component is fixed. Free it first (Fixed / Free)."), 6000);
         return;
     }
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Otočiť komponent"));
+    dialog.setWindowTitle(tr("Rotate Component"));
     auto* form = new QFormLayout(&dialog);
     auto* axis = new QComboBox(&dialog);
-    axis->addItems({tr("X zostavy"), tr("Y zostavy"), tr("Z zostavy")});
+    axis->addItems({tr("Assembly X"), tr("Assembly Y"), tr("Assembly Z")});
     axis->setCurrentIndex(2);
-    form->addRow(tr("Okolo osi:"), axis);
+    form->addRow(tr("About axis:"), axis);
     auto* angle = new QDoubleSpinBox(&dialog);
     angle->setRange(-360.0, 360.0);
     angle->setDecimals(2);
     angle->setValue(90.0);
     angle->setSuffix(QStringLiteral("°"));
-    form->addRow(tr("Uhol:"), angle);
-    auto* note = new QLabel(tr("Otáča sa na mieste, okolo počiatku komponentu."), &dialog);
+    form->addRow(tr("Angle:"), angle);
+    auto* note = new QLabel(tr("It turns in place, about the origin of the component."), &dialog);
     form->addRow(note);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -2278,7 +2304,7 @@ void MainWindow::rotateComponent() {
 void MainWindow::toggleComponentFlag(bool hidden) {
     const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
     if (chosen.empty()) {
-        statusBar()->showMessage(tr("Vyber komponent v strome."), 4000);
+        statusBar()->showMessage(tr("Select a component in the tree."), 4000);
         return;
     }
     for (const ctrl3d::core::ComponentId id : chosen) {
@@ -2303,12 +2329,12 @@ void MainWindow::openComponent() {
     const ctrl3d::core::Component* component =
         chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
     if (component == nullptr) {
-        statusBar()->showMessage(tr("Vyber jeden komponent."), 4000);
+        statusBar()->showMessage(tr("Select one component."), 4000);
         return;
     }
     const ctrl3d::core::ComponentKind kind = ctrl3d::core::componentKind(component->path);
     if (kind != ctrl3d::core::ComponentKind::Part && kind != ctrl3d::core::ComponentKind::Assembly) {
-        statusBar()->showMessage(tr("Tento komponent je hotová geometria, nedá sa upravovať."), 6000);
+        statusBar()->showMessage(tr("This component is finished geometry and cannot be edited."), 6000);
         return;
     }
     openFile(QString::fromStdString(component->path));
@@ -2352,7 +2378,7 @@ void MainWindow::componentProperties() {
             QDoubleSpinBox* spin = makeSpin(std::max(mate->distance, 0.001), parent);
             spin->setRange(0.0, 1e6);
             spin->setValue(mate->distance);
-            m_properties->addRow(tr("Vzdialenosť:"), spin);
+            m_properties->addRow(tr("Distance:"), spin);
             connect(spin, &QDoubleSpinBox::valueChanged, this, [change](double value) {
                 change([value](ctrl3d::core::Mate& each) { each.distance = value; });
             });
@@ -2361,21 +2387,21 @@ void MainWindow::componentProperties() {
             QDoubleSpinBox* spin = makeSpin(std::max(mate->angle, 0.001), parent);
             spin->setRange(0.0, 180.0);
             spin->setValue(mate->angle);
-            m_properties->addRow(tr("Uhol (°):"), spin);
+            m_properties->addRow(tr("Angle (°):"), spin);
             connect(spin, &QDoubleSpinBox::valueChanged, this, [change](double value) {
                 change([value](ctrl3d::core::Mate& each) { each.angle = value; });
             });
         }
         if (mate->type == ctrl3d::core::Mate::Type::Coincident ||
             mate->type == ctrl3d::core::Mate::Type::Distance) {
-            auto* aligned = new QCheckBox(tr("Otočiť (plochy rovnakým smerom)"), parent);
+            auto* aligned = new QCheckBox(tr("Flip (faces look the same way)"), parent);
             aligned->setChecked(mate->aligned);
             m_properties->addRow(aligned);
             connect(aligned, &QCheckBox::toggled, this, [change](bool on) {
                 change([on](ctrl3d::core::Mate& each) { each.aligned = on; });
             });
         }
-        auto* suppressed = new QCheckBox(tr("Potlačiť väzbu"), parent);
+        auto* suppressed = new QCheckBox(tr("Suppress mate"), parent);
         suppressed->setChecked(mate->suppressed);
         m_properties->addRow(suppressed);
         connect(suppressed, &QCheckBox::toggled, this, [change](bool on) {
@@ -2389,8 +2415,8 @@ void MainWindow::componentProperties() {
         chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
     if (component == nullptr) {
         note(chosen.size() > 1
-                 ? tr("Vybraných komponentov: %1.").arg(chosen.size())
-                 : tr("Zostava: %1 komponentov. Klikni na komponent v strome alebo na modeli.")
+                 ? tr("Components selected: %1.").arg(chosen.size())
+                 : tr("Assembly: %1 components. Click a component in the tree or on the model.")
                        .arg(m_document.components().size()));
         return;
     }
@@ -2426,22 +2452,22 @@ void MainWindow::componentProperties() {
         });
     }
     if (component->fixed) {
-        note(tr("Komponent je pevný, jeho poloha sa nemení."));
+        note(tr("The component is fixed; its position does not change."));
     }
 }
 
 void MainWindow::newPart() {
     ++m_partCounter;
     addDocument(Document(DocumentType::Part, "Part" + std::to_string(m_partCounter)), QString());
-    statusBar()->showMessage(tr("Nový diel"), 3000);
+    statusBar()->showMessage(tr("New part"), 3000);
 }
 
 void MainWindow::importStep() {
     if (!m_kernel->isExact()) {
-        statusBar()->showMessage(tr("Import STEP vyžaduje zostavenie s Open CASCADE."), 5000);
+        statusBar()->showMessage(tr("Importing STEP needs a build with Open CASCADE."), 5000);
         return;
     }
-    const QString path = QFileDialog::getOpenFileName(this, tr("Importovať STEP"), {},
+    const QString path = QFileDialog::getOpenFileName(this, tr("Import STEP"), {},
                                                       tr("STEP (*.step *.stp *.STEP *.STP)"));
     if (path.isEmpty()) {
         return;
@@ -2453,7 +2479,7 @@ void MainWindow::importStep() {
     if (m_activeSketch != 0) {
         finishSketch();
     }
-    statusBar()->showMessage(tr("Načítavam %1…").arg(path));
+    statusBar()->showMessage(tr("Loading %1…").arg(path));
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QApplication::processEvents();
 
@@ -2465,13 +2491,13 @@ void MainWindow::importStep() {
 
     QApplication::restoreOverrideCursor();
     if (!m_shape.isNull()) {
-        statusBar()->showMessage(tr("Importované: %1").arg(path), 5000);
+        statusBar()->showMessage(tr("Imported: %1").arg(path), 5000);
     }
 }
 
 void MainWindow::exportStep() {
     if (!m_kernel->isExact()) {
-        statusBar()->showMessage(tr("Export STEP vyžaduje zostavenie s Open CASCADE."), 5000);
+        statusBar()->showMessage(tr("Exporting STEP needs a build with Open CASCADE."), 5000);
         return;
     }
     if (isAssembly()) {
@@ -2480,34 +2506,34 @@ void MainWindow::exportStep() {
         const ctrl3d::geom::Shape solids =
             m_assemblyBuilder ? m_assemblyBuilder->solids(m_document, errors) : ctrl3d::geom::Shape();
         if (solids.isNull()) {
-            statusBar()->showMessage(tr("Nie je čo exportovať, zostava nemá viditeľné telesá."), 5000);
+            statusBar()->showMessage(tr("Nothing to export: the assembly has no visible solids."), 5000);
             return;
         }
-        const QString file = QFileDialog::getSaveFileName(this, tr("Exportovať zostavu do STEP"), {},
+        const QString file = QFileDialog::getSaveFileName(this, tr("Export Assembly to STEP"), {},
                                                           tr("STEP (*.step *.stp)"));
         if (file.isEmpty()) {
             return;
         }
         const bool written = m_kernel->exportStep(solids, file.toStdString());
         statusBar()->showMessage(
-            !written          ? tr("Export zlyhal: %1").arg(file)
-            : errors.empty()  ? tr("Uložené: %1").arg(file)
-                              : tr("Uložené: %1 (niektoré komponenty chýbajú: %2)")
+            !written          ? tr("Export failed: %1").arg(file)
+            : errors.empty()  ? tr("Saved: %1").arg(file)
+                              : tr("Saved: %1 (some components are missing: %2)")
                                     .arg(file, QString::fromStdString(errors.front())),
             8000);
         return;
     }
     if (m_shape.isNull()) {
-        statusBar()->showMessage(tr("Nie je čo exportovať, model nemá teleso."), 5000);
+        statusBar()->showMessage(tr("Nothing to export: the model has no body."), 5000);
         return;
     }
-    const QString path = QFileDialog::getSaveFileName(this, tr("Exportovať STEP"), {},
+    const QString path = QFileDialog::getSaveFileName(this, tr("Export STEP"), {},
                                                       tr("STEP (*.step *.stp)"));
     if (path.isEmpty()) {
         return;
     }
     const bool ok = m_kernel->exportStep(m_shape, path.toStdString());
-    statusBar()->showMessage(ok ? tr("Uložené: %1").arg(path) : tr("Export zlyhal: %1").arg(path),
+    statusBar()->showMessage(ok ? tr("Saved: %1").arg(path) : tr("Export failed: %1").arg(path),
                              5000);
 }
 
@@ -2529,7 +2555,7 @@ void MainWindow::deleteSelected() {
         const Feature* feature = m_document.find(m_activeSketch);
         const Viewport::Entity entity = m_viewport->selectedEntity();
         if (feature == nullptr || !feature->sketch || entity.kind == Viewport::Entity::Kind::None) {
-            statusBar()->showMessage(tr("Nástrojom Výber klikni na to, čo chceš zmazať."), 4000);
+            statusBar()->showMessage(tr("With the Select tool click what you want to delete."), 4000);
             return;
         }
         Sketch sketch = *feature->sketch;
@@ -2549,7 +2575,7 @@ void MainWindow::deleteSelected() {
         const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
         const std::vector<ctrl3d::core::MateId> chosenMates = selectedMates();
         if (chosen.empty() && chosenMates.empty()) {
-            statusBar()->showMessage(tr("Vyber komponent alebo väzbu v strome."), 4000);
+            statusBar()->showMessage(tr("Select a component or a mate in the tree."), 4000);
             return;
         }
         // A removed component takes its mates with it.
@@ -2576,7 +2602,7 @@ void MainWindow::deleteSelected() {
     }
     const std::vector<FeatureId> ids = selectedFeatures();
     if (ids.empty()) {
-        statusBar()->showMessage(tr("Vyber prvok v strome."), 4000);
+        statusBar()->showMessage(tr("Select a feature in the tree."), 4000);
         return;
     }
     bool refused = false;
@@ -2587,7 +2613,7 @@ void MainWindow::deleteSelected() {
     }
     refreshAll();
     if (refused) {
-        statusBar()->showMessage(tr("Základné roviny a počiatok sa zmazať nedajú."), 4000);
+        statusBar()->showMessage(tr("The base planes and the origin cannot be deleted."), 4000);
     }
 }
 
@@ -2607,7 +2633,7 @@ void MainWindow::toggleSketch() {
         plane = *face;
     } else if (m_viewport->hasSelectedFace()) {
         statusBar()->showMessage(
-            tr("Skica ide len na rovinnú plochu."), 6000);
+            tr("A sketch needs a flat face."), 6000);
         updateActions();
         return;
     } else if (const Feature* feature = m_document.find(selectedFeature())) {
@@ -2650,7 +2676,7 @@ void MainWindow::startSketch(FeatureId existing) {
     m_viewport->zoomToFit();
     m_ribbon->setCurrentIndex(1);  // the Sketch tab
     statusBar()->showMessage(
-        tr("Skica: kresli čiarou, obdĺžnikom alebo kružnicou. Rozmery zadaj Inteligentnou kótou."));
+        tr("Sketch: draw with Line, Rectangle or Circle. Enter sizes with Smart Dimension."));
 }
 
 void MainWindow::finishSketch() {
@@ -2668,8 +2694,9 @@ void MainWindow::finishSketch() {
     refreshAll();
     selectFeature(finished, false);  // ready for Extrude or Cut
     m_viewport->zoomToFit();
-    statusBar()->showMessage(closed ? tr("Skica je vybraná. Pokračuj cez Vysunutie alebo Odobratie.")
-                                    : tr("Skica nemá uzavretý profil, vysunúť sa zatiaľ nedá."),
+    statusBar()->showMessage(closed ? tr("The sketch is selected. Continue with Extrude or Cut.")
+                                    : tr("The sketch has no closed profile and cannot be "
+                                         "extruded yet."),
                              6000);
 }
 
@@ -2692,7 +2719,7 @@ bool MainWindow::commitSketch(Sketch sketch) {
     }
     if (!ctrl3d::core::solve(sketch)) {
         statusBar()->showMessage(
-            tr("Zmena odporuje iným kótam alebo väzbám, nepoužila sa."), 6000);
+            tr("The change contradicts other dimensions or relations and was not applied."), 6000);
         updateProperties();
         return false;
     }
@@ -2702,7 +2729,7 @@ bool MainWindow::commitSketch(Sketch sketch) {
 void MainWindow::addRelation(ConstraintType type) {
     const Feature* feature = m_document.find(m_activeSketch);
     if (feature == nullptr || !feature->sketch) {
-        statusBar()->showMessage(tr("Väzby sa pridávajú počas úpravy skice."), 4000);
+        statusBar()->showMessage(tr("Relations are added while a sketch is being edited."), 4000);
         return;
     }
     using Kind = Viewport::Entity::Kind;
@@ -2734,7 +2761,7 @@ void MainWindow::addRelation(ConstraintType type) {
         case ConstraintType::Horizontal:
         case ConstraintType::Vertical:
             if (lines == 0) {
-                hint = tr("Nástrojom Výber najprv klikni na čiaru.");
+                hint = tr("With the Select tool click a line first.");
                 break;
             }
             for (const Viewport::Entity& entity : {first, second}) {
@@ -2754,7 +2781,7 @@ void MainWindow::addRelation(ConstraintType type) {
         case ConstraintType::Parallel:
         case ConstraintType::Perpendicular:
             if (lines != 2) {
-                hint = tr("Vyber dve čiary: na prvú klikni, na druhú klikni so Shiftom.");
+                hint = tr("Select two lines: click the first, click the second with Shift.");
                 break;
             }
             add(type, first.index, second.index);
@@ -2765,20 +2792,20 @@ void MainWindow::addRelation(ConstraintType type) {
             } else if (circles == 2) {
                 add(ConstraintType::EqualRadius, first.index, second.index);
             } else {
-                hint = tr("Vyber dve čiary alebo dve kružnice (druhú so Shiftom).");
+                hint = tr("Select two lines or two circles (the second with Shift).");
             }
             break;
         case ConstraintType::Concentric:
             if (circles != 2) {
-                hint = tr("Vyber dve kružnice: na prvú klikni, na druhú klikni so Shiftom.");
+                hint = tr("Select two circles: click the first, click the second with Shift.");
                 break;
             }
             add(type, first.index, second.index);
             break;
         case ConstraintType::PointOnLine: {
             if (lines != 2) {
-                hint = tr("Vyber dve čiary: prvú, ktorej koniec sa má pritiahnuť, a so Shiftom "
-                          "druhú, na ktorej má ležať.");
+                hint = tr("Select two lines: the first, whose end should be pulled in, and with "
+                          "Shift the second, on which it should lie.");
                 break;
             }
             // The end of the first line that is nearer to the second one.
@@ -2800,7 +2827,7 @@ void MainWindow::addRelation(ConstraintType type) {
         }
         case ConstraintType::Tangent:
             if (lines != 1 || circles + arcs != 1) {
-                hint = tr("Vyber čiaru a kružnicu alebo oblúk (druhú entitu so Shiftom).");
+                hint = tr("Select a line and a circle or an arc (the second entity with Shift).");
                 break;
             }
             if (first.kind != Kind::Line) {
@@ -2818,7 +2845,7 @@ void MainWindow::addRelation(ConstraintType type) {
     }
     if (sketch.constraints.size() == before && type != ConstraintType::Horizontal &&
         type != ConstraintType::Vertical) {
-        statusBar()->showMessage(tr("Táto väzba už v skici je."), 4000);
+        statusBar()->showMessage(tr("The sketch already has this relation."), 4000);
         return;
     }
     if (commitSketch(std::move(sketch))) {
@@ -2834,11 +2861,11 @@ void MainWindow::filletSketchCorner() {
     if (feature == nullptr || !feature->sketch || first.kind != Kind::Line ||
         second.kind != Kind::Line) {
         statusBar()->showMessage(
-            tr("Zaoblenie rohu: nástrojom Výber klikni na jednu čiaru a so Shiftom na druhú."), 6000);
+            tr("Corner fillet: with the Select tool click one line and, with Shift, the other."), 6000);
         return;
     }
     bool accepted = false;
-    const double radius = QInputDialog::getDouble(this, tr("Zaoblenie rohu"), tr("Polomer (mm):"),
+    const double radius = QInputDialog::getDouble(this, tr("Corner Fillet"), tr("Radius (mm):"),
                                                   5.0, 0.001, 1000000.0, 3, &accepted);
     if (!accepted) {
         return;
@@ -2846,7 +2873,8 @@ void MainWindow::filletSketchCorner() {
     Sketch sketch = *feature->sketch;
     if (!ctrl3d::core::filletCorner(sketch, first.index, second.index, radius)) {
         statusBar()->showMessage(
-            tr("Roh sa nedá zaobliť: čiary sa musia stretávať v jednom bode a polomer sa musí zmestiť."),
+            tr("The corner cannot be rounded: the lines must meet in one point and the radius "
+               "must fit."),
             6000);
         return;
     }
@@ -2879,11 +2907,11 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
         return;
     }
     bool accepted = false;
-    const QString label = dimension.type == ConstraintType::Diameter ? tr("Priemer (mm):")
-                          : dimension.type == ConstraintType::Radius ? tr("Polomer (mm):")
-                          : dimension.type == ConstraintType::Length ? tr("Dĺžka (mm):")
-                                                                     : tr("Vzdialenosť (mm):");
-    const double value = QInputDialog::getDouble(this, tr("Kóta"), label, dimension.value, 0.001,
+    const QString label = dimension.type == ConstraintType::Diameter ? tr("Diameter (mm):")
+                          : dimension.type == ConstraintType::Radius ? tr("Radius (mm):")
+                          : dimension.type == ConstraintType::Length ? tr("Length (mm):")
+                                                                     : tr("Distance (mm):");
+    const double value = QInputDialog::getDouble(this, tr("Dimension"), label, dimension.value, 0.001,
                                                  1000000.0, 3, &accepted);
     if (!accepted) {
         return;
@@ -2903,7 +2931,7 @@ void MainWindow::editDimension(int constraintIndex) {
     Sketch sketch = *feature->sketch;
     SketchConstraint& dimension = sketch.constraints[static_cast<std::size_t>(constraintIndex)];
     bool accepted = false;
-    const double value = QInputDialog::getDouble(this, tr("Kóta"), tr("Hodnota (mm):"),
+    const double value = QInputDialog::getDouble(this, tr("Dimension"), tr("Value (mm):"),
                                                  dimension.value, 0.001, 1000000.0, 3, &accepted);
     if (accepted) {
         dimension.value = value;
@@ -2979,12 +3007,12 @@ void MainWindow::setEntitySize(Viewport::Entity entity, double value) {
 
 bool MainWindow::askSweep(bool cut, double& depth, bool& through, bool& flip) {
     QDialog dialog(this);
-    dialog.setWindowTitle(cut ? tr("Odobratie") : tr("Vysunutie"));
+    dialog.setWindowTitle(cut ? tr("Cut") : tr("Extrude"));
     auto* form = new QFormLayout(&dialog);
 
     QDoubleSpinBox* spin = makeSpin(depth, &dialog);
-    form->addRow(cut ? tr("Hĺbka:") : tr("Výška:"), spin);
-    auto* throughBox = new QCheckBox(tr("Cez všetko"), &dialog);
+    form->addRow(cut ? tr("Depth:") : tr("Height:"), spin);
+    auto* throughBox = new QCheckBox(tr("Through all"), &dialog);
     throughBox->setChecked(through);
     if (cut) {
         form->addRow(throughBox);
@@ -2993,7 +3021,7 @@ bool MainWindow::askSweep(bool cut, double& depth, bool& through, bool& flip) {
     } else {
         throughBox->hide();
     }
-    auto* flipBox = new QCheckBox(tr("Otočiť smer"), &dialog);
+    auto* flipBox = new QCheckBox(tr("Reverse direction"), &dialog);
     flipBox->setChecked(flip);
     form->addRow(flipBox);
 
@@ -3043,7 +3071,7 @@ bool MainWindow::sketchesForFeature(std::vector<FeatureId>& sketchIds) {
         }
     }
     if (sketchIds.empty()) {
-        statusBar()->showMessage(tr("Najprv nakresli skicu alebo ju vyber v strome."), 5000);
+        statusBar()->showMessage(tr("Draw a sketch first, or select one in the tree."), 5000);
         return false;
     }
     for (const FeatureId id : sketchIds) {
@@ -3051,7 +3079,8 @@ bool MainWindow::sketchesForFeature(std::vector<FeatureId>& sketchIds) {
         if (sketch == nullptr || !sketch->sketch ||
             ctrl3d::core::findProfiles(*sketch->sketch).empty()) {
             statusBar()->showMessage(
-                tr("Skica nemá uzavretý profil. Čiary musia na seba nadväzovať až do začiatku."),
+                tr("The sketch has no closed profile. The lines must follow one another back to "
+                   "the start."),
                 6000);
             return false;
         }
@@ -3065,7 +3094,7 @@ void MainWindow::sweep(bool cut) {
         return;
     }
     if (cut && m_shape.isNull()) {
-        statusBar()->showMessage(tr("Odobratie potrebuje teleso. Najprv niečo vysuň."), 5000);
+        statusBar()->showMessage(tr("Cut needs a body. Extrude something first."), 5000);
         return;
     }
 
@@ -3108,36 +3137,37 @@ void MainWindow::measureSelection() {
     const ctrl3d::geom::Measurement measured = ctrl3d::geom::measure(
         m_viewport->mesh(), m_viewport->selectedFace(), m_viewport->selectedEdges());
     if (measured.edges == 1) {
-        lines << tr("Dĺžka hrany: %1 mm").arg(number(measured.edgeLength));
+        lines << tr("Edge length: %1 mm").arg(number(measured.edgeLength));
     } else if (measured.edges > 1) {
-        lines << tr("Súčet dĺžok %1 hrán: %2 mm").arg(measured.edges).arg(number(measured.edgeLength));
+        lines << tr("Total length of %1 edges: %2 mm").arg(measured.edges).arg(number(measured.edgeLength));
     }
     if (measured.hasFace) {
-        lines << tr("Plocha: %1 mm²").arg(number(measured.faceArea, 2));
+        lines << tr("Area: %1 mm²").arg(number(measured.faceArea, 2));
     }
     if (measured.distance) {
-        lines << (measured.hasFace ? tr("Najmenšia vzdialenosť hrany od plochy: %1 mm")
-                                   : tr("Najmenšia vzdialenosť hrán: %1 mm"))
+        lines << (measured.hasFace ? tr("Smallest distance of the edge from the face: %1 mm")
+                                   : tr("Smallest distance of the edges: %1 mm"))
                      .arg(number(*measured.distance));
     }
     if (lines.isEmpty()) {
         if (isAssembly() || m_shape.isNull()) {
             statusBar()->showMessage(
-                tr("Vyber hranu alebo plochu modelu. Shift pridáva ďalšie hrany."), 6000);
+                tr("Select an edge or a face of the model. Shift adds more edges."), 6000);
             return;
         }
         const ctrl3d::geom::ShapeProperties body = m_kernel->properties(m_shape);
-        lines << tr("Objem: %1 mm³").arg(number(body.volume, 2))
-              << tr("Povrch: %1 mm²").arg(number(body.area, 2))
-              << tr("Ťažisko: X %1  Y %2  Z %3 mm")
+        lines << tr("Volume: %1 mm³").arg(number(body.volume, 2))
+              << tr("Surface: %1 mm²").arg(number(body.area, 2))
+              << tr("Centre of mass: X %1  Y %2  Z %3 mm")
                      .arg(number(body.center[0]), number(body.center[1]), number(body.center[2]))
-              << tr("Hmotnosť: %1")
+              << tr("Mass: %1")
                      .arg(formatMass(ctrl3d::core::massGrams(m_document.appearance(), body.volume)));
     } else {
-        lines << tr("Zakrivené hrany a plochy sa merajú na zobrazenej sieti, vychádzajú o málo kratšie.");
+        lines << tr("Curved edges and faces are measured on the displayed mesh and come out "
+                    "slightly short.");
     }
     statusBar()->showMessage(lines.front(), 10000);
-    QMessageBox::information(this, tr("Meranie"), lines.join(QLatin1Char('\n')));
+    QMessageBox::information(this, tr("Measurement"), lines.join(QLatin1Char('\n')));
 }
 
 // Shell: the body is hollowed and opened at the selected face.
@@ -3146,16 +3176,16 @@ void MainWindow::addShell() {
         return;
     }
     if (m_shape.isNull()) {
-        statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 5000);
+        statusBar()->showMessage(tr("The model has no body yet."), 5000);
         return;
     }
     const int face = m_viewport->selectedFace();
     if (face < 0) {
-        statusBar()->showMessage(tr("Najprv klikni na plochu modelu, ktorá sa má otvoriť."), 6000);
+        statusBar()->showMessage(tr("First click the face of the model that should be opened."), 6000);
         return;
     }
     bool accepted = false;
-    const double thickness = QInputDialog::getDouble(this, tr("Škrupina"), tr("Hrúbka steny (mm):"),
+    const double thickness = QInputDialog::getDouble(this, tr("Shell"), tr("Wall thickness (mm):"),
                                                      2.0, 0.001, 10000.0, 3, &accepted);
     if (!accepted) {
         return;
@@ -3191,12 +3221,13 @@ void MainWindow::addReferencePlane() {
     }
     if (!base) {
         statusBar()->showMessage(
-            tr("Najprv vyber rovnú plochu modelu alebo rovinu v strome."), 6000);
+            tr("First select a flat face of the model or a plane in the tree."), 6000);
         return;
     }
     bool accepted = false;
     const double distance = QInputDialog::getDouble(
-        this, tr("Referenčná rovina"), tr("Vzdialenosť od vybranej roviny (mm, záporná = opačne):"),
+        this, tr("Reference Plane"), tr("Distance from the selected plane (mm, negative = the "
+                                          "other way):"),
         10.0, -100000.0, 100000.0, 3, &accepted);
     if (!accepted) {
         return;
@@ -3209,7 +3240,7 @@ void MainWindow::addReferencePlane() {
     ctrl3d::core::AddFeatureCommand* added = command.get();
     if (execute(std::move(command))) {
         selectFeature(added->featureId(), false);
-        statusBar()->showMessage(tr("Rovina pridaná. Vyber ju v strome a daj Skica."), 6000);
+        statusBar()->showMessage(tr("Plane added. Select it in the tree and click Sketch."), 6000);
     }
 }
 
@@ -3222,39 +3253,39 @@ bool MainWindow::askRevolve(const Sketch& sketch, std::map<std::string, double>&
         return found != params.end() ? found->second : fallback;
     };
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Rotácia"));
+    dialog.setWindowTitle(tr("Revolve"));
     auto* form = new QFormLayout(&dialog);
     // The axis: one of the sketch's own axes, or one of its lines.
     auto* axis = new QComboBox(&dialog);
     const int keep = editing ? 1 : 0;  // items before the fixed ones
     if (editing) {
-        axis->addItem(tr("Ponechať súčasnú os"));
+        axis->addItem(tr("Keep the present axis"));
     }
-    axis->addItem(tr("Zvislá os skice (Y)"));
-    axis->addItem(tr("Vodorovná os skice (X)"));
+    axis->addItem(tr("Vertical sketch axis (Y)"));
+    axis->addItem(tr("Horizontal sketch axis (X)"));
     const std::size_t shownLines = std::min<std::size_t>(sketch.lines.size(), 20);
     for (std::size_t i = 0; i < shownLines; ++i) {
         const ctrl3d::core::SketchLine& line = sketch.lines[i];
-        axis->addItem(tr("Čiara %1: (%2; %3) – (%4; %5)")
+        axis->addItem(tr("Line %1: (%2; %3) – (%4; %5)")
                           .arg(static_cast<int>(i) + 1)
                           .arg(line.a.x, 0, 'f', 1).arg(line.a.y, 0, 'f', 1)
                           .arg(line.b.x, 0, 'f', 1).arg(line.b.y, 0, 'f', 1));
     }
-    form->addRow(tr("Os:"), axis);
+    form->addRow(tr("Axis:"), axis);
     auto* angle = new QDoubleSpinBox(&dialog);
     angle->setRange(0.1, 360.0);
     angle->setDecimals(2);
     angle->setValue(value(ctrl3d::geom::kParamAngle, 360.0));
     angle->setSuffix(QStringLiteral("°"));
-    form->addRow(tr("Uhol:"), angle);
-    auto* remove = new QCheckBox(tr("Odobrať materiál (drážka)"), &dialog);
+    form->addRow(tr("Angle:"), angle);
+    auto* remove = new QCheckBox(tr("Remove material (groove)"), &dialog);
     remove->setChecked(value(ctrl3d::geom::kParamRevolveCut, 0.0) != 0.0);
     remove->setEnabled(editing || !m_shape.isNull());
     form->addRow(remove);
-    auto* flip = new QCheckBox(tr("Otočiť smer"), &dialog);
+    auto* flip = new QCheckBox(tr("Reverse direction"), &dialog);
     flip->setChecked(value(ctrl3d::geom::kParamFlip, 0.0) != 0.0);
     form->addRow(flip);
-    auto* symmetric = new QCheckBox(tr("Symetricky na obe strany"), &dialog);
+    auto* symmetric = new QCheckBox(tr("Symmetric to both sides"), &dialog);
     symmetric->setChecked(value(ctrl3d::geom::kParamSymmetric, 0.0) != 0.0);
     form->addRow(symmetric);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -3340,9 +3371,9 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
     const bool roundFace = anchor && anchor->kind == ctrl3d::core::MateAnchor::Kind::Axis;
 
     QDialog dialog(this);
-    dialog.setWindowTitle(linear ? tr("Lineárne pole") : mirror ? tr("Zrkadlenie") : tr("Kruhové pole"));
+    dialog.setWindowTitle(linear ? tr("Linear Pattern") : mirror ? tr("Mirror") : tr("Circular Pattern"));
     auto* form = new QFormLayout(&dialog);
-    form->addRow(tr("Prvky:"), new QLabel(what, &dialog));
+    form->addRow(tr("Features:"), new QLabel(what, &dialog));
     const auto spin = [&](double shown, double low, double high, int decimals) {
         auto* box = new QDoubleSpinBox(&dialog);
         box->setRange(low, high);
@@ -3362,70 +3393,70 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
     bool faceOffered = false;
     if (linear) {
         if (editing) {
-            direction->addItem(tr("Ponechať súčasný smer"));
+            direction->addItem(tr("Keep the present direction"));
         }
         direction->addItems(axes);
         if (flatFace) {
-            direction->addItem(tr("Kolmo na vybranú plochu"));
+            direction->addItem(tr("Perpendicular to the selected face"));
         } else if (roundFace) {
-            direction->addItem(tr("Pozdĺž osi vybranej plochy"));
+            direction->addItem(tr("Along the axis of the selected face"));
         }
         faceOffered = flatFace || roundFace;
-        form->addRow(tr("Smer:"), direction);
+        form->addRow(tr("Direction:"), direction);
         count = spin(value(ctrl3d::geom::kParamCount, 3), 1, 1000, 0);
-        form->addRow(tr("Počet (aj s pôvodným):"), count);
+        form->addRow(tr("Count (with the original):"), count);
         spacing = spin(value(ctrl3d::geom::kParamSpacing, 20), -100000, 100000, 3);
         spacing->setSuffix(QStringLiteral(" mm"));
-        form->addRow(tr("Rozstup (záporný = opačne):"), spacing);
+        form->addRow(tr("Spacing (negative = the other way):"), spacing);
         const bool hasSecond = value(ctrl3d::geom::kParamCount2, 1) > 1.5;
         second = new QComboBox(&dialog);
-        second->addItem(tr("žiadny"));
+        second->addItem(tr("none"));
         if (hasSecond) {
-            second->addItem(tr("Ponechať súčasný"));
+            second->addItem(tr("Keep the present one"));
             second->setCurrentIndex(1);
         }
         second->addItems(axes);
-        form->addRow(tr("Druhý smer:"), second);
+        form->addRow(tr("Second direction:"), second);
         count2 = spin(hasSecond ? value(ctrl3d::geom::kParamCount2, 2) : 2, 2, 1000, 0);
-        form->addRow(tr("Počet v 2. smere:"), count2);
+        form->addRow(tr("Count in 2nd direction:"), count2);
         spacing2 = spin(value(ctrl3d::geom::kParamSpacing2, 20), -100000, 100000, 3);
         spacing2->setSuffix(QStringLiteral(" mm"));
-        form->addRow(tr("Rozstup v 2. smere:"), spacing2);
+        form->addRow(tr("Spacing in 2nd direction:"), spacing2);
     } else if (!mirror) {
         if (editing) {
-            direction->addItem(tr("Ponechať súčasnú os"));
+            direction->addItem(tr("Keep the present axis"));
         }
-        direction->addItem(tr("Os X cez počiatok"));
-        direction->addItem(tr("Os Y cez počiatok"));
-        direction->addItem(tr("Os Z cez počiatok"));
+        direction->addItem(tr("X axis through the origin"));
+        direction->addItem(tr("Y axis through the origin"));
+        direction->addItem(tr("Z axis through the origin"));
         if (roundFace) {
-            direction->addItem(tr("Os vybranej valcovej plochy"));
+            direction->addItem(tr("Axis of the selected round face"));
             faceOffered = true;
         }
         if (!editing) {
             direction->setCurrentIndex(roundFace ? 3 : 2);
         }
-        form->addRow(tr("Os:"), direction);
+        form->addRow(tr("Axis:"), direction);
         count = spin(value(ctrl3d::geom::kParamCount, 6), 2, 1000, 0);
-        form->addRow(tr("Počet (aj s pôvodným):"), count);
+        form->addRow(tr("Count (with the original):"), count);
         angle = spin(value(ctrl3d::geom::kParamAngle, 360), -360, 360, 2);
         angle->setSuffix(QStringLiteral("°"));
-        form->addRow(tr("Celkový uhol:"), angle);
+        form->addRow(tr("Total angle:"), angle);
     } else {
         if (editing) {
-            direction->addItem(tr("Ponechať súčasnú rovinu"));
+            direction->addItem(tr("Keep the present plane"));
         }
-        direction->addItem(tr("Pravá rovina (YZ)"));
-        direction->addItem(tr("Horná rovina (XZ)"));
-        direction->addItem(tr("Predná rovina (XY)"));
+        direction->addItem(tr("Right plane (YZ)"));
+        direction->addItem(tr("Top plane (XZ)"));
+        direction->addItem(tr("Front plane (XY)"));
         if (flatFace) {
-            direction->addItem(tr("Vybraná plocha modelu"));
+            direction->addItem(tr("Selected face of the model"));
             faceOffered = true;
             if (!editing) {
                 direction->setCurrentIndex(3);
             }
         }
-        form->addRow(tr("Rovina zrkadlenia:"), direction);
+        form->addRow(tr("Mirror plane:"), direction);
     }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -3485,7 +3516,7 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
     probe.params = params;
     std::string error;
     if (ctrl3d::geom::patternPlacements(probe, error).empty()) {
-        statusBar()->showMessage(tr("Pole sa nedá vytvoriť: %1").arg(QString::fromStdString(error)),
+        statusBar()->showMessage(tr("The pattern cannot be made: %1").arg(QString::fromStdString(error)),
                                  7000);
         return false;
     }
@@ -3500,7 +3531,7 @@ void MainWindow::repeatFeatures(FeatureType type) {
         return;
     }
     if (m_shape.isNull()) {
-        statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 5000);
+        statusBar()->showMessage(tr("The model has no body yet."), 5000);
         return;
     }
     std::vector<FeatureId> sources;
@@ -3526,13 +3557,13 @@ void MainWindow::repeatFeatures(FeatureType type) {
     }
     if (sources.empty() && type != FeatureType::Mirror) {
         statusBar()->showMessage(
-            tr("Najprv vyber v strome prvky, ktoré sa majú opakovať (vysunutie, odobratie, "
-               "rotácia alebo pole). Shift pridáva ďalšie."),
+            tr("First select in the tree the features to repeat (extrude, cut, revolve or "
+               "pattern). Shift adds more."),
             7000);
         return;
     }
     std::map<std::string, double> params;
-    if (!askRepeat(type, sources.empty() ? tr("celé teleso") : names.join(QStringLiteral(", ")),
+    if (!askRepeat(type, sources.empty() ? tr("whole body") : names.join(QStringLiteral(", ")),
                    params, false)) {
         return;
     }
@@ -3546,20 +3577,20 @@ void MainWindow::repeatFeatures(FeatureType type) {
 
 void MainWindow::blend(bool bevel) {
     if (m_shape.isNull()) {
-        statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 5000);
+        statusBar()->showMessage(tr("The model has no body yet."), 5000);
         return;
     }
     const std::vector<int> edges = m_viewport->selectedEdges();
     if (edges.empty()) {
         statusBar()->showMessage(
-            tr("Najprv klikni na hrany modelu. Shift pridáva ďalšie hrany do výberu."), 6000);
+            tr("First click edges of the model. Shift adds more edges to the selection."), 6000);
         return;
     }
 
     bool accepted = false;
     const double size = QInputDialog::getDouble(
-        this, bevel ? tr("Skosenie") : tr("Zaoblenie"),
-        bevel ? tr("Veľkosť skosenia (mm):") : tr("Polomer zaoblenia (mm):"), 2.0, 0.001,
+        this, bevel ? tr("Chamfer") : tr("Fillet"),
+        bevel ? tr("Chamfer size (mm):") : tr("Fillet radius (mm):"), 2.0, 0.001,
         10000.0, 3, &accepted);
     if (!accepted) {
         return;
@@ -3614,7 +3645,7 @@ void MainWindow::editFeature(QTreeWidgetItem* item) {
             }
         }
         std::map<std::string, double> params = feature->params;
-        if (askRepeat(feature->type, names.isEmpty() ? tr("celé teleso") : names.join(QStringLiteral(", ")),
+        if (askRepeat(feature->type, names.isEmpty() ? tr("whole body") : names.join(QStringLiteral(", ")),
                       params, true)) {
             execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
         }

@@ -145,13 +145,13 @@ void Viewport::buildOverlay() {
         StandardView view;
         Qt::Key key;
     } buttons[] = {
-        {"view-front", QT_TR_NOOP("Spredu"), StandardView::Front, Qt::Key_1},
-        {"view-back", QT_TR_NOOP("Zozadu"), StandardView::Back, Qt::Key_2},
-        {"view-left", QT_TR_NOOP("Zľava"), StandardView::Left, Qt::Key_3},
-        {"view-right", QT_TR_NOOP("Sprava"), StandardView::Right, Qt::Key_4},
-        {"view-top", QT_TR_NOOP("Zhora"), StandardView::Top, Qt::Key_5},
-        {"view-bottom", QT_TR_NOOP("Zdola"), StandardView::Bottom, Qt::Key_6},
-        {"view-iso", QT_TR_NOOP("Izometria"), StandardView::Isometric, Qt::Key_7},
+        {"view-front", QT_TR_NOOP("Front"), StandardView::Front, Qt::Key_1},
+        {"view-back", QT_TR_NOOP("Back"), StandardView::Back, Qt::Key_2},
+        {"view-left", QT_TR_NOOP("Left"), StandardView::Left, Qt::Key_3},
+        {"view-right", QT_TR_NOOP("Right"), StandardView::Right, Qt::Key_4},
+        {"view-top", QT_TR_NOOP("Top"), StandardView::Top, Qt::Key_5},
+        {"view-bottom", QT_TR_NOOP("Bottom"), StandardView::Bottom, Qt::Key_6},
+        {"view-iso", QT_TR_NOOP("Isometric"), StandardView::Isometric, Qt::Key_7},
     };
     const auto addButton = [&](const char* icon, const QString& tip) {
         auto* button = new QToolButton(m_overlay);
@@ -171,7 +171,7 @@ void Viewport::buildOverlay() {
         const StandardView view = item.view;
         connect(button, &QToolButton::clicked, this, [this, view] { setStandardView(view); });
     }
-    QToolButton* fit = addButton("maximize", tr("Zobraziť všetko (F)"));
+    QToolButton* fit = addButton("maximize", tr("Show all (F)"));
     fit->setShortcut(QKeySequence(Qt::Key_F));
     connect(fit, &QToolButton::clicked, this, [this] { zoomToFit(); });
 
@@ -979,7 +979,7 @@ void Viewport::dimensionClick(const QPointF& pos) {
     if (point) {
         if (!m_dimensionFirst) {
             m_dimensionFirst = *point;
-            emit statusMessage(tr("Kóta: klikni na druhý bod."));
+            emit statusMessage(tr("Dimension: click the second point."));
             update();
             return;
         }
@@ -1006,7 +1006,7 @@ void Viewport::dimensionClick(const QPointF& pos) {
     m_dimensionFirst.reset();
     dimension.label = *raw;
     m_pendingDimension = dimension;
-    emit statusMessage(tr("Kóta: klikni tam, kde má byť text."));
+    emit statusMessage(tr("Dimension: click where the text should be."));
     update();
 }
 
@@ -1525,21 +1525,21 @@ void Viewport::reportRenderInfo(double frameMs) {
     }
     m_infoClock.restart();
     const double triangles = static_cast<double>(m_mesh.indices.size() / 3);
-    const QString count = triangles >= 1e6   ? tr("%1 mil. trojuholníkov").arg(triangles / 1e6, 0, 'f', 1)
-                          : triangles >= 1e3 ? tr("%1 tis. trojuholníkov").arg(triangles / 1e3, 0, 'f', 0)
-                                             : tr("%1 trojuholníkov").arg(triangles, 0, 'f', 0);
+    const QString count = triangles >= 1e6   ? tr("%1 M triangles").arg(triangles / 1e6, 0, 'f', 1)
+                          : triangles >= 1e3 ? tr("%1 k triangles").arg(triangles / 1e3, 0, 'f', 0)
+                                             : tr("%1 triangles").arg(triangles, 0, 'f', 0);
     QString text;
     if (m_gpu) {
         // Memory our own buffers take on the card.
         const double megabytes =
             (static_cast<double>(m_faceVertices) * sizeof(FaceVertex) +
              static_cast<double>(m_lineVertices) * 3.0 * sizeof(float)) / (1024.0 * 1024.0);
-        text = tr("GPU: %1 · %2 · %3 MB · %4 ms/snímka")
-                   .arg(m_gpuName.isEmpty() ? tr("neznáma") : m_gpuName, count)
+        text = tr("GPU: %1 · %2 · %3 MB · %4 ms/frame")
+                   .arg(m_gpuName.isEmpty() ? tr("unknown") : m_gpuName, count)
                    .arg(megabytes, 0, 'f', megabytes < 10.0 ? 1 : 0)
                    .arg(frameMs, 0, 'f', 1);
     } else {
-        text = tr("Kreslenie: procesor (bez GPU) · %1 · %2 ms/snímka").arg(count).arg(frameMs, 0, 'f', 1);
+        text = tr("Drawing: processor (no GPU) · %1 · %2 ms/frame").arg(count).arg(frameMs, 0, 'f', 1);
     }
     if (text != m_renderInfo) {
         m_renderInfo = text;
@@ -1592,9 +1592,9 @@ void Viewport::drawPlanes(QPainter& painter) const {
         QString label;
     };
     const Plane planes[] = {
-        {{1, 0, 0}, {0, 1, 0}, tr("Predná rovina")},
-        {{1, 0, 0}, {0, 0, 1}, tr("Horná rovina")},
-        {{0, 0, 1}, {0, 1, 0}, tr("Pravá rovina")},
+        {{1, 0, 0}, {0, 1, 0}, tr("Front Plane")},
+        {{1, 0, 0}, {0, 0, 1}, tr("Top Plane")},
+        {{0, 0, 1}, {0, 1, 0}, tr("Right Plane")},
     };
 
     // With a body or a sketch on screen the planes step back.
@@ -1911,9 +1911,9 @@ void Viewport::drawPreview(QPainter& painter) {
                 painter.drawLine(anchor, cursor);
                 size = formatValue(std::hypot(m_cursor->x - m_anchor->x, m_cursor->y - m_anchor->y));
                 if (m_inference == 1) {
-                    size += tr("  vodorovne");
+                    size += tr("  horizontal");
                 } else if (m_inference == 2) {
-                    size += tr("  zvislo");
+                    size += tr("  vertical");
                 }
                 break;
             case SketchTool::Rectangle: {
