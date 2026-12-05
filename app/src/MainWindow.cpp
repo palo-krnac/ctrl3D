@@ -16,6 +16,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QDir>
 #include <QFileInfo>
@@ -1579,8 +1580,14 @@ void MainWindow::importFreeCad() {
     Document imported;
     std::vector<std::string> warnings;
     std::string error;
+    // Every converted feature is checked against the solid FreeCAD stored for it.
+    ctrl3d::io::FreeCadImportStats stats;
+    const ctrl3d::io::SolidCheck check = [this](const Document& part, const std::string& brep) {
+        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        return ctrl3d::geom::sameSolid(*m_kernel, part, brep);
+    };
     const bool ok = ctrl3d::io::importFreeCad(source.toStdString(), target.toStdString(), imported,
-                                              warnings, error);
+                                              warnings, error, check, &stats);
     QApplication::restoreOverrideCursor();
     if (!ok) {
         QMessageBox::warning(this, tr("Import z FreeCADu"),
@@ -1600,10 +1607,15 @@ void MainWindow::importFreeCad() {
     } else {
         addDocument(std::move(imported), target);
     }
+    const QString history =
+        tr("Diely s históriou: %1 (upraviteľné prvky: %2, prvky ponechané ako teleso: %3).")
+            .arg(stats.partsWithHistory)
+            .arg(stats.featuresConverted)
+            .arg(stats.featuresAsSolid);
     if (warnings.empty()) {
-        statusBar()->showMessage(tr("Importované komponenty: %1").arg(count), 8000);
+        statusBar()->showMessage(tr("Importované komponenty: %1. %2").arg(count).arg(history), 12000);
     } else {
-        QString text = tr("Importované komponenty: %1. Niečo sa preskočilo:").arg(count);
+        QString text = tr("Importované komponenty: %1. %2\nNiečo sa preskočilo:").arg(count).arg(history);
         for (std::size_t i = 0; i < warnings.size() && i < 12; ++i) {
             text += QStringLiteral("\n• ") + QString::fromStdString(warnings[i]);
         }

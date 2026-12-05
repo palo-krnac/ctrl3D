@@ -48,6 +48,13 @@ private:
     std::shared_ptr<void> m_impl;
 };
 
+// Measures of a solid, used to tell whether two shapes are the same body.
+struct ShapeProperties {
+    double volume = 0.0;        // mm3
+    double area = 0.0;          // mm2
+    double center[3] = {0, 0, 0};  // centre of mass
+};
+
 // The single interface to the geometry kernel. Nothing outside this layer
 // includes kernel headers, so the kernel can be replaced here alone.
 class Kernel {
@@ -73,6 +80,7 @@ public:
     virtual Shape chamfer(const Shape& shape, const std::vector<int>& edges, double distance) = 0;
     // Volume in cubic millimetres; 0 for a null shape.
     virtual double volume(const Shape& shape) = 0;
+    virtual ShapeProperties properties(const Shape& shape) = 0;
     // The deflection follows the size of the shape, which keeps large
     // imported assemblies light.
     virtual Mesh tessellate(const Shape& shape, const MeshQuality& quality = {}) = 0;

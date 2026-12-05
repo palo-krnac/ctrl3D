@@ -1,5 +1,6 @@
 #include "ctrl3d/geom/Model.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace ctrl3d::geom {
@@ -41,10 +42,15 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
         const char* noKernel = "this build has no solid modelling kernel";
 
         if (feature.type == core::FeatureType::Import) {
-            const Shape imported = kernel.importStep(feature.path);
+            const std::size_t dot = feature.path.find_last_of('.');
+            const char first = dot != std::string::npos && dot + 1 < feature.path.size()
+                                   ? feature.path[dot + 1] : ' ';
+            const bool brep = first == 'b' || first == 'B';  // .brep, .brp
+            const Shape imported = brep ? kernel.importBrep(feature.path)
+                                        : kernel.importStep(feature.path);
             if (imported.isNull()) {
-                fail((kernel.isExact() ? "the STEP file could not be read: "
-                                       : "STEP import needs Open CASCADE: ") + feature.path);
+                fail((kernel.isExact() ? "the imported file could not be read: "
+                                       : "importing geometry needs Open CASCADE: ") + feature.path);
             } else if (result.shape.isNull()) {
                 result.shape = imported;
             } else {
@@ -90,6 +96,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
         const double depth = param(feature, kParamDepth, 0.0);
         const bool flip = param(feature, kParamFlip, 0.0) != 0.0;
         const bool through = isCut && param(feature, kParamThrough, 0.0) != 0.0;
+        const bool symmetric = param(feature, kParamSymmetric, 0.0) != 0.0;
         if (sketchIds.empty()) {
             fail("has no sketch");
             continue;
@@ -124,7 +131,10 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
             // grows outward; a cut goes the other way, into the body.
             const double outward = sketch.flipped ? -1.0 : 1.0;
             const auto sweep = [&](double direction, double length) {
-                const double from = direction > 0.0 ? sketch.offset : sketch.offset - length;
+                double from = direction > 0.0 ? sketch.offset : sketch.offset - length;
+                if (symmetric) {
+                    from = sketch.offset - length / 2.0;
+                }
                 return kernel.extrude(profiles, sketch.plane, from, from + length);
             };
 
@@ -166,7 +176,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
             // A sketch on a base plane does not say on which side the body
             // lies. If nothing was removed, the material is on the other side.
             const double before = kernel.volume(result.shape);
-            if (!through && !flip && std::abs(kernel.volume(remaining) - before) <= before * 1e-9) {
+            if (!through && !flip && !symmetric &&
+                std::abs(kernel.volume(remaining) - before) <= before * 1e-9) {
                 const Shape other = kernel.cut(result.shape, sweep(outward, depth));
                 if (!other.isNull()) {
                     remaining = other;
@@ -176,6 +187,29 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
         }
     }
     return result;
+}
+
+bool sameSolid(Kernel& kernel, const core::Document& part, const std::string& brepPath) {
+    const BuildResult built = buildModel(kernel, part);
+    if (built.shape.isNull() || !built.errors.empty()) {
+        return false;
+    }
+    const Shape reference = kernel.importBrep(brepPath);
+    if (reference.isNull()) {
+        return false;
+    }
+    const ShapeProperties mine = kernel.properties(built.shape);
+    const ShapeProperties theirs = kernel.properties(reference);
+    if (theirs.volume <= 0.0 || mine.volume <= 0.0) {
+        return false;
+    }
+    const double size = std::cbrt(theirs.volume);
+    const auto close = [](double a, double b, double tolerance) { return std::abs(a - b) <= tolerance; };
+    return close(mine.volume, theirs.volume, theirs.volume * 1e-5) &&
+           close(mine.area, theirs.area, std::max(theirs.area, 1.0) * 1e-5) &&
+           close(mine.center[0], theirs.center[0], size * 1e-4) &&
+           close(mine.center[1], theirs.center[1], size * 1e-4) &&
+           close(mine.center[2], theirs.center[2], size * 1e-4);
 }
 
 }  // namespace ctrl3d::geom
