@@ -705,7 +705,18 @@ TEST_CASE("trimming removes the piece between crossings") {
     REQUIRE(ctrl3d::core::trimLine(end, 0, {37, 0}));
     REQUIRE(end.lines.size() == 3);
     CHECK(end.lines[0].b.x == Approx(30.0));
-    CHECK(end.constraints.size() == 1);  // only "horizontal" is left
+    // "Horizontal" is left, and the new end is tied to the line that cut it.
+    REQUIRE(end.constraints.size() == 2);
+    CHECK(end.constraints[1].type == ConstraintType::PointOnLine);
+    CHECK(end.constraints[1].entity == 2);
+    CHECK(end.constraints[1].a.kind == PointKind::LineEnd);
+    // Moving the cutting line brings the two together again: the end lies on it.
+    end.lines[2] = {{25, -5}, {25, 5}};
+    REQUIRE(ctrl3d::core::solve(end));
+    CHECK(end.lines[0].b.x == Approx(end.lines[2].a.x).margin(1e-6));
+    CHECK(end.lines[2].a.x == Approx(end.lines[2].b.x).margin(1e-6));
+    CHECK(end.lines[0].b.x < 29.0);
+    CHECK(end.lines[0].b.y == Approx(0.0).margin(1e-6));
     Sketch start = sketch;
     REQUIRE(ctrl3d::core::trimLine(start, 0, {2, 0}));
     CHECK(start.lines[0].a.x == Approx(10.0));

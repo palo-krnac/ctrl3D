@@ -2050,6 +2050,7 @@ void Viewport::drawRelations(QPainter& painter, const PlaneFrame& frame,
             case ConstraintType::Concentric:    text = QStringLiteral("O"); break;
             case ConstraintType::Tangent:
             case ConstraintType::TangentArc:    text = QStringLiteral("T"); break;
+            case ConstraintType::PointOnLine:   text = QStringLiteral("x"); break;
             default:                            break;
         }
         if (text.isEmpty()) {
