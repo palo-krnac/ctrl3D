@@ -296,3 +296,232 @@ TEST_CASE("an assembly file keeps its components with paths relative to the file
     std::error_code ignored;
     std::filesystem::remove_all(folder, ignored);
 }
+
+namespace {
+
+MateAnchor plane(ComponentId component, std::array<double, 3> point, std::array<double, 3> normal) {
+    MateAnchor anchor;
+    anchor.component = component;
+    anchor.kind = MateAnchor::Kind::Plane;
+    anchor.point = point;
+    anchor.direction = normal;
+    return anchor;
+}
+
+MateAnchor axis(ComponentId component, std::array<double, 3> point, std::array<double, 3> direction) {
+    MateAnchor anchor = plane(component, point, direction);
+    anchor.kind = MateAnchor::Kind::Axis;
+    return anchor;
+}
+
+Component free(ComponentId id, const Transform& placement, bool fixed = false) {
+    Component component;
+    component.id = id;
+    component.path = "/p/part.ctrl3d";
+    component.placement = placement;
+    component.fixed = fixed;
+    return component;
+}
+
+}  // namespace
+
+TEST_CASE("a coincident mate brings two faces together, facing each other") {
+    // A fixed block with its top at z = 10; a second block somewhere else,
+    // tilted, whose bottom face (z = 0, looking down) should sit on it.
+    std::vector<Component> components = {
+        free(1, Transform{}, true),
+        free(2, Transform::translation(30, 5, 80) * Transform::rotation(1, 0, 0, 0.4))};
+    Mate mate;
+    mate.type = Mate::Type::Coincident;
+    mate.a = plane(1, {0, 0, 10}, {0, 0, 1});
+    mate.b = plane(2, {0, 0, 0}, {0, 0, -1});
+    std::string error;
+    REQUIRE(solveMates(components, {mate}, 0, &error));
+
+    const Transform& placed = components[1].placement;
+    // Its bottom looks straight down again and lies at z = 10.
+    CHECK(placed.m[10] == Approx(1.0).margin(1e-6));
+    CHECK(placed.apply({0, 0, 0})[2] == Approx(10.0).margin(1e-6));
+    CHECK(placed.apply({25, -7, 0})[2] == Approx(10.0).margin(1e-6));
+    // It only moved as much as it had to: it did not slide sideways.
+    CHECK(placed.m[3] == Approx(30.0).margin(1e-3));
+    CHECK(components[0].placement == Transform{});
+
+    // The same with a gap of 4 mm.
+    mate.type = Mate::Type::Distance;
+    mate.distance = 4.0;
+    REQUIRE(solveMates(components, {mate}));
+    CHECK(components[1].placement.apply({0, 0, 0})[2] == Approx(14.0).margin(1e-6));
+
+    // Aligned: the faces look the same way, so the second block hangs below.
+    mate.type = Mate::Type::Coincident;
+    mate.aligned = true;
+    REQUIRE(solveMates(components, {mate}));
+    CHECK(components[1].placement.m[10] == Approx(-1.0).margin(1e-6));
+}
+
+TEST_CASE("concentric and coincident together seat a pin in a hole") {
+    // A plate with a hole along Z at (40, 20); a pin whose axis is its own X
+    // axis and whose shoulder is the plane x = 0 looking along -X.
+    std::vector<Component> components = {
+        free(1, Transform{}, true),
+        free(2, Transform::translation(-50, 70, 15) * Transform::rotation(0, 1, 1, 0.9))};
+    Mate round;
+    round.id = 1;
+    round.type = Mate::Type::Concentric;
+    round.a = axis(1, {40, 20, 0}, {0, 0, 1});
+    round.b = axis(2, {0, 0, 0}, {1, 0, 0});
+    Mate seat;
+    seat.id = 2;
+    seat.type = Mate::Type::Coincident;
+    seat.a = plane(1, {0, 0, 10}, {0, 0, 1});
+    seat.b = plane(2, {0, 0, 0}, {-1, 0, 0});
+    std::string error;
+    REQUIRE(solveMates(components, {round, seat}, 0, &error));
+
+    const Transform& pin = components[1].placement;
+    const auto origin = pin.apply({0, 0, 0});
+    CHECK(origin[0] == Approx(40.0).margin(1e-5));
+    CHECK(origin[1] == Approx(20.0).margin(1e-5));
+    CHECK(origin[2] == Approx(10.0).margin(1e-5));
+    // The pin's X axis points up, out of the plate.
+    const auto tip = pin.apply({1, 0, 0});
+    CHECK(tip[2] - origin[2] == Approx(1.0).margin(1e-5));
+    // The placement is still a rigid one.
+    const Transform identity = pin.inverse() * pin;
+    for (std::size_t i = 0; i < 12; ++i) {
+        CHECK(identity.m[i] == Approx(Transform{}.m[i]).margin(1e-9));
+    }
+}
+
+TEST_CASE("mates that cannot hold are refused and nothing moves") {
+    std::vector<Component> components = {free(1, Transform{}, true),
+                                         free(2, Transform::translation(0, 0, 50), true),
+                                         free(3, Transform::translation(5, 5, 5))};
+    Mate fixedOnes;
+    fixedOnes.a = plane(1, {0, 0, 0}, {0, 0, 1});
+    fixedOnes.b = plane(2, {0, 0, 0}, {0, 0, -1});
+    std::string error;
+    CHECK_FALSE(solveMates(components, {fixedOnes}, 0, &error));
+    CHECK_FALSE(error.empty());
+    CHECK(components[1].placement.m[11] == 50.0);
+
+    // One face asked to be at two heights at once.
+    Mate low, high;
+    low.type = Mate::Type::Distance;
+    low.distance = 1.0;
+    low.a = plane(1, {0, 0, 0}, {0, 0, 1});
+    low.b = plane(3, {0, 0, 0}, {0, 0, -1});
+    high = low;
+    high.distance = 9.0;
+    const Transform before = components[2].placement;
+    CHECK_FALSE(solveMates(components, {low, high}));
+    CHECK(components[2].placement == before);
+
+    // A suppressed mate does not count.
+    high.suppressed = true;
+    CHECK(solveMates(components, {low, high}));
+    CHECK(components[2].placement.apply({0, 0, 0})[2] == Approx(1.0).margin(1e-6));
+}
+
+TEST_CASE("the held component stays put and the other one comes to it") {
+    std::vector<Component> components = {free(1, Transform{}),
+                                         free(2, Transform::translation(0, 0, 100))};
+    Mate mate;
+    mate.a = plane(1, {0, 0, 10}, {0, 0, 1});
+    mate.b = plane(2, {0, 0, 0}, {0, 0, -1});
+    // Without a held one they meet half way.
+    std::vector<Component> shared = components;
+    REQUIRE(solveMates(shared, {mate}));
+    CHECK(shared[0].placement.m[11] == Approx(45.0).margin(1e-4));
+    CHECK(shared[1].placement.m[11] == Approx(55.0).margin(1e-4));
+    // Holding the second: the first travels the whole way.
+    REQUIRE(solveMates(components, {mate}, 2));
+    CHECK(components[1].placement.m[11] == Approx(100.0).margin(1e-3));
+    CHECK(components[0].placement.m[11] == Approx(90.0).margin(1e-3));
+}
+
+TEST_CASE("a mesh face gives a plane or an axis for a mate") {
+    geom::Mesh mesh;
+    // Face 0: a square in the plane z = 5, wound to look up.
+    mesh.positions = {0, 0, 5, 10, 0, 5, 10, 10, 5, 0, 10, 5};
+    mesh.indices = {0, 1, 2, 0, 2, 3};
+    mesh.triangleFace = {0, 0};
+    // Face 1: a cylinder of radius 4 about the line x = 20, y = 30, along Z.
+    const int segments = 24;
+    const auto first = static_cast<std::uint32_t>(mesh.positions.size() / 3);
+    for (int i = 0; i < segments; ++i) {
+        const double angle = 2.0 * std::acos(-1.0) * i / segments;
+        for (const double z : {0.0, 12.0}) {
+            mesh.positions.push_back(static_cast<float>(20.0 + 4.0 * std::cos(angle)));
+            mesh.positions.push_back(static_cast<float>(30.0 + 4.0 * std::sin(angle)));
+            mesh.positions.push_back(static_cast<float>(z));
+        }
+    }
+    for (int i = 0; i < segments; ++i) {
+        const std::uint32_t a = first + static_cast<std::uint32_t>(i) * 2;
+        const std::uint32_t b = first + static_cast<std::uint32_t>((i + 1) % segments) * 2;
+        mesh.indices.insert(mesh.indices.end(), {a, b, a + 1, b, b + 1, a + 1});
+        mesh.triangleFace.push_back(1);
+        mesh.triangleFace.push_back(1);
+    }
+    // Face 2: two facets that are neither flat together nor round.
+    const auto odd = static_cast<std::uint32_t>(mesh.positions.size() / 3);
+    mesh.positions.insert(mesh.positions.end(), {0, 0, 0, 1, 0, 0, 0, 1, 0.3f, 1, 1, 2});
+    mesh.indices.insert(mesh.indices.end(), {odd, odd + 1, odd + 2, odd + 1, odd + 3, odd + 2});
+    mesh.triangleFace.push_back(2);
+    mesh.triangleFace.push_back(2);
+
+    const auto flat = geom::faceAnchor(mesh, 0);
+    REQUIRE(flat.has_value());
+    CHECK(flat->kind == MateAnchor::Kind::Plane);
+    CHECK(flat->direction[2] == Approx(1.0));
+    CHECK(flat->point[0] == Approx(5.0));
+    CHECK(flat->point[2] == Approx(5.0));
+
+    const auto round = geom::faceAnchor(mesh, 1);
+    REQUIRE(round.has_value());
+    CHECK(round->kind == MateAnchor::Kind::Axis);
+    CHECK(std::abs(round->direction[2]) == Approx(1.0).margin(1e-6));
+    CHECK(round->point[0] == Approx(20.0).margin(1e-4));
+    CHECK(round->point[1] == Approx(30.0).margin(1e-4));
+    CHECK(round->point[2] == Approx(6.0).margin(1e-4));
+
+    CHECK_FALSE(geom::faceAnchor(mesh, 2).has_value());
+    CHECK_FALSE(geom::faceAnchor(mesh, 99).has_value());
+}
+
+TEST_CASE("mates are saved with the assembly and undone with one step") {
+    Document assembly(DocumentType::Assembly, "A");
+    const ComponentId a = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId b = assembly.addComponent(componentAt("/p/b.ctrl3d", 0, 0, 50));
+    History history;
+
+    Mate mate;
+    mate.type = Mate::Type::Distance;
+    mate.distance = 3.0;
+    mate.a = plane(a, {0, 0, 10}, {0, 0, 1});
+    mate.b = plane(b, {0, 0, 0}, {0, 0, -1});
+    std::vector<Component> placed = assembly.components();
+    placed[0].fixed = true;
+    REQUIRE(solveMates(placed, {mate}));
+    REQUIRE(history.execute(assembly, std::make_unique<SetAssemblyCommand>(placed, std::vector<Mate>{mate})));
+    REQUIRE(assembly.mates().size() == 1);
+    CHECK(assembly.mates()[0].id != 0);
+    CHECK(assembly.mates()[0].name == "Distance1");
+    CHECK(assembly.findComponent(b)->placement.m[11] == Approx(13.0).margin(1e-6));
+
+    const std::string text = io::toJson(assembly);
+    Document loaded;
+    std::string error;
+    REQUIRE(io::fromJson(text, loaded, error));
+    REQUIRE(loaded.mates().size() == 1);
+    CHECK(loaded.mates()[0] == assembly.mates()[0]);
+
+    history.undo(assembly);
+    CHECK(assembly.mates().empty());
+    CHECK(assembly.findComponent(b)->placement.m[11] == 50.0);
+    history.redo(assembly);
+    CHECK(assembly.mates().size() == 1);
+    CHECK(assembly.mates()[0].name == "Distance1");
+}
