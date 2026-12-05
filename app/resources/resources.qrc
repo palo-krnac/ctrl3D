@@ -54,6 +54,7 @@
     <file alias="relation-equal.svg">icons/relation-equal.svg</file>
     <file alias="relation-concentric.svg">icons/relation-concentric.svg</file>
     <file alias="relation-tangent.svg">icons/relation-tangent.svg</file>
+    <file alias="relation-on-line.svg">icons/relation-on-line.svg</file>
     <file alias="arc.svg">icons/arc.svg</file>
     <file alias="sketch-fillet.svg">icons/sketch-fillet.svg</file>
     <file alias="material.svg">icons/material.svg</file>

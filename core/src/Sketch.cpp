@@ -180,6 +180,7 @@ EntityKind firstEntityKind(ConstraintType type) {
         case ConstraintType::Equal:
         case ConstraintType::Tangent:
         case ConstraintType::TangentArc:
+        case ConstraintType::PointOnLine:
             return EntityKind::Line;
         case ConstraintType::Diameter:
         case ConstraintType::EqualRadius:
@@ -215,7 +216,7 @@ EntityKind secondEntityKind(ConstraintType type) {
 
 bool usesPoints(ConstraintType type) {
     return type == ConstraintType::DistanceX || type == ConstraintType::DistanceY ||
-           type == ConstraintType::Coincident;
+           type == ConstraintType::Coincident || type == ConstraintType::PointOnLine;
 }
 
 namespace {

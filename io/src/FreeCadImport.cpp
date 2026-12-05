@@ -748,6 +748,13 @@ bool convertSketch(const FcObject& object, ConvertedSketch& out) {
                     keep = true;
                 }
                 break;
+            case 13:  // point on object
+                if (kind2 == Kind::Line && secondPos == 0 && pointOf(first, firstPos, c.a)) {
+                    c.type = ConstraintType::PointOnLine;
+                    c.entity = index2;
+                    keep = true;
+                }
+                break;
             case 12:  // equal
                 if (kind1 == Kind::Line && kind2 == Kind::Line) {
                     c.type = ConstraintType::Equal;

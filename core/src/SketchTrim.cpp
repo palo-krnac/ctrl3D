@@ -155,12 +155,19 @@ std::vector<Point2> carrierCrossings(const Curve& p, const Curve& q) {
     return points;
 }
 
-// Parameters on 'curve' where the rest of the sketch crosses it, sorted.
+// A crossing: where on the curve, and which line made it (-1 when it was a
+// circle or an arc).
+struct Cut {
+    double at = 0.0;
+    int line = -1;
+};
+
+// Where the rest of the sketch crosses 'curve', sorted along it.
 // 'skipKind' and 'skipIndex' name the curve itself.
-std::vector<double> crossings(const Sketch& sketch, const Curve& curve, EntityKind skipKind,
-                              int skipIndex) {
-    std::vector<double> found;
-    const auto add = [&](const Curve& other) {
+std::vector<Cut> crossings(const Sketch& sketch, const Curve& curve, EntityKind skipKind,
+                           int skipIndex) {
+    std::vector<Cut> found;
+    const auto add = [&](const Curve& other, int line) {
         for (const Point2& p : carrierCrossings(curve, other)) {
             if (!covers(curve, p) || !covers(other, p)) {
                 continue;
@@ -169,28 +176,28 @@ std::vector<double> crossings(const Sketch& sketch, const Curve& curve, EntityKi
             const bool atEnd = !isFullCircle(curve) &&
                                (parameter < kMargin || parameter > extentOf(curve) - kMargin);
             if (!atEnd) {
-                found.push_back(parameter);
+                found.push_back({parameter, line});
             }
         }
     };
     for (int i = 0; i < static_cast<int>(sketch.lines.size()); ++i) {
         if (skipKind != EntityKind::Line || i != skipIndex) {
-            add(curveOf(sketch.lines[static_cast<std::size_t>(i)]));
+            add(curveOf(sketch.lines[static_cast<std::size_t>(i)]), i);
         }
     }
     for (int i = 0; i < static_cast<int>(sketch.circles.size()); ++i) {
         if (skipKind != EntityKind::Circle || i != skipIndex) {
-            add(curveOf(sketch.circles[static_cast<std::size_t>(i)]));
+            add(curveOf(sketch.circles[static_cast<std::size_t>(i)]), -1);
         }
     }
     for (int i = 0; i < static_cast<int>(sketch.arcs.size()); ++i) {
         if (skipKind != EntityKind::Arc || i != skipIndex) {
-            add(curveOf(sketch.arcs[static_cast<std::size_t>(i)]));
+            add(curveOf(sketch.arcs[static_cast<std::size_t>(i)]), -1);
         }
     }
-    std::sort(found.begin(), found.end());
+    std::sort(found.begin(), found.end(), [](const Cut& a, const Cut& b) { return a.at < b.at; });
     found.erase(std::unique(found.begin(), found.end(),
-                            [](double a, double b) { return std::abs(a - b) < kMargin; }),
+                            [](const Cut& a, const Cut& b) { return std::abs(a.at - b.at) < kMargin; }),
                 found.end());
     return found;
 }
@@ -238,18 +245,31 @@ void adjustConstraints(Sketch& sketch, EntityKind kind, int index, bool startMov
     sketch.constraints = std::move(kept);
 }
 
-// The crossings just below and above the picked parameter; negative when
-// there is none on that side.
-void neighbours(const std::vector<double>& cuts, double picked, double& below, double& above) {
-    below = -1.0;
-    above = -1.0;
-    for (const double cut : cuts) {
-        if (cut <= picked) {
-            below = cut;
-        } else if (above < 0.0) {
-            above = cut;
+// The crossings just below and above the picked parameter; null when there
+// is none on that side.
+void neighbours(const std::vector<Cut>& cuts, double picked, const Cut*& below, const Cut*& above) {
+    below = nullptr;
+    above = nullptr;
+    for (const Cut& cut : cuts) {
+        if (cut.at <= picked) {
+            below = &cut;
+        } else if (above == nullptr) {
+            above = &cut;
         }
     }
+}
+
+// Ties an end that a line cut off to that line, so it follows when the line moves.
+void tieToLine(Sketch& sketch, const Cut& cut, PointKind kind, int index) {
+    if (cut.line < 0) {
+        return;
+    }
+    SketchConstraint onLine;
+    onLine.type = ConstraintType::PointOnLine;
+    onLine.entity = cut.line;
+    onLine.a.kind = kind;
+    onLine.a.index = index;
+    sketch.constraints.push_back(onLine);
 }
 
 }  // namespace
@@ -259,25 +279,28 @@ bool trimLine(Sketch& sketch, int line, const Point2& near) {
         return false;
     }
     const Curve curve = curveOf(sketch.lines[static_cast<std::size_t>(line)]);
-    const std::vector<double> cuts = crossings(sketch, curve, EntityKind::Line, line);
+    const std::vector<Cut> cuts = crossings(sketch, curve, EntityKind::Line, line);
     if (cuts.empty()) {
         removeLine(sketch, line);
         return true;
     }
     const double picked = std::clamp(parameterOf(curve, near), 0.0, 1.0);
-    double below = 0.0, above = 0.0;
+    const Cut* below = nullptr;
+    const Cut* above = nullptr;
     neighbours(cuts, picked, below, above);
     SketchLine& target = sketch.lines[static_cast<std::size_t>(line)];
-    if (below < 0.0) {
-        target.a = pointAt(curve, above);  // the start goes
+    if (below == nullptr) {
+        target.a = pointAt(curve, above->at);  // the start goes
         adjustConstraints(sketch, EntityKind::Line, line, true, false, -1);
-    } else if (above < 0.0) {
-        target.b = pointAt(curve, below);  // the end goes
+        tieToLine(sketch, *above, PointKind::LineStart, line);
+    } else if (above == nullptr) {
+        target.b = pointAt(curve, below->at);  // the end goes
         adjustConstraints(sketch, EntityKind::Line, line, false, true, -1);
+        tieToLine(sketch, *below, PointKind::LineEnd, line);
     } else {
         // The middle goes: the line keeps its start, a new one takes its end.
-        const SketchLine rest{pointAt(curve, above), target.b};
-        target.b = pointAt(curve, below);
+        const SketchLine rest{pointAt(curve, above->at), target.b};
+        target.b = pointAt(curve, below->at);
         const int added = static_cast<int>(sketch.lines.size());
         sketch.lines.push_back(rest);
         adjustConstraints(sketch, EntityKind::Line, line, false, true, added);
@@ -291,6 +314,8 @@ bool trimLine(Sketch& sketch, int line, const Point2& near) {
                 sketch.constraints.push_back(copy);
             }
         }
+        tieToLine(sketch, *below, PointKind::LineEnd, line);
+        tieToLine(sketch, *above, PointKind::LineStart, added);
     }
     return true;
 }
@@ -300,7 +325,7 @@ bool trimCircle(Sketch& sketch, int circle, const Point2& near) {
         return false;
     }
     const Curve curve = curveOf(sketch.circles[static_cast<std::size_t>(circle)]);
-    const std::vector<double> cuts = crossings(sketch, curve, EntityKind::Circle, circle);
+    const std::vector<Cut> cuts = crossings(sketch, curve, EntityKind::Circle, circle);
     if (cuts.size() < 2) {
         removeCircle(sketch, circle);
         return true;
@@ -308,16 +333,19 @@ bool trimCircle(Sketch& sketch, int circle, const Point2& near) {
     // The picked piece runs from one crossing round to the next; the arc that
     // stays runs from there on round to where the piece began.
     const double picked = parameterOf(curve, near);
-    double from = cuts.back(), to = cuts.front();
+    Cut from = cuts.back(), to = cuts.front();
     for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
-        if (picked >= cuts[i] && picked < cuts[i + 1]) {
+        if (picked >= cuts[i].at && picked < cuts[i + 1].at) {
             from = cuts[i];
             to = cuts[i + 1];
         }
     }
-    const SketchArc arc{curve.center, pointAt(curve, to), pointAt(curve, from)};
+    const SketchArc arc{curve.center, pointAt(curve, to.at), pointAt(curve, from.at)};
     removeCircle(sketch, circle);
+    const int added = static_cast<int>(sketch.arcs.size());
     sketch.arcs.push_back(arc);
+    tieToLine(sketch, to, PointKind::ArcStart, added);
+    tieToLine(sketch, from, PointKind::ArcEnd, added);
     return true;
 }
 
@@ -326,7 +354,7 @@ bool trimArc(Sketch& sketch, int arc, const Point2& near) {
         return false;
     }
     const Curve curve = curveOf(sketch.arcs[static_cast<std::size_t>(arc)]);
-    const std::vector<double> cuts = crossings(sketch, curve, EntityKind::Arc, arc);
+    const std::vector<Cut> cuts = crossings(sketch, curve, EntityKind::Arc, arc);
     if (cuts.empty()) {
         removeArc(sketch, arc);
         return true;
@@ -336,21 +364,26 @@ bool trimArc(Sketch& sketch, int arc, const Point2& near) {
         // Beyond the arc: nearer to its end or, round the back, to its start.
         picked = picked - curve.span < 2 * kPi - picked ? curve.span : 0.0;
     }
-    double below = 0.0, above = 0.0;
+    const Cut* below = nullptr;
+    const Cut* above = nullptr;
     neighbours(cuts, picked, below, above);
     SketchArc& target = sketch.arcs[static_cast<std::size_t>(arc)];
-    if (below < 0.0) {
-        target.a = pointAt(curve, above);
+    if (below == nullptr) {
+        target.a = pointAt(curve, above->at);
         adjustConstraints(sketch, EntityKind::Arc, arc, true, false, -1);
-    } else if (above < 0.0) {
-        target.b = pointAt(curve, below);
+        tieToLine(sketch, *above, PointKind::ArcStart, arc);
+    } else if (above == nullptr) {
+        target.b = pointAt(curve, below->at);
         adjustConstraints(sketch, EntityKind::Arc, arc, false, true, -1);
+        tieToLine(sketch, *below, PointKind::ArcEnd, arc);
     } else {
-        const SketchArc rest{curve.center, pointAt(curve, above), target.b};
-        target.b = pointAt(curve, below);
+        const SketchArc rest{curve.center, pointAt(curve, above->at), target.b};
+        target.b = pointAt(curve, below->at);
         const int added = static_cast<int>(sketch.arcs.size());
         sketch.arcs.push_back(rest);
         adjustConstraints(sketch, EntityKind::Arc, arc, false, true, added);
+        tieToLine(sketch, *below, PointKind::ArcEnd, arc);
+        tieToLine(sketch, *above, PointKind::ArcStart, added);
     }
     return true;
 }

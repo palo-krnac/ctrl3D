@@ -447,3 +447,41 @@ TEST_CASE("distance from the boundary of a profile and inside test") {
     CHECK_FALSE(insideProfile(slot, {10, 0}));   // in the hole
     CHECK_FALSE(insideProfile(slot, {26, 0}));
 }
+
+TEST_CASE("a point held on a line follows the line") {
+    using namespace ctrl3d::core;
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {40, 0}});    // the line to lie on
+    sketch.lines.push_back({{10, 20}, {12, 3}});  // its end is near, not on it
+    SketchConstraint onLine;
+    onLine.type = ConstraintType::PointOnLine;
+    onLine.entity = 0;
+    onLine.a.kind = PointKind::LineEnd;
+    onLine.a.index = 1;
+    sketch.constraints.push_back(onLine);
+    // How far the end of line 1 is from line 0 (or its extension).
+    const auto gap = [&] {
+        const SketchLine& line = sketch.lines[0];
+        const Point2& p = sketch.lines[1].b;
+        const double ux = line.b.x - line.a.x, uy = line.b.y - line.a.y;
+        return std::abs((p.x - line.a.x) * uy - (p.y - line.a.y) * ux) / std::hypot(ux, uy);
+    };
+    REQUIRE(gap() > 1.0);
+    REQUIRE(solve(sketch));
+    CHECK(gap() < 1e-6);
+    CHECK(sketch.lines[1].a.y == Approx(20.0).margin(1.0));  // the far end hardly moves
+    CHECK(sketch.lines[0].a.x == Approx(0.0));               // the origin end stays put
+
+    // Tilt the line: the two meet again, also beyond the line's end.
+    sketch.lines[0] = {{0, 0}, {5, 5}};
+    REQUIRE(gap() > 1.0);
+    REQUIRE(solve(sketch));
+    CHECK(gap() < 1e-6);
+
+    // It survives saving: the relation is one of the sketch's constraints.
+    CHECK(usesPoints(ConstraintType::PointOnLine));
+    CHECK(firstEntityKind(ConstraintType::PointOnLine) == EntityKind::Line);
+    // Removing the line removes the relation.
+    removeLine(sketch, 0);
+    CHECK(sketch.constraints.empty());
+}
