@@ -419,6 +419,28 @@ bool loadDocument(const std::string& path, FcDocument& document, std::string& er
                         if (const XmlNode* value = property->child("Bool")) {
                             found->second.visible = isTrue(value->attribute("value")) ? 1 : 0;
                         }
+                    } else if (name == "ShapeAppearance") {
+                        // FreeCAD 1.0: a list of materials in a file of its
+                        // own. Each is four packed colours (ambient, diffuse,
+                        // specular, emissive) and two floats, after a count;
+                        // the diffuse colour of the first one is the shape's.
+                        const XmlNode* list = property->child("MaterialList");
+                        std::string bytes, problem;
+                        if (list != nullptr && !list->attribute("file").empty() &&
+                            document.archive.read(list->attribute("file"), bytes, problem) &&
+                            bytes.size() >= 12) {
+                            const auto byte = [&](std::size_t i) {
+                                return static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[i]));
+                            };
+                            const std::uint32_t count =
+                                byte(0) | (byte(1) << 8) | (byte(2) << 16) | (byte(3) << 24);
+                            // The packed value is red, green, blue, alpha
+                            // from its top byte down, stored low byte first.
+                            const std::uint32_t rgb = (byte(11) << 16) | (byte(10) << 8) | byte(9);
+                            if (count >= 1 && rgb != 0xCCCCCCu) {  // not FreeCAD's default grey
+                                found->second.color = 0xFF000000u | rgb;
+                            }
+                        }
                     } else if (name == "ShapeColor") {
                         if (const XmlNode* value = property->child("PropertyColor")) {
                             // Packed red, green, blue, alpha. FreeCAD's default grey means "no colour".
