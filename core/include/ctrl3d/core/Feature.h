@@ -20,6 +20,9 @@ enum class FeatureType {
     Extrude,
     Cut,
     Revolve,
+    LinearPattern,
+    CircularPattern,
+    Mirror,
     Fillet,
     Chamfer,
     Import,
@@ -47,6 +50,8 @@ struct Feature {
     // Sketch features an Extrude or Cut uses. When empty, the numeric
     // parameter "sketch" names a single one.
     std::vector<FeatureId> sketches;
+    // Features a LinearPattern, CircularPattern or Mirror repeats.
+    std::vector<FeatureId> sources;
     // Path of the file an Import feature reads (UTF-8).
     std::string path;
 };

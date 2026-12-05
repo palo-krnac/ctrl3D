@@ -1016,7 +1016,81 @@ private:
     struct Candidate {
         core::Feature feature;
         std::string sketch;  // FreeCAD sketch the feature is built on, or empty
+        std::vector<std::string> sources;  // FreeCAD features a pattern repeats
     };
+
+    // A direction, an axis or a plane a pattern refers to, in body
+    // coordinates: an axis or plane of the body's origin, or of a sketch.
+    struct Reference {
+        std::array<double, 3> point = {0, 0, 0};
+        std::array<double, 3> direction = {0, 0, 1};
+    };
+    static std::optional<Reference> referenceOf(FcDocument& doc, const FcObject& object,
+                                                const char* property, bool plane) {
+        const XmlNode* link = object.value(property, "LinkSub");
+        if (link == nullptr) {
+            return std::nullopt;
+        }
+        std::string sub;
+        for (const auto& child : link->children) {
+            if (child->name == "Sub" && sub.empty()) {
+                sub = child->attribute("value");
+            }
+        }
+        const std::string target = link->attribute("value");
+        Reference reference;
+        const auto found = doc.objects.find(target);
+        if (found != doc.objects.end() && found->second.type == "Sketcher::SketchObject") {
+            if (!found->second.hasPlacement) {
+                return std::nullopt;
+            }
+            const std::array<double, 12>& m = found->second.placement.m;
+            const std::array<double, 3> u = {m[0], m[4], m[8]}, v = {m[1], m[5], m[9]},
+                                        n = {m[2], m[6], m[10]};
+            reference.point = {m[3], m[7], m[11]};
+            if (plane) {
+                // The sketch plane itself, or the plane through one of its
+                // axes that stands on it.
+                if (sub.empty()) {
+                    reference.direction = n;
+                } else if (sub == "H_Axis") {
+                    reference.direction = v;
+                } else if (sub == "V_Axis") {
+                    reference.direction = u;
+                } else {
+                    return std::nullopt;
+                }
+            } else if (sub == "H_Axis") {
+                reference.direction = u;
+            } else if (sub == "V_Axis") {
+                reference.direction = v;
+            } else if (sub == "N_Axis") {
+                reference.direction = n;
+            } else {
+                return std::nullopt;
+            }
+            return reference;
+        }
+        // The body's origin: X_Axis, Y_Axis, Z_Axis, XY_Plane, XZ_Plane,
+        // YZ_Plane, with a number after the name in later bodies.
+        if (!plane && target.size() >= 6 && target.compare(1, 5, "_Axis") == 0 && target[0] >= 'X' &&
+            target[0] <= 'Z') {
+            reference.direction = {0, 0, 0};
+            reference.direction[static_cast<std::size_t>(target[0] - 'X')] = 1.0;
+            return reference;
+        }
+        if (plane && target.size() >= 8 && target.compare(2, 6, "_Plane") == 0) {
+            const std::string pair = target.substr(0, 2);
+            const int normal = pair == "XY" ? 2 : pair == "XZ" ? 1 : pair == "YZ" ? 0 : -1;
+            if (normal < 0) {
+                return std::nullopt;
+            }
+            reference.direction = {0, 0, 0};
+            reference.direction[static_cast<std::size_t>(normal)] = 1.0;
+            return reference;
+        }
+        return std::nullopt;
+    }
 
     std::vector<Candidate> candidatesFor(FcDocument& doc, const FcObject& object) {
         std::vector<Candidate> list;
@@ -1158,6 +1232,70 @@ private:
             }
             return list;
         }
+        const bool linear = object.type == "PartDesign::LinearPattern";
+        const bool polar = object.type == "PartDesign::PolarPattern";
+        if (linear || polar || object.type == "PartDesign::Mirrored") {
+            const XmlNode* originals = object.value("Originals", "LinkList");
+            const std::optional<Reference> reference = referenceOf(
+                doc, object, linear ? "Direction" : polar ? "Axis" : "MirrorPlane", !linear && !polar);
+            std::vector<std::string> sources;
+            if (originals != nullptr) {
+                for (const auto& link : originals->children) {
+                    if (link->name == "Link" && !link->attribute("value").empty()) {
+                        sources.push_back(link->attribute("value"));
+                    }
+                }
+            }
+            if (!reference || sources.empty()) {
+                return list;
+            }
+            const auto add = [&](core::FeatureType type, std::map<std::string, double> params) {
+                Candidate candidate = make(type);
+                candidate.sources = sources;
+                const char* axes[] = {"X", "Y", "Z"};
+                for (std::size_t i = 0; i < 3; ++i) {
+                    params[std::string("dir") + axes[i]] = reference->direction[i];
+                    if (!linear) {
+                        params[std::string("point") + axes[i]] = reference->point[i];
+                    }
+                }
+                candidate.feature.params = std::move(params);
+                list.push_back(std::move(candidate));
+            };
+            const int count = integerOf(object, "Occurrences", 0);
+            const double reversed = boolOf(object, "Reversed") ? -1.0 : 1.0;
+            if (linear) {
+                // Older files give the whole length, newer ones may give the
+                // step instead; the solid check tells which, and which way.
+                std::vector<double> steps;
+                const double length = floatOf(object, "Length");
+                const double offset = floatOf(object, "Offset");
+                if (count >= 2 && length > 0.0) {
+                    steps.push_back(length / (count - 1));
+                }
+                if (count >= 2 && offset > 0.0) {
+                    steps.push_back(offset);
+                }
+                for (const double step : steps) {
+                    for (const double sign : {reversed, -reversed}) {
+                        add(core::FeatureType::LinearPattern,
+                            {{"count", static_cast<double>(count)}, {"spacing", sign * step}});
+                    }
+                }
+            } else if (polar) {
+                const double angle = floatOf(object, "Angle", 360.0);
+                if (count >= 2 && angle > 0.0 && angle <= 360.0 + 1e-9) {
+                    for (const double sign : {reversed, -reversed}) {
+                        add(core::FeatureType::CircularPattern,
+                            {{"count", static_cast<double>(count)},
+                             {"angle", sign * std::min(angle, 360.0)}});
+                    }
+                }
+            } else {
+                add(core::FeatureType::Mirror, {});
+            }
+            return list;
+        }
         const bool fillet = object.type == "PartDesign::Fillet";
         if (fillet || object.type == "PartDesign::Chamfer") {
             const XmlNode* base = object.value("Base", "LinkSub");
@@ -1221,6 +1359,7 @@ private:
 
         core::Document part(core::DocumentType::Part, body.label);
         std::map<std::string, core::FeatureId> sketches;  // FreeCAD sketch -> our feature
+        std::map<std::string, core::FeatureId> made;      // FreeCAD feature -> our feature
         int converted = 0, folded = 0;
         std::string baseFile;
         for (std::size_t i = 0; i < features.size(); ++i) {
@@ -1248,10 +1387,24 @@ private:
                     }
                     feature.params["sketch"] = static_cast<double>(known->second);
                 }
-                trial.addFeature(std::move(feature));
+                // A pattern can only repeat features that came in as features.
+                bool resolved = true;
+                for (const std::string& source : candidate.sources) {
+                    const auto original = made.find(source);
+                    if (original == made.end()) {
+                        resolved = false;
+                        break;
+                    }
+                    feature.sources.push_back(original->second);
+                }
+                if (!resolved) {
+                    continue;
+                }
+                const core::FeatureId madeId = trial.addFeature(std::move(feature));
                 if (matches(doc, object, trial)) {
                     part = std::move(trial);
                     sketches = std::move(trialSketches);
+                    made[object.name] = madeId;
                     kept = true;
                     break;
                 }
@@ -1273,6 +1426,7 @@ private:
             }
             part = core::Document(core::DocumentType::Part, body.label);
             sketches.clear();
+            made.clear();
             core::Feature base;
             base.type = core::FeatureType::Import;
             base.name = object.label;
