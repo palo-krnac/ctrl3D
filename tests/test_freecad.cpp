@@ -840,3 +840,57 @@ TEST_CASE("a sketch on a slanted plane comes in on a plane of its own") {
     CHECK(pad.params.count("flip") == 0);  // along the sketch normal, as in FreeCAD
     std::filesystem::remove_all(folder, ignored);
 }
+
+TEST_CASE("the colour of a FreeCAD 1.0 object is read from its appearance file") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_colour_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+
+    const std::string document =
+        "<Document>" + objectList({{"Part::Feature", "Green"}, {"Part::Feature", "Plain"}}) +
+        "<ObjectData>" +
+        objectData("Green", property("Shape", "<Part file=\"Green.Shape.brp\"/>")) +
+        objectData("Plain", property("Shape", "<Part file=\"Plain.Shape.brp\"/>")) +
+        "</ObjectData></Document>";
+    const auto view = [](const std::string& name, const std::string& file) {
+        return "<ViewProvider name=\"" + name + "\" expanded=\"0\"><Properties>" +
+               property("Visibility", "<Bool value=\"true\"/>") +
+               property("ShapeAppearance", "<MaterialList file=\"" + file + "\" version=\"3\"/>") +
+               "</Properties></ViewProvider>\n";
+    };
+    const std::string gui = "<Document SchemaVersion=\"1\"><ViewProviderData Count=\"2\">\n" +
+                            view("Green", "ShapeAppearance") + view("Plain", "ShapeAppearance1") +
+                            "</ViewProviderData></Document>\n";
+    // One material: count, then ambient, diffuse, specular and emissive as
+    // packed red-green-blue-alpha stored low byte first, shininess, transparency.
+    const auto material = [](unsigned char r, unsigned char g, unsigned char b) {
+        std::string bytes;
+        bytes += std::string("\x01\x00\x00\x00", 4);
+        bytes += std::string("\xFF\x55\x55\x55", 4);                            // ambient
+        bytes += std::string{static_cast<char>(0xFF), static_cast<char>(b), static_cast<char>(g),
+                             static_cast<char>(r)};                             // diffuse
+        bytes += std::string(8, '\0');                                          // specular, emissive
+        bytes += std::string(8, '\0');                                          // two floats
+        bytes += std::string(12, '\0');                                         // three empty strings
+        return bytes;
+    };
+    writeFile(folder / "new.FCStd",
+              makeZip({{"Document.xml", document},
+                       {"GuiDocument.xml", gui},
+                       {"Green.Shape.brp", kShape},
+                       {"Plain.Shape.brp", kShape},
+                       {"ShapeAppearance", material(0x10, 0xA0, 0x30)},
+                       {"ShapeAppearance1", material(0xCC, 0xCC, 0xCC)}}));
+
+    core::Document assembly;
+    std::vector<std::string> warnings;
+    std::string error;
+    REQUIRE(io::importFreeCad((folder / "new.FCStd").generic_string(),
+                              (folder / "new.ctrl3dasm").generic_string(), assembly, warnings, error));
+    REQUIRE(assembly.components().size() == 2);
+    CHECK(assembly.components()[0].color == 0xFF10A030);
+    CHECK(assembly.components()[1].color == 0);  // FreeCAD's default grey
+    std::filesystem::remove_all(folder, ignored);
+}
