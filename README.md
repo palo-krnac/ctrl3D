@@ -64,7 +64,13 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
 1. Klikni na **Skica**. Pohľad sa natočí kolmo na rovinu.
 2. Nakresli **Obdĺžnik** dvoma klikmi. Kurzor sa prichytáva na existujúce body, rozmer vidíš pri kurzore.
-3. Zvoľ **Inteligentnú kótu**, klikni na čiaru, umiestni text a zadaj dĺžku. Pri kružnici sa hneď ukáže priemer. Dva body dajú vodorovnú alebo zvislú vzdialenosť podľa toho, kam text položíš.
+3. Zvoľ **Inteligentnú kótu**, klikni na čiaru, umiestni text a zadaj dĺžku. Pri kružnici sa hneď ukáže priemer, pri oblúku polomer. Keď namiesto umiestnenia textu klikneš na druhú vec, kóta ide medzi nimi:
+   - dva body: vodorovná alebo zvislá vzdialenosť, keď text položíš nad, pod alebo vedľa nich, a priama (šikmá) vzdialenosť, keď ho položíš medzi ne;
+   - dve rovnobežné čiary, alebo čiara a bod: vzdialenosť kolmo na čiaru;
+   - dve rôznobežné čiary: uhol; ktorý zo štyroch, určí miesto, kam položíš text;
+   - kružnica alebo oblúk s niečím ďalším: meria sa od stredu.
+
+   Prvá kóta v novom diele prispôsobí celú skicu zadanému rozmeru a zobrazí ju na celé okno, takže nezáleží na tom, v akej veľkosti si tvar nakreslil. Vypína sa v nastaveniach (Skica).
 4. Ukonči skicu. Ostane vybraná, takže stačí kliknúť na **Vysunutie** a zadať výšku.
 5. Klikni na plochu telesa, potom **Skica**, nakresli **Kružnicu**, ukonči skicu a daj **Odobratie**. Vznikne diera. Skicu môžeš vybrať aj kliknutím v modeli alebo v strome, s klávesom Shift aj viac naraz.
    **Rotácia** otočí profil skice okolo osi: zvislej alebo vodorovnej osi skice, alebo okolo niektorej čiary skice. Zadáš uhol (360° je celé rotačné teleso), prípadne smer, symetriu na obe strany a či sa má materiál odobrať (drážka). Profil musí ležať na jednej strane osi.
@@ -84,17 +90,27 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
    Keď v strome vyberieš Zaoblenie alebo Skosenie, plochy, ktoré vytvorilo, sa na modeli zvýraznia rovnako ako pri vysunutí a odobratí.
 9. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
 
+**Zelená fajka** v pravom hornom rohu 3D okna (alebo Enter) potvrdí rozrobenú prácu: ukončí skicu alebo meranie, zruší výber v strome aj v modeli a ukáže čistý model. Výber zruší aj klik do prázdneho miesta v 3D okne.
+
+**Pravé tlačidlo v strome** ponúkne pre vybraný prvok úpravu, premenovanie, duplikovanie, potlačenie a zmazanie. Duplikovať sa dá skica, referenčná rovina a prvok vytvorený zo skice (vysunutie, odobratie, rotácia, diera, ťahanie, spojenie profilov); prvok dostane aj kópiu svojich skíc, takže kópiu môžeš meniť nezávisle. V zostave ponúkne otvorenie, skrytie, uvoľnenie, duplikovanie a zmazanie komponentu.
+
+**Základné roviny** zmiznú z obrazu, len čo má diel skicu alebo teleso. Znova sa ukážu, kým je niektorá z nich vybraná v strome. Vypína sa v nastaveniach (Zobrazenie).
+
+**Meranie na modeli**: **Inteligentná kóta** mimo skice (karta Skica alebo Vyhodnotenie, kláves D) meria priamo diel alebo zostavu. Klik na hranu ukáže jej dĺžku, pri kruhovej hrane priemer alebo polomer; klik na plochu jej obsah. Druhý klik na roh, hranu alebo plochu ukáže vzdialenosť medzi nimi (aj rozdiely v X, Y a Z v stavovom riadku), pri rôznobežných plochách alebo hranách uhol. Kruhová hrana sa meria od stredu, takže rozstup dier vyjde od osi po os; rovnobežné hrany a plochy dávajú kolmú vzdialenosť. Namerané kóty ostávajú v obraze; Esc ich postupne zruší a ukončí meranie.
+
+**Export STL** (Súbor > Exportovať STL pre 3D tlač) zapíše diel alebo zostavu ako binárny súbor STL v milimetroch. Teleso sa pre tlač delí na trojuholníky jemnejšie než pre obrazovku.
+
 **Merať** (karta Vyhodnotenie) ukáže dĺžku vybraných hrán, plochu vybranej plochy a najmenšiu vzdialenosť dvoch hrán alebo hrany a plochy. Bez výberu ukáže objem, povrch, ťažisko a hmotnosť telesa.
 
 ## Nastavenia
 
 **Nástroje > Nastavenia** otvorí okno s ponukou sekcií vľavo:
 
-- **Zobrazenie**: kvalita zobrazenia a vyhladzovanie hrán.
+- **Zobrazenie**: kvalita zobrazenia, vyhladzovanie hrán, skrývanie základných rovín po prvej skici.
 - **Vzhľad**: farebná schéma. Dve čiernobiele (svetlá, tmavá) a štyri s jednou zvýrazňujúcou farbou (Grafit, Oceľ, Polnoc, Piesok). Ikony sú jednofarebné vo všetkých.
 - **Jazyk**: angličtina, slovenčina, čeština, nemčina, poľština, maďarčina, francúzština, španielčina, taliančina, alebo podľa systému (kde systémový jazyk nie je preložený, použije sa angličtina). Zmena sa prejaví po opätovnom spustení.
 - **Jednotky**: milimetre alebo palce. Mení sa len zobrazovanie a zadávanie dĺžok; súbory ostávajú v milimetroch, uhly v stupňoch, hmotnosť v gramoch a kilogramoch.
-- **Skica**: prichytávanie na mriežku.
+- **Skica**: prichytávanie na mriežku; prvá kóta v novom diele prispôsobí skicu a zobrazí ju na celé okno.
 - **Myš**: ktoré tlačidlo a kláves otáča, posúva a približuje pohľad, rýchlosť otáčania, krok a smer kolieska, približovanie ku kurzoru.
 - **Klávesové skratky**: skratka každého príkazu sa dá zmeniť, vymazať alebo vrátiť na predvolenú. Nástroje skice majú jednopísmenové skratky (L čiara, R obdĺžnik, C kružnica, A oblúk, T orezať, D kóta).
 
@@ -126,6 +142,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `add_feature`, `remove_feature`, `rename_feature`, `set_suppressed` | Úpravy stromu prvkov |
 | `undo`, `redo` | Späť a znova |
 | `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
+| `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
 
 Server zatiaľ beží samostatne, bez okna.
 

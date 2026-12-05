@@ -4,6 +4,7 @@
 
 #include <array>
 #include <algorithm>
+#include <limits>
 #include <cmath>
 
 #include <QHBoxLayout>
@@ -44,6 +45,8 @@ const QColor kSketchColor(0x15, 0x65, 0xC0);     // geometry of the sketch being
 const QColor kSelectionColor(0x1E, 0x88, 0xE5);  // selected edges, entities and sketches
 const QColor kDimensionColor(0x55, 0x55, 0x55);
 const QColor kRelationColor(0x2E, 0x7D, 0x32);   // marks of sketch relations
+const QColor kConfirmColor(0x2E, 0x9E, 0x44);    // the green tick
+const QColor kMeasureColor(0xC2, 0x41, 0x0C);    // dimensions read off the model
 
 double distanceToSegment(const QPointF& p, const QPointF& a, const QPointF& b) {
     const double dx = b.x() - a.x(), dy = b.y() - a.y();
@@ -170,6 +173,22 @@ void Viewport::buildOverlay() {
     connect(fit, &QToolButton::clicked, this, [this] { zoomToFit(); });
 
     m_overlay->adjustSize();
+
+    // The green tick: accepts what is being done and clears the selection.
+    m_confirm = new QToolButton(this);
+    m_confirm->setObjectName("viewConfirm");
+    m_confirm->setStyleSheet(
+        "#viewConfirm { background: rgba(46, 158, 68, 40); border: 1px solid rgba(46, 158, 68, 150);"
+        " border-radius: 6px; padding: 3px; }"
+        "#viewConfirm:hover { background: rgba(46, 158, 68, 90); }");
+    m_confirm->setIcon(Icons::get(QStringLiteral("check"), kConfirmColor));
+    m_confirm->setIconSize(QSize(30, 30));
+    m_confirm->setFocusPolicy(Qt::NoFocus);
+    m_confirm->setCursor(Qt::ArrowCursor);
+    m_confirm->setToolTip(tr("Confirm and show the model without a selection (Enter)"));
+    m_confirm->adjustSize();
+    m_confirm->hide();
+    connect(m_confirm, &QToolButton::clicked, this, [this] { emit confirmRequested(); });
     placeOverlay();
 }
 
@@ -177,11 +196,17 @@ void Viewport::placeOverlay() {
     if (m_overlay != nullptr) {
         m_overlay->move((width() - m_overlay->width()) / 2, 8);
     }
+    if (m_confirm != nullptr) {
+        m_confirm->move(width() - m_confirm->width() - 10, 8);
+    }
 }
 
 void Viewport::refreshIcons() {
     for (const OverlayButton& entry : m_overlayButtons) {
         entry.button->setIcon(Icons::get(entry.icon));
+    }
+    if (m_confirm != nullptr) {
+        m_confirm->setIcon(Icons::get(QStringLiteral("check"), kConfirmColor));
     }
     invalidate();
 }
@@ -199,6 +224,11 @@ void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
     ++m_meshVersion;
     m_selectedFace = -1;
     m_selectedEdges.clear();
+    // What was measured belonged to the old body.
+    m_measureFirst.reset();
+    m_measureHover.reset();
+    m_measureCurrent.reset();
+    m_readings.clear();
     if (fit) {
         zoomToFit();
     }
@@ -275,6 +305,22 @@ void Viewport::collectModelPoints() {
             if (flat) {
                 add(toSketch(sum / static_cast<float>(count - 1)));
             }
+        }
+    }
+}
+
+void Viewport::setBasePlanesVisible(bool visible) {
+    if (m_planesVisible != visible) {
+        m_planesVisible = visible;
+        update();
+    }
+}
+
+void Viewport::setConfirmVisible(bool visible) {
+    if (m_confirm != nullptr && m_confirm->isVisible() != visible) {
+        m_confirm->setVisible(visible);
+        if (visible) {
+            m_confirm->raise();
         }
     }
 }
@@ -387,34 +433,69 @@ void Viewport::zoomToFit() {
     }
     m_fitPending = false;
 
-    // Fit a sphere around everything, so the fit does not depend on rotation.
-    bool anything = !m_mesh.empty();
-    float radius = 1.0f;
-    for (std::size_t i = 0; i + 2 < m_mesh.positions.size(); i += 3) {
-        radius = std::max(radius, QVector3D(m_mesh.positions[i], m_mesh.positions[i + 1],
-                                            m_mesh.positions[i + 2]).length());
+    // The box of everything on show, as the camera sees it, is centred and
+    // fills the view. While a sketch with something in it is edited, that
+    // sketch alone counts.
+    float low[2] = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+    float high[2] = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+    bool anything = false;
+    const auto grow = [&](const QVector3D& world, float extra) {
+        const QVector3D v = m_rotation.rotatedVector(world);
+        low[0] = std::min(low[0], v.x() - extra);
+        high[0] = std::max(high[0], v.x() + extra);
+        low[1] = std::min(low[1], v.y() - extra);
+        high[1] = std::max(high[1], v.y() + extra);
+        anything = true;
+    };
+    const Sketch* edited = m_inSketch ? activeSketch() : nullptr;
+    const bool sketchOnly = edited != nullptr && !edited->empty();
+    if (!sketchOnly) {
+        for (std::size_t i = 0; i + 2 < m_mesh.positions.size(); i += 3) {
+            grow({m_mesh.positions[i], m_mesh.positions[i + 1], m_mesh.positions[i + 2]}, 0.0f);
+        }
     }
     for (const Sketch& sketch : m_sketches) {
+        if (sketchOnly && &sketch != edited) {
+            continue;
+        }
         const PlaneFrame frame = frameOf(sketch);
-        const auto grow = [&](const Point2& p, double extra) {
-            const QVector3D world = frame.origin() + frame.x * static_cast<float>(p.x) +
-                                    frame.y * static_cast<float>(p.y);
-            radius = std::max(radius, world.length() + static_cast<float>(extra));
-            anything = true;
+        const auto point = [&](const Point2& p, double extra) {
+            grow(frame.origin() + frame.x * static_cast<float>(p.x) + frame.y * static_cast<float>(p.y),
+                 static_cast<float>(extra));
         };
         for (const SketchLine& line : sketch.lines) {
-            grow(line.a, 0.0);
-            grow(line.b, 0.0);
+            point(line.a, 0.0);
+            point(line.b, 0.0);
         }
         for (const SketchCircle& circle : sketch.circles) {
-            grow(circle.center, circle.radius);
+            point(circle.center, circle.radius);
+        }
+        for (const SketchArc& arc : sketch.arcs) {
+            point(arc.center, ctrl3d::core::radiusOf(arc));
+        }
+        if (sketchOnly) {
+            for (const SketchConstraint& constraint : sketch.constraints) {
+                if (constraint.isDimension()) {
+                    point(constraint.label, 0.0);
+                }
+            }
         }
     }
-    if (!anything) {
-        radius = kPlaneSize * 1.5f;
+    if (!anything || (high[0] - low[0] < 1e-4f && high[1] - low[1] < 1e-4f)) {
+        // Nothing yet, or a single point: the base planes.
+        const float radius = kPlaneSize * 1.5f;
+        m_scale = 0.40f * static_cast<float>(std::min(width(), height())) / radius;
+        m_pan = QPointF(0, 0);
+        invalidate();
+        return;
     }
-    m_scale = 0.40f * static_cast<float>(std::min(width(), height())) / radius;
-    m_pan = QPointF(0, 0);
+    // A margin all round, and room for the buttons at the top.
+    const float roomX = static_cast<float>(width()) * 0.84f;
+    const float roomY = std::max(static_cast<float>(height()) * 0.84f - 40.0f, 40.0f);
+    const float sizeX = std::max(high[0] - low[0], 1e-4f);
+    const float sizeY = std::max(high[1] - low[1], 1e-4f);
+    m_scale = std::min(roomX / sizeX, roomY / sizeY);
+    m_pan = QPointF(-0.5 * (low[0] + high[0]) * m_scale, 0.5 * (low[1] + high[1]) * m_scale + 14.0);
     invalidate();
 }
 
@@ -444,6 +525,7 @@ void Viewport::beginSketch(const Sketch& planeInfo) {
     m_chainStart.reset();
     m_cursor.reset();
     m_dimensionFirst.reset();
+    m_dimensionPaired = false;
     m_pendingDimension.reset();
     m_entity = {};
     m_entity2 = {};
@@ -482,6 +564,7 @@ void Viewport::endSketch() {
     m_chainStart.reset();
     m_cursor.reset();
     m_dimensionFirst.reset();
+    m_dimensionPaired = false;
     m_pendingDimension.reset();
     m_entity = {};
     m_entity2 = {};
@@ -495,6 +578,7 @@ void Viewport::setSketchTool(SketchTool tool) {
     m_arcStart.reset();
     m_chainStart.reset();
     m_dimensionFirst.reset();
+    m_dimensionPaired = false;
     m_pendingDimension.reset();
     m_inference = 0;
     setCursor(m_inSketch && tool != SketchTool::None ? Qt::CrossCursor : Qt::ArrowCursor);
@@ -974,54 +1058,170 @@ void Viewport::continueDrag(const QPointF& pos) {
 // ---------------------------------------------------------------------------
 // Dimensioning
 
+std::optional<Viewport::DimensionPick> Viewport::dimensionPickAt(const QPointF& pos) const {
+    const Sketch* sketch = activeSketch();
+    if (sketch == nullptr) {
+        return std::nullopt;
+    }
+    DimensionPick pick;
+    if (const auto point = pointAt(pos)) {
+        pick.kind = DimensionPick::Kind::Point;
+        pick.point = *point;
+        return pick;
+    }
+    if (const int arc = arcAt(*sketch, m_sketchFrame, pos); arc >= 0) {
+        pick.kind = DimensionPick::Kind::Arc;
+        pick.index = arc;
+        return pick;
+    }
+    if (const int circle = circleAt(*sketch, m_sketchFrame, pos); circle >= 0) {
+        pick.kind = DimensionPick::Kind::Circle;
+        pick.index = circle;
+        return pick;
+    }
+    if (const int line = lineAt(*sketch, m_sketchFrame, pos); line >= 0) {
+        pick.kind = DimensionPick::Kind::Line;
+        pick.index = line;
+        return pick;
+    }
+    return std::nullopt;
+}
+
+std::optional<SketchConstraint> Viewport::dimensionOf(const DimensionPick& pick) {
+    SketchConstraint dimension;
+    dimension.entity = pick.index;
+    switch (pick.kind) {
+        case DimensionPick::Kind::Line:   dimension.type = ConstraintType::Length; break;
+        case DimensionPick::Kind::Circle: dimension.type = ConstraintType::Diameter; break;
+        case DimensionPick::Kind::Arc:    dimension.type = ConstraintType::Radius; break;
+        case DimensionPick::Kind::Point:  return std::nullopt;  // a point needs a partner
+    }
+    return dimension;
+}
+
+std::optional<SketchConstraint> Viewport::dimensionBetween(const Sketch& sketch,
+                                                           const DimensionPick& first,
+                                                           const DimensionPick& second) {
+    using Kind = DimensionPick::Kind;
+    // The point a pick stands for: itself, or the centre of a circle or arc.
+    const auto pointOf = [](const DimensionPick& pick) {
+        PointRef ref = pick.point;
+        if (pick.kind == Kind::Circle) {
+            ref = {PointKind::CircleCenter, pick.index, {}};
+        } else if (pick.kind == Kind::Arc) {
+            ref = {PointKind::ArcCenter, pick.index, {}};
+        }
+        return ref;
+    };
+    SketchConstraint dimension;
+    if (first.kind == Kind::Line && second.kind == Kind::Line) {
+        if (first.index == second.index) {
+            return std::nullopt;
+        }
+        dimension.entity = first.index;
+        if (ctrl3d::core::lineIntersection(sketch, first.index, second.index)) {
+            dimension.type = ConstraintType::Angle;
+            dimension.entity2 = second.index;
+        } else {
+            // Parallel lines: how far apart they are.
+            dimension.type = ConstraintType::LineDistance;
+            dimension.a = {PointKind::LineStart, second.index, {}};
+        }
+    } else if (first.kind == Kind::Line || second.kind == Kind::Line) {
+        const DimensionPick& line = first.kind == Kind::Line ? first : second;
+        const DimensionPick& other = first.kind == Kind::Line ? second : first;
+        dimension.type = ConstraintType::LineDistance;
+        dimension.entity = line.index;
+        dimension.a = pointOf(other);
+    } else {
+        dimension.type = ConstraintType::Distance;  // settled by where the text goes
+        dimension.a = pointOf(first);
+        dimension.b = pointOf(second);
+        if (sameRef(dimension.a, dimension.b)) {
+            return std::nullopt;
+        }
+    }
+    if (ctrl3d::core::measure(sketch, dimension) <= 1e-9) {
+        return std::nullopt;  // a point on the line it is measured from, and the like
+    }
+    return dimension;
+}
+
+void Viewport::settleDimension(const Sketch& sketch, SketchConstraint& dimension, const Point2& label) {
+    dimension.label = label;
+    if (dimension.type == ConstraintType::Angle) {
+        dimension.sector =
+            ctrl3d::core::angleSector(sketch, dimension.entity, dimension.entity2, label);
+        return;
+    }
+    if (dimension.type != ConstraintType::DistanceX && dimension.type != ConstraintType::DistanceY &&
+        dimension.type != ConstraintType::Distance) {
+        return;
+    }
+    // Text above or below the two points measures across, text beside them
+    // measures up and down, text between them measures straight from one to
+    // the other.
+    const Point2 a = ctrl3d::core::pointOf(sketch, dimension.a);
+    const Point2 b = ctrl3d::core::pointOf(sketch, dimension.b);
+    const double dx = std::abs(b.x - a.x), dy = std::abs(b.y - a.y);
+    const bool betweenX = label.x >= std::min(a.x, b.x) && label.x <= std::max(a.x, b.x);
+    const bool betweenY = label.y >= std::min(a.y, b.y) && label.y <= std::max(a.y, b.y);
+    if (dy < 1e-9) {
+        dimension.type = ConstraintType::DistanceX;
+    } else if (dx < 1e-9) {
+        dimension.type = ConstraintType::DistanceY;
+    } else if (betweenX && betweenY) {
+        dimension.type = ConstraintType::Distance;
+    } else if (betweenX != betweenY) {
+        dimension.type = betweenX ? ConstraintType::DistanceX : ConstraintType::DistanceY;
+    } else {
+        const bool across =
+            std::abs(label.y - (a.y + b.y) / 2.0) > std::abs(label.x - (a.x + b.x) / 2.0);
+        dimension.type = across ? ConstraintType::DistanceX : ConstraintType::DistanceY;
+    }
+}
+
 void Viewport::dimensionClick(const QPointF& pos) {
     const Sketch* sketch = activeSketch();
     const auto raw = screenToSketch(pos);
     if (sketch == nullptr || !raw) {
         return;
     }
+    const auto same = [](const DimensionPick& a, const DimensionPick& b) {
+        if (a.kind != b.kind) {
+            return false;
+        }
+        return a.kind == DimensionPick::Kind::Point ? sameRef(a.point, b.point) : a.index == b.index;
+    };
+    const auto hit = dimensionPickAt(pos);
 
-    // Second click: place the text of the dimension being made.
+    // A second thing clicked: the dimension runs between the two.
+    if (hit && m_dimensionFirst && !m_dimensionPaired && !same(*hit, *m_dimensionFirst)) {
+        if (const auto pair = dimensionBetween(*sketch, *m_dimensionFirst, *hit)) {
+            m_pendingDimension = pair;
+            m_dimensionPaired = true;
+            emit statusMessage(tr("Dimension: click where the text should be."));
+            update();
+            return;
+        }
+    }
+    // A click with a dimension in hand places its text.
     if (m_pendingDimension) {
         finishPendingDimension(*raw);
         return;
     }
-
-    SketchConstraint dimension;
-    const auto point = pointAt(pos);
-    const int circle = circleAt(*sketch, m_sketchFrame, pos);
-    const int line = lineAt(*sketch, m_sketchFrame, pos);
-    if (point) {
-        if (!m_dimensionFirst) {
-            m_dimensionFirst = *point;
-            emit statusMessage(tr("Dimension: click the second point."));
-            update();
-            return;
-        }
-        if (sameRef(*m_dimensionFirst, *point)) {
-            return;
-        }
-        dimension.type = ConstraintType::DistanceX;  // X or Y is decided by the text position
-        dimension.a = *m_dimensionFirst;
-        dimension.b = *point;
-    } else if (const int arc = arcAt(*sketch, m_sketchFrame, pos); arc >= 0) {
-        dimension.type = ConstraintType::Radius;
-        dimension.entity = arc;
-    } else if (circle >= 0) {
-        dimension.type = ConstraintType::Diameter;
-        dimension.entity = circle;
-    } else if (line >= 0) {
-        dimension.type = ConstraintType::Length;
-        dimension.entity = line;
-    } else {
+    if (!hit) {
         m_dimensionFirst.reset();
         update();
         return;
     }
-    m_dimensionFirst.reset();
-    dimension.label = *raw;
-    m_pendingDimension = dimension;
-    emit statusMessage(tr("Dimension: click where the text should be."));
+    m_dimensionFirst = hit;
+    m_dimensionPaired = false;
+    m_pendingDimension = dimensionOf(*hit);
+    emit statusMessage(m_pendingDimension
+                           ? tr("Dimension: click where the text should be, or click a second "
+                                "line, point or circle to dimension between the two.")
+                           : tr("Dimension: click a second point, a line or a circle."));
     update();
 }
 
@@ -1031,33 +1231,256 @@ void Viewport::finishPendingDimension(const Point2& label) {
         return;
     }
     SketchConstraint dimension = *m_pendingDimension;
-    dimension.label = label;
-
-    if (dimension.type == ConstraintType::DistanceX || dimension.type == ConstraintType::DistanceY) {
-        // Text above or below the points measures across, text beside them
-        // measures up and down.
-        const Point2 a = ctrl3d::core::pointOf(*sketch, dimension.a);
-        const Point2 b = ctrl3d::core::pointOf(*sketch, dimension.b);
-        const double dx = std::abs(b.x - a.x), dy = std::abs(b.y - a.y);
-        const bool betweenX = label.x >= std::min(a.x, b.x) && label.x <= std::max(a.x, b.x);
-        const bool betweenY = label.y >= std::min(a.y, b.y) && label.y <= std::max(a.y, b.y);
-        bool horizontal = true;
-        if (dy < 1e-9) {
-            horizontal = true;
-        } else if (dx < 1e-9) {
-            horizontal = false;
-        } else if (betweenX != betweenY) {
-            horizontal = betweenX;
-        } else {
-            horizontal = std::abs(label.y - (a.y + b.y) / 2.0) > std::abs(label.x - (a.x + b.x) / 2.0);
-        }
-        dimension.type = horizontal ? ConstraintType::DistanceX : ConstraintType::DistanceY;
-    }
+    settleDimension(*sketch, dimension, label);
     dimension.value = ctrl3d::core::measure(*sketch, dimension);
     m_pendingDimension.reset();
+    m_dimensionFirst.reset();
+    m_dimensionPaired = false;
     update();
     if (dimension.value > 1e-9) {
         emit dimensionPlaced(dimension);
+    }
+    emit statusMessage(tr("Dimension: click a line, a circle, an arc or a point."));
+}
+
+// ---------------------------------------------------------------------------
+// Measuring on the model
+
+void Viewport::setMeasuring(bool on) {
+    if (m_measuring == on) {
+        return;
+    }
+    m_measuring = on;
+    m_measureFirst.reset();
+    m_measureHover.reset();
+    m_measureCurrent.reset();
+    m_readings.clear();
+    if (!m_inSketch) {
+        setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+    }
+    emit measuringChanged();
+    update();
+}
+
+std::optional<ctrl3d::geom::MeasureTarget> Viewport::measureTargetAt(const QPointF& pos) {
+    using ctrl3d::geom::MeasureTarget;
+    if (m_mesh.empty()) {
+        return std::nullopt;
+    }
+    if (m_fast || m_frameDirty) {
+        // Pick against a full quality picture of the current view.
+        m_fast = false;
+        renderFrame();
+        m_frameDirty = false;
+        update();
+    }
+    const float factor = m_frameFactor;
+    const ctrl3d::view::Camera cam = camera(factor);
+    const float fx = static_cast<float>(pos.x()) * factor;
+    const float fy = static_cast<float>(pos.y()) * factor;
+
+    // A corner first: the end of an edge near the cursor, where an edge shows.
+    double best = kSnapPixels;
+    std::optional<QVector3D> corner;
+    for (const std::vector<float>& line : m_mesh.edges) {
+        if (line.size() < 6) {
+            continue;
+        }
+        const std::size_t last = line.size() - 3;
+        const QVector3D ends[2] = {{line[0], line[1], line[2]},
+                                   {line[last], line[last + 1], line[last + 2]}};
+        if ((ends[0] - ends[1]).length() < 1e-5f) {
+            continue;  // a closed edge has a seam, not a corner
+        }
+        for (const QVector3D& end : ends) {
+            const QPointF screen = project(end);
+            const double distance = std::hypot(screen.x() - pos.x(), screen.y() - pos.y());
+            if (distance < best) {
+                best = distance;
+                corner = end;
+            }
+        }
+    }
+    if (corner) {
+        const QPointF screen = project(*corner);
+        if (ctrl3d::view::pickEdge(m_mesh, cam, m_frame, static_cast<float>(screen.x()) * factor,
+                                   static_cast<float>(screen.y()) * factor, 3.0f * factor) >= 0) {
+            return MeasureTarget{MeasureTarget::Kind::Vertex, -1,
+                                 {corner->x(), corner->y(), corner->z()}};
+        }
+    }
+    const int edge = ctrl3d::view::pickEdge(m_mesh, cam, m_frame, fx, fy,
+                                            static_cast<float>(kHitPixels) * factor);
+    if (edge >= 0) {
+        return MeasureTarget{MeasureTarget::Kind::Edge, edge, {0, 0, 0}};
+    }
+    const int face = ctrl3d::view::pickFace(m_frame, static_cast<int>(fx), static_cast<int>(fy));
+    if (face >= 0) {
+        return MeasureTarget{MeasureTarget::Kind::Face, face, {0, 0, 0}};
+    }
+    return std::nullopt;
+}
+
+void Viewport::measureClick(const QPointF& pos) {
+    const auto target = measureTargetAt(pos);
+    const auto keep = [this] {
+        if (m_measureCurrent) {
+            m_readings.push_back(*m_measureCurrent);
+            m_measureCurrent.reset();
+        }
+        m_measureFirst.reset();
+    };
+    if (!target) {
+        keep();  // a click on nothing: what is shown stays, the next pick starts afresh
+        update();
+        return;
+    }
+    if (m_measureFirst && !(*m_measureFirst == *target)) {
+        const auto reading = ctrl3d::geom::measureBetween(m_mesh, *m_measureFirst, *target);
+        // Things that touch have no distance worth showing: the click starts
+        // a new measurement instead.
+        const bool touching = reading && reading->kind == ctrl3d::geom::Reading::Kind::Distance &&
+                              reading->value < 1e-6;
+        if (reading && !touching) {
+            m_measureCurrent = reading;
+            emit measured(readingText(*reading, true));
+            keep();
+            update();
+            return;
+        }
+    }
+    keep();
+    m_measureFirst = target;
+    m_measureCurrent = ctrl3d::geom::measureOne(m_mesh, *target);
+    emit measured(m_measureCurrent
+                      ? readingText(*m_measureCurrent, true) +
+                            tr("   ·   click a second corner, edge or face for the distance")
+                      : tr("Measure: click a second corner, an edge or a face."));
+    update();
+}
+
+QString Viewport::readingText(const ctrl3d::geom::Reading& reading, bool detailed) {
+    using Kind = ctrl3d::geom::Reading::Kind;
+    const auto angle = [](double degrees) {
+        return QString::number(std::round(degrees * 100.0) / 100.0, 'g', 10) + QStringLiteral("°");
+    };
+    const QString unit = QStringLiteral(" ") + Units::suffix();
+    const QString about = reading.approximate ? QStringLiteral("≈ ") : QString();
+    QString value;
+    switch (reading.kind) {
+        case Kind::Length:   value = about + formatValue(reading.value) + (detailed ? unit : QString()); break;
+        case Kind::Distance: value = about + formatValue(reading.value) + (detailed ? unit : QString()); break;
+        case Kind::Diameter: value = QStringLiteral("Ø") + formatValue(reading.value) + (detailed ? unit : QString()); break;
+        case Kind::Radius:   value = QStringLiteral("R") + formatValue(reading.value) + (detailed ? unit : QString()); break;
+        case Kind::Area:     value = about + Units::format(reading.value, 2, 2) + unit + QStringLiteral("²"); break;
+        case Kind::Angle:    value = angle(reading.value); break;
+    }
+    if (!detailed) {
+        return value;
+    }
+    switch (reading.kind) {
+        case Kind::Length:   return tr("Length: %1").arg(value);
+        case Kind::Diameter: return tr("Diameter: %1").arg(value);
+        case Kind::Radius:   return tr("Radius: %1").arg(value);
+        case Kind::Area:     return tr("Area: %1").arg(value);
+        case Kind::Angle:    return tr("Angle: %1").arg(value);
+        case Kind::Distance: break;
+    }
+    return tr("Distance: %1   ΔX %2   ΔY %3   ΔZ %4")
+        .arg(value, formatValue(std::abs(reading.to[0] - reading.from[0])),
+             formatValue(std::abs(reading.to[1] - reading.from[1])),
+             formatValue(std::abs(reading.to[2] - reading.from[2])));
+}
+
+void Viewport::drawMeasureTarget(QPainter& painter, const ctrl3d::geom::MeasureTarget& target) const {
+    using Kind = ctrl3d::geom::MeasureTarget::Kind;
+    painter.setBrush(Qt::NoBrush);
+    if (target.kind == Kind::Vertex) {
+        painter.setPen(QPen(kMeasureColor, 2.0));
+        painter.drawEllipse(project(QVector3D(static_cast<float>(target.point[0]),
+                                              static_cast<float>(target.point[1]),
+                                              static_cast<float>(target.point[2]))),
+                            6.0, 6.0);
+    } else if (target.kind == Kind::Edge && target.index >= 0 &&
+               target.index < static_cast<int>(m_mesh.edges.size())) {
+        painter.setPen(QPen(kMeasureColor, 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const std::vector<float>& line = m_mesh.edges[static_cast<std::size_t>(target.index)];
+        QPolygonF polyline;
+        for (std::size_t i = 0; i + 2 < line.size(); i += 3) {
+            polyline << project({line[i], line[i + 1], line[i + 2]});
+        }
+        painter.drawPolyline(polyline);
+    }
+}
+
+void Viewport::drawReading(QPainter& painter, const ctrl3d::geom::Reading& reading) const {
+    using Kind = ctrl3d::geom::Reading::Kind;
+    const auto screen = [this](const std::array<double, 3>& p) {
+        return project(QVector3D(static_cast<float>(p[0]), static_cast<float>(p[1]),
+                                 static_cast<float>(p[2])));
+    };
+    QPointF a = screen(reading.from), b = screen(reading.to);
+    QPointF textAt = (a + b) / 2.0;
+    painter.setPen(QPen(kMeasureColor, 1.2));
+    painter.setBrush(kMeasureColor);
+
+    if (reading.kind == Kind::Length) {
+        // Beside the edge, with witness lines back to its ends.
+        const QPointF along = b - a;
+        const double size = std::hypot(along.x(), along.y());
+        if (size > 1.0) {
+            const QPointF aside(-along.y() / size * 22.0, along.x() / size * 22.0);
+            painter.drawLine(a, a + aside);
+            painter.drawLine(b, b + aside);
+            a += aside;
+            b += aside;
+            textAt = (a + b) / 2.0;
+        }
+    }
+    if (reading.kind != Kind::Area) {
+        painter.drawLine(a, b);
+        if (reading.kind != Kind::Radius && reading.kind != Kind::Angle) {
+            drawArrow(painter, a, b);
+        }
+        if (reading.kind != Kind::Angle) {
+            drawArrow(painter, b, a);
+        }
+    }
+
+    const QString text = readingText(reading, false);
+    const QFont normalFont = painter.font();
+    QFont font = normalFont;
+    font.setPointSizeF(font.pointSizeF() + 1.0);
+    font.setBold(true);
+    painter.setFont(font);
+    QRectF box = painter.fontMetrics().boundingRect(text);
+    box.adjust(-6, -3, 6, 3);
+    box.moveCenter(textAt);
+    painter.setPen(QPen(kMeasureColor, 1.0));
+    painter.setBrush(Theme::background());
+    painter.drawRoundedRect(box, 3, 3);
+    painter.drawText(box, Qt::AlignCenter, text);
+    painter.setFont(normalFont);
+    painter.setBrush(Qt::NoBrush);
+}
+
+void Viewport::drawMeasurements(QPainter& painter) const {
+    if (!m_measuring || m_inSketch) {
+        return;
+    }
+    if (m_measureHover && !(m_measureFirst && *m_measureHover == *m_measureFirst)) {
+        painter.setOpacity(0.55);
+        drawMeasureTarget(painter, *m_measureHover);
+        painter.setOpacity(1.0);
+    }
+    if (m_measureFirst) {
+        drawMeasureTarget(painter, *m_measureFirst);
+    }
+    for (const ctrl3d::geom::Reading& reading : m_readings) {
+        drawReading(painter, reading);
+    }
+    if (m_measureCurrent) {
+        drawReading(painter, *m_measureCurrent);
     }
 }
 
@@ -1106,6 +1529,9 @@ void Viewport::pick(const QPointF& pos, bool add) {
         }
     }
     emit selectionChanged();
+    if (edge < 0 && m_selectedFace < 0 && !add) {
+        emit emptyClicked();
+    }
     invalidate();
 }
 
@@ -1598,6 +2024,7 @@ void Viewport::paintGL() {
     drawSelectedEdges(painter);
     drawSketches(painter);
     drawPreview(painter);
+    drawMeasurements(painter);
     drawTriad(painter);
 }
 
@@ -1620,6 +2047,9 @@ void Viewport::drawPlanes(QPainter& painter) const {
     painter.setBrush(Qt::NoBrush);
 
     for (const Plane& plane : planes) {
+        if (!m_planesVisible) {
+            break;
+        }
         const QVector3D a = (-plane.u - plane.v) * kPlaneSize;
         const QVector3D b = (plane.u - plane.v) * kPlaneSize;
         const QVector3D c = (plane.u + plane.v) * kPlaneSize;
@@ -1828,6 +2258,88 @@ void Viewport::drawDimension(QPainter& painter, const PlaneFrame& frame, const S
             textAt = at({(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
             break;
         }
+        case ConstraintType::Distance:
+        case ConstraintType::LineDistance: {
+            // From p to q, the dimension line parallel to them through the text.
+            Point2 p = ctrl3d::core::pointOf(sketch, dimension.a);
+            Point2 q = ctrl3d::core::pointOf(sketch, dimension.b);
+            if (dimension.type == ConstraintType::LineDistance) {
+                if (dimension.entity < 0 || dimension.entity >= static_cast<int>(sketch.lines.size())) {
+                    return;
+                }
+                // q is the foot of p on the line, which is drawn on to there.
+                const SketchLine& line = sketch.lines[static_cast<std::size_t>(dimension.entity)];
+                const double ux = line.b.x - line.a.x, uy = line.b.y - line.a.y;
+                const double squared = std::max(ux * ux + uy * uy, 1e-18);
+                const double t = ((p.x - line.a.x) * ux + (p.y - line.a.y) * uy) / squared;
+                q = {line.a.x + ux * t, line.a.y + uy * t};
+                if (t < 0.0 || t > 1.0) {
+                    painter.setPen(QPen(color, 1.0, Qt::DashLine));
+                    painter.drawLine(at(t < 0.0 ? line.a : line.b), at(q));
+                    painter.setPen(QPen(color, 1.0));
+                }
+            }
+            const double dx = q.x - p.x, dy = q.y - p.y;
+            const double length = std::max(std::hypot(dx, dy), 1e-12);
+            const double nx = -dy / length, ny = dx / length;
+            const double offset = (dimension.label.x - p.x) * nx + (dimension.label.y - p.y) * ny;
+            const Point2 a = {p.x + nx * offset, p.y + ny * offset};
+            const Point2 b = {q.x + nx * offset, q.y + ny * offset};
+            painter.drawLine(at(p), at(a));
+            painter.drawLine(at(q), at(b));
+            painter.drawLine(at(a), at(b));
+            drawArrow(painter, at(a), at(b));
+            drawArrow(painter, at(b), at(a));
+            textAt = at({(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
+            break;
+        }
+        case ConstraintType::Angle: {
+            const auto meet = ctrl3d::core::lineIntersection(sketch, dimension.entity, dimension.entity2);
+            if (!meet) {
+                return;
+            }
+            const SketchLine* lines[2] = {&sketch.lines[static_cast<std::size_t>(dimension.entity)],
+                                          &sketch.lines[static_cast<std::size_t>(dimension.entity2)]};
+            const double radius =
+                std::max(std::hypot(dimension.label.x - meet->x, dimension.label.y - meet->y), 1e-6);
+            double angles[2] = {0.0, 0.0};
+            for (int i = 0; i < 2; ++i) {
+                const double sign = (dimension.sector & (1 << i)) != 0 ? -1.0 : 1.0;
+                const double ux = sign * (lines[i]->b.x - lines[i]->a.x);
+                const double uy = sign * (lines[i]->b.y - lines[i]->a.y);
+                angles[i] = std::atan2(uy, ux);
+                // Where the arc meets this line; the line is drawn on to there.
+                const Point2 end = {meet->x + radius * std::cos(angles[i]),
+                                    meet->y + radius * std::sin(angles[i])};
+                const double lx = lines[i]->b.x - lines[i]->a.x, ly = lines[i]->b.y - lines[i]->a.y;
+                const double t = ((end.x - lines[i]->a.x) * lx + (end.y - lines[i]->a.y) * ly) /
+                                 std::max(lx * lx + ly * ly, 1e-18);
+                if (t < 0.0 || t > 1.0) {
+                    painter.setPen(QPen(color, 1.0, Qt::DashLine));
+                    painter.drawLine(at(t < 0.0 ? lines[i]->a : lines[i]->b), at(end));
+                    painter.setPen(QPen(color, 1.0));
+                }
+            }
+            double sweep = angles[1] - angles[0];
+            while (sweep > kPi) sweep -= 2.0 * kPi;
+            while (sweep < -kPi) sweep += 2.0 * kPi;
+            const std::vector<Point2> points = arcPoints(*meet, radius, angles[0], sweep);
+            QPolygonF polyline;
+            for (const Point2& point : points) {
+                polyline << at(point);
+            }
+            painter.setBrush(Qt::NoBrush);
+            painter.drawPolyline(polyline);
+            painter.setBrush(color);
+            if (polyline.size() >= 2) {
+                drawArrow(painter, polyline.front(), polyline[1]);
+                drawArrow(painter, polyline.back(), polyline[polyline.size() - 2]);
+            }
+            textAt = at(dimension.label);
+            text = QString::number(std::round(dimension.value * 100.0) / 100.0, 'g', 10) +
+                   QStringLiteral("°");
+            break;
+        }
         case ConstraintType::Radius: {
             if (dimension.entity < 0 || dimension.entity >= static_cast<int>(sketch.arcs.size())) {
                 return;
@@ -1880,39 +2392,52 @@ void Viewport::drawPreview(QPainter& painter) {
     }
     const Sketch* sketch = activeSketch();
 
+    // What the dimension tool picked first stays marked.
+    if (m_dimensionFirst && sketch != nullptr && m_tool == SketchTool::Dimension) {
+        painter.setPen(QPen(kSelectionColor, 3.0));
+        painter.setBrush(Qt::NoBrush);
+        const DimensionPick& pick = *m_dimensionFirst;
+        const std::size_t index = static_cast<std::size_t>(std::max(pick.index, 0));
+        switch (pick.kind) {
+            case DimensionPick::Kind::Point:
+                painter.setPen(QPen(kSelectionColor, 2.0));
+                painter.drawEllipse(
+                    projectSketch(m_sketchFrame, ctrl3d::core::pointOf(*sketch, pick.point)), 6.0, 6.0);
+                break;
+            case DimensionPick::Kind::Line:
+                if (index < sketch->lines.size()) {
+                    painter.drawLine(projectSketch(m_sketchFrame, sketch->lines[index].a),
+                                     projectSketch(m_sketchFrame, sketch->lines[index].b));
+                }
+                break;
+            case DimensionPick::Kind::Circle:
+                if (index < sketch->circles.size()) {
+                    const SketchCircle& circle = sketch->circles[index];
+                    QPolygonF polygon;
+                    for (const Point2& point : arcPoints(circle.center, circle.radius, 0.0, 2.0 * kPi)) {
+                        polygon << projectSketch(m_sketchFrame, point);
+                    }
+                    painter.drawPolyline(polygon);
+                }
+                break;
+            case DimensionPick::Kind::Arc:
+                if (index < sketch->arcs.size()) {
+                    QPolygonF polyline;
+                    for (const Point2& point : arcPoints(sketch->arcs[index])) {
+                        polyline << projectSketch(m_sketchFrame, point);
+                    }
+                    painter.drawPolyline(polyline);
+                }
+                break;
+        }
+    }
     // A dimension being placed follows the cursor.
     if (m_pendingDimension && m_rawCursor && sketch != nullptr) {
         SketchConstraint preview = *m_pendingDimension;
-        preview.label = *m_rawCursor;
-        if (preview.type == ConstraintType::DistanceX || preview.type == ConstraintType::DistanceY) {
-            const Point2 a = ctrl3d::core::pointOf(*sketch, preview.a);
-            const Point2 b = ctrl3d::core::pointOf(*sketch, preview.b);
-            const bool betweenX =
-                preview.label.x >= std::min(a.x, b.x) && preview.label.x <= std::max(a.x, b.x);
-            const bool betweenY =
-                preview.label.y >= std::min(a.y, b.y) && preview.label.y <= std::max(a.y, b.y);
-            bool horizontal = true;
-            if (std::abs(b.y - a.y) < 1e-9) {
-                horizontal = true;
-            } else if (std::abs(b.x - a.x) < 1e-9) {
-                horizontal = false;
-            } else if (betweenX != betweenY) {
-                horizontal = betweenX;
-            } else {
-                horizontal = std::abs(preview.label.y - (a.y + b.y) / 2.0) >
-                             std::abs(preview.label.x - (a.x + b.x) / 2.0);
-            }
-            preview.type = horizontal ? ConstraintType::DistanceX : ConstraintType::DistanceY;
-        }
+        settleDimension(*sketch, preview, *m_rawCursor);
         preview.value = ctrl3d::core::measure(*sketch, preview);
         drawDimension(painter, m_sketchFrame, *sketch, preview, true, nullptr);
         return;
-    }
-    if (m_dimensionFirst && sketch != nullptr) {
-        painter.setPen(QPen(kSelectionColor, 2.0));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawEllipse(
-            projectSketch(m_sketchFrame, ctrl3d::core::pointOf(*sketch, *m_dimensionFirst)), 6.0, 6.0);
     }
 
     if (!m_cursor || m_tool == SketchTool::None || m_tool == SketchTool::Dimension ||
@@ -2165,7 +2690,9 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     }
 
     if (event->button() == Qt::LeftButton) {
-        if (!m_inSketch) {
+        if (!m_inSketch && m_measuring) {
+            measureClick(event->position());
+        } else if (!m_inSketch) {
             const Qt::KeyboardModifiers modifiers = event->modifiers();
             pick(event->position(), modifiers.testFlag(Qt::ShiftModifier) ||
                                         modifiers.testFlag(Qt::ControlModifier));
@@ -2235,6 +2762,13 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     if (m_inSketch && event->buttons().testFlag(Qt::LeftButton)) {
         continueDrag(event->position());
     }
+    if (m_measuring && !m_inSketch && event->buttons() == Qt::NoButton) {
+        const auto hover = measureTargetAt(event->position());
+        if (!(hover == m_measureHover)) {
+            m_measureHover = hover;
+            update();
+        }
+    }
 
     if (m_inSketch) {
         m_rawCursor = screenToSketch(event->position());
@@ -2270,6 +2804,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
         m_arcStart.reset();
         m_chainStart.reset();
         m_dimensionFirst.reset();
+        m_dimensionPaired = false;
         m_pendingDimension.reset();
         update();
     }
@@ -2307,6 +2842,7 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
         if (dimension >= 0) {
             m_pendingDimension.reset();
             m_dimensionFirst.reset();
+            m_dimensionPaired = false;
             emit dimensionEditRequested(dimension);
         }
     }
@@ -2329,6 +2865,24 @@ void Viewport::wheelEvent(QWheelEvent* event) {
 }
 
 void Viewport::keyPressEvent(QKeyEvent* event) {
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_confirm != nullptr &&
+        m_confirm->isVisible()) {
+        emit confirmRequested();
+        return;
+    }
+    if (event->key() == Qt::Key_Escape && m_measuring && !m_inSketch) {
+        // Step by step: the pick in progress, then the readings, then the tool.
+        if (m_measureFirst) {
+            m_measureFirst.reset();
+            m_measureCurrent.reset();
+        } else if (!m_readings.empty()) {
+            m_readings.clear();
+        } else {
+            setMeasuring(false);
+        }
+        update();
+        return;
+    }
     if (event->key() == Qt::Key_Escape) {
         if (m_anchor || m_pendingDimension || m_dimensionFirst) {
             m_anchor.reset();
@@ -2336,6 +2890,7 @@ void Viewport::keyPressEvent(QKeyEvent* event) {
             m_chainStart.reset();
             m_pendingDimension.reset();
             m_dimensionFirst.reset();
+            m_dimensionPaired = false;
         } else if (m_inSketch && m_tool != SketchTool::None) {
             setSketchTool(SketchTool::None);
             emit sketchToolChanged();
