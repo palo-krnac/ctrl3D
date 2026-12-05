@@ -254,8 +254,12 @@ TEST_CASE("an assembly file keeps its components with paths relative to the file
     REQUIRE(io::save(assembly, assemblyPath, error));
 
     // On disk the path is relative.
-    std::ifstream file(assemblyPath);
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::string text;
+    {
+        // Closed before the folder is removed: Windows keeps open files locked.
+        std::ifstream file(assemblyPath);
+        text.assign((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    }
     CHECK(text.find("\"parts/plate.ctrl3d\"") != std::string::npos);
     CHECK(text.find("\"Assembly\"") != std::string::npos);
 
@@ -283,5 +287,6 @@ TEST_CASE("an assembly file keeps its components with paths relative to the file
     CHECK(result.errors.empty());
     CHECK(result.mesh.indices.size() == 3);
     CHECK(result.mesh.positions[0] == Approx(1.0));
-    std::filesystem::remove_all(folder);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
 }
