@@ -15,6 +15,7 @@
     <file alias="cut.svg">icons/cut.svg</file>
     <file alias="rotate-360.svg">icons/rotate-360.svg</file>
     <file alias="scissors.svg">icons/scissors.svg</file>
+    <file alias="hole.svg">icons/hole.svg</file>
     <file alias="angle.svg">icons/angle.svg</file>
     <file alias="flip-vertical.svg">icons/flip-vertical.svg</file>
     <file alias="circular-pattern.svg">icons/circular-pattern.svg</file>

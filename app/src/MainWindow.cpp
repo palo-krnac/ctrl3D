@@ -305,6 +305,11 @@ QWidget* MainWindow::buildRibbon() {
                                   tr("Bevel the selected edges"));
     connect(chamfer, &QAction::triggered, this, [this] { blend(true); });
     features->addAction(chamfer);
+    QAction* holeAction = makeAction("hole", "hole", tr("Hole"),
+                                     tr("Drill a hole, counterbore or countersink at every circle of the "
+                                        "selected sketch"));
+    connect(holeAction, &QAction::triggered, this, &MainWindow::addHole);
+    features->addAction(holeAction);
     QAction* shellAction = makeAction("shell", "box", tr("Shell"),                     // placeholder
                                       tr("Hollow the body: the selected face is opened and walls "
                                          "of the given thickness remain"));
@@ -1161,7 +1166,8 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"LinearPattern", tr("Linear Pattern")},
                      {"CircularPattern", tr("Circular Pattern")},
                      {"Mirror", tr("Mirror")},
-                     {"Shell", tr("Shell")}};
+                     {"Shell", tr("Shell")},
+                     {"Hole", tr("Hole")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
         bool isNumber = false;
@@ -1214,6 +1220,7 @@ void MainWindow::refreshTree() {
             case FeatureType::CircularPattern: item->setIcon(0, Icons::get("circular-pattern")); break;
             case FeatureType::Mirror:  item->setIcon(0, Icons::get("flip-vertical")); break;
             case FeatureType::Shell:   item->setIcon(0, Icons::get("box")); break;
+            case FeatureType::Hole:    item->setIcon(0, Icons::get("hole")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
             case FeatureType::Chamfer: item->setIcon(0, Icons::get("square-rounded")); break;
             case FeatureType::Import:  item->setIcon(0, Icons::get("file")); break;
@@ -1523,6 +1530,17 @@ void MainWindow::updateProperties() {
             numberRow(tr("Count:"), ctrl3d::geom::kParamCount, 2.0);
             numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 360.0);
             note(tr("Repeated features: %1").arg(feature->sources.size()));
+            break;
+        case FeatureType::Hole:
+            numberRow(tr("Diameter:"), ctrl3d::geom::kParamDiameter, 6.0);
+            if (paramOr(*feature, ctrl3d::geom::kParamThrough, 0.0) == 0.0) {
+                numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 10.0);
+            }
+            flagRow(tr("Through all"), ctrl3d::geom::kParamThrough);
+            if (paramOr(*feature, ctrl3d::geom::kParamHoleType, 0.0) != 0.0) {
+                numberRow(tr("Head diameter:"), ctrl3d::geom::kParamHeadDiameter, 11.0);
+            }
+            note(tr("Double click the feature in the tree to change the kind of hole."));
             break;
         case FeatureType::Shell:
             numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamThickness, 2.0);
@@ -3170,6 +3188,180 @@ void MainWindow::measureSelection() {
     QMessageBox::information(this, tr("Measurement"), lines.join(QLatin1Char('\n')));
 }
 
+// The dialog of a hole. 'params' holds the present values and receives the
+// chosen ones.
+bool MainWindow::askHole(std::map<std::string, double>& params) {
+    const auto value = [&](const char* key, double fallback) {
+        const auto found = params.find(key);
+        return found != params.end() ? found->second : fallback;
+    };
+    // Clearance holes for metric screws (medium fit), with the counterbore of
+    // a socket head cap screw and the head of a 90 degree countersunk screw.
+    struct Screw {
+        const char* name;
+        double bore, counterbore, counterboreDepth, countersink;
+    };
+    static const Screw screws[] = {
+        {"M3", 3.4, 6.5, 3.4, 6.72},    {"M4", 4.5, 8.0, 4.6, 8.96},     {"M5", 5.5, 10.0, 5.7, 11.2},
+        {"M6", 6.6, 11.0, 6.8, 13.44},  {"M8", 9.0, 15.0, 9.0, 17.92},   {"M10", 11.0, 18.0, 11.0, 22.4},
+        {"M12", 13.5, 20.0, 13.0, 26.88}, {"M16", 17.5, 26.0, 17.5, 33.6}, {"M20", 22.0, 33.0, 21.5, 40.32},
+    };
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Hole"));
+    auto* form = new QFormLayout(&dialog);
+    auto* kind = new QComboBox(&dialog);
+    kind->addItems({tr("Plain hole"), tr("Counterbore"), tr("Countersink")});
+    kind->setCurrentIndex(std::clamp(static_cast<int>(std::lround(value(ctrl3d::geom::kParamHoleType, 0.0))), 0, 2));
+    form->addRow(tr("Kind:"), kind);
+    auto* screw = new QComboBox(&dialog);
+    screw->addItem(tr("Own sizes"));
+    for (const Screw& each : screws) {
+        screw->addItem(QString::fromLatin1(each.name));
+    }
+    form->addRow(tr("For screw:"), screw);
+    const auto spin = [&](double shown, double high) {
+        auto* box = new QDoubleSpinBox(&dialog);
+        box->setRange(0.01, high);
+        box->setDecimals(3);
+        box->setValue(shown);
+        box->setSuffix(QStringLiteral(" mm"));
+        return box;
+    };
+    auto* diameter = spin(value(ctrl3d::geom::kParamDiameter, 6.6), 10000.0);
+    form->addRow(tr("Diameter:"), diameter);
+    auto* through = new QCheckBox(tr("Through all"), &dialog);
+    through->setChecked(value(ctrl3d::geom::kParamThrough, params.empty() ? 1.0 : 0.0) != 0.0);
+    form->addRow(through);
+    auto* depth = spin(value(ctrl3d::geom::kParamDepth, 10.0), 100000.0);
+    form->addRow(tr("Depth:"), depth);
+    auto* headDiameter = spin(value(ctrl3d::geom::kParamHeadDiameter, 11.0), 10000.0);
+    form->addRow(tr("Head diameter:"), headDiameter);
+    auto* headDepth = spin(value(ctrl3d::geom::kParamHeadDepth, 6.8), 10000.0);
+    form->addRow(tr("Head depth:"), headDepth);
+    auto* headAngle = new QDoubleSpinBox(&dialog);
+    headAngle->setRange(1.0, 179.0);
+    headAngle->setDecimals(1);
+    headAngle->setSuffix(QStringLiteral("°"));
+    headAngle->setValue(value(ctrl3d::geom::kParamHeadAngle, 90.0));
+    form->addRow(tr("Countersink angle:"), headAngle);
+    auto* flip = new QCheckBox(tr("Reverse direction"), &dialog);
+    flip->setChecked(value(ctrl3d::geom::kParamFlip, 0.0) != 0.0);
+    form->addRow(flip);
+
+    // Only the fields the kind of hole uses can be edited.
+    const auto refresh = [=] {
+        depth->setEnabled(!through->isChecked());
+        headDiameter->setEnabled(kind->currentIndex() != 0);
+        headDepth->setEnabled(kind->currentIndex() == 1);
+        headAngle->setEnabled(kind->currentIndex() == 2);
+    };
+    const auto fill = [=] {
+        const int chosen = screw->currentIndex() - 1;
+        if (chosen < 0) {
+            return;
+        }
+        const Screw& each = screws[chosen];
+        diameter->setValue(each.bore);
+        if (kind->currentIndex() == 1) {
+            headDiameter->setValue(each.counterbore);
+            headDepth->setValue(each.counterboreDepth);
+        } else if (kind->currentIndex() == 2) {
+            headDiameter->setValue(each.countersink);
+            headAngle->setValue(90.0);
+        }
+    };
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, [=] {
+        fill();
+        refresh();
+    });
+    connect(screw, &QComboBox::currentIndexChanged, &dialog, fill);
+    connect(through, &QCheckBox::toggled, &dialog, refresh);
+    refresh();
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+
+    std::map<std::string, double> chosen = params;
+    for (const char* key : {ctrl3d::geom::kParamThrough, ctrl3d::geom::kParamFlip,
+                            ctrl3d::geom::kParamHeadDiameter, ctrl3d::geom::kParamHeadDepth,
+                            ctrl3d::geom::kParamHeadAngle}) {
+        chosen.erase(key);
+    }
+    chosen[ctrl3d::geom::kParamHoleType] = kind->currentIndex();
+    chosen[ctrl3d::geom::kParamDiameter] = diameter->value();
+    chosen[ctrl3d::geom::kParamDepth] = depth->value();
+    if (through->isChecked()) {
+        chosen[ctrl3d::geom::kParamThrough] = 1.0;
+    }
+    if (flip->isChecked()) {
+        chosen[ctrl3d::geom::kParamFlip] = 1.0;
+    }
+    if (kind->currentIndex() != 0) {
+        chosen[ctrl3d::geom::kParamHeadDiameter] = headDiameter->value();
+    }
+    if (kind->currentIndex() == 1) {
+        chosen[ctrl3d::geom::kParamHeadDepth] = headDepth->value();
+    } else if (kind->currentIndex() == 2) {
+        chosen[ctrl3d::geom::kParamHeadAngle] = headAngle->value();
+    }
+    Feature probe;
+    probe.type = FeatureType::Hole;
+    probe.params = chosen;
+    std::string error;
+    if (ctrl3d::geom::holeSection(probe, error).empty()) {
+        statusBar()->showMessage(tr("The hole cannot be made: %1").arg(QString::fromStdString(error)), 7000);
+        return false;
+    }
+    params = std::move(chosen);
+    return true;
+}
+
+// Hole: drilled at the centre of every circle of the selected sketch.
+void MainWindow::addHole() {
+    if (isAssembly()) {
+        return;
+    }
+    if (m_shape.isNull()) {
+        statusBar()->showMessage(tr("The model has no body yet."), 5000);
+        return;
+    }
+    std::vector<FeatureId> sketchIds;
+    if (!sketchesForFeature(sketchIds)) {
+        return;
+    }
+    for (const FeatureId id : sketchIds) {
+        const Feature* sketch = m_document.find(id);
+        if (sketch == nullptr || !sketch->sketch || sketch->sketch->circles.empty()) {
+            statusBar()->showMessage(
+                tr("Draw a circle in the sketch wherever a hole should be; its size does not matter."), 8000);
+            return;
+        }
+    }
+    std::map<std::string, double> params;
+    if (!askHole(params)) {
+        return;
+    }
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_ribbon->setCurrentIndex(0);
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Hole, "",
+                                                                      std::move(params));
+    command->setSketches(sketchIds);
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
 // Shell: the body is hollowed and opened at the selected face.
 void MainWindow::addShell() {
     if (isAssembly()) {
@@ -3548,6 +3740,7 @@ void MainWindow::repeatFeatures(FeatureType type) {
             case FeatureType::LinearPattern:
             case FeatureType::CircularPattern:
             case FeatureType::Mirror:
+            case FeatureType::Hole:
                 sources.push_back(id);
                 names << displayName(*feature);
                 break;
@@ -3622,6 +3815,13 @@ void MainWindow::editFeature(QTreeWidgetItem* item) {
     // the tree.
     if (feature->sketch) {
         startSketch(feature->id);
+        return;
+    }
+    if (feature->type == FeatureType::Hole) {
+        std::map<std::string, double> params = feature->params;
+        if (askHole(params)) {
+            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
+        }
         return;
     }
     if (feature->type == FeatureType::Revolve) {

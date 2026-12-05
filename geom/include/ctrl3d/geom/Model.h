@@ -44,6 +44,17 @@ inline constexpr const char* kParamSpacing2 = "spacing2";
 // Shell: wall thickness in mm; "outward" = 1 grows the walls outwards.
 inline constexpr const char* kParamThickness = "thickness";
 inline constexpr const char* kParamOutward = "outward";
+// Hole: drilled at the centre of every circle of its sketch, square to the
+// sketch plane. "diameter" and "depth" of the bore ("through" = 1 goes
+// through everything); "holeType" 0 plain, 1 counterbore, 2 countersink;
+// "headDiameter" of the counterbore or countersink, "headDepth" of the
+// counterbore, "headAngle" of the countersink in degrees (90 by default).
+// "flip" drills the other way.
+inline constexpr const char* kParamDiameter = "diameter";
+inline constexpr const char* kParamHoleType = "holeType";
+inline constexpr const char* kParamHeadDiameter = "headDiameter";
+inline constexpr const char* kParamHeadDepth = "headDepth";
+inline constexpr const char* kParamHeadAngle = "headAngle";
 inline constexpr const char* kParamRadius = "radius";      // Fillet
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
@@ -63,9 +74,15 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            repeat the solids that feature.sources (extrudes, cuts,
 //            revolves, other patterns) added or removed. A Mirror without
 //            sources mirrors the whole body and unites the halves.
+//   Hole     a bore, counterbore or countersink at every circle of its sketch
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 BuildResult buildModel(Kernel& kernel, const core::Document& document);
+
+// The half section of a hole: radius across, depth downwards (negative), as a
+// closed outline to revolve about the vertical axis through the origin.
+// Empty with 'error' set when the sizes make no sense.
+std::vector<core::Point2> holeSection(const core::Feature& feature, std::string& error);
 
 // Where a pattern or mirror feature puts its copies, the original left out.
 // Empty with 'error' set when its parameters make no sense.
