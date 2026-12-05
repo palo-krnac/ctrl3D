@@ -66,6 +66,7 @@ public:
                      std::vector<int> highlighted);
     void setOptions(bool smoothing, bool gridSnap);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
+    int selectedFace() const { return m_selectedFace; }  // -1 for none
     // Faces to tint, for the feature chosen in the tree.
     void setMarkedFaces(std::vector<int> faces);
     void refreshIcons();

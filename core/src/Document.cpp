@@ -45,6 +45,106 @@ Document::Document(DocumentType type, std::string name)
     m_modified = false;
 }
 
+const Component* Document::findComponent(ComponentId id) const {
+    for (const Component& component : m_components) {
+        if (component.id == id) {
+            return &component;
+        }
+    }
+    return nullptr;
+}
+
+std::optional<std::size_t> Document::componentIndex(ComponentId id) const {
+    for (std::size_t i = 0; i < m_components.size(); ++i) {
+        if (m_components[i].id == id) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+ComponentId Document::addComponent(Component component) {
+    component.id = m_nextComponentId++;
+    if (component.name.empty()) {
+        // The file name without folders and extension, numbered per instance.
+        std::string base = component.path;
+        const std::size_t slash = base.find_last_of("/\\");
+        if (slash != std::string::npos) {
+            base = base.substr(slash + 1);
+        }
+        const std::size_t dot = base.find_last_of('.');
+        if (dot != std::string::npos && dot > 0) {
+            base = base.substr(0, dot);
+        }
+        if (base.empty()) {
+            base = "Component";
+        }
+        int instance = 1;
+        for (const Component& other : m_components) {
+            if (other.path == component.path) {
+                ++instance;
+            }
+        }
+        component.name = base + "<" + std::to_string(instance) + ">";
+    }
+    m_components.push_back(std::move(component));
+    m_modified = true;
+    return m_components.back().id;
+}
+
+bool Document::insertComponent(std::size_t index, Component component) {
+    if (component.id == 0 || findComponent(component.id) != nullptr || index > m_components.size()) {
+        return false;
+    }
+    m_nextComponentId = std::max(m_nextComponentId, component.id + 1);
+    m_components.insert(m_components.begin() + static_cast<std::ptrdiff_t>(index),
+                        std::move(component));
+    m_modified = true;
+    return true;
+}
+
+bool Document::removeComponent(ComponentId id) {
+    const auto index = componentIndex(id);
+    if (!index) {
+        return false;
+    }
+    m_components.erase(m_components.begin() + static_cast<std::ptrdiff_t>(*index));
+    m_modified = true;
+    return true;
+}
+
+bool Document::setComponent(ComponentId id, Component component) {
+    const auto index = componentIndex(id);
+    if (!index) {
+        return false;
+    }
+    component.id = id;
+    if (!(m_components[*index] == component)) {
+        m_components[*index] = std::move(component);
+        m_modified = true;
+    }
+    return true;
+}
+
+bool Document::restoreComponents(std::vector<Component> components) {
+    ComponentId next = 1;
+    for (std::size_t i = 0; i < components.size(); ++i) {
+        if (components[i].id == 0) {
+            return false;
+        }
+        for (std::size_t j = 0; j < i; ++j) {
+            if (components[j].id == components[i].id) {
+                return false;
+            }
+        }
+        next = std::max(next, components[i].id + 1);
+    }
+    m_components = std::move(components);
+    m_nextComponentId = next;
+    m_modified = true;
+    return true;
+}
+
 void Document::setAppearance(Appearance appearance) {
     if (!(appearance == m_appearance)) {
         m_appearance = std::move(appearance);

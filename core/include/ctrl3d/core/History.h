@@ -107,6 +107,50 @@ private:
     std::string m_oldName;
 };
 
+// Places a new component in an assembly.
+class AddComponentCommand final : public Command {
+public:
+    explicit AddComponentCommand(Component component) : m_component(std::move(component)) {}
+
+    std::string name() const override { return "Insert component"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+    ComponentId id() const { return m_component.id; }
+
+private:
+    Component m_component;
+};
+
+class RemoveComponentCommand final : public Command {
+public:
+    explicit RemoveComponentCommand(ComponentId id) : m_id(id) {}
+
+    std::string name() const override { return "Remove component"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    ComponentId m_id;
+    Component m_removed;
+    std::size_t m_index = 0;
+};
+
+// Changes a component: its placement, name, colour, fixed or hidden state.
+class SetComponentCommand final : public Command {
+public:
+    SetComponentCommand(ComponentId id, Component component)
+        : m_id(id), m_component(std::move(component)) {}
+
+    std::string name() const override { return "Change component"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    ComponentId m_id;
+    Component m_component;
+    Component m_old;
+};
+
 // Changes the material and colour of the part.
 class SetAppearanceCommand final : public Command {
 public:
