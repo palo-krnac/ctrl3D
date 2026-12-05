@@ -507,9 +507,10 @@
  "   ·   click a second corner, edge or face for the distance": "   ·   cliquez sur un second sommet, une arête ou une face pour la distance",
  "Measure: click a second corner, an edge or a face.": "Mesure : cliquez sur un second sommet, une arête ou une face.",
  "Length: %1": "Longueur : %1",
- "Diameter: %1": "Diamètre : %1",
- "Radius: %1": "Rayon : %1",
  "Area: %1": "Aire : %1",
  "Angle: %1": "Angle : %1",
- "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Distance : %1   ΔX %2   ΔY %3   ΔZ %4"
+ "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Distance : %1   ΔX %2   ΔY %3   ΔZ %4",
+ "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Cote depuis une arête du modèle : cliquez sur un point, une ligne ou un cercle de l'esquisse.",
+ "Diameter: %1   ·   circumference %2": "Diamètre : %1   ·   circonférence %2",
+ "Radius: %1   ·   arc length %2": "Rayon : %1   ·   longueur de l'arc %2"
 }

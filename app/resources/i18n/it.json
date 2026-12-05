@@ -507,9 +507,10 @@
  "   ·   click a second corner, edge or face for the distance": "   ·   fai clic su un secondo vertice, spigolo o faccia per la distanza",
  "Measure: click a second corner, an edge or a face.": "Misura: fai clic su un secondo vertice, uno spigolo o una faccia.",
  "Length: %1": "Lunghezza: %1",
- "Diameter: %1": "Diametro: %1",
- "Radius: %1": "Raggio: %1",
  "Area: %1": "Area: %1",
  "Angle: %1": "Angolo: %1",
- "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Distanza: %1   ΔX %2   ΔY %3   ΔZ %4"
+ "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Distanza: %1   ΔX %2   ΔY %3   ΔZ %4",
+ "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Quota da uno spigolo del modello: fai clic su un punto, una linea o un cerchio dello schizzo.",
+ "Diameter: %1   ·   circumference %2": "Diametro: %1   ·   circonferenza %2",
+ "Radius: %1   ·   arc length %2": "Raggio: %1   ·   lunghezza dell'arco %2"
 }

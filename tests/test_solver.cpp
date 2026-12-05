@@ -603,3 +603,61 @@ TEST_CASE("scaling a sketch scales its lengths and leaves its angles") {
     REQUIRE(solve(sketch));
     CHECK(sketch.lines[0].b.x == Approx(50.0));
 }
+
+TEST_CASE("a distance from an edge of the model moves the point, never the edge") {
+    Sketch sketch;
+    sketch.circles.push_back({{30, 20}, 5});
+    SketchConstraint fromEdge;
+    fromEdge.type = ConstraintType::EdgeDistance;
+    fromEdge.a = {PointKind::CircleCenter, 0, {}};
+    fromEdge.b = {PointKind::Fixed, -1, {0, 50}};  // an edge along y = 50, from x = 0 to 100
+    fromEdge.axis = {100, 0};
+    CHECK(measure(sketch, fromEdge) == Approx(30.0));
+    fromEdge.value = 12.0;
+    sketch.constraints.push_back(fromEdge);
+    REQUIRE(solve(sketch));
+    CHECK(sketch.circles[0].center.y == Approx(38.0));  // still below the edge
+    CHECK(sketch.circles[0].center.x == Approx(30.0));
+    CHECK(sketch.constraints[0].b.at.y == 50.0);
+    CHECK(usesPoints(ConstraintType::EdgeDistance));
+    CHECK(firstEntityKind(ConstraintType::EdgeDistance) == EntityKind::None);
+
+    // A slanted edge works the same way.
+    Sketch slanted;
+    slanted.circles.push_back({{0, 10}, 2});
+    SketchConstraint diagonal;
+    diagonal.type = ConstraintType::EdgeDistance;
+    diagonal.a = {PointKind::CircleCenter, 0, {}};
+    diagonal.b = {PointKind::Fixed, -1, {0, 0}};
+    diagonal.axis = {10, 10};
+    diagonal.value = 20.0;
+    slanted.constraints.push_back(diagonal);
+    REQUIRE(solve(slanted));
+    CHECK(measure(slanted, slanted.constraints[0]) == Approx(20.0));
+}
+
+TEST_CASE("an angle to an edge of the model turns the line") {
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {40, 40}});
+    SketchConstraint angle;
+    angle.type = ConstraintType::EdgeAngle;
+    angle.entity = 0;
+    angle.b = {PointKind::Fixed, -1, {0, 0}};
+    angle.axis = {100, 0};
+    SketchLine first, second;
+    REQUIRE(angleLines(sketch, angle, first, second));
+    CHECK(second.b.x == Approx(100.0));
+    angle.sector = angleSector(first, second, {30, 10});
+    CHECK(measure(sketch, angle) == Approx(45.0));
+    angle.value = 60.0;
+    sketch.constraints.push_back(angle);
+    REQUIRE(solve(sketch));
+    CHECK(measure(sketch, sketch.constraints[0]) == Approx(60.0));
+    CHECK(sketch.lines[0].b.y > 0.0);
+    CHECK(std::atan2(sketch.lines[0].b.y, sketch.lines[0].b.x) == Approx(60.0 * 3.14159265358979 / 180.0));
+
+    // Removing the line takes the dimension with it.
+    removeLine(sketch, 0);
+    CHECK(sketch.constraints.empty());
+    CHECK(firstEntityKind(ConstraintType::EdgeAngle) == EntityKind::Line);
+}
