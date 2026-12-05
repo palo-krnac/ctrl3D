@@ -904,8 +904,99 @@ std::vector<int> MainWindow::facesOfSelection() const {
     const double tolerance = 0.02;
     for (const FeatureId id : selectedFeatures()) {
         const Feature* feature = m_document.find(id);
-        if (feature == nullptr || feature->suppressed ||
-            (feature->type != FeatureType::Extrude && feature->type != FeatureType::Cut)) {
+        if (feature == nullptr || feature->suppressed) {
+            continue;
+        }
+        if (feature->type == FeatureType::Fillet || feature->type == FeatureType::Chamfer) {
+            // The faces a fillet or chamfer made hug the edges it was put on.
+            // Those edges are of the body as it was before the feature, so
+            // that body is built once more, without it and what follows.
+            const bool fillet = feature->type == FeatureType::Fillet;
+            const double size = paramOr(*feature, fillet ? ctrl3d::geom::kParamRadius
+                                                         : ctrl3d::geom::kParamDistance, 0.0);
+            Document before = m_document;
+            bool later = false;
+            for (const Feature& each : m_document.features()) {
+                later = later || each.id == id;
+                if (later) {
+                    before.setSuppressed(each.id, true);
+                }
+            }
+            const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, before);
+            if (built.shape.isNull() || size <= 0.0) {
+                continue;
+            }
+            const ctrl3d::geom::Mesh old = m_kernel->tessellate(built.shape);
+            std::vector<std::array<double, 6>> segments;
+            const auto addEdge = [&](std::size_t edge) {
+                const std::vector<float>& line = old.edges[edge];
+                for (std::size_t i = 0; i + 5 < line.size(); i += 3) {
+                    segments.push_back({line[i], line[i + 1], line[i + 2], line[i + 3], line[i + 4],
+                                        line[i + 5]});
+                }
+            };
+            if (feature->edges.empty()) {
+                for (std::size_t edge = 0; edge < old.edges.size(); ++edge) {
+                    addEdge(edge);
+                }
+            } else {
+                for (const int edge : feature->edges) {
+                    if (edge >= 0 && edge < static_cast<int>(old.edges.size())) {
+                        addEdge(static_cast<std::size_t>(edge));
+                    }
+                }
+            }
+            if (segments.empty() || segments.size() * mesh.positions.size() > 300000000) {
+                continue;
+            }
+            // A rounded corner reaches about its radius from the edge; half
+            // as much again covers corners that are not square.
+            const double reach = size * 1.5 + tolerance;
+            const auto nearEdge = [&](const double p[3]) {
+                for (const std::array<double, 6>& s : segments) {
+                    const double d[3] = {s[3] - s[0], s[4] - s[1], s[5] - s[2]};
+                    const double w[3] = {p[0] - s[0], p[1] - s[1], p[2] - s[2]};
+                    const double length2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                    const double t = length2 < 1e-18 ? 0.0
+                                     : std::clamp((w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / length2,
+                                                  0.0, 1.0);
+                    const double gap[3] = {w[0] - d[0] * t, w[1] - d[1] * t, w[2] - d[2] * t};
+                    if (gap[0] * gap[0] + gap[1] * gap[1] + gap[2] * gap[2] <= reach * reach) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            std::vector<signed char> state;  // per face: 0 unseen, 1 fits, -1 does not
+            for (std::size_t t = 0; t < triangles && t < mesh.triangleFace.size(); ++t) {
+                const std::size_t face = mesh.triangleFace[t];
+                if (face >= state.size()) {
+                    state.resize(face + 1, 0);
+                }
+                if (state[face] < 0) {
+                    continue;
+                }
+                bool fits = true;
+                for (int corner = 0; corner < 3 && fits; ++corner) {
+                    const std::size_t v = static_cast<std::size_t>(mesh.indices[t * 3 + corner]) * 3;
+                    if (v + 2 >= mesh.positions.size()) {
+                        fits = false;
+                        break;
+                    }
+                    const double p[3] = {mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]};
+                    fits = nearEdge(p);
+                }
+                state[face] = fits ? 1 : -1;
+            }
+            for (std::size_t face = 0; face < state.size(); ++face) {
+                if (state[face] > 0 &&
+                    std::find(faces.begin(), faces.end(), static_cast<int>(face)) == faces.end()) {
+                    faces.push_back(static_cast<int>(face));
+                }
+            }
+            continue;
+        }
+        if (feature->type != FeatureType::Extrude && feature->type != FeatureType::Cut) {
             continue;
         }
         const bool isCut = feature->type == FeatureType::Cut;
