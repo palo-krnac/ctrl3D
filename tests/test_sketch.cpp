@@ -757,3 +757,69 @@ TEST_CASE("trimming removes the piece between crossings") {
     CHECK(bow.arcs[0].b.x == Approx(0.0).margin(1e-9));
     CHECK(bow.arcs[0].b.y == Approx(10.0));
 }
+
+TEST_CASE("a shell hollows the body and opens it at a face") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    Feature outline;
+    outline.type = FeatureType::Sketch;
+    outline.sketch = Sketch{};
+    addRectangle(*outline.sketch, 0, 0, 40, 30);
+    const FeatureId outlineId = doc.addFeature(outline);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(outlineId)}, {"depth", 20.0}});
+    Feature shell;
+    shell.type = FeatureType::Shell;
+    shell.params = {{"thickness", 2.0}};
+    const FeatureId shellId = doc.addFeature(shell);
+    // Without a face to open it is refused, whichever kernel.
+    const auto refused = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE_FALSE(refused.errors.empty());
+    CHECK(refused.errors.back().find("face to open") != std::string::npos);
+    if (!kernel->isExact()) {
+        return;
+    }
+
+    // The top face: the one whose every corner is at z = 20.
+    REQUIRE(doc.setSuppressed(shellId, true));
+    const auto solid = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(solid.errors.empty());
+    const ctrl3d::geom::Mesh mesh = kernel->tessellate(solid.shape);
+    int top = -1;
+    std::vector<bool> flatTop;
+    for (std::size_t t = 0; t < mesh.triangleFace.size(); ++t) {
+        const std::size_t face = mesh.triangleFace[t];
+        if (face >= flatTop.size()) {
+            flatTop.resize(face + 1, true);
+        }
+        for (int corner = 0; corner < 3; ++corner) {
+            const std::size_t v = static_cast<std::size_t>(mesh.indices[t * 3 + static_cast<std::size_t>(corner)]) * 3;
+            if (std::abs(mesh.positions[v + 2] - 20.0f) > 1e-4f) {
+                flatTop[face] = false;
+            }
+        }
+    }
+    for (std::size_t face = 0; face < flatTop.size(); ++face) {
+        if (flatTop[face]) {
+            top = static_cast<int>(face);
+        }
+    }
+    REQUIRE(top >= 0);
+
+    Feature open = *doc.find(shellId);
+    REQUIRE(doc.removeFeature(shellId));
+    open.id = 0;
+    open.suppressed = false;
+    open.faces = {top};
+    const FeatureId openId = doc.addFeature(open);
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    // A 36 x 26 pocket, 18 deep, is gone from the 40 x 30 x 20 block.
+    CHECK(kernel->volume(result.shape) == Approx(40.0 * 30 * 20 - 36.0 * 26 * 18).epsilon(1e-6));
+
+    // Outwards the block stays and walls are added round it.
+    REQUIRE(doc.setParams(openId, {{"thickness", 2.0}, {"outward", 1.0}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(44.0 * 34 * 22 - 40.0 * 30 * 20).epsilon(1e-6));
+}

@@ -283,7 +283,10 @@ QWidget* MainWindow::buildRibbon() {
                                   tr("Skosiť vybrané hrany"));
     connect(chamfer, &QAction::triggered, this, [this] { blend(true); });
     features->addAction(chamfer);
-    features->addAction(makeStub("box", tr("Škrupina"), "M1"));                  // placeholder
+    QAction* shellAction = makeAction("box", tr("Škrupina"),                     // placeholder
+                                      tr("Vydutiť teleso: vybraná plocha sa otvorí a ostanú steny zadanej hrúbky"));
+    connect(shellAction, &QAction::triggered, this, &MainWindow::addShell);
+    features->addAction(shellAction);
     features->addSeparator();
     QAction* linearPattern = makeAction("layout-grid", tr("Lineárne pole"),
                                         tr("Zopakovať vybrané prvky v rade alebo v mriežke"));
@@ -1126,7 +1129,8 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Plane", tr("Rovina")},     {"Import", tr("Import")},
                      {"LinearPattern", tr("Lineárne pole")},
                      {"CircularPattern", tr("Kruhové pole")},
-                     {"Mirror", tr("Zrkadlenie")}};
+                     {"Mirror", tr("Zrkadlenie")},
+                     {"Shell", tr("Škrupina")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
         bool isNumber = false;
@@ -1178,6 +1182,7 @@ void MainWindow::refreshTree() {
             case FeatureType::LinearPattern:   item->setIcon(0, Icons::get("layout-grid")); break;
             case FeatureType::CircularPattern: item->setIcon(0, Icons::get("circular-pattern")); break;
             case FeatureType::Mirror:  item->setIcon(0, Icons::get("flip-vertical")); break;
+            case FeatureType::Shell:   item->setIcon(0, Icons::get("box")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
             case FeatureType::Chamfer: item->setIcon(0, Icons::get("square-rounded")); break;
             case FeatureType::Import:  item->setIcon(0, Icons::get("file")); break;
@@ -1485,6 +1490,11 @@ void MainWindow::updateProperties() {
             numberRow(tr("Počet:"), ctrl3d::geom::kParamCount, 2.0);
             numberRow(tr("Uhol (°):"), ctrl3d::geom::kParamAngle, 360.0);
             note(tr("Opakované prvky: %1").arg(feature->sources.size()));
+            break;
+        case FeatureType::Shell:
+            numberRow(tr("Hrúbka steny:"), ctrl3d::geom::kParamThickness, 2.0);
+            flagRow(tr("Steny von z telesa"), ctrl3d::geom::kParamOutward);
+            note(tr("Otvorené plochy: %1").arg(feature->faces.size()));
             break;
         case FeatureType::Mirror:
             note(feature->sources.empty() ? tr("Zrkadlí celé teleso")
@@ -3114,6 +3124,36 @@ void MainWindow::measureSelection() {
     }
     statusBar()->showMessage(lines.front(), 10000);
     QMessageBox::information(this, tr("Meranie"), lines.join(QLatin1Char('\n')));
+}
+
+// Shell: the body is hollowed and opened at the selected face.
+void MainWindow::addShell() {
+    if (isAssembly()) {
+        return;
+    }
+    if (m_shape.isNull()) {
+        statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 5000);
+        return;
+    }
+    const int face = m_viewport->selectedFace();
+    if (face < 0) {
+        statusBar()->showMessage(tr("Najprv klikni na plochu modelu, ktorá sa má otvoriť."), 6000);
+        return;
+    }
+    bool accepted = false;
+    const double thickness = QInputDialog::getDouble(this, tr("Škrupina"), tr("Hrúbka steny (mm):"),
+                                                     2.0, 0.001, 10000.0, 3, &accepted);
+    if (!accepted) {
+        return;
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(
+        FeatureType::Shell, "",
+        std::map<std::string, double>{{ctrl3d::geom::kParamThickness, thickness}});
+    command->setFaces({face});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    if (execute(std::move(command))) {
+        selectFeature(added->featureId(), false);
+    }
 }
 
 // A reference plane: parallel to the selected flat face, or to the plane

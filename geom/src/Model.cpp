@@ -207,6 +207,28 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
             continue;
         }
 
+        if (feature.type == core::FeatureType::Shell) {
+            const double thickness = param(feature, kParamThickness, 0.0);
+            if (thickness <= 0.0) {
+                fail("needs a positive 'thickness'");
+            } else if (feature.faces.empty()) {
+                fail("needs at least one face to open");
+            } else if (result.shape.isNull()) {
+                fail("there is no body yet");
+            } else {
+                const Shape hollow = kernel.shell(result.shape, feature.faces, thickness,
+                                                  param(feature, kParamOutward, 0.0) != 0.0);
+                if (hollow.isNull()) {
+                    fail(kernel.isExact() ? "the kernel could not hollow the body; try thinner walls "
+                                            "or another face"
+                                          : noKernel);
+                } else {
+                    result.shape = hollow;
+                }
+            }
+            continue;
+        }
+
         if (feature.type == core::FeatureType::LinearPattern ||
             feature.type == core::FeatureType::CircularPattern ||
             feature.type == core::FeatureType::Mirror) {
