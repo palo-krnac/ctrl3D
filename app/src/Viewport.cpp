@@ -213,6 +213,12 @@ void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
     }
 }
 
+void Viewport::updateMesh(const ctrl3d::geom::Mesh& mesh) {
+    m_mesh = mesh;
+    ++m_meshVersion;
+    invalidate();
+}
+
 void Viewport::beginFastView() {
     if (m_gpu || m_mesh.indices.size() / 3 < 40000) {
         return;  // small models render at full quality fast enough
@@ -2016,6 +2022,10 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             const Qt::KeyboardModifiers modifiers = event->modifiers();
             pick(event->position(), modifiers.testFlag(Qt::ShiftModifier) ||
                                         modifiers.testFlag(Qt::ControlModifier));
+            // A press on the model may become a drag of what was picked.
+            m_modelDrag = m_selectedFace >= 0;
+            m_modelDragMoved = false;
+            m_modelDragStart = event->position();
         } else if (m_tool == SketchTool::Dimension) {
             dimensionClick(event->position());
         } else if (m_tool == SketchTool::None) {
@@ -2043,6 +2053,19 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
     const QPointF delta = event->position() - m_lastMouse;
     m_lastMouse = event->position();
+
+    if (m_modelDrag && !m_inSketch && event->buttons().testFlag(Qt::LeftButton)) {
+        const QPointF moved = event->position() - m_modelDragStart;
+        if (m_modelDragMoved || std::hypot(moved.x(), moved.y()) >= 4.0) {
+            m_modelDragMoved = true;
+            // Screen right and up as directions in the model.
+            const ctrl3d::view::Camera cam = camera(1.0f);
+            const QVector3D right(cam.rotation[0], cam.rotation[1], cam.rotation[2]);
+            const QVector3D up(cam.rotation[3], cam.rotation[4], cam.rotation[5]);
+            emit modelDragged(right * static_cast<float>(moved.x() / cam.scale) -
+                              up * static_cast<float>(moved.y() / cam.scale));
+        }
+    }
 
     if (event->buttons().testFlag(Qt::MiddleButton)) {
         const Qt::KeyboardModifiers modifiers = event->modifiers();
@@ -2091,6 +2114,14 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && m_modelDrag) {
+        const bool moved = m_modelDragMoved;
+        m_modelDrag = false;
+        m_modelDragMoved = false;
+        if (moved) {
+            emit modelDragFinished();
+        }
+    }
     if (event->button() == Qt::LeftButton && m_drag.kind != Drag::Kind::None) {
         const bool moved = m_drag.moved;
         m_drag = {};

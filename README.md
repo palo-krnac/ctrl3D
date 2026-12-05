@@ -133,7 +133,11 @@ Každý otvorený diel má vlastnú záložku nad pracovnou plochou, s vlastnou 
 - **Skryť / zobraziť**, **Pevný / voľný**, **Otvoriť komponent** (otvorí jeho súbor v novej záložke; po uložení dielu sa zostava pri návrate prekreslí).
 - Klik na model vyberie komponent, ktorému plocha patrí.
 
-Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže priečinok so zostavou a dielmi sa dá presunúť. Väzby medzi komponentmi a ťahanie myšou zatiaľ nie sú.
+Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže priečinok so zostavou a dielmi sa dá presunúť. ### Väzby a ťahanie
+
+Na karte **Zostava** sú väzby **Zhodné** (dve rovné plochy na seba), **Vzdialenosť** (rovnobežne v zadanej vzdialenosti) a **Sústredné** (dve valcové plochy, napríklad čap a diera, na spoločnú os). Klikni na väzbu, potom na plochu jedného a na plochu druhého komponentu; druhý komponent príde k prvému. Väzby sú v strome pod **Väzby**; po kliknutí na väzbu sa v paneli Parametre dá zmeniť vzdialenosť, otočiť plochy rovnakým smerom alebo väzbu potlačiť, klávesom Delete ju zmažeš.
+
+Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýbajú väzby rovnobežne, kolmo, uhol a dotyčnica, a hrany či body ako miesta väzby.
 
 ### Import z FreeCADu
 
