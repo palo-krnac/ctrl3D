@@ -798,40 +798,10 @@ struct Pins {
 
 constexpr double kPinnedWeight = 1e-6;
 
-bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
-    if (sketch.constraints.empty() && sketch.arcs.empty()) {
-        return true;
-    }
-    for (const SketchConstraint& constraint : sketch.constraints) {
-        if (constraint.isDimension() && constraint.value <= 0.0) {
-            return false;
-        }
-    }
-
-    System system = buildSystem(sketch);
-    std::vector<double>& x = system.x;
-    struct ConstantsScope {
-        explicit ConstantsScope(const std::vector<Point2>* constants) { g_constants = constants; }
-        ~ConstantsScope() { g_constants = nullptr; }
-    } constantsScope(&system.constants);
-
-    // Held variables get a tiny weight, so the solver moves everything else
-    // first and gives way on them only when nothing else can.
-    std::vector<double> weight(x.size(), 1.0);
-    if (pins != nullptr) {
-        for (const PointRef& ref : pins->points) {
-            const int variable = variableOf(system, ref);
-            if (variable >= 0) {
-                weight[static_cast<std::size_t>(variable)] = kPinnedWeight;
-                weight[static_cast<std::size_t>(variable) + 1] = kPinnedWeight;
-            }
-        }
-        if (pins->circle >= 0 && pins->circle < static_cast<int>(system.circleRadius.size())) {
-            weight[static_cast<std::size_t>(system.circleRadius[pins->circle])] = kPinnedWeight;
-        }
-    }
-
-    // A distance dimension keeps its points on the sides they started on.
+// The side each signed constraint starts on: a distance dimension keeps its
+// points on the sides they are on, a tangent line stays on its side of the
+// circle, an angle keeps its way round.
+Signs makeSigns(const Sketch& sketch, const System& system) {
     Signs signs;
     for (const SketchConstraint& constraint : sketch.constraints) {
         double sign = 1.0;
@@ -897,6 +867,43 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
         }
         signs.touch.push_back(touch);
     }
+    return signs;
+}
+
+bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
+    if (sketch.constraints.empty() && sketch.arcs.empty()) {
+        return true;
+    }
+    for (const SketchConstraint& constraint : sketch.constraints) {
+        if (constraint.isDimension() && constraint.value <= 0.0) {
+            return false;
+        }
+    }
+
+    System system = buildSystem(sketch);
+    std::vector<double>& x = system.x;
+    struct ConstantsScope {
+        explicit ConstantsScope(const std::vector<Point2>* constants) { g_constants = constants; }
+        ~ConstantsScope() { g_constants = nullptr; }
+    } constantsScope(&system.constants);
+
+    // Held variables get a tiny weight, so the solver moves everything else
+    // first and gives way on them only when nothing else can.
+    std::vector<double> weight(x.size(), 1.0);
+    if (pins != nullptr) {
+        for (const PointRef& ref : pins->points) {
+            const int variable = variableOf(system, ref);
+            if (variable >= 0) {
+                weight[static_cast<std::size_t>(variable)] = kPinnedWeight;
+                weight[static_cast<std::size_t>(variable) + 1] = kPinnedWeight;
+            }
+        }
+        if (pins->circle >= 0 && pins->circle < static_cast<int>(system.circleRadius.size())) {
+            weight[static_cast<std::size_t>(system.circleRadius[pins->circle])] = kPinnedWeight;
+        }
+    }
+
+    const Signs signs = makeSigns(sketch, system);
 
     std::vector<Row> rows;
     bool converged = false;
@@ -973,6 +980,113 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
 }
 
 }  // namespace
+
+SketchState analyze(const Sketch& sketch) {
+    SketchState state;
+    state.lines.assign(sketch.lines.size(), false);
+    state.circles.assign(sketch.circles.size(), false);
+    state.arcs.assign(sketch.arcs.size(), false);
+
+    const System system = buildSystem(sketch);
+    struct ConstantsScope {
+        explicit ConstantsScope(const std::vector<Point2>* constants) { g_constants = constants; }
+        ~ConstantsScope() { g_constants = nullptr; }
+    } constantsScope(&system.constants);
+    const std::size_t n = system.x.size();
+    std::vector<Row> rows;
+    if (!evaluate(sketch, system, system.x, makeSigns(sketch, system), rows)) {
+        state.valid = false;
+        state.freedom = static_cast<int>(n);
+        return state;
+    }
+
+    // The constraints as a matrix, one row each, brought to reduced row
+    // echelon form. Its rank is how many of the unknowns the constraints
+    // settle; an unknown is settled on its own when a row is left that names
+    // it and nothing else.
+    const std::size_t m = rows.size();
+    std::vector<double> matrix(m * n, 0.0);
+    for (std::size_t r = 0; r < m; ++r) {
+        double largest = 0.0;
+        for (const auto& [variable, derivative] : rows[r].gradient) {
+            matrix[r * n + static_cast<std::size_t>(variable)] += derivative;
+        }
+        for (std::size_t c = 0; c < n; ++c) {
+            largest = std::max(largest, std::abs(matrix[r * n + c]));
+        }
+        if (largest > 0.0) {
+            for (std::size_t c = 0; c < n; ++c) {
+                matrix[r * n + c] /= largest;
+            }
+        }
+    }
+    constexpr double kZero = 1e-7;
+    std::vector<int> pivotRow(n, -1);
+    std::size_t rank = 0;
+    for (std::size_t c = 0; c < n && rank < m; ++c) {
+        std::size_t best = rank;
+        for (std::size_t r = rank + 1; r < m; ++r) {
+            if (std::abs(matrix[r * n + c]) > std::abs(matrix[best * n + c])) {
+                best = r;
+            }
+        }
+        if (std::abs(matrix[best * n + c]) <= kZero) {
+            continue;
+        }
+        for (std::size_t k = 0; k < n; ++k) {
+            std::swap(matrix[rank * n + k], matrix[best * n + k]);
+        }
+        const double pivot = matrix[rank * n + c];
+        for (std::size_t k = 0; k < n; ++k) {
+            matrix[rank * n + k] /= pivot;
+        }
+        for (std::size_t r = 0; r < m; ++r) {
+            const double factor = matrix[r * n + c];
+            if (r == rank || std::abs(factor) <= 1e-14) {
+                continue;
+            }
+            for (std::size_t k = 0; k < n; ++k) {
+                matrix[r * n + k] -= factor * matrix[rank * n + k];
+            }
+        }
+        pivotRow[c] = static_cast<int>(rank);
+        ++rank;
+    }
+    state.freedom = static_cast<int>(n - rank);
+
+    std::vector<bool> settled(n, false);
+    for (std::size_t c = 0; c < n; ++c) {
+        if (pivotRow[c] < 0) {
+            continue;
+        }
+        bool alone = true;
+        const std::size_t r = static_cast<std::size_t>(pivotRow[c]);
+        for (std::size_t k = 0; k < n && alone; ++k) {
+            alone = k == c || std::abs(matrix[r * n + k]) <= 1e-6;
+        }
+        settled[c] = alone;
+    }
+    // A point: both of its coordinates. Points on the origin never move.
+    const auto point = [&](int variable) {
+        if (variable == kFixed || variable <= kFirstConstant) {
+            return true;
+        }
+        return settled[static_cast<std::size_t>(variable)] &&
+               settled[static_cast<std::size_t>(variable) + 1];
+    };
+    for (std::size_t i = 0; i < sketch.lines.size(); ++i) {
+        state.lines[i] = point(system.lineStart[i]) && point(system.lineEnd[i]);
+    }
+    for (std::size_t i = 0; i < sketch.circles.size(); ++i) {
+        state.circles[i] = point(system.circleCenter[i]) &&
+                           settled[static_cast<std::size_t>(system.circleRadius[i])];
+    }
+    for (std::size_t i = 0; i < sketch.arcs.size(); ++i) {
+        state.arcs[i] = point(system.arcCenter[i]) && point(system.arcStart[i]) &&
+                        point(system.arcEnd[i]);
+    }
+    return state;
+}
 
 bool solve(Sketch& sketch, double tolerance) {
     return solveWith(sketch, tolerance, nullptr);

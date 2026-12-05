@@ -381,6 +381,7 @@ void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
     };
     validate(m_entity);
     validate(m_entity2);
+    m_sketchState = sketch != nullptr ? ctrl3d::core::analyze(*sketch) : ctrl3d::core::SketchState{};
     update();
 }
 
@@ -2235,6 +2236,12 @@ void Viewport::drawSketches(QPainter& painter) {
             normalPen = QPen(kSelectionColor, 2.5);
         }
         const QPen selectedPen(kSelectionColor, 3.5);
+        // In the sketch being edited, what can no longer move is drawn in the
+        // colour of the text; what still can stays blue.
+        const QPen definedPen(Theme::foreground(), 2.0);
+        const auto held = [&](const std::vector<bool>& flags, std::size_t index) {
+            return active && index < flags.size() && flags[index];
+        };
         const auto isSelected = [this](Entity::Kind kind, int index) {
             return (m_entity.kind == kind && m_entity.index == index) ||
                    (m_entity2.kind == kind && m_entity2.index == index);
@@ -2242,7 +2249,8 @@ void Viewport::drawSketches(QPainter& painter) {
 
         for (std::size_t l = 0; l < sketch.lines.size(); ++l) {
             const bool selected = active && isSelected(Entity::Kind::Line, static_cast<int>(l));
-            QPen pen = selected ? selectedPen : normalPen;
+            QPen pen = selected ? selectedPen
+                       : held(m_sketchState.lines, l) ? definedPen : normalPen;
             if (sketch.lines[l].construction) {
                 pen.setStyle(Qt::DashDotLine);
                 pen.setWidthF(std::max(1.0, pen.widthF() - 1.0));
@@ -2254,7 +2262,8 @@ void Viewport::drawSketches(QPainter& painter) {
         for (std::size_t c = 0; c < sketch.circles.size(); ++c) {
             const SketchCircle& circle = sketch.circles[c];
             const bool selected = active && isSelected(Entity::Kind::Circle, static_cast<int>(c));
-            painter.setPen(selected ? selectedPen : normalPen);
+            painter.setPen(selected ? selectedPen
+                           : held(m_sketchState.circles, c) ? definedPen : normalPen);
             QPolygonF polygon;
             for (int step = 0; step < 96; ++step) {
                 const double angle = step * 2.0 * kPi / 96.0;
@@ -2266,7 +2275,8 @@ void Viewport::drawSketches(QPainter& painter) {
         }
         for (std::size_t a = 0; a < sketch.arcs.size(); ++a) {
             const bool selected = active && isSelected(Entity::Kind::Arc, static_cast<int>(a));
-            painter.setPen(selected ? selectedPen : normalPen);
+            painter.setPen(selected ? selectedPen
+                           : held(m_sketchState.arcs, a) ? definedPen : normalPen);
             QPolygonF polyline;
             for (const Point2& point : arcPoints(sketch.arcs[a])) {
                 polyline << projectSketch(frame, point);
@@ -3026,6 +3036,14 @@ void Viewport::wheelEvent(QWheelEvent* event) {
 void Viewport::keyPressEvent(QKeyEvent* event) {
     if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_confirm != nullptr &&
         m_confirm->isVisible()) {
+        // With a drawing or dimension tool at work, Enter only puts the tool
+        // down: a value typed a moment too late must not end the sketch.
+        if (m_inSketch && m_tool != SketchTool::None) {
+            setSketchTool(SketchTool::None);
+            emit sketchToolChanged();
+            emit statusMessage(QString());
+            return;
+        }
         emit confirmRequested();
         return;
     }

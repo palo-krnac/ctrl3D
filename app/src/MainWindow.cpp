@@ -134,6 +134,9 @@ MainWindow::MainWindow(QWidget* parent)
     setCentralWidget(central);
     buildMenus();
 
+    m_sketchStateLabel = new QLabel(this);
+    m_sketchStateLabel->hide();
+    statusBar()->addPermanentWidget(m_sketchStateLabel);
     auto* renderInfo = new QLabel(this);
     statusBar()->addPermanentWidget(renderInfo);
     connect(m_viewport, &Viewport::renderInfoChanged, renderInfo, &QLabel::setText);
@@ -1067,6 +1070,7 @@ void MainWindow::updateSketchView() {
         m_viewport->setSketches({}, -1, {});
         m_viewport->setReferencePlanes({});
         m_viewport->setBasePlanesVisible(!m_settings.hidePlanes || m_document.components().empty());
+        updateSketchState();
         const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
         std::vector<int> faces;
         if (!chosen.empty()) {
@@ -1143,6 +1147,7 @@ void MainWindow::updateSketchView() {
     }
     m_viewport->setBasePlanesVisible(!m_settings.hidePlanes || !started || planeChosen);
     m_viewport->setMarkedFaces(facesOfSelection());
+    updateSketchState();
 }
 
 // Faces of the body that the selected extrudes and cuts made: the faces that
@@ -2944,6 +2949,31 @@ void MainWindow::exportStl() {
 
 // ---------------------------------------------------------------------------
 // Confirming, measuring, the tree menu
+
+void MainWindow::updateSketchState() {
+    const auto state = m_viewport->sketchState();
+    m_sketchStateLabel->setVisible(state.has_value());
+    if (!state) {
+        return;
+    }
+    QString text;
+    QString colour;
+    if (!state->valid) {
+        text = tr("Sketch: a dimension or relation is broken");
+        colour = QStringLiteral("#C62828");
+    } else if (state->freedom == 0) {
+        text = tr("Sketch fully defined");
+        colour = QStringLiteral("#2E9E44");
+    } else {
+        text = tr("Sketch under defined: %1 free").arg(state->freedom);
+        colour = QStringLiteral("#1565C0");
+    }
+    m_sketchStateLabel->setText(text);
+    m_sketchStateLabel->setStyleSheet(QStringLiteral("QLabel { color: %1; font-weight: 600; }").arg(colour));
+    m_sketchStateLabel->setToolTip(
+        tr("Geometry that dimensions and relations hold in place is drawn dark; what can still "
+           "move is blue. Dimension it from the origin or from the model until nothing is blue."));
+}
 
 void MainWindow::clearTreeSelection() {
     if (m_tree->selectedItems().isEmpty()) {

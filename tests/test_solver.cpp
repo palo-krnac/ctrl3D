@@ -661,3 +661,78 @@ TEST_CASE("an angle to an edge of the model turns the line") {
     CHECK(sketch.constraints.empty());
     CHECK(firstEntityKind(ConstraintType::EdgeAngle) == EntityKind::Line);
 }
+
+TEST_CASE("a sketch knows which of its geometry is fully defined") {
+    // A rectangle with a corner on the origin: its two sizes are still free.
+    Sketch sketch = rectangle(0, 0, 100, 60);
+    SketchState state = analyze(sketch);
+    CHECK(state.valid);
+    CHECK(state.freedom == 2);
+    CHECK_FALSE(state.fullyDefined());
+    CHECK_FALSE(state.lines[0]);
+
+    // The width pins the bottom line; the sides still slide up and down.
+    sketch.constraints.push_back(dimension(ConstraintType::Length, 0, 100.0));
+    state = analyze(sketch);
+    CHECK(state.freedom == 1);
+    CHECK(state.lines[0]);
+    CHECK_FALSE(state.lines[1]);
+    CHECK_FALSE(state.lines[2]);
+    CHECK_FALSE(state.lines[3]);
+
+    sketch.constraints.push_back(dimension(ConstraintType::Length, 3, 60.0));
+    state = analyze(sketch);
+    CHECK(state.fullyDefined());
+    CHECK(state.lines[0]);
+    CHECK(state.lines[1]);
+    CHECK(state.lines[2]);
+    CHECK(state.lines[3]);
+
+    // A circle somewhere: its size alone does not place it.
+    sketch.circles.push_back({{30, 20}, 5});
+    sketch.constraints.push_back(dimension(ConstraintType::Diameter, 0, 10.0));
+    state = analyze(sketch);
+    CHECK(state.freedom == 2);
+    CHECK_FALSE(state.circles[0]);
+    CHECK(state.lines[2]);  // the rectangle stays defined
+
+    SketchConstraint across;
+    across.type = ConstraintType::DistanceX;
+    across.a = {PointKind::Origin, -1, {}};
+    across.b = {PointKind::CircleCenter, 0, {}};
+    across.value = 30.0;
+    sketch.constraints.push_back(across);
+    SketchConstraint fromEdge;
+    fromEdge.type = ConstraintType::EdgeDistance;
+    fromEdge.a = {PointKind::CircleCenter, 0, {}};
+    fromEdge.b = {PointKind::Fixed, -1, {0, 0}};
+    fromEdge.axis = {100, 0};
+    fromEdge.value = 20.0;
+    sketch.constraints.push_back(fromEdge);
+    state = analyze(sketch);
+    CHECK(state.fullyDefined());
+    CHECK(state.circles[0]);
+}
+
+TEST_CASE("an empty sketch is fully defined, a broken one is not valid") {
+    CHECK(analyze(Sketch{}).fullyDefined());
+
+    Sketch free;
+    free.lines.push_back({{10, 10}, {40, 30}});
+    const SketchState loose = analyze(free);
+    CHECK(loose.freedom == 4);
+    CHECK_FALSE(loose.lines[0]);
+
+    Sketch broken;
+    broken.lines.push_back({{0, 0}, {10, 0}});
+    broken.constraints.push_back(dimension(ConstraintType::Length, 5, 10.0));
+    const SketchState state = analyze(broken);
+    CHECK_FALSE(state.valid);
+    CHECK_FALSE(state.fullyDefined());
+
+    // An arc: its two ends stay the same distance from its centre, which
+    // takes one freedom away.
+    Sketch arc;
+    arc.arcs.push_back({{50, 50}, {60, 50}, {50, 60}});
+    CHECK(analyze(arc).freedom == 5);
+}

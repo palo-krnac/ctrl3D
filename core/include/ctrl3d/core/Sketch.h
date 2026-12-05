@@ -278,6 +278,24 @@ std::optional<Sketch> offsetLoop(const Loop& loop, double distance);
 // untouched when the constraints contradict each other.
 bool solve(Sketch& sketch, double tolerance = 1e-7);
 
+// How far the constraints of a sketch pin it down.
+struct SketchState {
+    // How many ways the geometry can still move: 0 means fully defined.
+    int freedom = 0;
+    // Per line, circle and arc: whether it can no longer move at all.
+    std::vector<bool> lines;
+    std::vector<bool> circles;
+    std::vector<bool> arcs;
+    // False when a constraint refers to something that does not exist.
+    bool valid = true;
+
+    bool fullyDefined() const { return valid && freedom == 0; }
+};
+
+// Works out which geometry the constraints and dimensions hold in place.
+// Points lying on the origin count as held. An empty sketch is fully defined.
+SketchState analyze(const Sketch& sketch);
+
 // Dragging with the mouse. The dragged point, line or circle follows the
 // cursor as far as the constraints allow and the rest of the sketch adapts.
 // Each returns false and leaves the sketch untouched when the move is
