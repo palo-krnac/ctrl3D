@@ -510,6 +510,14 @@ Vec in(const std::array<double, 3>& v) { return {v[0], v[1], v[2]}; }
 
 }  // namespace
 
+std::optional<FacePlane> facePlane(const Mesh& mesh, int face) {
+    const auto shape = faceShape(mesh, face);
+    if (!shape || !shape->flat) {
+        return std::nullopt;
+    }
+    return FacePlane{out(shape->centre), out(shape->normal)};
+}
+
 std::optional<Reading> measureOne(const Mesh& mesh, const MeasureTarget& target) {
     if (target.kind == MeasureTarget::Kind::Edge) {
         const auto edge = edgeShape(mesh, target.index);

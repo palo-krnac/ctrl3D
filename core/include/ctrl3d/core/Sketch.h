@@ -47,10 +47,23 @@ enum class PointKind {
     Origin, LineStart, LineEnd, CircleCenter, ArcStart, ArcEnd, ArcCenter, Fixed
 };
 
+// Where on the body a Fixed point was taken from, so that it can follow the
+// body when the body changes: an end of an edge, the centre of a round
+// edge, or the edge as a whole (the edge of EdgeDistance and EdgeAngle).
+// The edge id counts on the body as it is just before the sketch.
+struct ModelRef {
+    enum class Part { None, Start, End, Centre, Edge };
+    Part part = Part::None;
+    int edge = -1;
+
+    bool operator==(const ModelRef&) const = default;
+};
+
 struct PointRef {
     PointKind kind = PointKind::Origin;
     int index = -1;  // line, circle or arc index; unused for Origin and Fixed
     Point2 at;       // Fixed only: the position, in sketch coordinates
+    ModelRef model;  // Fixed only: where on the body 'at' came from, if known
 };
 
 enum class ConstraintType {
@@ -153,6 +166,10 @@ struct Sketch {
     // An inclined plane. When set, it is the plane of the sketch and 'plane'
     // and 'offset' are not used.
     std::optional<SketchFrame> frame;
+    // The face of the body the sketch was drawn on, as a face id on the body
+    // as it is just before the sketch; -1 for a sketch on a plane. When the
+    // face moves, the sketch goes with it.
+    int supportFace = -1;
     std::vector<SketchLine> lines;
     std::vector<SketchCircle> circles;
     std::vector<SketchArc> arcs;
