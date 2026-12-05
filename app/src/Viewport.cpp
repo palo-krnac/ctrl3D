@@ -1,5 +1,7 @@
 #include "Viewport.h"
 
+#include "Units.h"
+
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -51,17 +53,9 @@ double distanceToSegment(const QPointF& p, const QPointF& a, const QPointF& b) {
     return std::hypot(p.x() - (a.x() + t * dx), p.y() - (a.y() + t * dy));
 }
 
-// 12.5 -> "12.5", 40.0 -> "40", 3.14159 -> "3.142"
+// A length in the unit of the settings: 12.5 -> "12.5", 40.0 -> "40".
 QString formatValue(double value) {
-    QString text = QString::number(value, 'f', 3);
-    while (text.contains('.') && (text.endsWith('0') || text.endsWith('.'))) {
-        const bool wasDot = text.endsWith('.');
-        text.chop(1);
-        if (wasDot) {
-            break;
-        }
-    }
-    return text;
+    return Units::format(value);
 }
 
 // Points along an arc from angle 'start' over 'sweep' radians (signed).
@@ -2165,6 +2159,10 @@ void Viewport::drawRelations(QPainter& painter, const PlaneFrame& frame,
 void Viewport::mousePressEvent(QMouseEvent* event) {
     m_lastMouse = event->position();
     setFocus();
+    emit pressed();
+    if (event->button() == Qt::LeftButton) {
+        m_pressPosition = event->position();
+    }
 
     if (event->button() == Qt::LeftButton) {
         if (!m_inSketch) {
@@ -2254,7 +2252,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
             }
             if (m_tool != SketchTool::Dimension) {
                 emit statusMessage(
-                    tr("X %1   Y %2 mm").arg(formatValue(m_cursor->x), formatValue(m_cursor->y)));
+                    Units::retag(tr("X %1   Y %2 mm").arg(formatValue(m_cursor->x), formatValue(m_cursor->y))));
             }
         } else {
             m_cursor.reset();
@@ -2264,6 +2262,8 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    const bool wasClick = event->button() == Qt::LeftButton &&
+                          (event->position() - m_pressPosition).manhattanLength() < 5.0;
     if (event->button() == Qt::RightButton && m_inSketch && !m_rightDragged) {
         // End the line chain, or cancel the shape or dimension in progress.
         m_anchor.reset();
@@ -2289,6 +2289,9 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
             const Sketch result = m_sketches[static_cast<std::size_t>(m_activeSketch)];
             emit sketchEdited(result);
         }
+    }
+    if (wasClick) {
+        emit clicked(event->position());
     }
     QOpenGLWidget::mouseReleaseEvent(event);
 }

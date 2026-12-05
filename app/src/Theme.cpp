@@ -151,6 +151,7 @@ void Theme::apply(QApplication& app, const QString& schemeId) {
         QListWidget#settingsMenu::item { padding: 9px 16px; border-left: 3px solid transparent; }
         QListWidget#settingsMenu::item:selected { background: %1; color: %3;
                                                   border-left: 3px solid %6; font-weight: 600; }
+        QFrame#contextBar { background: %2; border: 1px solid %4; border-radius: 6px; }
         QLabel#settingsTitle { font-size: 16px; font-weight: 600; }
         QLabel#settingsHint { color: %5; }
     )")

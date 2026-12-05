@@ -467,5 +467,12 @@
  "Tilts every side face": "Neigt alle Seitenflächen",
  "Tilted faces: %1": "Geneigte Flächen: %1",
  "First click the flat face the side faces stand on, for example the bottom.": "Zuerst die ebene Fläche anklicken, auf der die Seitenflächen stehen, zum Beispiel den Boden.",
- "Angle (°, negative = outwards):": "Winkel (°, negativ = nach außen):"
+ "Angle (°, negative = outwards):": "Winkel (°, negativ = nach außen):",
+ "Units": "Einheiten",
+ "Metric (millimetres)": "Metrisch (Millimeter)",
+ "Imperial (inches)": "Imperial (Zoll)",
+ "Lengths:": "Längen:",
+ "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Nur Anzeige und Eingabe ändern sich. Dateien bleiben in Millimetern, Winkel in Grad und Masse in Gramm und Kilogramm.",
+ "Show a small toolbar next to what was clicked": "Kleine Werkzeugleiste neben dem Angeklickten anzeigen",
+ "Gap between the faces (mm, 0 = touching):": "Spalt zwischen den Flächen (mm, 0 = berührend):"
 }
