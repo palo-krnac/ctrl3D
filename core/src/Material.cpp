@@ -1,0 +1,53 @@
+#include "ctrl3d/core/Material.h"
+
+namespace ctrl3d::core {
+
+const std::vector<Material>& materialLibrary() {
+    static const std::vector<Material> library = {
+        {"steel", "Oceľ", 7850.0, 0xFF8A9099},
+        {"stainless", "Nehrdzavejúca oceľ", 7900.0, 0xFFB4B9BF},
+        {"cast-iron", "Liatina", 7200.0, 0xFF5E6266},
+        {"aluminium", "Hliník", 2700.0, 0xFFC9CDD2},
+        {"brass", "Mosadz", 8500.0, 0xFFC9A54A},
+        {"copper", "Meď", 8960.0, 0xFFB87345},
+        {"bronze", "Bronz", 8800.0, 0xFFA9783C},
+        {"titanium", "Titán", 4500.0, 0xFF9A9FA6},
+        {"abs", "Plast ABS", 1050.0, 0xFF3C3F44},
+        {"pla", "Plast PLA", 1240.0, 0xFFE8E4DA},
+        {"petg", "Plast PETG", 1270.0, 0xFFD9E3EA},
+        {"nylon", "Polyamid (PA)", 1140.0, 0xFFE6E0D0},
+        {"pom", "Polyacetál (POM)", 1410.0, 0xFFF2F2F0},
+        {"rubber", "Guma", 1200.0, 0xFF2A2A2A},
+        {"wood", "Drevo (buk)", 720.0, 0xFFB98D5E},
+    };
+    return library;
+}
+
+const Material* findMaterial(const std::string& id) {
+    for (const Material& material : materialLibrary()) {
+        if (material.id == id) {
+            return &material;
+        }
+    }
+    return nullptr;
+}
+
+std::uint32_t displayColor(const Appearance& appearance) {
+    if (appearance.color != 0) {
+        return appearance.color | 0xFF000000u;
+    }
+    const Material* material = findMaterial(appearance.material);
+    return material != nullptr ? material->color : 0;
+}
+
+double densityOf(const Appearance& appearance) {
+    const Material* material = findMaterial(appearance.material);
+    return material != nullptr ? material->density : 0.0;
+}
+
+double massGrams(const Appearance& appearance, double volumeMm3) {
+    // kg/m3 times mm3 is 1e-9 kg, that is 1e-6 g.
+    return densityOf(appearance) * volumeMm3 * 1e-6;
+}
+
+}  // namespace ctrl3d::core

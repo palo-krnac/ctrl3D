@@ -1,6 +1,7 @@
 #include "ctrl3d/mcp/Server.h"
 
 #include <cmath>
+#include <cstdio>
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -145,7 +146,11 @@ struct Server::Impl {
                        {"errors", built.errors}};
         if (!shape.isNull()) {
             const geom::Mesh mesh = kernel->tessellate(shape);
-            result["volume"] = kernel->volume(shape);
+            const double volume = kernel->volume(shape);
+            result["volume"] = volume;
+            if (core::densityOf(document.appearance()) > 0.0) {
+                result["massGrams"] = core::massGrams(document.appearance(), volume);
+            }
             result["faces"] = mesh.triangleFace.empty()
                                   ? 0
                                   : *std::max_element(mesh.triangleFace.begin(),
@@ -224,6 +229,7 @@ struct Server::Impl {
         return {{"name", document.name()},
                 {"type", type},
                 {"units", "mm"},
+                {"material", document.appearance().material},
                 {"features", std::move(features)},
                 {"rollback", document.rollback()},
                 {"modified", document.modified()},
@@ -355,6 +361,59 @@ struct Server::Impl {
                 if (!history.execute(document, std::make_unique<core::RemoveFeatureCommand>(id))) {
                     throw ToolError("Base features (origin and base planes) cannot be deleted");
                 }
+                return documentJson();
+            });
+
+        add("list_materials", "Lists the built-in materials with their density and colour.",
+            objectSchema({}, {}),
+            [](const json&) {
+                json materials = json::array();
+                for (const core::Material& material : core::materialLibrary()) {
+                    char color[8];
+                    std::snprintf(color, sizeof(color), "#%06X", material.color & 0xFFFFFFu);
+                    materials.push_back({{"id", material.id},
+                                         {"name", material.name},
+                                         {"density", material.density},
+                                         {"color", color}});
+                }
+                return json{{"materials", std::move(materials)}};
+            });
+
+        add("set_appearance",
+            "Sets the material and/or the colour of the part. 'material' is an id from "
+            "list_materials, or an empty string for none; 'color' is \"#RRGGBB\", or an empty "
+            "string to use the material's colour. Fields left out stay as they are. Undoable.",
+            objectSchema({{"material", {{"type", "string"}}}, {"color", {{"type", "string"}}}}, {}),
+            [this](const json& args) {
+                core::Appearance appearance = document.appearance();
+                if (args.contains("material")) {
+                    if (!args["material"].is_string()) {
+                        throw ParamError("'material' must be a string");
+                    }
+                    appearance.material = args["material"].get<std::string>();
+                    if (!appearance.material.empty() &&
+                        core::findMaterial(appearance.material) == nullptr) {
+                        throw ParamError("Unknown material; see list_materials");
+                    }
+                }
+                if (args.contains("color")) {
+                    if (!args["color"].is_string()) {
+                        throw ParamError("'color' must be a string like \"#RRGGBB\"");
+                    }
+                    const std::string text = args["color"].get<std::string>();
+                    if (text.empty()) {
+                        appearance.color = 0;
+                    } else {
+                        if (text.size() != 7 || text[0] != '#' ||
+                            text.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos) {
+                            throw ParamError("'color' must be a string like \"#RRGGBB\"");
+                        }
+                        appearance.color =
+                            0xFF000000u | static_cast<std::uint32_t>(std::stoul(text.substr(1), nullptr, 16));
+                    }
+                }
+                history.execute(document,
+                                std::make_unique<core::SetAppearanceCommand>(std::move(appearance)));
                 return documentJson();
             });
 
