@@ -62,6 +62,13 @@ public:
                   const core::Point2&, double, double) override {
         return {};
     }
+    Shape sweep(const std::vector<core::Profile>&, const core::SketchFrame&, const core::Path&,
+                const core::SketchFrame&) override {
+        return {};
+    }
+    Shape loft(const std::vector<core::Loop>&, const std::vector<core::SketchFrame>&, bool) override {
+        return {};
+    }
     Shape transformed(const Shape&, const core::Transform&) override { return {}; }
     Shape compound(const std::vector<Shape>&) override { return {}; }
     Shape fuse(const Shape&, const Shape&) override { return {}; }

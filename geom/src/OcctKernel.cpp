@@ -12,6 +12,8 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <gp_Trsf.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <gp_Ax1.hxx>
@@ -502,6 +504,100 @@ public:
                 }
             }
             return wrap(result);
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape sweep(const std::vector<core::Profile>& profiles, const core::SketchFrame& plane,
+                const core::Path& path, const core::SketchFrame& pathPlane) override {
+        if (profiles.empty() || path.points.size() < 2 || path.edges.size() + 1 != path.points.size()) {
+            return {};
+        }
+        try {
+            // The spine: the edges of the path, sharing their vertices.
+            const Frame pathFrame = frameOf(pathPlane);
+            std::vector<TopoDS_Vertex> vertices;
+            const std::size_t count = path.closed ? path.points.size() - 1 : path.points.size();
+            for (std::size_t i = 0; i < count; ++i) {
+                vertices.push_back(BRepBuilderAPI_MakeVertex(pathFrame.point(path.points[i])).Vertex());
+            }
+            BRepBuilderAPI_MakeWire spine;
+            for (std::size_t i = 0; i < path.edges.size(); ++i) {
+                const std::size_t next = path.closed && i + 1 == path.edges.size() ? 0 : i + 1;
+                const core::Point2& p = path.points[i];
+                const core::Point2& q = path.points[i + 1];
+                const core::LoopEdge& edge = path.edges[i];
+                if (!edge.isArc) {
+                    BRepBuilderAPI_MakeEdge line(vertices[i], vertices[next]);
+                    if (!line.IsDone()) {
+                        return {};
+                    }
+                    spine.Add(line.Edge());
+                    continue;
+                }
+                const double pi = 3.14159265358979323846;
+                const double radius = (std::hypot(p.x - edge.center.x, p.y - edge.center.y) +
+                                       std::hypot(q.x - edge.center.x, q.y - edge.center.y)) / 2.0;
+                const double start = std::atan2(p.y - edge.center.y, p.x - edge.center.x);
+                double turn = std::atan2(q.y - edge.center.y, q.x - edge.center.x) - start;
+                if (edge.counterClockwise) {
+                    while (turn <= 0.0) turn += 2.0 * pi;
+                } else {
+                    while (turn >= 0.0) turn -= 2.0 * pi;
+                }
+                const core::Point2 middle{edge.center.x + radius * std::cos(start + turn / 2.0),
+                                          edge.center.y + radius * std::sin(start + turn / 2.0)};
+                GC_MakeArcOfCircle arc(pathFrame.point(p), pathFrame.point(middle), pathFrame.point(q));
+                if (!arc.IsDone()) {
+                    return {};
+                }
+                BRepBuilderAPI_MakeEdge piece(arc.Value(), vertices[i], vertices[next]);
+                if (!piece.IsDone()) {
+                    return {};
+                }
+                spine.Add(piece.Edge());
+            }
+            if (!spine.IsDone()) {
+                return {};
+            }
+            std::vector<TopoDS_Face> faces;
+            if (!facesOf(profiles, frameOf(plane), faces)) {
+                return {};
+            }
+            TopoDS_Shape result;
+            for (const TopoDS_Face& face : faces) {
+                BRepOffsetAPI_MakePipe pipe(spine.Wire(), face);
+                pipe.Build();
+                if (!pipe.IsDone() || !unite(result, pipe.Shape())) {
+                    return {};
+                }
+            }
+            return wrap(result);
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape loft(const std::vector<core::Loop>& sections, const std::vector<core::SketchFrame>& frames,
+               bool ruled) override {
+        if (sections.size() < 2 || sections.size() != frames.size()) {
+            return {};
+        }
+        try {
+            BRepOffsetAPI_ThruSections maker(Standard_True, ruled ? Standard_True : Standard_False);
+            for (std::size_t i = 0; i < sections.size(); ++i) {
+                const TopoDS_Wire wire = wireOf(sections[i], frameOf(frames[i]));
+                if (wire.IsNull()) {
+                    return {};
+                }
+                maker.AddWire(wire);
+            }
+            maker.Build();
+            if (!maker.IsDone() || maker.Shape().IsNull()) {
+                return {};
+            }
+            return wrap(maker.Shape());
         } catch (const Standard_Failure&) {
             return {};
         }

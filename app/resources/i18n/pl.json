@@ -440,5 +440,13 @@
  "Head depth:": "Głębokość pogłębienia:",
  "Countersink angle:": "Kąt pogłębienia:",
  "The hole cannot be made: %1": "Nie można wykonać otworu: %1",
- "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Narysuj w szkicu okrąg wszędzie tam, gdzie ma być otwór; jego wielkość nie ma znaczenia."
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Narysuj w szkicu okrąg wszędzie tam, gdzie ma być otwór; jego wielkość nie ma znaczenia.",
+ "Sweep": "Wyciągnięcie po ścieżce",
+ "Run a profile along a path: select the profile sketch and the path sketch in the tree (the second with Shift)": "Poprowadź profil wzdłuż ścieżki: wybierz w drzewie szkic profilu i szkic ścieżki (drugi z Shiftem)",
+ "Loft": "Wyciągnięcie po profilach",
+ "Join the profiles of two or more sketches on different planes into one solid: select them in the tree with Shift": "Połącz profile dwóch lub więcej szkiców na różnych płaszczyznach w jedną bryłę: wybierz je w drzewie z Shiftem",
+ "Straight faces between the sections": "Proste ściany między przekrojami",
+ "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Wyciągnięcie po profilach: wybierz w drzewie co najmniej dwa szkice z zamkniętym profilem, w kolejności, w jakiej następują (Shift dodaje kolejne).",
+ "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Wyciągnięcie po ścieżce: wybierz w drzewie szkic z zamkniętym profilem i szkic ze ścieżką (drugi z Shiftem).",
+ "The path must be one chain of lines and arcs that follow one another.": "Ścieżka musi być jednym łańcuchem łączących się kolejno linii i łuków."
 }

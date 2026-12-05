@@ -643,4 +643,84 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance) {
     return profiles;
 }
 
+std::optional<Path> findPath(const Sketch& sketch, const Point2& near, double tolerance) {
+    struct Piece {
+        Point2 a, b;
+        bool isArc = false;
+        Point2 center;
+    };
+    std::vector<Piece> pieces;
+    for (const SketchLine& line : sketch.lines) {
+        pieces.push_back({line.a, line.b, false, {}});
+    }
+    for (const SketchArc& arc : sketch.arcs) {
+        pieces.push_back({arc.a, arc.b, true, arc.center});  // counter-clockwise from a to b
+    }
+    if (pieces.empty()) {
+        return std::nullopt;
+    }
+    const auto same = [&](const Point2& p, const Point2& q) {
+        return std::hypot(p.x - q.x, p.y - q.y) <= tolerance;
+    };
+    // How many pieces end at a point; more than two is a branch, not a chain.
+    const auto meeting = [&](const Point2& p) {
+        int count = 0;
+        for (const Piece& piece : pieces) {
+            count += same(piece.a, p) ? 1 : 0;
+            count += same(piece.b, p) ? 1 : 0;
+        }
+        return count;
+    };
+    std::vector<Point2> freeEnds;
+    for (const Piece& piece : pieces) {
+        for (const Point2& end : {piece.a, piece.b}) {
+            const int count = meeting(end);
+            if (count > 2) {
+                return std::nullopt;
+            }
+            if (count == 1) {
+                freeEnds.push_back(end);
+            }
+        }
+    }
+    if (freeEnds.size() != 0 && freeEnds.size() != 2) {
+        return std::nullopt;  // several separate chains
+    }
+    Path path;
+    path.closed = freeEnds.empty();
+    Point2 at = pieces.front().a;
+    if (!path.closed) {
+        const auto away = [&](const Point2& p) { return std::hypot(p.x - near.x, p.y - near.y); };
+        at = away(freeEnds[0]) <= away(freeEnds[1]) ? freeEnds[0] : freeEnds[1];
+    }
+    std::vector<bool> used(pieces.size(), false);
+    path.points.push_back(at);
+    for (std::size_t step = 0; step < pieces.size(); ++step) {
+        bool advanced = false;
+        for (std::size_t i = 0; i < pieces.size() && !advanced; ++i) {
+            if (used[i]) {
+                continue;
+            }
+            const Piece& piece = pieces[i];
+            const bool forward = same(piece.a, at);
+            if (!forward && !same(piece.b, at)) {
+                continue;
+            }
+            used[i] = true;
+            at = forward ? piece.b : piece.a;
+            LoopEdge edge;
+            edge.isArc = piece.isArc;
+            edge.center = piece.center;
+            edge.counterClockwise = forward;
+            path.edges.push_back(edge);
+            path.points.push_back(at);
+            advanced = true;
+        }
+        if (!advanced) {
+            return std::nullopt;  // the rest is not connected to the chain
+        }
+    }
+    return path;
+}
+
 }  // namespace ctrl3d::core

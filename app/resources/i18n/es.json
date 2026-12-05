@@ -440,5 +440,13 @@
  "Head depth:": "Profundidad de la cabeza:",
  "Countersink angle:": "Ángulo de avellanado:",
  "The hole cannot be made: %1": "No se puede crear el taladro: %1",
- "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Dibuje un círculo en el croquis allí donde deba haber un taladro; su tamaño no importa."
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Dibuje un círculo en el croquis allí donde deba haber un taladro; su tamaño no importa.",
+ "Sweep": "Barrido",
+ "Run a profile along a path: select the profile sketch and the path sketch in the tree (the second with Shift)": "Llevar un perfil a lo largo de un trayecto: seleccione en el árbol el croquis del perfil y el del trayecto (el segundo con Mayús)",
+ "Loft": "Recubrimiento",
+ "Join the profiles of two or more sketches on different planes into one solid: select them in the tree with Shift": "Unir los perfiles de dos o más croquis situados en planos distintos en un solo sólido: selecciónelos en el árbol con Mayús",
+ "Straight faces between the sections": "Caras rectas entre las secciones",
+ "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Recubrimiento: seleccione en el árbol dos o más croquis con perfil cerrado, en el orden en que se suceden (Mayús añade más).",
+ "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Barrido: seleccione en el árbol el croquis con el perfil cerrado y el croquis con el trayecto (el segundo con Mayús).",
+ "The path must be one chain of lines and arcs that follow one another.": "El trayecto debe ser una sola cadena de líneas y arcos consecutivos."
 }

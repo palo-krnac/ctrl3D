@@ -440,5 +440,13 @@
  "Head depth:": "Senktiefe:",
  "Countersink angle:": "Senkwinkel:",
  "The hole cannot be made: %1": "Die Bohrung lässt sich nicht erstellen: %1",
- "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "In der Skizze überall dort einen Kreis zeichnen, wo eine Bohrung sein soll; seine Größe spielt keine Rolle."
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "In der Skizze überall dort einen Kreis zeichnen, wo eine Bohrung sein soll; seine Größe spielt keine Rolle.",
+ "Sweep": "Austragung",
+ "Run a profile along a path: select the profile sketch and the path sketch in the tree (the second with Shift)": "Ein Profil entlang einer Bahn führen: Profilskizze und Bahnskizze im Baum wählen (die zweite mit Umschalt)",
+ "Loft": "Ausformung",
+ "Join the profiles of two or more sketches on different planes into one solid: select them in the tree with Shift": "Die Profile von zwei oder mehr Skizzen auf verschiedenen Ebenen zu einem Körper verbinden: im Baum mit Umschalt wählen",
+ "Straight faces between the sections": "Gerade Flächen zwischen den Schnitten",
+ "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Ausformung: im Baum zwei oder mehr Skizzen mit geschlossenem Profil in ihrer Reihenfolge wählen (Umschalt fügt weitere hinzu).",
+ "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Austragung: im Baum die Skizze mit dem geschlossenen Profil und die Skizze mit der Bahn wählen (die zweite mit Umschalt).",
+ "The path must be one chain of lines and arcs that follow one another.": "Die Bahn muss eine einzige Kette aus aneinander anschließenden Linien und Bögen sein."
 }

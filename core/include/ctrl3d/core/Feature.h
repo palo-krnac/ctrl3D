@@ -25,6 +25,8 @@ enum class FeatureType {
     Mirror,
     Shell,
     Hole,
+    Sweep,
+    Loft,
     Fillet,
     Chamfer,
     Import,
@@ -53,7 +55,8 @@ struct Feature {
     // the feature, like the edge ids.
     std::vector<int> faces;
     // Sketch features an Extrude or Cut uses. When empty, the numeric
-    // parameter "sketch" names a single one.
+    // parameter "sketch" names a single one. A Sweep lists its profile and
+    // then its path; a Loft its sections in order.
     std::vector<FeatureId> sketches;
     // Features a LinearPattern, CircularPattern or Mirror repeats.
     std::vector<FeatureId> sources;

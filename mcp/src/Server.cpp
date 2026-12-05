@@ -343,6 +343,8 @@ struct Server::Impl {
                     case FeatureType::CircularPattern:
                     case FeatureType::Mirror:
                     case FeatureType::Hole:
+                    case FeatureType::Sweep:
+                    case FeatureType::Loft:
                         break;
                     default:
                         throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: only "
@@ -966,6 +968,79 @@ struct Server::Impl {
             objectSchema({{"features", idList}, {"plane_point", vector3}, {"plane_normal", vector3}},
                          {}),
             [this](const json& args) { return repeat(args, FeatureType::Mirror); });
+
+        add("sweep",
+            "Runs the closed profiles of one sketch along the path drawn in another: one chain "
+            "of lines and arcs, which should start on the plane of the profile. The solid is "
+            "united with the body, or removed from it with 'cut'. Undoable.",
+            objectSchema({{"profile", {{"type", "integer"}}},
+                          {"path", {{"type", "integer"}}},
+                          {"cut", {{"type", "boolean"}}}},
+                         {"profile", "path"}),
+            [this](const json& args) {
+                const FeatureId profileId = requireId(args, "profile");
+                const FeatureId pathId = requireId(args, "path");
+                const Feature& profile = requireFeature(profileId);
+                const Feature& path = requireFeature(pathId);
+                if (!profile.sketch || !path.sketch) {
+                    throw ToolError("'profile' and 'path' must be sketches");
+                }
+                if (core::findProfiles(*profile.sketch).empty()) {
+                    throw ToolError("The profile sketch has no closed profile");
+                }
+                if (!core::findPath(*path.sketch)) {
+                    throw ToolError("The path sketch must be one chain of lines and arcs");
+                }
+                std::map<std::string, double> params;
+                if (args.contains("cut") && args["cut"].is_boolean() && args["cut"].get<bool>()) {
+                    params[geom::kParamRevolveCut] = 1.0;
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Sweep, "",
+                                                                         std::move(params));
+                command->setSketches({profileId, pathId});
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("loft",
+            "Joins the closed profiles of two or more sketches on different planes, in the order "
+            "given, into one solid. 'ruled' joins them with straight faces instead of smoothly. "
+            "The solid is united with the body, or removed from it with 'cut'. Undoable.",
+            objectSchema({{"sketches", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+                          {"ruled", {{"type", "boolean"}}},
+                          {"cut", {{"type", "boolean"}}}},
+                         {"sketches"}),
+            [this](const json& args) {
+                if (!args.contains("sketches") || !args["sketches"].is_array() ||
+                    args["sketches"].size() < 2) {
+                    throw ParamError("'sketches' must list at least two sketch ids");
+                }
+                std::vector<FeatureId> ids;
+                for (const json& item : args["sketches"]) {
+                    if (!item.is_number_integer() || item.get<long long>() < 0) {
+                        throw ParamError("'sketches' must list at least two sketch ids");
+                    }
+                    const FeatureId id = static_cast<FeatureId>(item.get<long long>());
+                    const Feature& sketch = requireFeature(id);
+                    if (!sketch.sketch || core::findProfiles(*sketch.sketch).empty()) {
+                        throw ToolError("Feature " + std::to_string(id) +
+                                        " is not a sketch with a closed profile");
+                    }
+                    ids.push_back(id);
+                }
+                std::map<std::string, double> params;
+                for (const auto& [name, key] : {std::pair<const char*, const char*>{"cut", geom::kParamRevolveCut},
+                                                {"ruled", geom::kParamRuled}}) {
+                    if (args.contains(name) && args[name].is_boolean() && args[name].get<bool>()) {
+                        params[key] = 1.0;
+                    }
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Loft, "",
+                                                                         std::move(params));
+                command->setSketches(std::move(ids));
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
 
         add("hole",
             "Drills a hole at the centre of every circle of a sketch, square to the sketch plane "
