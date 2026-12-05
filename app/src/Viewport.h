@@ -48,7 +48,7 @@ class Viewport : public QOpenGLWidget, protected QOpenGLFunctions {
 
 public:
     enum class StandardView { Front, Back, Left, Right, Top, Bottom, Isometric };
-    enum class SketchTool { None, Line, Rectangle, Circle, Arc, Dimension };
+    enum class SketchTool { None, Line, Rectangle, Circle, Arc, Dimension, Trim };
 
     // What is selected inside the sketch being edited.
     struct Entity {
@@ -172,6 +172,7 @@ private:
     void drawRelations(QPainter& painter, const PlaneFrame& frame,
                        const ctrl3d::core::Sketch& sketch) const;
     std::optional<ctrl3d::core::PointRef> pointAt(const QPointF& pos) const;
+    void trimClick(const QPointF& pos);
     int lineAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
     int circleAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;
     int arcAt(const ctrl3d::core::Sketch& sketch, const PlaneFrame& frame, const QPointF& pos) const;

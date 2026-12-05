@@ -105,6 +105,10 @@ private:
     // Features.
     void sweep(bool cut);    // extrude or cut
     void revolve();
+    bool askRevolve(const ctrl3d::core::Sketch& sketch, std::map<std::string, double>& params,
+                    bool editing);
+    bool askRepeat(ctrl3d::core::FeatureType type, const QString& what,
+                   std::map<std::string, double>& params, bool editing);
     void addReferencePlane();
     void repeatFeatures(ctrl3d::core::FeatureType type);  // patterns and mirror
     bool sketchesForFeature(std::vector<ctrl3d::core::FeatureId>& sketchIds);
@@ -220,6 +224,7 @@ private:
     QAction* m_rectangleAction = nullptr;
     QAction* m_circleAction = nullptr;
     QAction* m_arcAction = nullptr;
+    QAction* m_trimAction = nullptr;
     QAction* m_dimensionAction = nullptr;
 
     struct IconAction {
