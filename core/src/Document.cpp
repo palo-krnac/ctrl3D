@@ -45,6 +45,13 @@ Document::Document(DocumentType type, std::string name)
     m_modified = false;
 }
 
+void Document::setAppearance(Appearance appearance) {
+    if (!(appearance == m_appearance)) {
+        m_appearance = std::move(appearance);
+        m_modified = true;
+    }
+}
+
 void Document::setName(std::string name) {
     m_name = std::move(name);
     m_modified = true;

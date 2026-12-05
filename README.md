@@ -113,3 +113,9 @@ Server zatiaľ beží samostatne, bez okna.
 ## Zobrazenie
 
 Model kreslí grafická karta cez OpenGL (vyhladené hrany, plynulé otáčanie veľkých modelov). Ak OpenGL nie je k dispozícii, program sám prejde na softvérové kreslenie. Vynútiť ho možno premennou prostredia `CTRL3D_SOFTWARE=1`.
+
+## Materiál a farba
+
+**Prvky → Materiál** nastaví materiál dielu z knižnice (oceľ, nerez, hliník, mosadz, plasty, drevo…) a prípadne vlastnú farbu. Materiál určuje farbu dielu a hustotu; **Vyhodnotenie → Objem a hmotnosť** potom ukáže aj hmotnosť. Importované STEP diely si svoje farby nechávajú.
+
+V stavovom riadku dole je vidieť, čo model kreslí (názov grafickej karty), koľko má trojuholníkov, koľko pamäte karty zaberá a ako dlho trvá jedna snímka.

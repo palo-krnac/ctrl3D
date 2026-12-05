@@ -107,6 +107,20 @@ private:
     std::string m_oldName;
 };
 
+// Changes the material and colour of the part.
+class SetAppearanceCommand final : public Command {
+public:
+    explicit SetAppearanceCommand(Appearance appearance) : m_appearance(std::move(appearance)) {}
+
+    std::string name() const override { return "Set appearance"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    Appearance m_appearance;
+    Appearance m_old;
+};
+
 class SuppressFeatureCommand final : public Command {
 public:
     SuppressFeatureCommand(FeatureId id, bool suppressed) : m_id(id), m_suppressed(suppressed) {}

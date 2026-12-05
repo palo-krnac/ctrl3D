@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -9,6 +11,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -17,6 +20,7 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
@@ -90,6 +94,9 @@ MainWindow::MainWindow(QWidget* parent)
     setCentralWidget(central);
     buildMenus();
 
+    auto* renderInfo = new QLabel(this);
+    statusBar()->addPermanentWidget(renderInfo);
+    connect(m_viewport, &Viewport::renderInfoChanged, renderInfo, &QLabel::setText);
     statusBar()->addPermanentWidget(
         new QLabel(tr("Jadro: %1").arg(QString::fromStdString(m_kernel->name()))));
     statusBar()->addPermanentWidget(new QLabel(tr("mm")));
@@ -227,6 +234,10 @@ QWidget* MainWindow::buildRibbon() {
     features->addSeparator();
     features->addAction(makeStub("layout-grid", tr("Pole"), "M1"));
     features->addAction(makeStub("stack-2", tr("Referenčná rovina"), "M1"));
+    features->addSeparator();
+    QAction* material = makeAction("material", tr("Materiál"), tr("Materiál a farba dielu"));
+    connect(material, &QAction::triggered, this, &MainWindow::showMaterial);
+    features->addAction(material);
 
     QToolBar* sketch = addRibbonTab(tr("Skica"));
     sketch->addAction(m_sketchAction);
@@ -283,16 +294,29 @@ QWidget* MainWindow::buildRibbon() {
 
     QToolBar* evaluate = addRibbonTab(tr("Vyhodnotenie"));
     evaluate->addAction(makeStub("ruler-measure", tr("Merať"), "M1"));
-    QAction* mass = makeAction("cube", tr("Objem"), tr("Objem telesa"));
+    QAction* mass = makeAction("cube", tr("Objem a hmotnosť"), tr("Objem a hmotnosť telesa"));
     connect(mass, &QAction::triggered, this, [this] {
         if (m_shape.isNull()) {
             statusBar()->showMessage(tr("Model zatiaľ nemá teleso."), 4000);
-        } else {
-            statusBar()->showMessage(
-                tr("Objem: %1 mm³").arg(m_kernel->volume(m_shape), 0, 'f', 2));
+            return;
         }
+        const double volume = m_kernel->volume(m_shape);
+        QString text = tr("Objem: %1 mm³").arg(volume, 0, 'f', 2);
+        const ctrl3d::core::Material* material =
+            ctrl3d::core::findMaterial(m_document.appearance().material);
+        if (material != nullptr) {
+            text += tr(" · Hmotnosť: %1 (%2)")
+                        .arg(formatMass(ctrl3d::core::massGrams(m_document.appearance(), volume)),
+                             QString::fromStdString(material->name));
+        } else {
+            text += tr(" · Hmotnosť: najprv nastav materiál");
+        }
+        statusBar()->showMessage(text);
     });
     evaluate->addAction(mass);
+    QAction* materialEvaluate = makeAction("material", tr("Materiál"), tr("Materiál a farba dielu"));
+    connect(materialEvaluate, &QAction::triggered, this, &MainWindow::showMaterial);
+    evaluate->addAction(materialEvaluate);
 
     QToolBar* render = addRibbonTab(tr("Render"));
     render->addAction(makeStub("photo", tr("Finálny render"), "M4"));
@@ -418,6 +442,99 @@ void MainWindow::applySettings() {
     refreshIcons();
 }
 
+QString MainWindow::formatMass(double grams) {
+    if (grams >= 1e6) {
+        return tr("%1 t").arg(grams / 1e6, 0, 'f', 3);
+    }
+    if (grams >= 1000.0) {
+        return tr("%1 kg").arg(grams / 1000.0, 0, 'f', 3);
+    }
+    return tr("%1 g").arg(grams, 0, 'f', 2);
+}
+
+// Material and colour of the part: a material from the library gives the
+// part its colour and density; the colour can be overridden.
+void MainWindow::showMaterial() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Materiál a farba"));
+    auto* form = new QFormLayout(&dialog);
+
+    const ctrl3d::core::Appearance current = m_document.appearance();
+    auto* material = new QComboBox(&dialog);
+    material->addItem(tr("Bez materiálu"), QString());
+    for (const ctrl3d::core::Material& item : ctrl3d::core::materialLibrary()) {
+        material->addItem(QString::fromStdString(item.name), QString::fromStdString(item.id));
+    }
+    material->setCurrentIndex(
+        std::max(0, material->findData(QString::fromStdString(current.material))));
+    form->addRow(tr("Materiál:"), material);
+
+    auto* density = new QLabel(&dialog);
+    form->addRow(tr("Hustota:"), density);
+    auto* massLabel = new QLabel(&dialog);
+    form->addRow(tr("Hmotnosť:"), massLabel);
+
+    // The chosen colour; 0 means the colour of the material.
+    auto color = std::make_shared<std::uint32_t>(current.color);
+    auto* swatch = new QPushButton(&dialog);
+    swatch->setFixedHeight(28);
+    auto* byMaterial = new QPushButton(tr("Podľa materiálu"), &dialog);
+    auto* colorRow = new QHBoxLayout;
+    colorRow->addWidget(swatch, 1);
+    colorRow->addWidget(byMaterial);
+    form->addRow(tr("Farba:"), colorRow);
+
+    const double volume = m_shape.isNull() ? 0.0 : m_kernel->volume(m_shape);
+    const auto chosen = [material, color] {
+        ctrl3d::core::Appearance appearance;
+        appearance.material = material->currentData().toString().toStdString();
+        appearance.color = *color;
+        return appearance;
+    };
+    const auto refresh = [=] {
+        const ctrl3d::core::Appearance appearance = chosen();
+        const double kgPerM3 = ctrl3d::core::densityOf(appearance);
+        density->setText(kgPerM3 > 0.0 ? tr("%1 kg/m³").arg(kgPerM3, 0, 'f', 0) : tr("–"));
+        massLabel->setText(kgPerM3 > 0.0 && volume > 0.0
+                               ? formatMass(ctrl3d::core::massGrams(appearance, volume))
+                               : tr("–"));
+        const std::uint32_t shown = ctrl3d::core::displayColor(appearance);
+        const QColor fill = shown != 0 ? QColor::fromRgb(shown) : QColor(0xC8, 0xC8, 0xC8);
+        swatch->setStyleSheet(
+            QStringLiteral("background-color: %1; border: 1px solid #808080;").arg(fill.name()));
+        swatch->setText(*color != 0 ? tr("vlastná") : QString());
+        byMaterial->setEnabled(*color != 0);
+    };
+    connect(material, &QComboBox::currentIndexChanged, &dialog, refresh);
+    connect(swatch, &QPushButton::clicked, &dialog, [=, &dialog] {
+        const std::uint32_t shown = ctrl3d::core::displayColor(chosen());
+        const QColor picked = QColorDialog::getColor(
+            shown != 0 ? QColor::fromRgb(shown) : QColor(0xC8, 0xC8, 0xC8), &dialog, tr("Farba dielu"));
+        if (picked.isValid()) {
+            *color = 0xFF000000u | (picked.rgb() & 0xFFFFFFu);
+            refresh();
+        }
+    });
+    connect(byMaterial, &QPushButton::clicked, &dialog, [=] {
+        *color = 0;
+        refresh();
+    });
+    refresh();
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const ctrl3d::core::Appearance appearance = chosen();
+    if (!(appearance == current)) {
+        execute(std::make_unique<ctrl3d::core::SetAppearanceCommand>(appearance));
+    }
+}
+
 void MainWindow::showSettings() {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Nastavenia"));
@@ -488,9 +605,25 @@ void MainWindow::refreshAll(bool fit) {
 void MainWindow::rebuildModel(bool fit) {
     const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document);
     m_shape = built.shape;
-    m_viewport->setMesh(m_shape.isNull() ? ctrl3d::geom::Mesh{}
-                                         : m_kernel->tessellate(m_shape, m_settings.meshQuality()),
-                        fit);
+    ctrl3d::geom::Mesh mesh = m_shape.isNull() ? ctrl3d::geom::Mesh{}
+                                               : m_kernel->tessellate(m_shape, m_settings.meshQuality());
+    // The part's material or colour, on every face that has no colour of its
+    // own (imported parts keep theirs).
+    const std::uint32_t partColor = ctrl3d::core::displayColor(m_document.appearance());
+    if (partColor != 0 && !mesh.triangleFace.empty()) {
+        const std::size_t faces =
+            static_cast<std::size_t>(*std::max_element(mesh.triangleFace.begin(),
+                                                       mesh.triangleFace.end())) + 1;
+        if (mesh.faceColor.size() < faces) {
+            mesh.faceColor.resize(faces, 0);
+        }
+        for (std::uint32_t& color : mesh.faceColor) {
+            if (color == 0) {
+                color = partColor;
+            }
+        }
+    }
+    m_viewport->setMesh(mesh, fit);
     if (!built.errors.empty()) {
         statusBar()->showMessage(
             tr("Prepočet: %1").arg(QString::fromStdString(built.errors.front())), 8000);

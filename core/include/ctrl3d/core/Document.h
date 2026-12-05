@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ctrl3d/core/Feature.h"
+#include "ctrl3d/core/Material.h"
 
 namespace ctrl3d::core {
 
@@ -56,6 +57,10 @@ public:
     void setRollback(std::size_t position);
     bool isActive(FeatureId id) const;
 
+    // Material and colour of the part.
+    const Appearance& appearance() const { return m_appearance; }
+    void setAppearance(Appearance appearance);
+
     bool modified() const { return m_modified; }
     void markSaved() { m_modified = false; }
 
@@ -68,6 +73,7 @@ private:
 
     DocumentType m_type;
     std::string m_name;
+    Appearance m_appearance;
     std::vector<Feature> m_features;
     std::map<FeatureType, int> m_counters;
     std::size_t m_rollback = 0;
