@@ -276,13 +276,25 @@ TEST_CASE("the new dimension types survive a round trip through JSON") {
     aligned.b = {PointKind::LineEnd, 1};
     aligned.value = 70.7;
     feature.sketch->constraints.push_back(aligned);
+    SketchConstraint fromEdge;
+    fromEdge.type = ConstraintType::EdgeDistance;
+    fromEdge.a = {PointKind::LineEnd, 1, {}};
+    fromEdge.b = {PointKind::Fixed, -1, {5.0, 80.0}};
+    fromEdge.axis = {60.0, -2.5};
+    fromEdge.value = 30.0;
+    feature.sketch->constraints.push_back(fromEdge);
     doc.addFeature(feature);
 
     Document loaded;
     std::string error;
     REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(doc), loaded, error));
     const Sketch& sketch = *loaded.features().back().sketch;
-    REQUIRE(sketch.constraints.size() == 3);
+    REQUIRE(sketch.constraints.size() == 4);
+    CHECK(sketch.constraints[3].type == ConstraintType::EdgeDistance);
+    CHECK(sketch.constraints[3].b.kind == PointKind::Fixed);
+    CHECK(sketch.constraints[3].b.at.y == 80.0);
+    CHECK(sketch.constraints[3].axis.x == 60.0);
+    CHECK(sketch.constraints[3].axis.y == -2.5);
     CHECK(sketch.constraints[0].type == ConstraintType::Angle);
     CHECK(sketch.constraints[0].entity2 == 1);
     CHECK(sketch.constraints[0].sector == 1);

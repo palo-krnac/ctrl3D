@@ -73,6 +73,10 @@ enum class ConstraintType {
     Distance,       // dimension: straight distance between points a and b
     LineDistance,   // dimension: distance of point a from line 'entity', square to it
     Angle,          // dimension: angle between lines 'entity' and 'entity2', degrees
+    // Dimensions from a straight edge of the model the sketch is drawn on.
+    // The edge is fixed: it runs from point b (a Fixed point) along 'axis'.
+    EdgeDistance,   // dimension: distance of point a from the edge, square to it
+    EdgeAngle,      // dimension: angle between line 'entity' and the edge, degrees
 };
 
 // What kind of entity a constraint's 'entity' or 'entity2' field refers to.
@@ -95,12 +99,16 @@ struct SketchConstraint {
     // the direction of the first line round, bit 1 that of the second; the
     // angle is measured between the two directions.
     int sector = 0;
+    // EdgeDistance and EdgeAngle only: the edge of the model as a vector
+    // from its start (point b) to its end, in sketch coordinates.
+    Point2 axis;
 
     bool isDimension() const {
         return type == ConstraintType::Length || type == ConstraintType::Diameter ||
                type == ConstraintType::DistanceX || type == ConstraintType::DistanceY ||
                type == ConstraintType::Radius || type == ConstraintType::Distance ||
-               type == ConstraintType::LineDistance || type == ConstraintType::Angle;
+               type == ConstraintType::LineDistance || type == ConstraintType::Angle ||
+               type == ConstraintType::EdgeDistance || type == ConstraintType::EdgeAngle;
     }
 };
 
@@ -209,6 +217,14 @@ int angleSector(const Sketch& sketch, int line1, int line2, const Point2& near);
 // Where two lines meet, extended as far as needed. Nothing when they are
 // parallel or an index is out of range.
 std::optional<Point2> lineIntersection(const Sketch& sketch, int line1, int line2);
+std::optional<Point2> lineIntersection(const SketchLine& first, const SketchLine& second);
+int angleSector(const SketchLine& first, const SketchLine& second, const Point2& near);
+
+// The two lines an Angle or EdgeAngle dimension measures between; for an
+// EdgeAngle the second one is the edge of the model. False for any other
+// constraint or an index out of range.
+bool angleLines(const Sketch& sketch, const SketchConstraint& dimension, SketchLine& first,
+                SketchLine& second);
 
 // Scales the whole sketch about its origin: geometry, the values of its
 // length dimensions and where their texts sit. Angles stay as they are.
