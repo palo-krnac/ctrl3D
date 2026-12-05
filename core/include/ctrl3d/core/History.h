@@ -151,6 +151,26 @@ private:
     Component m_old;
 };
 
+// Replaces the components and mates of an assembly: adding or removing a
+// mate, moving components to where their mates put them, and so on.
+class SetAssemblyCommand final : public Command {
+public:
+    SetAssemblyCommand(std::vector<Component> components, std::vector<Mate> mates,
+                       std::string name = "Change assembly")
+        : m_components(std::move(components)), m_mates(std::move(mates)), m_name(std::move(name)) {}
+
+    std::string name() const override { return m_name; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    std::vector<Component> m_components;
+    std::vector<Mate> m_mates;
+    std::vector<Component> m_oldComponents;
+    std::vector<Mate> m_oldMates;
+    std::string m_name;
+};
+
 // Changes the material and colour of the part.
 class SetAppearanceCommand final : public Command {
 public:

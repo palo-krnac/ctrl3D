@@ -260,3 +260,34 @@ TEST_CASE("an agent can put an assembly together") {
     CHECK(doc["components"].size() == 2);
     CHECK(call(server, "get_model")["components"] == 2);
 }
+
+TEST_CASE("an agent can mate two components") {
+    Server server;
+    call(server, "new_assembly");
+    const json base = call(server, "add_component", {{"path", "/p/base.ctrl3d"}});
+    const json lid =
+        call(server, "add_component", {{"path", "/p/lid.ctrl3d"}, {"position", {5, 5, 80}}});
+    call(server, "set_component", {{"id", base["id"]}, {"fixed", true}});
+
+    json doc = call(server, "add_mate",
+                    {{"type", "Distance"},
+                     {"distance", 2.0},
+                     {"a", {{"component", base["id"]}, {"point", {0, 0, 10}}, {"direction", {0, 0, 1}}}},
+                     {"b", {{"component", lid["id"]}, {"point", {0, 0, 0}}, {"direction", {0, 0, -1}}}}});
+    REQUIRE(doc["mates"].size() == 1);
+    CHECK(doc["mates"][0]["name"] == "Distance1");
+    CHECK(doc["components"][1]["placement"][11].get<double>() == Catch::Approx(12.0).margin(1e-6));
+
+    // A second mate that contradicts the first is refused and changes nothing.
+    callExpectingToolError(
+        server, "add_mate",
+        {{"type", "Coincident"},
+         {"a", {{"component", base["id"]}, {"point", {0, 0, 10}}, {"direction", {0, 0, 1}}}},
+         {"b", {{"component", lid["id"]}, {"point", {0, 0, 0}}, {"direction", {0, 0, -1}}}}});
+    CHECK(call(server, "get_document")["mates"].size() == 1);
+
+    doc = call(server, "remove_mate", {{"id", doc["mates"][0]["id"]}});
+    CHECK(doc["mates"].empty());
+    doc = call(server, "undo");
+    CHECK(doc["mates"].size() == 1);
+}

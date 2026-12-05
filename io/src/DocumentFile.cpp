@@ -338,6 +338,35 @@ std::string toJson(const Document& document) {
             components.push_back(std::move(item));
         }
         root["components"] = std::move(components);
+        json mates = json::array();
+        const auto anchorJson = [](const core::MateAnchor& anchor) {
+            return json{{"component", anchor.component},
+                        {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
+                        {"point", anchor.point},
+                        {"direction", anchor.direction}};
+        };
+        for (const core::Mate& mate : document.mates()) {
+            json item = {{"id", mate.id},
+                         {"name", mate.name},
+                         {"type", mate.type == core::Mate::Type::Concentric ? "Concentric"
+                                  : mate.type == core::Mate::Type::Distance ? "Distance"
+                                                                            : "Coincident"},
+                         {"a", anchorJson(mate.a)},
+                         {"b", anchorJson(mate.b)}};
+            if (mate.type == core::Mate::Type::Distance) {
+                item["distance"] = mate.distance;
+            }
+            if (mate.aligned) {
+                item["aligned"] = true;
+            }
+            if (mate.suppressed) {
+                item["suppressed"] = true;
+            }
+            mates.push_back(std::move(item));
+        }
+        if (!mates.empty()) {
+            root["mates"] = std::move(mates);
+        }
     }
     const core::Appearance& appearance = document.appearance();
     if (!appearance.material.empty() || appearance.color != 0) {
@@ -404,8 +433,45 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 component.hidden = item.value("hidden", false);
                 components.push_back(std::move(component));
             }
-            if (!loaded.restoreComponents(std::move(components))) {
-                throw FormatError("two components share an id");
+            std::vector<core::Mate> mates;
+            const auto anchorFrom = [](const json& value) {
+                core::MateAnchor anchor;
+                anchor.component = value.at("component").get<core::ComponentId>();
+                anchor.kind = value.value("kind", std::string("Plane")) == "Axis"
+                                  ? core::MateAnchor::Kind::Axis
+                                  : core::MateAnchor::Kind::Plane;
+                const json point = value.value("point", json::array());
+                const json direction = value.value("direction", json::array());
+                if (!point.is_array() || point.size() != 3 || !direction.is_array() ||
+                    direction.size() != 3) {
+                    throw FormatError("a mate needs a point and a direction on each side");
+                }
+                for (std::size_t i = 0; i < 3; ++i) {
+                    anchor.point[i] = point[i].get<double>();
+                    anchor.direction[i] = direction[i].get<double>();
+                }
+                return anchor;
+            };
+            for (const json& item : root.value("mates", json::array())) {
+                core::Mate mate;
+                mate.id = item.at("id").get<core::MateId>();
+                mate.name = item.value("name", std::string());
+                const std::string kind = item.value("type", std::string("Coincident"));
+                mate.type = kind == "Concentric" ? core::Mate::Type::Concentric
+                            : kind == "Distance" ? core::Mate::Type::Distance
+                                                 : core::Mate::Type::Coincident;
+                mate.a = anchorFrom(item.at("a"));
+                mate.b = anchorFrom(item.at("b"));
+                mate.distance = item.value("distance", 0.0);
+                mate.aligned = item.value("aligned", false);
+                mate.suppressed = item.value("suppressed", false);
+                if (mate.id == 0) {
+                    throw FormatError("a mate has no id");
+                }
+                mates.push_back(std::move(mate));
+            }
+            if (!loaded.setAssembly(std::move(components), std::move(mates))) {
+                throw FormatError("two components or two mates share an id");
             }
         }
         if (root.contains("appearance") && root.at("appearance").is_object()) {

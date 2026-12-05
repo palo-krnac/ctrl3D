@@ -146,7 +146,13 @@ MainWindow::MainWindow(QWidget* parent)
             statusBar()->showMessage(tr("Vybraná skica. Vysunutie alebo Odobratie ju použije."));
         }
     });
+    connect(m_viewport, &Viewport::modelDragged, this, &MainWindow::dragComponent);
+    connect(m_viewport, &Viewport::modelDragFinished, this, &MainWindow::finishComponentDrag);
     connect(m_viewport, &Viewport::selectionChanged, this, [this] {
+        if (isAssembly() && m_pendingMate.active) {
+            pickForMate();
+            return;
+        }
         if (isAssembly()) {
             // A click on the model picks the component the face belongs to.
             const int face = m_viewport->selectedFace();
@@ -342,6 +348,16 @@ QWidget* MainWindow::buildRibbon() {
                    [this] { moveComponent(); });
     assemblyAction("rotate-360", tr("Otočiť"), tr("Otočiť vybraný komponent okolo jeho osi"),
                    [this] { rotateComponent(); });
+    assembly->addSeparator();
+    assemblyAction("relation-equal", tr("Zhodné"),
+                   tr("Väzba: dve rovné plochy na seba. Klikni na plochu jedného a potom druhého komponentu."),
+                   [this] { startMate(ctrl3d::core::Mate::Type::Coincident); });
+    assemblyAction("dimensions", tr("Vzdialenosť"),
+                   tr("Väzba: dve rovné plochy rovnobežne v zadanej vzdialenosti"),
+                   [this] { startMate(ctrl3d::core::Mate::Type::Distance); });
+    assemblyAction("relation-concentric", tr("Sústredné"),
+                   tr("Väzba: dve valcové plochy (čap a diera) na spoločnú os"),
+                   [this] { startMate(ctrl3d::core::Mate::Type::Concentric); });
     assembly->addSeparator();
     assemblyAction("eye", tr("Skryť / zobraziť"), tr("Skryť alebo znova zobraziť vybrané komponenty"),
                    [this] { toggleComponentFlag(true); });
@@ -1652,6 +1668,7 @@ void MainWindow::selectComponent(ctrl3d::core::ComponentId id) {
 
 void MainWindow::refreshComponentTree() {
     const std::vector<ctrl3d::core::ComponentId> previous = selectedComponents();
+    const std::vector<ctrl3d::core::MateId> previousMates = selectedMates();
     m_refreshing = true;
     m_tree->clear();
     m_items.clear();
@@ -1682,8 +1699,219 @@ void MainWindow::refreshComponentTree() {
             item->setSelected(true);
         }
     }
+    if (!m_document.mates().empty()) {
+        const std::vector<ctrl3d::core::MateId> chosenMates = previousMates;
+        auto* group = new QTreeWidgetItem(root);
+        group->setText(0, tr("Väzby"));
+        group->setIcon(0, Icons::get("binary-tree"));
+        group->setFlags(group->flags() & ~Qt::ItemIsSelectable);
+        const auto nameOf = [&](ctrl3d::core::ComponentId id) {
+            const ctrl3d::core::Component* component = m_document.findComponent(id);
+            return component != nullptr ? QString::fromStdString(component->name) : tr("?");
+        };
+        for (const ctrl3d::core::Mate& mate : m_document.mates()) {
+            auto* item = new QTreeWidgetItem(group);
+            QString kind;
+            switch (mate.type) {
+                case ctrl3d::core::Mate::Type::Coincident: kind = tr("Zhodné"); break;
+                case ctrl3d::core::Mate::Type::Distance:
+                    kind = tr("Vzdialenosť %1").arg(mate.distance, 0, 'f', 2);
+                    break;
+                case ctrl3d::core::Mate::Type::Concentric: kind = tr("Sústredné"); break;
+            }
+            item->setText(0, tr("%1: %2 – %3").arg(kind, nameOf(mate.a.component), nameOf(mate.b.component)));
+            item->setIcon(0, Icons::get(mate.type == ctrl3d::core::Mate::Type::Concentric
+                                            ? "relation-concentric"
+                                            : mate.type == ctrl3d::core::Mate::Type::Distance
+                                                  ? "dimensions" : "relation-equal"));
+            if (mate.suppressed) {
+                item->setForeground(0, Theme::disabled());
+            }
+            item->setData(0, Qt::UserRole + 2, QVariant::fromValue<qulonglong>(mate.id));
+            if (std::find(chosenMates.begin(), chosenMates.end(), mate.id) != chosenMates.end()) {
+                item->setSelected(true);
+            }
+        }
+        group->setExpanded(true);
+    }
     root->setExpanded(true);
     m_refreshing = false;
+}
+
+// ---------------------------------------------------------------------------
+// Mates
+
+std::vector<ctrl3d::core::MateId> MainWindow::selectedMates() const {
+    std::vector<ctrl3d::core::MateId> ids;
+    if (m_tree == nullptr) {
+        return ids;
+    }
+    for (const QTreeWidgetItem* item : m_tree->selectedItems()) {
+        const QVariant value = item->data(0, Qt::UserRole + 2);
+        if (value.isValid()) {
+            ids.push_back(static_cast<ctrl3d::core::MateId>(value.toULongLong()));
+        }
+    }
+    return ids;
+}
+
+bool MainWindow::applyAssembly(std::vector<ctrl3d::core::Component> components,
+                               std::vector<ctrl3d::core::Mate> mates,
+                               ctrl3d::core::ComponentId held, const char* name) {
+    std::string error;
+    if (!ctrl3d::core::solveMates(components, mates, held, &error)) {
+        statusBar()->showMessage(
+            tr("Väzby to nedovolia: komponenty sa nedajú uložiť tak, aby všetky väzby platili."), 8000);
+        return false;
+    }
+    return execute(std::make_unique<ctrl3d::core::SetAssemblyCommand>(std::move(components),
+                                                                      std::move(mates), name));
+}
+
+// The plane or axis of the face selected in the view, in the coordinates of
+// the component it belongs to.
+std::optional<ctrl3d::core::MateAnchor> MainWindow::anchorOfSelectedFace() {
+    const int face = m_viewport->selectedFace();
+    if (face < 0 || face >= static_cast<int>(m_faceComponent.size())) {
+        return std::nullopt;
+    }
+    std::optional<ctrl3d::core::MateAnchor> anchor = ctrl3d::geom::faceAnchor(m_viewport->mesh(), face);
+    const ctrl3d::core::Component* component =
+        m_document.findComponent(m_faceComponent[static_cast<std::size_t>(face)]);
+    if (!anchor || component == nullptr) {
+        return std::nullopt;
+    }
+    const ctrl3d::core::Transform inverse = component->placement.inverse();
+    const std::array<double, 3> tip = {anchor->point[0] + anchor->direction[0],
+                                       anchor->point[1] + anchor->direction[1],
+                                       anchor->point[2] + anchor->direction[2]};
+    const std::array<double, 3> point = inverse.apply(anchor->point);
+    const std::array<double, 3> end = inverse.apply(tip);
+    anchor->component = component->id;
+    anchor->point = point;
+    anchor->direction = {end[0] - point[0], end[1] - point[1], end[2] - point[2]};
+    return anchor;
+}
+
+void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
+    if (!isAssembly()) {
+        return;
+    }
+    if (m_pendingMate.active && m_pendingMate.type == type) {
+        m_pendingMate = {};
+        statusBar()->showMessage(tr("Väzba zrušená."), 3000);
+        return;
+    }
+    m_pendingMate = {};
+    m_pendingMate.active = true;
+    m_pendingMate.type = type;
+    // A face that is already selected is the first one.
+    if (m_viewport->hasSelectedFace()) {
+        pickForMate();
+        if (!m_pendingMate.active || m_pendingMate.first) {
+            return;
+        }
+    }
+    statusBar()->showMessage(type == ctrl3d::core::Mate::Type::Concentric
+                                 ? tr("Sústredné: klikni na valcovú plochu prvého komponentu.")
+                                 : tr("Klikni na rovnú plochu prvého komponentu."));
+}
+
+void MainWindow::pickForMate() {
+    using ctrl3d::core::Mate;
+    using ctrl3d::core::MateAnchor;
+    const std::optional<MateAnchor> anchor = anchorOfSelectedFace();
+    const bool round = m_pendingMate.type == Mate::Type::Concentric;
+    if (!anchor || (anchor->kind == MateAnchor::Kind::Axis) != round) {
+        statusBar()->showMessage(round ? tr("Sústredné potrebuje valcovú plochu (dieru alebo čap).")
+                                       : tr("Táto väzba potrebuje rovnú plochu."),
+                                 6000);
+        return;
+    }
+    if (!m_pendingMate.first) {
+        m_pendingMate.first = anchor;
+        statusBar()->showMessage(tr("Teraz klikni na plochu druhého komponentu."));
+        return;
+    }
+    if (anchor->component == m_pendingMate.first->component) {
+        statusBar()->showMessage(tr("Druhá plocha musí byť na inom komponente."), 6000);
+        return;
+    }
+    Mate mate;
+    mate.type = m_pendingMate.type;
+    mate.a = *m_pendingMate.first;
+    mate.b = *anchor;
+    if (mate.type == Mate::Type::Distance) {
+        bool accepted = false;
+        mate.distance = QInputDialog::getDouble(this, tr("Vzdialenosť"), tr("Vzdialenosť plôch (mm):"),
+                                                10.0, 0.0, 1000000.0, 3, &accepted);
+        if (!accepted) {
+            m_pendingMate = {};
+            return;
+        }
+    }
+    m_pendingMate = {};
+    std::vector<Mate> mates = m_document.mates();
+    mates.push_back(mate);
+    // The component clicked second comes to the first one.
+    if (applyAssembly(m_document.components(), std::move(mates), mate.a.component, "Add mate")) {
+        statusBar()->showMessage(tr("Väzba pridaná. Otočiť alebo zmeniť ju možno v paneli Parametre."), 6000);
+    }
+}
+
+// Dragging a component with the mouse: it follows the cursor across the
+// screen as far as its mates allow, and what is mated to it follows.
+void MainWindow::dragComponent(const QVector3D& offset) {
+    if (!isAssembly() || m_pendingMate.active) {
+        return;
+    }
+    if (m_dragged == 0) {
+        const int face = m_viewport->selectedFace();
+        if (face < 0 || face >= static_cast<int>(m_faceComponent.size())) {
+            return;
+        }
+        const ctrl3d::core::Component* component =
+            m_document.findComponent(m_faceComponent[static_cast<std::size_t>(face)]);
+        if (component == nullptr || component->fixed) {
+            return;
+        }
+        m_dragged = component->id;
+        m_dragStart = m_document.components();
+        m_dragNow = m_dragStart;
+    }
+    std::vector<ctrl3d::core::Component> moved = m_dragStart;
+    for (ctrl3d::core::Component& component : moved) {
+        if (component.id == m_dragged) {
+            component.placement.m[3] += offset.x();
+            component.placement.m[7] += offset.y();
+            component.placement.m[11] += offset.z();
+        }
+    }
+    if (!ctrl3d::core::solveMates(moved, m_document.mates(), m_dragged)) {
+        return;  // stay at the last place that held
+    }
+    m_dragNow = std::move(moved);
+    // Show it without touching the document yet.
+    Document preview = m_document;
+    preview.setAssembly(m_dragNow, m_document.mates());
+    if (m_assemblyBuilder) {
+        m_viewport->updateMesh(m_assemblyBuilder->build(preview, m_settings.meshQuality()).mesh);
+    }
+}
+
+void MainWindow::finishComponentDrag() {
+    if (m_dragged == 0) {
+        return;
+    }
+    m_dragged = 0;
+    std::vector<ctrl3d::core::Component> result = std::move(m_dragNow);
+    m_dragStart.clear();
+    m_dragNow.clear();
+    if (result == m_document.components()) {
+        return;
+    }
+    execute(std::make_unique<ctrl3d::core::SetAssemblyCommand>(std::move(result), m_document.mates(),
+                                                               "Drag component"));
 }
 
 void MainWindow::insertComponents() {
@@ -1759,7 +1987,13 @@ void MainWindow::moveComponent() {
     moved.placement.m[3] += offsets[0]->value();
     moved.placement.m[7] += offsets[1]->value();
     moved.placement.m[11] += offsets[2]->value();
-    execute(std::make_unique<ctrl3d::core::SetComponentCommand>(moved.id, moved));
+    std::vector<ctrl3d::core::Component> components = m_document.components();
+    for (ctrl3d::core::Component& each : components) {
+        if (each.id == moved.id) {
+            each = moved;
+        }
+    }
+    applyAssembly(std::move(components), m_document.mates(), moved.id, "Move component");
 }
 
 void MainWindow::rotateComponent() {
@@ -1807,7 +2041,13 @@ void MainWindow::rotateComponent() {
     turned.placement.m[3] = x;
     turned.placement.m[7] = y;
     turned.placement.m[11] = z;
-    execute(std::make_unique<ctrl3d::core::SetComponentCommand>(turned.id, turned));
+    std::vector<ctrl3d::core::Component> components = m_document.components();
+    for (ctrl3d::core::Component& each : components) {
+        if (each.id == turned.id) {
+            each = turned;
+        }
+    }
+    applyAssembly(std::move(components), m_document.mates(), turned.id, "Rotate component");
 }
 
 void MainWindow::toggleComponentFlag(bool hidden) {
@@ -1860,6 +2100,55 @@ void MainWindow::componentProperties() {
     const auto later = [this](std::function<void()> change) {
         QMetaObject::invokeMethod(this, std::move(change), Qt::QueuedConnection);
     };
+    // A selected mate: its kind, distance, facing and whether it is in force.
+    const std::vector<ctrl3d::core::MateId> chosenMates = selectedMates();
+    if (chosenMates.size() == 1 && selectedComponents().empty()) {
+        const ctrl3d::core::Mate* mate = m_document.findMate(chosenMates.front());
+        if (mate == nullptr) {
+            return;
+        }
+        const ctrl3d::core::MateId mateId = mate->id;
+        note(QString::fromStdString(mate->name));
+        const auto change = [this, later, mateId](std::function<void(ctrl3d::core::Mate&)> edit) {
+            later([this, mateId, edit] {
+                std::vector<ctrl3d::core::Mate> mates = m_document.mates();
+                for (ctrl3d::core::Mate& each : mates) {
+                    if (each.id == mateId) {
+                        edit(each);
+                    }
+                }
+                if (mates == m_document.mates() ||
+                    !applyAssembly(m_document.components(), std::move(mates), 0, "Change mate")) {
+                    updateProperties();
+                }
+            });
+        };
+        if (mate->type == ctrl3d::core::Mate::Type::Distance) {
+            QDoubleSpinBox* spin = makeSpin(std::max(mate->distance, 0.001), parent);
+            spin->setRange(0.0, 1e6);
+            spin->setValue(mate->distance);
+            m_properties->addRow(tr("Vzdialenosť:"), spin);
+            connect(spin, &QDoubleSpinBox::valueChanged, this, [change](double value) {
+                change([value](ctrl3d::core::Mate& each) { each.distance = value; });
+            });
+        }
+        if (mate->type != ctrl3d::core::Mate::Type::Concentric) {
+            auto* aligned = new QCheckBox(tr("Otočiť (plochy rovnakým smerom)"), parent);
+            aligned->setChecked(mate->aligned);
+            m_properties->addRow(aligned);
+            connect(aligned, &QCheckBox::toggled, this, [change](bool on) {
+                change([on](ctrl3d::core::Mate& each) { each.aligned = on; });
+            });
+        }
+        auto* suppressed = new QCheckBox(tr("Potlačiť väzbu"), parent);
+        suppressed->setChecked(mate->suppressed);
+        m_properties->addRow(suppressed);
+        connect(suppressed, &QCheckBox::toggled, this, [change](bool on) {
+            change([on](ctrl3d::core::Mate& each) { each.suppressed = on; });
+        });
+        return;
+    }
+
     const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
     const ctrl3d::core::Component* component =
         chosen.size() == 1 ? m_document.findComponent(chosen.front()) : nullptr;
@@ -1889,9 +2178,15 @@ void MainWindow::componentProperties() {
                 if (current == nullptr || current->placement.m[slot] == value) {
                     return;
                 }
-                ctrl3d::core::Component moved = *current;
-                moved.placement.m[slot] = value;
-                execute(std::make_unique<ctrl3d::core::SetComponentCommand>(id, moved));
+                std::vector<ctrl3d::core::Component> components = m_document.components();
+                for (ctrl3d::core::Component& each : components) {
+                    if (each.id == id) {
+                        each.placement.m[slot] = value;
+                    }
+                }
+                if (!applyAssembly(std::move(components), m_document.mates(), id, "Move component")) {
+                    updateProperties();  // back to the value that holds
+                }
             });
         });
     }
@@ -1998,14 +2293,31 @@ void MainWindow::deleteSelected() {
 
     if (isAssembly()) {
         const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
-        if (chosen.empty()) {
-            statusBar()->showMessage(tr("Vyber komponent v strome alebo na modeli."), 4000);
+        const std::vector<ctrl3d::core::MateId> chosenMates = selectedMates();
+        if (chosen.empty() && chosenMates.empty()) {
+            statusBar()->showMessage(tr("Vyber komponent alebo väzbu v strome."), 4000);
             return;
         }
-        for (const ctrl3d::core::ComponentId id : chosen) {
-            m_history.execute(m_document, std::make_unique<ctrl3d::core::RemoveComponentCommand>(id));
+        // A removed component takes its mates with it.
+        const auto gone = [&](ctrl3d::core::ComponentId id) {
+            return std::find(chosen.begin(), chosen.end(), id) != chosen.end();
+        };
+        std::vector<ctrl3d::core::Component> components;
+        for (const ctrl3d::core::Component& component : m_document.components()) {
+            if (!gone(component.id)) {
+                components.push_back(component);
+            }
         }
-        refreshAll();
+        std::vector<ctrl3d::core::Mate> mates;
+        for (const ctrl3d::core::Mate& mate : m_document.mates()) {
+            const bool chosenMate =
+                std::find(chosenMates.begin(), chosenMates.end(), mate.id) != chosenMates.end();
+            if (!chosenMate && !gone(mate.a.component) && !gone(mate.b.component)) {
+                mates.push_back(mate);
+            }
+        }
+        execute(std::make_unique<ctrl3d::core::SetAssemblyCommand>(std::move(components),
+                                                                   std::move(mates), "Remove"));
         return;
     }
     const std::vector<FeatureId> ids = selectedFeatures();
