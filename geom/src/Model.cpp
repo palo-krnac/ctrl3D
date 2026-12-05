@@ -430,6 +430,29 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document) {
             continue;
         }
 
+        if (feature.type == core::FeatureType::Draft) {
+            const double degrees = param(feature, kParamAngle, 0.0);
+            const int neutral = static_cast<int>(std::lround(param(feature, kParamNeutral, -1.0)));
+            if (std::abs(degrees) < 1e-9 || std::abs(degrees) > 80.0) {
+                fail("the angle must be between 0 and 80 degrees, either way");
+            } else if (neutral < 0) {
+                fail("needs a flat face to start from");
+            } else if (result.shape.isNull()) {
+                fail("there is no body yet");
+            } else {
+                const Shape tilted = kernel.draft(result.shape, feature.faces, neutral,
+                                                  degrees * 3.14159265358979323846 / 180.0);
+                if (tilted.isNull()) {
+                    fail(kernel.isExact() ? "the kernel could not tilt the faces; the face to start "
+                                            "from must be flat and the others must stand on it"
+                                          : noKernel);
+                } else {
+                    result.shape = tilted;
+                }
+            }
+            continue;
+        }
+
         if (feature.type == core::FeatureType::Shell) {
             const double thickness = param(feature, kParamThickness, 0.0);
             if (thickness <= 0.0) {

@@ -51,6 +51,9 @@ inline constexpr const char* kParamOutward = "outward";
 // counterbore, "headAngle" of the countersink in degrees (90 by default).
 // "flip" drills the other way.
 inline constexpr const char* kParamRuled = "ruled";  // Loft
+// Draft: "angle" in degrees and "neutral", the id of the flat face the
+// tilted faces rise from; feature.faces lists the faces (empty: all sides).
+inline constexpr const char* kParamNeutral = "neutral";
 inline constexpr const char* kParamDiameter = "diameter";
 inline constexpr const char* kParamHoleType = "holeType";
 inline constexpr const char* kParamHeadDiameter = "headDiameter";
@@ -80,6 +83,7 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //   Loft     feature.sketches: the sections in order; "ruled" = 1 joins them
 //            with straight faces; "cut" = 1 removes the solid
 //   Hole     a bore, counterbore or countersink at every circle of its sketch
+//   Draft    tilts feature.faces by "angle" from the face "neutral"
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 BuildResult buildModel(Kernel& kernel, const core::Document& document);
