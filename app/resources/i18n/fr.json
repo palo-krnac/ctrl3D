@@ -448,5 +448,18 @@
  "Straight faces between the sections": "Faces droites entre les sections",
  "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Lissage : sélectionnez dans l'arbre au moins deux esquisses à profil fermé, dans l'ordre où elles se suivent (Maj en ajoute d'autres).",
  "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Balayage : sélectionnez dans l'arbre l'esquisse au profil fermé et l'esquisse de la trajectoire (la seconde avec Maj).",
- "The path must be one chain of lines and arcs that follow one another.": "La trajectoire doit être une seule chaîne de lignes et d'arcs qui se suivent."
+ "The path must be one chain of lines and arcs that follow one another.": "La trajectoire doit être une seule chaîne de lignes et d'arcs qui se suivent.",
+ "Slot": "Rainure",
+ "Slot: click the two centres, then set the width": "Rainure : cliquez les deux centres, puis fixez la largeur",
+ "Offset": "Décalage",
+ "Offset: a copy of the closed outline the selected line, arc or circle belongs to, a given distance outside or inside it": "Décalage : copie du contour fermé auquel appartient la ligne, l'arc ou le cercle sélectionné, à une distance donnée vers l'extérieur ou l'intérieur",
+ "Mirror Sketch": "Symétrie d'esquisse",
+ "Mirror everything in the sketch about the selected line": "Créer la symétrie de toute l'esquisse par rapport à la ligne sélectionnée",
+ "Construction Line": "Ligne de construction",
+ "Turn the selected lines into construction lines, which are not part of a profile, or back": "Transformer les lignes sélectionnées en lignes de construction, qui ne font pas partie d'un profil, ou l'inverse",
+ "Mirror: with the Select tool click the line to mirror about, usually a construction line.": "Symétrie : avec l'outil Sélection, cliquez la ligne servant d'axe, en général une ligne de construction.",
+ "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Décalage : avec l'outil Sélection, cliquez une ligne, un arc ou un cercle d'un contour fermé.",
+ "What is selected is not part of a closed outline.": "La sélection ne fait pas partie d'un contour fermé.",
+ "Distance (mm, negative = inwards):": "Distance (mm, négative = vers l'intérieur) :",
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Le contour ne peut pas être décalé aussi loin, ou il a un angle vif au niveau d'un arc."
 }

@@ -448,5 +448,18 @@
  "Straight faces between the sections": "Sík lapok a metszetek között",
  "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Átmenet: válasszon ki a fában legalább két zárt profilú vázlatot abban a sorrendben, ahogyan egymást követik (a Shift továbbiakat ad hozzá).",
  "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Söprés: válassza ki a fában a zárt profilú vázlatot és a pálya vázlatát (a másodikat Shifttel).",
- "The path must be one chain of lines and arcs that follow one another.": "A pályának egyetlen, egymáshoz csatlakozó vonalakból és ívekből álló láncnak kell lennie."
+ "The path must be one chain of lines and arcs that follow one another.": "A pályának egyetlen, egymáshoz csatlakozó vonalakból és ívekből álló láncnak kell lennie.",
+ "Slot": "Horony",
+ "Slot: click the two centres, then set the width": "Horony: kattintson a két középpontra, majd adja meg a szélességet",
+ "Offset": "Eltolás",
+ "Offset: a copy of the closed outline the selected line, arc or circle belongs to, a given distance outside or inside it": "Eltolás: annak a zárt körvonalnak a másolata, amelyhez a kijelölt vonal, ív vagy kör tartozik, megadott távolságra kifelé vagy befelé",
+ "Mirror Sketch": "Vázlat tükrözése",
+ "Mirror everything in the sketch about the selected line": "A vázlat minden elemének tükrözése a kijelölt vonalra",
+ "Construction Line": "Szerkesztővonal",
+ "Turn the selected lines into construction lines, which are not part of a profile, or back": "A kijelölt vonalak szerkesztővonallá alakítása (ezek nem részei a profilnak), vagy vissza",
+ "Mirror: with the Select tool click the line to mirror about, usually a construction line.": "Tükrözés: a Kijelölés eszközzel kattintson arra a vonalra, amelyre tükrözni kell; ez általában szerkesztővonal.",
+ "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Eltolás: a Kijelölés eszközzel kattintson egy zárt körvonal vonalára, ívére vagy körére.",
+ "What is selected is not part of a closed outline.": "A kijelölt elem nem része zárt körvonalnak.",
+ "Distance (mm, negative = inwards):": "Távolság (mm, negatív = befelé):",
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "A körvonal nem tolható el ennyire, vagy éles sarka van egy ívnél."
 }

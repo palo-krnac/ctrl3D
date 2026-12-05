@@ -448,5 +448,18 @@
  "Straight faces between the sections": "Proste ściany między przekrojami",
  "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Wyciągnięcie po profilach: wybierz w drzewie co najmniej dwa szkice z zamkniętym profilem, w kolejności, w jakiej następują (Shift dodaje kolejne).",
  "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Wyciągnięcie po ścieżce: wybierz w drzewie szkic z zamkniętym profilem i szkic ze ścieżką (drugi z Shiftem).",
- "The path must be one chain of lines and arcs that follow one another.": "Ścieżka musi być jednym łańcuchem łączących się kolejno linii i łuków."
+ "The path must be one chain of lines and arcs that follow one another.": "Ścieżka musi być jednym łańcuchem łączących się kolejno linii i łuków.",
+ "Slot": "Rowek",
+ "Slot: click the two centres, then set the width": "Rowek: kliknij dwa środki, potem określ szerokość",
+ "Offset": "Odsunięcie",
+ "Offset: a copy of the closed outline the selected line, arc or circle belongs to, a given distance outside or inside it": "Odsunięcie: kopia zamkniętego konturu, do którego należy wybrana linia, łuk lub okrąg, w podanej odległości na zewnątrz lub do środka",
+ "Mirror Sketch": "Odbij szkic",
+ "Mirror everything in the sketch about the selected line": "Odbij wszystko w szkicu względem wybranej linii",
+ "Construction Line": "Linia konstrukcyjna",
+ "Turn the selected lines into construction lines, which are not part of a profile, or back": "Zamień wybrane linie na konstrukcyjne, które nie należą do profilu, albo z powrotem",
+ "Mirror: with the Select tool click the line to mirror about, usually a construction line.": "Lustro: narzędziem Wybór kliknij linię, względem której ma nastąpić odbicie, zwykle konstrukcyjną.",
+ "Offset: with the Select tool click a line, arc or circle of a closed outline.": "Odsunięcie: narzędziem Wybór kliknij linię, łuk lub okrąg zamkniętego konturu.",
+ "What is selected is not part of a closed outline.": "Wybrany element nie należy do zamkniętego konturu.",
+ "Distance (mm, negative = inwards):": "Odległość (mm, ujemna = do środka):",
+ "The outline cannot be offset that far, or it has a sharp corner at an arc.": "Konturu nie można odsunąć tak daleko albo ma ostry narożnik przy łuku."
 }

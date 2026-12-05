@@ -114,6 +114,9 @@ private:
     void addReferencePlane();
     void addShell();
     void addHole();
+    void toggleConstruction();
+    void mirrorSketch();
+    void offsetSketch();
     void addSweepOrLoft(bool loft);
     bool askHole(std::map<std::string, double>& params);
     void measureSelection();
@@ -232,6 +235,7 @@ private:
     QAction* m_circleAction = nullptr;
     QAction* m_arcAction = nullptr;
     QAction* m_trimAction = nullptr;
+    QAction* m_slotAction = nullptr;
     QAction* m_dimensionAction = nullptr;
 
     struct IconAction {

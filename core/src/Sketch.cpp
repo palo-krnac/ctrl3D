@@ -527,7 +527,7 @@ std::vector<Loop> findLoops(const Sketch& sketch, double tolerance) {
     };
     std::vector<Segment> segments;
     for (const SketchLine& line : sketch.lines) {
-        if (!near(line.a, line.b, tolerance)) {
+        if (!line.construction && !near(line.a, line.b, tolerance)) {
             segments.push_back({line.a, line.b, {}});
         }
     }
@@ -651,7 +651,9 @@ std::optional<Path> findPath(const Sketch& sketch, const Point2& near, double to
     };
     std::vector<Piece> pieces;
     for (const SketchLine& line : sketch.lines) {
-        pieces.push_back({line.a, line.b, false, {}});
+        if (!line.construction) {
+            pieces.push_back({line.a, line.b, false, {}});
+        }
     }
     for (const SketchArc& arc : sketch.arcs) {
         pieces.push_back({arc.a, arc.b, true, arc.center});  // counter-clockwise from a to b
