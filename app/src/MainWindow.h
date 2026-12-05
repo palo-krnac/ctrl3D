@@ -121,6 +121,14 @@ private:
     // Several documents can be open, one per tab. The members above belong to
     // the document of the current tab; the others wait here.
     struct OpenDocument {
+        OpenDocument() = default;
+        // Move only: the undo history cannot be copied. Spelled out so that
+        // std::vector moves the slots instead of trying to copy them.
+        OpenDocument(OpenDocument&&) noexcept = default;
+        OpenDocument& operator=(OpenDocument&&) noexcept = default;
+        OpenDocument(const OpenDocument&) = delete;
+        OpenDocument& operator=(const OpenDocument&) = delete;
+
         ctrl3d::core::Document document;
         ctrl3d::core::History history;
         QString path;
