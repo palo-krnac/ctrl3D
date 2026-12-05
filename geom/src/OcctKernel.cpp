@@ -11,6 +11,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepTools.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -589,6 +590,25 @@ public:
             if (shape.isNull()) {
                 return {};
             }
+            m_imports.emplace(path, shape);
+            return shape;
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape importBrep(const std::string& path) override {
+        const auto cached = m_imports.find(path);
+        if (cached != m_imports.end()) {
+            return cached->second;
+        }
+        try {
+            TopoDS_Shape read;
+            BRep_Builder builder;
+            if (!BRepTools::Read(read, path.c_str(), builder) || read.IsNull()) {
+                return {};
+            }
+            const Shape shape = wrap(read);
             m_imports.emplace(path, shape);
             return shape;
         } catch (const Standard_Failure&) {
