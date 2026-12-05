@@ -369,13 +369,14 @@ std::string toJson(const Document& document) {
         for (const core::Mate& mate : document.mates()) {
             json item = {{"id", mate.id},
                          {"name", mate.name},
-                         {"type", mate.type == core::Mate::Type::Concentric ? "Concentric"
-                                  : mate.type == core::Mate::Type::Distance ? "Distance"
-                                                                            : "Coincident"},
+                         {"type", core::toString(mate.type)},
                          {"a", anchorJson(mate.a)},
                          {"b", anchorJson(mate.b)}};
             if (mate.type == core::Mate::Type::Distance) {
                 item["distance"] = mate.distance;
+            }
+            if (mate.type == core::Mate::Type::Angle) {
+                item["angle"] = mate.angle;
             }
             if (mate.aligned) {
                 item["aligned"] = true;
@@ -478,9 +479,10 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 mate.id = item.at("id").get<core::MateId>();
                 mate.name = item.value("name", std::string());
                 const std::string kind = item.value("type", std::string("Coincident"));
-                mate.type = kind == "Concentric" ? core::Mate::Type::Concentric
-                            : kind == "Distance" ? core::Mate::Type::Distance
-                                                 : core::Mate::Type::Coincident;
+                if (!core::mateTypeFromString(kind, mate.type)) {
+                    throw FormatError("unknown mate type '" + kind + "'");
+                }
+                mate.angle = item.value("angle", 0.0);
                 mate.a = anchorFrom(item.at("a"));
                 mate.b = anchorFrom(item.at("b"));
                 mate.distance = item.value("distance", 0.0);

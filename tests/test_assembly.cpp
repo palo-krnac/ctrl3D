@@ -33,6 +33,13 @@ public:
         return triangle();
     }
     geom::Shape transformed(const geom::Shape& s, const core::Transform&) override { return s; }
+    geom::Shape compound(const std::vector<geom::Shape>& shapes) override {
+        ++compounds;
+        compoundSizes.push_back(static_cast<int>(shapes.size()));
+        return shapes.empty() ? geom::Shape() : triangle();
+    }
+    int compounds = 0;
+    std::vector<int> compoundSizes;
     geom::Shape fuse(const geom::Shape& a, const geom::Shape& b) override { return a.isNull() ? b : a; }
     geom::Shape cut(const geom::Shape& a, const geom::Shape&) override { return a; }
     geom::Shape fillet(const geom::Shape& s, const std::vector<int>&, double) override { return s; }
@@ -208,6 +215,17 @@ TEST_CASE("an assembly places every instance of a part and loads the file once")
     REQUIRE(result.errors.size() == 1);
     CHECK(result.errors[0].find("no such file") != std::string::npos);
     CHECK(result.mesh.indices.size() == 9);
+
+    // For export: the three visible solids side by side, the missing one reported.
+    std::vector<std::string> problems;
+    const geom::Shape solids = builder.solids(assembly, problems);
+    CHECK_FALSE(solids.isNull());
+    REQUIRE_FALSE(kernel.compoundSizes.empty());
+    CHECK(kernel.compoundSizes.back() == 3);
+    CHECK(problems.size() == 1);
+    CHECK(loads == 3);  // nothing was read again for it
+    Document empty(DocumentType::Assembly, "Empty");
+    CHECK(builder.solids(empty, problems).isNull());
 }
 
 TEST_CASE("a sub-assembly is placed as a whole and an assembly inside itself is refused") {
@@ -529,4 +547,52 @@ TEST_CASE("mates are saved with the assembly and undone with one step") {
     history.redo(assembly);
     CHECK(assembly.mates().size() == 1);
     CHECK(assembly.mates()[0].name == "Distance1");
+}
+
+TEST_CASE("parallel, perpendicular and angle mates only turn a component") {
+    // The direction that part 2's Z axis points in after solving.
+    const auto axisOf = [](const Transform& t) {
+        return std::array<double, 3>{t.m[2], t.m[6], t.m[10]};
+    };
+    const auto start = [] {
+        return std::vector<Component>{
+            free(1, Transform{}, true),
+            free(2, Transform::translation(30, 5, 80) * Transform::rotation(1, 0, 0, 0.4))};
+    };
+    Mate mate;
+    mate.a = plane(1, {0, 0, 10}, {0, 0, 1});
+    mate.b = plane(2, {0, 0, 0}, {0, 0, 1});
+    std::string error;
+
+    std::vector<Component> components = start();
+    mate.type = Mate::Type::Parallel;
+    REQUIRE(solveMates(components, {mate}, 0, &error));
+    CHECK(std::abs(axisOf(components[1].placement)[2]) == Approx(1.0).margin(1e-6));
+    // It turned where it was: its origin did not move.
+    CHECK(components[1].placement.m[3] == Approx(30.0).margin(1e-6));
+    CHECK(components[1].placement.m[11] == Approx(80.0).margin(1e-6));
+
+    components = start();
+    mate.type = Mate::Type::Perpendicular;
+    REQUIRE(solveMates(components, {mate}, 0, &error));
+    CHECK(axisOf(components[1].placement)[2] == Approx(0.0).margin(1e-6));
+
+    components = start();
+    mate.type = Mate::Type::Angle;
+    mate.angle = 30.0;
+    REQUIRE(solveMates(components, {mate}, 0, &error));
+    CHECK(axisOf(components[1].placement)[2] == Approx(std::cos(30.0 * 3.14159265358979 / 180.0)).margin(1e-6));
+
+    // Starting exactly in line, where there is no telling which way to tip.
+    components = {free(1, Transform{}, true), free(2, Transform::translation(0, 0, 50))};
+    mate.type = Mate::Type::Perpendicular;
+    REQUIRE(solveMates(components, {mate}, 0, &error));
+    CHECK(axisOf(components[1].placement)[2] == Approx(0.0).margin(1e-6));
+
+    // The names used in files.
+    Mate::Type type = Mate::Type::Coincident;
+    REQUIRE(mateTypeFromString("Angle", type));
+    CHECK(type == Mate::Type::Angle);
+    CHECK(std::string(toString(Mate::Type::Perpendicular)) == "Perpendicular");
+    CHECK_FALSE(mateTypeFromString("Welded", type));
 }

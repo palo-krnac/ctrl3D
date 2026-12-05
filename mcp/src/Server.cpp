@@ -175,11 +175,11 @@ struct Server::Impl {
     static json mateJson(const core::Mate& mate) {
         return {{"id", mate.id},
                 {"name", mate.name},
-                {"type", mate.type == core::Mate::Type::Concentric ? "Concentric"
-                         : mate.type == core::Mate::Type::Distance ? "Distance" : "Coincident"},
+                {"type", core::toString(mate.type)},
                 {"a", anchorJson(mate.a)},
                 {"b", anchorJson(mate.b)},
                 {"distance", mate.distance},
+                {"angle", mate.angle},
                 {"aligned", mate.aligned},
                 {"suppressed", mate.suppressed}};
     }
@@ -1159,15 +1159,19 @@ struct Server::Impl {
         add("add_mate",
             "Adds a mate between two components and moves the free ones so that it holds. "
             "'type' is Coincident (two flat faces in one plane, facing each other), Distance "
-            "(the same, 'distance' mm apart) or Concentric (two round faces on one axis). Each "
+            "(the same, 'distance' mm apart), Concentric (two round faces on one axis), or one "
+            "that only turns: Parallel, Perpendicular, or Angle ('angle' degrees between the two "
+            "directions, 0..180). Each "
             "side gives the component id and, in the component's own coordinates, a point and "
             "a direction: the outward normal of the flat face, or the direction of the axis. "
             "'aligned' makes flat faces look the same way. Fails when the mates cannot all "
             "hold. Undoable.",
-            objectSchema({{"type", {{"type", "string"}, {"enum", {"Coincident", "Distance", "Concentric"}}}},
+            objectSchema({{"type", {{"type", "string"}, {"enum", {"Coincident", "Distance", "Concentric", "Parallel",
+                                                              "Perpendicular", "Angle"}}}},
                           {"a", {{"type", "object"}}},
                           {"b", {{"type", "object"}}},
                           {"distance", {{"type", "number"}}},
+                          {"angle", {{"type", "number"}}},
                           {"aligned", {{"type", "boolean"}}}},
                          {"type", "a", "b"}),
             [this](const json& args) {
@@ -1176,14 +1180,16 @@ struct Server::Impl {
                 }
                 const std::string type = args.value("type", std::string());
                 core::Mate mate;
-                if (type == "Coincident") {
-                    mate.type = core::Mate::Type::Coincident;
-                } else if (type == "Distance") {
-                    mate.type = core::Mate::Type::Distance;
-                } else if (type == "Concentric") {
-                    mate.type = core::Mate::Type::Concentric;
-                } else {
-                    throw ParamError("'type' must be Coincident, Distance or Concentric");
+                if (!core::mateTypeFromString(type, mate.type)) {
+                    throw ParamError("'type' must be Coincident, Distance, Concentric, Parallel, "
+                                     "Perpendicular or Angle");
+                }
+                if (mate.type == core::Mate::Type::Angle) {
+                    if (!args.contains("angle") || !args["angle"].is_number() ||
+                        args["angle"].get<double>() < 0.0 || args["angle"].get<double>() > 180.0) {
+                        throw ParamError("'angle' must be between 0 and 180 degrees");
+                    }
+                    mate.angle = args["angle"].get<double>();
                 }
                 const auto kind = mate.type == core::Mate::Type::Concentric
                                       ? core::MateAnchor::Kind::Axis : core::MateAnchor::Kind::Plane;
@@ -1292,7 +1298,8 @@ struct Server::Impl {
 
         add("export_step",
             "Writes the current body (rebuilt by get_model, extrude, cut, fillet, chamfer; or "
-            "made by make_box) to a STEP file. Needs an exact kernel.",
+            "made by make_box) to a STEP file. In an assembly, writes every visible component "
+            "as a solid in its place, in one file. Needs an exact kernel.",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
                          {"path"}),
             [this](const json& args) {
@@ -1300,13 +1307,24 @@ struct Server::Impl {
                     args["path"].get<std::string>().empty()) {
                     throw ParamError("'path' must be a non-empty string");
                 }
-                if (shape.isNull()) {
-                    throw ToolError("There is no shape to export. Call make_box first.");
-                }
                 if (!kernel->isExact()) {
                     throw ToolError("This build has no exact kernel (built without Open CASCADE)");
                 }
                 const std::string path = args["path"].get<std::string>();
+                if (document.type() == DocumentType::Assembly) {
+                    std::vector<std::string> errors;
+                    const geom::Shape solids = assemblyBuilder.solids(document, errors);
+                    if (solids.isNull()) {
+                        throw ToolError("The assembly has no visible solids to export");
+                    }
+                    if (!kernel->exportStep(solids, path)) {
+                        throw ToolError("Writing the STEP file failed: " + path);
+                    }
+                    return json{{"path", path}, {"warnings", errors}};
+                }
+                if (shape.isNull()) {
+                    throw ToolError("There is no shape to export. Call make_box first.");
+                }
                 if (!kernel->exportStep(shape, path)) {
                     throw ToolError("Writing the STEP file failed: " + path);
                 }
