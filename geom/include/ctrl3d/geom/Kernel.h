@@ -67,19 +67,19 @@ public:
 
     virtual Shape makeBox(double dx, double dy, double dz) = 0;
 
-    // Sweeps sketch profiles along the plane normal. The solid spans from
-    // 'from' to 'to' (mm, measured along the normal from the base plane,
-    // from < to). Several profiles become one shape. Null shape on failure.
-    virtual Shape extrude(const std::vector<core::Profile>& profiles, core::SketchPlane plane,
+    // Sweeps sketch profiles along the normal of the sketch plane. The solid
+    // spans from 'from' to 'to' (mm, measured along the normal from the
+    // sketch plane, from < to). Several profiles become one shape. Null
+    // shape on failure.
+    virtual Shape extrude(const std::vector<core::Profile>& profiles, const core::SketchFrame& frame,
                           double from, double to) = 0;
     // Turns sketch profiles about an axis that lies in the sketch plane, from
     // angle 'from' to angle 'to' (radians, from < to, at most a full turn
     // apart). The axis passes through axisPoint along axisDirection, both in
-    // sketch coordinates; 'offset' is the distance of the sketch plane from
-    // the base plane. Null shape on failure, for example when a profile
+    // sketch coordinates. Null shape on failure, for example when a profile
     // crosses the axis.
-    virtual Shape revolve(const std::vector<core::Profile>& profiles, core::SketchPlane plane,
-                          double offset, const core::Point2& axisPoint,
+    virtual Shape revolve(const std::vector<core::Profile>& profiles,
+                          const core::SketchFrame& frame, const core::Point2& axisPoint,
                           const core::Point2& axisDirection, double from, double to) = 0;
     // A copy of the shape moved, turned or mirrored: the rows of 'placement'
     // are a rotation or a reflection, and a translation. Null on failure.

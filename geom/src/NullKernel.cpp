@@ -55,10 +55,10 @@ public:
     }
 
     // The stub has no solid modelling: features cannot build geometry.
-    Shape extrude(const std::vector<core::Profile>&, core::SketchPlane, double, double) override {
+    Shape extrude(const std::vector<core::Profile>&, const core::SketchFrame&, double, double) override {
         return {};
     }
-    Shape revolve(const std::vector<core::Profile>&, core::SketchPlane, double, const core::Point2&,
+    Shape revolve(const std::vector<core::Profile>&, const core::SketchFrame&, const core::Point2&,
                   const core::Point2&, double, double) override {
         return {};
     }

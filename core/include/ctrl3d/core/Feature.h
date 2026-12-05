@@ -56,4 +56,11 @@ struct Feature {
     std::string path;
 };
 
+// Where a Plane feature lies. The three base planes are known by their
+// names; a reference plane keeps its frame in the parameters "originX/Y/Z",
+// "xX/Y/Z" and "yX/Y/Z". Nothing for other features.
+std::optional<SketchFrame> planeFrameOf(const Feature& feature);
+// The parameters of a reference plane with this frame.
+std::map<std::string, double> planeParams(const SketchFrame& frame);
+
 }  // namespace ctrl3d::core

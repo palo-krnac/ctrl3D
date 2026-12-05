@@ -294,7 +294,11 @@ QWidget* MainWindow::buildRibbon() {
                                        tr("Zrkadliť vybrané prvky alebo celé teleso cez rovinu"));
     connect(mirrorAction, &QAction::triggered, this, [this] { repeatFeatures(FeatureType::Mirror); });
     features->addAction(mirrorAction);
-    features->addAction(makeStub("stack-2", tr("Referenčná rovina"), "M1"));
+    QAction* referencePlane = makeAction(
+        "stack-2", tr("Referenčná rovina"),
+        tr("Rovina rovnobežná s vybranou plochou alebo rovinou, v zadanej vzdialenosti"));
+    connect(referencePlane, &QAction::triggered, this, &MainWindow::addReferencePlane);
+    features->addAction(referencePlane);
     features->addSeparator();
     QAction* material = makeAction("material", tr("Materiál"), tr("Materiál a farba dielu"));
     connect(material, &QAction::triggered, this, &MainWindow::showMaterial);
@@ -795,6 +799,7 @@ void MainWindow::updateSketchView() {
         // No sketches here; the faces of the selected components are tinted.
         m_shownSketches.clear();
         m_viewport->setSketches({}, -1, {});
+        m_viewport->setReferencePlanes({});
         const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
         std::vector<int> faces;
         if (!chosen.empty()) {
@@ -852,6 +857,15 @@ void MainWindow::updateSketchView() {
         m_shownSketches.push_back(feature.id);
     }
     m_viewport->setSketches(std::move(sketches), active, std::move(highlighted));
+    std::vector<ctrl3d::core::SketchFrame> planes;
+    for (const Feature& feature : m_document.features()) {
+        if (feature.type == FeatureType::Plane && !feature.params.empty() && !feature.suppressed) {
+            if (const auto frame = ctrl3d::core::planeFrameOf(feature)) {
+                planes.push_back(*frame);
+            }
+        }
+    }
+    m_viewport->setReferencePlanes(std::move(planes));
     m_viewport->setMarkedFaces(facesOfSelection());
 }
 
@@ -890,22 +904,14 @@ std::vector<int> MainWindow::facesOfSelection() const {
             if (profiles.empty()) {
                 continue;
             }
-            // Axes of the sketch plane; see core::SketchPlane.
-            double ax[3] = {1, 0, 0}, ay[3] = {0, 1, 0}, an[3] = {0, 0, 1};
-            if (sketch.plane == ctrl3d::core::SketchPlane::Top) {
-                ay[1] = 0; ay[2] = -1;
-                an[1] = 1; an[2] = 0;
-            } else if (sketch.plane == ctrl3d::core::SketchPlane::Right) {
-                ax[0] = 0; ax[2] = -1;
-                an[0] = 1; an[2] = 0;
-            }
-            // Heights the feature spans along the plane normal.
-            double low = sketch.offset - depth, high = sketch.offset + depth;
+            const ctrl3d::core::SketchFrame frame = ctrl3d::core::frameOf(sketch);
+            // Heights the feature spans above the sketch plane.
+            double low = -depth, high = depth;
             if (!isCut) {
                 const double outward = sketch.flipped ? -1.0 : 1.0;
-                const double end = sketch.offset + (flip ? -outward : outward) * depth;
-                low = std::min(sketch.offset, end);
-                high = std::max(sketch.offset, end);
+                const double end = (flip ? -outward : outward) * depth;
+                low = std::min(0.0, end);
+                high = std::max(0.0, end);
             }
 
             // A face belongs when every one of its vertices lies on the swept
@@ -926,10 +932,10 @@ std::vector<int> MainWindow::facesOfSelection() const {
                         fits = false;
                         break;
                     }
-                    const double p[3] = {mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]};
-                    const ctrl3d::core::Point2 uv{p[0] * ax[0] + p[1] * ax[1] + p[2] * ax[2],
-                                                  p[0] * ay[0] + p[1] * ay[1] + p[2] * ay[2]};
-                    const double height = p[0] * an[0] + p[1] * an[1] + p[2] * an[2];
+                    const std::array<double, 3> p = {mesh.positions[v], mesh.positions[v + 1],
+                                                     mesh.positions[v + 2]};
+                    const ctrl3d::core::Point2 uv = frame.project(p);
+                    const double height = frame.height(p);
                     if (!through && (height < low - tolerance || height > high + tolerance)) {
                         fits = false;
                         break;
@@ -1002,7 +1008,10 @@ QString MainWindow::displayName(const Feature& feature) const {
     } automatic[] = {{"Sketch", tr("Skica")},     {"Extrude", tr("Vysunutie")},
                      {"Cut", tr("Odobratie")},    {"Revolve", tr("Rotácia")},
                      {"Fillet", tr("Zaoblenie")}, {"Chamfer", tr("Skosenie")},
-                     {"Plane", tr("Rovina")},     {"Import", tr("Import")}};
+                     {"Plane", tr("Rovina")},     {"Import", tr("Import")},
+                     {"LinearPattern", tr("Lineárne pole")},
+                     {"CircularPattern", tr("Kruhové pole")},
+                     {"Mirror", tr("Zrkadlenie")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
         bool isNumber = false;
@@ -2397,7 +2406,7 @@ void MainWindow::toggleSketch() {
         plane = *face;
     } else if (m_viewport->hasSelectedFace()) {
         statusBar()->showMessage(
-            tr("Skica zatiaľ ide len na rovinnú plochu rovnobežnú so základnou rovinou."), 6000);
+            tr("Skica ide len na rovinnú plochu."), 6000);
         updateActions();
         return;
     } else if (const Feature* feature = m_document.find(selectedFeature())) {
@@ -2409,6 +2418,8 @@ void MainWindow::toggleSketch() {
             plane.plane = SketchPlane::Top;
         } else if (feature->name == "Right Plane") {
             plane.plane = SketchPlane::Right;
+        } else if (feature->type == FeatureType::Plane && !feature->params.empty()) {
+            plane.frame = ctrl3d::core::planeFrameOf(*feature);  // a reference plane
         }
     }
 
@@ -2862,6 +2873,49 @@ void MainWindow::sweep(bool cut) {
     const FeatureId featureId = added->featureId();
     refreshAll(true);
     selectFeature(featureId, false);
+}
+
+// A reference plane: parallel to the selected flat face, or to the plane
+// selected in the tree, a given distance along its normal.
+void MainWindow::addReferencePlane() {
+    if (isAssembly()) {
+        return;
+    }
+    std::optional<ctrl3d::core::SketchFrame> base;
+    if (const auto face = m_viewport->selectedFacePlane()) {
+        base = ctrl3d::core::frameOf(*face);
+        if (face->flipped) {
+            // Measure away from the face, whichever way its base plane looks.
+            for (std::size_t i = 0; i < 3; ++i) {
+                base->x[i] = -base->x[i];
+                base->normal[i] = -base->normal[i];
+            }
+        }
+    } else if (const Feature* feature = m_document.find(selectedFeature())) {
+        base = ctrl3d::core::planeFrameOf(*feature);
+    }
+    if (!base) {
+        statusBar()->showMessage(
+            tr("Najprv vyber rovnú plochu modelu alebo rovinu v strome."), 6000);
+        return;
+    }
+    bool accepted = false;
+    const double distance = QInputDialog::getDouble(
+        this, tr("Referenčná rovina"), tr("Vzdialenosť od vybranej roviny (mm, záporná = opačne):"),
+        10.0, -100000.0, 100000.0, 3, &accepted);
+    if (!accepted) {
+        return;
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        base->origin[i] += base->normal[i] * distance;
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(
+        FeatureType::Plane, "", ctrl3d::core::planeParams(*base));
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    if (execute(std::move(command))) {
+        selectFeature(added->featureId(), false);
+        statusBar()->showMessage(tr("Rovina pridaná. Vyber ju v strome a daj Skica."), 6000);
+    }
 }
 
 // Revolve: the profile of a sketch turned about an axis in the sketch plane.

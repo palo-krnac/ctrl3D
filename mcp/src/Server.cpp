@@ -129,7 +129,10 @@ struct Server::Impl {
             const char* plane = sketch.plane == core::SketchPlane::Top     ? "Top"
                                 : sketch.plane == core::SketchPlane::Right ? "Right"
                                                                            : "Front";
-            result["sketch"] = {{"plane", plane},
+            const core::SketchFrame frame = core::frameOf(sketch);
+            result["sketch"] = {{"plane", sketch.frame ? "Inclined" : plane},
+                                {"frame", {{"origin", frame.origin}, {"x", frame.x}, {"y", frame.y},
+                                           {"normal", frame.normal}}},
                                 {"offset", sketch.offset},
                                 {"flipped", sketch.flipped},
                                 {"lines", std::move(lines)},
@@ -666,16 +669,75 @@ struct Server::Impl {
                 return featureJson(requireFeature(id));
             });
 
+        add("add_plane",
+            "Adds a reference plane to sketch on. Either 'base' (Front, Top or Right) with "
+            "'offset' mm along its normal, or 'frame': {origin: [x,y,z], x: [x,y,z], y: [x,y,z]} "
+            "in model coordinates (the normal is x cross y). Returns the plane with its frame, "
+            "which add_sketch takes as 'frame'. Undoable.",
+            objectSchema({{"base", {{"type", "string"}, {"enum", {"Front", "Top", "Right"}}}},
+                          {"offset", {{"type", "number"}}},
+                          {"frame", {{"type", "object"}}}},
+                         {}),
+            [this](const json& args) {
+                std::optional<core::SketchFrame> frame;
+                if (args.contains("frame")) {
+                    const json& given = args["frame"];
+                    const auto triple = [&](const char* key) {
+                        if (!given.is_object() || !given.contains(key) || !given[key].is_array() ||
+                            given[key].size() != 3 || !given[key][0].is_number() ||
+                            !given[key][1].is_number() || !given[key][2].is_number()) {
+                            throw ParamError(std::string("'frame.") + key + "' must be [x, y, z]");
+                        }
+                        return given[key].get<std::array<double, 3>>();
+                    };
+                    frame = core::makeFrame(triple("origin"), triple("x"), triple("y"));
+                    if (!frame) {
+                        throw ParamError("'frame.x' and 'frame.y' do not span a plane");
+                    }
+                } else {
+                    const std::string base = args.value("base", "");
+                    core::Sketch plane;
+                    if (base == "Top") {
+                        plane.plane = core::SketchPlane::Top;
+                    } else if (base == "Right") {
+                        plane.plane = core::SketchPlane::Right;
+                    } else if (base != "Front") {
+                        throw ParamError("give 'base' (Front, Top or Right) or 'frame'");
+                    }
+                    if (args.contains("offset")) {
+                        if (!args["offset"].is_number()) {
+                            throw ParamError("'offset' must be a number");
+                        }
+                        plane.offset = args["offset"].get<double>();
+                    }
+                    frame = core::frameOf(plane);
+                }
+                const FeatureId id = addAndReport(std::make_unique<core::AddFeatureCommand>(
+                    FeatureType::Plane, "", core::planeParams(*frame)));
+                json result = featureJson(requireFeature(id));
+                result["frame"] = {{"origin", frame->origin}, {"x", frame->x}, {"y", frame->y},
+                                   {"normal", frame->normal}};
+                return result;
+            });
+
         add("add_sketch",
             "Adds a sketch with its geometry. Coordinates are in mm in the plane's own axes "
             "(Front: x=+X y=+Y; Top: x=+X y=-Z; Right: x=-Z y=+Y). 'offset' moves the sketch "
             "plane along its normal, for sketching on a face parallel to a base plane; "
-            "'flipped' says that face looks against the normal. Lines that meet end to end "
+            "'flipped' says that face looks against the normal. For an inclined plane give "
+            "'frame' instead of 'plane': {origin: [x,y,z], x: [x,y,z], y: [x,y,z]} in model "
+            "coordinates; the sketch normal is x cross y. Lines that meet end to end "
             "form closed profiles; a loop inside another is a hole. Undoable.",
             objectSchema(
                 {{"plane", {{"type", "string"}, {"enum", {"Front", "Top", "Right"}}}},
                  {"offset", {{"type", "number"}}},
                  {"flipped", {{"type", "boolean"}}},
+                 {"frame",
+                  {{"type", "object"},
+                   {"properties",
+                    {{"origin", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                     {"x", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                     {"y", {{"type", "array"}, {"items", {{"type", "number"}}}}}}}}},
                  {"lines",
                   {{"type", "array"},
                    {"description", "Each line is [x1, y1, x2, y2]"},
@@ -690,18 +752,32 @@ struct Server::Impl {
                     "Each arc is [cx, cy, x1, y1, x2, y2]: centre, start and end; it runs "
                     "counter-clockwise from start to end"},
                    {"items", {{"type", "array"}, {"items", {{"type", "number"}}}}}}}},
-                {"plane"}),
+                {}),
             [this](const json& args) {
                 core::Sketch sketch;
                 const std::string plane = args.value("plane", "");
-                if (plane == "Front") {
+                if (args.contains("frame")) {
+                    const json& frame = args["frame"];
+                    const auto triple = [&](const char* key) {
+                        if (!frame.is_object() || !frame.contains(key) || !frame[key].is_array() ||
+                            frame[key].size() != 3 || !frame[key][0].is_number() ||
+                            !frame[key][1].is_number() || !frame[key][2].is_number()) {
+                            throw ParamError(std::string("'frame.") + key + "' must be [x, y, z]");
+                        }
+                        return frame[key].get<std::array<double, 3>>();
+                    };
+                    sketch.frame = core::makeFrame(triple("origin"), triple("x"), triple("y"));
+                    if (!sketch.frame) {
+                        throw ParamError("'frame.x' and 'frame.y' do not span a plane");
+                    }
+                } else if (plane == "Front") {
                     sketch.plane = core::SketchPlane::Front;
                 } else if (plane == "Top") {
                     sketch.plane = core::SketchPlane::Top;
                 } else if (plane == "Right") {
                     sketch.plane = core::SketchPlane::Right;
                 } else {
-                    throw ParamError("'plane' must be Front, Top or Right");
+                    throw ParamError("give 'plane' (Front, Top or Right) or 'frame'");
                 }
                 if (args.contains("offset")) {
                     if (!args["offset"].is_number()) {

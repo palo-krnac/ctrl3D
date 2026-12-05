@@ -64,6 +64,8 @@ public:
     // highlighted lists sketches selected in the feature tree.
     void setSketches(std::vector<ctrl3d::core::Sketch> sketches, int activeIndex,
                      std::vector<int> highlighted);
+    // Reference planes to draw beside the three base planes.
+    void setReferencePlanes(std::vector<ctrl3d::core::SketchFrame> planes);
     void setOptions(bool smoothing, bool gridSnap);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
     int selectedFace() const { return m_selectedFace; }  // -1 for none
@@ -142,8 +144,9 @@ protected:
 private:
     struct PlaneFrame {
         QVector3D x, y, normal;
-        float offset = 0.0f;
-        QVector3D origin() const { return normal * offset; }
+        QVector3D base;       // where the sketch origin sits in the model
+        float offset = 0.0f;  // distance of the plane from the model origin
+        QVector3D origin() const { return base; }
     };
     static PlaneFrame frameOf(const ctrl3d::core::Sketch& sketch);
 
@@ -234,6 +237,7 @@ private:
     bool m_gridSnap = false;
 
     std::vector<ctrl3d::core::Sketch> m_sketches;
+    std::vector<ctrl3d::core::SketchFrame> m_referencePlanes;
     std::vector<int> m_highlighted;
     int m_activeSketch = -1;
 
