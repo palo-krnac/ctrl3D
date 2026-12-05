@@ -111,6 +111,10 @@ public:
     void setSketchTool(SketchTool tool);
     SketchTool sketchTool() const { return m_tool; }
     Entity selectedEntity() const { return m_entity; }
+    // How far the sketch being edited is pinned down; nothing outside a sketch.
+    std::optional<ctrl3d::core::SketchState> sketchState() const {
+        return m_inSketch && activeSketch() != nullptr ? std::optional(m_sketchState) : std::nullopt;
+    }
     // The entity added to the selection with Shift or Ctrl, for relations
     // between two entities.
     Entity secondEntity() const { return m_entity2; }
@@ -265,6 +269,7 @@ private:
     // dimension tool measures from them.
     std::vector<ctrl3d::core::SketchLine> m_modelLines;
     int m_hoverModelLine = -1;  // under the cursor of the dimension tool
+    ctrl3d::core::SketchState m_sketchState;  // of the sketch being edited
     bool m_frameDirty = true;
     int m_factor = 2;          // render scale: 2 smooths edges, 1 is faster
     float m_frameFactor = 2.0f;  // scale the current picture was rendered at

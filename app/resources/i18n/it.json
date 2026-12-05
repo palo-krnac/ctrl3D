@@ -512,5 +512,9 @@
  "Distance: %1   ΔX %2   ΔY %3   ΔZ %4": "Distanza: %1   ΔX %2   ΔY %3   ΔZ %4",
  "Dimension from an edge of the model: click a point, a line or a circle of the sketch.": "Quota da uno spigolo del modello: fai clic su un punto, una linea o un cerchio dello schizzo.",
  "Diameter: %1   ·   circumference %2": "Diametro: %1   ·   circonferenza %2",
- "Radius: %1   ·   arc length %2": "Raggio: %1   ·   lunghezza dell'arco %2"
+ "Radius: %1   ·   arc length %2": "Raggio: %1   ·   lunghezza dell'arco %2",
+ "Sketch: a dimension or relation is broken": "Schizzo: una quota o una relazione è danneggiata",
+ "Sketch fully defined": "Schizzo completamente definito",
+ "Sketch under defined: %1 free": "Schizzo sottodefinito: %1 liberi",
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometria tenuta ferma da quote e relazioni è disegnata scura; ciò che può ancora muoversi è blu. Quotala dall'origine o dal modello finché non resta nulla di blu."
 }

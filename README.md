@@ -73,6 +73,8 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
    Text kóty sa dá nástrojom **Výber** chytiť a presunúť; dvojklik naň zmení hodnotu.
 
+   **Určenosť skice**: čiary, kružnice a oblúky, ktoré kóty a väzby držia na mieste, sú nakreslené tmavo; čo sa ešte môže hýbať, je modré. Stavový riadok ukazuje „Skica je plne určená“ alebo počet zostávajúcich voľností. Bod na počiatku sa nehýbe, takže tvar začatý v počiatku stačí okótovať; tvar inde treba okótovať aj od počiatku alebo od modelu.
+
    Prvá kóta v novom diele prispôsobí celú skicu zadanému rozmeru a zobrazí ju na celé okno, takže nezáleží na tom, v akej veľkosti si tvar nakreslil. Vypína sa v nastaveniach (Skica).
 4. Ukonči skicu. Ostane vybraná, takže stačí kliknúť na **Vysunutie** a zadať výšku.
 5. Klikni na plochu telesa, potom **Skica**, nakresli **Kružnicu**, ukonči skicu a daj **Odobratie**. Vznikne diera. Skicu môžeš vybrať aj kliknutím v modeli alebo v strome, s klávesom Shift aj viac naraz.
@@ -95,7 +97,7 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
    Keď v strome vyberieš Zaoblenie alebo Skosenie, plochy, ktoré vytvorilo, sa na modeli zvýraznia rovnako ako pri vysunutí a odobratí.
 9. Rozmery vybraného prvku, čiary, kružnice alebo kóty meníš v paneli **Parametre** pod stromom.
 
-**Zelená fajka** v pravom hornom rohu 3D okna (alebo Enter) potvrdí rozrobenú prácu: ukončí skicu alebo meranie, zruší výber v strome aj v modeli a ukáže čistý model. Výber zruší aj klik do prázdneho miesta v 3D okne.
+**Zelená fajka** v pravom hornom rohu 3D okna (alebo Enter) potvrdí rozrobenú prácu (keď je v skici zapnutý nástroj na kreslenie alebo kóta, Enter najprv len odloží nástroj): ukončí skicu alebo meranie, zruší výber v strome aj v modeli a ukáže čistý model. Výber zruší aj klik do prázdneho miesta v 3D okne.
 
 **Pravé tlačidlo v strome** ponúkne pre vybraný prvok úpravu, premenovanie, duplikovanie, potlačenie a zmazanie. Duplikovať sa dá skica, referenčná rovina a prvok vytvorený zo skice (vysunutie, odobratie, rotácia, diera, ťahanie, spojenie profilov); prvok dostane aj kópiu svojich skíc, takže kópiu môžeš meniť nezávisle. V zostave ponúkne otvorenie, skrytie, uvoľnenie, duplikovanie a zmazanie komponentu.
 
