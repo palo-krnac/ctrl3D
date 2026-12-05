@@ -440,5 +440,13 @@
  "Head depth:": "Süllyesztés mélysége:",
  "Countersink angle:": "Süllyesztés szöge:",
  "The hole cannot be made: %1": "A furat nem hozható létre: %1",
- "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Rajzoljon kört a vázlatba mindenhová, ahová furat kerül; a mérete nem számít."
+ "Draw a circle in the sketch wherever a hole should be; its size does not matter.": "Rajzoljon kört a vázlatba mindenhová, ahová furat kerül; a mérete nem számít.",
+ "Sweep": "Söprés",
+ "Run a profile along a path: select the profile sketch and the path sketch in the tree (the second with Shift)": "Profil végigvezetése egy pályán: válassza ki a fában a profil vázlatát és a pálya vázlatát (a másodikat Shifttel)",
+ "Loft": "Átmenet",
+ "Join the profiles of two or more sketches on different planes into one solid: select them in the tree with Shift": "Két vagy több, különböző síkon lévő vázlat profiljának összekötése egy testté: jelölje ki őket a fában Shifttel",
+ "Straight faces between the sections": "Sík lapok a metszetek között",
+ "Loft: select in the tree two or more sketches with a closed profile, in the order they follow one another (Shift adds more).": "Átmenet: válasszon ki a fában legalább két zárt profilú vázlatot abban a sorrendben, ahogyan egymást követik (a Shift továbbiakat ad hozzá).",
+ "Sweep: select in the tree the sketch with the closed profile and the sketch with the path (the second with Shift).": "Söprés: válassza ki a fában a zárt profilú vázlatot és a pálya vázlatát (a másodikat Shifttel).",
+ "The path must be one chain of lines and arcs that follow one another.": "A pályának egyetlen, egymáshoz csatlakozó vonalakból és ívekből álló láncnak kell lennie."
 }

@@ -50,6 +50,7 @@ inline constexpr const char* kParamOutward = "outward";
 // "headDiameter" of the counterbore or countersink, "headDepth" of the
 // counterbore, "headAngle" of the countersink in degrees (90 by default).
 // "flip" drills the other way.
+inline constexpr const char* kParamRuled = "ruled";  // Loft
 inline constexpr const char* kParamDiameter = "diameter";
 inline constexpr const char* kParamHoleType = "holeType";
 inline constexpr const char* kParamHeadDiameter = "headDiameter";
@@ -74,6 +75,10 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            repeat the solids that feature.sources (extrudes, cuts,
 //            revolves, other patterns) added or removed. A Mirror without
 //            sources mirrors the whole body and unites the halves.
+//   Sweep    feature.sketches: the profile, then the path it runs along;
+//            "cut" = 1 removes the swept solid
+//   Loft     feature.sketches: the sections in order; "ruled" = 1 joins them
+//            with straight faces; "cut" = 1 removes the solid
 //   Hole     a bore, counterbore or countersink at every circle of its sketch
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it

@@ -918,3 +918,97 @@ TEST_CASE("holes are drilled where the circles of a sketch are") {
     REQUIRE(result.errors.empty());
     CHECK(kernel->volume(result.shape) == Approx(plate - 4 * countersink).epsilon(1e-6));
 }
+
+TEST_CASE("lines and arcs that follow one another make a path") {
+    using ctrl3d::core::findPath;
+    Sketch sketch;
+    sketch.lines.push_back({{0, 0}, {-30, 0}});
+    // A quarter turn that leaves the line's end: counter-clockwise it runs
+    // the other way, from (-40, 10) to (-30, 0).
+    sketch.arcs.push_back({{-30, 10}, {-40, 10}, {-30, 0}});
+    auto path = findPath(sketch);
+    REQUIRE(path);
+    CHECK_FALSE(path->closed);
+    REQUIRE(path->points.size() == 3);
+    CHECK(path->points[0].x == Approx(0.0));
+    CHECK(path->points[2].x == Approx(-40.0));
+    REQUIRE(path->edges.size() == 2);
+    CHECK_FALSE(path->edges[0].isArc);
+    CHECK(path->edges[1].isArc);
+    CHECK_FALSE(path->edges[1].counterClockwise);  // walked against the arc's own direction
+
+    // From the other end when that one is nearer.
+    path = findPath(sketch, {-40, 12});
+    REQUIRE(path);
+    CHECK(path->points[0].x == Approx(-40.0));
+    CHECK(path->edges[0].counterClockwise);
+
+    // A closed chain, a branch and two separate pieces.
+    Sketch square;
+    addRectangle(square, 0, 0, 10, 10);
+    path = findPath(square);
+    REQUIRE(path);
+    CHECK(path->closed);
+    CHECK(path->points.size() == 5);
+    sketch.lines.push_back({{-30, 0}, {-30, -20}});
+    CHECK_FALSE(findPath(sketch));
+    Sketch apart;
+    apart.lines.push_back({{0, 0}, {10, 0}});
+    apart.lines.push_back({{20, 0}, {30, 0}});
+    CHECK_FALSE(findPath(apart));
+    CHECK_FALSE(findPath(Sketch{}));
+}
+
+TEST_CASE("a profile swept along a path, and sections joined by a loft") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    Feature disc;  // a circle of radius 2 on the front plane
+    disc.type = FeatureType::Sketch;
+    disc.sketch = Sketch{};
+    disc.sketch->circles.push_back({{0, 0}, 2});
+    const FeatureId discId = doc.addFeature(disc);
+    Feature route;  // on the right plane: 30 mm along Z, then a quarter turn of radius 10 towards Y
+    route.type = FeatureType::Sketch;
+    route.sketch = Sketch{};
+    route.sketch->plane = ctrl3d::core::SketchPlane::Right;
+    route.sketch->lines.push_back({{0, 0}, {-30, 0}});
+    route.sketch->arcs.push_back({{-30, 10}, {-40, 10}, {-30, 0}});
+    const FeatureId routeId = doc.addFeature(route);
+    Feature sweep;
+    sweep.type = FeatureType::Sweep;
+    sweep.sketches = {discId, routeId};
+    const FeatureId sweepId = doc.addFeature(sweep);
+    // The sketches of a sweep count as used by it.
+    CHECK(ctrl3d::geom::sketchesOf(*doc.find(sweepId)).size() == 2);
+    if (!kernel->isExact()) {
+        CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.size() == 1);
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    // The area of the profile times the length its centre travels.
+    CHECK(kernel->volume(result.shape) == Approx(pi * 4.0 * (30.0 + pi / 2.0 * 10.0)).epsilon(1e-4));
+
+    // A loft from a 20 mm square up to a 10 mm square 30 mm higher: a frustum.
+    Document tower;
+    Feature base;
+    base.type = FeatureType::Sketch;
+    base.sketch = Sketch{};
+    addRectangle(*base.sketch, -10, -10, 10, 10);
+    const FeatureId baseId = tower.addFeature(base);
+    Feature top;
+    top.type = FeatureType::Sketch;
+    top.sketch = Sketch{};
+    top.sketch->offset = 30.0;
+    addRectangle(*top.sketch, -5, -5, 5, 5);
+    const FeatureId topId = tower.addFeature(top);
+    Feature loft;
+    loft.type = FeatureType::Loft;
+    loft.sketches = {baseId, topId};
+    loft.params = {{"ruled", 1.0}};
+    tower.addFeature(loft);
+    result = ctrl3d::geom::buildModel(*kernel, tower);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(30.0 / 3.0 * (400.0 + 100.0 + 200.0)).epsilon(1e-6));
+}

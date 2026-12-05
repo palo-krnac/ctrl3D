@@ -81,6 +81,15 @@ public:
     virtual Shape revolve(const std::vector<core::Profile>& profiles,
                           const core::SketchFrame& frame, const core::Point2& axisPoint,
                           const core::Point2& axisDirection, double from, double to) = 0;
+    // Sweeps sketch profiles along a path drawn in another sketch. The path
+    // should start on the plane of the profiles. Null shape on failure.
+    virtual Shape sweep(const std::vector<core::Profile>& profiles, const core::SketchFrame& frame,
+                        const core::Path& path, const core::SketchFrame& pathFrame) = 0;
+    // A solid through closed sections, each on its own plane, in order. With
+    // 'ruled' the sections are joined by straight faces, else smoothly. Null
+    // shape on failure or with fewer than two sections.
+    virtual Shape loft(const std::vector<core::Loop>& sections,
+                       const std::vector<core::SketchFrame>& frames, bool ruled) = 0;
     // A copy of the shape moved, turned or mirrored: the rows of 'placement'
     // are a rotation or a reflection, and a translation. Null on failure.
     virtual Shape transformed(const Shape& shape, const core::Transform& placement) = 0;
