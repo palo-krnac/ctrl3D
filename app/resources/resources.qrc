@@ -61,7 +61,7 @@
     <file alias="material.svg">icons/material.svg</file>
   </qresource>
   <qresource prefix="/i18n">
-    <file alias="en.json">i18n/en.json</file>
+    <file alias="sk.json">i18n/sk.json</file>
     <file alias="de.json">i18n/de.json</file>
   </qresource>
 </RCC>

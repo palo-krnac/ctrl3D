@@ -5,15 +5,14 @@
 #include <QStringList>
 #include <QTranslator>
 
-// The window is written in Slovak; every other language is a table from the
-// Slovak text to its translation, kept as a JSON file in the resources
-// (:/i18n/<code>.json). A text the table lacks is shown in English when the
-// English table has it, else as it is written.
+// The window is written in English; every other language is a table from the
+// English text to its translation, kept as a JSON file in the resources
+// (:/i18n/<code>.json). A text the table lacks is shown in English.
 class TableTranslator : public QTranslator {
 public:
     explicit TableTranslator(QObject* parent = nullptr) : QTranslator(parent) {}
 
-    // Languages there is a table for, with "sk" for the built-in one.
+    // Languages there is a table for, with "en" for the built-in one.
     static QStringList available();
     // The name of a language in that language ("Deutsch").
     static QString nativeName(const QString& code);
@@ -21,11 +20,11 @@ public:
     // language when there is a table for it, else English.
     static QString resolve(const QString& setting);
 
-    // Loads the table of a language; false when there is none ("sk" has
+    // Loads the table of a language; false when there is none ("en" has
     // none and needs none).
     bool loadLanguage(const QString& code);
 
-    bool isEmpty() const override { return m_table.isEmpty() && m_fallback.isEmpty(); }
+    bool isEmpty() const override { return m_table.isEmpty(); }
     QString translate(const char* context, const char* sourceText, const char* disambiguation,
                       int n) const override;
 
@@ -33,5 +32,4 @@ private:
     static QHash<QString, QString> read(const QString& code);
 
     QHash<QString, QString> m_table;
-    QHash<QString, QString> m_fallback;  // English
 };

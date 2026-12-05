@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Translation tables of the ctrl3D window.
 
-The window is written in Slovak. Every other language is a JSON file in
-app/resources/i18n that maps each Slovak text to its translation.
+The window is written in English. Every other language is a JSON file in
+app/resources/i18n that maps each English text to its translation.
 
   tools/i18n.py list           the texts found in the sources, as JSON
   tools/i18n.py check          every table: texts it lacks and texts it no longer needs
-  tools/i18n.py check --strict the same, failing when the English table lacks a text
+  tools/i18n.py check --strict the same, failing when a table lacks a text
 """
 import json
 import pathlib
@@ -18,7 +18,7 @@ SOURCES = sorted((ROOT / "app" / "src").glob("*.cpp"))
 TABLES = ROOT / "app" / "resources" / "i18n"
 
 # tr( or QT_TRANSLATE_NOOP("Context", followed by one or more string literals.
-START = re.compile(r'\b(?:tr\(|QT_TRANSLATE_NOOP\(\s*"[^"]*"\s*,)\s*')
+START = re.compile(r'\b(?:tr\(|QT_TR_NOOP\(|QT_TRANSLATE_NOOP\(\s*"[^"]*"\s*,)\s*')
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"\s*')
 ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 
@@ -70,7 +70,7 @@ def main():
             if sorted(re.findall(r"%\d", text)) != sorted(re.findall(r"%\d", translated)):
                 print("  placeholders differ:", json.dumps(text, ensure_ascii=False))
                 failed = True
-        if table.stem == "en" and missing and "--strict" in sys.argv:
+        if missing and "--strict" in sys.argv:
             failed = True
     return 1 if failed else 0
 
