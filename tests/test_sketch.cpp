@@ -1,3 +1,4 @@
+#include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -549,4 +550,103 @@ TEST_CASE("holes repeated in a grid, round an axis and across a plane") {
     CHECK(drilled.volume == Approx(3600.0 * 5.0 - 6 * pi * 9.0 * 5.0).epsilon(1e-6));
     CHECK(drilled.center[0] == Approx(0.0).margin(1e-6));
     CHECK(drilled.center[1] == Approx(0.0).margin(1e-6));
+}
+
+TEST_CASE("a sketch plane can lie anywhere in the model") {
+    using ctrl3d::core::SketchFrame;
+    // The base planes, moved by their offset.
+    Sketch top;
+    top.plane = ctrl3d::core::SketchPlane::Top;
+    top.offset = 12.0;
+    const SketchFrame level = ctrl3d::core::frameOf(top);
+    CHECK(level.origin[1] == Approx(12.0));
+    CHECK(level.normal[1] == Approx(1.0));
+    const auto corner = level.point({3, 4}, 5);  // x = +X, y = -Z, normal +Y
+    CHECK(corner[0] == Approx(3.0));
+    CHECK(corner[1] == Approx(17.0));
+    CHECK(corner[2] == Approx(-4.0));
+    CHECK(level.project(corner).x == Approx(3.0));
+    CHECK(level.project(corner).y == Approx(4.0));
+    CHECK(level.height(corner) == Approx(5.0));
+
+    // A face leaning 45 degrees: x runs level, y climbs, the model origin
+    // drops onto the sketch origin.
+    const double s = std::sqrt(0.5);
+    const auto slope = ctrl3d::core::frameOnPlane({10, 0, 0}, {2, 0, 2});
+    REQUIRE(slope);
+    CHECK(slope->normal[0] == Approx(s));
+    CHECK(slope->normal[2] == Approx(s));
+    CHECK(slope->x[1] == Approx(1.0));
+    CHECK(slope->y[2] > 0.0);
+    CHECK(slope->origin[0] == Approx(5.0));
+    CHECK(slope->origin[2] == Approx(5.0));
+    CHECK(slope->height({10, 0, 0}) == Approx(0.0).margin(1e-12));
+    // Square to Z there is no level direction of its own: X serves.
+    const auto flat = ctrl3d::core::frameOnPlane({0, 0, 7}, {0, 0, -1});
+    REQUIRE(flat);
+    CHECK(flat->x[0] == Approx(1.0));
+    CHECK(flat->normal[2] == Approx(-1.0));
+    CHECK_FALSE(ctrl3d::core::frameOnPlane({0, 0, 0}, {0, 0, 0}));
+    CHECK_FALSE(ctrl3d::core::makeFrame({0, 0, 0}, {1, 0, 0}, {2, 0, 0}));
+
+    // The sketch's own frame wins over its base plane.
+    Sketch leaning;
+    leaning.frame = slope;
+    CHECK(ctrl3d::core::frameOf(leaning).normal[0] == Approx(s));
+
+    // Reference planes keep their frame in their parameters.
+    Feature plane;
+    plane.type = FeatureType::Plane;
+    plane.name = "Plane1";
+    CHECK_FALSE(ctrl3d::core::planeFrameOf(plane));
+    plane.params = ctrl3d::core::planeParams(*slope);
+    const auto kept = ctrl3d::core::planeFrameOf(plane);
+    REQUIRE(kept);
+    CHECK(kept->normal[2] == Approx(s));
+    CHECK(kept->origin[0] == Approx(5.0));
+    plane.params.clear();
+    plane.name = "Right Plane";
+    REQUIRE(ctrl3d::core::planeFrameOf(plane));
+    CHECK(ctrl3d::core::planeFrameOf(plane)->normal[0] == Approx(1.0));
+}
+
+TEST_CASE("a sketch on an inclined plane extrudes along its normal") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc;
+    Feature leaning;
+    leaning.type = FeatureType::Sketch;
+    leaning.sketch = Sketch{};
+    leaning.sketch->frame = ctrl3d::core::frameOnPlane({10, 0, 0}, {1, 0, 1});
+    REQUIRE(leaning.sketch->frame);
+    addRectangle(*leaning.sketch, 0, 0, 10, 20);
+    const FeatureId sketchId = doc.addFeature(leaning);
+    const FeatureId blockId = doc.addFeature(
+        FeatureType::Extrude, "", {{"sketch", static_cast<double>(sketchId)}, {"depth", 6.0}});
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const auto block = kernel->properties(result.shape);
+    CHECK(block.volume == Approx(1200.0).epsilon(1e-6));
+    // The middle of the block: the middle of the rectangle, 3 mm up the normal.
+    const auto middle = leaning.sketch->frame->point({5, 10}, 3);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(block.center[i] == Approx(middle[static_cast<std::size_t>(i)]).margin(1e-6));
+    }
+
+    // A hole sketched on the same plane goes into the block, not away from it.
+    Feature spot;
+    spot.type = FeatureType::Sketch;
+    spot.sketch = Sketch{};
+    spot.sketch->frame = leaning.sketch->frame;
+    spot.sketch->frame->origin = leaning.sketch->frame->point({0, 0}, 6);  // the top face
+    spot.sketch->circles.push_back({{5, 10}, 2});
+    const FeatureId spotId = doc.addFeature(spot);
+    doc.addFeature(FeatureType::Cut, "", {{"sketch", static_cast<double>(spotId)}, {"depth", 4.0}});
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double pi = 3.14159265358979323846;
+    CHECK(kernel->volume(result.shape) == Approx(1200.0 - pi * 4.0 * 4.0).epsilon(1e-6));
+    (void)blockId;
 }

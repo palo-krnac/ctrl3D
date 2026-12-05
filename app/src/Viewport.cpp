@@ -1,5 +1,6 @@
 #include "Viewport.h"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 
@@ -259,7 +260,8 @@ void Viewport::collectModelPoints() {
             return std::abs(QVector3D::dotProduct(p, frame.normal) - frame.offset) < 1e-3f;
         };
         const auto toSketch = [&](const QVector3D& p) {
-            return Point2{QVector3D::dotProduct(p, frame.x), QVector3D::dotProduct(p, frame.y)};
+            return Point2{QVector3D::dotProduct(p - frame.origin(), frame.x),
+                          QVector3D::dotProduct(p - frame.origin(), frame.y)};
         };
         const QVector3D first = at(0), last = at(count - 1);
         if (inPlane(first)) {
@@ -281,6 +283,11 @@ void Viewport::collectModelPoints() {
             }
         }
     }
+}
+
+void Viewport::setReferencePlanes(std::vector<ctrl3d::core::SketchFrame> planes) {
+    m_referencePlanes = std::move(planes);
+    update();
 }
 
 void Viewport::setSketches(std::vector<Sketch> sketches, int activeIndex,
@@ -390,25 +397,16 @@ void Viewport::zoomToFit() {
 // Sketch mode
 
 Viewport::PlaneFrame Viewport::frameOf(const Sketch& sketch) {
+    const ctrl3d::core::SketchFrame source = ctrl3d::core::frameOf(sketch);
+    const auto vector = [](const std::array<double, 3>& v) {
+        return QVector3D(static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2]));
+    };
     PlaneFrame frame;
-    switch (sketch.plane) {
-        case SketchPlane::Front:
-            frame.x = {1, 0, 0};
-            frame.y = {0, 1, 0};
-            frame.normal = {0, 0, 1};
-            break;
-        case SketchPlane::Top:
-            frame.x = {1, 0, 0};
-            frame.y = {0, 0, -1};
-            frame.normal = {0, 1, 0};
-            break;
-        case SketchPlane::Right:
-            frame.x = {0, 0, -1};
-            frame.y = {0, 1, 0};
-            frame.normal = {1, 0, 0};
-            break;
-    }
-    frame.offset = static_cast<float>(sketch.offset);
+    frame.x = vector(source.x);
+    frame.y = vector(source.y);
+    frame.normal = vector(source.normal);
+    frame.base = vector(source.origin);
+    frame.offset = QVector3D::dotProduct(frame.base, frame.normal);
     return frame;
 }
 
@@ -440,6 +438,14 @@ void Viewport::beginSketch(const Sketch& planeInfo) {
             break;
     }
     setStandardView(view);
+    if (planeInfo.frame) {
+        // An inclined plane: its x to the right, its y up, its normal to the viewer.
+        const PlaneFrame& f = m_sketchFrame;
+        const float rows[9] = {f.x.x(), f.x.y(), f.x.z(), f.y.x(), f.y.y(), f.y.z(),
+                               f.normal.x(), f.normal.y(), f.normal.z()};
+        m_rotation = QQuaternion::fromRotationMatrix(QMatrix3x3(rows));
+        invalidate();
+    }
     setFocus();
 }
 
@@ -1061,7 +1067,16 @@ std::optional<Sketch> Viewport::selectedFacePlane() const {
         info.offset = point.x;
         info.flipped = normal.x < 0.0f;
     } else {
-        return std::nullopt;  // an inclined face; not supported yet
+        // An inclined face: the sketch gets a plane of its own, looking the
+        // way the face does. Rounded, so that display noise does not tilt it.
+        const auto rounded = [](float value) { return std::round(double(value) * 1e5) / 1e5; };
+        info.frame = ctrl3d::core::frameOnPlane(
+            {rounded(point.x), rounded(point.y), rounded(point.z)},
+            {rounded(normal.x), rounded(normal.y), rounded(normal.z)});
+        if (!info.frame) {
+            return std::nullopt;
+        }
+        return info;
     }
     // Avoid noise such as 39.999998 from the single precision display mesh.
     info.offset = std::round(info.offset * 1e4) / 1e4;
@@ -1544,6 +1559,22 @@ void Viewport::drawPlanes(QPainter& painter) const {
         if (!quiet) {
             painter.drawText(project(d) + QPointF(4, -4), plane.label);
         }
+    }
+
+    // Reference planes: a dashed square about their own origin.
+    QPen dashed(color, 1.0, Qt::DashLine);
+    painter.setPen(dashed);
+    for (const ctrl3d::core::SketchFrame& frame : m_referencePlanes) {
+        const auto vector = [](const std::array<double, 3>& v) {
+            return QVector3D(static_cast<float>(v[0]), static_cast<float>(v[1]),
+                             static_cast<float>(v[2]));
+        };
+        const QVector3D o = vector(frame.origin), u = vector(frame.x) * kPlaneSize,
+                        v = vector(frame.y) * kPlaneSize;
+        QPolygonF outline;
+        outline << project(o - u - v) << project(o + u - v) << project(o + u + v)
+                << project(o - u + v);
+        painter.drawPolygon(outline);
     }
 
     painter.setPen(QPen(Theme::foreground(), 1.5));

@@ -25,10 +25,10 @@ public:
     std::string name() const override { return "triangle"; }
     bool isExact() const override { return false; }
     geom::Shape makeBox(double, double, double) override { return triangle(); }
-    geom::Shape extrude(const std::vector<Profile>&, SketchPlane, double, double) override {
+    geom::Shape extrude(const std::vector<Profile>&, const core::SketchFrame&, double, double) override {
         return triangle();
     }
-    geom::Shape revolve(const std::vector<Profile>&, SketchPlane, double, const Point2&, const Point2&,
+    geom::Shape revolve(const std::vector<Profile>&, const core::SketchFrame&, const Point2&, const Point2&,
                         double, double) override {
         return triangle();
     }

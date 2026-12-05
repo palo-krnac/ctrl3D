@@ -114,22 +114,20 @@ struct Frame {
     gp_Dir x;
     gp_Dir y;
     gp_Dir normal;
-    double offset = 0.0;  // distance of the working plane along the normal
+    gp_Pnt origin;
+    double offset = 0.0;  // height of the working plane above the sketch plane
 
     gp_Pnt point(const core::Point2& p) const {
-        return gp_Pnt(p.x * x.X() + p.y * y.X() + offset * normal.X(),
-                      p.x * x.Y() + p.y * y.Y() + offset * normal.Y(),
-                      p.x * x.Z() + p.y * y.Z() + offset * normal.Z());
+        return gp_Pnt(origin.X() + p.x * x.X() + p.y * y.X() + offset * normal.X(),
+                      origin.Y() + p.x * x.Y() + p.y * y.Y() + offset * normal.Y(),
+                      origin.Z() + p.x * x.Z() + p.y * y.Z() + offset * normal.Z());
     }
 };
 
-Frame frameOf(core::SketchPlane plane) {
-    switch (plane) {
-        case core::SketchPlane::Top:   return {gp_Dir(1, 0, 0), gp_Dir(0, 0, -1), gp_Dir(0, 1, 0)};
-        case core::SketchPlane::Right: return {gp_Dir(0, 0, -1), gp_Dir(0, 1, 0), gp_Dir(1, 0, 0)};
-        case core::SketchPlane::Front: break;
-    }
-    return {gp_Dir(1, 0, 0), gp_Dir(0, 1, 0), gp_Dir(0, 0, 1)};
+Frame frameOf(const core::SketchFrame& frame) {
+    return {gp_Dir(frame.x[0], frame.x[1], frame.x[2]), gp_Dir(frame.y[0], frame.y[1], frame.y[2]),
+            gp_Dir(frame.normal[0], frame.normal[1], frame.normal[2]),
+            gp_Pnt(frame.origin[0], frame.origin[1], frame.origin[2]), 0.0};
 }
 
 // Wire of a loop. Polygons keep the order of their points; a circle runs
@@ -441,7 +439,7 @@ public:
         }
     }
 
-    Shape extrude(const std::vector<core::Profile>& profiles, core::SketchPlane plane,
+    Shape extrude(const std::vector<core::Profile>& profiles, const core::SketchFrame& plane,
                   double from, double to) override {
         const double depth = to - from;
         if (profiles.empty() || depth <= 0.0) {
@@ -468,7 +466,7 @@ public:
         }
     }
 
-    Shape revolve(const std::vector<core::Profile>& profiles, core::SketchPlane plane, double offset,
+    Shape revolve(const std::vector<core::Profile>& profiles, const core::SketchFrame& plane,
                   const core::Point2& axisPoint, const core::Point2& axisDirection, double from,
                   double to) override {
         const double sweep = to - from;
@@ -478,8 +476,7 @@ public:
             return {};
         }
         try {
-            Frame frame = frameOf(plane);
-            frame.offset = offset;
+            const Frame frame = frameOf(plane);
             const gp_Pnt origin = frame.point(axisPoint);
             const gp_Pnt along = frame.point({axisPoint.x + axisDirection.x, axisPoint.y + axisDirection.y});
             const gp_Ax1 axis(origin, gp_Dir(gp_Vec(origin, along)));
