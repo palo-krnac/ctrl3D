@@ -474,5 +474,9 @@
  "Lengths:": "Hosszak:",
  "Only what is shown and typed changes. Files stay in millimetres, angles in degrees and mass in grams and kilograms.": "Csak a megjelenítés és a bevitel változik. A fájlok milliméterben, a szögek fokban, a tömeg grammban és kilogrammban marad.",
  "Show a small toolbar next to what was clicked": "Kis eszköztár megjelenítése a kattintás helyénél",
- "Gap between the faces (mm, 0 = touching):": "Hézag a lapok között (mm, 0 = érintkeznek):"
+ "Gap between the faces (mm, 0 = touching):": "Hézag a lapok között (mm, 0 = érintkeznek):",
+ "&Help": "&Súgó",
+ "&About ctrl3D": "A ctrl3D &névjegye",
+ "About ctrl3D": "A ctrl3D névjegye",
+ "ctrl3D %1\n\nGeometry kernel: %2": "ctrl3D %1\n\nGeometriai mag: %2"
 }
