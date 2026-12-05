@@ -440,30 +440,58 @@ std::string utf8Of(const std::filesystem::path& path) {
     return std::string(text.begin(), text.end());
 }
 
+// Also the files of Import features in parts.
 Document withComponentPaths(const Document& document, const std::string& filePath, bool toRelative) {
     Document copy = document;
-    if (copy.type() != DocumentType::Assembly) {
-        return copy;
-    }
     std::error_code ignored;
     const std::filesystem::path folder =
         std::filesystem::absolute(pathOf(filePath), ignored).parent_path();
-    std::vector<core::Component> components = copy.components();
-    for (core::Component& component : components) {
-        const std::filesystem::path original = pathOf(component.path);
+    const auto convert = [&](std::string& path) {
+        if (path.empty()) {
+            return;
+        }
+        const std::filesystem::path original = pathOf(path);
         if (toRelative) {
             if (original.is_absolute()) {
                 std::error_code failed;
                 const std::filesystem::path relative = std::filesystem::relative(original, folder, failed);
                 if (!failed && !relative.empty()) {
-                    component.path = utf8Of(relative);
+                    path = utf8Of(relative);
                 }
             }
         } else if (original.is_relative()) {
-            component.path = utf8Of((folder / original).lexically_normal());
+            path = utf8Of((folder / original).lexically_normal());
+        }
+    };
+
+    if (copy.type() == DocumentType::Assembly) {
+        std::vector<core::Component> components = copy.components();
+        for (core::Component& component : components) {
+            convert(component.path);
+        }
+        copy.restoreComponents(std::move(components));
+        return copy;
+    }
+    bool anyImport = false;
+    for (const Feature& feature : copy.features()) {
+        anyImport = anyImport || (feature.type == FeatureType::Import && !feature.path.empty());
+    }
+    if (anyImport) {
+        const std::size_t rollback = copy.rollback();
+        std::vector<Feature> features(copy.features().begin() +
+                                          static_cast<std::ptrdiff_t>(Document::kBaseFeatureCount),
+                                      copy.features().end());
+        for (Feature& feature : features) {
+            if (feature.type == FeatureType::Import) {
+                convert(feature.path);
+            }
+        }
+        if (copy.restore(std::move(features))) {
+            copy.setRollback(rollback);
+        } else {
+            copy = document;
         }
     }
-    copy.restoreComponents(std::move(components));
     return copy;
 }
 
@@ -495,10 +523,8 @@ bool load(const std::string& path, Document& document, std::string& error) {
     if (!fromJson(text.str(), document, error)) {
         return false;
     }
-    if (document.type() == DocumentType::Assembly) {
-        document = withComponentPaths(document, path, false);
-        document.markSaved();
-    }
+    document = withComponentPaths(document, path, false);
+    document.markSaved();
     return true;
 }
 

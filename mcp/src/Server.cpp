@@ -709,7 +709,9 @@ struct Server::Impl {
             "Imports a FreeCAD document (*.FCStd) as an assembly: every visible solid becomes a "
             "component placed where FreeCAD had it (App::Part, the Assembly workbench, Assembly3, "
             "Assembly4, A2plus, links to other files). Shapes are written next to "
-            "'assembly_path' in a '.parts' folder. Geometry only: no feature history, no joints. "
+            "'assembly_path' in a '.parts' folder. PartDesign bodies whose history can be rebuilt "
+            "exactly (pads, pockets, fillets, chamfers on axis-aligned sketches) become ctrl3D parts "
+            "with a feature tree; the rest come in as solids. Joints are not imported. "
             "Replaces the open document; not undoable.",
             objectSchema({{"path", {{"type", "string"}, {"description", "The *.FCStd file"}}},
                           {"assembly_path",
@@ -723,9 +725,13 @@ struct Server::Impl {
                 Document imported;
                 std::vector<std::string> warnings;
                 std::string error;
+                io::FreeCadImportStats stats;
+                const io::SolidCheck check = [this](const Document& part, const std::string& brep) {
+                    return geom::sameSolid(*kernel, part, brep);
+                };
                 if (!io::importFreeCad(args["path"].get<std::string>(),
                                        args["assembly_path"].get<std::string>(), imported, warnings,
-                                       error)) {
+                                       error, kernel->isExact() ? check : io::SolidCheck{}, &stats)) {
                     throw ToolError("Import failed: " + error);
                 }
                 document = std::move(imported);
@@ -733,6 +739,9 @@ struct Server::Impl {
                 shape = {};
                 json result = documentJson();
                 result["warnings"] = warnings;
+                result["partsWithHistory"] = stats.partsWithHistory;
+                result["featuresConverted"] = stats.featuresConverted;
+                result["featuresAsSolid"] = stats.featuresAsSolid;
                 return result;
             });
 

@@ -33,6 +33,11 @@ public:
     geom::Shape fillet(const geom::Shape& s, const std::vector<int>&, double) override { return s; }
     geom::Shape chamfer(const geom::Shape& s, const std::vector<int>&, double) override { return s; }
     double volume(const geom::Shape& s) override { return s.isNull() ? 0.0 : 1000.0; }
+    geom::ShapeProperties properties(const geom::Shape& s) override {
+        geom::ShapeProperties result;
+        result.volume = volume(s);
+        return result;
+    }
     geom::Mesh tessellate(const geom::Shape& s, const geom::MeshQuality&) override {
         return s.isNull() ? geom::Mesh{} : *std::static_pointer_cast<geom::Mesh>(s.impl());
     }
