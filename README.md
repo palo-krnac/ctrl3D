@@ -95,7 +95,7 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
 ### Preklady
 
-Okno je napísané po slovensky. Každý ďalší jazyk je tabuľka `app/resources/i18n/<kód>.json`, ktorá každému slovenskému textu priradí preklad. `python3 tools/i18n.py check` ukáže, čo v ktorej tabuľke chýba; v CI musí byť anglická tabuľka úplná. Text, ktorý tabuľke chýba, sa zobrazí po anglicky.
+Základným jazykom programu je angličtina: tak sú texty napísané v zdrojovom kóde. Každý ďalší jazyk vrátane slovenčiny je tabuľka `app/resources/i18n/<kód>.json`, ktorá každému anglickému textu priradí preklad. `python3 tools/i18n.py check` ukáže, čo v ktorej tabuľke chýba; v CI musia byť všetky tabuľky úplné. Text, ktorý tabuľke chýba, sa zobrazí po anglicky.
 
 ## MCP: ovládanie cez AI agenta
 

@@ -9,7 +9,7 @@ namespace {
 
 struct Scheme {
     const char* id;
-    const char* name;  // in Slovak, translated for display
+    const char* name;  // translated for display
     bool dark;
     const char* background;
     const char* panel;
@@ -24,17 +24,17 @@ struct Scheme {
 // The first two are the plain black-and-white ones: their accent is the
 // text colour itself, so the active tool shows by inversion.
 const Scheme kSchemes[] = {
-    {"light", QT_TRANSLATE_NOOP("Theme", "Svetlá (čiernobiela)"), false, "#ffffff", "#f3f3f3", "#ffffff",
+    {"light", QT_TRANSLATE_NOOP("Theme", "Light (black and white)"), false, "#ffffff", "#f3f3f3", "#ffffff",
      "#111111", "#c9c9c9", "#9b9b9b", "#111111", "#ffffff"},
-    {"dark", QT_TRANSLATE_NOOP("Theme", "Tmavá (čiernobiela)"), true, "#1c1c1c", "#262626", "#303030",
+    {"dark", QT_TRANSLATE_NOOP("Theme", "Dark (black and white)"), true, "#1c1c1c", "#262626", "#303030",
      "#ededed", "#444444", "#6f6f6f", "#ededed", "#1c1c1c"},
-    {"graphite", QT_TRANSLATE_NOOP("Theme", "Grafit"), true, "#24272b", "#2f3338", "#3a3f45",
+    {"graphite", QT_TRANSLATE_NOOP("Theme", "Graphite"), true, "#24272b", "#2f3338", "#3a3f45",
      "#e4e7ea", "#484e55", "#7b838c", "#3d8bd9", "#ffffff"},
-    {"steel", QT_TRANSLATE_NOOP("Theme", "Oceľ"), false, "#f7f8fa", "#e7eaee", "#ffffff",
+    {"steel", QT_TRANSLATE_NOOP("Theme", "Steel"), false, "#f7f8fa", "#e7eaee", "#ffffff",
      "#1d2530", "#b9c0c9", "#8e97a3", "#2f6fb5", "#ffffff"},
-    {"midnight", QT_TRANSLATE_NOOP("Theme", "Polnoc"), true, "#151b26", "#1d2533", "#273144",
+    {"midnight", QT_TRANSLATE_NOOP("Theme", "Midnight"), true, "#151b26", "#1d2533", "#273144",
      "#dfe6f2", "#34425a", "#6c7b93", "#4aa3c7", "#0d1118"},
-    {"sand", QT_TRANSLATE_NOOP("Theme", "Piesok"), false, "#fbf9f4", "#efebe2", "#ffffff",
+    {"sand", QT_TRANSLATE_NOOP("Theme", "Sand"), false, "#fbf9f4", "#efebe2", "#ffffff",
      "#2a2520", "#cbc4b6", "#9c9486", "#a8672c", "#ffffff"},
 };
 

@@ -7,7 +7,7 @@
 #include <QLocale>
 
 QStringList TableTranslator::available() {
-    QStringList codes = {QStringLiteral("sk")};
+    QStringList codes = {QStringLiteral("en")};
     const QStringList files = QDir(QStringLiteral(":/i18n")).entryList({QStringLiteral("*.json")});
     for (const QString& file : files) {
         codes << file.left(file.size() - 5);
@@ -53,23 +53,15 @@ QHash<QString, QString> TableTranslator::read(const QString& code) {
 
 bool TableTranslator::loadLanguage(const QString& code) {
     m_table.clear();
-    m_fallback.clear();
-    if (code == QLatin1String("sk")) {
+    if (code == QLatin1String("en")) {
         return false;
     }
     m_table = read(code);
-    if (code != QLatin1String("en")) {
-        m_fallback = read(QStringLiteral("en"));
-    }
-    return !m_table.isEmpty() || !m_fallback.isEmpty();
+    return !m_table.isEmpty();
 }
 
 QString TableTranslator::translate(const char*, const char* sourceText, const char*, int) const {
     const QString source = QString::fromUtf8(sourceText);
     const auto found = m_table.constFind(source);
-    if (found != m_table.constEnd()) {
-        return *found;
-    }
-    const auto english = m_fallback.constFind(source);
-    return english != m_fallback.constEnd() ? *english : QString();
+    return found != m_table.constEnd() ? *found : QString();
 }
