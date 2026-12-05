@@ -247,6 +247,7 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             if (built.shape.isNull()) {
                 break;
             }
+            loaded.shape = built.shape;
             loaded.mesh = m_kernel.tessellate(built.shape, quality);
             loaded.volume = m_kernel.volume(built.shape);
             loaded.massGrams = core::massGrams(part.appearance(), loaded.volume);
@@ -271,6 +272,7 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
                 loaded.error = path + ": the geometry could not be read";
                 break;
             }
+            loaded.shape = shape;
             loaded.mesh = m_kernel.tessellate(shape, quality);
             loaded.volume = m_kernel.volume(shape);
             break;
@@ -290,6 +292,7 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             AssemblyResult inner;
             place(nested, core::Transform{}, 0, 0, quality, depth + 1, inner);
             loaded.mesh = std::move(inner.mesh);
+            loaded.shape = solidsOf(nested, depth + 1, nullptr);
             loaded.volume = inner.volume;
             loaded.massGrams = inner.massGrams;
             if (!inner.errors.empty()) {
@@ -326,7 +329,36 @@ void AssemblyBuilder::place(const core::Document& assembly, const core::Transfor
     }
 }
 
+Shape AssemblyBuilder::solidsOf(const core::Document& assembly, int depth,
+                                std::vector<std::string>* errors) {
+    std::vector<Shape> placed;
+    for (const core::Component& component : assembly.components()) {
+        // Copy: loading another file may move the cache entries.
+        const Source loaded = source(component.path, m_quality, depth);
+        if (errors != nullptr && !loaded.error.empty()) {
+            errors->push_back(loaded.error);
+        }
+        if (component.hidden || loaded.shape.isNull()) {
+            continue;
+        }
+        const Shape moved = m_kernel.transformed(loaded.shape, component.placement);
+        if (moved.isNull()) {
+            if (errors != nullptr) {
+                errors->push_back(component.name + ": could not be placed");
+            }
+            continue;
+        }
+        placed.push_back(moved);
+    }
+    return m_kernel.compound(placed);
+}
+
+Shape AssemblyBuilder::solids(const core::Document& assembly, std::vector<std::string>& errors) {
+    return solidsOf(assembly, 0, &errors);
+}
+
 AssemblyResult AssemblyBuilder::build(const core::Document& assembly, const MeshQuality& quality) {
+    m_quality = quality;
     AssemblyResult result;
     place(assembly, core::Transform{}, 0, 0, quality, 0, result);
     return result;

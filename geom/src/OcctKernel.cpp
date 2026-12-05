@@ -525,6 +525,24 @@ public:
         }
     }
 
+    Shape compound(const std::vector<Shape>& shapes) override {
+        try {
+            BRep_Builder builder;
+            TopoDS_Compound result;
+            builder.MakeCompound(result);
+            bool any = false;
+            for (const Shape& shape : shapes) {
+                if (!shape.isNull()) {
+                    builder.Add(result, unwrap(shape));
+                    any = true;
+                }
+            }
+            return any ? wrap(result) : Shape();
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
     Shape fuse(const Shape& a, const Shape& b) override {
         if (a.isNull() || b.isNull()) {
             return {};
