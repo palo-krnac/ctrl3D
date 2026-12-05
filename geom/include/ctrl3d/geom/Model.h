@@ -19,6 +19,8 @@ inline constexpr const char* kParamSketch = "sketch";
 inline constexpr const char* kParamDepth = "depth";
 inline constexpr const char* kParamFlip = "flip";        // Extrude, Cut: 1 reverses the direction
 inline constexpr const char* kParamThrough = "through";  // Cut: 1 cuts through everything
+// Extrude, Cut: 1 spreads the depth evenly to both sides of the sketch plane.
+inline constexpr const char* kParamSymmetric = "symmetric";
 inline constexpr const char* kParamRadius = "radius";      // Fillet
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
@@ -35,5 +37,10 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //   Chamfer  param "distance", feature.edges (empty = all edges)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 BuildResult buildModel(Kernel& kernel, const core::Document& document);
+
+// Whether the part builds into the same solid as the B-rep file holds:
+// equal volume, surface area and centre of mass. Used to check a part
+// converted from another program against that program's own result.
+bool sameSolid(Kernel& kernel, const core::Document& part, const std::string& brepPath);
 
 }  // namespace ctrl3d::geom

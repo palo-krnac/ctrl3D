@@ -1,5 +1,7 @@
 #include "ctrl3d/io/FreeCadImport.h"
 
+#include <array>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -213,12 +215,39 @@ struct FcObject {
     std::vector<std::string> consumes;  // objects this one is built from
     int visible = -1;                   // 1 shown, 0 hidden, -1 unknown
     std::uint32_t color = 0;
+    const XmlNode* properties = nullptr;  // every property, for the feature history
+    std::string tip;                    // PartDesign::Body: its last active feature
+
+    // The element inside a property, e.g. the <Float> of "Length".
+    const XmlNode* value(const std::string& property, const std::string& element) const {
+        if (properties == nullptr) {
+            return nullptr;
+        }
+        for (const auto& node : properties->children) {
+            if (node->name == "Property" && node->attribute("name") == property) {
+                return node->child(element);
+            }
+        }
+        return nullptr;
+    }
+    bool has(const std::string& property) const {
+        if (properties == nullptr) {
+            return false;
+        }
+        for (const auto& node : properties->children) {
+            if (node->name == "Property" && node->attribute("name") == property) {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 struct FcDocument {
     std::string path;
     std::string stem;
     ZipArchive archive;
+    std::unique_ptr<XmlNode> xml;  // kept: the objects point into it
     std::vector<std::string> order;
     std::map<std::string, FcObject> objects;
     std::set<std::string> children;  // objects that sit in a container
@@ -278,6 +307,7 @@ bool isTrue(const std::string& value) {
 }
 
 void readObjectProperties(const XmlNode& properties, FcObject& object) {
+    object.properties = &properties;
     static const std::set<std::string> consuming = {"Base",    "Tool",     "Shapes", "Source",
                                                     "Sources", "Profile",  "Sections", "Spine",
                                                     "Objects", "BaseFeature", "Links"};
@@ -313,6 +343,10 @@ void readObjectProperties(const XmlNode& properties, FcObject& object) {
             } else if (const XmlNode* plain = property->child("Link")) {
                 object.linkTarget = plain->attribute("value");
             }
+        } else if (name == "Tip") {
+            if (const XmlNode* value = property->child("Link")) {
+                object.tip = value->attribute("value");
+            }
         } else if (name == "ElementCount") {
             if (const XmlNode* value = property->child("Integer")) {
                 object.elementCount = static_cast<int>(number(*value, "value"));
@@ -338,8 +372,8 @@ bool loadDocument(const std::string& path, FcDocument& document, std::string& er
         error = "this is not a FreeCAD document (no Document.xml)";
         return false;
     }
-    const std::unique_ptr<XmlNode> root = parseXml(xml);
-    const XmlNode* top = root->child("Document");
+    document.xml = parseXml(xml);
+    const XmlNode* top = document.xml->child("Document");
     if (top == nullptr) {
         error = "the FreeCAD document could not be read";
         return false;
@@ -432,11 +466,335 @@ bool isHelper(const FcObject& object) {
            object.type == "Part::Part2DObject" || object.type == "Part::Part2DObjectPython";
 }
 
+// FreeCAD writes a shape together with the placement of its object. The
+// importer places objects itself, so that outer location is taken off: the
+// last line of a B-rep file names the top shape and its location, and
+// location 0 is "none".
+std::string withoutLocation(std::string brep) {
+    std::size_t end = brep.size();
+    while (end > 0 && (brep[end - 1] == '\n' || brep[end - 1] == '\r' || brep[end - 1] == ' ')) {
+        --end;
+    }
+    const std::size_t lineStart = brep.rfind('\n', end == 0 ? 0 : end - 1);
+    const std::size_t start = lineStart == std::string::npos ? 0 : lineStart + 1;
+    const std::size_t space = brep.rfind(' ', end == 0 ? 0 : end - 1);
+    if (end == 0 || space == std::string::npos || space < start || start >= end ||
+        (brep[start] != '+' && brep[start] != '-')) {
+        return brep;
+    }
+    for (std::size_t i = space + 1; i < end; ++i) {
+        if (brep[i] < '0' || brep[i] > '9') {
+            return brep;
+        }
+    }
+    return brep.substr(0, space + 1) + "0\n";
+}
+
+double floatOf(const FcObject& object, const char* property, double fallback = 0.0) {
+    const XmlNode* value = object.value(property, "Float");
+    return value != nullptr ? number(*value, "value", fallback) : fallback;
+}
+
+int integerOf(const FcObject& object, const char* property, int fallback = 0) {
+    const XmlNode* value = object.value(property, "Integer");
+    return value != nullptr ? static_cast<int>(number(*value, "value", fallback)) : fallback;
+}
+
+bool boolOf(const FcObject& object, const char* property, bool fallback = false) {
+    const XmlNode* value = object.value(property, "Bool");
+    return value != nullptr ? isTrue(value->attribute("value")) : fallback;
+}
+
+// A FreeCAD sketch as a ctrl3D sketch, and how its pieces map across.
+struct ConvertedSketch {
+    core::Sketch sketch;
+    double normalSign = 1.0;  // +1 when FreeCAD's sketch normal is the plane's own
+};
+
+// Converts a sketch that lies on a plane parallel to a base plane and is
+// made of lines, circles and arcs. Construction geometry is dropped.
+bool convertSketch(const FcObject& object, ConvertedSketch& out) {
+    using core::ConstraintType;
+    using core::Point2;
+    using core::PointKind;
+    using core::PointRef;
+    const XmlNode* list = object.value("Geometry", "GeometryList");
+    if (list == nullptr || !object.hasPlacement) {
+        return false;
+    }
+    const std::array<double, 12>& m = object.placement.m;
+    const double u[3] = {m[0], m[4], m[8]}, v[3] = {m[1], m[5], m[9]}, n[3] = {m[2], m[6], m[10]};
+    const double origin[3] = {m[3], m[7], m[11]};
+    int axis = -1;
+    for (int k = 0; k < 3; ++k) {
+        if (std::abs(std::abs(n[k]) - 1.0) < 1e-9) {
+            axis = k;
+        }
+    }
+    if (axis < 0) {
+        return false;  // a slanted plane
+    }
+    // The axes of our plane; see core::SketchPlane.
+    double px[3] = {1, 0, 0}, py[3] = {0, 1, 0};
+    core::Sketch& sketch = out.sketch;
+    if (axis == 2) {
+        sketch.plane = core::SketchPlane::Front;
+    } else if (axis == 1) {
+        sketch.plane = core::SketchPlane::Top;
+        py[1] = 0;
+        py[2] = -1;
+    } else {
+        sketch.plane = core::SketchPlane::Right;
+        px[0] = 0;
+        px[2] = -1;
+    }
+    sketch.offset = origin[axis];
+    out.normalSign = n[axis] > 0.0 ? 1.0 : -1.0;
+    const bool reflected = out.normalSign < 0.0;
+    const auto dot = [](const double a[3], const double b[3]) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    };
+    const auto toPlane = [&](double x, double y) {
+        const double p[3] = {origin[0] + x * u[0] + y * v[0], origin[1] + x * u[1] + y * v[1],
+                             origin[2] + x * u[2] + y * v[2]};
+        return Point2{dot(p, px), dot(p, py)};
+    };
+    // Horizontal in FreeCAD's sketch is horizontal or vertical in ours when
+    // the sketch is not turned within its plane by an odd angle.
+    const double ux = dot(u, px), uy = dot(u, py);
+    const bool aligned = std::abs(std::abs(ux) - 1.0) < 1e-9 || std::abs(std::abs(uy) - 1.0) < 1e-9;
+    const bool swapped = std::abs(std::abs(uy) - 1.0) < 1e-9;
+
+    enum class Kind { None, Line, Circle, Arc };
+    std::vector<std::pair<Kind, int>> entity;  // per FreeCAD geometry index
+    for (const auto& geometry : list->children) {
+        if (geometry->name != "Geometry") {
+            continue;
+        }
+        bool construction = false;
+        if (const XmlNode* flag = geometry->child("Construction")) {
+            construction = isTrue(flag->attribute("value"));
+        }
+        if (const XmlNode* extensions = geometry->child("GeoExtensions")) {
+            for (const auto& extension : extensions->children) {
+                const std::string flags = extension->attribute("geometryModeFlags");
+                if (flags.size() >= 2 && flags[flags.size() - 2] == '1') {
+                    construction = true;
+                }
+            }
+        }
+        const std::string type = geometry->attribute("type");
+        if (construction || type == "Part::GeomPoint") {
+            entity.emplace_back(Kind::None, -1);
+            continue;
+        }
+        if (type == "Part::GeomLineSegment" && geometry->child("LineSegment") != nullptr) {
+            const XmlNode& line = *geometry->child("LineSegment");
+            sketch.lines.push_back({toPlane(number(line, "StartX"), number(line, "StartY")),
+                                    toPlane(number(line, "EndX"), number(line, "EndY"))});
+            entity.emplace_back(Kind::Line, static_cast<int>(sketch.lines.size()) - 1);
+        } else if (type == "Part::GeomCircle" && geometry->child("Circle") != nullptr) {
+            const XmlNode& circle = *geometry->child("Circle");
+            sketch.circles.push_back({toPlane(number(circle, "CenterX"), number(circle, "CenterY")),
+                                      number(circle, "Radius")});
+            entity.emplace_back(Kind::Circle, static_cast<int>(sketch.circles.size()) - 1);
+        } else if (type == "Part::GeomArcOfCircle" && geometry->child("ArcOfCircle") != nullptr) {
+            const XmlNode& arc = *geometry->child("ArcOfCircle");
+            if (number(arc, "NormalZ", 1.0) < 0.0) {
+                return false;
+            }
+            const double cx = number(arc, "CenterX"), cy = number(arc, "CenterY");
+            const double radius = number(arc, "Radius");
+            const double start = number(arc, "StartAngle"), end = number(arc, "EndAngle");
+            Point2 a = toPlane(cx + radius * std::cos(start), cy + radius * std::sin(start));
+            Point2 b = toPlane(cx + radius * std::cos(end), cy + radius * std::sin(end));
+            if (reflected) {
+                std::swap(a, b);  // seen from the other side the arc runs the other way
+            }
+            sketch.arcs.push_back({toPlane(cx, cy), a, b});
+            entity.emplace_back(Kind::Arc, static_cast<int>(sketch.arcs.size()) - 1);
+        } else {
+            return false;  // an ellipse, a spline...: not something we can rebuild
+        }
+    }
+    if (sketch.lines.empty() && sketch.circles.empty() && sketch.arcs.empty()) {
+        return false;
+    }
+
+    // Constraints, as far as they have a counterpart. The geometry is already
+    // solved, so leaving some out only makes the sketch less constrained.
+    const XmlNode* constraints = object.value("Constraints", "ConstraintList");
+    if (constraints == nullptr) {
+        return true;
+    }
+    const auto entityOf = [&](int index) {
+        return index >= 0 && index < static_cast<int>(entity.size())
+                   ? entity[static_cast<std::size_t>(index)]
+                   : std::make_pair(Kind::None, -1);
+    };
+    const auto pointOf = [&](int geometry, int position, PointRef& ref) {
+        if (geometry == -1 && position == 1) {
+            // The origin of the FreeCAD sketch.
+            const Point2 at = toPlane(0.0, 0.0);
+            if (std::hypot(at.x, at.y) < 1e-9) {
+                ref.kind = PointKind::Origin;
+            } else {
+                ref.kind = PointKind::Fixed;
+                ref.at = at;
+            }
+            return true;
+        }
+        const auto [kind, index] = entityOf(geometry);
+        ref.index = index;
+        if (kind == Kind::Line && (position == 1 || position == 2)) {
+            ref.kind = position == 1 ? PointKind::LineStart : PointKind::LineEnd;
+            return true;
+        }
+        if (kind == Kind::Circle && position == 3) {
+            ref.kind = PointKind::CircleCenter;
+            return true;
+        }
+        if (kind == Kind::Arc && position >= 1 && position <= 3) {
+            const bool start = (position == 1) != reflected;
+            ref.kind = position == 3 ? PointKind::ArcCenter
+                       : start       ? PointKind::ArcStart
+                                     : PointKind::ArcEnd;
+            return true;
+        }
+        return false;
+    };
+    const auto middle = [](const Point2& a, const Point2& b) {
+        return Point2{(a.x + b.x) / 2.0, (a.y + b.y) / 2.0};
+    };
+    for (const auto& node : constraints->children) {
+        if (node->name != "Constrain" || node->attribute("IsDriving", "1") != "1" ||
+            node->attribute("IsActive", "1") != "1") {
+            continue;
+        }
+        const int type = static_cast<int>(number(*node, "Type"));
+        const int first = static_cast<int>(number(*node, "First", -2000));
+        const int firstPos = static_cast<int>(number(*node, "FirstPos"));
+        const int second = static_cast<int>(number(*node, "Second", -2000));
+        const int secondPos = static_cast<int>(number(*node, "SecondPos"));
+        const double value = std::abs(number(*node, "Value"));
+        const auto [kind1, index1] = entityOf(first);
+        const auto [kind2, index2] = entityOf(second);
+        core::SketchConstraint c;
+        bool keep = false;
+        switch (type) {
+            case 2:   // horizontal
+            case 3:   // vertical
+                if (aligned && kind1 == Kind::Line && firstPos == 0 && second == -2000) {
+                    const bool horizontal = (type == 2) != swapped;
+                    c.type = horizontal ? ConstraintType::Horizontal : ConstraintType::Vertical;
+                    c.entity = index1;
+                    keep = true;
+                }
+                break;
+            case 4:   // parallel
+            case 10:  // perpendicular
+                if (kind1 == Kind::Line && kind2 == Kind::Line && firstPos == 0 && secondPos == 0) {
+                    c.type = type == 4 ? ConstraintType::Parallel : ConstraintType::Perpendicular;
+                    c.entity = index1;
+                    c.entity2 = index2;
+                    keep = true;
+                }
+                break;
+            case 12:  // equal
+                if (kind1 == Kind::Line && kind2 == Kind::Line) {
+                    c.type = ConstraintType::Equal;
+                    keep = true;
+                } else if (kind1 == Kind::Circle && kind2 == Kind::Circle) {
+                    c.type = ConstraintType::EqualRadius;
+                    keep = true;
+                }
+                c.entity = index1;
+                c.entity2 = index2;
+                break;
+            case 5: {  // tangent
+                const bool lineFirst = kind1 == Kind::Line;
+                const Kind other = lineFirst ? kind2 : kind1;
+                if ((lineFirst || kind2 == Kind::Line) && (other == Kind::Circle || other == Kind::Arc)) {
+                    c.type = other == Kind::Circle ? ConstraintType::Tangent : ConstraintType::TangentArc;
+                    c.entity = lineFirst ? index1 : index2;
+                    c.entity2 = lineFirst ? index2 : index1;
+                    keep = true;
+                }
+                break;
+            }
+            case 6:  // distance: only the length of a line
+                if (kind1 == Kind::Line && firstPos == 0 && second == -2000 && value > 0.0) {
+                    const core::SketchLine& line = sketch.lines[static_cast<std::size_t>(index1)];
+                    c.type = ConstraintType::Length;
+                    c.entity = index1;
+                    c.value = value;
+                    const Point2 mid = middle(line.a, line.b);
+                    const double length = std::max(std::hypot(line.b.x - line.a.x, line.b.y - line.a.y), 1e-9);
+                    c.label = {mid.x - (line.b.y - line.a.y) / length * 6.0,
+                               mid.y + (line.b.x - line.a.x) / length * 6.0};
+                    keep = true;
+                }
+                break;
+            case 7:   // distance along x
+            case 8: { // distance along y
+                PointRef a, b;
+                bool found = false;
+                if (second == -2000 && firstPos == 0 && kind1 == Kind::Line) {
+                    found = pointOf(first, 1, a) && pointOf(first, 2, b);
+                } else if (second == -2000) {
+                    found = pointOf(-1, 1, a) && pointOf(first, firstPos, b);  // from the origin
+                } else {
+                    found = pointOf(first, firstPos, a) && pointOf(second, secondPos, b);
+                }
+                if (aligned && found && value > 0.0) {
+                    const bool alongX = (type == 7) != swapped;
+                    c.type = alongX ? ConstraintType::DistanceX : ConstraintType::DistanceY;
+                    c.a = a;
+                    c.b = b;
+                    c.value = value;
+                    const Point2 mid = middle(core::pointOf(sketch, a), core::pointOf(sketch, b));
+                    c.label = alongX ? Point2{mid.x, mid.y - 8.0} : Point2{mid.x + 8.0, mid.y};
+                    keep = true;
+                }
+                break;
+            }
+            case 11:   // radius
+            case 18: { // diameter
+                const double radius = type == 11 ? value : value / 2.0;
+                if (kind1 == Kind::Circle && radius > 0.0) {
+                    const core::SketchCircle& circle = sketch.circles[static_cast<std::size_t>(index1)];
+                    c.type = ConstraintType::Diameter;
+                    c.entity = index1;
+                    c.value = radius * 2.0;
+                    c.label = {circle.center.x + radius * 1.5, circle.center.y + radius * 1.2};
+                    keep = true;
+                } else if (kind1 == Kind::Arc && radius > 0.0) {
+                    const core::SketchArc& arc = sketch.arcs[static_cast<std::size_t>(index1)];
+                    c.type = ConstraintType::Radius;
+                    c.entity = index1;
+                    c.value = radius;
+                    c.label = {arc.center.x + ((arc.a.x + arc.b.x) / 2.0 - arc.center.x) * 1.6,
+                               arc.center.y + ((arc.a.y + arc.b.y) / 2.0 - arc.center.y) * 1.6};
+                    keep = true;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        if (keep) {
+            sketch.constraints.push_back(c);
+        }
+    }
+    return true;
+}
+
 class Importer {
 public:
     Importer(std::filesystem::path partsFolder, core::Document& assembly,
-             std::vector<std::string>& warnings)
-        : m_partsFolder(std::move(partsFolder)), m_assembly(assembly), m_warnings(warnings) {}
+             std::vector<std::string>& warnings, SolidCheck check, FreeCadImportStats* stats)
+        : m_partsFolder(std::move(partsFolder)), m_assembly(assembly), m_warnings(warnings),
+          m_check(std::move(check)), m_stats(stats) {}
 
     FcDocument* document(const std::string& path, std::string& error) {
         std::error_code failed;
@@ -516,7 +874,14 @@ public:
         if (own && object.visible < 0 && doc.consumed.count(name) != 0) {
             return;
         }
-        const std::string file = shapeFile(doc, object);
+        // A body with history we can rebuild becomes a part; anything else a solid.
+        std::string file;
+        if (object.type == "PartDesign::Body" && m_check) {
+            file = convertBody(doc, object);
+        }
+        if (file.empty()) {
+            file = shapeFile(doc, object);
+        }
         if (file.empty()) {
             return;
         }
@@ -538,43 +903,299 @@ public:
     }
 
 private:
-    // Writes the shape of an object into the parts folder once and returns its path.
+    static std::string safeName(const std::string& text) {
+        std::string safe;
+        for (const char c : text) {
+            const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                               (c >= '0' && c <= '9') || c == '_' || c == '-';
+            safe.push_back(plain ? c : '_');
+        }
+        return safe;
+    }
+
+    // Writes the shape of an object, without its placement, as a B-rep file
+    // in the parts folder. Returns the path, or empty when there is no shape.
+    std::string writeShape(FcDocument& doc, const FcObject& object, const std::string& fileName,
+                           bool warn) {
+        std::string content, error;
+        if (object.shapeFile.empty()) {
+            return {};
+        }
+        if (object.shapeFile.size() > 4 &&
+            object.shapeFile.compare(object.shapeFile.size() - 4, 4, ".bin") == 0) {
+            if (warn) {
+                m_warnings.push_back(object.label + ": binary shapes are not supported yet");
+            }
+            return {};
+        }
+        if (!doc.archive.read(object.shapeFile, content, error)) {
+            if (warn) {
+                m_warnings.push_back(object.label + ": " + error);
+            }
+            return {};
+        }
+        if (content.size() < 64) {
+            return {};  // an empty shape: nothing to show
+        }
+        std::error_code failed;
+        std::filesystem::create_directories(m_partsFolder, failed);
+        const std::filesystem::path target = m_partsFolder / fileName;
+        std::ofstream out(target, std::ios::binary | std::ios::trunc);
+        const std::string placed = withoutLocation(std::move(content));
+        out.write(placed.data(), static_cast<std::streamsize>(placed.size()));
+        out.close();
+        if (!out) {
+            if (warn) {
+                m_warnings.push_back(object.label + ": the shape file could not be written");
+            }
+            return {};
+        }
+        return utf8Of(target);
+    }
+
+    // The shape of an object as a file, written once however often it is used.
     std::string shapeFile(FcDocument& doc, const FcObject& object) {
         const std::string key = doc.path + "|" + object.name;
         const auto known = m_written.find(key);
         if (known != m_written.end()) {
             return known->second;
         }
-        std::string content, error;
-        std::string written;
-        if (object.shapeFile.size() > 4 &&
-            object.shapeFile.compare(object.shapeFile.size() - 4, 4, ".bin") == 0) {
-            m_warnings.push_back(object.label + ": binary shapes are not supported yet");
-        } else if (!doc.archive.read(object.shapeFile, content, error)) {
-            m_warnings.push_back(object.label + ": " + error);
-        } else if (content.size() < 64) {
-            // An empty shape: nothing to show.
-        } else {
-            std::string safe;
-            for (const char c : doc.stem + "_" + object.name) {
-                const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                                   (c >= '0' && c <= '9') || c == '_' || c == '-';
-                safe.push_back(plain ? c : '_');
-            }
-            std::error_code failed;
-            std::filesystem::create_directories(m_partsFolder, failed);
-            const std::filesystem::path target = m_partsFolder / (safe + ".brep");
-            std::ofstream out(target, std::ios::binary | std::ios::trunc);
-            out.write(content.data(), static_cast<std::streamsize>(content.size()));
-            out.close();
-            if (out) {
-                written = utf8Of(target);
-            } else {
-                m_warnings.push_back(object.label + ": the shape file could not be written");
-            }
-        }
+        const std::string written =
+            writeShape(doc, object, safeName(doc.stem + "_" + object.name) + ".brep", true);
         m_written[key] = written;
         return written;
+    }
+
+    // Asks the check whether 'part' builds into the shape FreeCAD stored for 'object'.
+    bool matches(FcDocument& doc, const FcObject& object, const core::Document& part) {
+        const std::string reference =
+            writeShape(doc, object, "_check_" + std::to_string(++m_checkCounter) + ".brep", false);
+        if (reference.empty()) {
+            return false;
+        }
+        const bool same = m_check(part, reference);
+        std::error_code ignored;
+        std::filesystem::remove(pathOf(reference), ignored);
+        return same;
+    }
+
+    // The ways a FreeCAD feature could be written as ours, likeliest first.
+    // Each entry is the feature to add; a sketch it needs is added to 'part'
+    // (and remembered in 'sketches') by the caller through 'needSketch'.
+    struct Candidate {
+        core::Feature feature;
+        std::string sketch;  // FreeCAD sketch the feature is built on, or empty
+    };
+
+    std::vector<Candidate> candidatesFor(FcDocument& doc, const FcObject& object) {
+        std::vector<Candidate> list;
+        const auto make = [&](core::FeatureType type) {
+            Candidate candidate;
+            candidate.feature.type = type;
+            candidate.feature.name = object.label;
+            return candidate;
+        };
+        const bool pad = object.type == "PartDesign::Pad";
+        if (pad || object.type == "PartDesign::Pocket") {
+            const XmlNode* profile = object.value("Profile", "LinkSub");
+            const std::string sketchName = profile != nullptr ? profile->attribute("value") : "";
+            const auto sketchObject = doc.objects.find(sketchName);
+            if (sketchObject == doc.objects.end() ||
+                sketchObject->second.type != "Sketcher::SketchObject" ||
+                std::abs(floatOf(object, "TaperAngle")) > 1e-9 || boolOf(object, "UseCustomVector")) {
+                return list;
+            }
+            ConvertedSketch converted;
+            if (!convertSketch(sketchObject->second, converted)) {
+                return list;
+            }
+            const int type = integerOf(object, "Type");
+            const double length = floatOf(object, "Length");
+            const double reversed = boolOf(object, "Reversed") ? -1.0 : 1.0;
+            const bool symmetricFirst = boolOf(object, "Midplane") || integerOf(object, "SideType") == 2;
+            // The direction FreeCAD sweeps in, along our plane normal: a pad
+            // goes along the sketch normal, a pocket against it.
+            const double along = converted.normalSign * reversed * (pad ? 1.0 : -1.0);
+            const auto add = [&](double flip, bool symmetric, bool through) {
+                Candidate candidate = make(pad ? core::FeatureType::Extrude : core::FeatureType::Cut);
+                candidate.sketch = sketchName;
+                if (through) {
+                    candidate.feature.params["through"] = 1.0;
+                    candidate.feature.params["depth"] = length > 0.0 ? length : 10.0;
+                } else {
+                    candidate.feature.params["depth"] = length;
+                }
+                if (flip != 0.0) {
+                    candidate.feature.params["flip"] = 1.0;
+                }
+                if (symmetric) {
+                    candidate.feature.params["symmetric"] = 1.0;
+                }
+                list.push_back(std::move(candidate));
+            };
+            if (type == 0 && length > 0.0) {
+                // Our extrude goes along the normal unless flipped; our cut
+                // goes against it unless flipped.
+                const double flip = pad ? (along < 0.0 ? 1.0 : 0.0) : (along > 0.0 ? 1.0 : 0.0);
+                if (symmetricFirst) {
+                    add(0.0, true, false);
+                }
+                add(flip, false, false);
+                add(flip != 0.0 ? 0.0 : 1.0, false, false);
+                if (!symmetricFirst) {
+                    add(0.0, true, false);
+                }
+            } else if (!pad && type == 1) {
+                add(0.0, false, true);  // through all
+            }
+            return list;
+        }
+        const bool fillet = object.type == "PartDesign::Fillet";
+        if (fillet || object.type == "PartDesign::Chamfer") {
+            const XmlNode* base = object.value("Base", "LinkSub");
+            const double size = fillet ? floatOf(object, "Radius") : floatOf(object, "Size");
+            if (base == nullptr || size <= 0.0 || (!fillet && integerOf(object, "ChamferType") != 0)) {
+                return list;
+            }
+            Candidate candidate = make(fillet ? core::FeatureType::Fillet : core::FeatureType::Chamfer);
+            candidate.feature.params[fillet ? "radius" : "distance"] = size;
+            for (const auto& sub : base->children) {
+                const std::string name = sub->attribute("value");
+                if (sub->name != "Sub" || name.empty()) {
+                    continue;
+                }
+                if (name.rfind("Edge", 0) != 0) {
+                    return list;  // a whole face: its edges are not listed
+                }
+                const int index = std::atoi(name.c_str() + 4);
+                if (index < 1) {
+                    return list;
+                }
+                candidate.feature.edges.push_back(index - 1);
+            }
+            if (!candidate.feature.edges.empty()) {
+                list.push_back(std::move(candidate));
+            }
+        }
+        return list;
+    }
+
+    // Rebuilds a PartDesign body as a ctrl3D part, feature by feature, each
+    // one checked against the shape FreeCAD stored for it. Returns the path
+    // of the part file, or empty when nothing of the history could be kept.
+    std::string convertBody(FcDocument& doc, const FcObject& body) {
+        const std::string key = doc.path + "|" + body.name;
+        const auto known = m_converted.find(key);
+        if (known != m_converted.end()) {
+            return known->second;
+        }
+        std::string& result = m_converted[key];
+
+        // The features that shape the solid, in order, up to the tip.
+        std::vector<const FcObject*> features;
+        for (const std::string& name : body.group) {
+            const auto found = doc.objects.find(name);
+            if (found == doc.objects.end()) {
+                continue;
+            }
+            const FcObject& object = found->second;
+            if (startsWith(object.type, "PartDesign::") && !isHelper(object) &&
+                object.type != "PartDesign::Body" && !object.shapeFile.empty()) {
+                features.push_back(&object);
+            }
+            if (!body.tip.empty() && name == body.tip) {
+                break;
+            }
+        }
+        if (features.empty()) {
+            return result;
+        }
+
+        core::Document part(core::DocumentType::Part, body.label);
+        std::map<std::string, core::FeatureId> sketches;  // FreeCAD sketch -> our feature
+        int converted = 0, folded = 0;
+        std::string baseFile;
+        for (std::size_t i = 0; i < features.size(); ++i) {
+            const FcObject& object = *features[i];
+            bool kept = false;
+            for (const Candidate& candidate : candidatesFor(doc, object)) {
+                core::Document trial = part;
+                std::map<std::string, core::FeatureId> trialSketches = sketches;
+                core::Feature feature = candidate.feature;
+                if (!candidate.sketch.empty()) {
+                    auto known = trialSketches.find(candidate.sketch);
+                    if (known == trialSketches.end()) {
+                        const FcObject& sketchObject = doc.objects.at(candidate.sketch);
+                        ConvertedSketch sketch;
+                        if (!convertSketch(sketchObject, sketch)) {
+                            continue;
+                        }
+                        core::Feature sketchFeature;
+                        sketchFeature.type = core::FeatureType::Sketch;
+                        sketchFeature.name = sketchObject.label;
+                        sketchFeature.sketch = std::move(sketch.sketch);
+                        known = trialSketches
+                                    .emplace(candidate.sketch, trial.addFeature(std::move(sketchFeature)))
+                                    .first;
+                    }
+                    feature.params["sketch"] = static_cast<double>(known->second);
+                }
+                trial.addFeature(std::move(feature));
+                if (matches(doc, object, trial)) {
+                    part = std::move(trial);
+                    sketches = std::move(trialSketches);
+                    kept = true;
+                    break;
+                }
+            }
+            if (kept) {
+                ++converted;
+                continue;
+            }
+            // Not reproducible: the solid as FreeCAD had it after this
+            // feature becomes the base, and the history starts again here.
+            std::error_code ignored;
+            if (!baseFile.empty()) {
+                std::filesystem::remove(pathOf(baseFile), ignored);
+            }
+            baseFile = writeShape(doc, object,
+                                  safeName(doc.stem + "_" + body.name + "_base") + ".brep", false);
+            if (baseFile.empty()) {
+                return result;
+            }
+            part = core::Document(core::DocumentType::Part, body.label);
+            sketches.clear();
+            core::Feature base;
+            base.type = core::FeatureType::Import;
+            base.name = object.label;
+            base.path = baseFile;
+            part.addFeature(std::move(base));
+            folded = static_cast<int>(i) + 1;
+            converted = 0;
+        }
+        std::error_code ignored;
+        if (converted == 0 || !matches(doc, body, part)) {
+            // Nothing editable came out of it: the plain solid will do.
+            if (!baseFile.empty()) {
+                std::filesystem::remove(pathOf(baseFile), ignored);
+            }
+            return result;
+        }
+        const std::filesystem::path target =
+            m_partsFolder / (safeName(doc.stem + "_" + body.name) + ".ctrl3d");
+        std::string error;
+        std::filesystem::create_directories(m_partsFolder, ignored);
+        if (!save(part, utf8Of(target), error)) {
+            m_warnings.push_back(body.label + ": the part file could not be written (" + error + ")");
+            return result;
+        }
+        result = utf8Of(target);
+        if (m_stats != nullptr) {
+            ++m_stats->partsWithHistory;
+            m_stats->featuresConverted += converted;
+            m_stats->featuresAsSolid += folded;
+        }
+        return result;
     }
 
     std::filesystem::path m_partsFolder;
@@ -582,20 +1203,27 @@ private:
     std::vector<std::string>& m_warnings;
     std::map<std::string, std::unique_ptr<FcDocument>> m_documents;
     std::map<std::string, std::string> m_written;
+    std::map<std::string, std::string> m_converted;  // body -> part file, or empty
+    SolidCheck m_check;
+    FreeCadImportStats* m_stats = nullptr;
+    int m_checkCounter = 0;
 };
 
 }  // namespace
 
 bool importFreeCad(const std::string& fcstdPath, const std::string& assemblyPath,
                    core::Document& assembly, std::vector<std::string>& warnings,
-                   std::string& error) {
+                   std::string& error, const SolidCheck& check, FreeCadImportStats* stats) {
     std::error_code failed;
     const std::filesystem::path target = std::filesystem::absolute(pathOf(assemblyPath), failed);
     const std::filesystem::path partsFolder =
         target.parent_path() / pathOf(utf8Of(target.stem()) + ".parts");
 
     core::Document built(core::DocumentType::Assembly, utf8Of(target.stem()));
-    Importer importer(partsFolder, built, warnings);
+    if (stats != nullptr) {
+        *stats = {};
+    }
+    Importer importer(partsFolder, built, warnings, check, stats);
     FcDocument* source = importer.document(fcstdPath, error);
     if (source == nullptr) {
         return false;
@@ -604,6 +1232,9 @@ bool importFreeCad(const std::string& fcstdPath, const std::string& assemblyPath
     if (built.components().empty()) {
         error = "the FreeCAD document has no visible solids";
         return false;
+    }
+    if (stats != nullptr) {
+        stats->components = static_cast<int>(built.components().size());
     }
     if (!save(built, utf8Of(target), error)) {
         return false;
