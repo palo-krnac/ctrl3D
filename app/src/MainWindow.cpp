@@ -677,6 +677,16 @@ void MainWindow::buildMenus() {
     QAction* settings = makeAction("settings", "settings", tr("&Settings…"));
     connect(settings, &QAction::triggered, this, &MainWindow::showSettings);
     tools->addAction(settings);
+
+    QMenu* help = menuBar()->addMenu(tr("&Help"));
+    QAction* about = makeAction("about", QString(), tr("&About ctrl3D"));
+    connect(about, &QAction::triggered, this, [this] {
+        QMessageBox::about(this, tr("About ctrl3D"),
+                           tr("ctrl3D %1\n\nGeometry kernel: %2")
+                               .arg(QApplication::applicationVersion(),
+                                    QString::fromStdString(m_kernel->name())));
+    });
+    help->addAction(about);
 }
 
 // ---------------------------------------------------------------------------

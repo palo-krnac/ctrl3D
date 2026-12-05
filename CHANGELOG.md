@@ -1,0 +1,29 @@
+# Zmeny vo vydaniach
+
+Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR znamená nové funkcie a PATCH opravy; formát súborov sa môže medzi verziami MINOR zmeniť.
+
+## 0.1.0
+
+Prvé očíslované vydanie. Testovacie zostavenie pre Windows; Linux a macOS sa zatiaľ zostavujú len v CI.
+
+### Diely
+- Skica: čiary, obdĺžnik, kružnica, oblúk, drážka, orezanie, zaoblenie rohu, odsadenie, zrkadlenie, konštrukčné čiary; kóty a väzby (vodorovne, zvisle, rovnobežne, kolmo, rovnaké, sústredne, dotyčnica, na čiaru); skica na ľubovoľnej rovnej ploche a na referenčnej rovine.
+- Prvky: vysunutie, odobratie, rotácia, ťahanie po dráhe, spojenie profilov, diera (obyčajná, s valcovým a kužeľovým zahĺbením), zaoblenie, skosenie, škrupina, úkos, lineárne a kruhové pole, zrkadlenie, referenčná rovina.
+- Materiál, farba, objem, hmotnosť, meranie.
+
+### Zostavy
+- Komponenty z dielov, zostáv a súborov STEP; väzby zhodné, vzdialenosť, sústredné, rovnobežné, kolmé, uhol; ťahanie komponentov myšou.
+- Import STEP, export STEP dielu aj zostavy.
+- Import z FreeCADu (.FCStd) vrátane histórie prvkov, kde sa dá previesť.
+
+### Program
+- Zobrazenie cez grafickú kartu, viac otvorených dokumentov.
+- Okno nastavení: zobrazenie, farebné schémy, jazyk, jednotky (mm, palce), skica, myš, klávesové skratky.
+- Malý panel s príkazmi pri kliknutí v 3D okne.
+- Jazyky: angličtina, slovenčina, čeština, nemčina, poľština, maďarčina, francúzština, španielčina, taliančina.
+- MCP server pre ovládanie AI agentom.
+
+### Známe obmedzenia
+- Chýba rebro, väzba dotyčnica v zostavách, plechy, zvárance a finálny render.
+- Skica nie je naviazaná na plochu, na ktorej vznikla: keď sa plocha posunie, skica ostane.
+- Preklady okrem slovenčiny a angličtiny neprešli kontrolou rodeného hovoriaceho.

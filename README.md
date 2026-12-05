@@ -129,6 +129,12 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 
 Server zatiaľ beží samostatne, bez okna.
 
+## Vydania
+
+Verzia je v `CMakeLists.txt` (`project(ctrl3D VERSION …)`) a ukazuje ju Pomocník > O programe ctrl3D. Zmeny každej verzie sú v `CHANGELOG.md`.
+
+Nové vydanie: zvýš verziu v `CMakeLists.txt`, doplň sekciu do `CHANGELOG.md`, zlúč do `main` a na `main` vytvor značku `vX.Y.Z` (napríklad `v0.1.0`). CI zo značky zostaví program, skontroluje, že značka sedí s verziou, a zverejní vydanie na GitHube so súborom `ctrl3D-X.Y.Z-windows-x64.zip` a poznámkami z `CHANGELOG.md`. Kým je verzia pod 1.0, vydania sa označujú ako predbežné.
+
 ## Čo je dočasné
 
 - **3D okno** kreslí vlastný softvérový renderer (`view/`) s hĺbkovým bufferom a hranami. Nahradí ho PBR zobrazenie vo Filamente.
