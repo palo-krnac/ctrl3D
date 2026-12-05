@@ -707,3 +707,84 @@ TEST_CASE("revolutions and grooves come in as revolve features") {
     CHECK(features[core::Document::kBaseFeatureCount + 2].sketch->lines.size() == 4);
     std::filesystem::remove_all(folder, ignored);
 }
+
+TEST_CASE("patterns and mirrors come in with the features they repeat") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_pattern_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+
+    const auto repeatData = [](const std::string& name, const std::string& original,
+                               const std::string& link, const std::string& target,
+                               const std::string& sub, const std::string& more) {
+        return objectData(name, property("Label", "<String value=\"" + name + "\"/>") +
+                                    property("Originals", "<LinkList count=\"1\"><Link value=\"" + original + "\"/></LinkList>") +
+                                    property(link, "<LinkSub value=\"" + target + "\" count=\"1\"><Sub value=\"" + sub + "\"/></LinkSub>") +
+                                    more + property("Shape", "<Part file=\"" + name + ".Shape.brp\"/>"));
+    };
+    const std::string document =
+        "<Document>" +
+        objectList({{"PartDesign::Body", "Body"}, {"Sketcher::SketchObject", "Sketch"},
+                    {"PartDesign::Pad", "Pad"}, {"Sketcher::SketchObject", "Sketch001"},
+                    {"PartDesign::Pocket", "Pocket"}, {"PartDesign::LinearPattern", "Row"},
+                    {"PartDesign::PolarPattern", "Ring"}, {"PartDesign::Mirrored", "Mirrored"}}) +
+        "<ObjectData>" +
+        bodyData({"Sketch", "Pad", "Sketch001", "Pocket", "Row", "Ring", "Mirrored"}, "Mirrored") +
+        sketchData("Sketch", placement(0, 0, 0), rectangleGeometry(0, 0, 100, 60)) +
+        sweepData("Pad", "Sketch", 10, 0, false) +
+        sketchData("Sketch001", placement(5, 0, 10), circleGeometry(10, 10, 3)) +
+        sweepData("Pocket", "Sketch001", 5, 1, false) +
+        repeatData("Row", "Pocket", "Direction", "Sketch001", "H_Axis",
+                   property("Length", "<Float value=\"40\"/>") +
+                       property("Occurrences", "<Integer value=\"3\"/>") +
+                       property("Reversed", "<Bool value=\"false\"/>")) +
+        repeatData("Ring", "Row", "Axis", "Sketch001", "N_Axis",
+                   property("Angle", "<Float value=\"360\"/>") +
+                       property("Occurrences", "<Integer value=\"4\"/>") +
+                       property("Reversed", "<Bool value=\"true\"/>")) +
+        repeatData("Mirrored", "Pocket", "MirrorPlane", "YZ_Plane001", "", "") +
+        "</ObjectData></Document>";
+    writeFile(folder / "plate.FCStd",
+              makeZip({{"Document.xml", document}, {"Body.Shape.brp", kShape},
+                       {"Pad.Shape.brp", kShape}, {"Pocket.Shape.brp", kShape},
+                       {"Row.Shape.brp", kShape}, {"Ring.Shape.brp", kShape},
+                       {"Mirrored.Shape.brp", kShape}}));
+
+    const io::SolidCheck always = [](const core::Document&, const std::string&) { return true; };
+    core::Document assembly;
+    std::vector<std::string> warnings;
+    std::string error;
+    io::FreeCadImportStats stats;
+    REQUIRE(io::importFreeCad((folder / "plate.FCStd").generic_string(),
+                              (folder / "plate.ctrl3dasm").generic_string(), assembly, warnings, error,
+                              always, &stats));
+    CHECK(stats.featuresConverted == 5);
+    CHECK(stats.featuresAsSolid == 0);
+
+    core::Document part;
+    REQUIRE(io::load(assembly.components()[0].path, part, error));
+    const auto& features = part.features();
+    REQUIRE(features.size() == core::Document::kBaseFeatureCount + 7);
+    const core::Feature& pocket = features[core::Document::kBaseFeatureCount + 3];
+    const core::Feature& row = features[core::Document::kBaseFeatureCount + 4];
+    const core::Feature& ring = features[core::Document::kBaseFeatureCount + 5];
+    const core::Feature& mirrored = features[core::Document::kBaseFeatureCount + 6];
+    REQUIRE(pocket.type == core::FeatureType::Cut);
+    CHECK(row.type == core::FeatureType::LinearPattern);
+    CHECK(row.sources == std::vector<core::FeatureId>{pocket.id});
+    CHECK(row.params.at("count") == Approx(3.0));
+    CHECK(row.params.at("spacing") == Approx(20.0));  // 40 mm over three instances
+    CHECK(row.params.at("dirX") == Approx(1.0));
+    CHECK(ring.type == core::FeatureType::CircularPattern);
+    CHECK(ring.sources == std::vector<core::FeatureId>{row.id});
+    CHECK(ring.params.at("angle") == Approx(-360.0));  // reversed
+    CHECK(ring.params.at("pointX") == Approx(5.0));    // through the sketch's origin
+    CHECK(ring.params.at("pointZ") == Approx(10.0));
+    CHECK(ring.params.at("dirZ") == Approx(1.0));
+    CHECK(mirrored.type == core::FeatureType::Mirror);
+    CHECK(mirrored.sources == std::vector<core::FeatureId>{pocket.id});
+    CHECK(mirrored.params.at("dirX") == Approx(1.0));
+    CHECK(mirrored.params.at("pointX") == Approx(0.0));
+    std::filesystem::remove_all(folder, ignored);
+}

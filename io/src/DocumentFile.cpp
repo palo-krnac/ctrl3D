@@ -255,6 +255,9 @@ json featureJson(const Feature& feature) {
     if (!feature.sketches.empty()) {
         item["sketches"] = feature.sketches;
     }
+    if (!feature.sources.empty()) {
+        item["sources"] = feature.sources;
+    }
     if (!feature.path.empty()) {
         item["path"] = feature.path;
     }
@@ -290,6 +293,9 @@ Feature featureFrom(const json& item) {
     }
     if (item.contains("sketches")) {
         feature.sketches = item.at("sketches").get<std::vector<FeatureId>>();
+    }
+    if (item.contains("sources")) {
+        feature.sources = item.at("sources").get<std::vector<FeatureId>>();
     }
     feature.path = item.value("path", std::string());
     return feature;

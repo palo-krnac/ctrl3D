@@ -64,6 +64,9 @@ public:
     // Sketches an Extrude or Cut uses. Call before the command runs.
     void setSketches(std::vector<FeatureId> sketches) { m_feature.sketches = std::move(sketches); }
 
+    // Features a pattern or mirror repeats. Call before the command runs.
+    void setSources(std::vector<FeatureId> sources) { m_feature.sources = std::move(sources); }
+
     // File an Import feature reads. Call before the command runs.
     void setPath(std::string path) { m_feature.path = std::move(path); }
 
