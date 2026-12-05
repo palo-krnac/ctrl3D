@@ -24,6 +24,7 @@ enum class FeatureType {
     CircularPattern,
     Mirror,
     Shell,
+    Hole,
     Fillet,
     Chamfer,
     Import,

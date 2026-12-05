@@ -823,3 +823,98 @@ TEST_CASE("a shell hollows the body and opens it at a face") {
     REQUIRE(result.errors.empty());
     CHECK(kernel->volume(result.shape) == Approx(44.0 * 34 * 22 - 40.0 * 30 * 20).epsilon(1e-6));
 }
+
+TEST_CASE("the section of a hole follows its type") {
+    using ctrl3d::geom::holeSection;
+    std::string error;
+    Feature hole;
+    hole.type = FeatureType::Hole;
+    hole.params = {{"diameter", 6.0}, {"depth", 12.0}};
+    std::vector<ctrl3d::core::Point2> section = holeSection(hole, error);
+    REQUIRE(section.size() == 4);
+    CHECK(section[1].x == Approx(3.0));
+    CHECK(section[1].y == Approx(-12.0));
+
+    hole.params = {{"diameter", 6.6}, {"depth", 20.0}, {"holeType", 1.0}, {"headDiameter", 11.0}, {"headDepth", 6.8}};
+    section = holeSection(hole, error);
+    REQUIRE(section.size() == 6);
+    CHECK(section[3].x == Approx(5.5));
+    CHECK(section[3].y == Approx(-6.8));
+
+    // A 90 degree countersink is as deep as it is wider than the bore, per side.
+    hole.params = {{"diameter", 5.5}, {"depth", 20.0}, {"holeType", 2.0}, {"headDiameter", 11.0}};
+    section = holeSection(hole, error);
+    REQUIRE(section.size() == 5);
+    CHECK(section[2].y == Approx(-2.75));
+    CHECK(section[3].x == Approx(5.5));
+    CHECK(section[3].y == Approx(0.0));
+
+    hole.params = {{"diameter", 6.0}};
+    CHECK(holeSection(hole, error).empty());  // no depth
+    hole.params = {{"diameter", 6.0}, {"depth", 5.0}, {"holeType", 1.0}, {"headDiameter", 5.0}, {"headDepth", 2.0}};
+    CHECK(holeSection(hole, error).empty());  // a head narrower than the bore
+    hole.params = {{"diameter", 6.0}, {"depth", 5.0}, {"holeType", 1.0}, {"headDiameter", 9.0}, {"headDepth", 7.0}};
+    CHECK(holeSection(hole, error).empty());  // a head deeper than the hole
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("holes are drilled where the circles of a sketch are") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    Document doc;
+    Feature outline;
+    outline.type = FeatureType::Sketch;
+    outline.sketch = Sketch{};
+    addRectangle(*outline.sketch, 0, 0, 100, 60);
+    const FeatureId outlineId = doc.addFeature(outline);
+    doc.addFeature(FeatureType::Extrude, "",
+                   {{"sketch", static_cast<double>(outlineId)}, {"depth", 10.0}});
+    Feature spots;  // on the top face
+    spots.type = FeatureType::Sketch;
+    spots.sketch = Sketch{};
+    spots.sketch->offset = 10.0;
+    spots.sketch->circles.push_back({{20, 30}, 1});
+    spots.sketch->circles.push_back({{70, 30}, 1});
+    const FeatureId spotsId = doc.addFeature(spots);
+    const double plate = 100.0 * 60.0 * 10.0;
+    const double sketch = static_cast<double>(spotsId);
+
+    const FeatureId holeId = doc.addFeature(
+        FeatureType::Hole, "", {{"sketch", sketch}, {"diameter", 6.0}, {"through", 1.0}});
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(plate - 2 * pi * 9.0 * 10.0).epsilon(1e-6));
+
+    REQUIRE(doc.setParams(holeId, {{"sketch", sketch}, {"diameter", 6.0}, {"depth", 4.0}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(plate - 2 * pi * 9.0 * 4.0).epsilon(1e-6));
+
+    REQUIRE(doc.setParams(holeId, {{"sketch", sketch}, {"diameter", 6.6}, {"through", 1.0}, {"holeType", 1.0},
+                                   {"headDiameter", 11.0}, {"headDepth", 6.8}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double counterbore = pi * 3.3 * 3.3 * 10.0 + pi * (5.5 * 5.5 - 3.3 * 3.3) * 6.8;
+    CHECK(kernel->volume(result.shape) == Approx(plate - 2 * counterbore).epsilon(1e-6));
+
+    REQUIRE(doc.setParams(holeId, {{"sketch", sketch}, {"diameter", 5.5}, {"through", 1.0}, {"holeType", 2.0},
+                                   {"headDiameter", 11.0}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double cone = pi * 2.75 / 3.0 * (5.5 * 5.5 + 5.5 * 2.75 + 2.75 * 2.75);
+    const double countersink = cone + pi * 2.75 * 2.75 * (10.0 - 2.75);
+    CHECK(kernel->volume(result.shape) == Approx(plate - 2 * countersink).epsilon(1e-6));
+
+    // Holes can be repeated like cuts.
+    Feature row;
+    row.type = FeatureType::LinearPattern;
+    row.sources = {holeId};
+    row.params = {{"count", 2}, {"spacing", 15}, {"dirY", 1}, {"dirX", 0}};
+    doc.addFeature(row);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(plate - 4 * countersink).epsilon(1e-6));
+}
