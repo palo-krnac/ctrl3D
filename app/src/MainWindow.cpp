@@ -265,7 +265,10 @@ QWidget* MainWindow::buildRibbon() {
                               tr("Odobrať materiál podľa vybranej skice, napríklad dieru"));
     connect(cut, &QAction::triggered, this, [this] { sweep(true); });
     features->addAction(cut);
-    features->addAction(makeStub("rotate-360", tr("Rotácia"), "M1"));
+    QAction* revolveAction = makeAction("rotate-360", tr("Rotácia"),
+                                        tr("Otočiť profil skice okolo osi: pridá alebo odoberie materiál"));
+    connect(revolveAction, &QAction::triggered, this, &MainWindow::revolve);
+    features->addAction(revolveAction);
     features->addSeparator();
     QAction* fillet = makeAction("circle-dashed", tr("Zaoblenie"),               // placeholder
                                  tr("Zaobliť vybrané hrany"));
@@ -1034,6 +1037,7 @@ void MainWindow::refreshTree() {
             case FeatureType::Sketch:  item->setIcon(0, Icons::get("pencil")); break;
             case FeatureType::Extrude: item->setIcon(0, Icons::get("arrow-bar-up")); break;
             case FeatureType::Cut:     item->setIcon(0, Icons::get("cut")); break;
+            case FeatureType::Revolve: item->setIcon(0, Icons::get("rotate-360")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
             case FeatureType::Chamfer: item->setIcon(0, Icons::get("square-rounded")); break;
             case FeatureType::Import:  item->setIcon(0, Icons::get("file")); break;
@@ -1320,6 +1324,12 @@ void MainWindow::updateProperties() {
             numberRow(tr("Hĺbka:"), ctrl3d::geom::kParamDepth, 10.0);
             flagRow(tr("Cez všetko"), ctrl3d::geom::kParamThrough);
             flagRow(tr("Otočiť smer"), ctrl3d::geom::kParamFlip);
+            break;
+        case FeatureType::Revolve:
+            numberRow(tr("Uhol (°):"), ctrl3d::geom::kParamAngle, 360.0);
+            flagRow(tr("Odobrať materiál"), ctrl3d::geom::kParamRevolveCut);
+            flagRow(tr("Otočiť smer"), ctrl3d::geom::kParamFlip);
+            flagRow(tr("Symetricky"), ctrl3d::geom::kParamSymmetric);
             break;
         case FeatureType::Fillet:
             numberRow(tr("Polomer:"), ctrl3d::geom::kParamRadius, 2.0);
@@ -2734,10 +2744,12 @@ bool MainWindow::askSweep(bool cut, double& depth, bool& through, bool& flip) {
     return true;
 }
 
-void MainWindow::sweep(bool cut) {
+// The sketches a new feature is made from: the one being edited, else those
+// selected, else the last sketch no feature uses yet. False, with a message,
+// when there is none or one has no closed profile.
+bool MainWindow::sketchesForFeature(std::vector<FeatureId>& sketchIds) {
     // Which sketches: the one being edited, else those selected in the tree
     // or in the view, else the last sketch that no feature uses yet.
-    std::vector<FeatureId> sketchIds;
     if (m_activeSketch != 0) {
         sketchIds.push_back(m_activeSketch);
     } else {
@@ -2763,7 +2775,7 @@ void MainWindow::sweep(bool cut) {
     }
     if (sketchIds.empty()) {
         statusBar()->showMessage(tr("Najprv nakresli skicu alebo ju vyber v strome."), 5000);
-        return;
+        return false;
     }
     for (const FeatureId id : sketchIds) {
         const Feature* sketch = m_document.find(id);
@@ -2772,8 +2784,16 @@ void MainWindow::sweep(bool cut) {
             statusBar()->showMessage(
                 tr("Skica nemá uzavretý profil. Čiary musia na seba nadväzovať až do začiatku."),
                 6000);
-            return;
+            return false;
         }
+    }
+    return true;
+}
+
+void MainWindow::sweep(bool cut) {
+    std::vector<FeatureId> sketchIds;
+    if (!sketchesForFeature(sketchIds)) {
+        return;
     }
     if (cut && m_shape.isNull()) {
         statusBar()->showMessage(tr("Odobratie potrebuje teleso. Najprv niečo vysuň."), 5000);
@@ -2802,6 +2822,89 @@ void MainWindow::sweep(bool cut) {
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(
         cut ? FeatureType::Cut : FeatureType::Extrude, "", std::move(params));
+    command->setSketches(sketchIds);
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
+// Revolve: the profile of a sketch turned about an axis in the sketch plane.
+void MainWindow::revolve() {
+    std::vector<FeatureId> sketchIds;
+    if (!sketchesForFeature(sketchIds)) {
+        return;
+    }
+    const Feature* first = m_document.find(sketchIds.front());
+    const Sketch& sketch = *first->sketch;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Rotácia"));
+    auto* form = new QFormLayout(&dialog);
+    // The axis: one of the sketch's own axes, or one of its lines.
+    auto* axis = new QComboBox(&dialog);
+    axis->addItem(tr("Zvislá os skice (Y)"));
+    axis->addItem(tr("Vodorovná os skice (X)"));
+    const std::size_t shownLines = std::min<std::size_t>(sketch.lines.size(), 20);
+    for (std::size_t i = 0; i < shownLines; ++i) {
+        const ctrl3d::core::SketchLine& line = sketch.lines[i];
+        axis->addItem(tr("Čiara %1: (%2; %3) – (%4; %5)")
+                          .arg(static_cast<int>(i) + 1)
+                          .arg(line.a.x, 0, 'f', 1).arg(line.a.y, 0, 'f', 1)
+                          .arg(line.b.x, 0, 'f', 1).arg(line.b.y, 0, 'f', 1));
+    }
+    form->addRow(tr("Os:"), axis);
+    auto* angle = new QDoubleSpinBox(&dialog);
+    angle->setRange(0.1, 360.0);
+    angle->setDecimals(2);
+    angle->setValue(360.0);
+    angle->setSuffix(QStringLiteral("°"));
+    form->addRow(tr("Uhol:"), angle);
+    auto* remove = new QCheckBox(tr("Odobrať materiál (drážka)"), &dialog);
+    remove->setEnabled(!m_shape.isNull());
+    form->addRow(remove);
+    auto* flip = new QCheckBox(tr("Otočiť smer"), &dialog);
+    form->addRow(flip);
+    auto* symmetric = new QCheckBox(tr("Symetricky na obe strany"), &dialog);
+    form->addRow(symmetric);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    std::map<std::string, double> params = {{ctrl3d::geom::kParamAngle, angle->value()}};
+    const int choice = axis->currentIndex();
+    if (choice == 1) {
+        params[ctrl3d::geom::kParamAxisDirX] = 1.0;
+        params[ctrl3d::geom::kParamAxisDirY] = 0.0;
+    } else if (choice >= 2) {
+        const ctrl3d::core::SketchLine& line = sketch.lines[static_cast<std::size_t>(choice - 2)];
+        params[ctrl3d::geom::kParamAxisX] = line.a.x;
+        params[ctrl3d::geom::kParamAxisY] = line.a.y;
+        params[ctrl3d::geom::kParamAxisDirX] = line.b.x - line.a.x;
+        params[ctrl3d::geom::kParamAxisDirY] = line.b.y - line.a.y;
+    }
+    if (remove->isChecked()) {
+        params[ctrl3d::geom::kParamRevolveCut] = 1.0;
+    }
+    if (flip->isChecked()) {
+        params[ctrl3d::geom::kParamFlip] = 1.0;
+    }
+    if (symmetric->isChecked()) {
+        params[ctrl3d::geom::kParamSymmetric] = 1.0;
+    }
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_ribbon->setCurrentIndex(0);
+    }
+    m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Revolve, "",
+                                                                      std::move(params));
     command->setSketches(sketchIds);
     ctrl3d::core::AddFeatureCommand* added = command.get();
     m_history.execute(m_document, std::move(command));

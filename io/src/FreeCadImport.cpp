@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <memory>
 #include <set>
 
@@ -509,6 +510,16 @@ bool boolOf(const FcObject& object, const char* property, bool fallback = false)
 struct ConvertedSketch {
     core::Sketch sketch;
     double normalSign = 1.0;  // +1 when FreeCAD's sketch normal is the plane's own
+    // Lines a feature can turn about, as point and direction in our sketch
+    // coordinates: FreeCAD's sketch axes, its construction lines in their
+    // order, and the model's X, Y and Z axes where they lie in the plane.
+    struct Axis {
+        core::Point2 point;
+        core::Point2 direction;
+    };
+    Axis horizontal, vertical;
+    std::vector<Axis> construction;
+    std::optional<Axis> global[3];
 };
 
 // Converts a sketch that lies on a plane parallel to a base plane and is
@@ -559,6 +570,20 @@ bool convertSketch(const FcObject& object, ConvertedSketch& out) {
                              origin[2] + x * u[2] + y * v[2]};
         return Point2{dot(p, px), dot(p, py)};
     };
+    const auto axisThrough = [&](double x1, double y1, double x2, double y2) {
+        const Point2 a = toPlane(x1, y1), b = toPlane(x2, y2);
+        return ConvertedSketch::Axis{a, Point2{b.x - a.x, b.y - a.y}};
+    };
+    out.horizontal = axisThrough(0, 0, 1, 0);
+    out.vertical = axisThrough(0, 0, 0, 1);
+    for (int i = 0; i < 3; ++i) {
+        double direction[3] = {0, 0, 0};
+        direction[i] = 1.0;
+        if (i != axis && std::abs(sketch.offset) < 1e-9) {
+            out.global[i] = ConvertedSketch::Axis{Point2{0, 0},
+                                                  Point2{dot(direction, px), dot(direction, py)}};
+        }
+    }
     // Horizontal in FreeCAD's sketch is horizontal or vertical in ours when
     // the sketch is not turned within its plane by an odd angle.
     const double ux = dot(u, px), uy = dot(u, py);
@@ -584,6 +609,12 @@ bool convertSketch(const FcObject& object, ConvertedSketch& out) {
             }
         }
         const std::string type = geometry->attribute("type");
+        if (construction && type == "Part::GeomLineSegment" &&
+            geometry->child("LineSegment") != nullptr) {
+            const XmlNode& line = *geometry->child("LineSegment");
+            out.construction.push_back(axisThrough(number(line, "StartX"), number(line, "StartY"),
+                                                   number(line, "EndX"), number(line, "EndY")));
+        }
         if (construction || type == "Part::GeomPoint") {
             entity.emplace_back(Kind::None, -1);
             continue;
@@ -1047,6 +1078,83 @@ private:
                 }
             } else if (!pad && type == 1) {
                 add(0.0, false, true);  // through all
+            }
+            return list;
+        }
+        const bool groove = object.type == "PartDesign::Groove";
+        if (groove || object.type == "PartDesign::Revolution") {
+            const XmlNode* profile = object.value("Profile", "LinkSub");
+            const XmlNode* reference = object.value("ReferenceAxis", "LinkSub");
+            const std::string sketchName = profile != nullptr ? profile->attribute("value") : "";
+            const auto sketchObject = doc.objects.find(sketchName);
+            const double angle = floatOf(object, "Angle", 360.0);
+            if (sketchObject == doc.objects.end() || reference == nullptr ||
+                sketchObject->second.type != "Sketcher::SketchObject" ||
+                integerOf(object, "Type") != 0 || angle <= 0.0 || angle > 360.0 + 1e-9) {
+                return list;
+            }
+            ConvertedSketch converted;
+            if (!convertSketch(sketchObject->second, converted)) {
+                return list;
+            }
+            // The axis: one of the sketch's own, a construction line of the
+            // sketch, or an axis of the model lying in the sketch plane.
+            std::string sub;
+            for (const auto& child : reference->children) {
+                if (child->name == "Sub" && sub.empty()) {
+                    sub = child->attribute("value");
+                }
+            }
+            const std::string target = reference->attribute("value");
+            std::optional<ConvertedSketch::Axis> axis;
+            if (target == sketchName) {
+                if (sub == "H_Axis") {
+                    axis = converted.horizontal;
+                } else if (sub == "V_Axis") {
+                    axis = converted.vertical;
+                } else if (sub.rfind("Axis", 0) == 0 && sub.size() > 4) {
+                    const int index = std::atoi(sub.c_str() + 4);
+                    if (index >= 0 && index < static_cast<int>(converted.construction.size())) {
+                        axis = converted.construction[static_cast<std::size_t>(index)];
+                    }
+                }
+            } else if (target.size() >= 6 && target.compare(1, 5, "_Axis") == 0 && target[0] >= 'X' &&
+                       target[0] <= 'Z') {
+                axis = converted.global[target[0] - 'X'];
+            }
+            if (!axis || std::hypot(axis->direction.x, axis->direction.y) < 1e-9) {
+                return list;
+            }
+            const bool full = angle > 360.0 - 1e-9;
+            const auto add = [&](bool flip, bool symmetric) {
+                Candidate candidate = make(core::FeatureType::Revolve);
+                candidate.sketch = sketchName;
+                candidate.feature.params["angle"] = std::min(angle, 360.0);
+                candidate.feature.params["axisX"] = axis->point.x;
+                candidate.feature.params["axisY"] = axis->point.y;
+                candidate.feature.params["axisDirX"] = axis->direction.x;
+                candidate.feature.params["axisDirY"] = axis->direction.y;
+                if (groove) {
+                    candidate.feature.params["cut"] = 1.0;
+                }
+                if (flip) {
+                    candidate.feature.params["flip"] = 1.0;
+                }
+                if (symmetric) {
+                    candidate.feature.params["symmetric"] = 1.0;
+                }
+                list.push_back(std::move(candidate));
+            };
+            if (full) {
+                add(false, false);
+            } else if (boolOf(object, "Midplane") || integerOf(object, "SideType") == 2) {
+                add(false, true);
+            } else {
+                // Which way it turns depends on the senses of the axis and of
+                // the sketch: the solid check picks the one that fits.
+                const bool first = boolOf(object, "Reversed");
+                add(first, false);
+                add(!first, false);
             }
             return list;
         }
