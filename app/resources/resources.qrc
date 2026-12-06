@@ -49,6 +49,7 @@
     <file alias="structural-member.svg">icons/structural-member.svg</file>
     <file alias="cut-list.svg">icons/cut-list.svg</file>
     <file alias="thread.svg">icons/thread.svg</file>
+    <file alias="drive-sizing.svg">icons/drive-sizing.svg</file>
     <file alias="x.svg">icons/x.svg</file>
     <file alias="file-export.svg">icons/file-export.svg</file>
     <file alias="file.svg">icons/file.svg</file>
@@ -105,6 +106,7 @@
     <file alias="parallel_key.png">toolbox/parallel_key.png</file>
     <file alias="parallel_pin.png">toolbox/parallel_pin.png</file>
     <file alias="pillow_block.png">toolbox/pillow_block.png</file>
+    <file alias="planetary_gearbox.png">toolbox/planetary_gearbox.png</file>
     <file alias="rect_tube.png">toolbox/rect_tube.png</file>
     <file alias="round_tube.png">toolbox/round_tube.png</file>
     <file alias="set_screw.png">toolbox/set_screw.png</file>
