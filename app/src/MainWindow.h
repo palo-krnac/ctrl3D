@@ -143,6 +143,7 @@ private:
     void addDraft();
     void addRib();
     void addBaseFlange();
+    void addEdgeFlange();
     void toggleFlatPattern();
     void addStructuralMember();
     void showCutList();

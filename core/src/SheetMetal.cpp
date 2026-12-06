@@ -184,4 +184,122 @@ FlatDrawing flatDrawing(const SheetSection& section, double width) {
     return drawing;
 }
 
+std::optional<EdgeFlangeSection> edgeFlangeSection(const EdgeFlangeParams& params, std::string* error) {
+    const auto refuse = [&](const char* reason) -> std::optional<EdgeFlangeSection> {
+        if (error != nullptr) {
+            *error = reason;
+        }
+        return std::nullopt;
+    };
+    const double pi = std::acos(-1.0);
+    const double t = params.thickness, r = params.radius;
+    if (t <= 0.0 || r < 0.0) {
+        return refuse("the thickness must be greater than zero and the bend radius not negative");
+    }
+    if (params.angle <= 0.5 || params.angle >= 179.5) {
+        return refuse("the angle of the wall must be between 0 and 180 degrees");
+    }
+    const double angle = params.angle * pi / 180.0;
+    EdgeFlangeSection section;
+    section.flat = params.height - (r + t) * std::tan(angle / 2.0);
+    if (section.flat <= 1e-6) {
+        return refuse("the wall is too low: its height must be more than the bend takes (radius plus "
+                      "thickness at 90 degrees)");
+    }
+    section.allowance = angle * (r + params.kFactor * t);
+    // The bend turns about a line one radius above the plate's upper face.
+    const Point2 centre{0.0, r};
+    const double end = -pi / 2.0 + angle;
+    const Point2 out{std::cos(end), std::sin(end)};      // from the centre to the end of the bend
+    const Point2 up{-std::sin(end), std::cos(end)};      // the way the wall runs on
+    const auto at = [&](double radius, double along) {
+        return Point2{centre.x + out.x * radius + up.x * along, centre.y + out.y * radius + up.y * along};
+    };
+    Loop& loop = section.outline;
+    loop.points = {{0.0, -t}, at(r + t, 0.0), at(r + t, section.flat), at(r, section.flat), at(r, 0.0), {0.0, 0.0}};
+    loop.edges.assign(6, LoopEdge{});
+    loop.edges[0].isArc = true;
+    loop.edges[0].center = centre;
+    loop.edges[0].counterClockwise = true;
+    if (r > 1e-9) {
+        loop.edges[4].isArc = true;
+        loop.edges[4].center = centre;
+        loop.edges[4].counterClockwise = false;
+    } else {
+        // A sharp inside corner: the two inner points are one.
+        loop.points.erase(loop.points.begin() + 4);
+        loop.edges.erase(loop.edges.begin() + 4);
+    }
+    return section;
+}
+
+std::optional<std::size_t> plateEdge(const Loop& outer, const Point2& a, const Point2& b) {
+    if (outer.isCircle || outer.points.size() < 3) {
+        return std::nullopt;
+    }
+    const auto distance = [](const Point2& p, const Point2& q) { return std::hypot(p.x - q.x, p.y - q.y); };
+    std::optional<std::size_t> best;
+    double least = 0.0;
+    for (std::size_t i = 0; i < outer.points.size(); ++i) {
+        if (i < outer.edges.size() && outer.edges[i].isArc) {
+            continue;
+        }
+        const Point2& p = outer.points[i];
+        const Point2& q = outer.points[(i + 1) % outer.points.size()];
+        const double length = distance(p, q);
+        const double off = std::min(distance(p, a) + distance(q, b), distance(p, b) + distance(q, a));
+        // Near enough to be the side that was meant, even after the plate changed a little.
+        if (length > 1e-9 && off < 0.5 * length && (!best || off < least)) {
+            best = i;
+            least = off;
+        }
+    }
+    return best;
+}
+
+Point2 plateEdgeOutward(const Loop& outer, std::size_t index) {
+    const Point2& p = outer.points[index];
+    const Point2& q = outer.points[(index + 1) % outer.points.size()];
+    const double length = std::hypot(q.x - p.x, q.y - p.y);
+    if (length < 1e-12) {
+        return {0.0, 0.0};
+    }
+    Point2 out{(q.y - p.y) / length, -(q.x - p.x) / length};
+    // Whichever way the outline runs: out is where a step from the middle of the side leaves it.
+    const Point2 probe{(p.x + q.x) / 2.0 + out.x * 1e-4 * length, (p.y + q.y) / 2.0 + out.y * 1e-4 * length};
+    const std::vector<Point2> polygon = outline(outer);
+    bool inside = false;
+    for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+        const Point2& u = polygon[i];
+        const Point2& v = polygon[j];
+        if ((u.y > probe.y) != (v.y > probe.y) &&
+            probe.x < (v.x - u.x) * (probe.y - u.y) / (v.y - u.y) + u.x) {
+            inside = !inside;
+        }
+    }
+    if (inside) {
+        out = {-out.x, -out.y};
+    }
+    return out;
+}
+
+void addFlatFlange(Loop& outer, std::size_t index, double width, double allowance, FlatDrawing* drawing) {
+    if (index >= outer.points.size()) {
+        return;
+    }
+    const Point2 out = plateEdgeOutward(outer, index);
+    const Point2 p = outer.points[index];
+    const Point2 q = outer.points[(index + 1) % outer.points.size()];
+    const auto moved = [&](const Point2& from, double by) { return Point2{from.x + out.x * by, from.y + out.y * by}; };
+    if (outer.edges.empty()) {
+        outer.edges.assign(outer.points.size(), LoopEdge{});
+    }
+    // p, then out to the end of the wall, along it, and back in to q.
+    outer.points.insert(outer.points.begin() + static_cast<std::ptrdiff_t>(index) + 1, {moved(p, width), moved(q, width)});
+    outer.edges.insert(outer.edges.begin() + static_cast<std::ptrdiff_t>(index) + 1, 2, LoopEdge{});
+    if (drawing != nullptr) {
+        drawing->bendLines.push_back({moved(p, allowance / 2.0), moved(q, allowance / 2.0)});
+    }
+}
+
 }  // namespace ctrl3d::core

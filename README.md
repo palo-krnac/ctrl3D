@@ -126,6 +126,10 @@ Karta **Plechy** robí diely z plechu, ktoré sa dajú rozvinúť a vyrezať.
 
 Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakreslené v obryse sa dostanú aj do DXF.
 
+**Príruba na hrane** pridá na platňu stenu so skutočným ohybom: klikni na rovnú vonkajšiu hranu platne (so Shiftom aj na viac hrán), potom na **Príruba na hrane** a zadaj výšku steny, uhol (predvolene 90°) a vnútorný polomer ohybu. Výška sa meria zvonka, od vzdialenejšej plochy platne po koniec steny. Stena vyrastie z tej strany platne, na ktorej je kliknutá hrana; voľba **Na druhú stranu platne** ju otočí. Hodnoty sa dajú zmeniť v paneli Parametre. Rozvin aj DXF obsahujú steny rozložené do roviny a čiary ohybov. Druhá Základná príruba pri platni ohyb nespraví (vznikne ostrý roh), na stenu z platne je určená táto funkcia.
+
+Obmedzenia príruby na hrane: stena zaberá celú rovnú stranu obrysu platne (nie časť hrany, nie oblú hranu ani otvor), nedá sa postaviť na inú stenu a rohy medzi susednými stenami ostávajú otvorené, bez odľahčení. Otvory vyrezané do steny sa do rozvinu neprenášajú; otvory v platni áno.
+
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 
 **Otvory a výrezy**: Odobratie a Diera urobené do ohnutého plechu kolmo cez niektorú rovnú plochu sa prenesú do rozvinu aj do DXF na správne miesto. Skicu otvorov nakresli na rovinu rovnobežnú s danou plochou plechu.
@@ -242,7 +246,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `undo`, `redo` | Späť a znova |
 | `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
 | `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
-| `base_flange`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, rozvin a jeho export do DXF |
+| `base_flange`, `edge_flange`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, stena s ohybom na hrane platne, rozvin a jeho export do DXF |
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |

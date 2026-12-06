@@ -616,6 +616,11 @@ QWidget* MainWindow::buildRibbon() {
                                           "a closed outline is a flat plate"));
     connect(flangeAction, &QAction::triggered, this, &MainWindow::addBaseFlange);
     sheetMetal->addAction(flangeAction);
+    QAction* edgeFlangeAction = makeAction("edge-flange", "edge-flange", tr("Edge Flange"),
+                                           tr("A wall bent up from an edge of the plate, with a real bend. "
+                                              "Click a straight outer edge of the plate first."));
+    connect(edgeFlangeAction, &QAction::triggered, this, &MainWindow::addEdgeFlange);
+    sheetMetal->addAction(edgeFlangeAction);
     QAction* flatAction = makeAction("flat-pattern", "flat-pattern", tr("Flat Pattern"),
                                      tr("Shows the sheet rolled out flat; click again to bend it back"));
     connect(flatAction, &QAction::triggered, this, &MainWindow::toggleFlatPattern);
@@ -2382,6 +2387,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Draft", tr("Draft")},
                      {"Rib", tr("Rib")},
                      {"BaseFlange", tr("Base Flange")},
+                     {"EdgeFlange", tr("Edge Flange")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
                      {"Thread", tr("Thread")},
@@ -2442,6 +2448,7 @@ void MainWindow::refreshTree() {
             case FeatureType::Draft:   item->setIcon(0, Icons::forTree("draft")); break;
             case FeatureType::Rib:     item->setIcon(0, Icons::forTree("rib")); break;
             case FeatureType::BaseFlange:  item->setIcon(0, Icons::forTree("base-flange")); break;
+            case FeatureType::EdgeFlange:  item->setIcon(0, Icons::forTree("edge-flange")); break;
             case FeatureType::FlatPattern: item->setIcon(0, Icons::forTree("flat-pattern")); break;
             case FeatureType::StructuralMember: item->setIcon(0, Icons::forTree("structural-member")); break;
             case FeatureType::Thread:  item->setIcon(0, Icons::forTree("thread")); break;
@@ -2841,6 +2848,13 @@ void MainWindow::updateProperties() {
             }
             break;
         }
+        case FeatureType::EdgeFlange:
+            numberRow(tr("Height:"), ctrl3d::geom::kParamHeight, 20.0);
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 90.0, false);
+            numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
+            flagRow(tr("To the other side of the plate"), ctrl3d::geom::kParamReverse);
+            note(tr("The height is measured outside, from the far face of the plate to the end of the wall."));
+            break;
         case FeatureType::FlatPattern:
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
             break;
@@ -6454,6 +6468,141 @@ void MainWindow::addBaseFlange() {
     const FeatureId featureId = added->featureId();
     refreshAll(true);
     selectFeature(featureId, false);
+}
+
+// Edge flange: a wall bent up from the selected edge of a plate.
+void MainWindow::addEdgeFlange() {
+    if (isAssembly() || m_activeSketch != 0) {
+        return;
+    }
+    // The plate: the last base flange made from a closed outline.
+    const Feature* base = nullptr;
+    const Feature* baseSketch = nullptr;
+    for (const Feature& feature : m_document.features()) {
+        if (feature.type != FeatureType::BaseFlange || !m_document.isActive(feature.id)) {
+            continue;
+        }
+        const std::vector<FeatureId> used = ctrl3d::geom::sketchesOf(feature);
+        const Feature* sketch = used.empty() ? nullptr : m_document.find(used.front());
+        if (sketch != nullptr && sketch->sketch && !ctrl3d::core::findProfiles(*sketch->sketch).empty()) {
+            base = &feature;
+            baseSketch = sketch;
+        }
+    }
+    if (base == nullptr) {
+        statusBar()->showMessage(
+            tr("An edge flange stands on a flat plate: draw the closed outline of the plate and make it with "
+               "Base Flange first. A sheet drawn from its edge gets more walls by adding lines to its sketch."),
+            10000);
+        return;
+    }
+    const std::vector<int> edges = m_viewport->selectedEdges();
+    const ctrl3d::geom::Mesh& mesh = m_viewport->mesh();
+    if (edges.empty()) {
+        statusBar()->showMessage(tr("Click a straight outer edge of the plate first, then Edge Flange. With Shift "
+                                    "several edges can be chosen at once."), 9000);
+        return;
+    }
+    // Every chosen edge must be a straight outer edge of the plate.
+    const ctrl3d::core::SketchFrame frame = ctrl3d::core::frameOf(*baseSketch->sketch);
+    const std::vector<ctrl3d::core::Profile> plate = ctrl3d::core::findProfiles(*baseSketch->sketch);
+    struct Picked {
+        ctrl3d::core::Point2 a, b;
+        double side = 0.0;
+    };
+    std::vector<Picked> picked;
+    for (const int edge : edges) {
+        if (edge < 0 || edge >= static_cast<int>(mesh.edges.size()) || mesh.edges[static_cast<std::size_t>(edge)].size() < 6) {
+            continue;
+        }
+        const std::vector<float>& line = mesh.edges[static_cast<std::size_t>(edge)];
+        const std::size_t last = line.size() - 3;
+        const std::array<double, 3> p = {line[0], line[1], line[2]};
+        const std::array<double, 3> q = {line[last], line[last + 1], line[last + 2]};
+        Picked one;
+        one.a = frame.project(p);
+        one.b = frame.project(q);
+        one.side = frame.height(p);
+        bool found = std::abs(frame.height(q) - one.side) < 1e-3;
+        // Straight: every point of the edge lies on the line between its ends.
+        const double length = std::hypot(one.b.x - one.a.x, one.b.y - one.a.y);
+        for (std::size_t i = 3; found && i < last; i += 3) {
+            const ctrl3d::core::Point2 m = frame.project({line[i], line[i + 1], line[i + 2]});
+            found = length > 1e-6 &&
+                    std::abs((m.x - one.a.x) * (one.b.y - one.a.y) - (m.y - one.a.y) * (one.b.x - one.a.x)) / length < 1e-3;
+        }
+        bool onPlate = false;
+        for (const ctrl3d::core::Profile& profile : plate) {
+            if (const auto index = ctrl3d::core::plateEdge(profile.outer, one.a, one.b)) {
+                // The very edge, not just one near it.
+                const ctrl3d::core::Point2& u = profile.outer.points[*index];
+                const ctrl3d::core::Point2& v = profile.outer.points[(*index + 1) % profile.outer.points.size()];
+                const double off = std::min(std::hypot(u.x - one.a.x, u.y - one.a.y) + std::hypot(v.x - one.b.x, v.y - one.b.y),
+                                            std::hypot(u.x - one.b.x, u.y - one.b.y) + std::hypot(v.x - one.a.x, v.y - one.a.y));
+                onPlate = onPlate || off < 0.01;
+            }
+        }
+        if (found && onPlate) {
+            picked.push_back(one);
+        }
+    }
+    if (picked.empty()) {
+        statusBar()->showMessage(tr("The chosen edge is not a straight outer edge of the plate. A wall can stand on "
+                                    "a whole straight side of the plate's outline; not on a round one, on a hole or "
+                                    "on another wall."), 10000);
+        return;
+    }
+    const double thickness = paramOr(*base, ctrl3d::geom::kParamThickness, 2.0);
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Edge Flange"));
+    auto* form = new QFormLayout(&dialog);
+    auto* height = new LengthSpin(&dialog);
+    height->setRange(0.01, 100000.0);
+    height->setValue(QSettings().value(QStringLiteral("sheet/edgeFlangeHeight"), 20.0).toDouble());
+    form->addRow(tr("Height:"), height);
+    auto* angle = new QDoubleSpinBox(&dialog);
+    angle->setRange(1.0, 179.0);
+    angle->setDecimals(2);
+    angle->setValue(90.0);
+    form->addRow(tr("Angle (°):"), angle);
+    auto* radius = new LengthSpin(&dialog);
+    radius->setRange(0.0, 10000.0);
+    radius->setValue(thickness);
+    form->addRow(tr("Bend radius:"), radius);
+    auto* reverse = new QCheckBox(tr("To the other side of the plate"), &dialog);
+    form->addRow(reverse);
+    auto* hint = new QLabel(tr("The height is measured outside, from the far face of the plate to the end of the wall."),
+                            &dialog);
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    QSettings().setValue(QStringLiteral("sheet/edgeFlangeHeight"), height->value());
+    FeatureId lastId = 0;
+    for (const Picked& one : picked) {
+        std::map<std::string, double> params = {{ctrl3d::geom::kParamEdgeAx, one.a.x},
+                                                {ctrl3d::geom::kParamEdgeAy, one.a.y},
+                                                {ctrl3d::geom::kParamEdgeBx, one.b.x},
+                                                {ctrl3d::geom::kParamEdgeBy, one.b.y},
+                                                {ctrl3d::geom::kParamSide, one.side},
+                                                {ctrl3d::geom::kParamHeight, height->value()},
+                                                {ctrl3d::geom::kParamAngle, angle->value()},
+                                                {ctrl3d::geom::kParamRadius, radius->value()},
+                                                {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
+        auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::EdgeFlange, "", std::move(params));
+        ctrl3d::core::AddFeatureCommand* added = command.get();
+        m_history.execute(m_document, std::move(command));
+        lastId = added->featureId();
+    }
+    m_viewport->clearSelection();
+    hideContextBar();
+    refreshAll(false);
+    selectFeature(lastId, false);
 }
 
 // Flat pattern: the sheet rolled out, and back.
