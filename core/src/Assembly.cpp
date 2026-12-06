@@ -179,6 +179,123 @@ void applyJoints(std::vector<Component>& components, const std::vector<Joint>& j
     }
 }
 
+namespace {
+
+// The joints that carry a component, its own first, then up the bases.
+std::vector<std::size_t> chainOf(const std::vector<Joint>& joints, ComponentId tip) {
+    std::vector<std::size_t> chain;
+    ComponentId at = tip;
+    while (chain.size() < joints.size()) {
+        std::size_t found = joints.size();
+        for (std::size_t i = 0; i < joints.size(); ++i) {
+            if (joints[i].moving == at) {
+                found = i;
+            }
+        }
+        if (found == joints.size()) {
+            break;
+        }
+        chain.push_back(found);
+        at = joints[found].base;
+    }
+    return chain;
+}
+
+}  // namespace
+
+std::size_t jointChainLength(const std::vector<Joint>& joints, ComponentId tip) {
+    return chainOf(joints, tip).size();
+}
+
+double reachPoint(std::vector<Joint>& joints, const std::vector<Component>& components, ComponentId tip,
+                  const std::array<double, 3>& local, const std::array<double, 3>& target, double tolerance,
+                  int rounds) {
+    using Vec = std::array<double, 3>;
+    const auto sub = [](const Vec& a, const Vec& b) { return Vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+    const auto dot = [](const Vec& a, const Vec& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto cross = [](const Vec& a, const Vec& b) {
+        return Vec{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    const double pi = 3.14159265358979323846;
+    const std::vector<std::size_t> chain = chainOf(joints, tip);
+    std::vector<Component> placed = components;
+    const auto find = [&](ComponentId id) -> const Component* {
+        for (const Component& component : placed) {
+            if (component.id == id) {
+                return &component;
+            }
+        }
+        return nullptr;
+    };
+    const auto effector = [&]() -> Vec {
+        placed = components;
+        applyJoints(placed, joints);
+        const Component* component = find(tip);
+        return component != nullptr ? component->placement.apply(local) : target;
+    };
+    const auto clamp = [](const Joint& joint, double value) {
+        return std::clamp(value, std::min(joint.low, joint.high), std::max(joint.low, joint.high));
+    };
+    const auto distance = [&](const Vec& at) {
+        const Vec gap = sub(target, at);
+        return std::sqrt(dot(gap, gap));
+    };
+
+    Vec at = effector();
+    double left = distance(at);
+    int nudges = 0;
+    for (int round = 0; round < rounds && left > tolerance && !chain.empty(); ++round) {
+        const double before = left;
+        for (const std::size_t index : chain) {
+            Joint& joint = joints[index];
+            const Component* base = find(joint.base);
+            if (base == nullptr) {
+                continue;
+            }
+            const Vec point = base->placement.apply(joint.point);
+            Vec axis = sub(base->placement.apply({joint.point[0] + joint.direction[0], joint.point[1] + joint.direction[1],
+                                                  joint.point[2] + joint.direction[2]}),
+                           point);
+            const double length = std::sqrt(dot(axis, axis));
+            if (length < 1e-12) {
+                continue;
+            }
+            axis = {axis[0] / length, axis[1] / length, axis[2] / length};
+            if (joint.type == Joint::Type::Prismatic) {
+                joint.value = clamp(joint, joint.value + dot(axis, sub(target, at)));
+            } else {
+                // Turn so that the point looks from the axis the way the target does.
+                Vec arm = sub(at, point);
+                Vec aim = sub(target, point);
+                const double armAlong = dot(arm, axis), aimAlong = dot(aim, axis);
+                arm = {arm[0] - axis[0] * armAlong, arm[1] - axis[1] * armAlong, arm[2] - axis[2] * armAlong};
+                aim = {aim[0] - axis[0] * aimAlong, aim[1] - axis[1] * aimAlong, aim[2] - axis[2] * aimAlong};
+                if (dot(arm, arm) < 1e-18 || dot(aim, aim) < 1e-18) {
+                    continue;
+                }
+                const double turn = std::atan2(dot(axis, cross(arm, aim)), dot(arm, aim)) * 180.0 / pi;
+                joint.value = clamp(joint, joint.value + turn);
+            }
+            at = effector();
+        }
+        left = distance(at);
+        if (before - left < 1e-9 && left > tolerance && nudges < 4) {
+            // Stuck with the arm in one line with the target: bend it a little and go on.
+            ++nudges;
+            double sign = 1.0;
+            for (const std::size_t index : chain) {
+                if (joints[index].type == Joint::Type::Revolute) {
+                    joints[index].value = clamp(joints[index], joints[index].value + sign * 3.0 * nudges);
+                    sign = -sign;
+                }
+            }
+            at = effector();
+            left = distance(at);
+        }
+    }
+    return left;
+}
+
 double motionSeconds(const std::vector<Pose>& poses) {
     double total = 0.0;
     for (std::size_t i = 1; i < poses.size(); ++i) {

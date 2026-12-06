@@ -899,3 +899,63 @@ TEST_CASE("poses in a row are a motion: joints go evenly from one to the next") 
     history.undo(assembly);
     CHECK(assembly.poses().empty());
 }
+
+TEST_CASE("an arm reaches for a point: the joints are found from where its end should be") {
+    Document assembly(DocumentType::Assembly, "Arm");
+    const ComponentId foot = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId upper = assembly.addComponent(componentAt("/p/b.ctrl3d", 0, 0, 0));
+    const ComponentId lower = assembly.addComponent(componentAt("/p/c.ctrl3d", 100, 0, 0));
+    // Two links of 100 in the plane z = 0; the hand is the far end of the second.
+    REQUIRE(assembly.setJoints({makeJoint(Joint::Type::Revolute, *assembly.findComponent(foot),
+                                          *assembly.findComponent(upper), {0, 0, 0}, {0, 0, 1}),
+                                makeJoint(Joint::Type::Revolute, *assembly.findComponent(upper),
+                                          *assembly.findComponent(lower), {100, 0, 0}, {0, 0, 1})}));
+    const std::array<double, 3> hand = {100, 0, 0};
+    CHECK(jointChainLength(assembly.joints(), lower) == 2);
+    CHECK(jointChainLength(assembly.joints(), foot) == 0);
+    const auto handAt = [&](const std::vector<Joint>& joints) {
+        std::vector<Component> placed = assembly.components();
+        applyJoints(placed, joints);
+        return placed[2].placement.apply(hand);
+    };
+
+    std::vector<Joint> joints = assembly.joints();
+    CHECK(reachPoint(joints, assembly.components(), lower, hand, {100, 100, 0}) < 0.01);
+    CHECK(handAt(joints)[0] == Approx(100.0).margin(0.01));
+    CHECK(handAt(joints)[1] == Approx(100.0).margin(0.01));
+
+    // Straight at a point on its own line: the arm has to bend first.
+    joints = assembly.joints();
+    CHECK(reachPoint(joints, assembly.components(), lower, hand, {150, 0, 0}) < 0.05);
+
+    // Out of reach: it stretches towards the point and says how much is missing.
+    joints = assembly.joints();
+    CHECK(reachPoint(joints, assembly.components(), lower, hand, {0, 300, 0}) == Approx(100.0).margin(0.5));
+    CHECK(handAt(joints)[1] == Approx(200.0).margin(0.5));
+
+    // Limits hold: with the shoulder kept within 10 degrees the point is not reached.
+    joints = assembly.joints();
+    joints[0].low = -10.0;
+    joints[0].high = 10.0;
+    joints[1].low = -20.0;
+    joints[1].high = 20.0;
+    CHECK(reachPoint(joints, assembly.components(), lower, hand, {0, 150, 0}) > 50.0);
+    CHECK(joints[0].value <= 10.0);
+    CHECK(joints[1].value <= 20.0);
+
+    // A slide on top of a turning column: both kinds work together.
+    Document crane(DocumentType::Assembly, "Crane");
+    const ComponentId ground = crane.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId column = crane.addComponent(componentAt("/p/b.ctrl3d", 0, 0, 0));
+    const ComponentId trolley = crane.addComponent(componentAt("/p/c.ctrl3d", 50, 0, 0));
+    Joint slide = makeJoint(Joint::Type::Prismatic, *crane.findComponent(column), *crane.findComponent(trolley),
+                            {0, 0, 0}, {1, 0, 0});
+    slide.high = 200.0;
+    REQUIRE(crane.setJoints({makeJoint(Joint::Type::Revolute, *crane.findComponent(ground),
+                                       *crane.findComponent(column), {0, 0, 0}, {0, 0, 1}),
+                             slide}));
+    joints = crane.joints();
+    CHECK(reachPoint(joints, crane.components(), trolley, {0, 0, 0}, {0, 120, 0}) < 0.01);
+    CHECK(joints[0].value == Approx(90.0).margin(0.01));
+    CHECK(joints[1].value == Approx(70.0).margin(0.01));
+}

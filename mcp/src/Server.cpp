@@ -1831,6 +1831,41 @@ struct Server::Impl {
                 return documentJson();
             });
 
+        add("reach",
+            "Inverse kinematics: moves the joints that carry the component 'component' (its own "
+            "joint and those up the chain to the foot) so that its point 'point' (in the "
+            "component's own coordinates, default its origin) comes to 'target' in the "
+            "assembly's coordinates, as near as limits and reach allow. Returns 'distance', what "
+            "is left (0 when reached), and the document with the new joint values. Undoable.",
+            objectSchema({{"component", {{"type", "integer"}}},
+                          {"point", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"target", {{"type", "array"}, {"items", {{"type", "number"}}}}}},
+                         {"component", "target"}),
+            [this](const json& args) {
+                const core::Component* tip =
+                    args.contains("component") && args["component"].is_number_integer()
+                        ? document.findComponent(args["component"].get<core::ComponentId>())
+                        : nullptr;
+                if (tip == nullptr) {
+                    throw ToolError("No component with the id given as 'component'");
+                }
+                if (core::jointChainLength(document.joints(), tip->id) == 0) {
+                    throw ToolError("No joint moves that component");
+                }
+                if (!args.contains("target") || !args["target"].is_array() || args["target"].size() != 3) {
+                    throw ToolError("'target' is three numbers");
+                }
+                std::array<double, 3> point = {0, 0, 0};
+                if (args.contains("point") && args["point"].is_array() && args["point"].size() == 3) {
+                    point = args["point"].get<std::array<double, 3>>();
+                }
+                std::vector<core::Joint> joints = document.joints();
+                const double left = core::reachPoint(joints, document.components(), tip->id, point,
+                                                     args["target"].get<std::array<double, 3>>(), 0.001, 300);
+                history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Reach"));
+                return json{{"distance", left}, {"reached", left <= 0.01}, {"document", documentJson()}};
+            });
+
         add("save_pose",
             "Keeps where the joints stand now as a pose at the end of the motion. 'seconds' is "
             "the time to reach it from the pose before (default 1). Poses in a row are a "

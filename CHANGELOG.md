@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Rameno sa ťahá za koniec (inverzná kinematika).** Potiahnutie článku, ktorý nesú aspoň dva kĺby, dopočíta všetky kĺby nad ním tak, aby chytený bod išiel za kurzorom, v rámci medzí a dosahu. S Ctrl sa hýbe len vlastný kĺb článku. MCP: `reach`.
 - **Pózy a prehratie pohybu.** **Uložiť pózu** si zapamätá hodnoty kĺbov; pózy za sebou tvoria pohyb, ktorý **Prehrať pohyb** prejde od prvej po poslednú (každá póza má čas na dosiahnutie). Póza sa dá premenovať, prejsť do nej, prepísať terajšími hodnotami a zmazať. Ukladajú sa so zostavou.
 - Komponent na kĺbe sa dá ťahať myšou priamo na modeli: kĺb ide za kurzorom po svoje medze.
 - Kĺby a pózy majú vlastnú kartu **Pohyb**; karta Zostava sa znova zmestí do okna.

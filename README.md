@@ -247,6 +247,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
 | `add_joint`, `set_joints`, `remove_joint` | Pohyb v zostave: otočný alebo posuvný kĺb medzi dvoma komponentmi, nastavenie hodnôt kĺbov (celá póza ramena jedným volaním) |
+| `reach` | Inverzná kinematika: bod komponentu na konci ramena príde na dané súradnice, kĺby sa dopočítajú |
 | `save_pose`, `go_to_pose`, `remove_pose` | Pózy kĺbov a pohyb cez ne: uloženie pózy, prechod do pózy alebo do daného času pohybu |
 
 Server zatiaľ beží samostatne, bez okna.
@@ -309,11 +310,13 @@ Väzba **Zhodné** sa pri vytvorení pýta na medzeru medzi plochami: nula zname
 
 Kĺb hovorí, ako sa jeden komponent hýbe voči druhému: **Otočný kĺb** ho otáča okolo osi, **Posuvný kĺb** posúva v smere. Klikni na príkaz na karte **Pohyb**, potom na plochu komponentu, ktorý stojí (valcová plocha dá svoju os; rovinná plocha dá priamku cez svoj stred kolmo na ňu, čiže os čela hriadeľa alebo smer posuvu), a nakoniec na komponent, ktorý sa má hýbať. Poloha, v ktorej komponenty práve sú, je hodnota 0.
 
-Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktorým kĺb hýbe, je v paneli Parametre posúvač, presná hodnota (uhol v stupňoch alebo posun v mm) a medze **Od** a **Do**. Ťahanie posúvača hýbe modelom naživo; krok späť vráti celé potiahnutie naraz. Komponent na kĺbe sa dá chytiť aj **myšou priamo na modeli**: otočný kĺb sa točí za kurzorom, posuvný sa posúva, oboje len po medze. **Prehrať** ukáže pohyb od jednej medze k druhej a späť; po zastavení sa kĺb vráti na svoju hodnotu.
+Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktorým kĺb hýbe, je v paneli Parametre posúvač, presná hodnota (uhol v stupňoch alebo posun v mm) a medze **Od** a **Do**. Ťahanie posúvača hýbe modelom naživo; krok späť vráti celé potiahnutie naraz. Komponent na kĺbe sa dá chytiť aj **myšou priamo na modeli**: otočný kĺb sa točí za kurzorom, posuvný sa posúva, oboje len po medze.
+
+**Rameno sa ťahá za koniec.** Keď komponent nesú dva alebo viac kĺbov za sebou, potiahnutie myšou pohne celým ramenom: program dopočíta všetky kĺby nad ním tak, aby chytený bod išiel za kurzorom (inverzná kinematika), v rámci medzí a dosahu ramena. Pustenie je jeden krok späť. S klávesom **Ctrl** sa hýbe len vlastný kĺb chyteného článku. Cez MCP to isté robí `reach`: bod komponentu pošle na súradnice v zostave a vráti, koľko chýba. **Prehrať** ukáže pohyb od jednej medze k druhej a späť; po zastavení sa kĺb vráti na svoju hodnotu.
 
 Kĺby sa dajú radiť za sebou: komponent, ktorým hýbe jeden kĺb, môže byť základňou ďalšieho, takže z článkov vznikne rameno a pohyb ramena v pleci nesie lakeť aj zápästie. Jedným komponentom hýbe najviac jeden kĺb a kĺby nemôžu ísť dokola. Polohu komponentu na kĺbe určuje kĺb, nie väzby. Kĺby sa ukladajú so zostavou; cez MCP ich vie pridať a nastavovať aj program zvonka (`add_joint`, `set_joints`), čo je základ pre robotiku.
 
-Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, bez kontroly kolízií, pohyb medzi pózami je len rovnomerný (bez rozbehu a dobehu, bez časovej osi na úpravu) a bez výpočtu polohy koncového bodu naspäť na uhly (inverzná kinematika).
+Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, bez kontroly kolízií, pohyb medzi pózami je len rovnomerný (bez rozbehu a dobehu, bez časovej osi na úpravu) a rameno sa dá poslať len do bodu, nie do bodu s danou orientáciou koncového článku.
 
 ### Pózy a prehratie pohybu
 
