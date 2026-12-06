@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Zastaviť pri kolízii** (karta Pohyb): kĺb, ktorým sa hýbe ručne, zastane tesne pred dotykom; rýchly pohyb prekážku nepreskočí.
+- Pohyb medzi pózami sa plynulo rozbieha a dobieha; póza sa dá posunúť v poradí (Skôr, Neskôr).
 - **Kolízie pri pohybe.** Kým sa kĺby hýbu, komponenty, ktoré do seba narážajú, sú červené a stavový riadok ich pomenuje; dvojica spojená kĺbom sa nepočíta. Vypína sa tlačidlom Kolízie na karte Pohyb.
 - **Vyhodnotenie → Prieniky**: všetky dvojice komponentov zostavy, ktoré do seba zasahujú. MCP: `collisions`.
 - **Rameno sa ťahá za koniec (inverzná kinematika).** Potiahnutie článku, ktorý nesú aspoň dva kĺby, dopočíta všetky kĺby nad ním tak, aby chytený bod išiel za kurzorom, v rámci medzí a dosahu. S Ctrl sa hýbe len vlastný kĺb článku. MCP: `reach`.

@@ -776,5 +776,10 @@
  "Interference is checked in an assembly.": "Prieniky sa kontrolujú v zostave.",
  "No components run into each other.": "Žiadne komponenty do seba nezasahujú.",
  "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Komponenty, ktoré do seba zasahujú (červené): %1.\n\n%2\n\nPlochy, ktoré sa len dotýkajú, a valcové plochy, ktoré do seba pasujú, sa nepočítajú.",
- "%1 – %2": "%1 – %2"
+ "%1 – %2": "%1 – %2",
+ "Stop at Collision": "Zastaviť pri kolízii",
+ "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "Kĺb, ktorým hýbete ručne (posúvač, myš), ide len potiaľ, kým do ničoho nenarazí. Vyžaduje zapnuté Kolízie; prehrávaný pohyb sa nezastavuje.",
+ "Stopped at a collision: %1 – %2": "Zastavené pri kolízii: %1 – %2",
+ "Earlier": "Skôr",
+ "Later": "Neskôr"
 }

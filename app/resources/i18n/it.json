@@ -776,5 +776,10 @@
  "Interference is checked in an assembly.": "L'interferenza si controlla in un assieme.",
  "No components run into each other.": "Nessun componente ne compenetra un altro.",
  "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Componenti che si compenetrano (in rosso): %1.\n\n%2\n\nLe facce che si toccano soltanto e le facce tonde accoppiate non sono contate.",
- "%1 – %2": "%1 – %2"
+ "%1 – %2": "%1 – %2",
+ "Stop at Collision": "Ferma alla collisione",
+ "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "Un giunto mosso a mano (cursore, mouse) avanza solo finché non urta nulla. Richiede Collisioni attivo; il movimento riprodotto non viene fermato.",
+ "Stopped at a collision: %1 – %2": "Fermato a una collisione: %1 – %2",
+ "Earlier": "Prima",
+ "Later": "Dopo"
 }

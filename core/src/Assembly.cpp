@@ -330,7 +330,9 @@ std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const std::vector<
         return jointsInPose(joints, time <= 0.0 ? poses.front() : poses.back());
     }
     const double span = std::max(poses[next].seconds, 0.0);
-    const double part = span > 0.0 ? std::clamp((time - start) / span, 0.0, 1.0) : 1.0;
+    // Gently away from a pose and gently into the next, not at one speed.
+    const double even = span > 0.0 ? std::clamp((time - start) / span, 0.0, 1.0) : 1.0;
+    const double part = even * even * (3.0 - 2.0 * even);
     const std::vector<Joint> from = jointsInPose(joints, poses[next - 1]);
     std::vector<Joint> result = jointsInPose(joints, poses[next]);
     for (std::size_t i = 0; i < result.size(); ++i) {

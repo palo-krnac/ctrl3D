@@ -55,6 +55,7 @@
     <file alias="player-play.svg">icons/player-play.svg</file>
     <file alias="keyframe.svg">icons/keyframe.svg</file>
     <file alias="collision.svg">icons/collision.svg</file>
+    <file alias="collision-stop.svg">icons/collision-stop.svg</file>
     <file alias="keyframes-play.svg">icons/keyframes-play.svg</file>
     <file alias="x.svg">icons/x.svg</file>
     <file alias="file-export.svg">icons/file-export.svg</file>
