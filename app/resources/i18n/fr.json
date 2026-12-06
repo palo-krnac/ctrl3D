@@ -588,5 +588,6 @@
  "Quality:": "Qualité :",
  "Save PNG…": "Enregistrer en PNG…",
  "Save Render": "Enregistrer le rendu",
- "Stop": "Arrêter"
+ "Stop": "Arrêter",
+ "Cuts left out: %1 (they cross a bend or are not square through a flat face).": "Découpes omises : %1 (elles traversent un pli ou ne sont pas perpendiculaires à une face plane)."
 }

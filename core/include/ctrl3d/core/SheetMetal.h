@@ -29,6 +29,14 @@ struct SheetBend {
     double allowance = 0.0; // length of sheet the bend takes up, mm
 };
 
+// One straight piece of a bent sheet, between its bends.
+struct SheetPiece {
+    Point2 from;       // where it starts on the sketched face, after the bend before it
+    Point2 direction;  // unit; the thickness is to its left
+    double length = 0.0;     // of the flat part, mm
+    double flatStart = 0.0;  // where it starts in the unfolded sheet, mm
+};
+
 // The cross-section of a sheet bent along a sketched chain of straight lines.
 struct SheetSection {
     // The outline of the section: the sketched side, the other side one
@@ -36,6 +44,7 @@ struct SheetSection {
     Loop outline;
     double flatLength = 0.0;  // of the sheet rolled out, mm
     std::vector<SheetBend> bends;
+    std::vector<SheetPiece> pieces;
     // The flat sheet as a strip: it starts where the sketched line starts,
     // runs along its first piece and is one thickness wide to 'side'.
     Point2 start;
@@ -51,8 +60,12 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
 
 // A flat drawing for cutting: closed outlines and the lines to bend along.
 struct FlatDrawing {
+    // The outer outline first, then what is cut out of the sheet.
     std::vector<Loop> outlines;
     std::vector<std::array<Point2, 2>> bendLines;
+    // Cuts of the bent part that could not be laid out flat: they cross a
+    // bend or are not cut square through a flat face.
+    int missed = 0;
 };
 
 // The unfolded sheet of a section 'width' wide: a rectangle, the flat length

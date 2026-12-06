@@ -588,5 +588,6 @@
  "Quality:": "Calidad:",
  "Save PNG…": "Guardar PNG…",
  "Save Render": "Guardar render",
- "Stop": "Detener"
+ "Stop": "Detener",
+ "Cuts left out: %1 (they cross a bend or are not square through a flat face).": "Cortes omitidos: %1 (cruzan un pliegue o no atraviesan en perpendicular una cara plana)."
 }

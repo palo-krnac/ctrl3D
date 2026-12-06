@@ -588,5 +588,6 @@
  "Quality:": "Jakość:",
  "Save PNG…": "Zapisz PNG…",
  "Save Render": "Zapisz render",
- "Stop": "Zatrzymaj"
+ "Stop": "Zatrzymaj",
+ "Cuts left out: %1 (they cross a bend or are not square through a flat face).": "Pominięte wycięcia: %1 (przecinają gięcie albo nie są prostopadłe do płaskiej ściany)."
 }
