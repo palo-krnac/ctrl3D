@@ -278,6 +278,11 @@ private:
     double m_dragJointValue = 0.0;
     QVector3D m_dragGrab;
     int m_motionTab = -1;
+    // An arm dragged by one of its links: the joints above it are solved so
+    // that the grabbed point follows the cursor.
+    ctrl3d::core::ComponentId m_reachTip = 0;
+    std::array<double, 3> m_reachLocal = {0, 0, 0};
+    std::vector<ctrl3d::core::Joint> m_reachJoints;
     double m_playStep = 0.0;
     QPointer<QSlider> m_jointSlider;
     QPointer<QDoubleSpinBox> m_jointSpin;

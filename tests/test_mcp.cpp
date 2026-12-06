@@ -302,6 +302,16 @@ TEST_CASE("an agent can build an arm from joints and pose it") {
     CHECK(placed[7].get<double>() == Catch::Approx(100.0).margin(1e-9));
     CHECK(placed[0].get<double>() == Catch::Approx(-1.0).margin(1e-9));
 
+    // The hand, the far end of the forearm, is sent to a point; the joints follow.
+    json reached = call(server, "reach", {{"component", lower["id"]}, {"point", {100, 0, 0}}, {"target", {100, 100, 0}}});
+    CHECK(reached["reached"].get<bool>());
+    reached = call(server, "reach", {{"component", lower["id"]}, {"point", {100, 0, 0}}, {"target", {0, 500, 0}}});
+    CHECK_FALSE(reached["reached"].get<bool>());
+    CHECK(reached["distance"].get<double>() == Catch::Approx(300.0).margin(1.0));
+    callExpectingToolError(server, "reach", {{"component", foot["id"]}, {"target", {0, 0, 0}}});
+    call(server, "set_joints", {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 90}},
+                                            {{"id", elbow["joint"]["id"]}, {"value", 90}}}}});
+
     // Two poses are a motion; half-way through it the joints are half-way.
     const json folded = call(server, "save_pose", {{"name", "folded"}});
     CHECK(folded["pose"]["name"] == "folded");
