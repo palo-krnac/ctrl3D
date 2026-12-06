@@ -516,5 +516,10 @@
  "Sketch: a dimension or relation is broken": "Skizze: ein Maß oder eine Beziehung ist fehlerhaft",
  "Sketch fully defined": "Skizze voll bestimmt",
  "Sketch under defined: %1 free": "Skizze unterbestimmt: %1 frei",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, die von Maßen und Beziehungen gehalten wird, ist dunkel gezeichnet; was sich noch bewegen kann, ist blau. Vom Ursprung oder vom Modell aus bemaßen, bis nichts mehr blau ist."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, die von Maßen und Beziehungen gehalten wird, ist dunkel gezeichnet; was sich noch bewegen kann, ist blau. Vom Ursprung oder vom Modell aus bemaßen, bis nichts mehr blau ist.",
+ "Rib": "Rippe",
+ "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Eine dünne Wand von der offenen Linie einer Skizze bis zum Körper: die freie Kante der Rippe zeichnen, dann ihre Dicke eingeben",
+ "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Eine Rippe braucht eine Skizze mit einer offenen Linie (oder Linienkette): die freie Kante der Rippe, von einer Wand des Körpers zur anderen gezeichnet.",
+ "Thickness (mm):": "Dicke (mm):",
+ "Fill to the other side of the line": "Zur anderen Seite der Linie füllen"
 }

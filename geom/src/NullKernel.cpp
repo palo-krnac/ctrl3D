@@ -77,6 +77,8 @@ public:
     Shape chamfer(const Shape&, const std::vector<int>&, double) override { return {}; }
     Shape shell(const Shape&, const std::vector<int>&, double, bool) override { return {}; }
     Shape draft(const Shape&, const std::vector<int>&, int, double) override { return {}; }
+    Shape pieceAt(const Shape&, const std::array<double, 3>&) override { return {}; }
+    double extent(const Shape&) override { return 0.0; }
     double volume(const Shape&) override { return 0.0; }
     ShapeProperties properties(const Shape&) override { return {}; }
 

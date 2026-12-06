@@ -365,6 +365,11 @@ QWidget* MainWindow::buildRibbon() {
                                          "stand on and enter the angle"));
     connect(draftAction, &QAction::triggered, this, &MainWindow::addDraft);
     features->addAction(draftAction);
+    QAction* ribAction = makeAction("rib", "rib", tr("Rib"),
+                                    tr("A thin wall from the open line of a sketch to the body: draw "
+                                       "the free edge of the rib, then enter its thickness"));
+    connect(ribAction, &QAction::triggered, this, &MainWindow::addRib);
+    features->addAction(ribAction);
     QAction* shellAction = makeAction("shell", "box", tr("Shell"),                     // placeholder
                                       tr("Hollow the body: the selected face is opened and walls "
                                          "of the given thickness remain"));
@@ -897,7 +902,7 @@ void MainWindow::showContextBar(const QPointF& position) {
     } else if (!selectedFeatures().empty()) {
         const Feature* feature = m_document.find(selectedFeatures().front());
         if (feature != nullptr && feature->sketch) {
-            ids << "extrude" << "cut" << "revolve" << "hole" << "sketch";
+            ids << "extrude" << "cut" << "revolve" << "hole" << "rib" << "sketch";
         }
     }
     if (ids.isEmpty()) {
@@ -1397,6 +1402,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Hole", tr("Hole")},
                      {"Sweep", tr("Sweep")},
                      {"Draft", tr("Draft")},
+                     {"Rib", tr("Rib")},
                      {"Loft", tr("Loft")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
@@ -1452,6 +1458,7 @@ void MainWindow::refreshTree() {
             case FeatureType::Shell:   item->setIcon(0, Icons::get("box")); break;
             case FeatureType::Hole:    item->setIcon(0, Icons::get("hole")); break;
             case FeatureType::Draft:   item->setIcon(0, Icons::get("draft")); break;
+            case FeatureType::Rib:     item->setIcon(0, Icons::get("rib")); break;
             case FeatureType::Sweep:   item->setIcon(0, Icons::get("sweep")); break;
             case FeatureType::Loft:    item->setIcon(0, Icons::get("loft")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
@@ -1797,6 +1804,10 @@ void MainWindow::updateProperties() {
                 numberRow(tr("Head diameter:"), ctrl3d::geom::kParamHeadDiameter, 11.0);
             }
             note(tr("Double click the feature in the tree to change the kind of hole."));
+            break;
+        case FeatureType::Rib:
+            numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamThickness, 5.0);
+            flagRow(tr("Fill to the other side of the line"), ctrl3d::geom::kParamFlip);
             break;
         case FeatureType::Shell:
             numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamThickness, 2.0);
@@ -3159,7 +3170,7 @@ void MainWindow::showTreeMenu(const QPoint& position) {
         const bool editable =
             feature->type == FeatureType::Extrude || feature->type == FeatureType::Cut ||
             feature->type == FeatureType::Revolve || feature->type == FeatureType::Hole ||
-            feature->type == FeatureType::LinearPattern ||
+            feature->type == FeatureType::Rib || feature->type == FeatureType::LinearPattern ||
             feature->type == FeatureType::CircularPattern || feature->type == FeatureType::Mirror;
         add("settings", tr("Edit Feature…"), [this, id = feature->id] {
             const auto found = m_items.find(id);
@@ -4135,6 +4146,72 @@ void MainWindow::addHole() {
     selectFeature(featureId, false);
 }
 
+// Rib: a thin wall from the open line of a sketch to the body.
+void MainWindow::addRib() {
+    if (isAssembly()) {
+        return;
+    }
+    if (m_shape.isNull()) {
+        statusBar()->showMessage(tr("The model has no body yet."), 5000);
+        return;
+    }
+    // Which sketch: the one being edited, else the one selected, else the
+    // last one that no feature uses yet.
+    FeatureId sketchId = m_activeSketch;
+    if (sketchId == 0) {
+        for (const FeatureId id : selectedFeatures()) {
+            const Feature* feature = m_document.find(id);
+            if (feature != nullptr && feature->sketch) {
+                sketchId = id;
+                break;
+            }
+        }
+    }
+    if (sketchId == 0) {
+        std::vector<FeatureId> used;
+        for (const Feature& feature : m_document.features()) {
+            for (const FeatureId id : ctrl3d::geom::sketchesOf(feature)) {
+                used.push_back(id);
+            }
+        }
+        for (const Feature& feature : m_document.features()) {
+            if (feature.sketch && std::find(used.begin(), used.end(), feature.id) == used.end()) {
+                sketchId = feature.id;
+            }
+        }
+    }
+    const Feature* sketch = m_document.find(sketchId);
+    const auto path = sketch != nullptr && sketch->sketch ? ctrl3d::core::findPath(*sketch->sketch)
+                                                          : std::nullopt;
+    if (!path || path->closed) {
+        statusBar()->showMessage(
+            tr("A rib needs a sketch with one open line (or chain of lines): the free edge of the "
+               "rib, drawn from one wall of the body to another."), 9000);
+        return;
+    }
+    bool accepted = false;
+    const double thickness = askLength(this, tr("Rib"), tr("Thickness (mm):"), 5.0, 0.01, 100000.0,
+                                       &accepted);
+    if (!accepted) {
+        return;
+    }
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+        m_ribbon->setCurrentIndex(0);
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(
+        FeatureType::Rib, "",
+        std::map<std::string, double>{{ctrl3d::geom::kParamThickness, thickness}});
+    command->setSketches({sketchId});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
 // Draft: the side faces lean inwards from the selected flat face.
 void MainWindow::addDraft() {
     if (isAssembly()) {
@@ -4624,6 +4701,18 @@ void MainWindow::editFeature(QTreeWidgetItem* item) {
     // the tree.
     if (feature->sketch) {
         startSketch(feature->id);
+        return;
+    }
+    if (feature->type == FeatureType::Rib) {
+        bool accepted = false;
+        const double thickness =
+            askLength(this, tr("Rib"), tr("Thickness (mm):"),
+                      paramOr(*feature, ctrl3d::geom::kParamThickness, 5.0), 0.01, 100000.0, &accepted);
+        if (accepted) {
+            std::map<std::string, double> params = feature->params;
+            params[ctrl3d::geom::kParamThickness] = thickness;
+            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
+        }
         return;
     }
     if (feature->type == FeatureType::Hole) {
