@@ -367,6 +367,11 @@ QWidget* MainWindow::buildRibbon() {
                                         "selected sketch"));
     connect(holeAction, &QAction::triggered, this, &MainWindow::addHole);
     features->addAction(holeAction);
+    QAction* threadAction = makeAction("thread", "thread", tr("Thread"),
+                                       tr("Cut a real thread on a pin or in a bore: a circle of the selected "
+                                          "sketch marks its axis and where it starts"));
+    connect(threadAction, &QAction::triggered, this, &MainWindow::addThread);
+    features->addAction(threadAction);
     QAction* draftAction = makeAction("draft", "draft", tr("Draft"),
                                       tr("Tilt the side faces for moulding: select the flat face they "
                                          "stand on and enter the angle"));
@@ -2113,6 +2118,7 @@ void MainWindow::updateProperties() {
             numberRow(tr("Diameter:"), ctrl3d::geom::kParamDiameter, 8.0);
             numberRow(tr("Thread pitch:"), ctrl3d::geom::kParamPitch, 1.25);
             numberRow(tr("Length:"), ctrl3d::geom::kParamDepth, 20.0);
+            flagRow(tr("Inside a bore (nut thread)"), ctrl3d::geom::kParamInternal);
             flagRow(tr("Reverse direction"), ctrl3d::geom::kParamFlip);
             break;
         case FeatureType::StructuralMember: {
@@ -4530,6 +4536,96 @@ void MainWindow::addHole() {
         m_ribbon->setCurrentIndex(0);
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Hole, "",
+                                                                      std::move(params));
+    command->setSketches(sketchIds);
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
+// The dialog of a thread: the size, the pitch, the length and which way.
+bool MainWindow::askThread(std::map<std::string, double>& params) {
+    static const double sizes[] = {3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0};
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Thread"));
+    auto* form = new QFormLayout(&dialog);
+    auto* size = new QComboBox(&dialog);
+    size->addItem(tr("Own sizes"));
+    for (const double each : sizes) {
+        size->addItem(QStringLiteral("M%1").arg(each));
+    }
+    form->addRow(tr("Size:"), size);
+    auto* diameter = new LengthSpin(&dialog);
+    diameter->setRange(0.5, 1000.0);
+    diameter->setValue(8.0);
+    form->addRow(tr("Diameter:"), diameter);
+    auto* pitch = new LengthSpin(&dialog);
+    pitch->setRange(0.05, 20.0);
+    pitch->setValue(1.25);
+    form->addRow(tr("Thread pitch:"), pitch);
+    auto* length = new LengthSpin(&dialog);
+    length->setRange(0.1, 100000.0);
+    length->setValue(20.0);
+    form->addRow(tr("Length:"), length);
+    auto* internal = new QCheckBox(tr("Inside a bore (nut thread)"), &dialog);
+    form->addRow(internal);
+    auto* flip = new QCheckBox(tr("Reverse direction"), &dialog);
+    form->addRow(flip);
+    connect(size, &QComboBox::currentIndexChanged, &dialog, [=](int index) {
+        if (index > 0) {
+            diameter->setValue(sizes[index - 1]);
+            pitch->setValue(ctrl3d::core::coarsePitch(sizes[index - 1]));
+        }
+    });
+    size->setCurrentIndex(5);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+    params[ctrl3d::geom::kParamDiameter] = diameter->value();
+    params[ctrl3d::geom::kParamPitch] = pitch->value();
+    params[ctrl3d::geom::kParamDepth] = length->value();
+    params[ctrl3d::geom::kParamInternal] = internal->isChecked() ? 1.0 : 0.0;
+    params[ctrl3d::geom::kParamFlip] = flip->isChecked() ? 1.0 : 0.0;
+    return true;
+}
+
+// Thread: a helical groove at every circle of the sketch.
+void MainWindow::addThread() {
+    if (isAssembly()) {
+        return;
+    }
+    if (m_shape.isNull()) {
+        statusBar()->showMessage(tr("The model has no body yet."), 5000);
+        return;
+    }
+    std::vector<FeatureId> sketchIds;
+    if (!sketchesForFeature(sketchIds)) {
+        return;
+    }
+    for (const FeatureId id : sketchIds) {
+        const Feature* sketch = m_document.find(id);
+        if (sketch == nullptr || !sketch->sketch || sketch->sketch->circles.empty()) {
+            statusBar()->showMessage(
+                tr("Draw a circle in the sketch on the axis of the thread; its size does not matter."), 8000);
+            return;
+        }
+    }
+    std::map<std::string, double> params;
+    if (!askThread(params)) {
+        return;
+    }
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_ribbon->setCurrentIndex(0);
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Thread, "",
                                                                       std::move(params));
     command->setSketches(sketchIds);
     ctrl3d::core::AddFeatureCommand* added = command.get();
