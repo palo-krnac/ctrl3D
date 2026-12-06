@@ -42,6 +42,9 @@
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QFile>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
@@ -547,7 +550,16 @@ QWidget* MainWindow::buildRibbon() {
     sheetMetal->addAction(m_dxfAction);
 
     QToolBar* weldments = addRibbonTab(tr("Weldments"));
-    weldments->addAction(makeStub("structural-member", "binary-tree", tr("Structural Member"), "M3"));  // placeholder
+    QAction* memberAction = makeAction("structural-member", "structural-member", tr("Structural Member"),
+                                       tr("A welded frame: a tube, angle or bar along every line of a "
+                                          "sketch, mitred where two meet"));
+    connect(memberAction, &QAction::triggered, this, &MainWindow::addStructuralMember);
+    weldments->addAction(memberAction);
+    QAction* cutListAction = makeAction("cut-list", "cut-list", tr("Cut List"),
+                                        tr("The bars of the frame for the saw: profile, length, end "
+                                           "cuts and number of pieces"));
+    connect(cutListAction, &QAction::triggered, this, &MainWindow::showCutList);
+    weldments->addAction(cutListAction);
 
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
     evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model
@@ -1434,6 +1446,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Rib", tr("Rib")},
                      {"BaseFlange", tr("Base Flange")},
                      {"FlatPattern", tr("Flat Pattern")},
+                     {"StructuralMember", tr("Structural Member")},
                      {"Loft", tr("Loft")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
@@ -1492,6 +1505,7 @@ void MainWindow::refreshTree() {
             case FeatureType::Rib:     item->setIcon(0, Icons::forTree("rib")); break;
             case FeatureType::BaseFlange:  item->setIcon(0, Icons::forTree("base-flange")); break;
             case FeatureType::FlatPattern: item->setIcon(0, Icons::forTree("flat-pattern")); break;
+            case FeatureType::StructuralMember: item->setIcon(0, Icons::forTree("structural-member")); break;
             case FeatureType::Sweep:   item->setIcon(0, Icons::forTree("sweep")); break;
             case FeatureType::Loft:    item->setIcon(0, Icons::forTree("loft")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::forTree("circle-dashed")); break;
@@ -1891,6 +1905,22 @@ void MainWindow::updateProperties() {
         case FeatureType::FlatPattern:
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
             break;
+        case FeatureType::StructuralMember: {
+            const ctrl3d::core::MemberProfile profile = ctrl3d::geom::memberProfileOf(*feature);
+            const bool round = profile.kind == ctrl3d::core::MemberKind::RoundTube ||
+                               profile.kind == ctrl3d::core::MemberKind::RoundBar;
+            const bool hollow = profile.kind != ctrl3d::core::MemberKind::FlatBar &&
+                                profile.kind != ctrl3d::core::MemberKind::RoundBar;
+            numberRow(round ? tr("Diameter:") : tr("Width:"), ctrl3d::geom::kParamWidth, 40.0);
+            if (!round) {
+                numberRow(tr("Height:"), ctrl3d::geom::kParamHeight, 40.0);
+            }
+            if (hollow) {
+                numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamWall, 3.0);
+            }
+            note(tr("Double click the feature in the tree to change the profile."));
+            break;
+        }
         case FeatureType::Shell:
             numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamThickness, 2.0);
             flagRow(tr("Walls outside the body"), ctrl3d::geom::kParamOutward);
@@ -3277,6 +3307,7 @@ void MainWindow::showTreeMenu(const QPoint& position) {
             feature->type == FeatureType::Extrude || feature->type == FeatureType::Cut ||
             feature->type == FeatureType::Revolve || feature->type == FeatureType::Hole ||
             feature->type == FeatureType::Rib || feature->type == FeatureType::BaseFlange ||
+            feature->type == FeatureType::StructuralMember ||
             feature->type == FeatureType::LinearPattern ||
             feature->type == FeatureType::CircularPattern || feature->type == FeatureType::Mirror;
         add("settings", tr("Edit Feature…"), [this, id = feature->id] {
@@ -4529,6 +4560,214 @@ void MainWindow::exportFlatPattern() {
                              8000);
 }
 
+// ---------------------------------------------------------------------------
+// Weldments
+
+namespace {
+QString memberKindName(ctrl3d::core::MemberKind kind) {
+    switch (kind) {
+        case ctrl3d::core::MemberKind::RectTube:  return MainWindow::tr("Rectangular tube");
+        case ctrl3d::core::MemberKind::RoundTube: return MainWindow::tr("Round tube");
+        case ctrl3d::core::MemberKind::Angle:     return MainWindow::tr("Angle (L)");
+        case ctrl3d::core::MemberKind::FlatBar:   return MainWindow::tr("Flat bar");
+        case ctrl3d::core::MemberKind::RoundBar:  return MainWindow::tr("Round bar");
+    }
+    return {};
+}
+}  // namespace
+
+bool MainWindow::askMember(std::map<std::string, double>& params) {
+    const auto value = [&](const char* key, double fallback) {
+        const auto found = params.find(key);
+        return found != params.end() ? found->second : fallback;
+    };
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Structural Member"));
+    auto* form = new QFormLayout(&dialog);
+    auto* kind = new QComboBox(&dialog);
+    for (int i = 0; i < 5; ++i) {
+        kind->addItem(memberKindName(static_cast<ctrl3d::core::MemberKind>(i)));
+    }
+    kind->setCurrentIndex(std::clamp(static_cast<int>(std::lround(value(ctrl3d::geom::kParamProfile, 0.0))), 0, 4));
+    form->addRow(tr("Profile:"), kind);
+    const auto spin = [&](double shown) {
+        auto* box = new LengthSpin(&dialog);
+        box->setRange(0.01, 10000.0);
+        box->setValue(shown);
+        return box;
+    };
+    auto* width = spin(value(ctrl3d::geom::kParamWidth, 40.0));
+    auto* widthLabel = new QLabel(&dialog);
+    form->addRow(widthLabel, width);
+    auto* height = spin(value(ctrl3d::geom::kParamHeight, 40.0));
+    form->addRow(tr("Height:"), height);
+    auto* wall = spin(value(ctrl3d::geom::kParamWall, 3.0));
+    form->addRow(tr("Wall thickness:"), wall);
+    auto* miter = new QCheckBox(tr("Mitre the corners"), &dialog);
+    miter->setChecked(value(ctrl3d::geom::kParamMiter, 1.0) != 0.0);
+    form->addRow(miter);
+    // Only the sizes the profile has can be edited.
+    const auto refresh = [=] {
+        const int chosen = kind->currentIndex();
+        const bool round = chosen == 1 || chosen == 4;
+        widthLabel->setText(round ? tr("Diameter:") : tr("Width:"));
+        height->setEnabled(!round);
+        wall->setEnabled(chosen <= 2);
+    };
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, refresh);
+    refresh();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    while (dialog.exec() == QDialog::Accepted) {
+        ctrl3d::core::MemberProfile profile;
+        profile.kind = static_cast<ctrl3d::core::MemberKind>(kind->currentIndex());
+        profile.width = width->value();
+        profile.height = height->value();
+        profile.wall = wall->value();
+        std::string error;
+        if (!ctrl3d::core::memberSection(profile, &error)) {
+            QMessageBox::warning(this, tr("Structural Member"),
+                                 tr("These sizes make no profile: the wall is too thick."));
+            continue;
+        }
+        params[ctrl3d::geom::kParamProfile] = kind->currentIndex();
+        params[ctrl3d::geom::kParamWidth] = profile.width;
+        params[ctrl3d::geom::kParamHeight] = profile.height;
+        params[ctrl3d::geom::kParamWall] = profile.wall;
+        params[ctrl3d::geom::kParamMiter] = miter->isChecked() ? 1.0 : 0.0;
+        return true;
+    }
+    return false;
+}
+
+// Structural member: a bar along every line of a sketch.
+void MainWindow::addStructuralMember() {
+    if (isAssembly()) {
+        return;
+    }
+    // Which sketch: the one being edited, else the one selected, else the
+    // last one that no feature uses yet.
+    FeatureId sketchId = m_activeSketch;
+    if (sketchId == 0) {
+        for (const FeatureId id : selectedFeatures()) {
+            const Feature* feature = m_document.find(id);
+            if (feature != nullptr && feature->sketch) {
+                sketchId = id;
+                break;
+            }
+        }
+    }
+    if (sketchId == 0) {
+        std::vector<FeatureId> used;
+        for (const Feature& feature : m_document.features()) {
+            for (const FeatureId id : ctrl3d::geom::sketchesOf(feature)) {
+                used.push_back(id);
+            }
+        }
+        for (const Feature& feature : m_document.features()) {
+            if (feature.sketch && std::find(used.begin(), used.end(), feature.id) == used.end()) {
+                sketchId = feature.id;
+            }
+        }
+    }
+    const Feature* sketch = m_document.find(sketchId);
+    if (sketch == nullptr || !sketch->sketch ||
+        ctrl3d::core::membersOf(*sketch->sketch, {}, false).empty()) {
+        statusBar()->showMessage(
+            tr("A structural member needs a sketch with lines: every line becomes one bar of the frame."),
+            9000);
+        return;
+    }
+    std::map<std::string, double> params;
+    if (!askMember(params)) {
+        return;
+    }
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::StructuralMember, "",
+                                                                      std::move(params));
+    command->setSketches({sketchId});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
+// Cut list: what to saw for the frame.
+void MainWindow::showCutList() {
+    const std::vector<ctrl3d::core::CutRow> rows =
+        isAssembly() ? std::vector<ctrl3d::core::CutRow>{} : ctrl3d::geom::cutListOf(m_document);
+    if (rows.empty()) {
+        statusBar()->showMessage(tr("There is nothing to cut: make a structural member first."), 7000);
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Cut List"));
+    dialog.resize(620, 360);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* table = new QTableWidget(static_cast<int>(rows.size()), 5, &dialog);
+    table->setHorizontalHeaderLabels({tr("Profile"), tr("Size (mm)"),
+                                      Units::retag(tr("Length (mm)")), tr("End cuts"), tr("Pieces")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    double total = 0.0;
+    QStringList lines;
+    lines << QStringLiteral("profile;size_mm;length_mm;cut1_deg;cut2_deg;pieces");
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+        const ctrl3d::core::CutRow& row = rows[i];
+        const QString cuts = QStringLiteral("%1° / %2°")
+                                 .arg(QLocale().toString(row.startAngle, 'g', 4),
+                                      QLocale().toString(row.endAngle, 'g', 4));
+        const QString size = QString::fromStdString(ctrl3d::core::sizeText(row.profile));
+        table->setItem(i, 0, new QTableWidgetItem(memberKindName(row.profile.kind)));
+        table->setItem(i, 1, new QTableWidgetItem(size));
+        table->setItem(i, 2, new QTableWidgetItem(Units::format(row.length)));
+        table->setItem(i, 3, new QTableWidgetItem(cuts));
+        table->setItem(i, 4, new QTableWidgetItem(QString::number(row.count)));
+        total += row.length * row.count;
+        lines << QStringLiteral("%1;%2;%3;%4;%5;%6")
+                     .arg(memberKindName(row.profile.kind), size)
+                     .arg(row.length, 0, 'f', 2)
+                     .arg(row.startAngle, 0, 'f', 2)
+                     .arg(row.endAngle, 0, 'f', 2)
+                     .arg(row.count);
+    }
+    layout->addWidget(table);
+    layout->addWidget(new QLabel(
+        tr("Total length: %1").arg(Units::format(total) + " " + Units::suffix()), &dialog));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    QPushButton* save = buttons->addButton(tr("Save CSV…"), QDialogButtonBox::ActionRole);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(save, &QPushButton::clicked, &dialog, [&] {
+        QString suggested = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
+                                                 : QFileInfo(m_filePath).completeBaseName();
+        if (!m_filePath.isEmpty()) {
+            suggested = QFileInfo(m_filePath).dir().filePath(suggested);
+        }
+        QString path = QFileDialog::getSaveFileName(&dialog, tr("Save Cut List"),
+                                                    suggested + QStringLiteral(".csv"), tr("CSV (*.csv)"));
+        if (path.isEmpty()) {
+            return;
+        }
+        if (QFileInfo(path).suffix().isEmpty()) {
+            path += QStringLiteral(".csv");
+        }
+        QFile file(path);
+        const bool ok = file.open(QIODevice::WriteOnly | QIODevice::Text) &&
+                        file.write((lines.join('\n') + '\n').toUtf8()) > 0;
+        statusBar()->showMessage(ok ? tr("Saved: %1").arg(path) : tr("Export failed: %1").arg(path), 8000);
+    });
+    layout->addWidget(buttons);
+    dialog.exec();
+}
+
 // Draft: the side faces lean inwards from the selected flat face.
 void MainWindow::addDraft() {
     if (isAssembly()) {
@@ -5028,6 +5267,13 @@ void MainWindow::editFeature(QTreeWidgetItem* item) {
         if (accepted) {
             std::map<std::string, double> params = feature->params;
             params[ctrl3d::geom::kParamThickness] = thickness;
+            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
+        }
+        return;
+    }
+    if (feature->type == FeatureType::StructuralMember) {
+        std::map<std::string, double> params = feature->params;
+        if (askMember(params)) {
             execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
         }
         return;

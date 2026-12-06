@@ -31,6 +31,7 @@ enum class FeatureType {
     Rib,
     BaseFlange,
     FlatPattern,
+    StructuralMember,
     Fillet,
     Chamfer,
     Import,
