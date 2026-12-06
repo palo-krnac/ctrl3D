@@ -160,7 +160,7 @@ Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľ
 
 ## Knižnica normalizovaných dielov (Toolbox)
 
-Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obrázkom (väčší náhľad je v bubline nad položkou a v dialógu veľkosti), v skupinách:
+Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obrázkom (väčší náhľad je v bubline nad položkou a v dialógu veľkosti), v rozbaľovacích skupinách (klik na nadpis skupinu zbalí alebo rozbalí). Pod nimi je skupina **Moje diely**: vlastné diely a telesá pridáš tlačidlami pod zoznamom, voliteľne do kategórií; sú to kópie súborov v priečinku knižnice v údajoch programu (pravé tlačidlo → Otvoriť priečinok knižnice), dvojklik ich vloží do otvorenej zostavy alebo otvorí. Normalizované diely sú v skupinách:
 
 | Diel | ISO | DIN |
 | --- | --- | --- |
@@ -180,6 +180,7 @@ Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obr�
 | Guľkové ložisko (rady 60, 62) | 15 | 625 |
 | Vkladacie ložisko UC a jednotky UCP, UCF, UCFL, UCT (204 až 210) | – | – |
 | Profily: IPE, HEA, HEB, UPE, UPN (úkos prírub 8 %), uholník L rovnoramenný a nerovnoramenný, jäkel štvorcový a obdĺžnikový, rúra | EN 10365, DIN 1026-1, EN 10056, 10219, 10220 | |
+| Pohony: krokové motory NEMA 17, 23, 34; servomotory s prírubou 40, 60, 80 mm | NEMA ICS 16 (príruba krokových motorov); servomotory podľa bežných prírub výrobcov | moment, otáčky a výkon sú typické hodnoty veľkosti |
 
 Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.
 

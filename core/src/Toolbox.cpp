@@ -265,6 +265,101 @@ std::string hollowName(ToolboxKind kind, const Hollow& each) {
                                           : number(each.h) + " x " + number(each.b) + " x " + number(each.t);
 }
 
+// Motors, as they mount: a square flange with four holes on a square of
+// 'spacing', a pilot that centres the motor and the shaft, all measured
+// from the mounting face. The body lengths and what each can do.
+struct Motor {
+    const char* name;
+    double flange, spacing, hole;      // hole: its diameter
+    double pilot, pilotHeight;
+    double shaft, shaftLength;
+    double plate;                      // thickness of the flange
+    struct Length { double body, torque, speed, power, inertia; };  // inertia of the rotor, kg·cm2
+    std::vector<Length> lengths;
+};
+const std::vector<Motor>& motors(ToolboxKind kind) {
+    // NEMA ICS 16: the flange, hole square and pilot are the standard; the
+    // lengths and holding torques are the usual ones of two-phase motors.
+    static const std::vector<Motor> steppers = {
+        {"NEMA 17", 42.3, 31.0, 3.0, 22.0, 2.0, 5.0, 24.0, 4.5,
+         {{34, 0.28, 0, 0, 0.034}, {40, 0.45, 0, 0, 0.054}, {48, 0.59, 0, 0, 0.068}, {60, 0.8, 0, 0, 0.11}}},
+        {"NEMA 23", 56.4, 47.14, 5.0, 38.1, 1.6, 6.35, 21.0, 5.0,
+         {{41, 0.6, 0, 0, 0.12}, {56, 1.26, 0, 0, 0.3}, {76, 1.9, 0, 0, 0.48}, {112, 3.0, 0, 0, 0.8}}},
+        {"NEMA 34", 86.0, 69.6, 6.5, 73.0, 1.6, 14.0, 37.0, 10.0,
+         {{66, 3.4, 0, 0, 1.0}, {80, 4.5, 0, 0, 1.4}, {98, 6.0, 0, 0, 2.0}, {118, 8.5, 0, 0, 2.7}, {150, 12.0, 0, 0, 4.0}}},
+    };
+    // AC servo motors with the square flanges most makers share: the hole
+    // circle 46, 70, 90 mm becomes the square the holes stand on.
+    static const std::vector<Motor> servos = {
+        {"40 - 100 W", 40, 46.0 / 1.41421356237, 4.5, 30, 3, 8, 25, 5, {{68, 0.32, 3000, 100, 0.048}}},
+        {"60 - 200 W", 60, 70.0 / 1.41421356237, 5.5, 50, 3, 14, 30, 6.5, {{72, 0.64, 3000, 200, 0.14}}},
+        {"60 - 400 W", 60, 70.0 / 1.41421356237, 5.5, 50, 3, 14, 30, 6.5, {{89, 1.27, 3000, 400, 0.27}}},
+        {"80 - 750 W", 80, 90.0 / 1.41421356237, 6.5, 70, 3, 19, 35, 8, {{91, 2.39, 3000, 750, 0.96}}},
+        {"80 - 1000 W", 80, 90.0 / 1.41421356237, 6.5, 70, 3, 19, 35, 8, {{104, 3.18, 3000, 1000, 1.26}}},
+    };
+    return kind == ToolboxKind::StepperMotor ? steppers : servos;
+}
+const Motor* motorOf(ToolboxKind kind, const std::string& size) {
+    for (const Motor& each : motors(kind)) {
+        if (size == each.name) {
+            return &each;
+        }
+    }
+    return nullptr;
+}
+const Motor::Length* motorLength(ToolboxKind kind, const Motor& motor, double length) {
+    if (kind == ToolboxKind::ServoMotor) {
+        return &motor.lengths.front();  // a servo's size says its length
+    }
+    for (const Motor::Length& each : motor.lengths) {
+        if (std::abs(each.body - length) < 1e-9) {
+            return &each;
+        }
+    }
+    return nullptr;
+}
+
+// Planetary gearboxes in line with the motor, with a round output flange:
+// the four frames most makers share. Per frame the output (shaft, centring,
+// circle of the four threads), the housing and its length for one and two
+// stages, and the torque allowed at the output for every ratio.
+struct Gearbox {
+    double frame;                          // housing diameter, mm
+    double shaft, shaftLength, centring, circle, thread;
+    double length1, length2;               // housing, one and two stages
+    double torque[6];                      // one stage: i = 3, 4, 5, 7, 8, 10
+    double torque2;                        // two stages, every ratio
+};
+const std::vector<Gearbox>& gearboxes() {
+    static const std::vector<Gearbox> table = {
+        {40, 10, 26, 26, 34, 4, 39, 52, {11, 15, 14, 8.5, 6, 5}, 20},
+        {60, 14, 35, 40, 52, 5, 47, 59.5, {28, 38, 40, 25, 18, 15}, 44},
+        {80, 20, 40, 60, 70, 6, 60, 77.5, {85, 115, 110, 65, 50, 38}, 120},
+        {120, 25, 55, 80, 100, 10, 74, 101.5, {115, 155, 195, 135, 120, 95}, 240},
+    };
+    return table;
+}
+const std::vector<int>& gearRatios() {
+    static const std::vector<int> ratios = {3, 4, 5, 7, 8, 10, 12, 16, 20, 25, 40, 50, 100};
+    return ratios;
+}
+std::string gearboxName(const Gearbox& box, int ratio) {
+    return number(box.frame) + " - i " + std::to_string(ratio);
+}
+// The gearbox and ratio a size names; false when it names none.
+bool gearboxOf(const std::string& size, const Gearbox*& box, int& ratio) {
+    for (const Gearbox& each : gearboxes()) {
+        for (const int i : gearRatios()) {
+            if (size == gearboxName(each, i)) {
+                box = &each;
+                ratio = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 const std::vector<double>& pinDiameters() {
     static const std::vector<double> table = {2, 3, 4, 5, 6, 8, 10, 12, 16, 20};
     return table;
@@ -626,6 +721,9 @@ const std::vector<ToolboxEntry>& toolboxKinds() {
         {ToolboxKind::SquareTube, "square_tube", "Square hollow section", false, G::Profiles, true},
         {ToolboxKind::RectTube, "rect_tube", "Rectangular hollow section", false, G::Profiles, true},
         {ToolboxKind::RoundTube, "round_tube", "Round tube", false, G::Profiles, true},
+        {ToolboxKind::StepperMotor, "stepper_motor", "Stepper motor NEMA", true, G::Motors, false},
+        {ToolboxKind::ServoMotor, "servo_motor", "Servo motor", false, G::Motors, false},
+        {ToolboxKind::PlanetaryGearbox, "planetary_gearbox", "Planetary gearbox", false, G::Gearboxes, false},
     };
     return kinds;
 }
@@ -762,12 +860,68 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
                 sizes.push_back(hollowName(kind, each));
             }
             break;
+        case ToolboxKind::StepperMotor:
+        case ToolboxKind::ServoMotor:
+            for (const Motor& each : motors(kind)) {
+                sizes.push_back(each.name);
+            }
+            break;
+        case ToolboxKind::PlanetaryGearbox:
+            for (const Gearbox& each : gearboxes()) {
+                for (const int ratio : gearRatios()) {
+                    sizes.push_back(gearboxName(each, ratio));
+                }
+            }
+            break;
     }
     return sizes;
 }
 
+std::optional<DriveData> toolboxDriveData(ToolboxKind kind, const std::string& size, double length) {
+    if (kind == ToolboxKind::PlanetaryGearbox) {
+        const Gearbox* box = nullptr;
+        int ratio = 0;
+        if (!gearboxOf(size, box, ratio)) {
+            return std::nullopt;
+        }
+        DriveData data;
+        data.frame = box->frame;
+        data.ratio = ratio;
+        const auto& ratios = gearRatios();
+        const std::size_t index = static_cast<std::size_t>(std::find(ratios.begin(), ratios.end(), ratio) - ratios.begin());
+        data.torque = index < 6 ? box->torque[index] : box->torque2;
+        data.efficiency = index < 6 ? 0.96 : 0.94;
+        return data;
+    }
+    if (kind != ToolboxKind::StepperMotor && kind != ToolboxKind::ServoMotor) {
+        return std::nullopt;
+    }
+    const Motor* motor = motorOf(kind, size);
+    const Motor::Length* row = motor != nullptr ? motorLength(kind, *motor, length) : nullptr;
+    if (row == nullptr) {
+        return std::nullopt;
+    }
+    DriveData data;
+    data.torque = row->torque;
+    data.speed = row->speed;
+    data.power = row->power;
+    data.holding = kind == ToolboxKind::StepperMotor;
+    data.inertia = row->inertia * 1e-4;
+    data.frame = motor->flange;
+    return data;
+}
+
 std::vector<double> toolboxLengths(ToolboxKind kind, const std::string& size) {
     std::vector<double> fitting;
+    if (kind == ToolboxKind::StepperMotor) {
+        // A motor comes in the body lengths of its table, not in a series.
+        if (const Motor* motor = motorOf(kind, size)) {
+            for (const Motor::Length& each : motor->lengths) {
+                fitting.push_back(each.body);
+            }
+        }
+        return fitting;
+    }
     double low = 0.0, high = 0.0;
     const double d = diameterOf(size);
     switch (kind) {
@@ -857,6 +1011,9 @@ std::string toolboxDesignation(Standard standard, ToolboxKind kind, const std::s
         case ToolboxKind::SquareTube:
         case ToolboxKind::RectTube:           return "EN 10219 - " + size;
         case ToolboxKind::RoundTube:          return "EN 10220 - " + size;
+        case ToolboxKind::StepperMotor:       return size + " x " + number(length);
+        case ToolboxKind::ServoMotor:         return "Servo " + size;
+        case ToolboxKind::PlanetaryGearbox:   return "Gearbox " + size;
     }
     std::string text = norm + " - " + size;
     for (const ToolboxEntry& entry : toolboxKinds()) {
@@ -1258,6 +1415,74 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
             outline.circles.push_back({{0.0, 0.0}, row->h / 2.0});
             outline.circles.push_back({{0.0, 0.0}, row->h / 2.0 - row->t});
             addSketch(part, std::move(outline));
+            break;
+        }
+        case ToolboxKind::PlanetaryGearbox: {
+            // Like a motor: the output shaft along Z, the output face the
+            // Front plane, the housing behind it and the motor behind that.
+            const Gearbox* box = nullptr;
+            int ratio = 0;
+            gearboxOf(size, box, ratio);
+            const double housing = ratio <= 10 ? box->length1 : box->length2;
+            Sketch body = on(SketchPlane::Front, -housing);
+            body.circles.push_back({{0.0, 0.0}, box->frame / 2.0});
+            extrude(part, std::move(body), housing);
+            // The square flange the motor is bolted to.
+            const double half = box->frame / 2.0, adapter = box->frame * 0.3;
+            Sketch flange = on(SketchPlane::Front, -housing - adapter);
+            const double corner = box->frame * 0.08;
+            rounded(flange, {{-half, -half}, {half, -half}, {half, half}, {-half, half}}, {corner, corner, corner, corner});
+            extrude(part, std::move(flange), adapter);
+            Sketch centring = on(SketchPlane::Front);
+            centring.circles.push_back({{0.0, 0.0}, box->centring / 2.0});
+            extrude(part, std::move(centring), 3.0);
+            Sketch shaft = on(SketchPlane::Front);
+            shaft.circles.push_back({{0.0, 0.0}, box->shaft / 2.0});
+            extrude(part, std::move(shaft), box->shaftLength);
+            // Four threads in the output face, on their circle.
+            Sketch threads = on(SketchPlane::Front);
+            const double reach = box->circle / 2.0 / std::sqrt(2.0);
+            for (const double x : {-1.0, 1.0}) {
+                for (const double y : {-1.0, 1.0}) {
+                    threads.circles.push_back({{x * reach, y * reach}, box->thread / 2.0});
+                }
+            }
+            addFeature(part, FeatureType::Cut, addSketch(part, std::move(threads)), {{"depth", box->thread * 2.0}});
+            break;
+        }
+        case ToolboxKind::StepperMotor:
+        case ToolboxKind::ServoMotor: {
+            // The shaft runs along Z and the mounting face is the Front
+            // plane: the body lies behind it, pilot and shaft in front.
+            const Motor* motor = motorOf(kind, size);
+            const Motor::Length* row = motorLength(kind, *motor, length);
+            const double half = motor->flange / 2.0, body = row->body;
+            castIron();
+            // The flange plate, its corners rounded.
+            Sketch plate = on(SketchPlane::Front, -motor->plate);
+            const double corner = motor->flange * 0.06;
+            rounded(plate, {{-half, -half}, {half, -half}, {half, half}, {-half, half}}, {corner, corner, corner, corner});
+            extrude(part, std::move(plate), motor->plate);
+            // The body behind it, its corners cut away where the screws go.
+            const double cut = motor->flange * 0.2;
+            Sketch housing = on(SketchPlane::Front, -body);
+            polygon(housing, {{-half + cut, -half}, {half - cut, -half}, {half, -half + cut}, {half, half - cut},
+                              {half - cut, half}, {-half + cut, half}, {-half, half - cut}, {-half, -half + cut}});
+            extrude(part, std::move(housing), body - motor->plate);
+            Sketch pilot = on(SketchPlane::Front);
+            pilot.circles.push_back({{0.0, 0.0}, motor->pilot / 2.0});
+            extrude(part, std::move(pilot), motor->pilotHeight);
+            Sketch shaft = on(SketchPlane::Front);
+            shaft.circles.push_back({{0.0, 0.0}, motor->shaft / 2.0});
+            extrude(part, std::move(shaft), motor->shaftLength);
+            // The four mounting holes through the flange.
+            Sketch holes = on(SketchPlane::Front);
+            for (const double x : {-1.0, 1.0}) {
+                for (const double y : {-1.0, 1.0}) {
+                    holes.circles.push_back({{x * motor->spacing / 2.0, y * motor->spacing / 2.0}, motor->hole / 2.0});
+                }
+            }
+            addFeature(part, FeatureType::Cut, addSketch(part, std::move(holes)), {{"depth", motor->plate}});
             break;
         }
     }

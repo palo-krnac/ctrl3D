@@ -88,6 +88,7 @@ private:
     void insertToolboxPart(int kind);
     void showSettings();
     void showMaterial();
+    void showDriveSizing();
     static QString formatMass(double grams);
     void undo();
     void redo();
@@ -197,6 +198,13 @@ private:
     void importFreeCad();
     void insertComponents();
     void insertComponentFiles(const QStringList& paths);
+    // The user's own parts in the library panel.
+    QString ownLibraryFolder() const;
+    void refreshOwnLibrary();
+    void addOwnLibraryParts(QStringList files);
+    void addCurrentToLibrary();
+    void useOwnLibraryPart(const QString& path);
+    void showLibraryMenu(const QPoint& position);
     void moveComponent();
     void rotateComponent();
     void toggleComponentFlag(bool hidden);
@@ -233,6 +241,8 @@ private:
     std::vector<ctrl3d::geom::AssemblyPart> m_assemblyParts;  // where each lies in the mesh
 
     std::unique_ptr<ctrl3d::geom::AssemblyBuilder> m_assemblyBuilder;
+    QTreeWidget* m_library = nullptr;        // the library panel
+    QTreeWidgetItem* m_ownRoot = nullptr;    // "My parts" in it
     ctrl3d::geom::BuildCache m_buildCache;  // the part after every feature, from the last build
     std::vector<ctrl3d::core::ComponentId> m_faceComponent;  // per face of the shown mesh
     double m_assemblyVolume = 0.0;
