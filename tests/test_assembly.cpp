@@ -326,6 +326,13 @@ TEST_CASE("an assembly file keeps its components with paths relative to the file
     CHECK(result.errors.empty());
     CHECK(result.mesh.indices.size() == 3);
     CHECK(result.mesh.positions[0] == Approx(1.0));
+    // The component's own run of the mesh, for moving it without a rebuild.
+    REQUIRE(result.parts.size() == 1);
+    CHECK(result.parts[0].component == id);
+    CHECK(result.parts[0].firstVertex == 0);
+    CHECK(result.parts[0].vertices == result.mesh.positions.size() / 3);
+    CHECK(result.parts[0].triangles == 1);
+    CHECK(result.parts[0].edges == result.mesh.edges.size());
 
     // With a mesh cache the part is meshed once and found again by a later
     // builder: this one is given a loader that reads the part as empty, so
