@@ -89,6 +89,13 @@ inline constexpr const char* kParamEdgeBx = "bx";
 inline constexpr const char* kParamEdgeBy = "by";
 inline constexpr const char* kParamSide = "side";
 inline constexpr const char* kParamReverse = "reverse";
+// EdgeFlange on the end of another wall: "parent" is that wall's feature id
+// (0 or absent: the plate), and "side" is then 0 for the wall's outer face
+// or the sheet thickness for its inner one. "start" and "end" are gaps left
+// at the two ends of the edge, for a wall narrower than its edge.
+inline constexpr const char* kParamParent = "parent";
+inline constexpr const char* kParamStart = "start";
+inline constexpr const char* kParamEnd = "end";
 // StructuralMember: "profile" is a core::MemberKind, with "width", "height"
 // and "wall" in mm; "miter" = 0 cuts every end square.
 inline constexpr const char* kParamProfile = "profile";
@@ -174,6 +181,18 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document,
 // rolled-out strip with its bend lines, or the outline of a plate with its
 // holes, and what later cuts and holes take out of it. Nothing, with 'error' set, when the part has no base flange or the
 // flange cannot be made.
+// An edge of a sheet-metal part that an edge flange can stand on: a straight
+// outer side of the plate, or the free end of a wall.
+struct SheetEdge {
+    core::FeatureId parent = 0;      // the wall it is the end of; 0 for the plate
+    std::array<double, 3> a{}, b{};  // its ends on the lower (for a wall: outer) face
+    std::array<double, 3> up{};      // unit, across the sheet to the other face
+    double thickness = 0.0;
+    core::Point2 a2, b2;             // the plate: the ends in its sketch plane
+    double lowerSide = 0.0, upperSide = 0.0;  // what "side" is for the lower and the upper face
+};
+std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
+
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
                                                std::string* error = nullptr);
 

@@ -795,9 +795,13 @@
  "For example 1 moves both alike, -1 against each other.": "Například 1 hýbe oběma stejně, -1 proti sobě.",
  "Edge Flange": "Příruba na hraně",
  "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Stěna ohnutá z hrany desky, se skutečným ohybem. Nejprve klikněte na rovnou vnější hranu desky.",
- "To the other side of the plate": "Na druhou stranu desky",
- "The height is measured outside, from the far face of the plate to the end of the wall.": "Výška se měří zvenku, od vzdálenější plochy desky po konec stěny.",
  "An edge flange stands on a flat plate: draw the closed outline of the plate and make it with Base Flange first. A sheet drawn from its edge gets more walls by adding lines to its sketch.": "Příruba na hraně stojí na rovné desce: nakreslete uzavřený obrys desky a vytvořte ji nejprve Základní přírubou. Plech kreslený z hrany dostane další stěny přidáním čar do jeho náčrtu.",
  "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Nejprve klikněte na rovnou vnější hranu desky, potom na Příruba na hraně. Se Shiftem lze vybrat více hran najednou.",
- "The chosen edge is not a straight outer edge of the plate. A wall can stand on a whole straight side of the plate's outline; not on a round one, on a hole or on another wall.": "Vybraná hrana není rovná vnější hrana desky. Stěna může stát na celé rovné straně obrysu desky; ne na oblé, na otvoru ani na jiné stěně."
+ "To the other side": "Na druhou stranu",
+ "Gap at one end:": "Mezera na jednom konci:",
+ "Gap at the other end:": "Mezera na druhém konci:",
+ "The height is measured outside, from the far face of what the wall stands on to its end.": "Výška se měří zvenku, od vzdálenější plochy toho, na čem stěna stojí, po její konec.",
+ "A wall cannot stand on the chosen edge. It can stand on a straight outer side of the plate or on the long edge at the free end of another wall; not on a round edge, on a hole or on the side of a wall.": "Na vybrané hraně stěna stát nemůže. Může stát na rovné vnější straně desky nebo na dlouhé hraně volného konce jiné stěny; ne na oblé hraně, na otvoru ani na boku stěny.",
+ "The height is measured outside, from the far face of what the wall stands on to its end. The gaps make the wall narrower than its edge.": "Výška se měří zvenku, od vzdálenější plochy toho, na čem stěna stojí, po její konec. Mezery udělají stěnu užší než její hrana.",
+ "The gaps are as long as the edge (%1 %2): nothing of the wall is left. Make them smaller.": "Mezery jsou tak dlouhé jako hrana (%1 %2): ze stěny nic nezbude. Zmenšete je."
 }

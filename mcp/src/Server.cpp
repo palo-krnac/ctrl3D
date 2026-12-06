@@ -1213,17 +1213,23 @@ struct Server::Impl {
         add("edge_flange",
             "Sheet metal. Bends a wall up from a straight outer edge of the flat plate a base "
             "flange made, with a real bend of inside 'radius' (the sheet thickness by default). "
-            "'a' and 'b' are the ends of the edge as [x, y] in the plate's sketch plane; the wall "
-            "takes the whole edge. 'height' is measured outside, from the plate's far face to "
-            "the wall's end; 'angle' in degrees, 90 by default; 'down' sends the wall to the "
-            "other side of the plate. The flat pattern and its DXF include the wall. Undoable.",
+            "'a' and 'b' are the ends of the edge as [x, y] in the plate's sketch plane. Instead "
+            "of them 'parent' (the feature id of an earlier edge flange) stands the wall on the "
+            "free end of that wall, for a Z, a return or a hem-like lip. 'start' and 'end' leave "
+            "gaps in mm at the two ends of the edge, for a wall narrower than it. 'height' is "
+            "measured outside, from the far face of what it stands on to the wall's end; 'angle' "
+            "in degrees, 90 by default; 'down' sends the wall to the other side. The flat pattern "
+            "and its DXF include the wall. Undoable.",
             objectSchema({{"a", {{"type", "array"}, {"items", {{"type", "number"}}}}},
                           {"b", {{"type", "array"}, {"items", {{"type", "number"}}}}},
                           {"height", {{"type", "number"}}},
                           {"angle", {{"type", "number"}}},
                           {"radius", {{"type", "number"}}},
-                          {"down", {{"type", "boolean"}}}},
-                         {"a", "b", "height"}),
+                          {"down", {{"type", "boolean"}}},
+                          {"parent", {{"type", "integer"}}},
+                          {"start", {{"type", "number"}}},
+                          {"end", {{"type", "number"}}}},
+                         {"height"}),
             [this](const json& args) {
                 const auto point = [&](const char* key) {
                     if (!args.contains(key) || !args[key].is_array() || args[key].size() != 2 ||
@@ -1232,12 +1238,25 @@ struct Server::Impl {
                     }
                     return args[key].get<std::array<double, 2>>();
                 };
-                const std::array<double, 2> a = point("a"), b = point("b");
-                std::map<std::string, double> params = {{geom::kParamEdgeAx, a[0]},
-                                                        {geom::kParamEdgeAy, a[1]},
-                                                        {geom::kParamEdgeBx, b[0]},
-                                                        {geom::kParamEdgeBy, b[1]},
-                                                        {geom::kParamHeight, requirePositive(args, "height")}};
+                std::map<std::string, double> params = {{geom::kParamHeight, requirePositive(args, "height")}};
+                if (args.contains("parent") && args["parent"].is_number_integer()) {
+                    const Feature& parent = requireFeature(args["parent"].get<FeatureId>());
+                    if (parent.type != FeatureType::EdgeFlange) {
+                        throw ToolError("'parent' must be an edge flange");
+                    }
+                    params[geom::kParamParent] = static_cast<double>(parent.id);
+                } else {
+                    const std::array<double, 2> a = point("a"), b = point("b");
+                    params[geom::kParamEdgeAx] = a[0];
+                    params[geom::kParamEdgeAy] = a[1];
+                    params[geom::kParamEdgeBx] = b[0];
+                    params[geom::kParamEdgeBy] = b[1];
+                }
+                for (const auto& [key, name] : {std::pair{"start", geom::kParamStart}, std::pair{"end", geom::kParamEnd}}) {
+                    if (args.contains(key) && args[key].is_number()) {
+                        params[name] = args[key].get<double>();
+                    }
+                }
                 if (args.contains("angle") && args["angle"].is_number()) {
                     params[geom::kParamAngle] = args["angle"].get<double>();
                 }
