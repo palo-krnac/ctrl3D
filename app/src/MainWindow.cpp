@@ -12,7 +12,13 @@
 #include <string>
 
 #include <QAction>
+#include <map>
+
 #include <QApplication>
+#include <QSettings>
+#include <QUrl>
+#include <QRegularExpression>
+#include <QDesktopServices>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QColorDialog>
@@ -52,6 +58,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
+#include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
@@ -608,6 +615,11 @@ QWidget* MainWindow::buildRibbon() {
         statusBar()->showMessage(text);
     });
     evaluate->addAction(mass);
+    QAction* driveSizing = makeAction("drive-sizing", "drive-sizing", tr("Drive Sizing"),
+                                      tr("Works out the torque and speed a load asks for and lists the motors "
+                                         "and gearboxes of the library that can drive it"));
+    connect(driveSizing, &QAction::triggered, this, &MainWindow::showDriveSizing);
+    evaluate->addAction(driveSizing);
     QAction* materialEvaluate = makeAction("material-2", "material", tr("Material"), tr("Material and colour of the "
                                                                                         "part"));
     connect(materialEvaluate, &QAction::triggered, this, &MainWindow::showMaterial);
@@ -694,6 +706,9 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::SquareTube:       return MainWindow::tr("Square hollow section");
         case ToolboxKind::RectTube:         return MainWindow::tr("Rectangular hollow section");
         case ToolboxKind::RoundTube:        return MainWindow::tr("Round tube");
+        case ToolboxKind::StepperMotor:     return MainWindow::tr("Stepper motor NEMA");
+        case ToolboxKind::ServoMotor:       return MainWindow::tr("Servo motor");
+        case ToolboxKind::PlanetaryGearbox: return MainWindow::tr("Planetary gearbox");
     }
     return {};
 }
@@ -709,6 +724,33 @@ QString toolboxGroupName(ctrl3d::core::ToolboxGroup group) {
         case ToolboxGroup::Bearings: return MainWindow::tr("Bearings");
         case ToolboxGroup::Units:    return MainWindow::tr("Bearing units");
         case ToolboxGroup::Profiles: return MainWindow::tr("Profiles (sketch to extrude)");
+        case ToolboxGroup::Motors:   return MainWindow::tr("Motors");
+        case ToolboxGroup::Gearboxes: return MainWindow::tr("Gearboxes");
+    }
+    return {};
+}
+
+// The chapters of the library, each holding one or more groups.
+enum class LibraryChapter { Fasteners, Bearings, Profiles, Drives };
+
+LibraryChapter chapterOf(ctrl3d::core::ToolboxGroup group) {
+    using ctrl3d::core::ToolboxGroup;
+    switch (group) {
+        case ToolboxGroup::Bearings:
+        case ToolboxGroup::Units:    return LibraryChapter::Bearings;
+        case ToolboxGroup::Profiles: return LibraryChapter::Profiles;
+        case ToolboxGroup::Motors:
+        case ToolboxGroup::Gearboxes: return LibraryChapter::Drives;
+        default:                     return LibraryChapter::Fasteners;
+    }
+}
+
+QString chapterName(LibraryChapter chapter) {
+    switch (chapter) {
+        case LibraryChapter::Fasteners: return MainWindow::tr("Fasteners");
+        case LibraryChapter::Bearings:  return MainWindow::tr("Bearings and units");
+        case LibraryChapter::Profiles:  return MainWindow::tr("Structural profiles (sketch to extrude)");
+        case LibraryChapter::Drives:    return MainWindow::tr("Drives");
     }
     return {};
 }
@@ -760,10 +802,36 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     }
     auto* name = new QLabel(&dialog);
     form->addRow(tr("Designation:"), name);
+    // A drive says what it can do, for choosing one by the load.
+    auto* drive = new QLabel(&dialog);
+    drive->setWordWrap(true);
+    drive->hide();
+    form->addRow(drive);
     const auto chosenLength = [=] { return hasLength ? length->currentData().toDouble() : 0.0; };
     const auto rename = [=] {
         name->setText(QString::fromStdString(
             toolboxDesignation(standard, kind, size->currentText().toStdString(), chosenLength())));
+        const auto data = toolboxDriveData(kind, size->currentText().toStdString(), chosenLength());
+        drive->setVisible(data.has_value());
+        if (data) {
+            QStringList lines;
+            if (data->ratio > 0.0) {
+                lines << tr("Ratio: %1 : 1").arg(data->ratio, 0, 'f', 0);
+                lines << tr("Torque allowed at the output: %1 N·m").arg(data->torque, 0, 'g', 3);
+                lines << tr("Efficiency: %1 %").arg(data->efficiency * 100.0, 0, 'f', 0);
+            } else {
+                lines << (data->holding ? tr("Holding torque: %1 N·m") : tr("Rated torque: %1 N·m")).arg(data->torque, 0, 'g', 3);
+            }
+            if (data->speed > 0.0) {
+                lines << tr("Rated speed: %1 rpm").arg(data->speed, 0, 'f', 0);
+            }
+            if (data->power > 0.0) {
+                lines << tr("Rated power: %1 W").arg(data->power, 0, 'f', 0);
+            }
+            lines << (data->ratio > 0.0 ? tr("Typical values of this size; check the data sheet of the gearbox you buy.")
+                                        : tr("Typical values of this size; check the data sheet of the motor you buy."));
+            drive->setText(lines.join(QStringLiteral("\n")));
+        }
     };
     const auto relist = [=] {
         const double before = chosenLength();
@@ -839,43 +907,126 @@ void MainWindow::insertToolboxPart(int kindIndex) {
 QWidget* MainWindow::buildTaskPane() {
     auto* pane = new QTabWidget(this);
     pane->setDocumentMode(true);
-    // The toolbox: standard parts made to size.
-    auto* toolbox = new QListWidget(pane);
-    toolbox->setIconSize(QSize(40, 40));
-    int group = -1;
-    for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
-        if (static_cast<int>(entry.group) != group) {
-            // A heading for each group: not something to pick.
-            group = static_cast<int>(entry.group);
-            auto* heading = new QListWidgetItem(toolboxGroupName(entry.group), toolbox);
-            heading->setFlags(Qt::NoItemFlags);
-            QFont bold = heading->font();
-            bold.setBold(true);
-            heading->setFont(bold);
-            heading->setForeground(Theme::foreground());
-            heading->setData(Qt::UserRole, -1);
+    // The library: standard parts made to size in groups that fold away,
+    // and below them the user's own parts.
+    auto* library = new QWidget(pane);
+    auto* libraryLayout = new QVBoxLayout(library);
+    libraryLayout->setContentsMargins(0, 0, 0, 0);
+    libraryLayout->setSpacing(2);
+    m_library = new QTreeWidget(library);
+    m_library->setHeaderHidden(true);
+    m_library->setIconSize(QSize(40, 40));
+    m_library->setIndentation(14);
+    m_library->setContextMenuPolicy(Qt::CustomContextMenu);
+    QSettings folded;
+    const auto heading = [&](const QString& text, const QString& key, QTreeWidgetItem* under = nullptr) {
+        auto* item = under != nullptr ? new QTreeWidgetItem(under) : new QTreeWidgetItem(m_library);
+        item->setText(0, text);
+        item->setFlags(Qt::ItemIsEnabled);
+        QFont bold = item->font(0);
+        bold.setBold(true);
+        item->setFont(0, bold);
+        item->setData(0, Qt::UserRole, -1);
+        item->setData(0, Qt::UserRole + 2, key);  // under which its open or folded state is kept
+        return item;
+    };
+    // Chapters (fasteners, bearings, profiles, drives) hold the groups; a
+    // chapter of one group shows its parts directly.
+    std::map<int, int> groupsIn;
+    {
+        int last = -1;
+        for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
+            if (static_cast<int>(entry.group) != last) {
+                last = static_cast<int>(entry.group);
+                ++groupsIn[static_cast<int>(chapterOf(entry.group))];
+            }
         }
-        auto* item = new QListWidgetItem(toolboxName(entry.kind), toolbox);
-        item->setData(Qt::UserRole, static_cast<int>(entry.kind));
+    }
+    int group = -1, chapter = -1;
+    QTreeWidgetItem* parent = nullptr;
+    QTreeWidgetItem* chapterItem = nullptr;
+    for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
+        if (static_cast<int>(chapterOf(entry.group)) != chapter) {
+            chapter = static_cast<int>(chapterOf(entry.group));
+            chapterItem = heading(chapterName(chapterOf(entry.group)), QStringLiteral("chapter%1").arg(chapter));
+        }
+        if (static_cast<int>(entry.group) != group) {
+            group = static_cast<int>(entry.group);
+            parent = groupsIn[chapter] > 1 ? heading(toolboxGroupName(entry.group),
+                                                     QStringLiteral("group%1").arg(group), chapterItem)
+                                           : chapterItem;
+        }
+        auto* item = new QTreeWidgetItem(parent);
+        item->setText(0, toolboxName(entry.kind));
+        item->setData(0, Qt::UserRole, static_cast<int>(entry.kind));
         // A small picture of the part in the list, a larger one in the tip.
         const QString picture = QStringLiteral(":/toolbox/%1.png").arg(QString::fromStdString(entry.id));
         if (QFile::exists(picture)) {
-            item->setIcon(QIcon(picture));
+            item->setIcon(0, QIcon(picture));
         }
         const QString hint = entry.sketchOnly ? tr("Double click to choose a size: the profile is added to "
                                                    "the part as a sketch, ready to extrude")
                                               : tr("Double click to choose a size and add the part");
-        item->setToolTip(QFile::exists(picture)
-                             ? QStringLiteral("<p><img src=\"%1\" width=\"192\" height=\"192\"></p><p>%2</p>")
-                                   .arg(picture, hint.toHtmlEscaped())
-                             : hint);
+        item->setToolTip(0, QFile::exists(picture)
+                                ? QStringLiteral("<p><img src=\"%1\" width=\"192\" height=\"192\"></p><p>%2</p>")
+                                      .arg(picture, hint.toHtmlEscaped())
+                                : hint);
     }
-    connect(toolbox, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-        if (item->data(Qt::UserRole).toInt() >= 0) {
-            insertToolboxPart(item->data(Qt::UserRole).toInt());
+    m_ownRoot = heading(tr("My parts"), QStringLiteral("own"));
+    refreshOwnLibrary();
+    // Chapters and groups open as they were left; the first time the
+    // chapters show their groups, folded.
+    for (int i = 0; i < m_library->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* top = m_library->topLevelItem(i);
+        const QString key = QStringLiteral("library/open/") + top->data(0, Qt::UserRole + 2).toString();
+        // A chapter of groups shows them; one that lists its parts directly stays folded.
+        const bool ofGroups = top == m_ownRoot ||
+                              (top->childCount() > 0 && !top->child(0)->data(0, Qt::UserRole + 2).toString().isEmpty());
+        top->setExpanded(folded.value(key, ofGroups).toBool());
+        for (int k = 0; k < top->childCount(); ++k) {
+            const QString below = top->child(k)->data(0, Qt::UserRole + 2).toString();
+            if (!below.isEmpty()) {
+                top->child(k)->setExpanded(folded.value(QStringLiteral("library/open/") + below, false).toBool());
+            }
+        }
+    }
+    const auto remember = [](QTreeWidgetItem* item, bool open) {
+        const QString key = item->data(0, Qt::UserRole + 2).toString();
+        if (!key.isEmpty()) {
+            QSettings().setValue(QStringLiteral("library/open/") + key, open);
+        }
+    };
+    connect(m_library, &QTreeWidget::itemExpanded, this, [remember](QTreeWidgetItem* item) { remember(item, true); });
+    connect(m_library, &QTreeWidget::itemCollapsed, this, [remember](QTreeWidgetItem* item) { remember(item, false); });
+    connect(m_library, &QTreeWidget::itemClicked, this, [](QTreeWidgetItem* item) {
+        // A click anywhere on a heading folds or unfolds it, not just on its arrow.
+        if (item->childCount() > 0 && item->data(0, Qt::UserRole).toInt() < 0) {
+            item->setExpanded(!item->isExpanded());
         }
     });
-    pane->addTab(toolbox, tr("Library"));
+    connect(m_library, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
+        const QString own = item->data(0, Qt::UserRole + 1).toString();
+        if (!own.isEmpty()) {
+            useOwnLibraryPart(own);
+        } else if (item->data(0, Qt::UserRole).toInt() >= 0) {
+            insertToolboxPart(item->data(0, Qt::UserRole).toInt());
+        }
+    });
+    connect(m_library, &QTreeWidget::customContextMenuRequested, this, &MainWindow::showLibraryMenu);
+    libraryLayout->addWidget(m_library, 1);
+    auto* buttons = new QVBoxLayout;  // one above the other: the panel is narrow
+    buttons->setContentsMargins(4, 0, 4, 4);
+    buttons->setSpacing(2);
+    auto* addFiles = new QPushButton(tr("Add own parts…"), library);
+    addFiles->setToolTip(tr("Copies part and solid files into the library, under My parts"));
+    connect(addFiles, &QPushButton::clicked, this, [this] { addOwnLibraryParts({}); });
+    buttons->addWidget(addFiles);
+    auto* addCurrent = new QPushButton(tr("Add current part"), library);
+    addCurrent->setToolTip(tr("Copies the part that is open into the library, under My parts"));
+    connect(addCurrent, &QPushButton::clicked, this, &MainWindow::addCurrentToLibrary);
+    buttons->addWidget(addCurrent);
+    libraryLayout->addLayout(buttons);
+    pane->addTab(library, tr("Library"));
     for (const QString& title : {tr("Materials"), tr("Appearances")}) {
         auto* list = new QListWidget(pane);
         list->addItem(tr("Empty for now"));
@@ -883,6 +1034,303 @@ QWidget* MainWindow::buildTaskPane() {
         pane->addTab(list, title);
     }
     return pane;
+}
+
+// The user's own library: a folder of the program's data. Its subfolders
+// are the categories, the part and solid files in them the parts.
+QString MainWindow::ownLibraryFolder() const {
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("library"));
+}
+
+void MainWindow::refreshOwnLibrary() {
+    if (m_ownRoot == nullptr) {
+        return;
+    }
+    // Which categories were open, to leave them so.
+    QStringList open;
+    for (int i = 0; i < m_ownRoot->childCount(); ++i) {
+        if (m_ownRoot->child(i)->isExpanded()) {
+            open << m_ownRoot->child(i)->text(0);
+        }
+    }
+    qDeleteAll(m_ownRoot->takeChildren());
+    const QStringList kinds = {QStringLiteral("*.ctrl3d"), QStringLiteral("*.step"), QStringLiteral("*.stp"),
+                               QStringLiteral("*.brep"), QStringLiteral("*.brp")};
+    const auto list = [&](const QDir& folder, QTreeWidgetItem* parent) {
+        for (const QFileInfo& file : folder.entryInfoList(kinds, QDir::Files, QDir::Name | QDir::IgnoreCase)) {
+            auto* item = new QTreeWidgetItem(parent);
+            item->setText(0, file.completeBaseName());
+            item->setIcon(0, Icons::get(file.suffix().compare(QStringLiteral("ctrl3d"), Qt::CaseInsensitive) == 0
+                                            ? "cube" : "file"));
+            item->setData(0, Qt::UserRole, -1);
+            item->setData(0, Qt::UserRole + 1, file.absoluteFilePath());
+            item->setToolTip(0, tr("Double click to add it to the assembly, or to open it") +
+                                    QStringLiteral("\n") + QDir::toNativeSeparators(file.absoluteFilePath()));
+        }
+    };
+    const QDir root(ownLibraryFolder());
+    for (const QFileInfo& folder : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)) {
+        auto* category = new QTreeWidgetItem(m_ownRoot);
+        category->setText(0, folder.fileName());
+        category->setFlags(Qt::ItemIsEnabled);
+        category->setData(0, Qt::UserRole, -1);
+        category->setData(0, Qt::UserRole + 3, folder.absoluteFilePath());
+        list(QDir(folder.absoluteFilePath()), category);
+        category->setExpanded(open.contains(folder.fileName()));
+    }
+    list(root, m_ownRoot);
+    if (m_ownRoot->childCount() == 0) {
+        auto* empty = new QTreeWidgetItem(m_ownRoot);
+        empty->setText(0, tr("Nothing here yet: add parts with the buttons below"));
+        empty->setFlags(Qt::NoItemFlags);
+        empty->setData(0, Qt::UserRole, -1);
+    }
+}
+
+// Copies files into the library; with no files given, asks which.
+void MainWindow::addOwnLibraryParts(QStringList files) {
+    if (files.isEmpty()) {
+        files = QFileDialog::getOpenFileNames(this, tr("Add to library"), {},
+                                              tr("Parts and solids (*.ctrl3d *.step *.stp *.brep *.brp)"));
+    }
+    if (files.isEmpty()) {
+        return;
+    }
+    // Which category: one there is, a new one, or none.
+    const QDir root(ownLibraryFolder());
+    QStringList categories = {tr("No category")};
+    categories << root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+    bool ok = false;
+    QString category = QInputDialog::getItem(this, tr("Add to library"),
+                                             tr("Category (choose one or type a new name):"), categories, 0, true, &ok)
+                           .trimmed();
+    if (!ok) {
+        return;
+    }
+    // A name that could not be a folder is made into one that can.
+    static const QRegularExpression unfit(QStringLiteral(R"([\\/:*?"<>|]|^\.+$)"));
+    category.replace(unfit, QStringLiteral("_"));
+    QDir target = root;
+    if (!category.isEmpty() && category != tr("No category")) {
+        target = QDir(root.filePath(category));
+    }
+    if (!QDir().mkpath(target.absolutePath())) {
+        QMessageBox::warning(this, tr("Add to library"),
+                             tr("The file could not be copied:\n%1").arg(QDir::toNativeSeparators(target.absolutePath())));
+        return;
+    }
+    QStringList added;
+    for (const QString& file : files) {
+        const QFileInfo info(file);
+        // Nothing in the library is written over: a second part of the same name gets a number.
+        QString name = info.fileName();
+        for (int number = 2; target.exists(name); ++number) {
+            name = QStringLiteral("%1 (%2).%3").arg(info.completeBaseName()).arg(number).arg(info.suffix());
+        }
+        if (QFile::copy(file, target.filePath(name))) {
+            added << QFileInfo(name).completeBaseName();
+        } else {
+            QMessageBox::warning(this, tr("Add to library"),
+                                 tr("The file could not be copied:\n%1").arg(QDir::toNativeSeparators(file)));
+        }
+    }
+    refreshOwnLibrary();
+    m_ownRoot->setExpanded(true);
+    for (int i = 0; i < m_ownRoot->childCount(); ++i) {
+        if (m_ownRoot->child(i)->text(0) == target.dirName() && target != root) {
+            m_ownRoot->child(i)->setExpanded(true);
+        }
+    }
+    if (!added.isEmpty()) {
+        statusBar()->showMessage(tr("Added to the library: %1").arg(added.join(QStringLiteral(", "))), 6000);
+    }
+}
+
+void MainWindow::addCurrentToLibrary() {
+    if (isAssembly() || m_filePath.isEmpty() || m_document.modified()) {
+        statusBar()->showMessage(tr("Save the part to a file first, then add it to the library. "
+                                    "(An assembly cannot be added.)"), 8000);
+        return;
+    }
+    addOwnLibraryParts({m_filePath});
+}
+
+// A part of the user's own: into the assembly that is open, or opened.
+void MainWindow::useOwnLibraryPart(const QString& path) {
+    if (isAssembly()) {
+        insertComponentFiles({path});
+    } else if (path.endsWith(QStringLiteral(".ctrl3d"), Qt::CaseInsensitive)) {
+        if (openFile(path)) {
+            statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
+        }
+    } else {
+        statusBar()->showMessage(tr("A solid file is added to an assembly: open or start an assembly first."), 8000);
+    }
+}
+
+void MainWindow::showLibraryMenu(const QPoint& position) {
+    QTreeWidgetItem* item = m_library->itemAt(position);
+    const QString own = item != nullptr ? item->data(0, Qt::UserRole + 1).toString() : QString();
+    const QString category = item != nullptr ? item->data(0, Qt::UserRole + 3).toString() : QString();
+    QMenu menu(this);
+    if (!own.isEmpty()) {
+        menu.addAction(tr("Insert or open"), this, [this, own] { useOwnLibraryPart(own); });
+        menu.addAction(tr("Remove from library"), this, [this, own] {
+            const QString name = QFileInfo(own).completeBaseName();
+            if (QMessageBox::question(this, tr("Remove from library"),
+                                      tr("Remove %1 from the library? Its file in the library is deleted; this "
+                                         "cannot be undone. Assemblies that use it will miss it.").arg(name)) ==
+                QMessageBox::Yes) {
+                QFile::remove(own);
+                refreshOwnLibrary();
+            }
+        });
+        menu.addSeparator();
+    } else if (!category.isEmpty() && QDir(category).isEmpty()) {
+        menu.addAction(tr("Remove empty category"), this, [this, category] {
+            QDir().rmdir(category);
+            refreshOwnLibrary();
+        });
+        menu.addSeparator();
+    }
+    menu.addAction(tr("Add own parts…"), this, [this] { addOwnLibraryParts({}); });
+    menu.addAction(tr("Add current part"), this, &MainWindow::addCurrentToLibrary);
+    menu.addAction(tr("Open library folder"), this, [this] {
+        QDir().mkpath(ownLibraryFolder());
+        QDesktopServices::openUrl(QUrl::fromLocalFile(ownLibraryFolder()));
+    });
+    menu.addAction(tr("Reload"), this, &MainWindow::refreshOwnLibrary);
+    menu.exec(m_library->viewport()->mapToGlobal(position));
+}
+
+// Drive sizing: the load on one side, what it asks of the shaft and the
+// motors and gearboxes of the library that can give it on the other.
+void MainWindow::showDriveSizing() {
+    using ctrl3d::core::DriveLoad;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Drive Sizing"));
+    dialog.resize(860, 620);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout;
+    layout->addLayout(form);
+    auto* kind = new QComboBox(&dialog);
+    kind->addItem(tr("Turning load on the shaft"));
+    kind->addItem(tr("Mass on a ball screw"));
+    kind->addItem(tr("Mass on a belt or a rack"));
+    form->addRow(tr("Load:"), kind);
+    const auto spin = [&](double low, double high, double value, int decimals, const QString& unit) {
+        auto* box = new QDoubleSpinBox(&dialog);
+        box->setRange(low, high);
+        box->setDecimals(decimals);
+        box->setValue(value);
+        box->setSuffix(QStringLiteral(" ") + unit);
+        return box;
+    };
+    QDoubleSpinBox* torque = spin(0, 1e5, 1.0, 3, QStringLiteral("N·m"));
+    QDoubleSpinBox* inertia = spin(0, 1e7, 10.0, 3, QStringLiteral("kg·cm²"));
+    QDoubleSpinBox* speed = spin(0, 1e5, 300.0, 1, tr("rpm"));
+    QDoubleSpinBox* mass = spin(0, 1e5, 20.0, 2, QStringLiteral("kg"));
+    QDoubleSpinBox* velocity = spin(0, 1e5, 250.0, 1, QStringLiteral("mm/s"));
+    QDoubleSpinBox* force = spin(0, 1e6, 0.0, 1, QStringLiteral("N"));
+    QDoubleSpinBox* friction = spin(0, 2, 0.1, 2, QString());
+    auto* vertical = new QCheckBox(tr("The mass is lifted (vertical axis)"), &dialog);
+    QDoubleSpinBox* lead = spin(0.1, 1000, 5.0, 2, QStringLiteral("mm"));
+    QDoubleSpinBox* diameter = spin(1, 5000, 30.0, 2, QStringLiteral("mm"));
+    QDoubleSpinBox* ramp = spin(0.01, 100, 0.2, 2, QStringLiteral("s"));
+    QDoubleSpinBox* safety = spin(1, 10, 1.5, 2, QString());
+    form->addRow(tr("Torque to keep it turning:"), torque);
+    form->addRow(tr("Inertia of the load:"), inertia);
+    form->addRow(tr("Speed:"), speed);
+    form->addRow(tr("Mass:"), mass);
+    form->addRow(tr("Speed:"), velocity);
+    form->addRow(tr("Force against the motion:"), force);
+    form->addRow(tr("Friction coefficient of the guide:"), friction);
+    form->addRow(vertical);
+    form->addRow(tr("Lead of the screw:"), lead);
+    form->addRow(tr("Diameter of the pulley or pinion:"), diameter);
+    form->addRow(tr("Time to reach the speed:"), ramp);
+    form->addRow(tr("Safety factor:"), safety);
+    auto* summary = new QLabel(&dialog);
+    summary->setWordWrap(true);
+    layout->addWidget(summary);
+    auto* table = new QTableWidget(&dialog);
+    table->setColumnCount(6);
+    table->setHorizontalHeaderLabels({tr("Motor"), tr("Gearbox"), tr("Motor torque needed"), tr("Motor loaded to"),
+                                      tr("Motor speed"), tr("Inertia ratio")});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->verticalHeader()->hide();
+    layout->addWidget(table, 1);
+    auto* note = new QLabel(tr("A first estimate from typical rated values: a servo motor is held to its rated torque "
+                               "and speed, a stepper motor to half its holding torque and 600 rpm. An inertia ratio "
+                               "above 10 makes a drive hard to tune. Check the choice against the maker's data."),
+                            &dialog);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    const auto work = [=] {
+        const int chosen = kind->currentIndex();
+        const bool rotary = chosen == 0;
+        for (QWidget* row : {static_cast<QWidget*>(torque), static_cast<QWidget*>(inertia), static_cast<QWidget*>(speed)}) {
+            form->setRowVisible(row, rotary);
+        }
+        for (QWidget* row : {static_cast<QWidget*>(mass), static_cast<QWidget*>(velocity), static_cast<QWidget*>(force),
+                             static_cast<QWidget*>(friction), static_cast<QWidget*>(vertical)}) {
+            form->setRowVisible(row, !rotary);
+        }
+        form->setRowVisible(lead, chosen == 1);
+        form->setRowVisible(diameter, chosen == 2);
+        DriveLoad load;
+        load.kind = chosen == 0 ? DriveLoad::Kind::Rotary : chosen == 1 ? DriveLoad::Kind::Screw : DriveLoad::Kind::Belt;
+        load.torque = torque->value();
+        load.inertia = inertia->value() * 1e-4;
+        load.speed = speed->value();
+        load.mass = mass->value();
+        load.velocity = velocity->value();
+        load.force = force->value();
+        load.friction = friction->value();
+        load.vertical = vertical->isChecked();
+        load.lead = lead->value();
+        load.diameter = diameter->value();
+        load.rampSeconds = ramp->value();
+        const ctrl3d::core::DriveNeed need = ctrl3d::core::driveNeed(load);
+        summary->setText(tr("The load asks of its shaft: %1 N·m at speed, %2 N·m while speeding up, at %3 rpm; "
+                            "it has an inertia of %4 kg·cm².")
+                             .arg(need.steadyTorque, 0, 'g', 3)
+                             .arg(need.peakTorque, 0, 'g', 3)
+                             .arg(need.speed, 0, 'f', 0)
+                             .arg(need.inertia * 1e4, 0, 'g', 3));
+        const std::vector<ctrl3d::core::DriveChoice> choices = ctrl3d::core::driveChoices(need, safety->value());
+        table->setRowCount(static_cast<int>(choices.size()));
+        for (int row = 0; row < static_cast<int>(choices.size()); ++row) {
+            const ctrl3d::core::DriveChoice& choice = choices[static_cast<std::size_t>(row)];
+            const QStringList cells = {
+                QString::fromStdString(choice.motor),
+                choice.gearbox.empty() ? tr("none (direct)") : QString::fromStdString(choice.gearbox),
+                QStringLiteral("%1 N·m").arg(choice.motorTorque, 0, 'g', 3),
+                QStringLiteral("%1 %").arg(choice.used * 100.0, 0, 'f', 0),
+                tr("%1 rpm").arg(choice.motorSpeed, 0, 'f', 0),
+                QStringLiteral("%1 : 1").arg(choice.inertiaRatio, 0, 'g', 3)};
+            for (int column = 0; column < cells.size(); ++column) {
+                table->setItem(row, column, new QTableWidgetItem(cells[column]));
+            }
+        }
+        if (choices.empty()) {
+            summary->setText(summary->text() + QStringLiteral("\n") +
+                             tr("No motor of the library carries this load with the safety factor asked for."));
+        }
+    };
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, work);
+    connect(vertical, &QCheckBox::toggled, &dialog, work);
+    for (QDoubleSpinBox* box : {torque, inertia, speed, mass, velocity, force, friction, lead, diameter, ramp, safety}) {
+        connect(box, &QDoubleSpinBox::valueChanged, &dialog, work);
+    }
+    work();
+    dialog.exec();
 }
 
 void MainWindow::buildMenus() {
