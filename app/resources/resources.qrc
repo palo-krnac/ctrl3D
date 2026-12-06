@@ -110,7 +110,9 @@
     <file alias="set_screw.png">toolbox/set_screw.png</file>
     <file alias="set_screw_cone.png">toolbox/set_screw_cone.png</file>
     <file alias="slotted_cheese_screw.png">toolbox/slotted_cheese_screw.png</file>
+    <file alias="servo_motor.png">toolbox/servo_motor.png</file>
     <file alias="socket_cap_screw.png">toolbox/socket_cap_screw.png</file>
+    <file alias="stepper_motor.png">toolbox/stepper_motor.png</file>
     <file alias="spring_washer.png">toolbox/spring_washer.png</file>
     <file alias="square_tube.png">toolbox/square_tube.png</file>
     <file alias="take_up_unit.png">toolbox/take_up_unit.png</file>

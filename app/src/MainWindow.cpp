@@ -12,6 +12,8 @@
 #include <string>
 
 #include <QAction>
+#include <map>
+
 #include <QApplication>
 #include <QSettings>
 #include <QUrl>
@@ -698,6 +700,8 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::SquareTube:       return MainWindow::tr("Square hollow section");
         case ToolboxKind::RectTube:         return MainWindow::tr("Rectangular hollow section");
         case ToolboxKind::RoundTube:        return MainWindow::tr("Round tube");
+        case ToolboxKind::StepperMotor:     return MainWindow::tr("Stepper motor NEMA");
+        case ToolboxKind::ServoMotor:       return MainWindow::tr("Servo motor");
     }
     return {};
 }
@@ -713,6 +717,31 @@ QString toolboxGroupName(ctrl3d::core::ToolboxGroup group) {
         case ToolboxGroup::Bearings: return MainWindow::tr("Bearings");
         case ToolboxGroup::Units:    return MainWindow::tr("Bearing units");
         case ToolboxGroup::Profiles: return MainWindow::tr("Profiles (sketch to extrude)");
+        case ToolboxGroup::Motors:   return MainWindow::tr("Motors");
+    }
+    return {};
+}
+
+// The chapters of the library, each holding one or more groups.
+enum class LibraryChapter { Fasteners, Bearings, Profiles, Drives };
+
+LibraryChapter chapterOf(ctrl3d::core::ToolboxGroup group) {
+    using ctrl3d::core::ToolboxGroup;
+    switch (group) {
+        case ToolboxGroup::Bearings:
+        case ToolboxGroup::Units:    return LibraryChapter::Bearings;
+        case ToolboxGroup::Profiles: return LibraryChapter::Profiles;
+        case ToolboxGroup::Motors:   return LibraryChapter::Drives;
+        default:                     return LibraryChapter::Fasteners;
+    }
+}
+
+QString chapterName(LibraryChapter chapter) {
+    switch (chapter) {
+        case LibraryChapter::Fasteners: return MainWindow::tr("Fasteners");
+        case LibraryChapter::Bearings:  return MainWindow::tr("Bearings and units");
+        case LibraryChapter::Profiles:  return MainWindow::tr("Structural profiles (sketch to extrude)");
+        case LibraryChapter::Drives:    return MainWindow::tr("Drives");
     }
     return {};
 }
@@ -764,10 +793,29 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     }
     auto* name = new QLabel(&dialog);
     form->addRow(tr("Designation:"), name);
+    // A drive says what it can do, for choosing one by the load.
+    auto* drive = new QLabel(&dialog);
+    drive->setWordWrap(true);
+    drive->hide();
+    form->addRow(drive);
     const auto chosenLength = [=] { return hasLength ? length->currentData().toDouble() : 0.0; };
     const auto rename = [=] {
         name->setText(QString::fromStdString(
             toolboxDesignation(standard, kind, size->currentText().toStdString(), chosenLength())));
+        const auto data = toolboxDriveData(kind, size->currentText().toStdString(), chosenLength());
+        drive->setVisible(data.has_value());
+        if (data) {
+            QStringList lines;
+            lines << (data->holding ? tr("Holding torque: %1 N·m") : tr("Rated torque: %1 N·m")).arg(data->torque, 0, 'g', 3);
+            if (data->speed > 0.0) {
+                lines << tr("Rated speed: %1 rpm").arg(data->speed, 0, 'f', 0);
+            }
+            if (data->power > 0.0) {
+                lines << tr("Rated power: %1 W").arg(data->power, 0, 'f', 0);
+            }
+            lines << tr("Typical values of this size; check the data sheet of the motor you buy.");
+            drive->setText(lines.join(QStringLiteral("\n")));
+        }
     };
     const auto relist = [=] {
         const double before = chosenLength();
@@ -855,8 +903,8 @@ QWidget* MainWindow::buildTaskPane() {
     m_library->setIndentation(14);
     m_library->setContextMenuPolicy(Qt::CustomContextMenu);
     QSettings folded;
-    const auto heading = [&](const QString& text, const QString& key) {
-        auto* item = new QTreeWidgetItem(m_library);
+    const auto heading = [&](const QString& text, const QString& key, QTreeWidgetItem* under = nullptr) {
+        auto* item = under != nullptr ? new QTreeWidgetItem(under) : new QTreeWidgetItem(m_library);
         item->setText(0, text);
         item->setFlags(Qt::ItemIsEnabled);
         QFont bold = item->font(0);
@@ -866,12 +914,31 @@ QWidget* MainWindow::buildTaskPane() {
         item->setData(0, Qt::UserRole + 2, key);  // under which its open or folded state is kept
         return item;
     };
-    int group = -1;
+    // Chapters (fasteners, bearings, profiles, drives) hold the groups; a
+    // chapter of one group shows its parts directly.
+    std::map<int, int> groupsIn;
+    {
+        int last = -1;
+        for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
+            if (static_cast<int>(entry.group) != last) {
+                last = static_cast<int>(entry.group);
+                ++groupsIn[static_cast<int>(chapterOf(entry.group))];
+            }
+        }
+    }
+    int group = -1, chapter = -1;
     QTreeWidgetItem* parent = nullptr;
+    QTreeWidgetItem* chapterItem = nullptr;
     for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
+        if (static_cast<int>(chapterOf(entry.group)) != chapter) {
+            chapter = static_cast<int>(chapterOf(entry.group));
+            chapterItem = heading(chapterName(chapterOf(entry.group)), QStringLiteral("chapter%1").arg(chapter));
+        }
         if (static_cast<int>(entry.group) != group) {
             group = static_cast<int>(entry.group);
-            parent = heading(toolboxGroupName(entry.group), QStringLiteral("group%1").arg(group));
+            parent = groupsIn[chapter] > 1 ? heading(toolboxGroupName(entry.group),
+                                                     QStringLiteral("group%1").arg(group), chapterItem)
+                                           : chapterItem;
         }
         auto* item = new QTreeWidgetItem(parent);
         item->setText(0, toolboxName(entry.kind));
@@ -891,11 +958,21 @@ QWidget* MainWindow::buildTaskPane() {
     }
     m_ownRoot = heading(tr("My parts"), QStringLiteral("own"));
     refreshOwnLibrary();
-    // Groups open as they were left; the first time only the first one is.
+    // Chapters and groups open as they were left; the first time the
+    // chapters show their groups, folded.
     for (int i = 0; i < m_library->topLevelItemCount(); ++i) {
         QTreeWidgetItem* top = m_library->topLevelItem(i);
         const QString key = QStringLiteral("library/open/") + top->data(0, Qt::UserRole + 2).toString();
-        top->setExpanded(folded.value(key, i == 0 || top == m_ownRoot).toBool());
+        // A chapter of groups shows them; one that lists its parts directly stays folded.
+        const bool ofGroups = top == m_ownRoot ||
+                              (top->childCount() > 0 && !top->child(0)->data(0, Qt::UserRole + 2).toString().isEmpty());
+        top->setExpanded(folded.value(key, ofGroups).toBool());
+        for (int k = 0; k < top->childCount(); ++k) {
+            const QString below = top->child(k)->data(0, Qt::UserRole + 2).toString();
+            if (!below.isEmpty()) {
+                top->child(k)->setExpanded(folded.value(QStringLiteral("library/open/") + below, false).toBool());
+            }
+        }
     }
     const auto remember = [](QTreeWidgetItem* item, bool open) {
         const QString key = item->data(0, Qt::UserRole + 2).toString();
