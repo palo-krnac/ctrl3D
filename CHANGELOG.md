@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Prevody medzi kĺbmi.** Kĺb môže poháňať iný kĺb v zadanom prevode: ozubené kolesá (otočný–otočný), skrutka s maticou (otočný–posuvný), hrebeň s pastorkom (posuvný–otočný); prevody sa radia za sebou. Pohyb hnaným kĺbom pohne hnacím. Ukladá sa so zostavou; MCP `set_joints` s `driver` a `ratio`.
 - **Zastaviť pri kolízii** (karta Pohyb): kĺb, ktorým sa hýbe ručne, zastane tesne pred dotykom; rýchly pohyb prekážku nepreskočí.
 - Pohyb medzi pózami sa plynulo rozbieha a dobieha; póza sa dá posunúť v poradí (Skôr, Neskôr).
 - **Kolízie pri pohybe.** Kým sa kĺby hýbu, komponenty, ktoré do seba narážajú, sú červené a stavový riadok ich pomenuje; dvojica spojená kĺbom sa nepočíta. Vypína sa tlačidlom Kolízie na karte Pohyb.

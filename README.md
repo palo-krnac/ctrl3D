@@ -317,7 +317,13 @@ Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktor�
 
 Kĺby sa dajú radiť za sebou: komponent, ktorým hýbe jeden kĺb, môže byť základňou ďalšieho, takže z článkov vznikne rameno a pohyb ramena v pleci nesie lakeť aj zápästie. Jedným komponentom hýbe najviac jeden kĺb a kĺby nemôžu ísť dokola. Polohu komponentu na kĺbe určuje kĺb, nie väzby. Kĺby sa ukladajú so zostavou; cez MCP ich vie pridať a nastavovať aj program zvonka (`add_joint`, `set_joints`), čo je základ pre robotiku.
 
-Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, pohyb medzi pózami nemá časovú os na úpravu a rameno sa dá poslať len do bodu, nie do bodu s danou orientáciou koncového článku.
+Obmedzenia: zatiaľ len otočný a posuvný kĺb, pohyb medzi pózami nemá časovú os na úpravu a rameno sa dá poslať len do bodu, nie do bodu s danou orientáciou koncového článku.
+
+### Prevody medzi kĺbmi
+
+Kĺb nemusí byť voľný: v paneli Parametre mu v poli **Poháňa ho** vyberieš iný kĺb a zadáš **prevod**. Potom platí hodnota = prevod × hodnota hnacieho kĺbu (od polohy, v ktorej oba kĺby stáli pri spojení, takže nič neposkočí). Dva otočné kĺby sú ozubené kolesá (prevod je mínus zuby hnacieho kolesa deleno zubami hnaného, napríklad −20/40 = −0,5), otočný kĺb poháňajúci posuvný je skrutka s maticou (stúpanie deleno 360, v mm na stupeň) a posuvný poháňajúci otočný je hrebeň s pastorkom (360 deleno obvodom rozstupovej kružnice). Prevody sa dajú radiť za sebou; do kruhu nie.
+
+Keď pohneš hnaným kĺbom (posúvač, myš), pohne sa to, čo ho poháňa, a všetko ostatné ide s tým. Každý kĺb si drží vlastné medze, takže pohyb zastane na prvej medzi v reťazi. Komponenty spojené prevodom sa pri kontrole kolízií nepočítajú (zuby do seba zapadajú). Cez MCP: `set_joints` s `driver` a `ratio`.
 
 ### Kolízie
 

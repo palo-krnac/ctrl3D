@@ -181,6 +181,9 @@ struct Server::Impl {
                 {"value", joint.value},
                 {"low", joint.low},
                 {"high", joint.high},
+                {"driver", joint.driver},
+                {"ratio", joint.ratio},
+                {"offset", joint.offset},
                 {"unit", joint.type == core::Joint::Type::Revolute ? "deg" : "mm"}};
     }
 
@@ -1795,7 +1798,11 @@ struct Server::Impl {
         add("set_joints",
             "Moves joints: 'values' is a list of {id, value} (degrees or mm), all applied in one "
             "step, so a whole pose of an arm is one call; values past a joint's limits stop at "
-            "the limit. An entry may also give new 'low' and 'high'. Returns the joints and where "
+            "the limit. An entry may also give new 'low' and 'high', or couple the joint to "
+            "another: 'driver' (a joint id, 0 to free it) and 'ratio' make it follow that joint, "
+            "value = offset + ratio * driver's value, from where both stand now (gears: -z1/z2; "
+            "screw: mm per degree; rack: degrees per mm). Setting the value of a driven joint "
+            "moves its driver. Returns the joints and where "
             "every component now is. Undoable.",
             objectSchema({{"values", {{"type", "array"}, {"items", {{"type", "object"}}}}}}, {"values"}),
             [this](const json& args) {
@@ -1820,15 +1827,30 @@ struct Server::Impl {
                         if (entry.contains("high") && entry["high"].is_number()) {
                             joint.high = entry["high"].get<double>();
                         }
-                        if (entry.contains("value") && entry["value"].is_number()) {
-                            joint.value = entry["value"].get<double>();
+                        // A coupling: this joint follows 'driver' by 'ratio' from where both stand now.
+                        if (entry.contains("driver") && entry["driver"].is_number_integer()) {
+                            joint.driver = entry["driver"].get<core::JointId>();
+                            if (entry.contains("ratio") && entry["ratio"].is_number()) {
+                                joint.ratio = entry["ratio"].get<double>();
+                            }
+                            for (const core::Joint& other : joints) {
+                                if (other.id == joint.driver) {
+                                    joint.offset = joint.value - joint.ratio * other.value;
+                                }
+                            }
                         }
+                    }
+                    if (found && entry.contains("value") && entry["value"].is_number()) {
+                        core::driveJoint(joints, id, entry["value"].get<double>());
                     }
                     if (!found) {
                         throw ToolError("No joint with id " + std::to_string(id));
                     }
                 }
-                history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Move joints"));
+                if (!history.execute(document,
+                                     std::make_unique<core::SetJointsCommand>(std::move(joints), "Move joints"))) {
+                    throw ToolError("Joints cannot drive each other in a circle");
+                }
                 return documentJson();
             });
 

@@ -312,6 +312,22 @@ TEST_CASE("an agent can build an arm from joints and pose it") {
     call(server, "set_joints", {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 90}},
                                             {{"id", elbow["joint"]["id"]}, {"value", 90}}}}});
 
+    // The elbow coupled to the shoulder: it bends twice as far, from where both stand.
+    doc = call(server, "set_joints", {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 0}},
+                                                  {{"id", elbow["joint"]["id"]}, {"value", 0}}}}});
+    doc = call(server, "set_joints", {{"values", {{{"id", elbow["joint"]["id"]}, {"driver", shoulder["joint"]["id"]}, {"ratio", 2}}}}});
+    CHECK(doc["joints"][1]["driver"] == shoulder["joint"]["id"]);
+    doc = call(server, "set_joints", {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 30}}}}});
+    CHECK(doc["joints"][1]["value"] == 60.0);
+    doc = call(server, "set_joints", {{"values", {{{"id", elbow["joint"]["id"]}, {"value", 90}}}}});
+    CHECK(doc["joints"][0]["value"] == 45.0);
+    callExpectingToolError(server, "set_joints",
+                           {{"values", {{{"id", shoulder["joint"]["id"]}, {"driver", elbow["joint"]["id"]}}}}});
+    doc = call(server, "set_joints", {{"values", {{{"id", elbow["joint"]["id"]}, {"driver", 0}}}}});
+    CHECK(doc["joints"][1]["driver"] == 0);
+    call(server, "set_joints", {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 90}},
+                                            {{"id", elbow["joint"]["id"]}, {"value", 90}}}}});
+
     // The files of these components do not exist, so nothing can collide; the answer still has its shape.
     CHECK(call(server, "collisions")["pairs"].empty());
 

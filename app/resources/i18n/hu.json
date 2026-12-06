@@ -781,5 +781,16 @@
  "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "A kézzel mozgatott csukló (csúszka, egér) csak addig megy, amíg semminek sem ütközik. Bekapcsolt Ütközések kell hozzá; a lejátszott mozgás nem áll meg.",
  "Stopped at a collision: %1 – %2": "Megállt ütközésnél: %1 – %2",
  "Earlier": "Előbbre",
- "Later": "Hátrébb"
+ "Later": "Hátrébb",
+ " (driven by %1)": " (hajtja: %1)",
+ "Nothing (free)": "Semmi (szabad)",
+ "Driven by:": "Hajtja:",
+ "Ratio (° per °):": "Áttétel (° / °):",
+ "Ratio (° per mm):": "Áttétel (° / mm):",
+ "Ratio (mm per °):": "Áttétel (mm / °):",
+ "Ratio (mm per mm):": "Áttétel (mm / mm):",
+ "Gears: minus the teeth of the driving wheel over the teeth of this one, for example -20/40 = -0.5.": "Fogaskerekek: mínusz a hajtó kerék fogszáma osztva ennek a fogszámával, például -20/40 = -0,5.",
+ "Screw: the lead over 360, for example 5 mm lead = 0.01389.": "Orsó: a menetemelkedés osztva 360-nal, például 5 mm emelkedés = 0,01389.",
+ "Rack and pinion: 360 over the pitch circumference, for example a 40 mm pinion = 2.86479.": "Fogasléc és fogaskerék: 360 osztva az osztókör kerületével, például 40 mm-es fogaskerék = 2,86479.",
+ "For example 1 moves both alike, -1 against each other.": "Például az 1 mindkettőt egyformán mozgatja, a -1 egymással szemben."
 }

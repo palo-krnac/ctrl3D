@@ -453,6 +453,11 @@ std::string toJson(const Document& document) {
             item["value"] = joint.value;
             item["low"] = joint.low;
             item["high"] = joint.high;
+            if (joint.driver != 0) {
+                item["driver"] = joint.driver;
+                item["ratio"] = joint.ratio;
+                item["offset"] = joint.offset;
+            }
             joints.push_back(std::move(item));
         }
         if (!joints.empty()) {
@@ -594,6 +599,9 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 joint.value = item.value("value", 0.0);
                 joint.low = item.value("low", -180.0);
                 joint.high = item.value("high", 180.0);
+                joint.driver = item.value("driver", core::JointId{0});
+                joint.ratio = item.value("ratio", 1.0);
+                joint.offset = item.value("offset", 0.0);
                 joints.push_back(std::move(joint));
             }
             if (!loaded.setJoints(std::move(joints))) {
