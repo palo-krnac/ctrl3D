@@ -736,6 +736,16 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     QDialog dialog(this);
     dialog.setWindowTitle(toolboxName(kind));
     auto* form = new QFormLayout(&dialog);
+    // What the part looks like, above its sizes.
+    for (const ToolboxEntry& entry : toolboxKinds()) {
+        const QPixmap picture(QStringLiteral(":/toolbox/%1.png").arg(QString::fromStdString(entry.id)));
+        if (entry.kind == kind && !picture.isNull()) {
+            auto* preview = new QLabel(&dialog);
+            preview->setPixmap(picture.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            preview->setAlignment(Qt::AlignCenter);
+            form->addRow(preview);
+        }
+    }
     auto* size = new QComboBox(&dialog);
     for (const std::string& each : toolboxSizes(kind)) {
         size->addItem(QString::fromStdString(each));
@@ -831,6 +841,7 @@ QWidget* MainWindow::buildTaskPane() {
     pane->setDocumentMode(true);
     // The toolbox: standard parts made to size.
     auto* toolbox = new QListWidget(pane);
+    toolbox->setIconSize(QSize(40, 40));
     int group = -1;
     for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
         if (static_cast<int>(entry.group) != group) {
@@ -844,11 +855,20 @@ QWidget* MainWindow::buildTaskPane() {
             heading->setForeground(Theme::foreground());
             heading->setData(Qt::UserRole, -1);
         }
-        auto* item = new QListWidgetItem(QStringLiteral("   ") + toolboxName(entry.kind), toolbox);
+        auto* item = new QListWidgetItem(toolboxName(entry.kind), toolbox);
         item->setData(Qt::UserRole, static_cast<int>(entry.kind));
-        item->setToolTip(entry.sketchOnly ? tr("Double click to choose a size: the profile is added to "
-                                               "the part as a sketch, ready to extrude")
-                                          : tr("Double click to choose a size and add the part"));
+        // A small picture of the part in the list, a larger one in the tip.
+        const QString picture = QStringLiteral(":/toolbox/%1.png").arg(QString::fromStdString(entry.id));
+        if (QFile::exists(picture)) {
+            item->setIcon(QIcon(picture));
+        }
+        const QString hint = entry.sketchOnly ? tr("Double click to choose a size: the profile is added to "
+                                                   "the part as a sketch, ready to extrude")
+                                              : tr("Double click to choose a size and add the part");
+        item->setToolTip(QFile::exists(picture)
+                             ? QStringLiteral("<p><img src=\"%1\" width=\"192\" height=\"192\"></p><p>%2</p>")
+                                   .arg(picture, hint.toHtmlEscaped())
+                             : hint);
     }
     connect(toolbox, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         if (item->data(Qt::UserRole).toInt() >= 0) {

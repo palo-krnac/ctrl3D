@@ -160,7 +160,7 @@ Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľ
 
 ## Knižnica normalizovaných dielov (Toolbox)
 
-Panel **Knižnica** vpravo ponúka normalizované diely na mieru, v skupinách:
+Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obrázkom (väčší náhľad je v bubline nad položkou a v dialógu veľkosti), v skupinách:
 
 | Diel | ISO | DIN |
 | --- | --- | --- |
