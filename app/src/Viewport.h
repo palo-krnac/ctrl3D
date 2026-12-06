@@ -96,6 +96,19 @@ public:
     // Replaces the mesh with one of the same faces, moved: the selection and
     // the view stay. Used while components of an assembly are dragged.
     void updateMesh(ctrl3d::geom::Mesh mesh);
+    // Whether a click may choose an edge. Off in an assembly, where a click
+    // chooses the component under it and an edge would only be in the way.
+    void setEdgePicking(bool on) { m_edgePicking = on; }
+    // Moves one run of the mesh (a component of an assembly) by a placement,
+    // twelve numbers [R | t] row by row. Only that run is sent to the
+    // graphics card again, so dragging a component of a very large assembly
+    // costs what the component costs.
+    struct MeshRange {
+        std::size_t firstVertex = 0, vertices = 0;
+        std::size_t firstTriangle = 0, triangles = 0;
+        std::size_t firstEdge = 0, edges = 0;
+    };
+    void transformMeshRange(const MeshRange& range, const std::array<double, 12>& placement);
     // Faces to tint, for the feature chosen in the tree.
     void setMarkedFaces(std::vector<int> faces);
     void refreshIcons();
@@ -307,6 +320,10 @@ private:
     int m_faceVertices = 0;
     int m_lineVertices = 0;
     int m_tintVertices = 0;
+    bool m_edgePicking = true;
+    std::vector<int> m_lineStart;         // first line vertex of every edge in the line buffer
+    std::vector<MeshRange> m_movedRanges;  // changed in the mesh, not yet on the card
+    QVector3D m_meshLow, m_meshHigh;       // the box round the mesh on the card
     QVector3D m_meshCenter;
     float m_meshRadius = 1.0f;
     quint64 m_meshVersion = 1;  // goes up whenever the mesh is replaced

@@ -229,6 +229,8 @@ private:
     ctrl3d::core::ComponentId m_dragged = 0;
     std::vector<ctrl3d::core::Component> m_dragStart;
     std::vector<ctrl3d::core::Component> m_dragNow;
+    std::vector<ctrl3d::core::Component> m_dragShown;  // where the view has the components now
+    std::vector<ctrl3d::geom::AssemblyPart> m_assemblyParts;  // where each lies in the mesh
 
     std::unique_ptr<ctrl3d::geom::AssemblyBuilder> m_assemblyBuilder;
     ctrl3d::geom::BuildCache m_buildCache;  // the part after every feature, from the last build
