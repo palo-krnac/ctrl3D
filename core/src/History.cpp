@@ -212,11 +212,15 @@ bool RemoveComponentCommand::redo(Document& document) {
     }
     m_index = *index;
     m_removed = document.components()[*index];
+    m_oldJoints = document.joints();
     return document.removeComponent(m_id);
 }
 
 void RemoveComponentCommand::undo(Document& document) {
     document.insertComponent(m_index, m_removed);
+    if (!(document.joints() == m_oldJoints)) {
+        document.setJoints(m_oldJoints);
+    }
 }
 
 bool SetComponentCommand::redo(Document& document) {

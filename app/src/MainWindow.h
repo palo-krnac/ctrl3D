@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 
+#include <QPointer>
 #include <QMainWindow>
 #include <QVector3D>
 #include <QString>
@@ -18,6 +19,10 @@
 #include "Settings.h"
 #include "Viewport.h"
 
+class QPushButton;
+class QDoubleSpinBox;
+class QTimer;
+class QSlider;
 class QAction;
 class QCloseEvent;
 class QFormLayout;
@@ -218,6 +223,22 @@ private:
     void pickForMate();
     std::optional<ctrl3d::core::MateAnchor> anchorOfSelectedFace();
     std::vector<ctrl3d::core::MateId> selectedMates() const;
+    // Joints: motion of one component against another.
+    void startJoint(ctrl3d::core::Joint::Type type);
+    void pickForJoint();
+    std::vector<ctrl3d::core::JointId> selectedJoints() const;
+    // The rows that move a joint: a slider, the value, the limits, Play.
+    void jointRows(const ctrl3d::core::Joint& joint);
+    // Shows the assembly with these joint values without changing the
+    // document; only the components that moved are touched in the view.
+    void previewJoints(const std::vector<ctrl3d::core::Joint>& joints);
+    void setJointValue(ctrl3d::core::JointId id, double value, bool commit);
+    void playJoint(ctrl3d::core::JointId id);
+    void stopJointPlay();
+    // Moves each component's run of the mesh from where the view has it
+    // ('shown') to where it is in 'now'.
+    void showComponents(const std::vector<ctrl3d::core::Component>& now,
+                        std::vector<ctrl3d::core::Component>& shown);
     // Solves the mates for the given components and, when they hold, makes
     // the result the document's (one undo step). 'held' stays put if it can.
     bool applyAssembly(std::vector<ctrl3d::core::Component> components,
@@ -232,6 +253,20 @@ private:
         std::optional<ctrl3d::core::MateAnchor> first;
     };
     PendingMate m_pendingMate;
+    struct PendingJoint {
+        bool active = false;
+        ctrl3d::core::Joint::Type type = ctrl3d::core::Joint::Type::Revolute;
+        std::optional<ctrl3d::core::MateAnchor> axis;  // on the base component
+    };
+    PendingJoint m_pendingJoint;
+    std::vector<ctrl3d::core::Component> m_jointShown;  // where a joint preview has the components
+    std::vector<ctrl3d::core::Joint> m_jointPreview;    // the values of that preview
+    QTimer* m_jointTimer = nullptr;
+    ctrl3d::core::JointId m_playedJoint = 0;
+    double m_playStep = 0.0;
+    QPointer<QSlider> m_jointSlider;
+    QPointer<QDoubleSpinBox> m_jointSpin;
+    QPointer<QPushButton> m_jointPlay;
     // A component being dragged with the mouse: where everything was when the
     // drag began, and where the mates have put it since.
     ctrl3d::core::ComponentId m_dragged = 0;

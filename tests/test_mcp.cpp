@@ -268,6 +268,50 @@ TEST_CASE("an agent can put an assembly together") {
     CHECK(call(server, "get_model")["components"] == 2);
 }
 
+TEST_CASE("an agent can build an arm from joints and pose it") {
+    Server server;
+    call(server, "new_assembly", {{"name", "Arm"}});
+    const json foot = call(server, "add_component", {{"path", "/p/foot.ctrl3d"}});
+    const json upper = call(server, "add_component", {{"path", "/p/link.ctrl3d"}});
+    const json lower = call(server, "add_component", {{"path", "/p/link.ctrl3d"}, {"position", {100, 0, 0}}});
+
+    const json shoulder = call(server, "add_joint",
+                               {{"type", "Revolute"}, {"base", foot["id"]}, {"moving", upper["id"]},
+                                {"point", {0, 0, 0}}, {"direction", {0, 0, 1}}, {"low", -90}, {"high", 90}});
+    CHECK(shoulder["joint"]["name"] == "Revolute1");
+    CHECK(shoulder["joint"]["unit"] == "deg");
+    const json elbow = call(server, "add_joint",
+                            {{"type", "Revolute"}, {"base", upper["id"]}, {"moving", lower["id"]},
+                             {"point", {100, 0, 0}}, {"direction", {0, 0, 1}}});
+    // A second joint on the same component, or one that closes a circle, is refused.
+    callExpectingToolError(server, "add_joint",
+                           {{"type", "Prismatic"}, {"base", foot["id"]}, {"moving", lower["id"]},
+                            {"point", {0, 0, 0}}, {"direction", {1, 0, 0}}});
+    callExpectingToolError(server, "add_joint",
+                           {{"type", "Revolute"}, {"base", lower["id"]}, {"moving", foot["id"]},
+                            {"point", {0, 0, 0}}, {"direction", {0, 0, 1}}});
+
+    json doc = call(server, "set_joints",
+                    {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 500}},
+                                 {{"id", elbow["joint"]["id"]}, {"value", 90}}}}});
+    REQUIRE(doc["joints"].size() == 2);
+    CHECK(doc["joints"][0]["value"] == 90.0);  // stopped at its limit
+    // Shoulder at 90: the elbow sits at (0, 100); elbow at 90: the forearm looks along -x.
+    const json placed = doc["components"][2]["placement"];
+    CHECK(placed[3].get<double>() == Catch::Approx(0.0).margin(1e-9));
+    CHECK(placed[7].get<double>() == Catch::Approx(100.0).margin(1e-9));
+    CHECK(placed[0].get<double>() == Catch::Approx(-1.0).margin(1e-9));
+
+    doc = call(server, "undo");
+    CHECK(doc["joints"][1]["value"] == 0.0);
+    doc = call(server, "remove_joint", {{"id", elbow["joint"]["id"]}});
+    CHECK(doc["joints"].size() == 1);
+    doc = call(server, "remove_component", {{"id", upper["id"]}});
+    CHECK(doc["joints"].empty());
+    doc = call(server, "undo");
+    CHECK(doc["joints"].size() == 1);
+}
+
 TEST_CASE("an agent can mate two components") {
     Server server;
     call(server, "new_assembly");

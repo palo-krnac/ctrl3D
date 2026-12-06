@@ -163,6 +163,7 @@ private:
     ComponentId m_id;
     Component m_removed;
     std::size_t m_index = 0;
+    std::vector<Joint> m_oldJoints;  // its joints go with it and come back with it
 };
 
 // Changes a component: its placement, name, colour, fixed or hidden state.
