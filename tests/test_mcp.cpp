@@ -3,6 +3,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 
@@ -122,6 +124,8 @@ TEST_CASE("tool failures are reported as tool errors, not protocol errors") {
     callExpectingToolError(server, "remove_feature", {{"id", 9999}});
     callExpectingToolError(server, "export_step", {{"path", "nowhere.step"}});
     callExpectingToolError(server, "export_stl", {{"path", "nowhere.stl"}});
+    callExpectingToolError(server, "export_flat_pattern", {{"path", "nowhere.dxf"}});
+    callExpectingToolError(server, "flat_pattern");
 }
 
 TEST_CASE("the kernel tools make a box") {
@@ -439,4 +443,30 @@ TEST_CASE("an agent can sweep and loft") {
     CHECK(lofted["feature"]["type"] == "Loft");
     CHECK(lofted["feature"]["params"]["ruled"] == 1.0);
     callExpectingToolError(server, "loft", {{"sketches", {disc["id"], route["id"]}}});
+}
+
+TEST_CASE("sheet metal through the server: flange, flat pattern, DXF") {
+    Server server;
+    const json sketch = call(server, "add_sketch",
+                             {{"plane", "Front"}, {"lines", {{0, 0, 50, 0}, {50, 0, 50, 30}}}});
+    const json made = call(server, "base_flange",
+                           {{"sketch", sketch["id"]}, {"thickness", 2.0}, {"radius", 3.0},
+                            {"depth", 80.0}, {"k_factor", 0.5}});
+    CHECK(made["feature"]["type"] == "BaseFlange");
+
+    const json flat = call(server, "flat_pattern");
+    CHECK(flat["feature"]["type"] == "FlatPattern");
+    CHECK(flat["feature"]["active"].get<bool>());
+    const json bent = call(server, "flat_pattern", {{"flat", false}});
+    CHECK_FALSE(bent["feature"]["active"].get<bool>());
+    CHECK(bent["feature"]["id"] == flat["feature"]["id"]);
+
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "ctrl3d_flat_test.dxf").string();
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    CHECK(written["bends"] == 1);
+    std::ifstream file(path);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    CHECK(text.find("BEND") != std::string::npos);
+    std::filesystem::remove(path);
 }

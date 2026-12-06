@@ -21,6 +21,7 @@ add_executable(ctrl3d_tests
   test_measure.cpp
   test_raster.cpp
   test_sketch.cpp
+  test_sheetmetal.cpp
   test_solver.cpp
 )
 target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom ctrl3d::io ctrl3d::mcp ctrl3d::view
