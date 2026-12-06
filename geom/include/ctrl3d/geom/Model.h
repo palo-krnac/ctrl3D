@@ -67,6 +67,7 @@ inline constexpr const char* kParamHoleType = "holeType";
 inline constexpr const char* kParamHeadDiameter = "headDiameter";
 inline constexpr const char* kParamHeadDepth = "headDepth";
 inline constexpr const char* kParamHeadAngle = "headAngle";
+inline constexpr const char* kParamPitch = "pitch";  // Hole: a thread of this pitch; 0 or absent: a plain bore
 // Rib: "thickness" of the wall, half to each side of the sketch plane;
 // "flip" = 1 fills to the other side of the sketched line first.
 inline constexpr const char* kParamRadius = "radius";      // Fillet; BaseFlange: inside bend radius
@@ -82,6 +83,7 @@ inline constexpr const char* kParamWidth = "width";
 inline constexpr const char* kParamHeight = "height";
 inline constexpr const char* kParamWall = "wall";
 inline constexpr const char* kParamMiter = "miter";
+inline constexpr const char* kParamInternal = "internal";  // Thread: 1 for the thread of a hole
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
 // Sketch features an Extrude or Cut uses; empty for other feature types.
@@ -123,6 +125,11 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            a welded frame: a bar of the given profile along every line of
 //            the sketch, centred on the line, the width of the profile in
 //            the sketch plane. Where two bars meet they are mitred.
+//   Thread   a helical thread groove of "pitch" on a cylinder of "diameter",
+//            "depth" long, at every circle of its sketch: it starts at the
+//            sketch plane and runs into the body ("flip": the other way).
+//            "internal" = 1 cuts the thread of a hole or a nut, whose bore
+//            is the tap drill size.
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 //   Sketch   builds nothing; one tied to the body is brought up to date
@@ -149,7 +156,11 @@ std::vector<core::CutRow> cutListOf(const core::Document& document);
 // The half section of a hole: radius across, depth downwards (negative), as a
 // closed outline to revolve about the vertical axis through the origin.
 // Empty with 'error' set when the sizes make no sense.
-std::vector<core::Point2> holeSection(const core::Feature& feature, std::string& error);
+// With "pitch" the hole is tapped: its wall is a thread of that pitch whose
+// nominal size is "diameter". 'reach' is how deep the thread of a hole
+// through everything runs: the size of the body.
+std::vector<core::Point2> holeSection(const core::Feature& feature, std::string& error,
+                                      double reach = 0.0);
 
 // Where a pattern or mirror feature puts its copies, the original left out.
 // Empty with 'error' set when its parameters make no sense.

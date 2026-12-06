@@ -32,6 +32,7 @@ enum class FeatureType {
     BaseFlange,
     FlatPattern,
     StructuralMember,
+    Thread,
     Fillet,
     Chamfer,
     Import,

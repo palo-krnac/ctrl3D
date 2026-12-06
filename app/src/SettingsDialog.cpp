@@ -166,6 +166,13 @@ QWidget* SettingsDialog::unitsPage() {
     form->addRow(tr("Lengths:"), m_units);
     form->addRow(QString(), hint(tr("Only what is shown and typed changes. Files stay in millimetres, "
                                     "angles in degrees and mass in grams and kilograms."), page));
+    m_standard = new QComboBox(page);
+    m_standard->addItem(QStringLiteral("ISO"));
+    m_standard->addItem(QStringLiteral("DIN"));
+    m_standard->setCurrentIndex(m_settings.standard == 1 ? 1 : 0);
+    form->addRow(tr("Standard:"), m_standard);
+    form->addRow(QString(), hint(tr("Screws, nuts and other parts from the toolbox are named and sized "
+                                    "by this standard."), page));
     return page;
 }
 
@@ -435,6 +442,7 @@ Settings SettingsDialog::result() const {
     settings.language = m_language->currentData().toString();
     settings.gridSnap = m_gridSnap->isChecked();
     settings.imperial = m_units->currentIndex() == 1;
+    settings.standard = m_standard->currentIndex() == 1 ? 1 : 0;
     settings.contextBar = m_contextBar->isChecked();
     settings.hidePlanes = m_hidePlanes->isChecked();
     settings.fitFirstDimension = m_fitFirstDimension->isChecked();

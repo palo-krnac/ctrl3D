@@ -90,3 +90,21 @@ TEST_CASE("edges and faces of a mesh can be measured") {
     CHECK(measure(mesh, 99, {99}).edges == 0);
     CHECK_FALSE(measure(mesh, 99, {99}).hasFace);
 }
+
+TEST_CASE("an outline wound round an axis makes a thread") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    // A triangle 1 high and 1 wide, 4 from the axis, wound five times at pitch 2.
+    const std::vector<ctrl3d::core::Point2> tooth = {{4.0, -0.5}, {5.0, 0.0}, {4.0, 0.5}};
+    const Shape ridge = kernel->helix(tooth, {0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 2.0, 0.0, 10.0);
+    if (!kernel->isExact()) {
+        CHECK(ridge.isNull());
+        return;
+    }
+    REQUIRE_FALSE(ridge.isNull());
+    // Area of the triangle times the way its centroid travels (Pappus, along the helix).
+    const double pi = std::acos(-1.0);
+    const double way = 5.0 * std::hypot(2.0 * pi * (4.0 + 1.0 / 3.0), 2.0);
+    // The outline stands in the axial plane, so its cross-section square to the path is a little smaller.
+    const double lean = 2.0 * pi * (4.0 + 1.0 / 3.0) / std::hypot(2.0 * pi * (4.0 + 1.0 / 3.0), 2.0);
+    CHECK(kernel->volume(ridge) == Catch::Approx(0.5 * way * lean).epsilon(0.01));
+}
