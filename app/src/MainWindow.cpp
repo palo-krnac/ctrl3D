@@ -58,6 +58,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
+#include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
@@ -614,6 +615,11 @@ QWidget* MainWindow::buildRibbon() {
         statusBar()->showMessage(text);
     });
     evaluate->addAction(mass);
+    QAction* driveSizing = makeAction("drive-sizing", "drive-sizing", tr("Drive Sizing"),
+                                      tr("Works out the torque and speed a load asks for and lists the motors "
+                                         "and gearboxes of the library that can drive it"));
+    connect(driveSizing, &QAction::triggered, this, &MainWindow::showDriveSizing);
+    evaluate->addAction(driveSizing);
     QAction* materialEvaluate = makeAction("material-2", "material", tr("Material"), tr("Material and colour of the "
                                                                                         "part"));
     connect(materialEvaluate, &QAction::triggered, this, &MainWindow::showMaterial);
@@ -702,6 +708,7 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::RoundTube:        return MainWindow::tr("Round tube");
         case ToolboxKind::StepperMotor:     return MainWindow::tr("Stepper motor NEMA");
         case ToolboxKind::ServoMotor:       return MainWindow::tr("Servo motor");
+        case ToolboxKind::PlanetaryGearbox: return MainWindow::tr("Planetary gearbox");
     }
     return {};
 }
@@ -718,6 +725,7 @@ QString toolboxGroupName(ctrl3d::core::ToolboxGroup group) {
         case ToolboxGroup::Units:    return MainWindow::tr("Bearing units");
         case ToolboxGroup::Profiles: return MainWindow::tr("Profiles (sketch to extrude)");
         case ToolboxGroup::Motors:   return MainWindow::tr("Motors");
+        case ToolboxGroup::Gearboxes: return MainWindow::tr("Gearboxes");
     }
     return {};
 }
@@ -731,7 +739,8 @@ LibraryChapter chapterOf(ctrl3d::core::ToolboxGroup group) {
         case ToolboxGroup::Bearings:
         case ToolboxGroup::Units:    return LibraryChapter::Bearings;
         case ToolboxGroup::Profiles: return LibraryChapter::Profiles;
-        case ToolboxGroup::Motors:   return LibraryChapter::Drives;
+        case ToolboxGroup::Motors:
+        case ToolboxGroup::Gearboxes: return LibraryChapter::Drives;
         default:                     return LibraryChapter::Fasteners;
     }
 }
@@ -806,14 +815,21 @@ void MainWindow::insertToolboxPart(int kindIndex) {
         drive->setVisible(data.has_value());
         if (data) {
             QStringList lines;
-            lines << (data->holding ? tr("Holding torque: %1 N·m") : tr("Rated torque: %1 N·m")).arg(data->torque, 0, 'g', 3);
+            if (data->ratio > 0.0) {
+                lines << tr("Ratio: %1 : 1").arg(data->ratio, 0, 'f', 0);
+                lines << tr("Torque allowed at the output: %1 N·m").arg(data->torque, 0, 'g', 3);
+                lines << tr("Efficiency: %1 %").arg(data->efficiency * 100.0, 0, 'f', 0);
+            } else {
+                lines << (data->holding ? tr("Holding torque: %1 N·m") : tr("Rated torque: %1 N·m")).arg(data->torque, 0, 'g', 3);
+            }
             if (data->speed > 0.0) {
                 lines << tr("Rated speed: %1 rpm").arg(data->speed, 0, 'f', 0);
             }
             if (data->power > 0.0) {
                 lines << tr("Rated power: %1 W").arg(data->power, 0, 'f', 0);
             }
-            lines << tr("Typical values of this size; check the data sheet of the motor you buy.");
+            lines << (data->ratio > 0.0 ? tr("Typical values of this size; check the data sheet of the gearbox you buy.")
+                                        : tr("Typical values of this size; check the data sheet of the motor you buy."));
             drive->setText(lines.join(QStringLiteral("\n")));
         }
     };
@@ -1185,6 +1201,136 @@ void MainWindow::showLibraryMenu(const QPoint& position) {
     });
     menu.addAction(tr("Reload"), this, &MainWindow::refreshOwnLibrary);
     menu.exec(m_library->viewport()->mapToGlobal(position));
+}
+
+// Drive sizing: the load on one side, what it asks of the shaft and the
+// motors and gearboxes of the library that can give it on the other.
+void MainWindow::showDriveSizing() {
+    using ctrl3d::core::DriveLoad;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Drive Sizing"));
+    dialog.resize(860, 620);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout;
+    layout->addLayout(form);
+    auto* kind = new QComboBox(&dialog);
+    kind->addItem(tr("Turning load on the shaft"));
+    kind->addItem(tr("Mass on a ball screw"));
+    kind->addItem(tr("Mass on a belt or a rack"));
+    form->addRow(tr("Load:"), kind);
+    const auto spin = [&](double low, double high, double value, int decimals, const QString& unit) {
+        auto* box = new QDoubleSpinBox(&dialog);
+        box->setRange(low, high);
+        box->setDecimals(decimals);
+        box->setValue(value);
+        box->setSuffix(QStringLiteral(" ") + unit);
+        return box;
+    };
+    QDoubleSpinBox* torque = spin(0, 1e5, 1.0, 3, QStringLiteral("N·m"));
+    QDoubleSpinBox* inertia = spin(0, 1e7, 10.0, 3, QStringLiteral("kg·cm²"));
+    QDoubleSpinBox* speed = spin(0, 1e5, 300.0, 1, tr("rpm"));
+    QDoubleSpinBox* mass = spin(0, 1e5, 20.0, 2, QStringLiteral("kg"));
+    QDoubleSpinBox* velocity = spin(0, 1e5, 250.0, 1, QStringLiteral("mm/s"));
+    QDoubleSpinBox* force = spin(0, 1e6, 0.0, 1, QStringLiteral("N"));
+    QDoubleSpinBox* friction = spin(0, 2, 0.1, 2, QString());
+    auto* vertical = new QCheckBox(tr("The mass is lifted (vertical axis)"), &dialog);
+    QDoubleSpinBox* lead = spin(0.1, 1000, 5.0, 2, QStringLiteral("mm"));
+    QDoubleSpinBox* diameter = spin(1, 5000, 30.0, 2, QStringLiteral("mm"));
+    QDoubleSpinBox* ramp = spin(0.01, 100, 0.2, 2, QStringLiteral("s"));
+    QDoubleSpinBox* safety = spin(1, 10, 1.5, 2, QString());
+    form->addRow(tr("Torque to keep it turning:"), torque);
+    form->addRow(tr("Inertia of the load:"), inertia);
+    form->addRow(tr("Speed:"), speed);
+    form->addRow(tr("Mass:"), mass);
+    form->addRow(tr("Speed:"), velocity);
+    form->addRow(tr("Force against the motion:"), force);
+    form->addRow(tr("Friction coefficient of the guide:"), friction);
+    form->addRow(vertical);
+    form->addRow(tr("Lead of the screw:"), lead);
+    form->addRow(tr("Diameter of the pulley or pinion:"), diameter);
+    form->addRow(tr("Time to reach the speed:"), ramp);
+    form->addRow(tr("Safety factor:"), safety);
+    auto* summary = new QLabel(&dialog);
+    summary->setWordWrap(true);
+    layout->addWidget(summary);
+    auto* table = new QTableWidget(&dialog);
+    table->setColumnCount(6);
+    table->setHorizontalHeaderLabels({tr("Motor"), tr("Gearbox"), tr("Motor torque needed"), tr("Motor loaded to"),
+                                      tr("Motor speed"), tr("Inertia ratio")});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->verticalHeader()->hide();
+    layout->addWidget(table, 1);
+    auto* note = new QLabel(tr("A first estimate from typical rated values: a servo motor is held to its rated torque "
+                               "and speed, a stepper motor to half its holding torque and 600 rpm. An inertia ratio "
+                               "above 10 makes a drive hard to tune. Check the choice against the maker's data."),
+                            &dialog);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    const auto work = [=] {
+        const int chosen = kind->currentIndex();
+        const bool rotary = chosen == 0;
+        for (QWidget* row : {static_cast<QWidget*>(torque), static_cast<QWidget*>(inertia), static_cast<QWidget*>(speed)}) {
+            form->setRowVisible(row, rotary);
+        }
+        for (QWidget* row : {static_cast<QWidget*>(mass), static_cast<QWidget*>(velocity), static_cast<QWidget*>(force),
+                             static_cast<QWidget*>(friction), static_cast<QWidget*>(vertical)}) {
+            form->setRowVisible(row, !rotary);
+        }
+        form->setRowVisible(lead, chosen == 1);
+        form->setRowVisible(diameter, chosen == 2);
+        DriveLoad load;
+        load.kind = chosen == 0 ? DriveLoad::Kind::Rotary : chosen == 1 ? DriveLoad::Kind::Screw : DriveLoad::Kind::Belt;
+        load.torque = torque->value();
+        load.inertia = inertia->value() * 1e-4;
+        load.speed = speed->value();
+        load.mass = mass->value();
+        load.velocity = velocity->value();
+        load.force = force->value();
+        load.friction = friction->value();
+        load.vertical = vertical->isChecked();
+        load.lead = lead->value();
+        load.diameter = diameter->value();
+        load.rampSeconds = ramp->value();
+        const ctrl3d::core::DriveNeed need = ctrl3d::core::driveNeed(load);
+        summary->setText(tr("The load asks of its shaft: %1 N·m at speed, %2 N·m while speeding up, at %3 rpm; "
+                            "it has an inertia of %4 kg·cm².")
+                             .arg(need.steadyTorque, 0, 'g', 3)
+                             .arg(need.peakTorque, 0, 'g', 3)
+                             .arg(need.speed, 0, 'f', 0)
+                             .arg(need.inertia * 1e4, 0, 'g', 3));
+        const std::vector<ctrl3d::core::DriveChoice> choices = ctrl3d::core::driveChoices(need, safety->value());
+        table->setRowCount(static_cast<int>(choices.size()));
+        for (int row = 0; row < static_cast<int>(choices.size()); ++row) {
+            const ctrl3d::core::DriveChoice& choice = choices[static_cast<std::size_t>(row)];
+            const QStringList cells = {
+                QString::fromStdString(choice.motor),
+                choice.gearbox.empty() ? tr("none (direct)") : QString::fromStdString(choice.gearbox),
+                QStringLiteral("%1 N·m").arg(choice.motorTorque, 0, 'g', 3),
+                QStringLiteral("%1 %").arg(choice.used * 100.0, 0, 'f', 0),
+                tr("%1 rpm").arg(choice.motorSpeed, 0, 'f', 0),
+                QStringLiteral("%1 : 1").arg(choice.inertiaRatio, 0, 'g', 3)};
+            for (int column = 0; column < cells.size(); ++column) {
+                table->setItem(row, column, new QTableWidgetItem(cells[column]));
+            }
+        }
+        if (choices.empty()) {
+            summary->setText(summary->text() + QStringLiteral("\n") +
+                             tr("No motor of the library carries this load with the safety factor asked for."));
+        }
+    };
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, work);
+    connect(vertical, &QCheckBox::toggled, &dialog, work);
+    for (QDoubleSpinBox* box : {torque, inertia, speed, mass, velocity, force, friction, lead, diameter, ramp, safety}) {
+        connect(box, &QDoubleSpinBox::valueChanged, &dialog, work);
+    }
+    work();
+    dialog.exec();
 }
 
 void MainWindow::buildMenus() {

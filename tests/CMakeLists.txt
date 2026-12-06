@@ -24,6 +24,7 @@ add_executable(ctrl3d_tests
   test_sketch.cpp
   test_sheetmetal.cpp
   test_solver.cpp
+  test_drive.cpp
   test_toolbox.cpp
   test_weldment.cpp
 )

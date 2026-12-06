@@ -53,9 +53,10 @@ enum class ToolboxKind {
     RoundTube,
     StepperMotor,      // NEMA 17, 23, 34
     ServoMotor,        // AC servo motor with a square flange of 40, 60 or 80 mm
+    PlanetaryGearbox,  // in line, round output flange, frames 40 to 120
 };
 
-enum class ToolboxGroup { Screws, Nuts, Washers, Pins, Rings, Bearings, Units, Profiles, Motors };
+enum class ToolboxGroup { Screws, Nuts, Washers, Pins, Rings, Bearings, Units, Profiles, Motors, Gearboxes };
 
 struct ToolboxEntry {
     ToolboxKind kind;
@@ -86,6 +87,12 @@ struct DriveData {
     double speed = 0.0;   // rpm, rated
     double power = 0.0;   // W, rated
     bool holding = false; // the torque is a holding torque
+    double inertia = 0.0; // kg·m2, of the rotor (a motor)
+    double frame = 0.0;   // mm: the flange of a motor, the frame of a gearbox
+    // A gearbox: how many turns in for one turn out, and how much of the
+    // power comes through. Its torque is the one allowed at the output.
+    double ratio = 0.0;
+    double efficiency = 1.0;
 };
 // Nothing for a kind that is not a drive.
 std::optional<DriveData> toolboxDriveData(ToolboxKind kind, const std::string& size, double length);

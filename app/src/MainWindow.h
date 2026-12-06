@@ -88,6 +88,7 @@ private:
     void insertToolboxPart(int kind);
     void showSettings();
     void showMaterial();
+    void showDriveSizing();
     static QString formatMass(double grams);
     void undo();
     void redo();
