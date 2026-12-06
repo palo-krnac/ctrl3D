@@ -670,5 +670,17 @@
  "Remove from library": "Odstrániť z knižnice",
  "Remove %1 from the library? Its file in the library is deleted; this cannot be undone. Assemblies that use it will miss it.": "Odstrániť %1 z knižnice? Jeho súbor v knižnici sa zmaže a nedá sa to vrátiť. Zostavám, ktoré ho používajú, bude chýbať.",
  "Remove empty category": "Odstrániť prázdnu kategóriu",
- "Open library folder": "Otvoriť priečinok knižnice"
+ "Open library folder": "Otvoriť priečinok knižnice",
+ "Stepper motor NEMA": "Krokový motor NEMA",
+ "Servo motor": "Servomotor",
+ "Motors": "Motory",
+ "Fasteners": "Spojovací materiál",
+ "Bearings and units": "Ložiská a jednotky",
+ "Structural profiles (sketch to extrude)": "Konštrukčné profily (skica na vysunutie)",
+ "Drives": "Pohony",
+ "Holding torque: %1 N·m": "Prídržný moment: %1 N·m",
+ "Rated torque: %1 N·m": "Menovitý moment: %1 N·m",
+ "Rated speed: %1 rpm": "Menovité otáčky: %1 ot/min",
+ "Rated power: %1 W": "Menovitý výkon: %1 W",
+ "Typical values of this size; check the data sheet of the motor you buy.": "Typické hodnoty tejto veľkosti; overte si ich v liste údajov motora, ktorý kupujete."
 }

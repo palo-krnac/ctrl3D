@@ -231,3 +231,46 @@ TEST_CASE("A tapped hole has a thread for a wall", "[toolbox]") {
     CHECK(removed > pi * minor * minor * 20.0);
     CHECK(removed < pi * 16.0 * 20.0);
 }
+
+TEST_CASE("Motors mount as their flange says and tell what they can do", "[toolbox]") {
+    using namespace ctrl3d::core;
+    CHECK(toolboxLengths(ToolboxKind::StepperMotor, "NEMA 23") == std::vector<double>{41, 56, 76, 112});
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::StepperMotor, "NEMA 17", 48) == "NEMA 17 x 48");
+    const auto stepper = toolboxDriveData(ToolboxKind::StepperMotor, "NEMA 23", 76);
+    REQUIRE(stepper);
+    CHECK(stepper->holding);
+    CHECK(stepper->torque == Approx(1.9));
+    const auto servo = toolboxDriveData(ToolboxKind::ServoMotor, "60 - 400 W", 0);
+    REQUIRE(servo);
+    CHECK_FALSE(servo->holding);
+    // Power is torque times speed.
+    CHECK(servo->torque * servo->speed * 2.0 * 3.14159265358979 / 60.0 == Approx(servo->power).epsilon(0.01));
+    CHECK_FALSE(toolboxDriveData(ToolboxKind::HexNut, "M8", 0));
+    CHECK_FALSE(toolboxPart(Standard::Iso, ToolboxKind::StepperMotor, "NEMA 23", 50));
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    // NEMA 23, 56 long: the flange 56.4 square, the shaft 21 out of the face,
+    // the body 56 behind it; four 5 mm holes on a square of 47.14.
+    const auto part = toolboxPart(Standard::Iso, ToolboxKind::StepperMotor, "NEMA 23", 56);
+    REQUIRE(part);
+    const auto built = ctrl3d::geom::buildModel(*kernel, *part);
+    REQUIRE(built.errors.empty());
+    const ctrl3d::geom::Mesh mesh = kernel->tessellate(built.shape);
+    float low[3] = {1e9f, 1e9f, 1e9f}, high[3] = {-1e9f, -1e9f, -1e9f};
+    for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3) {
+        for (int k = 0; k < 3; ++k) {
+            low[k] = std::min(low[k], mesh.positions[i + k]);
+            high[k] = std::max(high[k], mesh.positions[i + k]);
+        }
+    }
+    CHECK(high[0] - low[0] == Approx(56.4).epsilon(1e-4));
+    CHECK(high[1] - low[1] == Approx(56.4).epsilon(1e-4));
+    CHECK(high[2] == Approx(21.0).epsilon(1e-4));
+    CHECK(low[2] == Approx(-56.0).epsilon(1e-4));
+    const auto servoPart = toolboxPart(Standard::Iso, ToolboxKind::ServoMotor, "80 - 750 W", 0);
+    REQUIRE(servoPart);
+    CHECK(ctrl3d::geom::buildModel(*kernel, *servoPart).errors.empty());
+}

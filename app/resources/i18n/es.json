@@ -670,5 +670,17 @@
  "Remove from library": "Quitar de la biblioteca",
  "Remove %1 from the library? Its file in the library is deleted; this cannot be undone. Assemblies that use it will miss it.": "¿Quitar %1 de la biblioteca? Su archivo en la biblioteca se borra y no se puede deshacer. Los ensamblajes que lo usan lo echarán en falta.",
  "Remove empty category": "Quitar categoría vacía",
- "Open library folder": "Abrir la carpeta de la biblioteca"
+ "Open library folder": "Abrir la carpeta de la biblioteca",
+ "Stepper motor NEMA": "Motor paso a paso NEMA",
+ "Servo motor": "Servomotor",
+ "Motors": "Motores",
+ "Fasteners": "Elementos de fijación",
+ "Bearings and units": "Rodamientos y unidades",
+ "Structural profiles (sketch to extrude)": "Perfiles estructurales (croquis para extruir)",
+ "Drives": "Accionamientos",
+ "Holding torque: %1 N·m": "Par de retención: %1 N·m",
+ "Rated torque: %1 N·m": "Par nominal: %1 N·m",
+ "Rated speed: %1 rpm": "Velocidad nominal: %1 rpm",
+ "Rated power: %1 W": "Potencia nominal: %1 W",
+ "Typical values of this size; check the data sheet of the motor you buy.": "Valores típicos de este tamaño; compruebe la hoja de datos del motor que compre."
 }
