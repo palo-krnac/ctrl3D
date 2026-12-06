@@ -82,6 +82,7 @@ private:
     void importStep();
     void exportStep();
     void exportStl();
+    void exportFlatPattern();
     void showSettings();
     void showMaterial();
     static QString formatMass(double grams);
@@ -130,6 +131,10 @@ private:
     void addHole();
     void addDraft();
     void addRib();
+    void addBaseFlange();
+    void toggleFlatPattern();
+    // Asks for the sizes of a sheet; 'bent' also for its bends and depth.
+    bool askFlange(std::map<std::string, double>& params, bool bent);
     void toggleConstruction();
     void mirrorSketch();
     void offsetSketch();
@@ -253,6 +258,7 @@ private:
     QAction* m_trimAction = nullptr;
     QAction* m_slotAction = nullptr;
     QAction* m_dimensionAction = nullptr;
+    QAction* m_dxfAction = nullptr;
 
     struct IconAction {
         QAction* action;

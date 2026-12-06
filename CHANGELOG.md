@@ -18,6 +18,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Export STL pre 3D tlač (aj cez MCP nástroj `export_stl`).
 - Duplikovanie skice, referenčnej roviny a prvku zo skice.
 - Rebro: tenká stena od otvorenej čiary skice po teleso.
+- Plechy: Základná príruba ohne plech podľa otvorenej reťaze čiar (alebo spraví rovnú platňu z uzavretého obrysu), Rozvin ukáže plech rozvinutý do roviny s dĺžkou podľa K-faktora a rozvin sa dá uložiť ako DXF s čiarami ohybov (aj cez MCP nástroje `base_flange`, `flat_pattern`, `export_flat_pattern`).
 
 ### Zostavy
 - Väzba Dotyčnica: oblá plocha na rovnej alebo pri inej oblej, aj zvnútra.
@@ -27,6 +28,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Ponuka pravého tlačidla v strome: úprava, premenovanie, duplikovanie, potlačenie, zmazanie.
 - Základné roviny sa po prvej skici skryjú (dá sa vypnúť).
 - Zobraziť všetko vycentruje model a vyplní ním okno.
+- Ikony prvkov v strome sú viditeľné aj pri rozbalených prvkoch a rovinách.
 
 ## 0.1.0
 

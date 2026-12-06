@@ -21,6 +21,7 @@
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
 
 namespace ctrl3d::mcp {
@@ -1161,6 +1162,106 @@ struct Server::Impl {
                 command->setFaces(std::move(faces));
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("base_flange",
+            "Sheet metal. A sketch with one open chain of straight lines is the sheet seen from "
+            "its edge: every corner becomes a bend with the inside 'radius' and the section is "
+            "pulled out by 'depth'. A sketch with a closed outline becomes a flat plate. "
+            "'thickness' of the sheet; 'k_factor' (0.44 by default) sets the flat length; 'flip' "
+            "puts the thickness on the other side of the sketched line. Undoable.",
+            objectSchema({{"sketch", {{"type", "integer"}}},
+                          {"thickness", {{"type", "number"}}},
+                          {"radius", {{"type", "number"}}},
+                          {"depth", {{"type", "number"}}},
+                          {"k_factor", {{"type", "number"}}},
+                          {"flip", {{"type", "boolean"}}},
+                          {"symmetric", {{"type", "boolean"}}}},
+                         {"sketch", "thickness"}),
+            [this](const json& args) {
+                const FeatureId sketchId = requireId(args, "sketch");
+                const Feature& sketch = requireFeature(sketchId);
+                if (!sketch.sketch) {
+                    throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
+                }
+                std::map<std::string, double> params = {
+                    {geom::kParamThickness, requirePositive(args, "thickness")}};
+                const auto number = [&](const char* key, const char* name) {
+                    if (args.contains(key)) {
+                        if (!args[key].is_number()) {
+                            throw ParamError(std::string("'") + key + "' must be a number");
+                        }
+                        params[name] = args[key].get<double>();
+                    }
+                };
+                number("radius", geom::kParamRadius);
+                number("depth", geom::kParamDepth);
+                number("k_factor", geom::kParamKFactor);
+                for (const auto& [name, key] : {std::pair<const char*, const char*>{"flip", geom::kParamFlip},
+                                                {"symmetric", geom::kParamSymmetric}}) {
+                    if (args.contains(name) && args[name].is_boolean() && args[name].get<bool>()) {
+                        params[key] = 1.0;
+                    }
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::BaseFlange, "",
+                                                                         std::move(params));
+                command->setSketches({sketchId});
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("flat_pattern",
+            "Shows the sheet of the base flange rolled out flat ('flat' true, the default) or "
+            "bent again ('flat' false). Adds a FlatPattern feature at the end of the tree the "
+            "first time and suppresses or unsuppresses it afterwards. What other features did to "
+            "the bent sheet is not unfolded. Undoable.",
+            objectSchema({{"flat", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                const bool flat = !args.contains("flat") || !args["flat"].is_boolean() ||
+                                  args["flat"].get<bool>();
+                FeatureId id = 0;
+                for (const Feature& feature : document.features()) {
+                    if (feature.type == FeatureType::FlatPattern) {
+                        id = feature.id;
+                    }
+                }
+                if (id == 0) {
+                    std::string error;
+                    if (!geom::flatPatternOf(document, &error)) {
+                        throw ToolError("There is nothing to unfold: " + error);
+                    }
+                    id = addAndReport(std::make_unique<core::AddFeatureCommand>(FeatureType::FlatPattern));
+                    if (!flat) {
+                        history.execute(document, std::make_unique<core::SuppressFeatureCommand>(id, true));
+                    }
+                } else if (requireFeature(id).suppressed == flat) {
+                    history.execute(document, std::make_unique<core::SuppressFeatureCommand>(id, !flat));
+                }
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("export_flat_pattern",
+            "Writes the flat sheet of the base flange as a DXF file in millimetres for cutting: "
+            "the outline on the layer CUT, the bend lines on the layer BEND.",
+            objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() ||
+                    args["path"].get<std::string>().empty()) {
+                    throw ParamError("'path' must be a non-empty string");
+                }
+                const std::string path = args["path"].get<std::string>();
+                std::string error;
+                const auto drawing = geom::flatPatternOf(document, &error);
+                if (!drawing) {
+                    throw ToolError("There is no flat pattern to export: " + error);
+                }
+                if (!io::writeDxf(*drawing, path)) {
+                    throw ToolError("Writing the DXF file failed: " + path);
+                }
+                return json{{"path", path},
+                            {"outlines", drawing->outlines.size()},
+                            {"bends", drawing->bendLines.size()}};
             });
 
         add("shell",
