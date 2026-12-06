@@ -588,3 +588,182 @@ TEST_CASE("Holes in a wall come out in the flat pattern, and two tabs share an e
         CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 1);
     }
 }
+
+TEST_CASE("Walls stand on the two ends of a sheet drawn from its edge", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    for (const bool flip : {false, true}) {
+        Document doc;
+        // An L: 50 along x, then 30 up, 80 deep.
+        const FeatureId edgeId = doc.addFeature(sketchOf({{0, 0}, {50, 0}, {50, 30}}, false));
+        Feature flange;
+        flange.type = FeatureType::BaseFlange;
+        flange.sketches = {edgeId};
+        flange.params = {{"thickness", 2.0}, {"radius", 3.0}, {"kFactor", 0.5}, {"depth", 80.0}, {"flip", flip ? 1.0 : 0.0}};
+        doc.addFeature(flange);
+
+        std::vector<ctrl3d::geom::SheetEdge> edges = ctrl3d::geom::sheetEdgesOf(doc);
+        REQUIRE(edges.size() == 2);
+        CHECK(edges[0].chainEnd == 1);
+        CHECK(edges[1].chainEnd == 2);
+        // The last edge is where the sheet ends, on the sketched face, and runs the depth of the
+        // sheet. With the thickness on the other side the sheet is walked the other way round.
+        CHECK(edges[1].a[0] == Approx(flip ? 0.0 : 50.0));
+        CHECK(edges[1].a[1] == Approx(flip ? 0.0 : 30.0));
+        CHECK(edges[1].b[2] - edges[1].a[2] == Approx(80.0));
+        if (!flip) {
+            CHECK(edges[1].up[0] == Approx(-1.0));
+        }
+
+        // A lip on the top of the upright leg, in the middle 40 of its 80, and a wall on the other end.
+        Feature lip;
+        lip.type = FeatureType::EdgeFlange;
+        lip.params = {{"chainEnd", 2.0}, {"height", 15.0}, {"radius", 3.0}, {"start", 20.0}, {"end", 20.0}};
+        const FeatureId lipId = doc.addFeature(lip);
+        Feature foot;
+        foot.type = FeatureType::EdgeFlange;
+        foot.params = {{"chainEnd", 1.0}, {"height", 12.0}, {"radius", 3.0}, {"side", 0.0}};
+        doc.addFeature(foot);
+
+        const double bend = kPi / 2.0 * 4.0;
+        const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+        REQUIRE(drawing);
+        CHECK(drawing->bendLines.size() == 3);
+        const double length = (flip ? 47.0 + 27.0 : 45.0 + 25.0) + bend;
+        const double flatArea = length * 80.0 + 40.0 * (10.0 + bend) + 80.0 * (7.0 + bend);
+        CHECK(area(drawing->outlines[0]) == Approx(flatArea));
+        edges = ctrl3d::geom::sheetEdgesOf(doc);
+        REQUIRE(edges.size() == 4);
+        CHECK(edges[2].parent == lipId);
+
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        if (!kernel->isExact()) {
+            continue;
+        }
+        REQUIRE(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
+        Feature unfold;
+        unfold.type = FeatureType::FlatPattern;
+        doc.addFeature(unfold);
+        const auto flat = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(flat.errors.empty());
+        CHECK(kernel->volume(flat.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
+        // Flat: it lies along the first piece of the sheet, one thickness thick, the depth along z.
+        CHECK(span(*kernel, flat.shape, flip ? 0 : 1) == Approx(2.0).epsilon(1e-6));
+        CHECK(span(*kernel, flat.shape, 2) == Approx(80.0).epsilon(1e-6));
+        CHECK(span(*kernel, flat.shape, flip ? 1 : 0) == Approx(length + 10.0 + bend + 7.0 + bend).epsilon(1e-6));
+    }
+}
+
+TEST_CASE("A hem folds the sheet back on itself, and a wall may reach past its edge", "[sheetmetal]") {
+    EdgeFlangeParams params;
+    params.thickness = 2.0;
+    params.radius = 0.5;  // a gap of 1 between the layers
+    params.kFactor = 0.5;
+    params.height = 12.0;
+    params.angle = 180.0;
+    const auto hem = edgeFlangeSection(params);
+    REQUIRE(hem);
+    CHECK(hem->flat == Approx(12.0 - 2.5));
+    CHECK(hem->allowance == Approx(kPi * 1.5));
+    CHECK(area(hem->outline) == Approx((hem->flat + hem->allowance) * 2.0));
+    // The fold lies over the plate: its end is 9.5 back from the edge, its top 5 above the plate.
+    CHECK(hem->outline.points[2].x == Approx(-9.5));
+    CHECK(hem->outline.points[2].y == Approx(1.0 + 2.0));
+    params.radius = 0.0;
+    CHECK_FALSE(edgeFlangeSection(params));
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature fold;
+    fold.type = FeatureType::EdgeFlange;
+    fold.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 12.0}, {"radius", 0.5}, {"angle", 180.0}};
+    doc.addFeature(fold);
+    // A wall on the next side, 5 longer than the side at the corner it shares with the hem.
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 60.0}, {"bx", 0.0}, {"by", 60.0}, {"height", 20.0}, {"radius", 3.0}, {"start", -5.0}};
+    doc.addFeature(wall);
+
+    const double bend = kPi / 2.0 * 4.0;
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    const double flatArea = 6000.0 + 60.0 * (9.5 + kPi * 1.5) + 105.0 * (15.0 + bend);
+    CHECK(area(drawing->outlines[0]) == Approx(flatArea));
+
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
+    CHECK(span(*kernel, result.shape, 0) == Approx(105.0).epsilon(1e-6));  // the wall reaches 5 past the plate at x = 100
+    Feature unfold;
+    unfold.type = FeatureType::FlatPattern;
+    doc.addFeature(unfold);
+    const auto flat = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(flat.errors.empty());
+    CHECK(kernel->volume(flat.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
+}
+
+TEST_CASE("A hole through a wall on the end of an L sheet and through the L below it", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId edgeId = doc.addFeature(sketchOf({{0, 0}, {50, 0}, {50, 30}}, false));
+    Feature flange;
+    flange.type = FeatureType::BaseFlange;
+    flange.sketches = {edgeId};
+    flange.params = {{"thickness", 2.0}, {"radius", 3.0}, {"kFactor", 0.5}, {"depth", 80.0}};
+    doc.addFeature(flange);
+    // A wall from the top of the upright leg, back over the bottom: a C.
+    Feature top;
+    top.type = FeatureType::EdgeFlange;
+    top.params = {{"chainEnd", 2.0}, {"height", 20.0}, {"radius", 3.0}};
+    doc.addFeature(top);
+    // One round hole straight down through both.
+    Feature holes;
+    holes.type = FeatureType::Sketch;
+    holes.sketch = Sketch{};
+    holes.sketch->plane = SketchPlane::Top;
+    const SketchFrame plane = frameOf(*holes.sketch);
+    holes.sketch->circles.push_back({plane.project({38.0, 0.0, 40.0}), 3.0});
+    const FeatureId holesId = doc.addFeature(holes);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holesId};
+    cut.params = {{"through", 1.0}};
+    doc.addFeature(cut);
+
+    const double bend = kPi / 2.0 * 4.0;
+    const double length = 45.0 + 25.0 + bend;
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->missed == 0);
+    REQUIRE(drawing->outlines.size() == 3);
+    CHECK(area(drawing->outlines[0]) == Approx((length + bend + 15.0) * 80.0));
+    // In the bottom of the L: 38 along it. In the wall: 7 past its bend, which starts where the L ends.
+    std::vector<double> along = {drawing->outlines[1].center.x, drawing->outlines[2].center.x};
+    std::sort(along.begin(), along.end());
+    CHECK(along[0] == Approx(38.0));
+    CHECK(along[1] == Approx(length + bend + 7.0));
+    CHECK(drawing->outlines[1].center.y == Approx(40.0));
+    CHECK(drawing->outlines[2].center.y == Approx(40.0));
+
+    if (kernel->isExact()) {
+        const double volume = ((length + bend + 15.0) * 80.0 - 2.0 * kPi * 9.0) * 2.0;
+        auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
+        Feature unfold;
+        unfold.type = FeatureType::FlatPattern;
+        doc.addFeature(unfold);
+        result = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
+    }
+}

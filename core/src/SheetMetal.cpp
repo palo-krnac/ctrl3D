@@ -196,12 +196,16 @@ std::optional<EdgeFlangeSection> edgeFlangeSection(const EdgeFlangeParams& param
     if (t <= 0.0 || r < 0.0) {
         return refuse("the thickness must be greater than zero and the bend radius not negative");
     }
-    if (params.angle <= 0.5 || params.angle >= 179.5) {
-        return refuse("the angle of the wall must be between 0 and 180 degrees");
+    if (params.angle <= 0.5 || params.angle > 180.0 + 1e-9) {
+        return refuse("the angle of the wall must be above 0 and at most 180 degrees");
     }
-    const double angle = params.angle * pi / 180.0;
+    const bool hem = params.angle >= 179.5;
+    if (hem && r < 0.05) {
+        return refuse("a hem needs a gap between its two layers of at least 0.1 mm");
+    }
+    const double angle = (hem ? 180.0 : params.angle) * pi / 180.0;
     EdgeFlangeSection section;
-    section.flat = params.height - (r + t) * std::tan(angle / 2.0);
+    section.flat = params.height - (r + t) * (hem ? 1.0 : std::tan(angle / 2.0));
     if (section.flat <= 1e-6) {
         return refuse("the wall is too low: its height must be more than the bend takes (radius plus "
                       "thickness at 90 degrees)");

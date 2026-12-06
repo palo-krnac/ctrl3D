@@ -94,6 +94,10 @@ inline constexpr const char* kParamReverse = "reverse";
 // or the sheet thickness for its inner one. "start" and "end" are gaps left
 // at the two ends of the edge, for a wall narrower than its edge.
 inline constexpr const char* kParamParent = "parent";
+// EdgeFlange on a sheet drawn from its edge: "chainEnd" = 1 stands the wall
+// on the edge where the sketched chain starts, 2 where it ends; "side" is
+// then 0 for the sketched face or the sheet thickness for the other one.
+inline constexpr const char* kParamChainEnd = "chainEnd";
 inline constexpr const char* kParamStart = "start";
 inline constexpr const char* kParamEnd = "end";
 // StructuralMember: "profile" is a core::MemberKind, with "width", "height"
@@ -185,6 +189,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document,
 // outer side of the plate, or the free end of a wall.
 struct SheetEdge {
     core::FeatureId parent = 0;      // the wall it is the end of; 0 for the plate
+    int chainEnd = 0;                // a sheet drawn from its edge: 1 its first edge, 2 its last
     std::array<double, 3> a{}, b{};  // its ends on the lower (for a wall: outer) face
     std::array<double, 3> up{};      // unit, across the sheet to the other face
     double thickness = 0.0;
@@ -192,6 +197,10 @@ struct SheetEdge {
     double lowerSide = 0.0, upperSide = 0.0;  // what "side" is for the lower and the upper face
 };
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
+
+// Where the flat drawing of flatPatternOf lies on the flat sheet in the
+// model: its x and y in this frame, on the upper face of the sheet.
+std::optional<core::SketchFrame> flatPatternFrame(const core::Document& document);
 
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
                                                std::string* error = nullptr);

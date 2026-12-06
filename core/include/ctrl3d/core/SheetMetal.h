@@ -81,7 +81,11 @@ struct EdgeFlangeParams {
     // outside of the plate and the outside of the wall would meet in a sharp
     // corner, to the wall's free end.
     double height = 20.0;
-    double angle = 90.0;   // degrees the wall is bent up by, above 0 and below 180
+    // Degrees the wall is bent up by, above 0 and up to 180. At 180 it is a
+    // hem: the sheet folded back onto itself, 'radius' being half the gap
+    // left between the two layers, and 'height' the length of the fold from
+    // its rounded edge to its end.
+    double angle = 90.0;
 };
 
 struct EdgeFlangeSection {
