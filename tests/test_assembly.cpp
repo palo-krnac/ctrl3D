@@ -518,6 +518,8 @@ TEST_CASE("a mesh face gives a plane or an axis for a mate") {
     CHECK(round->point[0] == Approx(20.0).margin(1e-4));
     CHECK(round->point[1] == Approx(30.0).margin(1e-4));
     CHECK(round->point[2] == Approx(6.0).margin(1e-4));
+    CHECK(round->radius == Approx(4.0).margin(1e-4));
+    CHECK(flat->radius == 0.0);
 
     CHECK_FALSE(geom::faceAnchor(mesh, 2).has_value());
     CHECK_FALSE(geom::faceAnchor(mesh, 99).has_value());
@@ -604,4 +606,75 @@ TEST_CASE("parallel, perpendicular and angle mates only turn a component") {
     CHECK(type == Mate::Type::Angle);
     CHECK(std::string(toString(Mate::Type::Perpendicular)) == "Perpendicular");
     CHECK_FALSE(mateTypeFromString("Welded", type));
+}
+
+TEST_CASE("a tangent mate lays a roller on a plate and against another roller") {
+    // A fixed plate with its top at z = 10. A roller of radius 6 whose axis
+    // is its own X axis, somewhere above and askew.
+    std::vector<Component> components = {
+        free(1, Transform{}, true),
+        free(2, Transform::translation(20, 30, 50) * Transform::rotation(0, 1, 0, 0.5))};
+    Mate onPlate;
+    onPlate.id = 1;
+    onPlate.type = Mate::Type::Tangent;
+    onPlate.a = plane(1, {0, 0, 10}, {0, 0, 1});
+    onPlate.b = axis(2, {0, 0, 0}, {1, 0, 0});
+    onPlate.b.radius = 6.0;
+    std::string error;
+    REQUIRE(solveMates(components, {onPlate}, 0, &error));
+    const Transform& roller = components[1].placement;
+    // Its axis is level and one radius above the plate.
+    CHECK(roller.apply({0, 0, 0})[2] == Approx(16.0).margin(1e-5));
+    CHECK(roller.apply({40, 0, 0})[2] == Approx(16.0).margin(1e-5));
+    CHECK(components[0].placement == Transform{});
+
+    // The same with the round face named first.
+    std::vector<Component> other = {
+        free(1, Transform{}, true),
+        free(2, Transform::translation(20, 30, 50) * Transform::rotation(0, 1, 0, 0.5))};
+    Mate swapped = onPlate;
+    std::swap(swapped.a, swapped.b);
+    REQUIRE(solveMates(other, {swapped}, 0, &error));
+    CHECK(other[1].placement.apply({0, 0, 0})[2] == Approx(16.0).margin(1e-5));
+
+    // Against a fixed post of radius 10 that stands along Z at (0, 0): the
+    // roller's own Z axis becomes parallel to it, 16 away.
+    std::vector<Component> pair = {
+        free(1, Transform{}, true),
+        free(2, Transform::translation(40, 5, 3) * Transform::rotation(1, 0, 0, 0.3))};
+    Mate touching;
+    touching.type = Mate::Type::Tangent;
+    touching.a = axis(1, {0, 0, 0}, {0, 0, 1});
+    touching.a.radius = 10.0;
+    touching.b = axis(2, {0, 0, 0}, {0, 0, 1});
+    touching.b.radius = 6.0;
+    REQUIRE(solveMates(pair, {touching}, 0, &error));
+    const auto base = pair[1].placement.apply({0, 0, 0});
+    const auto top = pair[1].placement.apply({0, 0, 25});
+    CHECK(std::hypot(base[0], base[1]) == Approx(16.0).margin(1e-5));
+    CHECK(std::hypot(top[0], top[1]) == Approx(16.0).margin(1e-5));
+
+    // From within: a pin of radius 6 inside a bore of radius 10 sits 4 off centre.
+    touching.aligned = true;
+    REQUIRE(solveMates(pair, {touching}, 0, &error));
+    const auto inside = pair[1].placement.apply({0, 0, 0});
+    CHECK(std::hypot(inside[0], inside[1]) == Approx(4.0).margin(1e-5));
+
+    // The radius goes into the file with the mate.
+    Document assembly(DocumentType::Assembly, "A");
+    const ComponentId post = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId pin = assembly.addComponent(componentAt("/p/b.ctrl3d", 16, 0, 0));
+    touching.a.component = post;
+    touching.b.component = pin;
+    REQUIRE(assembly.setAssembly(assembly.components(), {touching}));
+    Document loaded;
+    REQUIRE(io::fromJson(io::toJson(assembly), loaded, error));
+    REQUIRE(loaded.mates().size() == 1);
+    CHECK(loaded.mates()[0] == assembly.mates()[0]);
+    CHECK(loaded.mates()[0].a.radius == 10.0);
+    CHECK(loaded.mates()[0].name == "Tangent1");
+
+    Mate::Type type = Mate::Type::Coincident;
+    REQUIRE(mateTypeFromString("Tangent", type));
+    CHECK(type == Mate::Type::Tangent);
 }

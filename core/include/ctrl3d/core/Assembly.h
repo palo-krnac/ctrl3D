@@ -54,6 +54,9 @@ struct MateAnchor {
     Kind kind = Kind::Plane;
     std::array<double, 3> point = {0, 0, 0};
     std::array<double, 3> direction = {0, 0, 1};
+    // Axis only: the radius of the round face, for a tangent mate. 0 when
+    // it is not known (files from before tangent mates).
+    double radius = 0.0;
 
     bool operator==(const MateAnchor&) const = default;
 };
@@ -67,8 +70,12 @@ struct MateAnchor {
 //               flat faces, axes of round ones): parallel, square to each
 //               other, or 'angle' degrees apart. The components stay free
 //               to slide.
+//   Tangent:    a round face touches a flat one (its axis runs along the
+//               face, one radius above it) or another round one (the axes
+//               are parallel and the radii apart; with 'aligned' one sits
+//               inside the other and they touch from within).
 struct Mate {
-    enum class Type { Coincident, Distance, Concentric, Parallel, Perpendicular, Angle };
+    enum class Type { Coincident, Distance, Concentric, Parallel, Perpendicular, Angle, Tangent };
     MateId id = 0;
     Type type = Type::Coincident;
     std::string name;

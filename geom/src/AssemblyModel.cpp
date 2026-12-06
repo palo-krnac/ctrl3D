@@ -204,6 +204,7 @@ std::optional<core::MateAnchor> faceAnchor(const Mesh& mesh, int face) {
     const double middle = along / n;
     anchor.kind = core::MateAnchor::Kind::Axis;
     anchor.direction = axis;
+    anchor.radius = radius;
     for (int k = 0; k < 3; ++k) {
         anchor.point[static_cast<std::size_t>(k)] = origin[static_cast<std::size_t>(k)] +
                                                     cu * e1[static_cast<std::size_t>(k)] +
