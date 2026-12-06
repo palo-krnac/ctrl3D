@@ -1219,7 +1219,8 @@ struct Server::Impl {
             "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
             "'angle' 180 is a hem: the sheet folded back on itself, 'radius' half the gap between "
-            "the layers (at least 0.05), 'height' the length of the fold. 'height' is "
+            "the layers (at least 0.05), 'height' the length of the fold. 'close_corners' runs the "
+            "wall on to the outer face of a wall already standing on the next side of the plate. 'height' is "
             "measured outside, from the far face of what it stands on to the wall's end; 'angle' "
             "in degrees, 90 by default; 'down' sends the wall to the other side. The flat pattern "
             "and its DXF include the wall. Undoable.",
@@ -1231,6 +1232,7 @@ struct Server::Impl {
                           {"down", {{"type", "boolean"}}},
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
+                          {"close_corners", {{"type", "boolean"}}},
                           {"start", {{"type", "number"}}},
                           {"end", {{"type", "number"}}}},
                          {"height"}),
@@ -1276,7 +1278,47 @@ struct Server::Impl {
                 if (args.contains("down") && args["down"].is_boolean() && args["down"].get<bool>()) {
                     params[geom::kParamReverse] = 1.0;
                 }
+                if (args.contains("close_corners") && args["close_corners"].is_boolean() &&
+                    args["close_corners"].get<bool>()) {
+                    params[geom::kParamCloseCorners] = 1.0;
+                }
                 auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::EdgeFlange, "", std::move(params));
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("sketched_bend",
+            "Sheet metal. Bends a flat plate (a base flange from a closed outline) along the one "
+            "straight line of 'sketch', drawn on a face of the plate and crossing the whole plate "
+            "square to its sides there. 'angle' in degrees (90 by default) and inside 'radius' "
+            "(the thickness by default). The smaller side moves, 'flip' moves the other; the "
+            "plate bends towards the face the line is on, 'reverse' the other way. In the flat "
+            "pattern the plate keeps its outline and the line is the bend line. Walls and cuts "
+            "added afterwards go where the plate went. Undoable.",
+            objectSchema({{"sketch", {{"type", "integer"}}},
+                          {"angle", {{"type", "number"}}},
+                          {"radius", {{"type", "number"}}},
+                          {"flip", {{"type", "boolean"}}},
+                          {"reverse", {{"type", "boolean"}}}},
+                         {"sketch"}),
+            [this](const json& args) {
+                const FeatureId sketchId = requireId(args, "sketch");
+                if (!requireFeature(sketchId).sketch) {
+                    throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
+                }
+                std::map<std::string, double> params;
+                for (const auto& [key, name] : {std::pair{"angle", geom::kParamAngle}, std::pair{"radius", geom::kParamRadius}}) {
+                    if (args.contains(key) && args[key].is_number()) {
+                        params[name] = args[key].get<double>();
+                    }
+                }
+                for (const auto& [key, name] : {std::pair{"flip", geom::kParamFlip}, std::pair{"reverse", geom::kParamReverse}}) {
+                    if (args.contains(key) && args[key].is_boolean() && args[key].get<bool>()) {
+                        params[name] = 1.0;
+                    }
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::SketchedBend, "", std::move(params));
+                command->setSketches({sketchId});
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });

@@ -626,6 +626,11 @@ QWidget* MainWindow::buildRibbon() {
                                        "sharp edge. Click a straight edge of the sheet first."));
     connect(hemAction, &QAction::triggered, this, [this] { addEdgeFlange(true); });
     sheetMetal->addAction(hemAction);
+    QAction* bendAction = makeAction("sketched-bend", "sketched-bend", tr("Sketched Bend"),
+                                     tr("Bends a plate along a line: draw one straight line across the plate on "
+                                        "its face, then click here."));
+    connect(bendAction, &QAction::triggered, this, &MainWindow::addSketchedBend);
+    sheetMetal->addAction(bendAction);
     QAction* flatAction = makeAction("flat-pattern", "flat-pattern", tr("Flat Pattern"),
                                      tr("Shows the sheet rolled out flat; click again to bend it back"));
     connect(flatAction, &QAction::triggered, this, &MainWindow::toggleFlatPattern);
@@ -2411,6 +2416,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"BaseFlange", tr("Base Flange")},
                      {"EdgeFlange", tr("Edge Flange")},
                      {"Hem", tr("Hem")},
+                     {"SketchedBend", tr("Sketched Bend")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
                      {"Thread", tr("Thread")},
@@ -2472,6 +2478,7 @@ void MainWindow::refreshTree() {
             case FeatureType::Rib:     item->setIcon(0, Icons::forTree("rib")); break;
             case FeatureType::BaseFlange:  item->setIcon(0, Icons::forTree("base-flange")); break;
             case FeatureType::EdgeFlange:  item->setIcon(0, Icons::forTree("edge-flange")); break;
+            case FeatureType::SketchedBend: item->setIcon(0, Icons::forTree("sketched-bend")); break;
             case FeatureType::FlatPattern: item->setIcon(0, Icons::forTree("flat-pattern")); break;
             case FeatureType::StructuralMember: item->setIcon(0, Icons::forTree("structural-member")); break;
             case FeatureType::Thread:  item->setIcon(0, Icons::forTree("thread")); break;
@@ -2897,7 +2904,14 @@ void MainWindow::updateProperties() {
             flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
             gapRow(tr("Gap at one end:"), ctrl3d::geom::kParamStart);
             gapRow(tr("Gap at the other end:"), ctrl3d::geom::kParamEnd);
+            flagRow(tr("Close corners to neighbouring walls"), ctrl3d::geom::kParamCloseCorners);
             note(tr("A negative gap makes it longer than its edge."));
+            break;
+        case FeatureType::SketchedBend:
+            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 90.0, false);
+            numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
+            flagRow(tr("Bend the other side of the line"), ctrl3d::geom::kParamFlip);
+            flagRow(tr("Bend the other way"), ctrl3d::geom::kParamReverse);
             break;
         case FeatureType::FlatPattern: {
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
@@ -6630,6 +6644,15 @@ void MainWindow::addEdgeFlange(bool hem) {
     }
     auto* reverse = new QCheckBox(tr("To the other side"), &dialog);
     form->addRow(reverse);
+    auto* closeCorners = new QCheckBox(tr("Close corners to neighbouring walls"), &dialog);
+    closeCorners->setChecked(QSettings().value(QStringLiteral("sheet/closeCorners"), true).toBool());
+    closeCorners->setToolTip(tr("Where the next side of the plate already has a wall bent the same way, this wall "
+                                "runs on to that wall's outer face, so that no gap is left in the corner."));
+    if (!hem) {
+        form->addRow(closeCorners);
+    } else {
+        closeCorners->hide();
+    }
     auto* gapStart = new LengthSpin(&dialog);
     gapStart->setRange(-100000.0, 100000.0);
     gapStart->setValue(0.0);
@@ -6657,6 +6680,8 @@ void MainWindow::addEdgeFlange(bool hem) {
                          height->value());
     if (hem) {
         QSettings().setValue(QStringLiteral("sheet/hemGap"), radius->value());
+    } else {
+        QSettings().setValue(QStringLiteral("sheet/closeCorners"), closeCorners->isChecked());
     }
     FeatureId lastId = 0;
     for (const Picked& one : picked) {
@@ -6680,6 +6705,8 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamHeight, height->value()},
                                                 {ctrl3d::geom::kParamAngle, hem ? 180.0 : angle->value()},
                                                 {ctrl3d::geom::kParamRadius, hem ? radius->value() / 2.0 : radius->value()},
+                                                {ctrl3d::geom::kParamCloseCorners,
+                                                 !hem && closeCorners->isChecked() ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
         // A hem is an edge flange folded right back; it is named for what it is.
         std::string name;
@@ -6702,6 +6729,99 @@ void MainWindow::addEdgeFlange(bool hem) {
     hideContextBar();
     refreshAll(false);
     selectFeature(lastId, false);
+}
+
+// Sketched bend: a plate bent along the line of a sketch.
+void MainWindow::addSketchedBend() {
+    if (isAssembly()) {
+        return;
+    }
+    const Feature* base = nullptr;
+    for (const Feature& feature : m_document.features()) {
+        if (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id)) {
+            base = &feature;
+        }
+    }
+    // Which sketch: the one being edited, else the one selected, else the last one no feature uses yet.
+    FeatureId sketchId = m_activeSketch;
+    if (sketchId == 0) {
+        for (const FeatureId id : selectedFeatures()) {
+            const Feature* feature = m_document.find(id);
+            if (feature != nullptr && feature->sketch) {
+                sketchId = id;
+                break;
+            }
+        }
+    }
+    if (sketchId == 0) {
+        std::vector<FeatureId> used;
+        for (const Feature& feature : m_document.features()) {
+            for (const FeatureId id : ctrl3d::geom::sketchesOf(feature)) {
+                used.push_back(id);
+            }
+        }
+        for (const Feature& feature : m_document.features()) {
+            if (feature.sketch && std::find(used.begin(), used.end(), feature.id) == used.end()) {
+                sketchId = feature.id;
+            }
+        }
+    }
+    const Feature* sketch = m_document.find(sketchId);
+    bool hasLine = false;
+    if (sketch != nullptr && sketch->sketch) {
+        for (const ctrl3d::core::SketchLine& line : sketch->sketch->lines) {
+            hasLine = hasLine || !line.construction;
+        }
+    }
+    if (base == nullptr || !hasLine) {
+        statusBar()->showMessage(tr("A sketched bend needs a plate made with Base Flange and a sketch on its face "
+                                    "with one straight line across the plate: click the face, Sketch, draw the "
+                                    "line, then Sketched Bend."), 12000);
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Sketched Bend"));
+    auto* form = new QFormLayout(&dialog);
+    auto* angle = new QDoubleSpinBox(&dialog);
+    angle->setRange(1.0, 179.0);
+    angle->setDecimals(2);
+    angle->setValue(90.0);
+    form->addRow(tr("Angle (°):"), angle);
+    auto* radius = new LengthSpin(&dialog);
+    radius->setRange(0.0, 10000.0);
+    radius->setValue(paramOr(*base, ctrl3d::geom::kParamThickness, 2.0));
+    form->addRow(tr("Bend radius:"), radius);
+    auto* flip = new QCheckBox(tr("Bend the other side of the line"), &dialog);
+    form->addRow(flip);
+    auto* reverse = new QCheckBox(tr("Bend the other way"), &dialog);
+    form->addRow(reverse);
+    auto* hint = new QLabel(tr("The smaller side of the plate moves and bends towards the face the line was drawn "
+                               "on. The line is the middle of the bend in the flat sheet."), &dialog);
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    }
+    std::map<std::string, double> params = {{ctrl3d::geom::kParamAngle, angle->value()},
+                                            {ctrl3d::geom::kParamRadius, radius->value()},
+                                            {ctrl3d::geom::kParamFlip, flip->isChecked() ? 1.0 : 0.0},
+                                            {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::SketchedBend, "", std::move(params));
+    command->setSketches({sketchId});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
 }
 
 // Flat pattern: the sheet rolled out, and back.
