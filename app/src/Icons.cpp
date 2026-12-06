@@ -49,6 +49,22 @@ QIcon Icons::get(const QString& name) {
     return icon;
 }
 
+QIcon Icons::forTree(const QString& name) {
+    QFile file(QStringLiteral(":/icons/%1.svg").arg(name));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QByteArray svg = file.readAll();
+    QIcon icon;
+    for (const QIcon::State state : {QIcon::Off, QIcon::On}) {
+        addPixmaps(icon, svg, Theme::foreground(), QIcon::Normal, state);
+        addPixmaps(icon, svg, Theme::foreground(), QIcon::Active, state);
+        addPixmaps(icon, svg, Theme::disabled(), QIcon::Disabled, state);
+        addPixmaps(icon, svg, Theme::background(), QIcon::Selected, state);
+    }
+    return icon;
+}
+
 QIcon Icons::get(const QString& name, const QColor& color) {
     QFile file(QStringLiteral(":/icons/%1.svg").arg(name));
     if (!file.open(QIODevice::ReadOnly)) {

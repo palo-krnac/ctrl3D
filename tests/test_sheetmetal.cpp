@@ -1,0 +1,215 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+#include "ctrl3d/core/SheetMetal.h"
+
+using namespace ctrl3d::core;
+using Catch::Approx;
+
+namespace {
+Path chain(std::vector<Point2> points) {
+    Path path;
+    path.points = std::move(points);
+    path.edges.assign(path.points.size() - 1, LoopEdge{});
+    return path;
+}
+const double kPi = std::acos(-1.0);
+}  // namespace
+
+TEST_CASE("A bent sheet keeps its thickness round the corner", "[sheetmetal]") {
+    SheetParams params;
+    params.thickness = 2.0;
+    params.radius = 3.0;
+    params.kFactor = 0.5;
+    // An L, turning left: the sketched face is the outside of the bend.
+    const auto section = sheetSection(chain({{0, 0}, {50, 0}, {50, 30}}), params);
+    REQUIRE(section);
+    REQUIRE(section->bends.size() == 1);
+    CHECK(section->bends[0].angle == Approx(90.0));
+    // 45 and 25 straight, a quarter turn of the middle of the sheet between.
+    CHECK(section->flatLength == Approx(45.0 + 25.0 + kPi / 2.0 * 4.0));
+    // With the middle of the sheet keeping its length, the area is too.
+    CHECK(area(section->outline) == Approx(section->flatLength * 2.0));
+    CHECK(section->bends[0].position == Approx(45.0 + kPi));
+
+    // The other way up the sketched face is the inside of the bend.
+    params.flip = true;
+    const auto flipped = sheetSection(chain({{0, 0}, {50, 0}, {50, 30}}), params);
+    REQUIRE(flipped);
+    CHECK(flipped->flatLength == Approx(47.0 + 27.0 + kPi / 2.0 * 4.0));
+    CHECK(area(flipped->outline) == Approx(flipped->flatLength * 2.0));
+}
+
+TEST_CASE("A channel with two bends and a sharp-angled one", "[sheetmetal]") {
+    SheetParams params;
+    params.thickness = 1.5;
+    params.radius = 1.0;
+    params.kFactor = 0.5;
+    const auto channel = sheetSection(chain({{0, 20}, {0, 0}, {40, 0}, {40, 20}}), params);
+    REQUIRE(channel);
+    CHECK(channel->bends.size() == 2);
+    CHECK(area(channel->outline) == Approx(channel->flatLength * 1.5));
+
+    const auto zed = sheetSection(chain({{0, 0}, {30, 0}, {50, 20}, {80, 20}}), params);
+    REQUIRE(zed);
+    CHECK(zed->bends[0].angle == Approx(45.0));
+    CHECK(zed->bends[1].angle == Approx(-45.0));
+    CHECK(area(zed->outline) == Approx(zed->flatLength * 1.5));
+}
+
+TEST_CASE("The K-factor decides how long the flat sheet is", "[sheetmetal]") {
+    SheetParams params;
+    params.thickness = 2.0;
+    params.radius = 2.0;
+    params.kFactor = 0.0;
+    const auto inside = sheetSection(chain({{0, 0}, {50, 0}, {50, 30}}), params);
+    params.kFactor = 1.0;
+    const auto outside = sheetSection(chain({{0, 0}, {50, 0}, {50, 30}}), params);
+    REQUIRE(inside);
+    REQUIRE(outside);
+    CHECK(outside->flatLength - inside->flatLength == Approx(kPi / 2.0 * 2.0));
+}
+
+TEST_CASE("A sheet that cannot be bent says why", "[sheetmetal]") {
+    SheetParams params;
+    params.thickness = 2.0;
+    params.radius = 5.0;
+    std::string error;
+    CHECK_FALSE(sheetSection(chain({{0, 0}, {50, 0}, {50, 3}}), params, &error));
+    CHECK(error.find("too short") != std::string::npos);
+
+    Path closed = chain({{0, 0}, {50, 0}, {50, 30}});
+    closed.closed = true;
+    CHECK_FALSE(sheetSection(closed, params, &error));
+
+    Path arc = chain({{0, 0}, {50, 0}, {50, 30}});
+    arc.edges[1].isArc = true;
+    CHECK_FALSE(sheetSection(arc, params, &error));
+    CHECK(error.find("straight") != std::string::npos);
+}
+
+TEST_CASE("The flat drawing marks every bend", "[sheetmetal]") {
+    SheetParams params;
+    const auto section = sheetSection(chain({{0, 20}, {0, 0}, {40, 0}, {40, 20}}), params);
+    REQUIRE(section);
+    const FlatDrawing drawing = flatDrawing(*section, 100.0);
+    REQUIRE(drawing.outlines.size() == 1);
+    CHECK(area(drawing.outlines[0]) == Approx(section->flatLength * 100.0));
+    REQUIRE(drawing.bendLines.size() == 2);
+    CHECK(drawing.bendLines[0][0].x == Approx(section->bends[0].position));
+    CHECK(drawing.bendLines[0][1].y == Approx(100.0));
+}
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/geom/Model.h"
+#include "ctrl3d/io/Dxf.h"
+
+namespace {
+Feature sketchOf(const std::vector<Point2>& points, bool closed) {
+    Feature feature;
+    feature.type = FeatureType::Sketch;
+    feature.sketch = Sketch{};
+    for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+        feature.sketch->lines.push_back({points[i], points[i + 1]});
+    }
+    if (closed) {
+        feature.sketch->lines.push_back({points.back(), points.front()});
+    }
+    return feature;
+}
+// How far a shape reaches along one axis.
+double span(ctrl3d::geom::Kernel& kernel, const ctrl3d::geom::Shape& shape, int axis) {
+    const ctrl3d::geom::Mesh mesh = kernel.tessellate(shape);
+    double low = 1e300, high = -1e300;
+    for (std::size_t i = axis; i < mesh.positions.size(); i += 3) {
+        low = std::min<double>(low, mesh.positions[i]);
+        high = std::max<double>(high, mesh.positions[i]);
+    }
+    return high - low;
+}
+}  // namespace
+
+TEST_CASE("A base flange bends a sheet and a flat pattern rolls it out", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId edgeId = doc.addFeature(sketchOf({{0, 0}, {50, 0}, {50, 30}}, false));
+    Feature flange;
+    flange.type = FeatureType::BaseFlange;
+    flange.sketches = {edgeId};
+    flange.params = {{"thickness", 2.0}, {"radius", 3.0}, {"kFactor", 0.5}, {"depth", 80.0}};
+    const FeatureId flangeId = doc.addFeature(flange);
+
+    const double flat = 45.0 + 25.0 + kPi / 2.0 * 4.0;
+    std::string error;
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc, &error);
+    REQUIRE(drawing);
+    CHECK(area(drawing->outlines[0]) == Approx(flat * 80.0));
+    REQUIRE(drawing->bendLines.size() == 1);
+    const std::string dxf = ctrl3d::io::dxfText(*drawing);
+    CHECK(dxf.find("BEND") != std::string::npos);
+    CHECK(dxf.find("CUT") != std::string::npos);
+    CHECK(dxf.rfind("EOF\n") == dxf.size() - 4);
+
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(flat * 2.0 * 80.0).epsilon(1e-6));
+
+    Feature unfold;
+    unfold.type = FeatureType::FlatPattern;
+    const FeatureId unfoldId = doc.addFeature(unfold);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    // The same sheet, lying flat: as long as the flat length, one thickness high.
+    CHECK(kernel->volume(result.shape) == Approx(flat * 2.0 * 80.0).epsilon(1e-6));
+    CHECK(span(*kernel, result.shape, 0) == Approx(flat).epsilon(1e-5));
+    CHECK(span(*kernel, result.shape, 1) == Approx(2.0).epsilon(1e-5));
+
+    REQUIRE(doc.setSuppressed(unfoldId, true));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(span(*kernel, result.shape, 1) == Approx(30.0).epsilon(1e-5));
+
+    // A leg too short for the bend.
+    REQUIRE(doc.setParams(flangeId, {{"thickness", 2.0}, {"radius", 40.0}, {"depth", 80.0}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.size() == 1);
+    CHECK(result.errors[0].find("too short") != std::string::npos);
+}
+
+TEST_CASE("A closed sketch makes a flat plate", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 1.5}};
+    doc.addFeature(plate);
+    Feature unfold;
+    unfold.type = FeatureType::FlatPattern;
+    doc.addFeature(unfold);
+
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->bendLines.empty());
+    CHECK(area(drawing->outlines[0]) == Approx(7200.0));
+
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(7200.0 * 1.5).epsilon(1e-6));
+
+    Document empty;
+    std::string error;
+    CHECK_FALSE(ctrl3d::geom::flatPatternOf(empty, &error));
+    CHECK(error.find("no base flange") != std::string::npos);
+    CHECK(featureTypeFromString("BaseFlange") == FeatureType::BaseFlange);
+    CHECK(featureTypeFromString("FlatPattern") == FeatureType::FlatPattern);
+}

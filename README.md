@@ -115,6 +115,21 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
 **Merať** (karta Vyhodnotenie) ukáže dĺžku vybraných hrán, plochu vybranej plochy a najmenšiu vzdialenosť dvoch hrán alebo hrany a plochy. Bez výberu ukáže objem, povrch, ťažisko a hmotnosť telesa.
 
+## Plechy
+
+Karta **Plechy** robí diely z plechu, ktoré sa dajú rozvinúť a vyrezať.
+
+1. Nakresli skicu plechu **pri pohľade z hrany**: otvorenú reťaz rovných čiar s ostrými rohmi, napríklad tvar L, U alebo Z. Oblúky nekresli, ohyby spraví program.
+2. Klikni na **Základná príruba** a zadaj hrúbku plechu, vnútorný polomer ohybu, hĺbku (šírku plechu naprieč ohybmi) a K-faktor. Nakreslená čiara je jedna strana plechu; hrúbka ide naľavo od nej v smere kreslenia, voľba **Materiál na druhej strane** ju prehodí.
+3. **Rozvin** ukáže plech rozvinutý do roviny. Ďalším kliknutím sa plech znova ohne (prvok Rozvin v strome sa potlačí). Rozvinutá dĺžka a počet ohybov sú v paneli Parametre pri základnej prírube.
+4. **Export DXF** (aj Súbor > Export DXF) uloží rozvin v milimetroch: obrys vo vrstve `CUT`, čiary ohybov vo vrstve `BEND`.
+
+Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakreslené v obryse sa dostanú aj do DXF.
+
+Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
+
+Obmedzenia: rozvin počíta len so základnou prírubou. Otvory a výrezy pridané do ohnutého plechu ďalšími prvkami sa do rozvinu neprenesú, a ďalšie lemy na hranách sa zatiaľ pridať nedajú.
+
 ## Nastavenia
 
 **Nástroje > Nastavenia** otvorí okno s ponukou sekcií vľavo:
@@ -156,6 +171,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `undo`, `redo` | Späť a znova |
 | `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
 | `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
+| `base_flange`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, rozvin a jeho export do DXF |
 
 Server zatiaľ beží samostatne, bez okna.
 
