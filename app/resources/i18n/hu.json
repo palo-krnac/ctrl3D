@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Vázlat: egy méret vagy kényszer hibás",
  "Sketch fully defined": "A vázlat teljesen határozott",
  "Sketch under defined: %1 free": "A vázlat alulhatározott: %1 szabad",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "A méretek és kényszerek által rögzített geometria sötét; ami még elmozdulhat, kék. Méretezze az origótól vagy a modelltől, amíg semmi sem marad kék."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "A méretek és kényszerek által rögzített geometria sötét; ami még elmozdulhat, kék. Méretezze az origótól vagy a modelltől, amíg semmi sem marad kék.",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Ezt más méretek és kényszerek már meghatározzák: a méret vezérelt méretként (zárójelben) került be, amely csak mutatja a nagyságot.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "A vezérelt méret csak mutatja a nagyságot. Módosítsa az azt meghatározó méreteket, vagy a Paraméterek panelen törölje a Vezérelt jelölést.",
+ "Driven (only shows the size)": "Vezérelt (csak mutatja a nagyságot)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Ezt a nagyságot más méretek és kényszerek már meghatározzák, ezért a méret vezérelt marad. Előbb távolítson el egyet közülük."
 }

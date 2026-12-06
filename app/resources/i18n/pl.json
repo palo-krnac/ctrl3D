@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Szkic: wymiar lub relacja jest uszkodzona",
  "Sketch fully defined": "Szkic w pełni zdefiniowany",
  "Sketch under defined: %1 free": "Szkic niedodefiniowany: %1 swobodnych",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometria utrzymywana przez wymiary i relacje jest rysowana ciemno; to, co może się jeszcze poruszać, jest niebieskie. Zwymiaruj ją od początku układu lub od modelu, aż nic niebieskiego nie zostanie."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometria utrzymywana przez wymiary i relacje jest rysowana ciemno; to, co może się jeszcze poruszać, jest niebieskie. Zwymiaruj ją od początku układu lub od modelu, aż nic niebieskiego nie zostanie.",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "To jest już określone przez inne wymiary i relacje: wymiar został dodany jako sterowany (w nawiasie), który tylko pokazuje rozmiar.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Wymiar sterowany tylko pokazuje rozmiar. Zmień wymiary, które go określają, albo odznacz Sterowany w panelu Parametry.",
+ "Driven (only shows the size)": "Sterowany (tylko pokazuje rozmiar)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Inne wymiary i relacje już określają ten rozmiar, więc wymiar pozostaje sterowany. Najpierw usuń jeden z nich."
 }

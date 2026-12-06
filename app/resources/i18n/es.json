@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Croquis: una cota o relación está dañada",
  "Sketch fully defined": "Croquis completamente definido",
  "Sketch under defined: %1 free": "Croquis insuficientemente definido: %1 libres",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometría que las cotas y relaciones mantienen en su sitio se dibuja oscura; lo que aún puede moverse es azul. Acótela desde el origen o desde el modelo hasta que no quede nada azul."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometría que las cotas y relaciones mantienen en su sitio se dibuja oscura; lo que aún puede moverse es azul. Acótela desde el origen o desde el modelo hasta que no quede nada azul.",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Esto ya lo determinan otras cotas y relaciones: la cota se añadió como conducida (entre paréntesis), que solo muestra el tamaño.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Una cota conducida solo muestra el tamaño. Cambie las cotas que lo determinan o desmarque Conducida en el panel Parámetros.",
+ "Driven (only shows the size)": "Conducida (solo muestra el tamaño)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Otras cotas y relaciones ya determinan este tamaño, por lo que la cota sigue siendo conducida. Elimine primero una de ellas."
 }

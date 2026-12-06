@@ -73,6 +73,8 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
    Text kóty sa dá nástrojom **Výber** chytiť a presunúť; dvojklik naň zmení hodnotu.
 
+   **Riadená kóta**: keď okótuješ niečo, čo už určujú iné kóty a väzby (napríklad aj hornú stranu obdĺžnika, ktorý má okótovanú spodnú), kóta sa pridá ako riadená. Je v zátvorke, rozmer len ukazuje a mení sa s geometriou, takže nič neblokuje. V paneli **Parametre** sa dá kóta prepnúť medzi riadenou a riadiacou; riadiacou sa stane len tam, kde je ešte niečo voľné.
+
    **Určenosť skice**: čiary, kružnice a oblúky, ktoré kóty a väzby držia na mieste, sú nakreslené tmavo; čo sa ešte môže hýbať, je modré. Stavový riadok ukazuje „Skica je plne určená“ alebo počet zostávajúcich voľností. Bod na počiatku sa nehýbe, takže tvar začatý v počiatku stačí okótovať; tvar inde treba okótovať aj od počiatku alebo od modelu.
 
    Prvá kóta v novom diele prispôsobí celú skicu zadanému rozmeru a zobrazí ju na celé okno, takže nezáleží na tom, v akej veľkosti si tvar nakreslil. Vypína sa v nastaveniach (Skica).
