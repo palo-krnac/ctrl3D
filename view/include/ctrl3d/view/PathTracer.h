@@ -52,14 +52,24 @@ public:
     PathTracer(const PathTracer&) = delete;
     PathTracer& operator=(const PathTracer&) = delete;
 
-    // One more sample for every pixel.
-    void renderPass();
+    // One more sample for every pixel. False when cancel() cut it short:
+    // the picture is then of no use and the tracer is to be thrown away.
+    bool renderPass();
+    // Makes a pass that is running in another thread return within a few
+    // rows instead of at its end, which at a large size may be a long way off.
+    void cancel();
     int passes() const;
 
     int width() const;
     int height() const;
     // The picture so far as 0xFFRRGGBB, row by row from the top.
     std::vector<std::uint32_t> image() const;
+    // The same with the grain of the first passes smoothed away: light is
+    // averaged between neighbouring pixels that lie on the same surface
+    // (alike in direction, place and colour), never across an edge. The
+    // more passes there are, the less it smooths, so a finished picture is
+    // left as it is. A few passes then show what took hundreds without.
+    std::vector<std::uint32_t> smoothImage() const;
 
     // Where a ray meets the model (not the floor): true and the distance.
     bool hit(const std::array<float, 3>& origin, const std::array<float, 3>& direction,

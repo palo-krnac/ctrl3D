@@ -105,3 +105,52 @@ TEST_CASE("Materials look like what they are", "[render]") {
     CHECK(plastic.b > plastic.r);
     CHECK(view::surfaceOf({}).roughness == Approx(0.4f));
 }
+
+TEST_CASE("Smoothing takes the grain out of a few passes and keeps the edges", "[render]") {
+    const auto kernel = geom::createKernel();
+    const geom::Mesh mesh = kernel->tessellate(kernel->makeBox(100.0, 60.0, 40.0));
+    view::RenderOptions options;
+    options.width = 96;
+    options.height = 72;
+    options.threads = 2;
+    view::Surface paint;
+    paint.r = 0.9f;
+    paint.g = 0.1f;
+    paint.b = 0.1f;
+    const view::Camera camera = view::isometricCamera(mesh, 96, 72);
+    view::PathTracer few(mesh, paint, camera, options), many(mesh, paint, camera, options);
+    for (int i = 0; i < 4; ++i) {
+        REQUIRE(few.renderPass());
+    }
+    for (int i = 0; i < 200; ++i) {
+        many.renderPass();
+    }
+    const std::vector<std::uint32_t> raw = few.image(), smooth = few.smoothImage(), truth = many.image();
+    REQUIRE(smooth.size() == raw.size());
+    // How far a picture is from the one of many passes, over all pixels.
+    const auto error = [&](const std::vector<std::uint32_t>& picture) {
+        double total = 0.0;
+        for (std::size_t i = 0; i < picture.size(); ++i) {
+            for (int shift = 0; shift <= 16; shift += 8) {
+                const double d = static_cast<double>((picture[i] >> shift) & 0xFF) -
+                                 static_cast<double>((truth[i] >> shift) & 0xFF);
+                total += d * d;
+            }
+        }
+        return total / static_cast<double>(picture.size());
+    };
+    CHECK(error(smooth) < error(raw) * 0.5);
+    // The red box is still red in the middle and the floor beside it is not.
+    const auto red = [](std::uint32_t p) { return (p >> 16) & 0xFF; };
+    const auto green = [](std::uint32_t p) { return (p >> 8) & 0xFF; };
+    CHECK(red(smooth[36 * 96 + 48]) > green(smooth[36 * 96 + 48]) + 60);
+    CHECK(red(smooth[68 * 96 + 4]) < green(smooth[68 * 96 + 4]) + 30);
+    // With many passes there is next to nothing left to smooth.
+    const std::vector<std::uint32_t> fine = many.smoothImage();
+    CHECK(error(fine) < 30.0);
+
+    // A pass that is cancelled says so and does not count.
+    few.cancel();
+    CHECK_FALSE(few.renderPass());
+    CHECK(few.passes() == 4);
+}
