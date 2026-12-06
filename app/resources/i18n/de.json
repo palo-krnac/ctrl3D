@@ -824,5 +824,10 @@
  "Bend %1: %2 %3°, R %4 %5": "Biegung %1: %2 %3°, R %4 %5",
  "up": "nach oben",
  "down": "nach unten",
- "The flat sheet overlaps itself: it cannot be cut from one piece.": "Die Abwicklung überlappt sich selbst: Sie lässt sich nicht aus einem Stück schneiden."
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "Die Abwicklung überlappt sich selbst: Sie lässt sich nicht aus einem Stück schneiden.",
+ "Jog": "Absatz",
+ "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Setzt eine Platte entlang einer Linie ab: zwei Biegungen, hin und zurück, sodass die entfernte Seite parallel bleibt und höher oder tiefer endet. Zeichne eine gerade Linie quer über die Platte auf ihre Fläche und klicke dann hier.",
+ "Offset:": "Versatz:",
+ "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Der Versatz wird zwischen denselben Flächen der Platte vor und nach dem Absatz gemessen. Die kleinere Seite der Platte bewegt sich zu der Fläche hin, auf der die Linie gezeichnet ist; die Linie ist die Mitte der ersten Biegung in der Abwicklung.",
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Mit diesem Radius und Winkel ist der kleinste Versatz %1 %2. Vergrößere den Versatz oder verkleinere Radius oder Winkel."
 }

@@ -824,5 +824,10 @@
  "Bend %1: %2 %3°, R %4 %5": "Gięcie %1: %2 %3°, R %4 %5",
  "up": "w górę",
  "down": "w dół",
- "The flat sheet overlaps itself: it cannot be cut from one piece.": "Rozwinięta blacha nachodzi sama na siebie: nie da się jej wyciąć z jednego kawałka."
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "Rozwinięta blacha nachodzi sama na siebie: nie da się jej wyciąć z jednego kawałka.",
+ "Jog": "Przetłoczenie",
+ "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Przesadza płytę wzdłuż linii: dwa gięcia, tam i z powrotem, tak że dalsza strona pozostaje równoległa i kończy się wyżej lub niżej. Narysuj na powierzchni płyty jedną prostą linię w poprzek płyty, a potem kliknij tutaj.",
+ "Offset:": "Przesunięcie:",
+ "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Przesunięcie mierzy się między tymi samymi powierzchniami płyty przed przetłoczeniem i za nim. Porusza się mniejsza strona płyty, w stronę powierzchni, na której narysowano linię; linia jest środkiem pierwszego gięcia w rozwinięciu.",
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Przy tym promieniu i kącie najmniejsze przesunięcie to %1 %2. Zwiększ przesunięcie albo zmniejsz promień lub kąt."
 }

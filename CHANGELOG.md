@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: Presadenie.** Nové tlačidlo urobí na platni schod podľa čiary: dva protismerné ohyby so zadaným presadením, uhlom a polomerom. Rozvin má obe čiary ohybu. MCP `sketched_bend` má parameter `jog`.
 - **Plechy: stena na boku steny, údaje o ohyboch, kontroly.** Príruba na hrane sa dá postaviť aj na bočnú hranu steny (záložka za roh). Rozvin vypíše pri každom ohybe smer, uhol a polomer a DXF ich má ako text vo vrstve `BEND_TEXT`. Program upozorní, keď stena vojde do plechu alebo keď sa rozvin prekrýva sám so sebou. MCP `edge_flange` má `wall_side`, `export_flat_pattern` vracia `bendList` a `overlapping`.
 - **Plechy: Ohyb podľa čiary.** Platňa sa ohne pozdĺž čiary nakreslenej na jej ploche (uhol, polomer, ktorá strana, ktorým smerom). Rozvin si necháva obrys platne a čiara je čiarou ohybu; steny a otvory pridané po ohybe sú v rozvine na správnom mieste. MCP `sketched_bend`.
 - **Plechy: zatvorenie rohov.** Príruba na hrane vie pokračovať po vonkajšiu plochu steny na susednej strane platne (voľba Zavrieť rohy k susedným stenám). MCP `close_corners`.

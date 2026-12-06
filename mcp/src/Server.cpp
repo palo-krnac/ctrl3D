@@ -1303,8 +1303,12 @@ struct Server::Impl {
             "(the thickness by default). The smaller side moves, 'flip' moves the other; the "
             "plate bends towards the face the line is on, 'reverse' the other way. In the flat "
             "pattern the plate keeps its outline and the line is the bend line. Walls and cuts "
-            "added afterwards go where the plate went. Undoable.",
+            "added afterwards go where the plate went. 'jog' (mm) makes it a jog instead: two bends, "
+            "there and back, the second 'angle' the other way, so that the moving side stays parallel "
+            "to the plate and ends 'jog' above it, measured between the same faces; it must be at "
+            "least (2 radius + thickness)(1 - cos angle). Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
+                          {"jog", {{"type", "number"}}},
                           {"angle", {{"type", "number"}}},
                           {"radius", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}},
@@ -1316,7 +1320,8 @@ struct Server::Impl {
                     throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
                 }
                 std::map<std::string, double> params;
-                for (const auto& [key, name] : {std::pair{"angle", geom::kParamAngle}, std::pair{"radius", geom::kParamRadius}}) {
+                for (const auto& [key, name] : {std::pair{"angle", geom::kParamAngle}, std::pair{"radius", geom::kParamRadius},
+                                                std::pair{"jog", geom::kParamJog}}) {
                     if (args.contains(key) && args[key].is_number()) {
                         params[name] = args[key].get<double>();
                     }
@@ -1326,7 +1331,15 @@ struct Server::Impl {
                         params[name] = 1.0;
                     }
                 }
-                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::SketchedBend, "", std::move(params));
+                std::string name;
+                if (params.count(geom::kParamJog) != 0 && params[geom::kParamJog] > 0.0) {
+                    int count = 0;
+                    for (const Feature& feature : document.features()) {
+                        count += feature.name.rfind("Jog", 0) == 0 ? 1 : 0;
+                    }
+                    name = "Jog" + std::to_string(count + 1);
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::SketchedBend, name, std::move(params));
                 command->setSketches({sketchId});
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};

@@ -629,8 +629,14 @@ QWidget* MainWindow::buildRibbon() {
     QAction* bendAction = makeAction("sketched-bend", "sketched-bend", tr("Sketched Bend"),
                                      tr("Bends a plate along a line: draw one straight line across the plate on "
                                         "its face, then click here."));
-    connect(bendAction, &QAction::triggered, this, &MainWindow::addSketchedBend);
+    connect(bendAction, &QAction::triggered, this, [this] { addSketchedBend(false); });
     sheetMetal->addAction(bendAction);
+    QAction* jogAction = makeAction("jog", "jog", tr("Jog"),
+                                    tr("Steps a plate along a line: two bends, there and back, so that the far side "
+                                       "stays parallel and ends higher or lower. Draw one straight line across "
+                                       "the plate on its face, then click here."));
+    connect(jogAction, &QAction::triggered, this, [this] { addSketchedBend(true); });
+    sheetMetal->addAction(jogAction);
     QAction* flatAction = makeAction("flat-pattern", "flat-pattern", tr("Flat Pattern"),
                                      tr("Shows the sheet rolled out flat; click again to bend it back"));
     connect(flatAction, &QAction::triggered, this, &MainWindow::toggleFlatPattern);
@@ -2908,6 +2914,9 @@ void MainWindow::updateProperties() {
             note(tr("A negative gap makes it longer than its edge."));
             break;
         case FeatureType::SketchedBend:
+            if (paramOr(*feature, ctrl3d::geom::kParamJog, 0.0) > 0.0) {
+                numberRow(tr("Offset:"), ctrl3d::geom::kParamJog, 10.0);
+            }
             numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 90.0, false);
             numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
             flagRow(tr("Bend the other side of the line"), ctrl3d::geom::kParamFlip);
@@ -6744,7 +6753,7 @@ void MainWindow::addEdgeFlange(bool hem) {
 }
 
 // Sketched bend: a plate bent along the line of a sketch.
-void MainWindow::addSketchedBend() {
+void MainWindow::addSketchedBend(bool jog) {
     if (isAssembly()) {
         return;
     }
@@ -6792,8 +6801,17 @@ void MainWindow::addSketchedBend() {
         return;
     }
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Sketched Bend"));
+    dialog.setWindowTitle(jog ? tr("Jog") : tr("Sketched Bend"));
     auto* form = new QFormLayout(&dialog);
+    const double sheet = paramOr(*base, ctrl3d::geom::kParamThickness, 2.0);
+    auto* offset = new LengthSpin(&dialog);
+    offset->setRange(0.01, 10000.0);
+    offset->setValue(5.0 * sheet);
+    if (jog) {
+        form->addRow(tr("Offset:"), offset);
+    } else {
+        offset->hide();
+    }
     auto* angle = new QDoubleSpinBox(&dialog);
     angle->setRange(1.0, 179.0);
     angle->setDecimals(2);
@@ -6807,27 +6825,50 @@ void MainWindow::addSketchedBend() {
     form->addRow(flip);
     auto* reverse = new QCheckBox(tr("Bend the other way"), &dialog);
     form->addRow(reverse);
-    auto* hint = new QLabel(tr("The smaller side of the plate moves and bends towards the face the line was drawn "
-                               "on. The line is the middle of the bend in the flat sheet."), &dialog);
+    auto* hint = new QLabel(jog ? tr("The offset is measured between the same faces of the plate before and after "
+                                     "the jog. The smaller side of the plate moves, towards the face the line was "
+                                     "drawn on; the line is the middle of the first bend in the flat sheet.")
+                                : tr("The smaller side of the plate moves and bends towards the face the line was drawn "
+                                     "on. The line is the middle of the bend in the flat sheet."), &dialog);
     hint->setWordWrap(true);
     form->addRow(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     form->addRow(buttons);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
+    for (;;) {
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+        // The two bends alone lift the sheet by this much; a smaller offset cannot be made.
+        const double least = (2.0 * radius->value() + sheet) * (1.0 - std::cos(angle->value() * M_PI / 180.0));
+        if (!jog || offset->value() >= least - 1e-9) {
+            break;
+        }
+        QMessageBox::information(this, tr("Jog"),
+                                 tr("With this radius and angle the smallest offset is %1 %2. Make the offset "
+                                    "larger, or the radius or the angle smaller.")
+                                     .arg(Units::format(least), Units::suffix()));
     }
     if (m_activeSketch != 0) {
         m_activeSketch = 0;
         m_viewport->endSketch();
         m_viewport->setStandardView(Viewport::StandardView::Isometric);
     }
+    std::string name;
+    if (jog) {
+        int count = 0;
+        for (const Feature& feature : m_document.features()) {
+            count += feature.name.rfind("Jog", 0) == 0 ? 1 : 0;
+        }
+        name = "Jog" + std::to_string(count + 1);
+    }
     std::map<std::string, double> params = {{ctrl3d::geom::kParamAngle, angle->value()},
+                                            {ctrl3d::geom::kParamJog, jog ? offset->value() : 0.0},
                                             {ctrl3d::geom::kParamRadius, radius->value()},
                                             {ctrl3d::geom::kParamFlip, flip->isChecked() ? 1.0 : 0.0},
                                             {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
-    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::SketchedBend, "", std::move(params));
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::SketchedBend, name, std::move(params));
     command->setSketches({sketchId});
     ctrl3d::core::AddFeatureCommand* added = command.get();
     m_history.execute(m_document, std::move(command));

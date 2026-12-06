@@ -423,34 +423,19 @@ struct BendWork {
 // Works out a bend along the line of 'sketch' on a plate, records it, moves
 // what stands on the moving side with it and adds its line to 'drawing'.
 // Nothing, with 'reason', when the plate cannot be bent there.
-std::optional<BendWork> addPlateBend(Flange& flange, const core::Feature& feature, const core::Sketch& sketch,
-                                     std::string& reason, core::FlatDrawing* drawing) {
+// One bend of the plate along the line a-b of the flat sheet. 'up' bends it
+// towards the upper face; 'moving', when given, says which side of the line
+// moves (by a direction across it) instead of the smaller one.
+std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature, const core::Point2& lineA,
+                                    const core::Point2& lineB, bool up, const core::Point2* moving,
+                                    std::string& reason, core::FlatDrawing* drawing) {
     const double pi = std::acos(-1.0);
     const auto refuse = [&](const char* why) -> std::optional<BendWork> {
         reason = why;
         return std::nullopt;
     };
-    if (flange.section || flange.plate.empty()) {
-        return refuse("only a flat plate can be bent along a line; a sheet drawn from its edge gets its bends "
-                      "from its sketch");
-    }
-    const core::SketchLine* line = nullptr;
-    for (const core::SketchLine& each : sketch.lines) {
-        if (!each.construction && line == nullptr) {
-            line = &each;
-        }
-    }
-    if (line == nullptr || std::hypot(line->b.x - line->a.x, line->b.y - line->a.y) < 1e-9) {
-        return refuse("its sketch needs one straight line to bend along");
-    }
-    // The line in the flat plate.
-    const core::SketchFrame drawn = core::frameOf(sketch);
-    core::Transform whereA, whereB;
-    const auto a = flatOf(flange, drawn.point(line->a), flange.bends.size(), &whereA);
-    const auto b = flatOf(flange, drawn.point(line->b), flange.bends.size(), &whereB);
-    if (!a || !b || !alike(whereA, whereB)) {
-        return refuse("the line must be drawn on one flat face of the plate");
-    }
+    const core::Point2* a = &lineA;
+    const core::Point2* b = &lineB;
     const double t = flange.to - flange.from;
     const double radius = param(feature, kParamRadius, t);
     const double degrees = param(feature, kParamAngle, 90.0);
@@ -551,6 +536,9 @@ std::optional<BendWork> addPlateBend(Flange& flange, const core::Feature& featur
     if (param(feature, kParamFlip, 0.0) != 0.0) {
         swap = !swap;
     }
+    if (moving != nullptr) {
+        swap = bend.towards.x * moving->x + bend.towards.y * moving->y < 0.0;
+    }
     core::Point2 along = run;
     if (swap) {
         bend.towards = {-bend.towards.x, -bend.towards.y};
@@ -566,12 +554,6 @@ std::optional<BendWork> addPlateBend(Flange& flange, const core::Feature& featur
         }
     }
 
-    // Towards the face the line was drawn on, or the other way.
-    const std::array<double, 3> origin = whereA.inverse().apply(drawn.point(line->a));
-    bool up = std::abs(flange.frame.height(origin) - flange.to) <= std::abs(flange.frame.height(origin) - flange.from);
-    if (param(feature, kParamReverse, 0.0) != 0.0) {
-        up = !up;
-    }
     const auto in3 = [&](const core::Point2& v) {
         return std::array<double, 3>{flange.frame.x[0] * v.x + flange.frame.y[0] * v.y,
                                      flange.frame.x[1] * v.x + flange.frame.y[1] * v.y,
@@ -664,6 +646,93 @@ std::optional<BendWork> addPlateBend(Flange& flange, const core::Feature& featur
         drawing->bends.push_back({degrees, radius, up});
     }
     return work;
+}
+
+// The bends a sketched bend makes along its line: one, or for a jog two, the
+// second back the other way so that the far side ends parallel to the plate
+// and 'jog' above it. Empty, with 'reason', when it cannot be.
+std::vector<BendWork> addPlateBend(Flange& flange, const core::Feature& feature, const core::Sketch& sketch,
+                                   std::string& reason, core::FlatDrawing* drawing) {
+    const double pi = std::acos(-1.0);
+    const auto refuse = [&](const char* why) {
+        reason = why;
+        return std::vector<BendWork>{};
+    };
+    if (flange.section || flange.plate.empty()) {
+        return refuse("only a flat plate can be bent along a line; a sheet drawn from its edge gets its bends "
+                      "from its sketch");
+    }
+    const core::SketchLine* line = nullptr;
+    for (const core::SketchLine& each : sketch.lines) {
+        if (!each.construction && line == nullptr) {
+            line = &each;
+        }
+    }
+    if (line == nullptr || std::hypot(line->b.x - line->a.x, line->b.y - line->a.y) < 1e-9) {
+        return refuse("its sketch needs one straight line to bend along");
+    }
+    // The line in the flat plate.
+    const core::SketchFrame drawn = core::frameOf(sketch);
+    core::Transform whereA, whereB;
+    const auto a = flatOf(flange, drawn.point(line->a), flange.bends.size(), &whereA);
+    const auto b = flatOf(flange, drawn.point(line->b), flange.bends.size(), &whereB);
+    if (!a || !b || !alike(whereA, whereB)) {
+        return refuse("the line must be drawn on one flat face of the plate");
+    }
+    // Towards the face the line was drawn on, or the other way.
+    const std::array<double, 3> origin = whereA.inverse().apply(drawn.point(line->a));
+    bool up = std::abs(flange.frame.height(origin) - flange.to) <= std::abs(flange.frame.height(origin) - flange.from);
+    if (param(feature, kParamReverse, 0.0) != 0.0) {
+        up = !up;
+    }
+    const double jog = param(feature, kParamJog, 0.0);
+    if (jog <= 0.0) {
+        const auto one = bendPlateAt(flange, feature, *a, *b, up, nullptr, reason, drawing);
+        return one ? std::vector<BendWork>{*one} : std::vector<BendWork>{};
+    }
+    // A jog: up by the angle, a straight piece, and back down by the angle.
+    // The same face ends 'jog' higher: the two bends lift it by
+    // (2 r + t)(1 - cos) and the straight piece by its length times sin.
+    const double t = flange.to - flange.from;
+    const double radius = param(feature, kParamRadius, t);
+    const double degrees = param(feature, kParamAngle, 90.0);
+    if (radius < 0.0 || degrees <= 0.5 || degrees >= 179.5) {
+        return refuse("the angle must be between 0 and 180 degrees and the radius not negative");
+    }
+    const double angle = degrees * pi / 180.0;
+    const double straight = (jog - (2.0 * radius + t) * (1.0 - std::cos(angle))) / std::sin(angle);
+    if (straight < -1e-9) {
+        return refuse("the offset is too small for this radius and angle: the two bends alone lift the sheet more");
+    }
+    const double allowance = angle * (radius + param(*flange.feature, kParamKFactor, 0.44) * t);
+    const Flange before = flange;
+    const std::size_t lines = drawing != nullptr ? drawing->bendLines.size() : 0;
+    const std::size_t notes = drawing != nullptr ? drawing->bends.size() : 0;
+    const auto undo = [&] {
+        flange = before;
+        if (drawing != nullptr) {
+            drawing->bendLines.resize(lines);
+            drawing->bends.resize(notes);
+        }
+        return std::vector<BendWork>{};
+    };
+    const auto first = bendPlateAt(flange, feature, *a, *b, up, nullptr, reason, drawing);
+    if (!first) {
+        return undo();
+    }
+    const core::Point2 towards = flange.bends.back().towards;
+    const double step = allowance + std::max(straight, 0.0);
+    const core::Point2 a2{a->x + towards.x * step, a->y + towards.y * step};
+    const core::Point2 b2{b->x + towards.x * step, b->y + towards.y * step};
+    const auto second = bendPlateAt(flange, feature, a2, b2, !up, &towards, reason, drawing);
+    if (!second) {
+        if (reason == "the line does not cross the plate" ||
+            reason.rfind("the line must cross", 0) == 0) {
+            reason = "the jog does not fit: its second bend falls off the plate or where its sides are not straight";
+        }
+        return undo();
+    }
+    return {*first, *second};
 }
 
 // For a sheet drawn from its edge: its flat outline (a rectangle, the flat
@@ -1771,11 +1840,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 continue;
             }
             std::string reason;
-            const auto work = addPlateBend(*flange, feature, sketchOf(*sketchFeature), reason, nullptr);
-            if (!work) {
+            const std::vector<BendWork> works = addPlateBend(*flange, feature, sketchOf(*sketchFeature), reason, nullptr);
+            if (works.empty()) {
                 fail(reason);
                 continue;
             }
+            bool bent = true, clear = true;
+            for (const BendWork& each : works) {
+            const BendWork* work = &each;
             // The body is cut at the two edges of the bend: what stays, and
             // what moves; the strip between them gives way to the bend.
             const double far = 1e4;
@@ -1801,14 +1873,20 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 whole = kernel.fuse(whole, moved);
             }
             if (whole.isNull() || moved.isNull()) {
-                fail(kernel.isExact() ? "the kernel could not bend the plate" : noKernel);
-                continue;
+                bent = false;
+                break;
             }
             const double apart = kernel.volume(staying) + kernel.volume(bend) + kernel.volume(moved);
             if (kernel.isExact() && kernel.volume(whole) < apart - std::max(apart * 1e-6, 1e-3)) {
-                fail("the bent side runs into the sheet: it is made, but the part cannot be bent like this");
+                clear = false;
             }
             result.shape = whole;
+            }
+            if (!bent) {
+                fail(kernel.isExact() ? "the kernel could not bend the plate" : noKernel);
+            } else if (!clear) {
+                fail("the bent side runs into the sheet: it is made, but the part cannot be bent like this");
+            }
             continue;
         }
 
