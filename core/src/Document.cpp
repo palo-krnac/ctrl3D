@@ -165,6 +165,8 @@ bool Document::removeComponent(ComponentId id) {
         return false;
     }
     m_components.erase(m_components.begin() + static_cast<std::ptrdiff_t>(*index));
+    // Its joints go with it.
+    std::erase_if(m_joints, [id](const Joint& joint) { return joint.base == id || joint.moving == id; });
     m_modified = true;
     return true;
 }
@@ -177,6 +179,8 @@ bool Document::setComponent(ComponentId id, Component component) {
     component.id = id;
     if (!(m_components[*index] == component)) {
         m_components[*index] = std::move(component);
+        // What hangs on it by a joint follows; what a joint moves stays put.
+        applyJoints(m_components, m_joints);
         m_modified = true;
     }
     return true;
