@@ -2764,6 +2764,19 @@ void MainWindow::updateProperties() {
             });
         });
     };
+    // A length that may be zero.
+    const auto gapRow = [&](const QString& label, const char* key) {
+        QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, 0.0), parent, true);
+        spin->setRange(0.0, 100000.0);
+        spin->setValue(paramOr(*feature, key, 0.0));
+        m_properties->addRow(label, spin);
+        const std::string name = key;
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id, name](double value) {
+            later([this, id, name, value] {
+                execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, name, value));
+            });
+        });
+    };
     const auto flagRow = [&](const QString& label, const char* key) {
         auto* box = new QCheckBox(label, parent);
         box->setChecked(paramOr(*feature, key, 0.0) != 0.0);
@@ -2852,8 +2865,10 @@ void MainWindow::updateProperties() {
             numberRow(tr("Height:"), ctrl3d::geom::kParamHeight, 20.0);
             numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 90.0, false);
             numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
-            flagRow(tr("To the other side of the plate"), ctrl3d::geom::kParamReverse);
-            note(tr("The height is measured outside, from the far face of the plate to the end of the wall."));
+            flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
+            gapRow(tr("Gap at one end:"), ctrl3d::geom::kParamStart);
+            gapRow(tr("Gap at the other end:"), ctrl3d::geom::kParamEnd);
+            note(tr("The height is measured outside, from the far face of what the wall stands on to its end."));
             break;
         case FeatureType::FlatPattern:
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
@@ -6503,11 +6518,12 @@ void MainWindow::addEdgeFlange() {
                                     "several edges can be chosen at once."), 9000);
         return;
     }
-    // Every chosen edge must be a straight outer edge of the plate.
-    const ctrl3d::core::SketchFrame frame = ctrl3d::core::frameOf(*baseSketch->sketch);
-    const std::vector<ctrl3d::core::Profile> plate = ctrl3d::core::findProfiles(*baseSketch->sketch);
+    // Every chosen edge must be one a wall can stand on: a straight outer
+    // edge of the plate, or the free end of a wall.
+    (void)baseSketch;
+    const std::vector<ctrl3d::geom::SheetEdge> candidates = ctrl3d::geom::sheetEdgesOf(m_document);
     struct Picked {
-        ctrl3d::core::Point2 a, b;
+        ctrl3d::geom::SheetEdge edge;
         double side = 0.0;
     };
     std::vector<Picked> picked;
@@ -6517,39 +6533,34 @@ void MainWindow::addEdgeFlange() {
         }
         const std::vector<float>& line = mesh.edges[static_cast<std::size_t>(edge)];
         const std::size_t last = line.size() - 3;
-        const std::array<double, 3> p = {line[0], line[1], line[2]};
-        const std::array<double, 3> q = {line[last], line[last + 1], line[last + 2]};
-        Picked one;
-        one.a = frame.project(p);
-        one.b = frame.project(q);
-        one.side = frame.height(p);
-        bool found = std::abs(frame.height(q) - one.side) < 1e-3;
-        // Straight: every point of the edge lies on the line between its ends.
-        const double length = std::hypot(one.b.x - one.a.x, one.b.y - one.a.y);
-        for (std::size_t i = 3; found && i < last; i += 3) {
-            const ctrl3d::core::Point2 m = frame.project({line[i], line[i + 1], line[i + 2]});
-            found = length > 1e-6 &&
-                    std::abs((m.x - one.a.x) * (one.b.y - one.a.y) - (m.y - one.a.y) * (one.b.x - one.a.x)) / length < 1e-3;
-        }
-        bool onPlate = false;
-        for (const ctrl3d::core::Profile& profile : plate) {
-            if (const auto index = ctrl3d::core::plateEdge(profile.outer, one.a, one.b)) {
-                // The very edge, not just one near it.
-                const ctrl3d::core::Point2& u = profile.outer.points[*index];
-                const ctrl3d::core::Point2& v = profile.outer.points[(*index + 1) % profile.outer.points.size()];
-                const double off = std::min(std::hypot(u.x - one.a.x, u.y - one.a.y) + std::hypot(v.x - one.b.x, v.y - one.b.y),
-                                            std::hypot(u.x - one.b.x, u.y - one.b.y) + std::hypot(v.x - one.a.x, v.y - one.a.y));
-                onPlate = onPlate || off < 0.01;
+        const QVector3D p(line[0], line[1], line[2]);
+        const QVector3D q(line[last], line[last + 1], line[last + 2]);
+        for (const ctrl3d::geom::SheetEdge& candidate : candidates) {
+            const QVector3D up(static_cast<float>(candidate.up[0]), static_cast<float>(candidate.up[1]),
+                               static_cast<float>(candidate.up[2]));
+            const QVector3D a(static_cast<float>(candidate.a[0]), static_cast<float>(candidate.a[1]),
+                              static_cast<float>(candidate.a[2]));
+            const QVector3D b(static_cast<float>(candidate.b[0]), static_cast<float>(candidate.b[1]),
+                              static_cast<float>(candidate.b[2]));
+            bool taken = false;
+            for (int face = 0; face < 2 && !taken; ++face) {
+                const QVector3D lift = up * static_cast<float>(face == 0 ? 0.0 : candidate.thickness);
+                const float off = std::min((p - a - lift).length() + (q - b - lift).length(),
+                                           (p - b - lift).length() + (q - a - lift).length());
+                if (off < 0.02f) {
+                    picked.push_back({candidate, face == 0 ? candidate.lowerSide : candidate.upperSide});
+                    taken = true;
+                }
             }
-        }
-        if (found && onPlate) {
-            picked.push_back(one);
+            if (taken) {
+                break;
+            }
         }
     }
     if (picked.empty()) {
-        statusBar()->showMessage(tr("The chosen edge is not a straight outer edge of the plate. A wall can stand on "
-                                    "a whole straight side of the plate's outline; not on a round one, on a hole or "
-                                    "on another wall."), 10000);
+        statusBar()->showMessage(tr("A wall cannot stand on the chosen edge. It can stand on a straight outer side "
+                                    "of the plate or on the long edge at the free end of another wall; not on a "
+                                    "round edge, on a hole or on the side of a wall."), 10000);
         return;
     }
     const double thickness = paramOr(*base, ctrl3d::geom::kParamThickness, 2.0);
@@ -6569,9 +6580,18 @@ void MainWindow::addEdgeFlange() {
     radius->setRange(0.0, 10000.0);
     radius->setValue(thickness);
     form->addRow(tr("Bend radius:"), radius);
-    auto* reverse = new QCheckBox(tr("To the other side of the plate"), &dialog);
+    auto* reverse = new QCheckBox(tr("To the other side"), &dialog);
     form->addRow(reverse);
-    auto* hint = new QLabel(tr("The height is measured outside, from the far face of the plate to the end of the wall."),
+    auto* gapStart = new LengthSpin(&dialog);
+    gapStart->setRange(0.0, 100000.0);
+    gapStart->setValue(0.0);
+    form->addRow(tr("Gap at one end:"), gapStart);
+    auto* gapEnd = new LengthSpin(&dialog);
+    gapEnd->setRange(0.0, 100000.0);
+    gapEnd->setValue(0.0);
+    form->addRow(tr("Gap at the other end:"), gapEnd);
+    auto* hint = new QLabel(tr("The height is measured outside, from the far face of what the wall stands on to "
+                               "its end. The gaps make the wall narrower than its edge."),
                             &dialog);
     hint->setWordWrap(true);
     form->addRow(hint);
@@ -6585,10 +6605,21 @@ void MainWindow::addEdgeFlange() {
     QSettings().setValue(QStringLiteral("sheet/edgeFlangeHeight"), height->value());
     FeatureId lastId = 0;
     for (const Picked& one : picked) {
-        std::map<std::string, double> params = {{ctrl3d::geom::kParamEdgeAx, one.a.x},
-                                                {ctrl3d::geom::kParamEdgeAy, one.a.y},
-                                                {ctrl3d::geom::kParamEdgeBx, one.b.x},
-                                                {ctrl3d::geom::kParamEdgeBy, one.b.y},
+        const double length = std::sqrt((one.edge.b[0] - one.edge.a[0]) * (one.edge.b[0] - one.edge.a[0]) +
+                                        (one.edge.b[1] - one.edge.a[1]) * (one.edge.b[1] - one.edge.a[1]) +
+                                        (one.edge.b[2] - one.edge.a[2]) * (one.edge.b[2] - one.edge.a[2]));
+        if (gapStart->value() + gapEnd->value() >= length - 1e-6) {
+            statusBar()->showMessage(tr("The gaps are as long as the edge (%1 %2): nothing of the wall is left. "
+                                        "Make them smaller.").arg(Units::format(length), Units::suffix()), 10000);
+            continue;
+        }
+        std::map<std::string, double> params = {{ctrl3d::geom::kParamEdgeAx, one.edge.a2.x},
+                                                {ctrl3d::geom::kParamEdgeAy, one.edge.a2.y},
+                                                {ctrl3d::geom::kParamEdgeBx, one.edge.b2.x},
+                                                {ctrl3d::geom::kParamEdgeBy, one.edge.b2.y},
+                                                {ctrl3d::geom::kParamParent, static_cast<double>(one.edge.parent)},
+                                                {ctrl3d::geom::kParamStart, gapStart->value()},
+                                                {ctrl3d::geom::kParamEnd, gapEnd->value()},
                                                 {ctrl3d::geom::kParamSide, one.side},
                                                 {ctrl3d::geom::kParamHeight, height->value()},
                                                 {ctrl3d::geom::kParamAngle, angle->value()},
@@ -6598,6 +6629,9 @@ void MainWindow::addEdgeFlange() {
         ctrl3d::core::AddFeatureCommand* added = command.get();
         m_history.execute(m_document, std::move(command));
         lastId = added->featureId();
+    }
+    if (lastId == 0) {
+        return;
     }
     m_viewport->clearSelection();
     hideContextBar();

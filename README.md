@@ -128,7 +128,9 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Príruba na hrane** pridá na platňu stenu so skutočným ohybom: klikni na rovnú vonkajšiu hranu platne (so Shiftom aj na viac hrán), potom na **Príruba na hrane** a zadaj výšku steny, uhol (predvolene 90°) a vnútorný polomer ohybu. Výška sa meria zvonka, od vzdialenejšej plochy platne po koniec steny. Stena vyrastie z tej strany platne, na ktorej je kliknutá hrana; voľba **Na druhú stranu platne** ju otočí. Hodnoty sa dajú zmeniť v paneli Parametre. Rozvin aj DXF obsahujú steny rozložené do roviny a čiary ohybov. Druhá Základná príruba pri platni ohyb nespraví (vznikne ostrý roh), na stenu z platne je určená táto funkcia.
 
-Obmedzenia príruby na hrane: stena zaberá celú rovnú stranu obrysu platne (nie časť hrany, nie oblú hranu ani otvor), nedá sa postaviť na inú stenu a rohy medzi susednými stenami ostávajú otvorené, bez odľahčení. Otvory vyrezané do steny sa do rozvinu neprenášajú; otvory v platni áno.
+**Stena na stene a užšia stena.** Príruba na hrane sa dá postaviť aj na dlhú hranu voľného konca inej steny: tak vznikne tvar Z, vrátený okraj alebo lem. Kliknutá hrana určí, na ktorú stranu stena pôjde (vonkajšia hrana von, vnútorná naspäť nad plech). **Medzera na jednom konci** a **Medzera na druhom konci** spravia stenu užšiu než jej hrana, napríklad jazýček v strede strany. Rozvin a DXF s tým počítajú.
+
+Obmedzenia príruby na hrane: na jednej hrane môže stáť jedna stena, nedá sa postaviť na oblú hranu, na otvor ani na bočnú hranu steny, rohy medzi susednými stenami ostávajú otvorené, bez odľahčení, a program nekontroluje, či stena po ohnutí nenarazí do iného miesta plechu. Otvory vyrezané do steny sa do rozvinu neprenášajú; otvory v platni áno.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 

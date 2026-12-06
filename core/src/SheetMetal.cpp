@@ -302,4 +302,35 @@ void addFlatFlange(Loop& outer, std::size_t index, double width, double allowanc
     }
 }
 
+void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
+                  double allowance, FlatDrawing* drawing) {
+    if (index >= outer.points.size()) {
+        return;
+    }
+    const auto distance = [](const Point2& p, const Point2& q) { return std::hypot(p.x - q.x, p.y - q.y); };
+    const Point2 p = outer.points[index];
+    const Point2 q = outer.points[(index + 1) % outer.points.size()];
+    if (distance(p, a) > distance(p, b)) {
+        std::swap(a, b);  // 'a' is the end nearer the start of the side
+    }
+    const auto moved = [&](const Point2& from, double by) { return Point2{from.x + out.x * by, from.y + out.y * by}; };
+    std::vector<Point2> added;
+    if (distance(p, a) > 1e-9) {
+        added.push_back(a);
+    }
+    added.push_back(moved(a, width));
+    added.push_back(moved(b, width));
+    if (distance(q, b) > 1e-9) {
+        added.push_back(b);
+    }
+    if (outer.edges.empty()) {
+        outer.edges.assign(outer.points.size(), LoopEdge{});
+    }
+    outer.points.insert(outer.points.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.begin(), added.end());
+    outer.edges.insert(outer.edges.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.size(), LoopEdge{});
+    if (drawing != nullptr) {
+        drawing->bendLines.push_back({moved(a, allowance / 2.0), moved(b, allowance / 2.0)});
+    }
+}
+
 }  // namespace ctrl3d::core

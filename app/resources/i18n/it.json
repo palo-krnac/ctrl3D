@@ -795,9 +795,13 @@
  "For example 1 moves both alike, -1 against each other.": "Per esempio 1 muove entrambi allo stesso modo, -1 l'uno contro l'altro.",
  "Edge Flange": "Flangia sul bordo",
  "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Una parete piegata da un bordo della piastra, con una piega vera. Fare prima clic su un bordo esterno rettilineo della piastra.",
- "To the other side of the plate": "Verso l'altro lato della piastra",
- "The height is measured outside, from the far face of the plate to the end of the wall.": "L'altezza si misura all'esterno, dalla faccia più lontana della piastra all'estremità della parete.",
  "An edge flange stands on a flat plate: draw the closed outline of the plate and make it with Base Flange first. A sheet drawn from its edge gets more walls by adding lines to its sketch.": "Una flangia sul bordo poggia su una piastra piana: disegnare il contorno chiuso della piastra e crearla prima con Flangia di base. Una lamiera disegnata di taglio riceve altre pareti aggiungendo linee al suo schizzo.",
  "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Fare prima clic su un bordo esterno rettilineo della piastra, poi su Flangia sul bordo. Con Maiusc si possono scegliere più bordi insieme.",
- "The chosen edge is not a straight outer edge of the plate. A wall can stand on a whole straight side of the plate's outline; not on a round one, on a hole or on another wall.": "Il bordo scelto non è un bordo esterno rettilineo della piastra. Una parete può poggiare su un intero lato rettilineo del contorno della piastra; non su uno curvo, su un foro o su un'altra parete."
+ "To the other side": "Verso l'altro lato",
+ "Gap at one end:": "Spazio a un'estremità:",
+ "Gap at the other end:": "Spazio all'altra estremità:",
+ "The height is measured outside, from the far face of what the wall stands on to its end.": "L'altezza si misura all'esterno, dalla faccia più lontana di ciò su cui poggia la parete fino alla sua estremità.",
+ "A wall cannot stand on the chosen edge. It can stand on a straight outer side of the plate or on the long edge at the free end of another wall; not on a round edge, on a hole or on the side of a wall.": "Sul bordo scelto non può poggiare una parete. Può poggiare su un lato esterno rettilineo della piastra o sul bordo lungo dell'estremità libera di un'altra parete; non su un bordo curvo, su un foro o sul fianco di una parete.",
+ "The height is measured outside, from the far face of what the wall stands on to its end. The gaps make the wall narrower than its edge.": "L'altezza si misura all'esterno, dalla faccia più lontana di ciò su cui poggia la parete fino alla sua estremità. Gli spazi rendono la parete più stretta del suo bordo.",
+ "The gaps are as long as the edge (%1 %2): nothing of the wall is left. Make them smaller.": "Gli spazi sono lunghi quanto il bordo (%1 %2): della parete non resta nulla. Ridurli."
 }
