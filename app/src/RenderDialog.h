@@ -47,6 +47,7 @@ private:
     QComboBox* m_size = nullptr;
     QCheckBox* m_floor = nullptr;
     QCheckBox* m_perspective = nullptr;
+    QCheckBox* m_smooth = nullptr;
     QLabel* m_picture = nullptr;
     QProgressBar* m_progress = nullptr;
     QPushButton* m_render = nullptr;
@@ -61,6 +62,8 @@ private:
     std::vector<std::uint32_t> m_pixels;
     int m_done = 0;
     int m_shown = -1;
+    int m_pictureVersion = 0;  // goes up with every picture the worker makes
+    int m_shownVersion = 0;
     int m_wanted = 0;
     int m_width = 0;
     int m_height = 0;
