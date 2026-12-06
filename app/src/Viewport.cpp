@@ -1774,6 +1774,15 @@ std::optional<Sketch> Viewport::selectedFacePlane() const {
 // ---------------------------------------------------------------------------
 // Projection
 
+ctrl3d::view::Camera Viewport::cameraFor(int pictureWidth, int pictureHeight) const {
+    const float factor = std::min(static_cast<float>(pictureWidth) / static_cast<float>(std::max(width(), 1)),
+                                  static_cast<float>(pictureHeight) / static_cast<float>(std::max(height(), 1)));
+    ctrl3d::view::Camera cam = camera(factor);
+    cam.cx = static_cast<float>(pictureWidth) / 2.0f + static_cast<float>(m_pan.x()) * factor;
+    cam.cy = static_cast<float>(pictureHeight) / 2.0f + static_cast<float>(m_pan.y()) * factor;
+    return cam;
+}
+
 ctrl3d::view::Camera Viewport::camera(float factor) const {
     ctrl3d::view::Camera cam;
     const QMatrix3x3 m = m_rotation.toRotationMatrix();
