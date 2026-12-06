@@ -20,6 +20,7 @@ add_executable(ctrl3d_tests
   test_mcp.cpp
   test_measure.cpp
   test_raster.cpp
+  test_render.cpp
   test_sketch.cpp
   test_sheetmetal.cpp
   test_solver.cpp

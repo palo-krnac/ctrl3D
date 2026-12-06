@@ -1,7 +1,9 @@
 add_library(ctrl3d_view STATIC
   src/Raster.cpp
+  src/PathTracer.cpp
 )
 add_library(ctrl3d::view ALIAS ctrl3d_view)
 
 target_include_directories(ctrl3d_view PUBLIC include)
-target_link_libraries(ctrl3d_view PUBLIC ctrl3d::geom)
+find_package(Threads REQUIRED)
+target_link_libraries(ctrl3d_view PUBLIC ctrl3d::geom PRIVATE Threads::Threads)
