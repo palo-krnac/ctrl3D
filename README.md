@@ -317,7 +317,7 @@ Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktor�
 
 Kĺby sa dajú radiť za sebou: komponent, ktorým hýbe jeden kĺb, môže byť základňou ďalšieho, takže z článkov vznikne rameno a pohyb ramena v pleci nesie lakeť aj zápästie. Jedným komponentom hýbe najviac jeden kĺb a kĺby nemôžu ísť dokola. Polohu komponentu na kĺbe určuje kĺb, nie väzby. Kĺby sa ukladajú so zostavou; cez MCP ich vie pridať a nastavovať aj program zvonka (`add_joint`, `set_joints`), čo je základ pre robotiku.
 
-Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, pohyb medzi pózami je len rovnomerný (bez rozbehu a dobehu, bez časovej osi na úpravu) a rameno sa dá poslať len do bodu, nie do bodu s danou orientáciou koncového článku.
+Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, pohyb medzi pózami nemá časovú os na úpravu a rameno sa dá poslať len do bodu, nie do bodu s danou orientáciou koncového článku.
 
 ### Kolízie
 
@@ -325,11 +325,13 @@ Kým sa kĺby hýbu (posúvač, ťahanie myšou, Prehrať, Prehrať pohyb), prog
 
 **Vyhodnotenie → Prieniky** skontroluje celú zostavu tak, ako stojí: vypíše všetky dvojice komponentov, ktoré do seba zasahujú, a ukáže ich načerveno. Cez MCP to isté vracia `collisions`.
 
-Kontrola pracuje so sieťou trojuholníkov, ktorou je zostava zobrazená. Plochy, ktoré sa len dotýkajú, a valcové plochy, ktoré do seba pasujú, sa nepočítajú; preto sa nepočíta ani veľmi plytký prienik (zhruba do 0,15 % veľkosti dielov pri strednej kvalite zobrazenia). Program kolíziu ukáže, pohyb pri nej nezastaví.
+Kontrola pracuje so sieťou trojuholníkov, ktorou je zostava zobrazená. Plochy, ktoré sa len dotýkajú, a valcové plochy, ktoré do seba pasujú, sa nepočítajú; preto sa nepočíta ani veľmi plytký prienik (zhruba do 0,15 % veľkosti dielov pri strednej kvalite zobrazenia). 
+
+**Zastaviť pri kolízii** (karta Pohyb): kĺb, ktorým hýbeš ručne (posúvač, myš, ťahanie ramena), ide len potiaľ, kým do ničoho nenarazí, a zastane tesne pred dotykom; cesta sa prechádza po malých krokoch, takže rýchly pohyb ruky prekážku nepreskočí. Ak už komponent v niečom stojí, dá sa z toho vytiahnuť. Prehrávaný pohyb sa nezastavuje, kolíziu len ukáže.
 
 ### Pózy a prehratie pohybu
 
-**Uložiť pózu** (karta Pohyb) si zapamätá, kde kĺby práve stoja. Pózy sú v strome pod **Pózy** a za sebou tvoria pohyb: nastav kĺby, ulož pózu, pohni nimi, ulož ďalšiu. **Prehrať pohyb** prejde cez pózy od prvej po poslednú, medzi dvoma pózami ide každý kĺb rovnomerne; po skončení sa kĺby vrátia tam, kde boli. Po kliknutí na pózu sa v paneli Parametre dá zmeniť jej názov a čas na dosiahnutie z predošlej pózy, prejsť do nej (aj dvojklikom v strome) alebo do nej prevziať terajšie hodnoty kĺbov; Delete ju zmaže. Cez MCP: `save_pose`, `go_to_pose` (póza alebo čas v pohybe), `remove_pose`.
+**Uložiť pózu** (karta Pohyb) si zapamätá, kde kĺby práve stoja. Pózy sú v strome pod **Pózy** a za sebou tvoria pohyb: nastav kĺby, ulož pózu, pohni nimi, ulož ďalšiu. **Prehrať pohyb** prejde cez pózy od prvej po poslednú, medzi dvoma pózami sa každý kĺb plynulo rozbehne a plynulo dobehne; po skončení sa kĺby vrátia tam, kde boli. Po kliknutí na pózu sa v paneli Parametre dá zmeniť jej názov a čas na dosiahnutie z predošlej pózy, prejsť do nej (aj dvojklikom v strome), posunúť ju v poradí **Skôr** alebo **Neskôr**, alebo do nej prevziať terajšie hodnoty kĺbov; Delete ju zmaže. Cez MCP: `save_pose`, `go_to_pose` (póza alebo čas v pohybe), `remove_pose`.
 
 **Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty ako telesá na svojich miestach do jedného súboru. Názvy komponentov a štruktúra podzostáv sa do STEP zatiaľ neprenášajú.
 

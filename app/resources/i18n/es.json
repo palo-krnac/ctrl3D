@@ -776,5 +776,10 @@
  "Interference is checked in an assembly.": "La interferencia se comprueba en un ensamblaje.",
  "No components run into each other.": "Ningún componente atraviesa a otro.",
  "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Componentes que se atraviesan (en rojo): %1.\n\n%2\n\nLas caras que solo se tocan y las caras redondas que encajan no se cuentan.",
- "%1 – %2": "%1 – %2"
+ "%1 – %2": "%1 – %2",
+ "Stop at Collision": "Detener en colisión",
+ "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "Una articulación movida a mano (deslizador, ratón) avanza solo hasta donde no choca con nada. Requiere Colisiones activado; el movimiento reproducido no se detiene.",
+ "Stopped at a collision: %1 – %2": "Detenido en una colisión: %1 – %2",
+ "Earlier": "Antes",
+ "Later": "Después"
 }

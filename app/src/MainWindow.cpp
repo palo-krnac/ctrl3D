@@ -577,6 +577,17 @@ QWidget* MainWindow::buildRibbon() {
             }
         });
         assembly->addAction(collisions);
+        QAction* stop = makeAction(QStringLiteral("assembly-collision-stop"), "collision-stop", tr("Stop at Collision"),
+                                   tr("A joint moved by hand (slider, mouse) goes only as far as nothing is hit. "
+                                      "Needs Collisions on; played motion is not stopped."));
+        stop->setCheckable(true);
+        m_collisionStop = QSettings().value(QStringLiteral("motion/stopAtCollision"), false).toBool();
+        stop->setChecked(m_collisionStop);
+        connect(stop, &QAction::toggled, this, [this](bool on) {
+            m_collisionStop = on;
+            QSettings().setValue(QStringLiteral("motion/stopAtCollision"), on);
+        });
+        assembly->addAction(stop);
     }
     assembly = assemblyBar;
     assembly->addSeparator();
@@ -1832,9 +1843,71 @@ void MainWindow::showCollisions(std::vector<ctrl3d::geom::CollisionPair> pairs) 
 
 void MainWindow::checkCollisions(const std::vector<ctrl3d::core::Component>& now,
                                  const std::vector<ctrl3d::core::Component>& shown, bool everything) {
+    (void)shown;  // the view has the components where 'm_jointShown' or the document says
+    showCollisions(collisionsAt(now, everything));
+}
+
+// The joints between 'from' and 'to' that go as far towards 'to' as can be
+// gone without hitting anything: 'to' itself when nothing is hit there, or
+// when 'from' already stands in something (then stopping would only trap it).
+std::vector<ctrl3d::core::Joint> MainWindow::clearOfCollision(const std::vector<ctrl3d::core::Joint>& from,
+                                                              std::vector<ctrl3d::core::Joint> to) {
+    if (!m_collisionStop || !m_collisionCheck || from.size() != to.size()) {
+        return to;
+    }
+    const auto hits = [&](const std::vector<ctrl3d::core::Joint>& joints) {
+        std::vector<ctrl3d::core::Component> components = m_document.components();
+        ctrl3d::core::applyJoints(components, joints);
+        return collisionsAt(components);
+    };
+    if (!hits(from).empty()) {
+        return to;
+    }
+    const auto between = [&](double part) {
+        std::vector<ctrl3d::core::Joint> joints = to;
+        for (std::size_t i = 0; i < joints.size(); ++i) {
+            joints[i].value = from[i].value + (to[i].value - from[i].value) * part;
+        }
+        return joints;
+    };
+    // The way there is walked in small steps (about 3 degrees or millimetres),
+    // so that a quick move of the hand does not jump over what is in the way.
+    double furthest = 0.0;
+    for (std::size_t i = 0; i < to.size(); ++i) {
+        furthest = std::max(furthest, std::abs(to[i].value - from[i].value));
+    }
+    const int steps = std::clamp(static_cast<int>(std::ceil(furthest / 3.0)), 1, 40);
+    double clear = 0.0, blocked = 1.0;
+    std::vector<ctrl3d::geom::CollisionPair> ahead;
+    for (int step = 1; step <= steps && ahead.empty(); ++step) {
+        ahead = hits(between(static_cast<double>(step) / steps));
+        if (ahead.empty()) {
+            clear = static_cast<double>(step) / steps;
+        } else {
+            blocked = static_cast<double>(step) / steps;
+        }
+    }
+    if (ahead.empty()) {
+        return to;
+    }
+    for (int step = 0; step < 6; ++step) {
+        const double middle = (clear + blocked) / 2.0;
+        (hits(between(middle)).empty() ? clear : blocked) = middle;
+    }
+    const auto nameOf = [&](ctrl3d::core::ComponentId id) {
+        const ctrl3d::core::Component* component = m_document.findComponent(id);
+        return component != nullptr ? QString::fromStdString(component->name) : tr("?");
+    };
+    statusBar()->showMessage(tr("Stopped at a collision: %1 – %2").arg(nameOf(ahead.front().a), nameOf(ahead.front().b)),
+                             4000);
+    return between(clear);
+}
+
+std::vector<ctrl3d::geom::CollisionPair> MainWindow::collisionsAt(const std::vector<ctrl3d::core::Component>& now,
+                                                                  bool everything) {
+    const std::vector<ctrl3d::core::Component>& shown = m_jointShown.empty() ? m_document.components() : m_jointShown;
     if (!isAssembly() || (!everything && (!m_collisionCheck || m_document.joints().empty()))) {
-        showCollisions({});
-        return;
+        return {};
     }
     // Another assembly, or other components in this one: start afresh.
     std::string key;
@@ -1855,8 +1928,8 @@ void MainWindow::checkCollisions(const std::vector<ctrl3d::core::Component>& now
             fitted.push_back({joint.base, joint.moving});
         }
     }
-    showCollisions(m_collisions.check(m_viewport->mesh(), m_assemblyParts, shown, now, movers, fitted,
-                                      m_settings.meshQuality().relativeDeflection));
+    return m_collisions.check(m_viewport->mesh(), m_assemblyParts, shown, now, movers, fitted,
+                              m_settings.meshQuality().relativeDeflection);
 }
 
 // Evaluate > Interference: every pair of components that run into each other, as they stand.
@@ -3515,7 +3588,10 @@ void MainWindow::showComponents(const std::vector<ctrl3d::core::Component>& now,
     shown = now;
 }
 
-void MainWindow::previewJoints(const std::vector<ctrl3d::core::Joint>& joints) {
+void MainWindow::previewJoints(std::vector<ctrl3d::core::Joint> joints, bool held) {
+    if (held) {
+        joints = clearOfCollision(m_jointPreview.empty() ? m_document.joints() : m_jointPreview, std::move(joints));
+    }
     if (m_jointShown.empty()) {
         m_jointShown = m_document.components();
     }
@@ -3539,9 +3615,20 @@ void MainWindow::setJointValue(ctrl3d::core::JointId id, double value, bool comm
         return;
     }
     if (!commit) {
-        previewJoints(joints);
+        previewJoints(joints, true);
+        // The field shows where the joint really is, which is short of the
+        // slider when something stood in the way.
+        if (m_jointSpin && m_jointSlider && m_jointSlider->property("joint").toULongLong() == id) {
+            for (const ctrl3d::core::Joint& each : m_jointPreview) {
+                if (each.id == id) {
+                    const QSignalBlocker quiet(m_jointSpin);
+                    m_jointSpin->setValue(each.value);
+                }
+            }
+        }
         return;
     }
+    joints = clearOfCollision(m_jointPreview.empty() ? m_document.joints() : m_jointPreview, std::move(joints));
     if (joints == m_document.joints()) {
         if (!m_jointShown.empty() && m_jointShown != m_document.components()) {
             previewJoints(joints);  // the view was moved and came back
@@ -3910,7 +3997,8 @@ void MainWindow::dragComponent(const QVector3D& offset) {
                                  {static_cast<double>(target.x()), static_cast<double>(target.y()),
                                   static_cast<double>(target.z())},
                                  0.02, 40);
-        previewJoints(std::vector<ctrl3d::core::Joint>(m_reachJoints));
+        previewJoints(std::vector<ctrl3d::core::Joint>(m_reachJoints), true);
+        m_reachJoints = m_jointPreview;  // go on from where it was let through
         // The slider on show follows its joint.
         if (m_jointSlider) {
             for (const ctrl3d::core::Joint& joint : m_reachJoints) {
@@ -4358,6 +4446,34 @@ void MainWindow::componentProperties() {
                 note(tr("%1: %2 %3").arg(QString::fromStdString(joint->name)).arg(value, 0, 'f', 1)
                          .arg(joint->type == ctrl3d::core::Joint::Type::Revolute ? tr("°") : tr("mm")));
             }
+        }
+        {
+            // Earlier or later in the motion.
+            auto* row = new QWidget(parent);
+            auto* box = new QHBoxLayout(row);
+            box->setContentsMargins(0, 0, 0, 0);
+            auto* earlier = new QPushButton(tr("Earlier"), row);
+            auto* later2 = new QPushButton(tr("Later"), row);
+            earlier->setEnabled(poseId != m_document.poses().front().id);
+            later2->setEnabled(poseId != m_document.poses().back().id);
+            box->addWidget(earlier);
+            box->addWidget(later2);
+            m_properties->addRow(row);
+            const auto shift = [this, later, poseId](int by) {
+                later([this, poseId, by] {
+                    std::vector<ctrl3d::core::Pose> poses = m_document.poses();
+                    for (std::size_t i = 0; i < poses.size(); ++i) {
+                        const std::size_t other = i + static_cast<std::size_t>(by);  // wraps below zero, then out of range
+                        if (poses[i].id == poseId && other < poses.size()) {
+                            std::swap(poses[i], poses[other]);
+                            execute(std::make_unique<ctrl3d::core::SetPosesCommand>(std::move(poses), "Reorder poses"));
+                            return;
+                        }
+                    }
+                });
+            };
+            connect(earlier, &QPushButton::clicked, this, [shift] { shift(-1); });
+            connect(later2, &QPushButton::clicked, this, [shift] { shift(1); });
         }
         auto* go = new QPushButton(tr("Go to this pose"), parent);
         m_properties->addRow(go);

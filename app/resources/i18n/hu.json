@@ -776,5 +776,10 @@
  "Interference is checked in an assembly.": "Az áthatás összeállításban ellenőrizhető.",
  "No components run into each other.": "Egyetlen komponens sem hatol másikba.",
  "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Egymásba hatoló komponensek (pirossal): %1.\n\n%2\n\nA csak érintkező lapok és az illeszkedő hengeres felületek nem számítanak.",
- "%1 – %2": "%1 – %2"
+ "%1 – %2": "%1 – %2",
+ "Stop at Collision": "Megállás ütközésnél",
+ "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "A kézzel mozgatott csukló (csúszka, egér) csak addig megy, amíg semminek sem ütközik. Bekapcsolt Ütközések kell hozzá; a lejátszott mozgás nem áll meg.",
+ "Stopped at a collision: %1 – %2": "Megállt ütközésnél: %1 – %2",
+ "Earlier": "Előbbre",
+ "Later": "Hátrébb"
 }
