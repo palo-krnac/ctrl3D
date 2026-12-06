@@ -50,6 +50,9 @@
     <file alias="cut-list.svg">icons/cut-list.svg</file>
     <file alias="thread.svg">icons/thread.svg</file>
     <file alias="drive-sizing.svg">icons/drive-sizing.svg</file>
+    <file alias="joint-revolute.svg">icons/joint-revolute.svg</file>
+    <file alias="joint-prismatic.svg">icons/joint-prismatic.svg</file>
+    <file alias="player-play.svg">icons/player-play.svg</file>
     <file alias="x.svg">icons/x.svg</file>
     <file alias="file-export.svg">icons/file-export.svg</file>
     <file alias="file.svg">icons/file.svg</file>

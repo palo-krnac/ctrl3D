@@ -45,7 +45,9 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSlider>
 #include <QSplitter>
+#include <QTimer>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabBar>
@@ -190,7 +192,7 @@ MainWindow::MainWindow(QWidget* parent)
             [this](const QString& text) { statusBar()->showMessage(text); });
     connect(m_viewport, &Viewport::emptyClicked, this, [this] {
         // A click on nothing lets go of what was chosen in the tree as well.
-        if (m_activeSketch == 0 && !m_pendingMate.active) {
+        if (m_activeSketch == 0 && !m_pendingMate.active && !m_pendingJoint.active) {
             clearTreeSelection();
             statusBar()->clearMessage();
         }
@@ -202,6 +204,10 @@ MainWindow::MainWindow(QWidget* parent)
         updateConfirm();
         if (isAssembly() && m_pendingMate.active) {
             pickForMate();
+            return;
+        }
+        if (isAssembly() && m_pendingJoint.active) {
+            pickForJoint();
             return;
         }
         if (isAssembly()) {
@@ -529,6 +535,17 @@ QWidget* MainWindow::buildRibbon() {
     assemblyAction("angle", "angle", tr("Angle"),
                    tr("Mate: a given angle between the normals of two faces or between two axes"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Angle); });
+    assembly->addSeparator();
+    assemblyAction("joint-revolute", "joint-revolute", tr("Revolute Joint"),
+                   tr("Motion: a component turns about an axis of another. Click a round face "
+                      "(its axis) or a flat face (the line through its centre) of the component "
+                      "that stays, then the component that turns."),
+                   [this] { startJoint(ctrl3d::core::Joint::Type::Revolute); });
+    assemblyAction("joint-prismatic", "joint-prismatic", tr("Prismatic Joint"),
+                   tr("Motion: a component slides along a direction of another. Click a flat "
+                      "face (it slides along its normal) or a round face (along its axis) of the "
+                      "component that stays, then the component that slides."),
+                   [this] { startJoint(ctrl3d::core::Joint::Type::Prismatic); });
     assembly->addSeparator();
     assemblyAction("hide-show", "eye", tr("Hide / Show"), tr("Hide the selected "
                                                                        "components or show them again"),
@@ -1564,7 +1581,7 @@ void MainWindow::hideContextBar() {
 // face, edges, something in the sketch, a component.
 void MainWindow::showContextBar(const QPointF& position) {
     hideContextBar();
-    if (!m_settings.contextBar || m_pendingMate.active || m_viewport->measuring()) {
+    if (!m_settings.contextBar || m_pendingMate.active || m_pendingJoint.active || m_viewport->measuring()) {
         return;
     }
     using Kind = Viewport::Entity::Kind;
@@ -1744,6 +1761,13 @@ void MainWindow::rebuildModel(bool fit) {
         m_shape = {};
         m_faceComponent = std::move(built.faceComponent);
         m_assemblyParts = std::move(built.parts);
+        // The view shows the document again: a joint preview is over.
+        m_jointShown.clear();
+        m_jointPreview.clear();
+        if (m_jointTimer != nullptr) {
+            m_jointTimer->stop();
+        }
+        m_playedJoint = 0;
         m_assemblyVolume = built.volume;
         m_assemblyMass = built.massGrams;
         m_viewport->setEdgePicking(false);
@@ -2976,6 +3000,7 @@ void MainWindow::selectComponent(ctrl3d::core::ComponentId id) {
 void MainWindow::refreshComponentTree() {
     const std::vector<ctrl3d::core::ComponentId> previous = selectedComponents();
     const std::vector<ctrl3d::core::MateId> previousMates = selectedMates();
+    const std::vector<ctrl3d::core::JointId> previousJoints = selectedJoints();
     m_refreshing = true;
     m_tree->clear();
     m_items.clear();
@@ -3054,8 +3079,387 @@ void MainWindow::refreshComponentTree() {
         }
         group->setExpanded(true);
     }
+    if (!m_document.joints().empty()) {
+        auto* group = new QTreeWidgetItem(root);
+        group->setText(0, tr("Joints"));
+        group->setIcon(0, Icons::get("joint-revolute"));
+        group->setFlags(group->flags() & ~Qt::ItemIsSelectable);
+        const auto nameOf = [&](ctrl3d::core::ComponentId id) {
+            const ctrl3d::core::Component* component = m_document.findComponent(id);
+            return component != nullptr ? QString::fromStdString(component->name) : tr("?");
+        };
+        for (const ctrl3d::core::Joint& joint : m_document.joints()) {
+            auto* item = new QTreeWidgetItem(group);
+            const bool turns = joint.type == ctrl3d::core::Joint::Type::Revolute;
+            item->setText(0, (turns ? tr("Revolute %1°: %2 – %3") : tr("Prismatic %1 mm: %2 – %3"))
+                                 .arg(joint.value, 0, 'f', 1)
+                                 .arg(nameOf(joint.base), nameOf(joint.moving)));
+            item->setIcon(0, Icons::get(turns ? "joint-revolute" : "joint-prismatic"));
+            item->setData(0, Qt::UserRole + 3, QVariant::fromValue<qulonglong>(joint.id));
+            if (std::find(previousJoints.begin(), previousJoints.end(), joint.id) != previousJoints.end()) {
+                item->setSelected(true);
+            }
+        }
+        group->setExpanded(true);
+    }
     root->setExpanded(true);
     m_refreshing = false;
+}
+
+// ---------------------------------------------------------------------------
+// Joints
+
+std::vector<ctrl3d::core::JointId> MainWindow::selectedJoints() const {
+    std::vector<ctrl3d::core::JointId> ids;
+    if (m_tree == nullptr) {
+        return ids;
+    }
+    for (const QTreeWidgetItem* item : m_tree->selectedItems()) {
+        const QVariant value = item->data(0, Qt::UserRole + 3);
+        if (value.isValid()) {
+            ids.push_back(static_cast<ctrl3d::core::JointId>(value.toULongLong()));
+        }
+    }
+    return ids;
+}
+
+void MainWindow::startJoint(ctrl3d::core::Joint::Type type) {
+    if (!isAssembly()) {
+        return;
+    }
+    stopJointPlay();
+    m_pendingMate = {};
+    if (m_pendingJoint.active && m_pendingJoint.type == type) {
+        m_pendingJoint = {};
+        statusBar()->showMessage(tr("Joint cancelled."), 3000);
+        return;
+    }
+    m_pendingJoint = {};
+    m_pendingJoint.active = true;
+    m_pendingJoint.type = type;
+    m_viewport->clearSelection();
+    statusBar()->showMessage(type == ctrl3d::core::Joint::Type::Revolute
+                                 ? tr("Revolute joint: click a round face (its axis) or a flat face "
+                                      "(the line through its centre) of the component that stays.")
+                                 : tr("Prismatic joint: click a flat or a round face of the "
+                                      "component that stays; it gives the direction."));
+}
+
+void MainWindow::pickForJoint() {
+    using ctrl3d::core::Joint;
+    using ctrl3d::core::MateAnchor;
+    const int face = m_viewport->selectedFace();
+    if (face < 0 || face >= static_cast<int>(m_faceComponent.size())) {
+        return;
+    }
+    if (!m_pendingJoint.axis) {
+        const std::optional<MateAnchor> anchor = anchorOfSelectedFace();
+        const bool turns = m_pendingJoint.type == Joint::Type::Revolute;
+        if (!anchor) {
+            statusBar()->showMessage(tr("A joint needs a flat or a round face."), 7000);
+            return;
+        }
+        m_pendingJoint.axis = anchor;
+        statusBar()->showMessage(turns ? tr("Now click the component that turns.")
+                                       : tr("Now click the component that slides."));
+        return;
+    }
+    const ctrl3d::core::ComponentId movingId = m_faceComponent[static_cast<std::size_t>(face)];
+    const ctrl3d::core::Component* base = m_document.findComponent(m_pendingJoint.axis->component);
+    const ctrl3d::core::Component* moving = m_document.findComponent(movingId);
+    if (base == nullptr || moving == nullptr) {
+        m_pendingJoint = {};
+        return;
+    }
+    if (moving == base) {
+        statusBar()->showMessage(tr("Click a different component: a joint connects two."), 6000);
+        return;
+    }
+    if (moving->fixed) {
+        statusBar()->showMessage(tr("This component is fixed. Free it first (Fixed / Free), or "
+                                    "make it the one that stays."), 8000);
+        return;
+    }
+    // One joint per moving component, and no circles: the base must not hang
+    // on what it is to move.
+    ctrl3d::core::ComponentId up = base->id;
+    for (std::size_t guard = 0; guard <= m_document.joints().size(); ++guard) {
+        const auto carrier = std::find_if(m_document.joints().begin(), m_document.joints().end(),
+                                          [&](const Joint& each) { return each.moving == up; });
+        if (carrier == m_document.joints().end()) {
+            break;
+        }
+        up = carrier->base;
+        if (up == moving->id) {
+            statusBar()->showMessage(tr("These components are already connected the other way "
+                                        "round; joints cannot go in a circle."), 8000);
+            return;
+        }
+    }
+    for (const Joint& each : m_document.joints()) {
+        if (each.moving == moving->id) {
+            statusBar()->showMessage(tr("This component is already moved by the joint %1.")
+                                         .arg(QString::fromStdString(each.name)), 8000);
+            return;
+        }
+    }
+    Joint joint;
+    joint.type = m_pendingJoint.type;
+    joint.base = base->id;
+    joint.moving = moving->id;
+    joint.point = m_pendingJoint.axis->point;
+    joint.direction = m_pendingJoint.axis->direction;
+    joint.rest = base->placement.inverse() * moving->placement;
+    if (joint.type == Joint::Type::Prismatic) {
+        joint.low = 0.0;
+        joint.high = 100.0;
+    }
+    m_pendingJoint = {};
+    std::vector<Joint> joints = m_document.joints();
+    joints.push_back(joint);
+    if (execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Add joint"))) {
+        // Select it, so its slider is at hand: once the click that made it
+        // is over, or the view would take the selection back.
+        const ctrl3d::core::JointId added = m_document.joints().back().id;
+        QTimer::singleShot(0, this, [this, added] {
+            m_viewport->clearSelection();
+            for (QTreeWidgetItemIterator it(m_tree); *it != nullptr; ++it) {
+                const QVariant value = (*it)->data(0, Qt::UserRole + 3);
+                if (value.isValid() && value.toULongLong() == added) {
+                    m_tree->setCurrentItem(*it);
+                    break;
+                }
+            }
+            statusBar()->showMessage(tr("Joint added. Move it with the slider in the Parameters "
+                                        "panel, or press Play."), 8000);
+        });
+    }
+}
+
+void MainWindow::showComponents(const std::vector<ctrl3d::core::Component>& now,
+                                std::vector<ctrl3d::core::Component>& shown) {
+    for (std::size_t i = 0; i < now.size() && i < shown.size(); ++i) {
+        if (now[i].id != shown[i].id || now[i].placement == shown[i].placement) {
+            continue;
+        }
+        const ctrl3d::core::Transform step = now[i].placement * shown[i].placement.inverse();
+        for (const ctrl3d::geom::AssemblyPart& part : m_assemblyParts) {
+            if (part.component == now[i].id) {
+                Viewport::MeshRange range;
+                range.firstVertex = part.firstVertex;
+                range.vertices = part.vertices;
+                range.firstTriangle = part.firstTriangle;
+                range.triangles = part.triangles;
+                range.firstEdge = part.firstEdge;
+                range.edges = part.edges;
+                m_viewport->transformMeshRange(range, step.m);
+            }
+        }
+    }
+    shown = now;
+}
+
+void MainWindow::previewJoints(const std::vector<ctrl3d::core::Joint>& joints) {
+    if (m_jointShown.empty()) {
+        m_jointShown = m_document.components();
+    }
+    std::vector<ctrl3d::core::Component> components = m_document.components();
+    ctrl3d::core::applyJoints(components, joints);
+    showComponents(components, m_jointShown);
+    m_jointPreview = joints;
+}
+
+void MainWindow::setJointValue(ctrl3d::core::JointId id, double value, bool commit) {
+    std::vector<ctrl3d::core::Joint> joints = m_document.joints();
+    bool found = false;
+    for (ctrl3d::core::Joint& each : joints) {
+        if (each.id == id) {
+            each.value = std::clamp(value, std::min(each.low, each.high), std::max(each.low, each.high));
+            found = true;
+        }
+    }
+    if (!found) {
+        return;
+    }
+    if (!commit) {
+        previewJoints(joints);
+        return;
+    }
+    if (joints == m_document.joints()) {
+        if (!m_jointShown.empty() && m_jointShown != m_document.components()) {
+            previewJoints(joints);  // the view was moved and came back
+        }
+        return;
+    }
+    execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Move joint"));
+}
+
+void MainWindow::playJoint(ctrl3d::core::JointId id) {
+    const ctrl3d::core::Joint* joint = m_document.findJoint(id);
+    if (joint == nullptr) {
+        return;
+    }
+    if (m_playedJoint == id) {
+        stopJointPlay();
+        return;
+    }
+    stopJointPlay();
+    if (m_jointTimer == nullptr) {
+        m_jointTimer = new QTimer(this);
+        m_jointTimer->setInterval(30);
+        connect(m_jointTimer, &QTimer::timeout, this, [this] {
+            if (m_jointPreview.empty()) {
+                m_jointPreview = m_document.joints();
+            }
+            for (ctrl3d::core::Joint& each : m_jointPreview) {
+                if (each.id != m_playedJoint) {
+                    continue;
+                }
+                const double low = std::min(each.low, each.high);
+                const double high = std::max(each.low, each.high);
+                double next = each.value + m_playStep;
+                if (next >= high) {
+                    next = high;
+                    m_playStep = -std::abs(m_playStep);
+                } else if (next <= low) {
+                    next = low;
+                    m_playStep = std::abs(m_playStep);
+                }
+                each.value = next;
+                if (m_jointSlider) {
+                    const QSignalBlocker quiet(m_jointSlider);
+                    m_jointSlider->setValue(high > low ? static_cast<int>(std::lround((next - low) / (high - low) * 1000.0)) : 0);
+                }
+                if (m_jointSpin) {
+                    const QSignalBlocker quiet(m_jointSpin);
+                    m_jointSpin->setValue(next);
+                }
+            }
+            previewJoints(std::vector<ctrl3d::core::Joint>(m_jointPreview));
+        });
+    }
+    // From one limit to the other in two seconds.
+    const double range = std::abs(joint->high - joint->low);
+    if (range <= 0.0) {
+        return;
+    }
+    m_playedJoint = id;
+    m_playStep = range / (2000.0 / 30.0);
+    m_jointPreview = m_document.joints();
+    m_jointTimer->start();
+    if (m_jointPlay) {
+        m_jointPlay->setText(tr("Stop"));
+    }
+}
+
+// Playing only shows the motion: when it stops, the joint is back where the
+// document has it.
+void MainWindow::stopJointPlay() {
+    if (m_playedJoint == 0) {
+        return;
+    }
+    m_playedJoint = 0;
+    m_jointTimer->stop();
+    previewJoints(m_document.joints());
+    if (const ctrl3d::core::Joint* joint =
+            m_jointSlider ? m_document.findJoint(m_jointSlider->property("joint").toULongLong()) : nullptr) {
+        const double low = std::min(joint->low, joint->high);
+        const double high = std::max(joint->low, joint->high);
+        const QSignalBlocker quiet(m_jointSlider);
+        m_jointSlider->setValue(high > low ? static_cast<int>(std::lround((joint->value - low) / (high - low) * 1000.0)) : 0);
+        if (m_jointSpin) {
+            const QSignalBlocker quietSpin(m_jointSpin);
+            m_jointSpin->setValue(joint->value);
+        }
+    }
+    if (m_jointPlay) {
+        m_jointPlay->setText(tr("Play"));
+    }
+}
+
+void MainWindow::jointRows(const ctrl3d::core::Joint& joint) {
+    QWidget* parent = m_properties->parentWidget();
+    const ctrl3d::core::JointId id = joint.id;
+    const bool turns = joint.type == ctrl3d::core::Joint::Type::Revolute;
+    const double low = std::min(joint.low, joint.high);
+    const double high = std::max(joint.low, joint.high);
+    const auto later = [this](std::function<void()> change) {
+        QMetaObject::invokeMethod(this, std::move(change), Qt::QueuedConnection);
+    };
+
+    auto* slider = new QSlider(Qt::Horizontal, parent);
+    slider->setRange(0, 1000);
+    slider->setValue(high > low ? static_cast<int>(std::lround((joint.value - low) / (high - low) * 1000.0)) : 0);
+    slider->setProperty("joint", QVariant::fromValue<qulonglong>(id));
+    m_properties->addRow(slider);
+    auto* spin = new QDoubleSpinBox(parent);
+    spin->setDecimals(2);
+    spin->setRange(low, high);
+    spin->setSingleStep(turns ? 5.0 : 1.0);
+    spin->setKeyboardTracking(false);
+    spin->setValue(joint.value);
+    m_properties->addRow(turns ? tr("Angle (°):") : tr("Travel (mm):"), spin);
+    m_jointSlider = slider;
+    m_jointSpin = spin;
+    // Dragging the slider only moves the picture; letting go makes it the
+    // document's (one undo step for the whole drag).
+    connect(slider, &QSlider::valueChanged, this, [this, slider, spin, id, low, high](int position) {
+        stopJointPlay();
+        const double value = low + (high - low) * position / 1000.0;
+        {
+            const QSignalBlocker quiet(spin);
+            spin->setValue(value);
+        }
+        if (slider->isSliderDown()) {
+            setJointValue(id, value, false);
+        } else {
+            QMetaObject::invokeMethod(this, [this, id, value] { setJointValue(id, value, true); },
+                                      Qt::QueuedConnection);
+        }
+    });
+    connect(slider, &QSlider::sliderReleased, this, [this, slider, id, low, high] {
+        const double value = low + (high - low) * slider->value() / 1000.0;
+        QMetaObject::invokeMethod(this, [this, id, value] { setJointValue(id, value, true); },
+                                  Qt::QueuedConnection);
+    });
+    connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id](double value) {
+        stopJointPlay();
+        later([this, id, value] { setJointValue(id, value, true); });
+    });
+
+    const auto limit = [&](const QString& label, double value, bool lower) {
+        auto* field = new QDoubleSpinBox(parent);
+        field->setDecimals(2);
+        field->setRange(-1e6, 1e6);
+        field->setKeyboardTracking(false);
+        field->setValue(value);
+        m_properties->addRow(label, field);
+        connect(field, &QDoubleSpinBox::valueChanged, this, [this, later, id, lower](double edge) {
+            stopJointPlay();
+            later([this, id, lower, edge] {
+                std::vector<ctrl3d::core::Joint> joints = m_document.joints();
+                for (ctrl3d::core::Joint& each : joints) {
+                    if (each.id == id) {
+                        (lower ? each.low : each.high) = edge;
+                    }
+                }
+                if (joints == m_document.joints() ||
+                    !execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints),
+                                                                              "Change joint limits"))) {
+                    updateProperties();
+                }
+            });
+        });
+    };
+    limit(turns ? tr("From (°):") : tr("From (mm):"), joint.low, true);
+    limit(turns ? tr("To (°):") : tr("To (mm):"), joint.high, false);
+
+    auto* play = new QPushButton(Icons::get("player-play"), tr("Play"), parent);
+    play->setToolTip(tr("Show the motion from one limit to the other and back. The joint returns "
+                        "to its value when stopped."));
+    m_properties->addRow(play);
+    m_jointPlay = play;
+    connect(play, &QPushButton::clicked, this, [this, id] { playJoint(id); });
 }
 
 // ---------------------------------------------------------------------------
@@ -3118,6 +3522,8 @@ void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
     if (!isAssembly()) {
         return;
     }
+    m_pendingJoint = {};
+    stopJointPlay();
     if (m_pendingMate.active && m_pendingMate.type == type) {
         m_pendingMate = {};
         statusBar()->showMessage(tr("Mate cancelled."), 3000);
@@ -3232,7 +3638,7 @@ void MainWindow::pickForMate() {
 // Dragging a component with the mouse: it follows the cursor across the
 // screen as far as its mates allow, and what is mated to it follows.
 void MainWindow::dragComponent(const QVector3D& offset) {
-    if (!isAssembly() || m_pendingMate.active) {
+    if (!isAssembly() || m_pendingMate.active || m_pendingJoint.active) {
         return;
     }
     if (m_dragged == 0) {
@@ -3249,6 +3655,7 @@ void MainWindow::dragComponent(const QVector3D& offset) {
         m_dragStart = m_document.components();
         m_dragNow = m_dragStart;
         m_dragShown = m_dragStart;
+        stopJointPlay();
     }
     std::vector<ctrl3d::core::Component> moved = m_dragStart;
     for (ctrl3d::core::Component& component : moved) {
@@ -3261,33 +3668,15 @@ void MainWindow::dragComponent(const QVector3D& offset) {
     if (!ctrl3d::core::solveMates(moved, m_document.mates(), m_dragged)) {
         return;  // stay at the last place that held
     }
+    // What hangs on a joint follows its base; what a joint moves stays with it.
+    ctrl3d::core::applyJoints(moved, m_document.joints());
     m_dragNow = std::move(moved);
     // Show it without touching the document yet: every component that
     // moved (the dragged one and what its mates took along) has its own run
     // of the mesh moved from where the view has it to where it is now. The
     // assembly is not put together again, so this costs what those
     // components cost, however large the assembly.
-    for (std::size_t i = 0; i < m_dragNow.size() && i < m_dragShown.size(); ++i) {
-        const ctrl3d::core::Component& now = m_dragNow[i];
-        const ctrl3d::core::Component& shown = m_dragShown[i];
-        if (now.id != shown.id || now.placement == shown.placement) {
-            continue;
-        }
-        const ctrl3d::core::Transform step = now.placement * shown.placement.inverse();
-        for (const ctrl3d::geom::AssemblyPart& part : m_assemblyParts) {
-            if (part.component == now.id) {
-                Viewport::MeshRange range;
-                range.firstVertex = part.firstVertex;
-                range.vertices = part.vertices;
-                range.firstTriangle = part.firstTriangle;
-                range.triangles = part.triangles;
-                range.firstEdge = part.firstEdge;
-                range.edges = part.edges;
-                m_viewport->transformMeshRange(range, step.m);
-            }
-        }
-    }
-    m_dragShown = m_dragNow;
+    showComponents(m_dragNow, m_dragShown);
 }
 
 void MainWindow::finishComponentDrag() {
@@ -3502,6 +3891,27 @@ void MainWindow::componentProperties() {
         QMetaObject::invokeMethod(this, std::move(change), Qt::QueuedConnection);
     };
     // A selected mate: its kind, distance, facing and whether it is in force.
+    stopJointPlay();  // the rows that showed it are gone
+    m_jointSlider = nullptr;
+    m_jointSpin = nullptr;
+    m_jointPlay = nullptr;
+    // A selected joint: where it stands, how far it may go, and Play.
+    const std::vector<ctrl3d::core::JointId> chosenJoints = selectedJoints();
+    if (chosenJoints.size() == 1 && selectedComponents().empty() && selectedMates().empty()) {
+        if (const ctrl3d::core::Joint* joint = m_document.findJoint(chosenJoints.front())) {
+            const ctrl3d::core::Component* base = m_document.findComponent(joint->base);
+            const ctrl3d::core::Component* moving = m_document.findComponent(joint->moving);
+            note(QString::fromStdString(joint->name));
+            if (base != nullptr && moving != nullptr) {
+                note((joint->type == ctrl3d::core::Joint::Type::Revolute
+                          ? tr("%1 turns about an axis of %2.")
+                          : tr("%1 slides along a direction of %2."))
+                         .arg(QString::fromStdString(moving->name), QString::fromStdString(base->name)));
+            }
+            jointRows(*joint);
+        }
+        return;
+    }
     const std::vector<ctrl3d::core::MateId> chosenMates = selectedMates();
     if (chosenMates.size() == 1 && selectedComponents().empty()) {
         const ctrl3d::core::Mate* mate = m_document.findMate(chosenMates.front());
@@ -3590,6 +4000,17 @@ void MainWindow::componentProperties() {
     const ctrl3d::core::ComponentId id = component->id;
     note(QString::fromStdString(component->name));
     note(QString::fromStdString(component->path));
+    // A component moved by a joint is placed by it: its slider comes first.
+    const ctrl3d::core::Joint* carrier = nullptr;
+    for (const ctrl3d::core::Joint& joint : m_document.joints()) {
+        if (joint.moving == id) {
+            carrier = &joint;
+        }
+    }
+    if (carrier != nullptr) {
+        note(tr("Moved by the joint %1:").arg(QString::fromStdString(carrier->name)));
+        jointRows(*carrier);
+    }
 
     const QString labels[3] = {tr("X:"), tr("Y:"), tr("Z:")};
     const std::size_t cells[3] = {3, 7, 11};
@@ -3597,7 +4018,7 @@ void MainWindow::componentProperties() {
         QDoubleSpinBox* spin = makeSpin(component->placement.m[cells[axis]], parent);
         spin->setRange(-1e6, 1e6);
         spin->setValue(component->placement.m[cells[axis]]);
-        spin->setEnabled(!component->fixed);
+        spin->setEnabled(!component->fixed && carrier == nullptr);
         m_properties->addRow(labels[axis], spin);
         const std::size_t slot = cells[axis];
         connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id, slot](double value) {
@@ -3620,6 +4041,9 @@ void MainWindow::componentProperties() {
     }
     if (component->fixed) {
         note(tr("The component is fixed; its position does not change."));
+    }
+    if (carrier != nullptr) {
+        note(tr("Its position follows from the joint."));
     }
 }
 
@@ -3741,9 +4165,20 @@ void MainWindow::deleteSelected() {
     if (isAssembly()) {
         const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
         const std::vector<ctrl3d::core::MateId> chosenMates = selectedMates();
-        if (chosen.empty() && chosenMates.empty()) {
-            statusBar()->showMessage(tr("Select a component or a mate in the tree."), 4000);
+        const std::vector<ctrl3d::core::JointId> chosenJoints = selectedJoints();
+        if (chosen.empty() && chosenMates.empty() && chosenJoints.empty()) {
+            statusBar()->showMessage(tr("Select a component, a mate or a joint in the tree."), 4000);
             return;
+        }
+        if (!chosenJoints.empty()) {
+            std::vector<ctrl3d::core::Joint> joints = m_document.joints();
+            std::erase_if(joints, [&](const ctrl3d::core::Joint& joint) {
+                return std::find(chosenJoints.begin(), chosenJoints.end(), joint.id) != chosenJoints.end();
+            });
+            execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Remove joint"));
+            if (chosen.empty() && chosenMates.empty()) {
+                return;
+            }
         }
         // A removed component takes its mates with it.
         const auto gone = [&](ctrl3d::core::ComponentId id) {
@@ -3870,6 +4305,7 @@ void MainWindow::updateConfirm() {
 void MainWindow::confirmAll() {
     hideContextBar();
     m_pendingMate = {};
+    m_pendingJoint = {};
     m_viewport->setMeasuring(false);
     if (m_activeSketch != 0) {
         finishSketch();

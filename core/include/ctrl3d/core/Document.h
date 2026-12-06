@@ -79,6 +79,14 @@ public:
     // ids they carry; entries with id 0 get a new one, and a mate without a
     // name gets one. Returns false when two entries share an id.
     bool setAssembly(std::vector<Component> components, std::vector<Mate> mates);
+    // Joints between the components: see Joint. Setting them (ids and names
+    // are given to new ones) moves the components they carry into place;
+    // setAssembly does the same after it, so what hangs on a joint follows
+    // its base. A joint of a component that is gone is dropped; false when
+    // two joints share an id or move the same component.
+    const std::vector<Joint>& joints() const { return m_joints; }
+    const Joint* findJoint(JointId id) const;
+    bool setJoints(std::vector<Joint> joints);
 
     // Material and colour of the part.
     const Appearance& appearance() const { return m_appearance; }
@@ -101,6 +109,8 @@ private:
     ComponentId m_nextComponentId = 1;
     std::vector<Mate> m_mates;
     MateId m_nextMateId = 1;
+    std::vector<Joint> m_joints;
+    JointId m_nextJointId = 1;
     std::vector<Feature> m_features;
     std::map<FeatureType, int> m_counters;
     std::size_t m_rollback = 0;
