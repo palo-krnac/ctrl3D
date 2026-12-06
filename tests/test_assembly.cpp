@@ -964,3 +964,59 @@ TEST_CASE("an arm reaches for a point: the joints are found from where its end s
     CHECK(joints[0].value == Approx(90.0).margin(0.01));
     CHECK(joints[1].value == Approx(70.0).margin(0.01));
 }
+
+TEST_CASE("coupled joints follow their driver: gears, a screw, and a chain of them") {
+    Document assembly(DocumentType::Assembly, "Gearbox");
+    const ComponentId frame = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId pinion = assembly.addComponent(componentAt("/p/b.ctrl3d", 0, 0, 0));
+    const ComponentId wheel = assembly.addComponent(componentAt("/p/c.ctrl3d", 60, 0, 0));
+    const ComponentId nut = assembly.addComponent(componentAt("/p/d.ctrl3d", 60, 0, 10));
+    Joint drive = makeJoint(Joint::Type::Revolute, *assembly.findComponent(frame), *assembly.findComponent(pinion),
+                            {0, 0, 0}, {0, 0, 1});
+    drive.low = -3600.0;
+    drive.high = 3600.0;
+    Joint driven = makeJoint(Joint::Type::Revolute, *assembly.findComponent(frame), *assembly.findComponent(wheel),
+                             {60, 0, 0}, {0, 0, 1});
+    Joint travel = makeJoint(Joint::Type::Prismatic, *assembly.findComponent(frame), *assembly.findComponent(nut),
+                             {60, 0, 0}, {0, 0, 1});
+    REQUIRE(assembly.setJoints({drive, driven, travel}));
+    std::vector<Joint> joints = assembly.joints();
+    const JointId first = joints[0].id, second = joints[1].id, third = joints[2].id;
+    // 20 teeth drive 40: half the angle, the other way. The wheel's shaft is a screw of 5 mm lead.
+    joints[1].driver = first;
+    joints[1].ratio = -0.5;
+    joints[2].driver = second;
+    joints[2].ratio = 5.0 / 360.0;
+    joints[2].low = -100.0;
+    driveJoint(joints, first, 90.0);
+    REQUIRE(assembly.setJoints(joints));
+    CHECK(assembly.joints()[1].value == Approx(-45.0));
+    CHECK(assembly.joints()[2].value == Approx(-0.625));
+    CHECK(assembly.findComponent(nut)->placement.m[11] == Approx(10.0 - 0.625));
+    // The wheel really turned: its own x axis looks 45 degrees down.
+    const std::array<double, 3> tip = assembly.findComponent(wheel)->placement.apply({1, 0, 0});
+    CHECK(tip[1] == Approx(-std::sqrt(0.5)));
+
+    // Asking for the end of the chain moves the motor at its start.
+    joints = assembly.joints();
+    driveJoint(joints, third, 5.0);
+    CHECK(joints[1].value == Approx(180.0));  // the wheel stops at its limit, short of the 360 asked for
+    CHECK(joints[0].value == Approx(-360.0));
+    CHECK(joints[2].value == Approx(2.5));
+
+    // Saved and read back with its couplings.
+    Document loaded;
+    std::string error;
+    REQUIRE(io::fromJson(io::toJson(assembly), loaded, error));
+    CHECK(loaded.joints() == assembly.joints());
+
+    // Drivers in a circle are refused; a driver that is removed frees what it drove.
+    joints = assembly.joints();
+    joints[0].driver = third;
+    CHECK_FALSE(assembly.setJoints(joints));
+    joints = assembly.joints();
+    joints.erase(joints.begin());
+    REQUIRE(assembly.setJoints(joints));
+    CHECK(assembly.joints()[0].driver == 0);
+    CHECK(assembly.joints()[1].driver == second);
+}

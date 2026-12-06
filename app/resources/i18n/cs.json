@@ -781,5 +781,16 @@
  "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "Kloub, kterým hýbete ručně (posuvník, myš), jde jen potud, dokud do ničeho nenarazí. Vyžaduje zapnuté Kolize; přehrávaný pohyb se nezastavuje.",
  "Stopped at a collision: %1 – %2": "Zastaveno při kolizi: %1 – %2",
  "Earlier": "Dříve",
- "Later": "Později"
+ "Later": "Později",
+ " (driven by %1)": " (pohání ho %1)",
+ "Nothing (free)": "Nic (volný)",
+ "Driven by:": "Pohání ho:",
+ "Ratio (° per °):": "Převod (° na °):",
+ "Ratio (° per mm):": "Převod (° na mm):",
+ "Ratio (mm per °):": "Převod (mm na °):",
+ "Ratio (mm per mm):": "Převod (mm na mm):",
+ "Gears: minus the teeth of the driving wheel over the teeth of this one, for example -20/40 = -0.5.": "Ozubená kola: minus počet zubů hnacího kola děleno počtem zubů tohoto, například -20/40 = -0,5.",
+ "Screw: the lead over 360, for example 5 mm lead = 0.01389.": "Šroub: stoupání děleno 360, například stoupání 5 mm = 0,01389.",
+ "Rack and pinion: 360 over the pitch circumference, for example a 40 mm pinion = 2.86479.": "Hřeben a pastorek: 360 děleno obvodem roztečné kružnice, například pastorek 40 mm = 2,86479.",
+ "For example 1 moves both alike, -1 against each other.": "Například 1 hýbe oběma stejně, -1 proti sobě."
 }
