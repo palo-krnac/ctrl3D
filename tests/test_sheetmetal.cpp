@@ -213,3 +213,93 @@ TEST_CASE("A closed sketch makes a flat plate", "[sheetmetal]") {
     CHECK(featureTypeFromString("BaseFlange") == FeatureType::BaseFlange);
     CHECK(featureTypeFromString("FlatPattern") == FeatureType::FlatPattern);
 }
+
+TEST_CASE("Holes cut in a bent sheet come out in the flat pattern", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    // An L: 50 along x, then 30 up; thickness above and to the left.
+    const FeatureId edgeId = doc.addFeature(sketchOf({{0, 0}, {50, 0}, {50, 30}}, false));
+    Feature flange;
+    flange.type = FeatureType::BaseFlange;
+    flange.sketches = {edgeId};
+    flange.params = {{"thickness", 2.0}, {"radius", 3.0}, {"kFactor", 0.5}, {"depth", 80.0}};
+    doc.addFeature(flange);
+
+    // A sketch on the Top plane (x, z in the model): a round hole in the
+    // bottom of the L, and a slot that runs into the bend.
+    Feature holes;
+    holes.type = FeatureType::Sketch;
+    holes.sketch = Sketch{};
+    holes.sketch->plane = SketchPlane::Top;
+    const SketchFrame top = frameOf(*holes.sketch);
+    const auto onTop = [&](double x, double z) { return top.project({x, 0.0, z}); };
+    holes.sketch->circles.push_back({onTop(20.0, 40.0), 5.0});
+    const FeatureId holesId = doc.addFeature(holes);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holesId};
+    cut.params = {{"through", 1.0}};
+    doc.addFeature(cut);
+
+    auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    REQUIRE(drawing->outlines.size() == 2);
+    CHECK(drawing->missed == 0);
+    CHECK(drawing->outlines[1].isCircle);
+    CHECK(drawing->outlines[1].radius == Approx(5.0));
+    // 20 along the first piece, 40 across the 80 wide sheet.
+    CHECK(drawing->outlines[1].center.x == Approx(20.0));
+    CHECK(drawing->outlines[1].center.y == Approx(40.0));
+
+    const double flat = 45.0 + 25.0 + kPi / 2.0 * 4.0;
+    if (kernel->isExact()) {
+        Feature unfold;
+        unfold.type = FeatureType::FlatPattern;
+        const FeatureId unfoldId = doc.addFeature(unfold);
+        auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx((flat * 80.0 - kPi * 25.0) * 2.0).epsilon(1e-6));
+        REQUIRE(doc.setSuppressed(unfoldId, true));
+        result = ctrl3d::geom::buildModel(*kernel, doc);
+        CHECK(kernel->volume(result.shape) == Approx((flat * 80.0 - kPi * 25.0) * 2.0).epsilon(1e-6));
+    }
+
+    // A hole that reaches into the bend cannot be laid out flat.
+    Sketch reaching = *holes.sketch;
+    reaching.circles.push_back({onTop(44.0, 20.0), 4.0});
+    REQUIRE(doc.setSketch(holesId, reaching));
+    drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->outlines.size() == 2);
+    CHECK(drawing->missed == 1);
+}
+
+TEST_CASE("A hole in the upright leg lands further along the flat sheet", "[sheetmetal]") {
+    Document doc;
+    const FeatureId edgeId = doc.addFeature(sketchOf({{0, 0}, {50, 0}, {50, 30}}, false));
+    Feature flange;
+    flange.type = FeatureType::BaseFlange;
+    flange.sketches = {edgeId};
+    flange.params = {{"thickness", 2.0}, {"radius", 3.0}, {"kFactor", 0.5}, {"depth", 80.0}};
+    doc.addFeature(flange);
+    Feature holes;
+    holes.type = FeatureType::Sketch;
+    holes.sketch = Sketch{};
+    holes.sketch->plane = SketchPlane::Right;
+    const SketchFrame right = frameOf(*holes.sketch);
+    holes.sketch->circles.push_back({right.project({0.0, 20.0, 60.0}), 3.0});
+    const FeatureId holesId = doc.addFeature(holes);
+    Feature drill;
+    drill.type = FeatureType::Hole;
+    drill.params = {{"sketch", static_cast<double>(holesId)}, {"diameter", 6.0}, {"through", 1.0}};
+    doc.addFeature(drill);
+
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    REQUIRE(drawing->outlines.size() == 2);
+    // The leg starts 5 above the corner (the bend's setback), after 45 of
+    // the first piece and the bend itself.
+    CHECK(drawing->outlines[1].center.x == Approx(45.0 + kPi / 2.0 * 4.0 + 15.0));
+    CHECK(drawing->outlines[1].center.y == Approx(60.0));
+    CHECK(drawing->outlines[1].radius == Approx(3.0));
+}

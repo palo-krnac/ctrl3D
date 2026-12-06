@@ -588,5 +588,6 @@
  "Quality:": "Kvalita:",
  "Save PNG…": "Uložiť PNG…",
  "Save Render": "Uložiť render",
- "Stop": "Zastaviť"
+ "Stop": "Zastaviť",
+ "Cuts left out: %1 (they cross a bend or are not square through a flat face).": "Vynechané výrezy: %1 (zasahujú do ohybu alebo nie sú kolmo cez rovnú plochu)."
 }
