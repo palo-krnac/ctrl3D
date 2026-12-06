@@ -30,6 +30,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Základné roviny sa po prvej skici skryjú (dá sa vypnúť).
 - Zobraziť všetko vycentruje model a vyplní ním okno.
 - Ikony prvkov v strome sú viditeľné aj pri rozbalených prvkoch a rovinách.
+- Fotorealistický render (karta Render > Finálny render): sledovanie dráh svetla so štúdiovým osvetlením, mäkkými tieňmi, odrazmi, podlahou a vzhľadom podľa materiálu; obrázok sa postupne čistí a dá sa uložiť ako PNG (aj cez MCP nástroj `render`).
 
 ## 0.1.0
 

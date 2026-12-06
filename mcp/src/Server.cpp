@@ -23,6 +23,7 @@
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
+#include "ctrl3d/view/PathTracer.h"
 
 namespace ctrl3d::mcp {
 namespace {
@@ -1760,6 +1761,8 @@ struct Server::Impl {
                 return json{{"path", path}};
             });
 
+        addRender();
+
         add("export_stl",
             "Writes the current body as a binary STL file in millimetres, for 3D printing. The "
             "body is split into triangles more finely than for display. In an assembly, writes "
@@ -1785,6 +1788,69 @@ struct Server::Impl {
                     throw ToolError("Writing the STL file failed: " + path);
                 }
                 return json{{"path", path}, {"triangles", mesh.triangleCount()}};
+            });
+    }
+
+    void addRender() {
+        add("render",
+            "Renders a photorealistic picture of the body (or the assembly) as a PNG file: path "
+            "tracing with studio lights, soft shadows, reflections and the look of the part's "
+            "material, seen from the front, right and above. 'samples' per pixel (64 by default; "
+            "more is cleaner and slower), 'width' and 'height' in pixels (1280 x 720 by default), "
+            "'floor' (default true) puts a floor under the model, 'perspective' (default true).",
+            objectSchema({{"path", {{"type", "string"}, {"description", "Output PNG file path"}}},
+                          {"width", {{"type", "integer"}}},
+                          {"height", {{"type", "integer"}}},
+                          {"samples", {{"type", "integer"}}},
+                          {"floor", {{"type", "boolean"}}},
+                          {"perspective", {{"type", "boolean"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() ||
+                    args["path"].get<std::string>().empty()) {
+                    throw ParamError("'path' must be a non-empty string");
+                }
+                const auto whole = [&](const char* key, int fallback, int low, int high) {
+                    if (!args.contains(key)) {
+                        return fallback;
+                    }
+                    if (!args[key].is_number_integer() || args[key].get<int>() < low ||
+                        args[key].get<int>() > high) {
+                        throw ParamError(std::string("'") + key + "' must be a whole number from " +
+                                         std::to_string(low) + " to " + std::to_string(high));
+                    }
+                    return args[key].get<int>();
+                };
+                view::RenderOptions options;
+                options.width = whole("width", 1280, 16, 8192);
+                options.height = whole("height", 720, 16, 8192);
+                const int samples = whole("samples", 64, 1, 4096);
+                options.floor = !args.contains("floor") || !args["floor"].is_boolean() || args["floor"].get<bool>();
+                options.perspective = !args.contains("perspective") || !args["perspective"].is_boolean() ||
+                                      args["perspective"].get<bool>();
+                const std::string path = args["path"].get<std::string>();
+                geom::Mesh mesh;
+                if (document.type() == DocumentType::Assembly) {
+                    mesh = assemblyBuilder.build(document, geom::printQuality()).mesh;
+                } else {
+                    modelJson();  // brings the body up to date with the tree
+                    if (!shape.isNull()) {
+                        mesh = kernel->tessellate(shape, geom::printQuality());
+                    }
+                }
+                if (mesh.empty()) {
+                    throw ToolError("There is no body to render. Build one first.");
+                }
+                view::PathTracer tracer(mesh, view::surfaceOf(document.appearance()),
+                                        view::isometricCamera(mesh, options.width, options.height), options);
+                for (int i = 0; i < samples; ++i) {
+                    tracer.renderPass();
+                }
+                if (!view::writePng(tracer.image(), options.width, options.height, path)) {
+                    throw ToolError("Writing the PNG file failed: " + path);
+                }
+                return json{{"path", path}, {"width", options.width}, {"height", options.height},
+                            {"samples", samples}};
             });
     }
 

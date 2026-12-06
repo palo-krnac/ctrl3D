@@ -1,0 +1,80 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/Material.h"
+#include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/view/Raster.h"
+
+// The photorealistic picture: a path tracer. It follows light from the eye
+// through the scene, bounce by bounce, so shadows are soft, metal mirrors
+// its surroundings and corners darken on their own. Every pass adds one
+// sample per pixel and the picture clears up as passes add. No Qt here.
+namespace ctrl3d::view {
+
+// How a surface answers light.
+struct Surface {
+    float r = 0.62f, g = 0.65f, b = 0.69f;  // colour, as on screen (sRGB), 0..1
+    float metallic = 0.0f;                  // 1 for bare metal
+    float roughness = 0.4f;                 // 0 mirror, 1 matt
+};
+
+// The look of a part: the colour it is shown in, and metal, plastic, rubber
+// or wood by its material.
+Surface surfaceOf(const core::Appearance& appearance);
+
+struct RenderOptions {
+    int width = 640;
+    int height = 480;
+    // Things further away look smaller, as through a lens. Off: parallel,
+    // as in the modelling window.
+    bool perspective = true;
+    float fieldOfView = 0.5f;  // radians, top to bottom
+    // A floor under the model that catches its shadow.
+    bool floor = true;
+    std::array<float, 3> up = {0.0f, 1.0f, 0.0f};  // which way is up for the floor and the lights
+    unsigned threads = 0;                          // 0: as many as the computer has
+    std::uint32_t seed = 1;
+};
+
+class PathTracer {
+public:
+    // 'camera' frames the model as the modelling window does, for a picture
+    // 'options.width' by 'options.height' pixels. Faces with a colour of
+    // their own in the mesh keep it; the rest look like 'body'.
+    PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera& camera,
+               const RenderOptions& options);
+    ~PathTracer();
+    PathTracer(const PathTracer&) = delete;
+    PathTracer& operator=(const PathTracer&) = delete;
+
+    // One more sample for every pixel.
+    void renderPass();
+    int passes() const;
+
+    int width() const;
+    int height() const;
+    // The picture so far as 0xFFRRGGBB, row by row from the top.
+    std::vector<std::uint32_t> image() const;
+
+    // Where a ray meets the model (not the floor): true and the distance.
+    bool hit(const std::array<float, 3>& origin, const std::array<float, 3>& direction,
+             float& distance) const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
+// A camera that looks at the model from the front, right and above and fits
+// it into a picture of the given size.
+Camera isometricCamera(const geom::Mesh& mesh, int width, int height);
+
+// Writes 0xFFRRGGBB pixels as a PNG file (UTF-8 path), not compressed.
+bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, const std::string& path);
+
+}  // namespace ctrl3d::view

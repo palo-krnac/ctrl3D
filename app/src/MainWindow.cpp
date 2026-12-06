@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "RenderDialog.h"
 
 #include "SettingsDialog.h"
 #include "Units.h"
@@ -606,9 +607,12 @@ QWidget* MainWindow::buildRibbon() {
     evaluate->addAction(materialEvaluate);
 
     QToolBar* render = addRibbonTab(tr("Render"));
-    render->addAction(makeStub("final-render", "photo", tr("Final Render"), "M4"));
-    render->addAction(makeStub("camera", "camera", tr("Camera"), "M4"));
-    render->addAction(makeStub("scene-and-light", "sun", tr("Scene and Light"), "M4"));
+    QAction* renderAction = makeAction("final-render", "photo", tr("Final Render"),
+                                       tr("A photorealistic picture of the model as it is turned now: "
+                                          "studio light, soft shadows, reflections and the look of the "
+                                          "material"));
+    connect(renderAction, &QAction::triggered, this, &MainWindow::showRender);
+    render->addAction(renderAction);
 
     return m_ribbon;
 }
@@ -4530,6 +4534,34 @@ void MainWindow::toggleFlatPattern() {
     refreshAll(true);
     selectFeature(featureId, false);
     statusBar()->showMessage(tr("The sheet is shown flat."), 5000);
+}
+
+// The photorealistic picture of what the 3D window shows.
+void MainWindow::showRender() {
+    // Finer than for the screen: the picture shows every facet.
+    ctrl3d::geom::Mesh mesh;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    if (isAssembly()) {
+        if (m_assemblyBuilder) {
+            mesh = m_assemblyBuilder->build(m_document, ctrl3d::geom::printQuality()).mesh;
+        }
+    } else if (!m_shape.isNull()) {
+        mesh = m_kernel->tessellate(m_shape, ctrl3d::geom::printQuality());
+    }
+    QApplication::restoreOverrideCursor();
+    if (mesh.empty()) {
+        statusBar()->showMessage(tr("Nothing to render: the model has no body."), 5000);
+        return;
+    }
+    QString suggested = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
+                                             : QFileInfo(m_filePath).completeBaseName();
+    if (!m_filePath.isEmpty()) {
+        suggested = QFileInfo(m_filePath).dir().filePath(suggested);
+    }
+    RenderDialog dialog(std::move(mesh), ctrl3d::view::surfaceOf(m_document.appearance()),
+                        [this](int width, int height) { return m_viewport->cameraFor(width, height); },
+                        m_viewport->size(), suggested, this);
+    dialog.exec();
 }
 
 void MainWindow::exportFlatPattern() {

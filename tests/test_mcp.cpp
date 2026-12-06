@@ -125,6 +125,7 @@ TEST_CASE("tool failures are reported as tool errors, not protocol errors") {
     callExpectingToolError(server, "export_step", {{"path", "nowhere.step"}});
     callExpectingToolError(server, "export_stl", {{"path", "nowhere.stl"}});
     callExpectingToolError(server, "export_flat_pattern", {{"path", "nowhere.dxf"}});
+    callExpectingToolError(server, "render", {{"path", "nowhere.png"}});
     callExpectingToolError(server, "flat_pattern");
 }
 
