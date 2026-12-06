@@ -141,6 +141,21 @@ Karta **Zvárance** robí zvárané rámy z tyčového materiálu.
 
 Obmedzenia: celý rám je jedno teleso, tyče nie sú samostatné diely. V bode, kde sa stretnú tri a viac tyčí, ostanú konce rovné. Skica je rovinná, priestorový rám sa skladá z viacerých skíc a prvkov. Zvary, koncové záslepky a výstuhy zatiaľ nie sú.
 
+## Fotorealistický render
+
+**Finálny render** (karta Render) spraví fotorealistický obrázok modelu tak, ako je práve natočený v 3D okne. Počíta sa sledovaním dráh svetla (path tracing), podobne ako v programoch na 3D grafiku: svetlo sa odráža medzi plochami, takže tiene sú mäkké, kov zrkadlí okolie a kúty prirodzene tmavnú.
+
+- Obrázok sa počíta na pozadí a postupne sa čistí; okno medzitým ostáva voľné. **Zastaviť** výpočet preruší, rozrobený obrázok sa dá uložiť.
+- **Kvalita** je počet vzoriek na bod: Náhľad (16), Dobrá (64), Vysoká (256), Najlepšia (1024). Viac vzoriek znamená menej šumu a dlhší výpočet.
+- **Veľkosť**: ako okno, 1280 × 720, 1920 × 1080 alebo 3840 × 2160.
+- **Podlaha s tieňom** položí model na podlahu. **Perspektíva** zobrazí vzdialenejšie veci menšie, ako cez objektív; vypnutá dá rovnobežný pohľad ako v modelovacom okne.
+- Vzhľad plôch sa berie z materiálu dielu (karta Materiály): kovy sa lesknú a zrkadlia, plasty sú matnejšie, guma a drevo matné. Farba dielu alebo komponentu ostáva.
+- **Uložiť PNG** uloží obrázok.
+
+Scéna je fotoštúdio s tromi svetlami, ktoré sa stavajú podľa smeru pohľadu: hlavné zhora zboku, slabšie doplnkové z druhej strany a zadné na obrys.
+
+Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľké obrázky vo vysokej kvalite trvajú minúty. Svetlá a pozadie sa zatiaľ nedajú meniť, nie je odšumovanie, sklo ani textúry. V zostave majú všetky komponenty rovnaký lesk, líšia sa len farbou.
+
 ## Nastavenia
 
 **Nástroje > Nastavenia** otvorí okno s ponukou sekcií vľavo:
@@ -184,6 +199,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
 | `base_flange`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, rozvin a jeho export do DXF |
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
+| `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 
 Server zatiaľ beží samostatne, bez okna.
 

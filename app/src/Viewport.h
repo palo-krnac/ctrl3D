@@ -66,6 +66,9 @@ public:
     explicit Viewport(QWidget* parent = nullptr);
 
     void setMesh(const ctrl3d::geom::Mesh& mesh, bool fit);
+    // The camera that frames the model as this window does, for a picture
+    // of another size.
+    ctrl3d::view::Camera cameraFor(int pictureWidth, int pictureHeight) const;
     // Sketches to draw; activeIndex is the one being edited, or -1.
     // highlighted lists sketches selected in the feature tree.
     void setSketches(std::vector<ctrl3d::core::Sketch> sketches, int activeIndex,

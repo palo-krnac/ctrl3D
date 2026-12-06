@@ -15,6 +15,8 @@ qt_add_executable(ctrl3d
   src/Settings.cpp
   src/SettingsDialog.h
   src/SettingsDialog.cpp
+  src/RenderDialog.h
+  src/RenderDialog.cpp
   src/Translator.h
   src/Translator.cpp
   src/Units.h
