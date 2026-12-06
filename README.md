@@ -160,7 +160,7 @@ Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľ
 
 ## Knižnica normalizovaných dielov (Toolbox)
 
-Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obrázkom (väčší náhľad je v bubline nad položkou a v dialógu veľkosti), v skupinách:
+Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obrázkom (väčší náhľad je v bubline nad položkou a v dialógu veľkosti), v rozbaľovacích skupinách (klik na nadpis skupinu zbalí alebo rozbalí). Pod nimi je skupina **Moje diely**: vlastné diely a telesá pridáš tlačidlami pod zoznamom, voliteľne do kategórií; sú to kópie súborov v priečinku knižnice v údajoch programu (pravé tlačidlo → Otvoriť priečinok knižnice), dvojklik ich vloží do otvorenej zostavy alebo otvorí. Normalizované diely sú v skupinách:
 
 | Diel | ISO | DIN |
 | --- | --- | --- |
