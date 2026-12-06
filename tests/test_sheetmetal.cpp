@@ -463,9 +463,10 @@ TEST_CASE("A wall stands on the end of a wall, and a wall may be narrower than i
     // The lip's bend line lies beyond the wall: 100 + the wall's strip + half a bend.
     CHECK(drawing->bendLines[1][0].x == Approx(100.0 + 20.0 + bend + bend / 2.0));
 
-    // The edges a further wall could stand on: four sides of the plate and the ends of three walls.
+    // The edges a further wall could stand on: four sides of the plate, the
+    // ends of three walls and then the two sides of each of them.
     const std::vector<ctrl3d::geom::SheetEdge> edges = ctrl3d::geom::sheetEdgesOf(doc);
-    REQUIRE(edges.size() == 7);
+    REQUIRE(edges.size() == 13);
     CHECK(edges[4].parent == wallId);
     CHECK(edges[5].parent == lipId);
     // The wall's free end is 25 above the plate's lower face, on its outer side at x = 105.
@@ -632,7 +633,7 @@ TEST_CASE("Walls stand on the two ends of a sheet drawn from its edge", "[sheetm
         const double flatArea = length * 80.0 + 40.0 * (10.0 + bend) + 80.0 * (7.0 + bend);
         CHECK(area(drawing->outlines[0]) == Approx(flatArea));
         edges = ctrl3d::geom::sheetEdgesOf(doc);
-        REQUIRE(edges.size() == 4);
+        REQUIRE(edges.size() == 8);
         CHECK(edges[2].parent == lipId);
 
         const auto result = ctrl3d::geom::buildModel(*kernel, doc);
@@ -898,4 +899,90 @@ TEST_CASE("Walls on neighbouring sides of a plate close the corner between them"
         CHECK(kernel->volume(result.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
         CHECK(span(*kernel, result.shape, 0) == Approx(105.0).epsilon(1e-6));
     }
+}
+
+TEST_CASE("A tab stands on the side of a wall, the bends carry notes, and sheet in sheet is told", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 40.0}, {"radius", 3.0}};
+    const FeatureId wallId = doc.addFeature(wall);
+    // A tab from the wall's side at y = 60, turned outwards, away from the plate.
+    Feature tab;
+    tab.type = FeatureType::EdgeFlange;
+    tab.params = {{"parent", static_cast<double>(wallId)}, {"wallSide", 2.0}, {"height", 15.0}, {"radius", 3.0},
+                  {"side", 0.0}};
+    const FeatureId tabId = doc.addFeature(tab);
+
+    const double bend = kPi / 2.0 * 4.0;
+    auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    REQUIRE(drawing->bendLines.size() == 2);
+    REQUIRE(drawing->bends.size() == 2);
+    CHECK(drawing->bends[0].angle == Approx(90.0));
+    CHECK(drawing->bends[0].radius == Approx(3.0));
+    CHECK(drawing->bends[0].up);
+    CHECK(drawing->bends[1].up != drawing->bends[0].up);
+    // The wall's straight part is 40 - 5 = 35 long, and so is the tab; it is 15 - 5 = 10 beyond its bend.
+    const double flatArea = 6000.0 + 60.0 * (35.0 + bend) + 35.0 * (10.0 + bend);
+    CHECK(area(drawing->outlines[0]) == Approx(flatArea));
+    CHECK_FALSE(drawing->overlapping);
+    // The tab's bend line runs along x, beyond the wall's side at y = 60.
+    CHECK(drawing->bendLines[1][0].y == Approx(60.0 + bend / 2.0));
+    CHECK(drawing->bendLines[1][1].y == Approx(60.0 + bend / 2.0));
+
+    if (kernel->isExact()) {
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        CHECK(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx(flatArea * 2.0).epsilon(1e-3));
+    }
+
+    // Turned the other way the tab would stand in the plate's own corner: still clear of it here,
+    // but a lip from the wall's top, bent back and down longer than the wall is high, runs through the plate.
+    Feature lip;
+    lip.type = FeatureType::EdgeFlange;
+    lip.params = {{"parent", static_cast<double>(wallId)}, {"height", 20.0}, {"radius", 3.0}, {"side", 2.0}};
+    const FeatureId lipId = doc.addFeature(lip);
+    Feature down;
+    down.type = FeatureType::EdgeFlange;
+    down.params = {{"parent", static_cast<double>(lipId)}, {"height", 60.0}, {"radius", 3.0}, {"side", 2.0}};
+    const FeatureId downId = doc.addFeature(down);
+    (void)downId;
+    if (kernel->isExact()) {
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(result.errors.size() == 1);
+        CHECK(result.errors[0].find("runs into the sheet") != std::string::npos);
+    }
+    (void)tabId;
+}
+
+TEST_CASE("A flat sheet that lies over itself is told", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    // Two walls on neighbouring sides, each longer than its edge: their strips cross at the corner.
+    Feature one;
+    one.type = FeatureType::EdgeFlange;
+    one.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"end", -20.0}};
+    doc.addFeature(one);
+    auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK_FALSE(drawing->overlapping);
+    Feature two = one;
+    two.params = {{"ax", 100.0}, {"ay", 60.0}, {"bx", 0.0}, {"by", 60.0}, {"height", 30.0}, {"start", -20.0}};
+    doc.addFeature(two);
+    drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->overlapping);
 }

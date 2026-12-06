@@ -102,6 +102,10 @@ inline constexpr const char* kParamChainEnd = "chainEnd";
 // where the next side of the plate already has a wall bent the same way, so
 // that the corner between the two is closed.
 inline constexpr const char* kParamCloseCorners = "closeCorners";
+// EdgeFlange on a side of another wall rather than on its free end: with
+// "parent" naming the wall, "wallSide" = 1 is the side where its edge starts,
+// 2 the side where it ends.
+inline constexpr const char* kParamWallSide = "wallSide";
 // SketchedBend: bends a plate along the line of its sketch, which must
 // cross the whole plate. "angle" in degrees (90 by default), "radius" inside
 // the bend; the smaller side moves, "flip" = 1 moves the other; the sheet
@@ -198,6 +202,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document,
 struct SheetEdge {
     core::FeatureId parent = 0;      // the wall it is the end of; 0 for the plate
     int chainEnd = 0;                // a sheet drawn from its edge: 1 its first edge, 2 its last
+    int wallSide = 0;                // 0 the free end of the wall 'parent'; 1 and 2 its two sides
     std::array<double, 3> a{}, b{};  // its ends on the lower (for a wall: outer) face
     std::array<double, 3> up{};      // unit, across the sheet to the other face
     double thickness = 0.0;

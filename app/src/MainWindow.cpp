@@ -2926,8 +2926,19 @@ void MainWindow::updateProperties() {
                 note(tr("Flat size: %1 × %2 %3").arg(Units::format(highX - lowX), Units::format(highY - lowY),
                                                      Units::suffix()));
                 note(tr("Bends: %1, openings: %2").arg(drawing->bendLines.size()).arg(drawing->outlines.size() - 1));
+                // What the press brake needs for every bend, in the order of the bend lines.
+                for (std::size_t i = 0; i < drawing->bends.size() && i < 12; ++i) {
+                    const auto& bend = drawing->bends[i];
+                    note(tr("Bend %1: %2 %3°, R %4 %5")
+                             .arg(i + 1)
+                             .arg(bend.up ? tr("up") : tr("down"))
+                             .arg(QString::number(bend.angle, 'g', 6), Units::format(bend.radius), Units::suffix()));
+                }
                 if (drawing->missed > 0) {
                     note(tr("Cuts that could not be laid out flat: %1").arg(drawing->missed));
+                }
+                if (drawing->overlapping) {
+                    note(tr("The flat sheet overlaps itself: it cannot be cut from one piece."));
                 }
             }
             break;
@@ -6699,6 +6710,7 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamEdgeBy, one.edge.b2.y},
                                                 {ctrl3d::geom::kParamParent, static_cast<double>(one.edge.parent)},
                                                 {ctrl3d::geom::kParamChainEnd, static_cast<double>(one.edge.chainEnd)},
+                                                {ctrl3d::geom::kParamWallSide, static_cast<double>(one.edge.wallSide)},
                                                 {ctrl3d::geom::kParamStart, gapStart->value()},
                                                 {ctrl3d::geom::kParamEnd, gapEnd->value()},
                                                 {ctrl3d::geom::kParamSide, one.side},

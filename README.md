@@ -140,6 +140,12 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Zatvorenie rohu.** Príruba na hrane má voľbu **Zavrieť rohy k susedným stenám** (predvolene zapnutú): kde susedná strana platne už má stenu ohnutú tým istým smerom, nová stena pokračuje až po jej vonkajšiu plochu a v rohu neostane medzera. Ručne sa to isté dá spraviť zápornou medzerou na konci, ktorá stenu predĺži za jej hranu.
 
+**Stena na boku steny.** Príruba na hrane sa dá postaviť aj na bočnú hranu steny (tú, čo ide od ohybu po jej koniec): vznikne záložka za roh, napríklad na zvarenie alebo znitovanie rohu krabice. Postup je rovnaký, len klikneš na bočnú hranu.
+
+**Údaje o ohyboch pre ohýbačku.** Panel Parametre pri Rozvine vypíše každý ohyb: smer (nahor alebo nadol voči ploche, na ktorú sa v rozvine pozeráš), uhol a vnútorný polomer. V DXF je pri každej čiare ohybu ten istý text vo vrstve `BEND_TEXT` (napríklad `UP 90 R2`).
+
+**Kontroly.** Ak stena alebo ohnutá časť vojde do iného miesta plechu, prvok dostane v strome chybu „runs into the sheet“ (tvar sa spraví, ale takto ohnúť nejde). Ak sa pásy v rozvine prekryjú, Rozvin to napíše: taký diel sa nedá vyrezať z jedného kusa.
+
 **K-faktor** sa zadáva aj pri platni (v dialógu Základnej príruby aj v paneli Parametre) a platí pre všetky steny na nej.
 
 **Rozvin** ukazuje na rozvinutom plechu čiary ohybov a v paneli Parametre rozmer rozvinu, počet ohybov a otvorov a počet výrezov, ktoré sa rozvinúť nedali.
