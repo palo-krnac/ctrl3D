@@ -1,5 +1,7 @@
 #include "RenderDialog.h"
 
+#include <chrono>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
@@ -48,6 +50,11 @@ RenderDialog::RenderDialog(ctrl3d::geom::Mesh mesh, ctrl3d::view::Surface surfac
     m_perspective = new QCheckBox(tr("Perspective"), this);
     m_perspective->setChecked(true);
     options->addWidget(m_perspective);
+    m_smooth = new QCheckBox(tr("Smooth grain"), this);
+    m_smooth->setToolTip(tr("Averages the light between neighbouring pixels of the same surface, so that a few "
+                            "passes already give a clean picture; the more passes, the less it smooths"));
+    m_smooth->setChecked(true);
+    options->addWidget(m_smooth);
     options->addStretch(1);
     layout->addLayout(options);
 
@@ -103,25 +110,56 @@ void RenderDialog::start() {
     m_width = options.width;
     m_height = options.height;
     m_wanted = m_quality->currentData().toInt();
-    m_tracer = std::make_unique<ctrl3d::view::PathTracer>(
-        m_mesh, m_surface, m_cameraFor(options.width, options.height), options);
+    // Every core but one works on the picture; the one left keeps this
+    // window answering.
+    const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+    options.threads = cores > 2 ? cores - 1 : cores;
+    const ctrl3d::view::Camera camera = m_cameraFor(options.width, options.height);
+    m_tracer.reset();
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_pixels.clear();
         m_done = 0;
+        m_pictureVersion = 0;
     }
     m_shown = -1;
+    m_shownVersion = 0;
     m_progress->setRange(0, m_wanted);
     m_progress->setValue(0);
     m_render->setText(tr("Stop"));
     m_stop.store(false);
     m_running.store(true);
-    m_worker = std::thread([this, wanted = m_wanted] {
-        for (int pass = 0; pass < wanted && !m_stop.load(); ++pass) {
-            m_tracer->renderPass();
-            std::vector<std::uint32_t> picture = m_tracer->image();
+    m_worker = std::thread([this, options, camera, wanted = m_wanted, smooth = m_smooth->isChecked()] {
+        // Sorting a large model into its tree of boxes takes a while too:
+        // it is done here, not in the window's own thread.
+        {
+            auto tracer = std::make_unique<ctrl3d::view::PathTracer>(m_mesh, m_surface, camera, options);
             const std::lock_guard<std::mutex> lock(m_mutex);
-            m_pixels = std::move(picture);
+            m_tracer = std::move(tracer);
+        }
+        using Clock = std::chrono::steady_clock;
+        double sinceShown = 0.0, lastShowing = 0.0;  // seconds
+        for (int pass = 0; pass < wanted && !m_stop.load(); ++pass) {
+            const Clock::time_point began = Clock::now();
+            if (!m_tracer->renderPass()) {
+                break;  // stopped in the middle: the picture of the pass before stays
+            }
+            sinceShown += std::chrono::duration<double>(Clock::now() - began).count();
+            // Making the picture to show costs time as well, at a large size
+            // as much as a pass: it is made when the passes since the last
+            // one took a few times longer than it does, and at the end.
+            std::vector<std::uint32_t> picture;
+            if (pass == 0 || pass + 1 == wanted || sinceShown >= 3.0 * lastShowing) {
+                const Clock::time_point showing = Clock::now();
+                picture = smooth ? m_tracer->smoothImage() : m_tracer->image();
+                lastShowing = std::chrono::duration<double>(Clock::now() - showing).count();
+                sinceShown = 0.0;
+            }
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            if (!picture.empty()) {
+                m_pixels = std::move(picture);
+                ++m_pictureVersion;
+            }
             m_done = pass + 1;
         }
         m_running.store(false);
@@ -131,6 +169,14 @@ void RenderDialog::start() {
 
 void RenderDialog::stop() {
     m_stop.store(true);
+    {
+        // A pass at a large size may take long: it is cut short. (The tracer
+        // is made by the worker, so it may not be there yet.)
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_tracer) {
+            m_tracer->cancel();
+        }
+    }
     if (m_worker.joinable()) {
         m_worker.join();
     }
@@ -143,15 +189,21 @@ void RenderDialog::stop() {
 
 void RenderDialog::refresh() {
     std::vector<std::uint32_t> pixels;
-    int done = 0;
+    int done = 0, version = 0;
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
         done = m_done;
-        if (done != m_shown) {
+        version = m_pictureVersion;
+        if (version != m_shownVersion) {
             pixels = m_pixels;
         }
     }
-    if (done != m_shown && !pixels.empty()) {
+    // Before the first pass the model is sorted for the rays, which takes
+    // a while when it is large.
+    m_progress->setFormat(done == 0 && m_running.load() ? tr("Preparing the model…") : tr("%v of %m samples"));
+    m_progress->setValue(done);
+    if (version != m_shownVersion && !pixels.empty()) {
+        m_shownVersion = version;
         m_shown = done;
         const QImage image(reinterpret_cast<const uchar*>(pixels.data()), m_width, m_height,
                            QImage::Format_RGB32);
@@ -160,7 +212,7 @@ void RenderDialog::refresh() {
         m_progress->setValue(done);
         m_save->setEnabled(true);
     }
-    if (!m_running.load() && done == m_shown) {
+    if (!m_running.load() && version == m_shownVersion) {
         if (m_worker.joinable()) {
             m_worker.join();
         }
