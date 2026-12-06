@@ -645,5 +645,7 @@
  "Wide flange beam HEB": "Széles talpú gerenda HEB",
  "Cut a real thread on a pin or in a bore: a circle of the selected sketch marks its axis and where it starts": "Valódi menetet vág csapra vagy furatba: a kijelölt vázlat egy köre adja a tengelyét és a kezdetét",
  "Inside a bore (nut thread)": "Furatban (anyamenet)",
- "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Rajzoljon a vázlatba egy kört a menet tengelyére; a mérete nem számít."
+ "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Rajzoljon a vázlatba egy kört a menet tengelyére; a mérete nem számít.",
+ "Channel UPN": "U-profil UPN",
+ "Unequal angle L": "Egyenlőtlen szárú szögacél L"
 }

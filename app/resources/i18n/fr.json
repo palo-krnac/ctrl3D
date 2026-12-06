@@ -645,5 +645,7 @@
  "Wide flange beam HEB": "Poutrelle à larges ailes HEB",
  "Cut a real thread on a pin or in a bore: a circle of the selected sketch marks its axis and where it starts": "Taille un vrai filetage sur un axe ou dans un alésage : un cercle de l'esquisse sélectionnée marque son axe et son départ",
  "Inside a bore (nut thread)": "Dans un alésage (filetage d'écrou)",
- "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Dessinez dans l'esquisse un cercle sur l'axe du filetage ; sa taille n'a pas d'importance."
+ "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Dessinez dans l'esquisse un cercle sur l'axe du filetage ; sa taille n'a pas d'importance.",
+ "Channel UPN": "Profilé U UPN",
+ "Unequal angle L": "Cornière à ailes inégales L"
 }

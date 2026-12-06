@@ -645,5 +645,7 @@
  "Wide flange beam HEB": "Trave ad ali larghe HEB",
  "Cut a real thread on a pin or in a bore: a circle of the selected sketch marks its axis and where it starts": "Taglia una filettatura reale su un perno o in un foro: un cerchio dello schizzo selezionato ne indica l'asse e l'inizio",
  "Inside a bore (nut thread)": "In un foro (filettatura da dado)",
- "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Disegnare nello schizzo un cerchio sull'asse della filettatura; la sua dimensione non conta."
+ "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Disegnare nello schizzo un cerchio sull'asse della filettatura; la sua dimensione non conta.",
+ "Channel UPN": "Profilo U UPN",
+ "Unequal angle L": "Angolare a lati disuguali L"
 }
