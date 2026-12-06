@@ -4,6 +4,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 
 ## Nevydané
 
+## 0.2.0
+
 ### Diely
 - Inteligentná kóta: priama vzdialenosť dvoch bodov, vzdialenosť bodu od čiary a dvoch rovnobežných čiar, uhol dvoch čiar; kóta medzi dvoma vecami vznikne kliknutím na druhú z nich.
 - Kóty od rovných hrán modelu v skici: vzdialenosť bodu, kružnice a rovnobežnej čiary od hrany, uhol čiary k hrane.
