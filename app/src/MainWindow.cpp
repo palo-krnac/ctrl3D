@@ -1285,7 +1285,9 @@ void MainWindow::rebuildModel(bool fit) {
         return;
     }
     m_faceComponent.clear();
-    const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document);
+    // The body after every feature is kept, so that a change builds only
+    // from the feature it touched.
+    const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document, 0, &m_buildCache);
     m_shape = built.shape;
     // Sketches tied to the body went with it; the document shows them where
     // the build used them.
@@ -3637,7 +3639,7 @@ void MainWindow::startSketch(FeatureId existing) {
     ctrl3d::geom::Mesh drawnOn;
     if (changedSince) {
         const ctrl3d::geom::Shape before =
-            ctrl3d::geom::buildModel(*m_kernel, m_document, existing).shape;
+            ctrl3d::geom::buildModel(*m_kernel, m_document, existing, &m_buildCache).shape;
         if (!before.isNull()) {
             drawnOn = m_kernel->tessellate(before, m_settings.meshQuality());
         }

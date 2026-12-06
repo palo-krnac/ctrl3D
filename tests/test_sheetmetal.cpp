@@ -168,6 +168,20 @@ TEST_CASE("A base flange bends a sheet and a flat pattern rolls it out", "[sheet
     // The same sheet, lying flat: as long as the flat length, one thickness high.
     CHECK(kernel->volume(result.shape) == Approx(flat * 2.0 * 80.0).epsilon(1e-6));
     CHECK(span(*kernel, result.shape, 0) == Approx(flat).epsilon(1e-5));
+
+    // With the cache of an earlier build the flat pattern still finds its
+    // flange, whether the flange was built in this run of the build or not.
+    ctrl3d::geom::BuildCache cache;
+    ctrl3d::geom::buildModel(*kernel, doc, 0, &cache);
+    const auto cached = ctrl3d::geom::buildModel(*kernel, doc, 0, &cache);
+    REQUIRE(cached.errors.empty());
+    CHECK(span(*kernel, cached.shape, 0) == Approx(flat).epsilon(1e-5));
+    Document copy = doc;  // another document object: nothing may point into the old one
+    copy.setSuppressed(unfoldId, true);
+    CHECK(span(*kernel, ctrl3d::geom::buildModel(*kernel, copy, 0, &cache).shape, 0) ==
+          Approx(span(*kernel, ctrl3d::geom::buildModel(*kernel, copy).shape, 0)).epsilon(1e-9));
+    copy.setSuppressed(unfoldId, false);
+    CHECK(span(*kernel, ctrl3d::geom::buildModel(*kernel, copy, 0, &cache).shape, 0) == Approx(flat).epsilon(1e-5));
     CHECK(span(*kernel, result.shape, 1) == Approx(2.0).epsilon(1e-5));
 
     REQUIRE(doc.setSuppressed(unfoldId, true));
