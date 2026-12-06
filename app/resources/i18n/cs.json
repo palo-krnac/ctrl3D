@@ -812,5 +812,13 @@
  "Nothing can be bent up from the chosen edge. It can be a straight outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a round edge, a hole or the side of a wall.": "Z vybrané hrany nelze nic ohnout. Může to být rovná vnější strana desky, hrana na jednom z konců plechu kresleného z hrany nebo dlouhá hrana volného konce stěny; ne oblá hrana, otvor ani bok stěny.",
  "Gap between the layers:": "Mezera mezi vrstvami:",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "Délka se měří od zaobleného okraje přehnutí po jeho konec. Mezera na konci udělá přehnutí kratší než jeho hrana, záporná delší.",
- "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "Výška se měří zvenku, od vzdálenější plochy toho, na čem stěna stojí, po její konec. Mezera na konci udělá stěnu užší než její hrana; záporná mezera ji prodlouží, aby šel zavřít roh."
+ "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "Výška se měří zvenku, od vzdálenější plochy toho, na čem stěna stojí, po její konec. Mezera na konci udělá stěnu užší než její hrana; záporná mezera ji prodlouží, aby šel zavřít roh.",
+ "Sketched Bend": "Ohyb podle čáry",
+ "Bends a plate along a line: draw one straight line across the plate on its face, then click here.": "Ohne desku podél čáry: nakreslete na plochu desky jednu rovnou čáru napříč deskou a klikněte sem.",
+ "Close corners to neighbouring walls": "Zavřít rohy k sousedním stěnám",
+ "Bend the other side of the line": "Ohnout druhou stranu čáry",
+ "Bend the other way": "Ohnout opačným směrem",
+ "Where the next side of the plate already has a wall bent the same way, this wall runs on to that wall's outer face, so that no gap is left in the corner.": "Kde už sousední strana desky má stěnu ohnutou stejným směrem, tato stěna pokračuje po vnější plochu té stěny, takže v rohu nezůstane mezera.",
+ "A sketched bend needs a plate made with Base Flange and a sketch on its face with one straight line across the plate: click the face, Sketch, draw the line, then Sketched Bend.": "Ohyb podle čáry potřebuje desku vytvořenou funkcí Základní příruba a náčrt na její ploše s jednou rovnou čárou napříč deskou: klikněte na plochu, Náčrt, nakreslete čáru, potom Ohyb podle čáry.",
+ "The smaller side of the plate moves and bends towards the face the line was drawn on. The line is the middle of the bend in the flat sheet.": "Menší strana desky se pohne a ohne se k ploše, na které je čára nakreslena. Čára je středem ohybu v rozvinutém plechu."
 }
