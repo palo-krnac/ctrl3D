@@ -50,6 +50,7 @@ struct SheetSection {
     Point2 start;
     Point2 along;  // unit
     Point2 side;   // unit, towards the thickness
+    double radius = 0.0;  // inside every bend
 };
 
 // The section of a sheet whose one face follows 'path'. Nothing, with 'error'
@@ -63,6 +64,18 @@ struct FlatDrawing {
     // The outer outline first, then what is cut out of the sheet.
     std::vector<Loop> outlines;
     std::vector<std::array<Point2, 2>> bendLines;
+    // What the press-brake operator needs to know of each bend line, in the
+    // same order: the angle, the inside radius, and whether the sheet bends
+    // up towards whoever looks at the drawing, or down, away from them.
+    struct Bend {
+        double angle = 0.0;
+        double radius = 0.0;
+        bool up = true;
+    };
+    std::vector<Bend> bends;
+    // True when strips of the flat sheet lie over each other: it cannot be
+    // cut from one piece as drawn.
+    bool overlapping = false;
     // Cuts of the bent part that could not be laid out flat: they cross a
     // bend or are not cut square through a flat face.
     int missed = 0;
