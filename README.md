@@ -252,7 +252,7 @@ Server zatiaľ beží samostatne, bez okna.
 
 Verzia je v `CMakeLists.txt` (`project(ctrl3D VERSION …)`) a ukazuje ju Pomocník > O programe ctrl3D. Zmeny každej verzie sú v `CHANGELOG.md`.
 
-Nové vydanie: zvýš verziu v `CMakeLists.txt`, doplň sekciu do `CHANGELOG.md`, zlúč do `main` a na `main` vytvor značku `vX.Y.Z` (napríklad `v0.1.0`). CI zo značky zostaví program, skontroluje, že značka sedí s verziou, a zverejní vydanie na GitHube so súborom `ctrl3D-X.Y.Z-windows-x64.zip` a poznámkami z `CHANGELOG.md`. Kým je verzia pod 1.0, vydania sa označujú ako predbežné.
+Nové vydanie: zvýš verziu v `CMakeLists.txt`, doplň sekciu do `CHANGELOG.md`, zlúč do `main` a na `main` vytvor značku `vX.Y.Z` (napríklad `v0.1.0`). CI zo značky zostaví program, skontroluje, že značka sedí s verziou, a zverejní vydanie na GitHube s inštalátorom `ctrl3D-X.Y.Z-windows-x64-setup.exe`, prenosným balíkom `ctrl3D-X.Y.Z-windows-x64.zip` a poznámkami z `CHANGELOG.md`. Inštalátor (Inno Setup, `tools/installer/ctrl3D.iss`) sa zostavuje aj pri každom behu CI a je medzi artefaktmi behu ako `ctrl3D-windows-x64-setup`. Kým je verzia pod 1.0, vydania sa označujú ako predbežné.
 
 ## Čo je dočasné
 

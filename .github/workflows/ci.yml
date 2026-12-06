@@ -177,6 +177,32 @@ jobs:
           path: dist
           retention-days: 30
 
+      # The same files as an installer: Start menu entry, uninstaller.
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(ctrl3D VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup could not be installed" }
+          }
+          $env:CTRL3D_VERSION = $version
+          & $iscc tools\installer\ctrl3D.iss
+          if ($LASTEXITCODE -ne 0) { throw "The installer could not be built" }
+          $setup = "installer-out/ctrl3D-$version-windows-x64-setup.exe"
+          if (-not (Test-Path $setup)) { throw "$setup was not made" }
+          Write-Host ("installer: {0:N1} MB" -f ((Get-Item $setup).Length / 1MB))
+
+      - name: Upload Windows installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctrl3D-windows-x64-setup
+          path: installer-out
+          retention-days: 30
+
       # A version tag publishes the Windows build as a release. The tag must
       # be the version in CMakeLists.txt, and the notes come from CHANGELOG.md.
       - name: Publish release (Windows, version tags)
@@ -198,4 +224,5 @@ jobs:
           Set-Content release-notes.md $notes -Encoding UTF8
           $zip = "ctrl3D-$version-windows-x64.zip"
           Compress-Archive -Path dist/* -DestinationPath $zip
-          gh release create $tag $zip --title "ctrl3D $version" --notes-file release-notes.md --prerelease
+          $setup = "installer-out/ctrl3D-$version-windows-x64-setup.exe"
+          gh release create $tag $setup $zip --title "ctrl3D $version" --notes-file release-notes.md --prerelease
