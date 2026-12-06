@@ -493,6 +493,9 @@ QWidget* MainWindow::buildRibbon() {
     assemblyAction("concentric", "relation-concentric", tr("Concentric"),
                    tr("Mate: two round faces (pin and hole) on a common axis"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Concentric); });
+    assemblyAction("tangent", "relation-tangent", tr("Tangent"),
+                   tr("Mate: a round face touches a flat face or another round face"),
+                   [this] { startMate(ctrl3d::core::Mate::Type::Tangent); });
     assemblyAction("parallel", "relation-parallel", tr("Parallel"),
                    tr("Mate: two faces or axes parallel; the component only turns"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Parallel); });
@@ -886,6 +889,7 @@ void MainWindow::showContextBar(const QPointF& position) {
     } else if (isAssembly()) {
         if (m_viewport->hasSelectedFace()) {
             ids << "assembly-coincident" << "assembly-distance" << "assembly-concentric"
+                << "assembly-tangent"
                 << "assembly-parallel" << "assembly-perpendicular" << "assembly-angle" << "assembly-move"
                 << "assembly-rotate" << "assembly-hide-show" << "assembly-fixed-free"
                 << "assembly-open-component";
@@ -1363,15 +1367,26 @@ void MainWindow::updateActions() {
     // Part tools for parts, assembly tools for assemblies.
     const bool assembly = isAssembly();
     if (m_assemblyTab >= 0) {
+        // The tabs to go to are enabled first and the view moved there, and
+        // only then are the others disabled: a tab widget whose current tab
+        // is disabled picks the next enabled one by itself, which would be
+        // the wrong one.
+        const int current = m_ribbon->currentIndex();
+        if (assembly) {
+            m_ribbon->setTabEnabled(m_assemblyTab, true);
+            if (current == m_featuresTab || current == m_sketchTab) {
+                m_ribbon->setCurrentIndex(m_assemblyTab);
+            }
+        } else {
+            m_ribbon->setTabEnabled(m_featuresTab, true);
+            m_ribbon->setTabEnabled(m_sketchTab, true);
+            if (current == m_assemblyTab) {
+                m_ribbon->setCurrentIndex(m_featuresTab);
+            }
+        }
         m_ribbon->setTabEnabled(m_featuresTab, !assembly);
         m_ribbon->setTabEnabled(m_sketchTab, !assembly);
         m_ribbon->setTabEnabled(m_assemblyTab, assembly);
-        const int current = m_ribbon->currentIndex();
-        if (assembly && (current == m_featuresTab || current == m_sketchTab)) {
-            m_ribbon->setCurrentIndex(m_assemblyTab);
-        } else if (!assembly && current == m_assemblyTab) {
-            m_ribbon->setCurrentIndex(m_featuresTab);
-        }
     }
 }
 
@@ -2210,6 +2225,7 @@ void MainWindow::refreshComponentTree() {
                 case ctrl3d::core::Mate::Type::Angle:
                     kind = tr("Angle %1°").arg(mate.angle, 0, 'f', 1);
                     break;
+                case ctrl3d::core::Mate::Type::Tangent: kind = tr("Tangent"); break;
             }
             item->setText(0, tr("%1: %2 – %3").arg(kind, nameOf(mate.a.component), nameOf(mate.b.component)));
             const char* icon = "relation-equal";
@@ -2220,6 +2236,7 @@ void MainWindow::refreshComponentTree() {
                 case ctrl3d::core::Mate::Type::Parallel: icon = "relation-parallel"; break;
                 case ctrl3d::core::Mate::Type::Perpendicular: icon = "relation-perpendicular"; break;
                 case ctrl3d::core::Mate::Type::Angle: icon = "angle"; break;
+                case ctrl3d::core::Mate::Type::Tangent: icon = "relation-tangent"; break;
             }
             item->setIcon(0, Icons::get(icon));
             if (mate.suppressed) {
@@ -2314,6 +2331,11 @@ void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
     const bool turning = type == ctrl3d::core::Mate::Type::Parallel ||
                          type == ctrl3d::core::Mate::Type::Perpendicular ||
                          type == ctrl3d::core::Mate::Type::Angle;
+    if (type == ctrl3d::core::Mate::Type::Tangent) {
+        statusBar()->showMessage(tr("Tangent: click a round face (a roller, a pin, a hole) or the "
+                                    "flat face it should touch."));
+        return;
+    }
     statusBar()->showMessage(type == ctrl3d::core::Mate::Type::Concentric
                                  ? tr("Concentric: click a round face of the first component.")
                                  : turning ? tr("Click a flat or round face of the first "
@@ -2330,11 +2352,18 @@ void MainWindow::pickForMate() {
     const bool turning = m_pendingMate.type == Mate::Type::Parallel ||
                          m_pendingMate.type == Mate::Type::Perpendicular ||
                          m_pendingMate.type == Mate::Type::Angle;
-    if (!anchor && turning) {
+    const bool touching = m_pendingMate.type == Mate::Type::Tangent;
+    if (!anchor && (turning || touching)) {
         statusBar()->showMessage(tr("This mate needs a flat or a round face."), 6000);
         return;
     }
-    if (!turning && (!anchor || (anchor->kind == MateAnchor::Kind::Axis) != round)) {
+    if (touching && m_pendingMate.first && anchor->kind != MateAnchor::Kind::Axis &&
+        m_pendingMate.first->kind != MateAnchor::Kind::Axis) {
+        statusBar()->showMessage(tr("Tangent needs at least one round face. Two flat faces are "
+                                    "mated with Coincident."), 7000);
+        return;
+    }
+    if (!turning && !touching && (!anchor || (anchor->kind == MateAnchor::Kind::Axis) != round)) {
         statusBar()->showMessage(round ? tr("Concentric needs a round face (a hole or a pin).")
                                        : tr("This mate needs a flat face."),
                                  6000);
@@ -2693,6 +2722,16 @@ void MainWindow::componentProperties() {
             aligned->setChecked(mate->aligned);
             m_properties->addRow(aligned);
             connect(aligned, &QCheckBox::toggled, this, [change](bool on) {
+                change([on](ctrl3d::core::Mate& each) { each.aligned = on; });
+            });
+        }
+        if (mate->type == ctrl3d::core::Mate::Type::Tangent &&
+            mate->a.kind == ctrl3d::core::MateAnchor::Kind::Axis &&
+            mate->b.kind == ctrl3d::core::MateAnchor::Kind::Axis) {
+            auto* within = new QCheckBox(tr("Touch from within (one inside the other)"), parent);
+            within->setChecked(mate->aligned);
+            m_properties->addRow(within);
+            connect(within, &QCheckBox::toggled, this, [change](bool on) {
                 change([on](ctrl3d::core::Mate& each) { each.aligned = on; });
             });
         }

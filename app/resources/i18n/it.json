@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Schizzo: una quota o una relazione è danneggiata",
  "Sketch fully defined": "Schizzo completamente definito",
  "Sketch under defined: %1 free": "Schizzo sottodefinito: %1 liberi",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometria tenuta ferma da quote e relazioni è disegnata scura; ciò che può ancora muoversi è blu. Quotala dall'origine o dal modello finché non resta nulla di blu."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometria tenuta ferma da quote e relazioni è disegnata scura; ciò che può ancora muoversi è blu. Quotala dall'origine o dal modello finché non resta nulla di blu.",
+ "Mate: a round face touches a flat face or another round face": "Accoppiamento: una faccia tonda tocca una faccia piana o un'altra faccia tonda",
+ "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Tangente: fai clic su una faccia tonda (un rullo, un perno, un foro) o sulla faccia piana che deve toccare.",
+ "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Tangente richiede almeno una faccia tonda. Due facce piane si accoppiano con Coincidente.",
+ "Touch from within (one inside the other)": "Tocca dall'interno (una dentro l'altra)"
 }

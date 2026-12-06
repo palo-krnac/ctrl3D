@@ -76,13 +76,15 @@ const char* toString(Mate::Type type) {
         case Mate::Type::Parallel:      return "Parallel";
         case Mate::Type::Perpendicular: return "Perpendicular";
         case Mate::Type::Angle:         return "Angle";
+        case Mate::Type::Tangent:       return "Tangent";
     }
     return "Coincident";
 }
 
 bool mateTypeFromString(const std::string& text, Mate::Type& type) {
     for (const Mate::Type each : {Mate::Type::Coincident, Mate::Type::Distance, Mate::Type::Concentric,
-                                  Mate::Type::Parallel, Mate::Type::Perpendicular, Mate::Type::Angle}) {
+                                  Mate::Type::Parallel, Mate::Type::Perpendicular, Mate::Type::Angle,
+                                  Mate::Type::Tangent}) {
         if (text == toString(each)) {
             type = each;
             return true;

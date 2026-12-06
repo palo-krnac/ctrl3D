@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Skizze: ein Maß oder eine Beziehung ist fehlerhaft",
  "Sketch fully defined": "Skizze voll bestimmt",
  "Sketch under defined: %1 free": "Skizze unterbestimmt: %1 frei",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, die von Maßen und Beziehungen gehalten wird, ist dunkel gezeichnet; was sich noch bewegen kann, ist blau. Vom Ursprung oder vom Modell aus bemaßen, bis nichts mehr blau ist."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, die von Maßen und Beziehungen gehalten wird, ist dunkel gezeichnet; was sich noch bewegen kann, ist blau. Vom Ursprung oder vom Modell aus bemaßen, bis nichts mehr blau ist.",
+ "Mate: a round face touches a flat face or another round face": "Verknüpfung: eine runde Fläche berührt eine ebene oder eine andere runde Fläche",
+ "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Tangential: eine runde Fläche (Rolle, Stift, Bohrung) oder die ebene Fläche anklicken, die sie berühren soll.",
+ "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Tangential braucht mindestens eine runde Fläche. Zwei ebene Flächen werden mit Deckungsgleich verknüpft.",
+ "Touch from within (one inside the other)": "Von innen berühren (eine in der anderen)"
 }
