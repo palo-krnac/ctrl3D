@@ -24,6 +24,7 @@ qt_add_executable(ctrl3d
   resources/resources.qrc
 )
 
+find_package(Threads REQUIRED)
 target_link_libraries(ctrl3d PRIVATE
   ctrl3d::core
   ctrl3d::geom
@@ -33,6 +34,7 @@ target_link_libraries(ctrl3d PRIVATE
   Qt6::Svg
   Qt6::OpenGL
   Qt6::OpenGLWidgets
+  Threads::Threads
 )
 
 set_target_properties(ctrl3d PROPERTIES
