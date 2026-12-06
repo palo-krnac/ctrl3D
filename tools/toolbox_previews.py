@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Draws the pictures of the library parts (app/resources/toolbox/<kind>.png).
+
+Every kind of the toolbox is made in a typical size through the MCP server
+of the command line program, a profile is extruded to a short bar, and the
+part is rendered. Run it after adding a kind, from the top of the repository:
+
+    python3 tools/toolbox_previews.py build/full/cli/ctrl3d-cli
+
+The pictures are written uncompressed; pack them afterwards, for example
+with ImageMagick: mogrify -strip -define png:compression-level=9 *.png
+"""
+import json
+import os
+import subprocess
+import sys
+
+TYPICAL = {
+    "ball_bearing": "6204", "insert_bearing": "205", "pillow_block": "205", "flange_unit_4": "205",
+    "flange_unit_2": "205", "take_up_unit": "205", "i_beam": "100", "wide_beam_a": "100",
+    "wide_beam_b": "100", "channel": "100", "channel_n": "100", "equal_angle": "50 x 5",
+    "unequal_angle": "60 x 40 x 5", "square_tube": "40 x 40 x 3", "rect_tube": "60 x 40 x 3",
+    "round_tube": "48.3 x 3.2", "external_circlip": "20", "internal_circlip": "20",
+}
+LENGTHS = {"set_screw": 16, "set_screw_cone": 16, "hex_bolt_partial": 50}
+
+
+def call(number, name, arguments):
+    return {"jsonrpc": "2.0", "id": number, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}}
+
+
+def run(cli, messages):
+    text = "\n".join(json.dumps(m) for m in [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}] + messages)
+    out = subprocess.run([cli, "mcp"], input=text + "\n", capture_output=True, text=True, check=True).stdout
+    return [json.loads(line) for line in out.strip().split("\n")]
+
+
+def main():
+    cli = sys.argv[1] if len(sys.argv) > 1 else "build/full/cli/ctrl3d-cli"
+    folder = os.path.join("app", "resources", "toolbox")
+    os.makedirs(folder, exist_ok=True)
+    kinds = run(cli, [call(1, "toolbox_list", {})])[-1]["result"]["structuredContent"]["kinds"]
+    for entry in kinds:
+        kind, sizes = entry["kind"], entry["sizes"]
+        size = TYPICAL.get(kind) or ("M8" if "M8" in sizes else "8" if "8" in sizes else sizes[len(sizes) // 2])
+        if size not in sizes:
+            size = sizes[len(sizes) // 2]
+        arguments = {"kind": kind, "size": size}
+        if entry["hasLength"]:
+            arguments["length"] = LENGTHS.get(kind, 30)
+        messages = [call(1, "toolbox_part", arguments)]
+        if entry["sketchOnly"]:
+            made = run(cli, messages)[-1]["result"]["structuredContent"]
+            sketches = [f["id"] for f in made.get("document", made).get("features", []) if f.get("type") == "Sketch"]
+            messages.append(call(2, "extrude", {"sketch": sketches[-1], "depth": 120}))
+        target = os.path.abspath(os.path.join(folder, kind + ".png"))
+        messages.append(call(3, "render", {"path": target, "width": 192, "height": 192, "samples": 64,
+                                           "floor": False, "perspective": False}))
+        result = run(cli, messages)[-1]["result"]
+        print(kind, size, "failed: " + result["content"][0]["text"] if result.get("isError") else "ok")
+
+
+if __name__ == "__main__":
+    main()
