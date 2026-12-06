@@ -520,5 +520,14 @@
  "Mate: a round face touches a flat face or another round face": "Kényszer: egy hengeres lap érint egy sík lapot vagy egy másik hengeres lapot",
  "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Érintő: kattintson egy hengeres lapra (görgő, csap, furat) vagy arra a sík lapra, amelyet érintenie kell.",
  "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Az Érintőhöz legalább egy hengeres lap kell. Két sík lapot az Egybeeső kényszerrel lehet összekötni.",
- "Touch from within (one inside the other)": "Érintés belülről (egyik a másikban)"
+ "Touch from within (one inside the other)": "Érintés belülről (egyik a másikban)",
+ "Rib": "Borda",
+ "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Vékony fal a vázlat nyitott vonalától a testig: rajzolja meg a borda szabad élét, majd adja meg a vastagságát",
+ "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "A bordához olyan vázlat kell, amelyben egy nyitott vonal (vagy vonallánc) van: a borda szabad éle, a test egyik falától a másikig rajzolva.",
+ "Thickness (mm):": "Vastagság (mm):",
+ "Fill to the other side of the line": "Kitöltés a vonal másik oldalára",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Ezt más méretek és kényszerek már meghatározzák: a méret vezérelt méretként (zárójelben) került be, amely csak mutatja a nagyságot.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "A vezérelt méret csak mutatja a nagyságot. Módosítsa az azt meghatározó méreteket, vagy a Paraméterek panelen törölje a Vezérelt jelölést.",
+ "Driven (only shows the size)": "Vezérelt (csak mutatja a nagyságot)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Ezt a nagyságot más méretek és kényszerek már meghatározzák, ezért a méret vezérelt marad. Előbb távolítson el egyet közülük."
 }

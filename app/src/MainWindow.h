@@ -129,6 +129,7 @@ private:
     void addShell();
     void addHole();
     void addDraft();
+    void addRib();
     void toggleConstruction();
     void mirrorSketch();
     void offsetSketch();

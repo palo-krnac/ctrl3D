@@ -1158,3 +1158,73 @@ TEST_CASE("a draft tilts the side faces of a block") {
     REQUIRE(doc.setParams(draftId, {{"angle", 5.0}}));
     CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.size() == 1);
 }
+
+TEST_CASE("a rib fills from its sketched line to the body") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    // An angle bracket: a base 100 x 10 and a wall 10 x 80, 40 deep.
+    Feature outline;
+    outline.type = FeatureType::Sketch;
+    outline.sketch = Sketch{};
+    const std::vector<Point2> corners = {{0, 0}, {100, 0}, {100, 10}, {10, 10}, {10, 80}, {0, 80}};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        outline.sketch->lines.push_back({corners[i], corners[(i + 1) % corners.size()]});
+    }
+    const FeatureId outlineId = doc.addFeature(outline);
+    Feature bracket;
+    bracket.type = FeatureType::Extrude;
+    bracket.sketches = {outlineId};
+    bracket.params = {{"depth", 40.0}};
+    doc.addFeature(bracket);
+
+    // The free edge of the rib: from the wall down to the base, in the
+    // middle of the bracket.
+    Feature edge;
+    edge.type = FeatureType::Sketch;
+    edge.sketch = Sketch{};
+    edge.sketch->offset = 20.0;
+    edge.sketch->lines.push_back({{10, 60}, {70, 10}});
+    const FeatureId edgeId = doc.addFeature(edge);
+    Feature rib;
+    rib.type = FeatureType::Rib;
+    rib.sketches = {edgeId};
+    rib.params = {{"thickness", 6.0}};
+    const FeatureId ribId = doc.addFeature(rib);
+
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (!kernel->isExact()) {
+        REQUIRE(result.errors.size() >= 1);  // no solid kernel: it says so
+        return;
+    }
+    REQUIRE(result.errors.empty());
+    const double bracketVolume = (100.0 * 10.0 + 10.0 * 70.0) * 40.0;
+    const double ribVolume = 0.5 * 50.0 * 60.0 * 6.0;
+    CHECK(kernel->volume(result.shape) == Approx(bracketVolume + ribVolume).epsilon(1e-6));
+
+    // The same whichever side is tried first.
+    REQUIRE(doc.setParams(ribId, {{"thickness", 6.0}, {"flip", 1.0}}));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(bracketVolume + ribVolume).epsilon(1e-6));
+
+    // A line beside the bracket: what it would fill runs past the body.
+    Sketch loose;
+    loose.offset = 20.0;
+    loose.lines.push_back({{130, 60}, {170, 40}});
+    REQUIRE(doc.setSketch(edgeId, loose));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.size() == 1);
+    CHECK(result.errors[0].find("does not reach the body") != std::string::npos);
+    CHECK(kernel->volume(result.shape) == Approx(bracketVolume).epsilon(1e-6));
+
+    // A closed shape is not the edge of a rib.
+    Sketch closed;
+    closed.offset = 20.0;
+    closed.lines = {{{20, 20}, {40, 20}}, {{40, 20}, {30, 40}}, {{30, 40}, {20, 20}}};
+    REQUIRE(doc.setSketch(edgeId, closed));
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.size() == 1);
+    CHECK(result.errors[0].find("open line") != std::string::npos);
+
+    CHECK(featureTypeFromString("Rib") == FeatureType::Rib);
+}

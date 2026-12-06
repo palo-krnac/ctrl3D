@@ -166,6 +166,9 @@ json sketchJson(const Sketch& sketch) {
             if (constraint.sector != 0) {
                 item["sector"] = constraint.sector;
             }
+            if (constraint.driven) {
+                item["driven"] = true;
+            }
             if (constraint.axis.x != 0.0 || constraint.axis.y != 0.0) {
                 item["axis"] = {constraint.axis.x, constraint.axis.y};
             }
@@ -273,6 +276,7 @@ Sketch sketchFrom(const json& value) {
                 constraint.label = {label[0].get<double>(), label[1].get<double>()};
             }
             constraint.sector = item.value("sector", 0) & 3;
+            constraint.driven = item.value("driven", false);
             const json axis = item.value("axis", json::array({0.0, 0.0}));
             if (axis.is_array() && axis.size() == 2) {
                 constraint.axis = {axis[0].get<double>(), axis[1].get<double>()};

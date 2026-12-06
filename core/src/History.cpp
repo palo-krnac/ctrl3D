@@ -93,6 +93,7 @@ bool DuplicateFeatureCommand::canDuplicate(const Document& document, FeatureId i
         case FeatureType::Hole:
         case FeatureType::Sweep:
         case FeatureType::Loft:
+        case FeatureType::Rib:
             return true;
         default:
             return false;
