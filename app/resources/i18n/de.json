@@ -588,5 +588,6 @@
  "Quality:": "Qualität:",
  "Save PNG…": "PNG speichern…",
  "Save Render": "Rendering speichern",
- "Stop": "Stopp"
+ "Stop": "Stopp",
+ "Cuts left out: %1 (they cross a bend or are not square through a flat face).": "Ausgelassene Ausschnitte: %1 (sie kreuzen eine Biegung oder gehen nicht senkrecht durch eine ebene Fläche)."
 }

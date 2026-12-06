@@ -150,6 +150,12 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
     for (std::size_t i = 0; i < pieces; ++i) {
         const double taken = (i > 0 ? corners[i - 1].setback : 0.0) +
                              (i + 1 < pieces ? corners[i].setback : 0.0);
+        SheetPiece piece;
+        piece.direction = direction[i];
+        piece.from = add(points[i], mul(direction[i], i > 0 ? corners[i - 1].setback : 0.0));
+        piece.length = size[i] - taken;
+        piece.flatStart = along;
+        section.pieces.push_back(piece);
         along += size[i] - taken;
         if (i + 1 < pieces) {
             SheetBend bend;

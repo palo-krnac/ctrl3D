@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -203,6 +204,151 @@ std::vector<core::Transform> patternPlacements(const core::Feature& feature, std
     return placements;
 }
 
+namespace {
+
+// The sheet a base flange made.
+struct Flange {
+    const core::Feature* feature = nullptr;
+    std::optional<core::SheetSection> section;  // nothing for a flat plate
+    core::SketchFrame frame;
+    double from = 0.0, to = 0.0;  // heights above the sketch plane
+};
+
+std::array<double, 3> inPlane(const core::SketchFrame& plane, const core::Point2& v) {
+    return {plane.x[0] * v.x + plane.y[0] * v.y, plane.x[1] * v.x + plane.y[1] * v.y,
+            plane.x[2] * v.x + plane.y[2] * v.y};
+}
+double dot3(const std::array<double, 3>& a, const std::array<double, 3>& b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+// What the cuts and holes after a base flange take out of its sheet, laid
+// out flat. For a bent sheet a loop is in (distance along the flat sheet,
+// height above the flange's sketch plane); for a plate it is in the
+// coordinates of the plate's sketch. Only what is cut square through a flat
+// face, clear of the bends, can be laid out; 'missed' counts the rest.
+std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange& flange,
+                                   core::FeatureId stopBefore,
+                                   const std::function<const core::Sketch&(const core::Feature&)>& sketchOf,
+                                   int& missed) {
+    std::vector<core::Loop> flat;
+    missed = 0;
+    const double thickness = param(*flange.feature, kParamThickness, 0.0);
+    const std::array<double, 3>& up = flange.frame.normal;
+    bool after = false;
+    for (const core::Feature& feature : document.features()) {
+        if (stopBefore != 0 && feature.id == stopBefore) {
+            break;
+        }
+        if (feature.id == flange.feature->id) {
+            after = true;
+            continue;
+        }
+        const bool hole = feature.type == core::FeatureType::Hole;
+        if (!after || !document.isActive(feature.id) ||
+            (feature.type != core::FeatureType::Cut && !hole)) {
+            continue;
+        }
+        const bool through = param(feature, kParamThrough, 0.0) != 0.0;
+        const double depth = param(feature, kParamDepth, 0.0);
+        for (const core::FeatureId sketchId : sketchesOf(feature)) {
+            const core::Feature* sketchFeature = document.find(sketchId);
+            if (sketchFeature == nullptr || !sketchFeature->sketch || !document.isActive(sketchId)) {
+                continue;
+            }
+            const core::Sketch& sketch = sketchOf(*sketchFeature);
+            const core::SketchFrame cut = core::frameOf(sketch);
+            std::vector<core::Loop> loops;
+            if (hole) {
+                for (const core::SketchCircle& circle : sketch.circles) {
+                    core::Loop loop;
+                    loop.isCircle = true;
+                    loop.center = circle.center;
+                    loop.radius = param(feature, kParamDiameter, 0.0) / 2.0;
+                    loops.push_back(loop);
+                }
+            } else {
+                for (const core::Profile& profile : core::findProfiles(sketch)) {
+                    loops.push_back(profile.outer);
+                }
+            }
+            // A loop of the cut, carried to flat coordinates: 'across' and
+            // 'rise' say where a model point lies in them.
+            const auto carried = [&](const core::Loop& loop, const auto& place) {
+                const core::Point2 o = place(cut.point({0.0, 0.0}));
+                const core::Point2 ex = place(cut.point({1.0, 0.0}));
+                const core::Point2 ey = place(cut.point({0.0, 1.0}));
+                const bool mirrored = (ex.x - o.x) * (ey.y - o.y) - (ex.y - o.y) * (ey.x - o.x) < 0.0;
+                core::Loop moved = loop;
+                moved.center = place(cut.point(loop.center));
+                for (core::Point2& p : moved.points) {
+                    p = place(cut.point(p));
+                }
+                for (core::LoopEdge& edge : moved.edges) {
+                    if (edge.isArc) {
+                        edge.center = place(cut.point(edge.center));
+                        edge.counterClockwise = edge.counterClockwise != mirrored;
+                    }
+                }
+                return moved;
+            };
+            std::vector<bool> placed(loops.size(), false);
+            if (!flange.section) {
+                // A plate: only a cut square to it goes through it.
+                if (std::abs(std::abs(dot3(cut.normal, up)) - 1.0) < 1e-6) {
+                    for (std::size_t i = 0; i < loops.size(); ++i) {
+                        flat.push_back(carried(loops[i], [&](const std::array<double, 3>& p) {
+                            return flange.frame.project(p);
+                        }));
+                        placed[i] = true;
+                    }
+                }
+            } else if (std::abs(dot3(cut.normal, up)) < 1e-6) {
+                for (const core::SheetPiece& piece : flange.section->pieces) {
+                    const std::array<double, 3> run = inPlane(flange.frame, piece.direction);
+                    if (std::abs(dot3(cut.normal, run)) > 1e-6) {
+                        continue;  // the cut is not square to this piece
+                    }
+                    const std::array<double, 3> start = flange.frame.point(piece.from);
+                    if (!through) {
+                        // Does the cut reach this piece from its sketch plane?
+                        const std::array<double, 3> to = {start[0] - cut.origin[0], start[1] - cut.origin[1],
+                                                          start[2] - cut.origin[2]};
+                        const double near = std::abs(dot3(to, cut.normal));
+                        const double side = dot3(inPlane(flange.frame, {-piece.direction.y, piece.direction.x}),
+                                                 cut.normal) * thickness;
+                        const double far = std::abs(dot3(to, cut.normal) + side);
+                        if (std::min(near, far) > depth + 1e-6) {
+                            continue;
+                        }
+                    }
+                    const auto place = [&](const std::array<double, 3>& p) {
+                        const std::array<double, 3> to = {p[0] - start[0], p[1] - start[1], p[2] - start[2]};
+                        return core::Point2{piece.flatStart + dot3(to, run), flange.frame.height(p)};
+                    };
+                    for (std::size_t i = 0; i < loops.size(); ++i) {
+                        const core::Loop moved = carried(loops[i], place);
+                        double low = 1e300, high = -1e300;
+                        for (const core::Point2& p : core::outline(moved)) {
+                            low = std::min(low, p.x);
+                            high = std::max(high, p.x);
+                        }
+                        // All of it on the flat part of the piece, clear of the bends.
+                        if (low >= piece.flatStart - 1e-6 && high <= piece.flatStart + piece.length + 1e-6) {
+                            flat.push_back(moved);
+                            placed[i] = true;
+                        }
+                    }
+                }
+            }
+            missed += static_cast<int>(std::count(placed.begin(), placed.end(), false));
+        }
+    }
+    return flat;
+}
+
+}  // namespace
+
 BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore) {
     BuildResult result;
     // What each feature added to or removed from the body, for patterns.
@@ -212,12 +358,6 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
     };
     std::map<core::FeatureId, std::vector<Tool>> tools;
     // The sheet the last base flange made, for a flat pattern after it.
-    struct Flange {
-        const core::Feature* feature = nullptr;
-        std::optional<core::SheetSection> section;  // nothing for a flat plate
-        core::SketchFrame frame;
-        double from = 0.0, to = 0.0;  // heights above the sketch plane
-    };
     std::optional<Flange> flange;
 
     // A sketch as the build sees it: brought up to date when it is tied to the body.
@@ -675,7 +815,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 continue;
             }
             if (!flange->section) {
-                continue;  // a plate is flat already
+                continue;  // a plate is flat already, its cuts with it
             }
             // The flat sheet lies where the first piece of the bent one does.
             const core::SheetSection& section = *flange->section;
@@ -687,11 +827,36 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             core::Profile strip;
             strip.outer.points = {corner(0.0, 0.0), corner(section.flatLength, 0.0),
                                   corner(section.flatLength, thickness), corner(0.0, thickness)};
-            const Shape flat = kernel.extrude({strip}, flange->frame, flange->from, flange->to);
+            Shape flat = kernel.extrude({strip}, flange->frame, flange->from, flange->to);
             if (flat.isNull()) {
                 fail(kernel.isExact() ? "the kernel could not make the flat sheet" : noKernel);
-            } else {
-                result.shape = flat;
+                continue;
+            }
+            // What was cut out of the bent sheet is cut out of the flat one.
+            int missed = 0;
+            const std::vector<core::Loop> cuts = cutsOnFlat(document, *flange, feature.id, sketchOf, missed);
+            const auto across = core::makeFrame(flange->frame.point(section.start),
+                                                inPlane(flange->frame, section.along), flange->frame.normal);
+            for (const core::Loop& loop : cuts) {
+                if (!across) {
+                    break;
+                }
+                // A loop is in (along the sheet, above the sketch plane); the
+                // sheet lies below this frame, one thickness deep.
+                core::Profile profile;
+                profile.outer = loop;
+                const Shape tool = kernel.extrude({profile}, *across, -2.0 * thickness, thickness);
+                const Shape less = tool.isNull() ? Shape{} : kernel.cut(flat, tool);
+                if (less.isNull()) {
+                    ++missed;
+                } else {
+                    flat = less;
+                }
+            }
+            result.shape = flat;
+            if (missed > 0) {
+                fail(std::to_string(missed) + " cut(s) of the bent sheet are not in the flat pattern: "
+                     "they cross a bend or are not square through a flat face");
             }
             continue;
         }
@@ -1102,6 +1267,10 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
             return refuse("the sketch of the base flange no longer exists");
         }
         const core::Sketch& sketch = *sketchFeature->sketch;
+        const auto asDrawn = [](const core::Feature& owner) -> const core::Sketch& { return *owner.sketch; };
+        Flange made;
+        made.feature = &feature;
+        made.frame = core::frameOf(sketch);
         const std::vector<core::Profile> profiles = core::findProfiles(sketch);
         if (!profiles.empty()) {
             core::FlatDrawing drawing;
@@ -1109,6 +1278,8 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
                 drawing.outlines.push_back(profile.outer);
                 drawing.outlines.insert(drawing.outlines.end(), profile.holes.begin(), profile.holes.end());
             }
+            const std::vector<core::Loop> cuts = cutsOnFlat(document, made, 0, asDrawn, drawing.missed);
+            drawing.outlines.insert(drawing.outlines.end(), cuts.begin(), cuts.end());
             return drawing;
         }
         core::SheetParams sheet;
@@ -1125,7 +1296,25 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
         if (!section) {
             return refuse(reason);
         }
-        return core::flatDrawing(*section, param(feature, kParamDepth, 0.0));
+        const double depth = param(feature, kParamDepth, 0.0);
+        made.section = section;
+        made.from = sketch.flipped ? -depth : 0.0;
+        if (param(feature, kParamSymmetric, 0.0) != 0.0) {
+            made.from = -depth / 2.0;
+        }
+        core::FlatDrawing drawing = core::flatDrawing(*section, depth);
+        for (core::Loop loop : cutsOnFlat(document, made, 0, asDrawn, drawing.missed)) {
+            // From heights above the sketch plane to the drawing, which starts at the edge of the sheet.
+            loop.center.y -= made.from;
+            for (core::Point2& p : loop.points) {
+                p.y -= made.from;
+            }
+            for (core::LoopEdge& edge : loop.edges) {
+                edge.center.y -= made.from;
+            }
+            drawing.outlines.push_back(loop);
+        }
+        return drawing;
     }
     return refuse("the part has no base flange");
 }
