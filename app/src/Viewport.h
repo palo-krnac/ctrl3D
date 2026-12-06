@@ -328,6 +328,7 @@ private:
     bool m_invertWheel = false;
     bool m_zoomToCursor = true;
     bool m_rightDragged = false;
+    QPointF m_rightPress;
     QPointF m_pressPosition;  // where the left button went down  // the right button moved the view since it went down
 
     std::vector<ctrl3d::core::Sketch> m_sketches;

@@ -688,7 +688,9 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::WideBeamA:        return MainWindow::tr("Wide flange beam HEA");
         case ToolboxKind::WideBeamB:        return MainWindow::tr("Wide flange beam HEB");
         case ToolboxKind::Channel:          return MainWindow::tr("Channel UPE");
+        case ToolboxKind::ChannelN:         return MainWindow::tr("Channel UPN");
         case ToolboxKind::EqualAngle:       return MainWindow::tr("Equal angle L");
+        case ToolboxKind::UnequalAngle:     return MainWindow::tr("Unequal angle L");
         case ToolboxKind::SquareTube:       return MainWindow::tr("Square hollow section");
         case ToolboxKind::RectTube:         return MainWindow::tr("Rectangular hollow section");
         case ToolboxKind::RoundTube:        return MainWindow::tr("Round tube");

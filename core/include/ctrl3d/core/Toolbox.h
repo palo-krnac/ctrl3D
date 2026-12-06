@@ -45,7 +45,9 @@ enum class ToolboxKind {
     WideBeamA,         // HEA
     WideBeamB,         // HEB
     Channel,           // UPE
+    ChannelN,          // UPN: flanges that taper
     EqualAngle,        // L
+    UnequalAngle,      // L with two different legs
     SquareTube,        // square hollow section
     RectTube,          // rectangular hollow section
     RoundTube,

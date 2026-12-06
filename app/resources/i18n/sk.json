@@ -645,5 +645,7 @@
  "Wide flange beam HEB": "Širokopásnicový nosník HEB",
  "Cut a real thread on a pin or in a bore: a circle of the selected sketch marks its axis and where it starts": "Vyreže skutočný závit na čape alebo v otvore: kružnica vybranej skice určuje jeho os a začiatok",
  "Inside a bore (nut thread)": "V otvore (závit matice)",
- "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Nakreslite v skici kružnicu na osi závitu; na jej veľkosti nezáleží."
+ "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Nakreslite v skici kružnicu na osi závitu; na jej veľkosti nezáleží.",
+ "Channel UPN": "Profil U (UPN)",
+ "Unequal angle L": "Nerovnoramenný uholník L"
 }
