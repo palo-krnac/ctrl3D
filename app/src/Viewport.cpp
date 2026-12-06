@@ -246,6 +246,28 @@ void Viewport::updateMesh(ctrl3d::geom::Mesh mesh) {
     invalidate();
 }
 
+void Viewport::transformMeshRange(const MeshRange& range, const std::array<double, 12>& m) {
+    const auto move = [&](float* p) {
+        const double x = p[0], y = p[1], z = p[2];
+        p[0] = static_cast<float>(m[0] * x + m[1] * y + m[2] * z + m[3]);
+        p[1] = static_cast<float>(m[4] * x + m[5] * y + m[6] * z + m[7]);
+        p[2] = static_cast<float>(m[8] * x + m[9] * y + m[10] * z + m[11]);
+    };
+    const std::size_t lastVertex = std::min(range.firstVertex + range.vertices, m_mesh.positions.size() / 3);
+    for (std::size_t v = range.firstVertex; v < lastVertex; ++v) {
+        move(&m_mesh.positions[v * 3]);
+    }
+    const std::size_t lastEdge = std::min(range.firstEdge + range.edges, m_mesh.edges.size());
+    for (std::size_t e = range.firstEdge; e < lastEdge; ++e) {
+        std::vector<float>& line = m_mesh.edges[e];
+        for (std::size_t i = 0; i + 2 < line.size(); i += 3) {
+            move(&line[i]);
+        }
+    }
+    m_movedRanges.push_back(range);
+    invalidate();
+}
+
 void Viewport::beginFastView() {
     if (m_gpu || m_mesh.indices.size() / 3 < 40000) {
         return;  // small models render at full quality fast enough
@@ -1730,8 +1752,9 @@ void Viewport::pick(const QPointF& pos, bool add) {
     const float factor = view.factor;
     const ctrl3d::view::Camera& cam = view.camera;
     const float fx = view.x, fy = view.y;
-    const int edge = ctrl3d::view::pickEdge(m_mesh, cam, *view.frame, fx, fy,
-                                            static_cast<float>(kHitPixels) * factor);
+    const int edge = m_edgePicking ? ctrl3d::view::pickEdge(m_mesh, cam, *view.frame, fx, fy,
+                                                            static_cast<float>(kHitPixels) * factor)
+                                   : -1;
     if (edge >= 0) {
         const auto it = std::find(m_selectedEdges.begin(), m_selectedEdges.end(), edge);
         if (!add) {
@@ -2006,7 +2029,8 @@ void Viewport::initializeGL() {
 void Viewport::uploadMesh() {
     const bool dark = Theme::mode() == Theme::Mode::Dark;
     const bool sameBody = m_uploaded.meshVersion == m_meshVersion && m_uploaded.dark == dark;
-    if (sameBody && m_uploaded.selectedFace == m_selectedFace && m_uploaded.markedFaces == m_markedFaces) {
+    if (sameBody && m_movedRanges.empty() && m_uploaded.selectedFace == m_selectedFace &&
+        m_uploaded.markedFaces == m_markedFaces) {
         return;
     }
     const std::uint32_t solidDark = dark ? 0xFF4A4A4A : 0xFF7A7A7A;
@@ -2064,6 +2088,48 @@ void Viewport::uploadMesh() {
         }
     };
 
+    // The corners of the triangles 'from' to 'to' in the body's own colours,
+    // written to 'out' as if it began at triangle 'origin'; 'box' grows
+    // round them. A triangle with a corner out of range stays a point.
+    const std::size_t positions = m_mesh.positions.size();
+    const auto writeFaces = [&](FaceVertex* vertices, std::size_t origin, std::size_t from, std::size_t to,
+                                std::array<float, 6>& box) {
+        vertices -= origin * 3;
+        for (std::size_t t = from; t < to; ++t) {
+            const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
+            std::uint32_t darkColor = solidDark, lightColor = solidLight;
+            const std::uint32_t own = face < m_mesh.faceColor.size() ? m_mesh.faceColor[face] : 0;
+            if (own != 0) {
+                darkColor = mixColor(0xFF000000u, own, 0.35f);
+                lightColor = own | 0xFF000000u;
+            }
+            const std::size_t corners[3] = {static_cast<std::size_t>(m_mesh.indices[t * 3]) * 3,
+                                            static_cast<std::size_t>(m_mesh.indices[t * 3 + 1]) * 3,
+                                            static_cast<std::size_t>(m_mesh.indices[t * 3 + 2]) * 3};
+            if (corners[0] + 2 >= positions || corners[1] + 2 >= positions || corners[2] + 2 >= positions) {
+                std::memset(static_cast<void*>(vertices + t * 3), 0, 3 * sizeof(FaceVertex));
+                continue;
+            }
+            for (int corner = 0; corner < 3; ++corner) {
+                FaceVertex& vertex = vertices[t * 3 + static_cast<std::size_t>(corner)];
+                for (int axis = 0; axis < 3; ++axis) {
+                    const float value = m_mesh.positions[corners[corner] + static_cast<std::size_t>(axis)];
+                    vertex.position[axis] = value;
+                    box[static_cast<std::size_t>(axis)] = std::min(box[static_cast<std::size_t>(axis)], value);
+                    box[static_cast<std::size_t>(axis) + 3] = std::max(box[static_cast<std::size_t>(axis) + 3], value);
+                }
+                const std::uint32_t colors[2] = {darkColor, lightColor};
+                unsigned char* targets[2] = {vertex.dark, vertex.light};
+                for (int k = 0; k < 2; ++k) {
+                    targets[k][0] = static_cast<unsigned char>((colors[k] >> 16) & 0xFFu);
+                    targets[k][1] = static_cast<unsigned char>((colors[k] >> 8) & 0xFFu);
+                    targets[k][2] = static_cast<unsigned char>(colors[k] & 0xFFu);
+                    targets[k][3] = 255;
+                }
+            }
+        }
+    };
+
     if (!sameBody) {
         // The body in its own colours. What is selected is drawn over it
         // from a buffer of its own, so that a click does not send the whole
@@ -2083,46 +2149,11 @@ void Viewport::uploadMesh() {
             local.resize(count);
             vertices = local.data();
         }
-        const std::size_t positions = m_mesh.positions.size();
         const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
         const std::size_t workers = triangles < 200000 ? 1 : std::min<std::size_t>(cores, 8);
         std::vector<std::array<float, 6>> boxes(workers, {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f});
         const auto fill = [&](std::size_t worker) {
-            std::array<float, 6>& box = boxes[worker];
-            const std::size_t from = triangles * worker / workers, to = triangles * (worker + 1) / workers;
-            for (std::size_t t = from; t < to; ++t) {
-                const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
-                std::uint32_t darkColor = solidDark, lightColor = solidLight;
-                const std::uint32_t own = face < m_mesh.faceColor.size() ? m_mesh.faceColor[face] : 0;
-                if (own != 0) {
-                    darkColor = mixColor(0xFF000000u, own, 0.35f);
-                    lightColor = own | 0xFF000000u;
-                }
-                const std::size_t corners[3] = {static_cast<std::size_t>(m_mesh.indices[t * 3]) * 3,
-                                                static_cast<std::size_t>(m_mesh.indices[t * 3 + 1]) * 3,
-                                                static_cast<std::size_t>(m_mesh.indices[t * 3 + 2]) * 3};
-                if (corners[0] + 2 >= positions || corners[1] + 2 >= positions || corners[2] + 2 >= positions) {
-                    std::memset(static_cast<void*>(vertices + t * 3), 0, 3 * sizeof(FaceVertex));
-                    continue;
-                }
-                for (int corner = 0; corner < 3; ++corner) {
-                    FaceVertex& vertex = vertices[t * 3 + static_cast<std::size_t>(corner)];
-                    for (int axis = 0; axis < 3; ++axis) {
-                        const float value = m_mesh.positions[corners[corner] + static_cast<std::size_t>(axis)];
-                        vertex.position[axis] = value;
-                        box[static_cast<std::size_t>(axis)] = std::min(box[static_cast<std::size_t>(axis)], value);
-                        box[static_cast<std::size_t>(axis) + 3] = std::max(box[static_cast<std::size_t>(axis) + 3], value);
-                    }
-                    const std::uint32_t colors[2] = {darkColor, lightColor};
-                    unsigned char* targets[2] = {vertex.dark, vertex.light};
-                    for (int k = 0; k < 2; ++k) {
-                        targets[k][0] = static_cast<unsigned char>((colors[k] >> 16) & 0xFFu);
-                        targets[k][1] = static_cast<unsigned char>((colors[k] >> 8) & 0xFFu);
-                        targets[k][2] = static_cast<unsigned char>(colors[k] & 0xFFu);
-                        targets[k][3] = 255;
-                    }
-                }
-            }
+            writeFaces(vertices, 0, triangles * worker / workers, triangles * (worker + 1) / workers, boxes[worker]);
         };
         if (workers == 1) {
             fill(0);
@@ -2151,22 +2182,68 @@ void Viewport::uploadMesh() {
 
         // Edges as separate line pieces.
         std::vector<float> lines;
+        m_lineStart.clear();
+        m_lineStart.reserve(m_mesh.edges.size() + 1);
         for (const std::vector<float>& edge : m_mesh.edges) {
+            m_lineStart.push_back(static_cast<int>(lines.size() / 3));
             for (std::size_t i = 0; i + 5 < edge.size(); i += 3) {
                 lines.insert(lines.end(), edge.begin() + static_cast<std::ptrdiff_t>(i),
                              edge.begin() + static_cast<std::ptrdiff_t>(i) + 6);
             }
         }
+        m_lineStart.push_back(static_cast<int>(lines.size() / 3));
         m_lineVertices = static_cast<int>(lines.size() / 3);
         m_lineBuffer.bind();
         m_lineBuffer.allocate(lines.data(), static_cast<int>(lines.size() * sizeof(float)));
         m_lineBuffer.release();
 
         if (m_faceVertices > 0 && low.x() <= high.x()) {
+            m_meshLow = low;
+            m_meshHigh = high;
             m_meshCenter = (low + high) / 2.0f;
             m_meshRadius = std::max(1e-3f, (high - low).length() / 2.0f);
         }
+    } else if (!m_movedRanges.empty()) {
+        // Only the runs that moved go to the card again.
+        std::array<float, 6> box = {m_meshLow.x(), m_meshLow.y(), m_meshLow.z(),
+                                    m_meshHigh.x(), m_meshHigh.y(), m_meshHigh.z()};
+        std::vector<FaceVertex> part;
+        std::vector<float> lines;
+        for (const MeshRange& range : m_movedRanges) {
+            const std::size_t from = std::min(range.firstTriangle, triangles);
+            const std::size_t to = std::min(range.firstTriangle + range.triangles, triangles);
+            if (to > from && to * 3 <= static_cast<std::size_t>(m_faceVertices)) {
+                part.assign((to - from) * 3, FaceVertex{});
+                writeFaces(part.data(), from, from, to, box);
+                m_faceBuffer.bind();
+                m_faceBuffer.write(static_cast<int>(from * 3 * sizeof(FaceVertex)), part.data(),
+                                   static_cast<int>(part.size() * sizeof(FaceVertex)));
+                m_faceBuffer.release();
+            }
+            const std::size_t lastEdge = std::min(range.firstEdge + range.edges, m_mesh.edges.size());
+            if (range.firstEdge < lastEdge && lastEdge < m_lineStart.size()) {
+                lines.clear();
+                for (std::size_t e = range.firstEdge; e < lastEdge; ++e) {
+                    const std::vector<float>& edge = m_mesh.edges[e];
+                    for (std::size_t i = 0; i + 5 < edge.size(); i += 3) {
+                        lines.insert(lines.end(), edge.begin() + static_cast<std::ptrdiff_t>(i),
+                                     edge.begin() + static_cast<std::ptrdiff_t>(i) + 6);
+                    }
+                }
+                m_lineBuffer.bind();
+                m_lineBuffer.write(m_lineStart[range.firstEdge] * 3 * static_cast<int>(sizeof(float)), lines.data(),
+                                   static_cast<int>(lines.size() * sizeof(float)));
+                m_lineBuffer.release();
+            }
+        }
+        // The box only grows while something is dragged; the next whole
+        // upload measures it anew.
+        m_meshLow = QVector3D(box[0], box[1], box[2]);
+        m_meshHigh = QVector3D(box[3], box[4], box[5]);
+        m_meshCenter = (m_meshLow + m_meshHigh) / 2.0f;
+        m_meshRadius = std::max(1e-3f, (m_meshHigh - m_meshLow).length() / 2.0f);
     }
+    m_movedRanges.clear();
 
     // The selected face and the marked ones, tinted.
     std::vector<FaceVertex> tinted;
