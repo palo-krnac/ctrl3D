@@ -792,5 +792,12 @@
  "Gears: minus the teeth of the driving wheel over the teeth of this one, for example -20/40 = -0.5.": "Engranajes: menos los dientes de la rueda motriz entre los dientes de esta, por ejemplo -20/40 = -0,5.",
  "Screw: the lead over 360, for example 5 mm lead = 0.01389.": "Husillo: el paso entre 360, por ejemplo paso de 5 mm = 0,01389.",
  "Rack and pinion: 360 over the pitch circumference, for example a 40 mm pinion = 2.86479.": "Cremallera y piñón: 360 entre la circunferencia primitiva, por ejemplo un piñón de 40 mm = 2,86479.",
- "For example 1 moves both alike, -1 against each other.": "Por ejemplo, 1 mueve ambas igual, -1 una contra otra."
+ "For example 1 moves both alike, -1 against each other.": "Por ejemplo, 1 mueve ambas igual, -1 una contra otra.",
+ "Edge Flange": "Brida de arista",
+ "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Una pared doblada desde una arista de la placa, con un pliegue real. Haga clic primero en una arista exterior recta de la placa.",
+ "To the other side of the plate": "Hacia el otro lado de la placa",
+ "The height is measured outside, from the far face of the plate to the end of the wall.": "La altura se mide por fuera, desde la cara más lejana de la placa hasta el extremo de la pared.",
+ "An edge flange stands on a flat plate: draw the closed outline of the plate and make it with Base Flange first. A sheet drawn from its edge gets more walls by adding lines to its sketch.": "Una brida de arista se apoya en una placa plana: dibuje el contorno cerrado de la placa y créela primero con Brida base. Una chapa dibujada de canto recibe más paredes añadiendo líneas a su croquis.",
+ "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Haga clic primero en una arista exterior recta de la placa y luego en Brida de arista. Con Mayús se pueden elegir varias aristas a la vez.",
+ "The chosen edge is not a straight outer edge of the plate. A wall can stand on a whole straight side of the plate's outline; not on a round one, on a hole or on another wall.": "La arista elegida no es una arista exterior recta de la placa. Una pared puede apoyarse en todo un lado recto del contorno de la placa; no en uno curvo, en un agujero ni en otra pared."
 }

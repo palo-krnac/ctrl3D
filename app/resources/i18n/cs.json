@@ -792,5 +792,12 @@
  "Gears: minus the teeth of the driving wheel over the teeth of this one, for example -20/40 = -0.5.": "Ozubená kola: minus počet zubů hnacího kola děleno počtem zubů tohoto, například -20/40 = -0,5.",
  "Screw: the lead over 360, for example 5 mm lead = 0.01389.": "Šroub: stoupání děleno 360, například stoupání 5 mm = 0,01389.",
  "Rack and pinion: 360 over the pitch circumference, for example a 40 mm pinion = 2.86479.": "Hřeben a pastorek: 360 děleno obvodem roztečné kružnice, například pastorek 40 mm = 2,86479.",
- "For example 1 moves both alike, -1 against each other.": "Například 1 hýbe oběma stejně, -1 proti sobě."
+ "For example 1 moves both alike, -1 against each other.": "Například 1 hýbe oběma stejně, -1 proti sobě.",
+ "Edge Flange": "Příruba na hraně",
+ "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Stěna ohnutá z hrany desky, se skutečným ohybem. Nejprve klikněte na rovnou vnější hranu desky.",
+ "To the other side of the plate": "Na druhou stranu desky",
+ "The height is measured outside, from the far face of the plate to the end of the wall.": "Výška se měří zvenku, od vzdálenější plochy desky po konec stěny.",
+ "An edge flange stands on a flat plate: draw the closed outline of the plate and make it with Base Flange first. A sheet drawn from its edge gets more walls by adding lines to its sketch.": "Příruba na hraně stojí na rovné desce: nakreslete uzavřený obrys desky a vytvořte ji nejprve Základní přírubou. Plech kreslený z hrany dostane další stěny přidáním čar do jeho náčrtu.",
+ "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Nejprve klikněte na rovnou vnější hranu desky, potom na Příruba na hraně. Se Shiftem lze vybrat více hran najednou.",
+ "The chosen edge is not a straight outer edge of the plate. A wall can stand on a whole straight side of the plate's outline; not on a round one, on a hole or on another wall.": "Vybraná hrana není rovná vnější hrana desky. Stěna může stát na celé rovné straně obrysu desky; ne na oblé, na otvoru ani na jiné stěně."
 }

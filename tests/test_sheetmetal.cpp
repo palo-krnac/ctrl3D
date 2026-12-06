@@ -317,3 +317,115 @@ TEST_CASE("A hole in the upright leg lands further along the flat sheet", "[shee
     CHECK(drawing->outlines[1].center.y == Approx(60.0));
     CHECK(drawing->outlines[1].radius == Approx(3.0));
 }
+
+TEST_CASE("A wall bent up from the edge of a plate", "[sheetmetal]") {
+    EdgeFlangeParams params;
+    params.thickness = 2.0;
+    params.radius = 3.0;
+    params.kFactor = 0.5;
+    params.height = 25.0;
+    const auto section = edgeFlangeSection(params);
+    REQUIRE(section);
+    // 25 high outside: 5 of it is the bend, 20 the straight wall.
+    CHECK(section->flat == Approx(20.0));
+    CHECK(section->allowance == Approx(kPi / 2.0 * 4.0));
+    // The middle of the sheet keeps its length, so the area of the section does.
+    CHECK(area(section->outline) == Approx((section->flat + section->allowance) * 2.0));
+    // It starts on the plate's edge and ends 25 above the plate's lower face, 5 out.
+    CHECK(section->outline.points[0].x == 0.0);
+    CHECK(section->outline.points[2].x == Approx(5.0));
+    CHECK(section->outline.points[2].y == Approx(23.0));
+
+    params.angle = 45.0;
+    const auto leaning = edgeFlangeSection(params);
+    REQUIRE(leaning);
+    CHECK(area(leaning->outline) == Approx((leaning->flat + leaning->allowance) * 2.0));
+
+    std::string error;
+    params.angle = 90.0;
+    params.height = 4.0;
+    CHECK_FALSE(edgeFlangeSection(params, &error));
+    CHECK_FALSE(error.empty());
+
+    // On the flat plate the wall is a strip added to the side it stands on.
+    Loop plate;
+    plate.points = {{0, 0}, {100, 0}, {100, 60}, {0, 60}};
+    const auto side = plateEdge(plate, {100.2, 59.0}, {99.9, 0.5});  // ends given the other way round, a little off
+    REQUIRE(side);
+    CHECK(*side == 1);
+    CHECK(plateEdgeOutward(plate, *side).x == Approx(1.0));
+    CHECK_FALSE(plateEdge(plate, {300, 300}, {400, 300}));
+    FlatDrawing drawing;
+    addFlatFlange(plate, *side, section->allowance + section->flat, section->allowance, &drawing);
+    CHECK(plate.points.size() == 6);
+    CHECK(area(plate) == Approx(100.0 * 60.0 + 60.0 * (20.0 + kPi * 2.0)));
+    REQUIRE(drawing.bendLines.size() == 1);
+    CHECK(drawing.bendLines[0][0].x == Approx(100.0 + kPi));
+
+    // The same on a plate drawn clockwise: out is still out.
+    Loop clockwise;
+    clockwise.points = {{0, 0}, {0, 60}, {100, 60}, {100, 0}};
+    CHECK(plateEdgeOutward(clockwise, 0).x == Approx(-1.0));
+}
+
+TEST_CASE("Edge flanges stand on a plate with real bends and unfold with it", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 25.0}, {"radius", 3.0}};
+    const FeatureId wallId = doc.addFeature(wall);
+    Feature other = wall;
+    other.params = {{"ax", 0.0}, {"ay", 60.0}, {"bx", 0.0}, {"by", 0.0}, {"height", 15.0}, {"radius", 3.0}, {"reverse", 1.0}};
+    doc.addFeature(other);
+
+    // Flat: the plate and two strips, 20 and 10 of wall plus a quarter turn of the middle of the sheet.
+    const double bend = kPi / 2.0 * 4.0;
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->bendLines.size() == 2);
+    CHECK(drawing->outlines[0].points.size() == 8);
+    CHECK(area(drawing->outlines[0]) == Approx(6000.0 + 60.0 * (20.0 + bend) + 60.0 * (10.0 + bend)));
+    CHECK(featureTypeFromString("EdgeFlange") == FeatureType::EdgeFlange);
+
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(result.errors.empty());
+    // With the middle of the sheet keeping its length, bent and flat have one volume.
+    const double volume = area(drawing->outlines[0]) * 2.0;
+    CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
+    // One wall up to 25 above the plate's lower face, the other 15 down from its upper one.
+    CHECK(span(*kernel, result.shape, 2) == Approx(25.0 + 15.0 - 2.0).epsilon(1e-6));
+
+    Feature unfold;
+    unfold.type = FeatureType::FlatPattern;
+    doc.addFeature(unfold);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
+    CHECK(span(*kernel, result.shape, 2) == Approx(2.0).epsilon(1e-6));
+
+    // An edge that is not a side of the plate, or a wall too low for its bend, says so.
+    Document wrong;
+    const FeatureId sketchId = wrong.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    plate.sketches = {sketchId};
+    wrong.addFeature(plate);
+    wall.params["ax"] = 400.0;
+    wall.params["bx"] = 500.0;
+    wrong.addFeature(wall);
+    wall.params["ax"] = 100.0;
+    wall.params["bx"] = 100.0;
+    wall.params["height"] = 3.0;
+    wrong.addFeature(wall);
+    const auto failed = ctrl3d::geom::buildModel(*kernel, wrong);
+    CHECK(failed.errors.size() == 2);
+    (void)wallId;
+}
