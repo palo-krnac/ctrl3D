@@ -23,6 +23,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Závity: prvok Závit reže skutočnú skrutkovicovú drážku; Diera vie závitovú dieru (menovitý priemer a stúpanie, predvoľby M3 až M20). Závit má vlastné tlačidlo na karte Prvky s dialógom (rozmer M3 až M24, stúpanie, dĺžka, závit na čape alebo v otvore).
 
 ### Zostavy
+- Ťahanie komponentu má živý náhľad aj vo veľmi veľkej zostave: posúva sa len časť siete, ktorá komponentu patrí (a komponentom, ktoré s ním vezmú väzby), a len tá sa posiela na grafickú kartu. Zostava sa skladá nanovo až po pustení tlačidla.
+- Kliknutie v zostave vždy vyberie komponent pod kurzorom; predtým kliknutie blízko hrany vybralo hranu a s komponentom sa nedalo nič robiť.
 - Väzba Dotyčnica: oblá plocha na rovnej alebo pri inej oblej, aj zvnútra.
 - Inštalátor pre Windows (`ctrl3D-X.Y.Z-windows-x64-setup.exe`): ponuka Štart, voliteľná ikona na ploche, odinštalovanie; inštaluje sa aj bez práv správcu.
 - Import z FreeCAD je pri telesách s dlhou históriou mnohonásobne rýchlejší: každý prvok sa overuje oproti telesu, ktoré FreeCAD uložil po predchádzajúcom prvku, namiesto stavania celej histórie od začiatku pri každom overení (teleso s 80 prvkami: 51 s → 4,7 s). Celá história sa na konci overí ešte raz.
