@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Schizzo: una quota o una relazione è danneggiata",
  "Sketch fully defined": "Schizzo completamente definito",
  "Sketch under defined: %1 free": "Schizzo sottodefinito: %1 liberi",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometria tenuta ferma da quote e relazioni è disegnata scura; ciò che può ancora muoversi è blu. Quotala dall'origine o dal modello finché non resta nulla di blu."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometria tenuta ferma da quote e relazioni è disegnata scura; ciò che può ancora muoversi è blu. Quotala dall'origine o dal modello finché non resta nulla di blu.",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Questo è già determinato da altre quote e relazioni: la quota è stata aggiunta come quota guidata (tra parentesi), che mostra soltanto la dimensione.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Una quota guidata mostra soltanto la dimensione. Modifica le quote che la determinano, oppure deseleziona Guidata nel pannello Parametri.",
+ "Driven (only shows the size)": "Guidata (mostra solo la dimensione)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Altre quote e relazioni determinano già questa dimensione, quindi la quota resta guidata. Rimuovine prima una."
 }

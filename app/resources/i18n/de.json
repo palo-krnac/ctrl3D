@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Skizze: ein Maß oder eine Beziehung ist fehlerhaft",
  "Sketch fully defined": "Skizze voll bestimmt",
  "Sketch under defined: %1 free": "Skizze unterbestimmt: %1 frei",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, die von Maßen und Beziehungen gehalten wird, ist dunkel gezeichnet; was sich noch bewegen kann, ist blau. Vom Ursprung oder vom Modell aus bemaßen, bis nichts mehr blau ist."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, die von Maßen und Beziehungen gehalten wird, ist dunkel gezeichnet; was sich noch bewegen kann, ist blau. Vom Ursprung oder vom Modell aus bemaßen, bis nichts mehr blau ist.",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Das ist durch andere Maße und Beziehungen bereits bestimmt: Das Maß wurde als gesteuertes Maß (in Klammern) hinzugefügt, das die Größe nur anzeigt.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Ein gesteuertes Maß zeigt die Größe nur an. Die Maße ändern, die es bestimmen, oder im Bereich Parameter die Option Gesteuert abwählen.",
+ "Driven (only shows the size)": "Gesteuert (zeigt nur die Größe)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Andere Maße und Beziehungen bestimmen diese Größe bereits, daher bleibt das Maß gesteuert. Zuerst eines davon entfernen."
 }

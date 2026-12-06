@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Esquisse : une cote ou une relation est rompue",
  "Sketch fully defined": "Esquisse entièrement contrainte",
  "Sketch under defined: %1 free": "Esquisse sous-contrainte : %1 libres",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La géométrie maintenue par les cotes et les relations est dessinée en foncé ; ce qui peut encore bouger est bleu. Cotez-la depuis l'origine ou depuis le modèle jusqu'à ce qu'il ne reste rien de bleu."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La géométrie maintenue par les cotes et les relations est dessinée en foncé ; ce qui peut encore bouger est bleu. Cotez-la depuis l'origine ou depuis le modèle jusqu'à ce qu'il ne reste rien de bleu.",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Ceci est déjà fixé par d'autres cotes et relations : la cote a été ajoutée comme cote pilotée (entre parenthèses), qui ne fait qu'afficher la taille.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Une cote pilotée ne fait qu'afficher la taille. Modifiez les cotes qui la déterminent, ou décochez Pilotée dans le panneau Paramètres.",
+ "Driven (only shows the size)": "Pilotée (affiche seulement la taille)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "D'autres cotes et relations fixent déjà cette taille, la cote reste donc pilotée. Supprimez d'abord l'une d'elles."
 }

@@ -3,10 +3,13 @@
 
 #include <cmath>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/SketchFollow.h"
@@ -204,6 +207,23 @@ TEST_CASE("the model builder moves a sketch with the face it was drawn on") {
     // only z = 27 under it.
     const ShapeProperties whole = kernel->properties(built.shape);
     CHECK(whole.center[2] < 16.0);
+
+    // The program stores the moved sketch in the document. Undoing the
+    // change of depth brings the block back, and the sketch follows it back.
+    History history;
+    REQUIRE(doc.setSketch(pocketId, built.sketches.at(pocketId)));
+    REQUIRE(history.execute(doc, std::make_unique<SetParamsCommand>(
+                                     extrudeId, std::map<std::string, double>{{kParamDepth, 50.0}})));
+    built = buildModel(*kernel, doc);
+    REQUIRE(built.sketches.count(pocketId) == 1);
+    REQUIRE(doc.setSketch(pocketId, built.sketches.at(pocketId)));
+    CHECK(doc.find(pocketId)->sketch->offset == Approx(50.0));
+    REQUIRE(history.undo(doc));
+    built = buildModel(*kernel, doc);
+    REQUIRE(built.sketches.count(pocketId) == 1);
+    CHECK(built.sketches.at(pocketId).offset == Approx(32.0));
+    CHECK(kernel->volume(built.shape) == Approx(100.0 * 60.0 * 32.0 - hole).epsilon(1e-6));
+    REQUIRE(doc.setSketch(pocketId, built.sketches.at(pocketId)));
 
     // The body the pocket sketch was drawn on: the block alone.
     const BuildResult before = buildModel(*kernel, doc, pocketId);
