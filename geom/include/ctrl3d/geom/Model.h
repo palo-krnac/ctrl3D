@@ -98,6 +98,14 @@ inline constexpr const char* kParamParent = "parent";
 // on the edge where the sketched chain starts, 2 where it ends; "side" is
 // then 0 for the sketched face or the sheet thickness for the other one.
 inline constexpr const char* kParamChainEnd = "chainEnd";
+// EdgeFlange on a plate: "closeCorners" = 1 makes the wall longer at an end
+// where the next side of the plate already has a wall bent the same way, so
+// that the corner between the two is closed.
+inline constexpr const char* kParamCloseCorners = "closeCorners";
+// SketchedBend: bends a plate along the line of its sketch, which must
+// cross the whole plate. "angle" in degrees (90 by default), "radius" inside
+// the bend; the smaller side moves, "flip" = 1 moves the other; the sheet
+// bends towards the face the line was drawn on, "reverse" = 1 the other way.
 inline constexpr const char* kParamStart = "start";
 inline constexpr const char* kParamEnd = "end";
 // StructuralMember: "profile" is a core::MemberKind, with "width", "height"

@@ -136,13 +136,15 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Lem** prehne okraj plechu o 180° naspäť na seba: klikni na rovnú hranu, potom na **Lem** a zadaj dĺžku prehnutia a medzeru medzi vrstvami (najmenej 0,1 mm). Lem spevní okraj a skryje ostrú hranu; v rozvine je ako pás s čiarou ohybu.
 
-**Zatvorenie rohu.** Záporná medzera na konci spraví stenu dlhšiu než jej hrana. Tak sa dá jedna zo susedných stien predĺžiť o polomer a hrúbku a roh medzi nimi zavrieť.
+**Ohyb podľa čiary** ohne platňu pozdĺž čiary: klikni na plochu platne, **Skica**, nakresli jednu rovnú čiaru naprieč celou platňou a klikni na **Ohyb podľa čiary**. Zadáš uhol a vnútorný polomer. Pohne sa menšia strana platne a ohne sa k ploche, na ktorej je čiara; voľby **Ohnúť druhú stranu čiary** a **Ohnúť opačným smerom** to otočia. V rozvine má platňa svoj pôvodný obrys a čiara je čiarou ohybu. Steny, lemy a otvory pridané po ohybe idú tam, kam sa platňa ohla, a v rozvine sú na správnom mieste; dá sa ohýbať aj viackrát za sebou.
+
+**Zatvorenie rohu.** Príruba na hrane má voľbu **Zavrieť rohy k susedným stenám** (predvolene zapnutú): kde susedná strana platne už má stenu ohnutú tým istým smerom, nová stena pokračuje až po jej vonkajšiu plochu a v rohu neostane medzera. Ručne sa to isté dá spraviť zápornou medzerou na konci, ktorá stenu predĺži za jej hranu.
 
 **K-faktor** sa zadáva aj pri platni (v dialógu Základnej príruby aj v paneli Parametre) a platí pre všetky steny na nej.
 
 **Rozvin** ukazuje na rozvinutom plechu čiary ohybov a v paneli Parametre rozmer rozvinu, počet ohybov a otvorov a počet výrezov, ktoré sa rozvinúť nedali.
 
-Čo plechy zatiaľ nevedia: stenu na oblej hrane, na otvore, na bočnej hrane steny a na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary nakreslenej na platni; automatické zrezanie alebo zatvorenie rohov a odľahčenia; presadenie, prelisy a tvarovacie nástroje; rozvin importovaného telesa. Program nekontroluje, či ohnutá stena nenarazí do iného miesta plechu, ani či sa pásy v rozvine neprekrývajú.
+Čo plechy zatiaľ nevedia: stenu na oblej hrane, na otvore, na bočnej hrane steny a na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary, ktorá nejde kolmo cez rovné strany platne alebo cez ktorú ide otvor; zrezanie rohov pod 45° a odľahčenia; presadenie, prelisy a tvarovacie nástroje; rozvin importovaného telesa. Program nekontroluje, či ohnutá stena nenarazí do iného miesta plechu, ani či sa pásy v rozvine neprekrývajú.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 
@@ -260,7 +262,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `undo`, `redo` | Späť a znova |
 | `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
 | `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
-| `base_flange`, `edge_flange`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, stena s ohybom na hrane platne, rozvin a jeho export do DXF |
+| `base_flange`, `edge_flange`, `sketched_bend`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, stena s ohybom na hrane, ohyb platne podľa čiary, rozvin a jeho export do DXF |
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |

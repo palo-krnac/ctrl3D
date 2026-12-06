@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: Ohyb podľa čiary.** Platňa sa ohne pozdĺž čiary nakreslenej na jej ploche (uhol, polomer, ktorá strana, ktorým smerom). Rozvin si necháva obrys platne a čiara je čiarou ohybu; steny a otvory pridané po ohybe sú v rozvine na správnom mieste. MCP `sketched_bend`.
+- **Plechy: zatvorenie rohov.** Príruba na hrane vie pokračovať po vonkajšiu plochu steny na susednej strane platne (voľba Zavrieť rohy k susedným stenám). MCP `close_corners`.
 - **Plechy: Lem.** Prehnutie okraja o 180° naspäť na seba, s dĺžkou a medzerou medzi vrstvami; v rozvine aj DXF.
 - **Plechy: steny na koncoch plechu kresleného z hrany** (L, U, Z), vrátane medzier, stien na stenách, otvorov a rozvinu.
 - **Plechy: zatvorenie rohu** zápornou medzerou (stena dlhšia než hrana); K-faktor aj pri platni; rozvinutý plech ukazuje čiary ohybov a panel jeho rozmer, počet ohybov a otvorov. MCP `edge_flange`: `sheet_end`, `angle` 180.
