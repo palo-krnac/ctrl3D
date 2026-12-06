@@ -312,6 +312,9 @@ TEST_CASE("an agent can build an arm from joints and pose it") {
     call(server, "set_joints", {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 90}},
                                             {{"id", elbow["joint"]["id"]}, {"value", 90}}}}});
 
+    // The files of these components do not exist, so nothing can collide; the answer still has its shape.
+    CHECK(call(server, "collisions")["pairs"].empty());
+
     // Two poses are a motion; half-way through it the joints are half-way.
     const json folded = call(server, "save_pose", {{"name", "folded"}});
     CHECK(folded["pose"]["name"] == "folded");

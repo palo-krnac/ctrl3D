@@ -765,5 +765,16 @@
  "Replace the values of this pose with where the joints stand now.": "Nahradí hodnoty tejto pózy tým, kde kĺby práve stoja.",
  "%1 (%2 s)": "%1 (%2 s)",
  "%1: %2 %3": "%1: %2 %3",
- "°": "°"
+ "°": "°",
+ "Collisions": "Kolízie",
+ "While joints move, show red the components that run into each other. Turn it off if a large assembly moves slowly.": "Pri pohybe kĺbov ukáže načerveno komponenty, ktoré do seba narážajú. Vypnite, ak sa veľká zostava hýbe pomaly.",
+ "Interference": "Prieniky",
+ "Finds the components of the assembly that run into each other and shows them red": "Nájde komponenty zostavy, ktoré do seba zasahujú, a ukáže ich načerveno",
+ "No collision.": "Bez kolízie.",
+ "Collision: %1 – %2": "Kolízia: %1 – %2",
+ "Collision: %1 – %2 and %3 more": "Kolízia: %1 – %2 a ďalších %3",
+ "Interference is checked in an assembly.": "Prieniky sa kontrolujú v zostave.",
+ "No components run into each other.": "Žiadne komponenty do seba nezasahujú.",
+ "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Komponenty, ktoré do seba zasahujú (červené): %1.\n\n%2\n\nPlochy, ktoré sa len dotýkajú, a valcové plochy, ktoré do seba pasujú, sa nepočítajú.",
+ "%1 – %2": "%1 – %2"
 }

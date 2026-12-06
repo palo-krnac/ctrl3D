@@ -765,5 +765,16 @@
  "Replace the values of this pose with where the joints stand now.": "Ersetzt die Werte dieser Pose durch die aktuelle Stellung der Gelenke.",
  "%1 (%2 s)": "%1 (%2 s)",
  "%1: %2 %3": "%1: %2 %3",
- "°": "°"
+ "°": "°",
+ "Collisions": "Kollisionen",
+ "While joints move, show red the components that run into each other. Turn it off if a large assembly moves slowly.": "Zeigt beim Bewegen der Gelenke die Komponenten rot, die ineinanderlaufen. Ausschalten, wenn sich eine große Baugruppe langsam bewegt.",
+ "Interference": "Durchdringung",
+ "Finds the components of the assembly that run into each other and shows them red": "Findet die Komponenten der Baugruppe, die ineinanderragen, und zeigt sie rot",
+ "No collision.": "Keine Kollision.",
+ "Collision: %1 – %2": "Kollision: %1 – %2",
+ "Collision: %1 – %2 and %3 more": "Kollision: %1 – %2 und %3 weitere",
+ "Interference is checked in an assembly.": "Durchdringungen werden in einer Baugruppe geprüft.",
+ "No components run into each other.": "Keine Komponenten ragen ineinander.",
+ "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Komponenten, die ineinanderragen (rot): %1.\n\n%2\n\nFlächen, die sich nur berühren, und runde Flächen, die passen, zählen nicht.",
+ "%1 – %2": "%1 – %2"
 }

@@ -11,6 +11,7 @@ endif()
 
 add_executable(ctrl3d_tests
   test_assembly.cpp
+  test_collision.cpp
   test_document.cpp
   test_follow.cpp
   test_freecad.cpp
