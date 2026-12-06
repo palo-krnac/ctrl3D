@@ -439,6 +439,11 @@ Viewport::Drag3D Viewport::navigationFor(Qt::MouseButtons buttons,
     if (matches(m_zoomBinding)) {
         return Drag3D::Zoom;
     }
+    // Holding the right button alone slides the picture across the screen,
+    // unless the settings gave that button another job.
+    if (buttons == Qt::RightButton && held == Qt::NoModifier) {
+        return Drag3D::Pan;
+    }
     return Drag3D::None;
 }
 
@@ -2986,6 +2991,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         // A right click in a sketch ends the line chain; it is told from a
         // right drag (which may turn the view) when the button comes up.
         m_rightDragged = false;
+        m_rightPress = event->position();
     }
 }
 
@@ -3006,7 +3012,12 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         }
     }
 
-    const Drag3D navigation = navigationFor(event->buttons(), event->modifiers());
+    Drag3D navigation = navigationFor(event->buttons(), event->modifiers());
+    // A right click that shakes a pixel or two is still a click, not a drag.
+    if (navigation != Drag3D::None && event->buttons().testFlag(Qt::RightButton) && !m_rightDragged &&
+        (event->position() - m_rightPress).manhattanLength() < 4.0) {
+        navigation = Drag3D::None;
+    }
     if (navigation != Drag3D::None) {
         if (navigation == Drag3D::Pan) {
             m_pan += delta;

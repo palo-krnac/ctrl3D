@@ -192,7 +192,7 @@ const std::vector<Unit>& units() {
 }
 
 // Rolled sections: height, width, web, flange, root radius.
-struct Section { const char* name; double h, b, tw, tf, r; };
+struct Section { const char* name; double h, b, tw, tf, r, toe = 0.0; };
 const std::vector<Section>& sections(ToolboxKind kind) {
     static const std::vector<Section> ipe = {
         {"80", 80, 46, 3.8, 5.2, 5},     {"100", 100, 55, 4.1, 5.7, 7},   {"120", 120, 64, 4.4, 6.3, 7},
@@ -213,6 +213,22 @@ const std::vector<Section>& sections(ToolboxKind kind) {
         {"80", 80, 50, 4, 7, 10},        {"100", 100, 55, 4.5, 7.5, 10},  {"120", 120, 60, 5, 8, 12},
         {"140", 140, 65, 5, 9, 12},      {"160", 160, 70, 5.5, 9.5, 12},  {"180", 180, 75, 5.5, 10.5, 12},
         {"200", 200, 80, 6, 11, 13}};
+    // Taper flange channels: the flange is 'tf' thick half way out and
+    // slopes 8 %; 'toe' rounds its edge.
+    static const std::vector<Section> upn = {
+        {"50", 50, 38, 5, 7, 7, 3.5},         {"65", 65, 42, 5.5, 7.5, 7.5, 4},     {"80", 80, 45, 6, 8, 8, 4},
+        {"100", 100, 50, 6, 8.5, 8.5, 4.5},   {"120", 120, 55, 7, 9, 9, 4.5},       {"140", 140, 60, 7, 10, 10, 5},
+        {"160", 160, 65, 7.5, 10.5, 10.5, 5.5}, {"180", 180, 70, 8, 11, 11, 5.5},   {"200", 200, 75, 8.5, 11.5, 11.5, 6},
+        {"220", 220, 80, 9, 12.5, 12.5, 6.5}, {"240", 240, 85, 9.5, 13, 13, 6.5}};
+    // Unequal angles: h the long leg, b the short one, tw the thickness, r the root radius.
+    static const std::vector<Section> unequal = {
+        {"30 x 20 x 3", 30, 20, 3, 3, 4},     {"40 x 20 x 4", 40, 20, 4, 4, 4},     {"40 x 25 x 4", 40, 25, 4, 4, 4},
+        {"45 x 30 x 4", 45, 30, 4, 4, 4.5},   {"50 x 30 x 5", 50, 30, 5, 5, 5},     {"60 x 30 x 5", 60, 30, 5, 5, 6},
+        {"60 x 40 x 5", 60, 40, 5, 5, 6},     {"60 x 40 x 6", 60, 40, 6, 6, 6},     {"65 x 50 x 5", 65, 50, 5, 5, 6},
+        {"70 x 50 x 6", 70, 50, 6, 6, 7},     {"75 x 50 x 6", 75, 50, 6, 6, 7},     {"80 x 40 x 6", 80, 40, 6, 6, 7},
+        {"80 x 60 x 7", 80, 60, 7, 7, 8},     {"100 x 50 x 6", 100, 50, 6, 6, 8},   {"100 x 50 x 8", 100, 50, 8, 8, 8},
+        {"100 x 65 x 7", 100, 65, 7, 7, 10},  {"100 x 75 x 8", 100, 75, 8, 8, 10},  {"120 x 80 x 8", 120, 80, 8, 8, 11},
+        {"150 x 100 x 10", 150, 100, 10, 10, 12}};
     // Equal angles: h and b the leg, tw the thickness, r the root radius.
     static const std::vector<Section> angles = {
         {"20 x 3", 20, 20, 3, 3, 3.5},   {"25 x 3", 25, 25, 3, 3, 3.5},   {"30 x 3", 30, 30, 3, 3, 5},
@@ -223,6 +239,8 @@ const std::vector<Section>& sections(ToolboxKind kind) {
         case ToolboxKind::WideBeamA: return hea;
         case ToolboxKind::WideBeamB: return heb;
         case ToolboxKind::Channel:   return upe;
+        case ToolboxKind::ChannelN:  return upn;
+        case ToolboxKind::UnequalAngle: return unequal;
         default:                     return angles;
     }
 }
@@ -602,7 +620,9 @@ const std::vector<ToolboxEntry>& toolboxKinds() {
         {ToolboxKind::WideBeamA, "wide_beam_a", "Wide flange beam HEA", false, G::Profiles, true},
         {ToolboxKind::WideBeamB, "wide_beam_b", "Wide flange beam HEB", false, G::Profiles, true},
         {ToolboxKind::Channel, "channel", "Channel UPE", false, G::Profiles, true},
+        {ToolboxKind::ChannelN, "channel_n", "Channel UPN", false, G::Profiles, true},
         {ToolboxKind::EqualAngle, "equal_angle", "Equal angle L", false, G::Profiles, true},
+        {ToolboxKind::UnequalAngle, "unequal_angle", "Unequal angle L", false, G::Profiles, true},
         {ToolboxKind::SquareTube, "square_tube", "Square hollow section", false, G::Profiles, true},
         {ToolboxKind::RectTube, "rect_tube", "Rectangular hollow section", false, G::Profiles, true},
         {ToolboxKind::RoundTube, "round_tube", "Round tube", false, G::Profiles, true},
@@ -728,7 +748,9 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
         case ToolboxKind::WideBeamA:
         case ToolboxKind::WideBeamB:
         case ToolboxKind::Channel:
+        case ToolboxKind::ChannelN:
         case ToolboxKind::EqualAngle:
+        case ToolboxKind::UnequalAngle:
             for (const Section& each : sections(kind)) {
                 sizes.push_back(each.name);
             }
@@ -829,7 +851,9 @@ std::string toolboxDesignation(Standard standard, ToolboxKind kind, const std::s
         case ToolboxKind::WideBeamA:          return "HEA " + size;
         case ToolboxKind::WideBeamB:          return "HEB " + size;
         case ToolboxKind::Channel:            return "UPE " + size;
-        case ToolboxKind::EqualAngle:         return "L " + size;
+        case ToolboxKind::ChannelN:           return "UPN " + size;
+        case ToolboxKind::EqualAngle:
+        case ToolboxKind::UnequalAngle:       return "L " + size;
         case ToolboxKind::SquareTube:
         case ToolboxKind::RectTube:           return "EN 10219 - " + size;
         case ToolboxKind::RoundTube:          return "EN 10220 - " + size;
@@ -1187,13 +1211,27 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
             addSketch(part, std::move(outline));
             break;
         }
-        case ToolboxKind::EqualAngle: {
+        case ToolboxKind::ChannelN: {
             const auto& table = sections(kind);
             const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
-            const double a = row->h, t = row->tw;
+            const double h = row->h / 2.0, b = row->b, w = row->tw;
+            // The flange has its table thickness half way out and slopes 8 %.
+            const double atToe = row->tf - 0.08 * (b / 2.0), atWeb = row->tf + 0.08 * (b / 2.0 - w);
             Sketch outline = on(SketchPlane::Front);
-            // The root is rounded, and the toes with half its radius.
-            rounded(outline, {{0, 0}, {a, 0}, {a, t}, {t, t}, {t, a}, {0, a}},
+            rounded(outline,
+                    {{0, -h}, {b, -h}, {b, -h + atToe}, {w, -h + atWeb}, {w, h - atWeb}, {b, h - atToe}, {b, h}, {0, h}},
+                    {0, 0, row->toe, row->r, row->r, row->toe, 0, 0});
+            addSketch(part, std::move(outline));
+            break;
+        }
+        case ToolboxKind::EqualAngle:
+        case ToolboxKind::UnequalAngle: {
+            const auto& table = sections(kind);
+            const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
+            const double a = row->h, c = row->b, t = row->tw;
+            Sketch outline = on(SketchPlane::Front);
+            // The root is rounded, and the toes with half its radius. The long leg stands up.
+            rounded(outline, {{0, 0}, {c, 0}, {c, t}, {t, t}, {t, a}, {0, a}},
                     {0, 0, row->r / 2.0, row->r, row->r / 2.0, 0});
             addSketch(part, std::move(outline));
             break;

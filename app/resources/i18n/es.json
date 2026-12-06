@@ -645,5 +645,7 @@
  "Wide flange beam HEB": "Viga de ala ancha HEB",
  "Cut a real thread on a pin or in a bore: a circle of the selected sketch marks its axis and where it starts": "Corta una rosca real en un eje o en un agujero: un círculo del croquis seleccionado marca su eje y su inicio",
  "Inside a bore (nut thread)": "Dentro de un agujero (rosca de tuerca)",
- "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Dibuje en el croquis un círculo sobre el eje de la rosca; su tamaño no importa."
+ "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Dibuje en el croquis un círculo sobre el eje de la rosca; su tamaño no importa.",
+ "Channel UPN": "Perfil U UPN",
+ "Unequal angle L": "Angular de lados desiguales L"
 }

@@ -157,6 +157,13 @@ TEST_CASE("Rolled sections have the area the tables give", "[toolbox]") {
     CHECK(areaOf(ToolboxKind::WideBeamB, "200") == Approx(78.1).epsilon(0.005));
     CHECK(areaOf(ToolboxKind::Channel, "200") == Approx(29.0).epsilon(0.01));
     CHECK(areaOf(ToolboxKind::EqualAngle, "50 x 5") == Approx(4.80).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::ChannelN, "80") == Approx(11.0).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::ChannelN, "160") == Approx(24.0).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::ChannelN, "240") == Approx(42.3).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::UnequalAngle, "40 x 20 x 4") == Approx(2.26).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::UnequalAngle, "100 x 50 x 6") == Approx(8.71).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::UnequalAngle, "150 x 100 x 10") == Approx(24.2).epsilon(0.01));
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::ChannelN, "120", 0) == "UPN 120");
     CHECK(areaOf(ToolboxKind::SquareTube, "40 x 40 x 3") == Approx(4.21).epsilon(0.02));
     CHECK(areaOf(ToolboxKind::RoundTube, "48.3 x 3.2") == Approx(4.53).epsilon(0.005));
     CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::IBeam, "200", 0) == "IPE 200");
