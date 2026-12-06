@@ -111,4 +111,10 @@ Point2 plateEdgeOutward(const Loop& outer, std::size_t index);
 // line to bend along is added to 'drawing' when one is given.
 void addFlatFlange(Loop& outer, std::size_t index, double width, double allowance, FlatDrawing* drawing = nullptr);
 
+// The same for a strip that takes only a part of the side, or stands on the
+// end of a wall already unfolded: 'a' and 'b' are the ends of its foot on
+// the side 'index' and 'out' the unit direction it is laid out in.
+void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
+                  double allowance, FlatDrawing* drawing = nullptr);
+
 }  // namespace ctrl3d::core

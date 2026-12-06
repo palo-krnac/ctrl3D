@@ -429,3 +429,78 @@ TEST_CASE("Edge flanges stand on a plate with real bends and unfold with it", "[
     CHECK(failed.errors.size() == 2);
     (void)wallId;
 }
+
+TEST_CASE("A wall stands on the end of a wall, and a wall may be narrower than its edge", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    // Up from the side x = 100, 25 high; then back over the plate from its top, 15 long: a channel lying on its side.
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 25.0}, {"radius", 3.0}};
+    const FeatureId wallId = doc.addFeature(wall);
+    Feature lip;
+    lip.type = FeatureType::EdgeFlange;
+    lip.params = {{"parent", static_cast<double>(wallId)}, {"height", 15.0}, {"radius", 3.0}, {"side", 2.0}};
+    const FeatureId lipId = doc.addFeature(lip);
+    // On the opposite side a tab in the middle third of the edge.
+    Feature tab = wall;
+    tab.params = {{"ax", 0.0}, {"ay", 0.0}, {"bx", 0.0}, {"by", 60.0}, {"height", 12.0}, {"radius", 3.0},
+                  {"start", 20.0}, {"end", 20.0}};
+    doc.addFeature(tab);
+
+    const double bend = kPi / 2.0 * 4.0;
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->bendLines.size() == 3);
+    const double flatArea = 6000.0 + 60.0 * (20.0 + bend) + 60.0 * (10.0 + bend) + 20.0 * (7.0 + bend);
+    CHECK(area(drawing->outlines[0]) == Approx(flatArea));
+    // The lip's bend line lies beyond the wall: 100 + the wall's strip + half a bend.
+    CHECK(drawing->bendLines[1][0].x == Approx(100.0 + 20.0 + bend + bend / 2.0));
+
+    // The edges a further wall could stand on: four sides of the plate and the ends of three walls.
+    const std::vector<ctrl3d::geom::SheetEdge> edges = ctrl3d::geom::sheetEdgesOf(doc);
+    REQUIRE(edges.size() == 7);
+    CHECK(edges[4].parent == wallId);
+    CHECK(edges[5].parent == lipId);
+    // The wall's free end is 25 above the plate's lower face, on its outer side at x = 105.
+    CHECK(edges[4].a[0] == Approx(105.0));
+    CHECK(edges[4].a[2] == Approx(25.0));
+    CHECK(edges[4].up[0] == Approx(-1.0));
+    // The lip came back over the plate: its end is 15 in from the wall's outside, and its
+    // bend rose a radius and a thickness above the wall's end.
+    CHECK(edges[5].a[0] == Approx(90.0));
+    CHECK(edges[5].a[2] == Approx(30.0));
+
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
+    CHECK(span(*kernel, result.shape, 2) == Approx(30.0).epsilon(1e-6));
+    CHECK(span(*kernel, result.shape, 0) == Approx(105.0 + 5.0).epsilon(1e-6));  // the tab's bend sticks 5 out at x < 0
+
+    Feature unfold;
+    unfold.type = FeatureType::FlatPattern;
+    doc.addFeature(unfold);
+    const auto flat = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(flat.errors.empty());
+    CHECK(kernel->volume(flat.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
+
+    // A wall whose parent is gone, and gaps that leave nothing, say so.
+    Document wrong;
+    const FeatureId sketchId = wrong.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    plate.sketches = {sketchId};
+    wrong.addFeature(plate);
+    lip.params["parent"] = 999.0;
+    wrong.addFeature(lip);
+    tab.params["start"] = 40.0;
+    wrong.addFeature(tab);
+    CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 2);
+}

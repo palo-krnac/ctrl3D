@@ -795,9 +795,13 @@
  "For example 1 moves both alike, -1 against each other.": "Par exemple, 1 déplace les deux de la même façon, -1 l'une contre l'autre.",
  "Edge Flange": "Tôle pliée sur arête",
  "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Un bord plié à partir d'une arête de la plaque, avec un vrai pli. Cliquez d'abord sur une arête extérieure droite de la plaque.",
- "To the other side of the plate": "De l'autre côté de la plaque",
- "The height is measured outside, from the far face of the plate to the end of the wall.": "La hauteur se mesure à l'extérieur, de la face la plus éloignée de la plaque à l'extrémité du bord.",
  "An edge flange stands on a flat plate: draw the closed outline of the plate and make it with Base Flange first. A sheet drawn from its edge gets more walls by adding lines to its sketch.": "Une tôle pliée sur arête repose sur une plaque plane : dessinez le contour fermé de la plaque et créez-la d'abord avec Tôle de base. Une tôle dessinée de chant reçoit d'autres bords en ajoutant des lignes à son esquisse.",
  "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Cliquez d'abord sur une arête extérieure droite de la plaque, puis sur Tôle pliée sur arête. Avec Maj, plusieurs arêtes peuvent être choisies à la fois.",
- "The chosen edge is not a straight outer edge of the plate. A wall can stand on a whole straight side of the plate's outline; not on a round one, on a hole or on another wall.": "L'arête choisie n'est pas une arête extérieure droite de la plaque. Un bord peut reposer sur tout un côté droit du contour de la plaque ; pas sur un côté courbe, sur un trou ni sur un autre bord."
+ "To the other side": "De l'autre côté",
+ "Gap at one end:": "Jeu à une extrémité :",
+ "Gap at the other end:": "Jeu à l'autre extrémité :",
+ "The height is measured outside, from the far face of what the wall stands on to its end.": "La hauteur se mesure à l'extérieur, de la face la plus éloignée de ce sur quoi repose le bord jusqu'à son extrémité.",
+ "A wall cannot stand on the chosen edge. It can stand on a straight outer side of the plate or on the long edge at the free end of another wall; not on a round edge, on a hole or on the side of a wall.": "Aucun bord ne peut reposer sur l'arête choisie. Il peut reposer sur un côté extérieur droit de la plaque ou sur la longue arête de l'extrémité libre d'un autre bord ; pas sur une arête courbe, sur un trou ni sur le flanc d'un bord.",
+ "The height is measured outside, from the far face of what the wall stands on to its end. The gaps make the wall narrower than its edge.": "La hauteur se mesure à l'extérieur, de la face la plus éloignée de ce sur quoi repose le bord jusqu'à son extrémité. Les jeux rendent le bord plus étroit que son arête.",
+ "The gaps are as long as the edge (%1 %2): nothing of the wall is left. Make them smaller.": "Les jeux sont aussi longs que l'arête (%1 %2) : il ne reste rien du bord. Réduisez-les."
 }
