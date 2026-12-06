@@ -4929,7 +4929,12 @@ void MainWindow::showRender() {
     // Finer than for the screen: the picture shows every facet.
     ctrl3d::geom::Mesh mesh;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    if (isAssembly()) {
+    // A very large model is rendered from the mesh that is on screen:
+    // meshing all of it finer would take minutes and several times the
+    // memory, for facets too small to be seen in the picture anyway.
+    if (m_viewport->mesh().triangleCount() > 300000) {
+        mesh = m_viewport->mesh();
+    } else if (isAssembly()) {
         if (m_assemblyBuilder) {
             mesh = m_assemblyBuilder->build(m_document, ctrl3d::geom::printQuality()).mesh;
         }

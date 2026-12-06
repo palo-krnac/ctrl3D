@@ -4,11 +4,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 
 ## Nevydané
 
-### Program
-- Windows na notebooku s dvoma grafickými kartami: program si pýta výkonnú kartu (NVIDIA, AMD) namiesto karty v procesore, na ktorej ho Windows inak spustí.
-- Render je rýchlejší: strom na hľadanie trojuholníkov sa delí podľa plochy obálok, lúč prezerá bližšiu vetvu prv a údaje na prienik sú uložené husto (na skúšobnej scéne 275 → 140 ms na prechod).
-- Render: voľba **Vyhladiť zrno** (zapnutá) spriemeruje svetlo medzi susednými bodmi tej istej plochy, nikdy cez hranu; 16 vzoriek tak vyzerá ako stovky bez nej. Čím viac vzoriek, tým menej vyhladzuje.
-- Render už nezamŕza okno: strom sa stavia a obraz sa pripravuje vo vlákne renderu, prechod sa dá prerušiť v strede (Stop a Zavrieť nečakajú na koniec prechodu, ktorý pri 4K trvá dlho) a jedno jadro ostáva voľné pre okno.
+## 0.2.0
 
 ### Diely
 - Inteligentná kóta: priama vzdialenosť dvoch bodov, vzdialenosť bodu od čiary a dvoch rovnobežných čiar, uhol dvoch čiar; kóta medzi dvoma vecami vznikne kliknutím na druhú z nich.
@@ -43,6 +39,11 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Knižnica normalizovaných dielov (Toolbox) v paneli Knižnica: skrutky (šesťhranná hlava s plným aj čiastočným závitom, valcová, polguľatá a zápustná hlava, drážka, nastavovacie, závitová tyč), matice (aj nízka a poistná), podložky (aj veľká a pružná), kolíky, perá, poistné krúžky s očkami, guľkové ložiská s guľôčkami a klietkou (priemer a počet guľôčok podľa katalógu), vkladacie ložiská UC a jednotky UCP, UCF, UCFL, UCT, so závitmi; profily IPE, HEA, HEB, UPE, UPN, L rovnoramenné aj nerovnoramenné, jäkle a rúry sa pridajú ako skica na vysunutie; norma ISO alebo DIN sa vyberá v nastaveniach (aj cez MCP nástroje `toolbox_list`, `toolbox_part`).
 
 ### Program
+- Windows na notebooku s dvoma grafickými kartami: program si pýta výkonnú kartu (NVIDIA, AMD) namiesto karty v procesore, na ktorej ho Windows inak spustí.
+- Render je rýchlejší: strom na hľadanie trojuholníkov sa delí podľa plochy obálok, lúč prezerá bližšiu vetvu prv a údaje na prienik sú uložené husto (na skúšobnej scéne 275 → 140 ms na prechod).
+- Render: voľba **Vyhladiť zrno** (zapnutá) spriemeruje svetlo medzi susednými bodmi tej istej plochy, nikdy cez hranu; 16 vzoriek tak vyzerá ako stovky bez nej. Čím viac vzoriek, tým menej vyhladzuje.
+- Render veľkého modelu (nad 300 tisíc trojuholníkov) sa otvorí hneď: použije sieť, ktorá je na obrazovke, namiesto prepočítania celého modelu na jemnejšiu, a triedenie modelu pre lúče beží vo vláknach na pozadí (v okne je zatiaľ „Pripravujem model…").
+- Render už nezamŕza okno: strom sa stavia a obraz sa pripravuje vo vlákne renderu, prechod sa dá prerušiť v strede (Stop a Zavrieť nečakajú na koniec prechodu, ktorý pri 4K trvá dlho) a jedno jadro ostáva voľné pre okno.
 - Zelená fajka v 3D okne potvrdí rozrobenú prácu a zruší výber; výber zruší aj klik do prázdna.
 - Ponuka pravého tlačidla v strome: úprava, premenovanie, duplikovanie, potlačenie, zmazanie.
 - Základné roviny sa po prvej skici skryjú (dá sa vypnúť).

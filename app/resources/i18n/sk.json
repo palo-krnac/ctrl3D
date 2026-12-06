@@ -649,5 +649,6 @@
  "Channel UPN": "Profil U (UPN)",
  "Unequal angle L": "Nerovnoramenný uholník L",
  "Smooth grain": "Vyhladiť zrno",
- "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Spriemeruje svetlo medzi susednými bodmi tej istej plochy, takže čistý obraz dá už niekoľko prechodov; čím viac prechodov, tým menej vyhladzuje"
+ "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Spriemeruje svetlo medzi susednými bodmi tej istej plochy, takže čistý obraz dá už niekoľko prechodov; čím viac prechodov, tým menej vyhladzuje",
+ "Preparing the model…": "Pripravujem model…"
 }

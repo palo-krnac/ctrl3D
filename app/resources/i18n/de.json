@@ -649,5 +649,6 @@
  "Channel UPN": "U-Profil UPN",
  "Unequal angle L": "Ungleichschenkliger Winkel L",
  "Smooth grain": "Körnung glätten",
- "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Mittelt das Licht zwischen benachbarten Bildpunkten derselben Fläche, sodass schon wenige Durchgänge ein sauberes Bild ergeben; je mehr Durchgänge, desto weniger wird geglättet"
+ "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Mittelt das Licht zwischen benachbarten Bildpunkten derselben Fläche, sodass schon wenige Durchgänge ein sauberes Bild ergeben; je mehr Durchgänge, desto weniger wird geglättet",
+ "Preparing the model…": "Modell wird vorbereitet…"
 }

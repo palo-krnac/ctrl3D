@@ -126,7 +126,20 @@ struct PathTracer::Impl {
 
     // --- the model as a tree of boxes ---------------------------------
 
-    void build(std::uint32_t nodeIndex, std::uint32_t first, std::uint32_t count) {
+    // A part of the tree left for a thread of its own to build.
+    struct Branch {
+        std::uint32_t node, first, count;
+    };
+
+    // Builds the tree of the triangles 'first' to 'first + count' under the
+    // node 'nodeIndex' of 'out'. With 'later', branches of a fair size are
+    // not built but listed there once the tree has forked 'forks' times.
+    void build(std::vector<Node>& out, std::uint32_t nodeIndex, std::uint32_t first, std::uint32_t count,
+               int forks = 0, std::vector<Branch>* later = nullptr) {
+        if (later != nullptr && (forks == 0 || count < 20000)) {
+            later->push_back({nodeIndex, first, count});
+            return;
+        }
         V low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
         V centreLow = low, centreHigh = high;
         for (std::uint32_t i = first; i < first + count; ++i) {
@@ -140,13 +153,13 @@ struct PathTracer::Impl {
             centreLow = {std::min(centreLow.x, c.x), std::min(centreLow.y, c.y), std::min(centreLow.z, c.z)};
             centreHigh = {std::max(centreHigh.x, c.x), std::max(centreHigh.y, c.y), std::max(centreHigh.z, c.z)};
         }
-        nodes[nodeIndex].low = low;
-        nodes[nodeIndex].high = high;
+        out[nodeIndex].low = low;
+        out[nodeIndex].high = high;
         const V spread = centreHigh - centreLow;
         const int widest = spread.x > spread.y ? (spread.x > spread.z ? 0 : 2) : (spread.y > spread.z ? 1 : 2);
         if (count <= 4 || axis(spread, widest) <= 0.0f) {
-            nodes[nodeIndex].first = first;
-            nodes[nodeIndex].count = count;
+            out[nodeIndex].first = first;
+            out[nodeIndex].count = count;
             return;
         }
         // Where to cut: the triangles are sorted into slices along each
@@ -235,13 +248,67 @@ struct PathTracer::Impl {
                                  return centreOf(a, widest) < centreOf(b, widest);
                              });
         }
-        const std::uint32_t left = static_cast<std::uint32_t>(nodes.size());
+        const std::uint32_t left = static_cast<std::uint32_t>(out.size());
+        out.emplace_back();
+        out.emplace_back();
+        out[nodeIndex].first = left;
+        out[nodeIndex].count = 0;
+        build(out, left, first, half, forks - 1, later);
+        build(out, left + 1, first + half, count - half, forks - 1, later);
+    }
+
+    // The whole tree. Its top is built here; the branches below, each over
+    // triangles of its own, are built side by side in as many threads as
+    // the computer has and then hung into place.
+    void buildTree() {
+        nodes.clear();
+        nodes.reserve(triangles.size() * 2);
         nodes.emplace_back();
-        nodes.emplace_back();
-        nodes[nodeIndex].first = left;
-        nodes[nodeIndex].count = 0;
-        build(left, first, half);
-        build(left + 1, first + half, count - half);
+        const std::uint32_t all = static_cast<std::uint32_t>(triangles.size());
+        if (all < 100000) {
+            build(nodes, 0, 0, all);
+            return;
+        }
+        std::vector<Branch> branches;
+        build(nodes, 0, 0, all, 6, &branches);
+        std::vector<std::vector<Node>> built(branches.size());
+        std::atomic<std::size_t> nextBranch{0};
+        const auto work = [&] {
+            for (;;) {
+                const std::size_t b = nextBranch.fetch_add(1);
+                if (b >= branches.size()) {
+                    return;
+                }
+                built[b].reserve(static_cast<std::size_t>(branches[b].count) * 2);
+                built[b].emplace_back();
+                build(built[b], 0, branches[b].first, branches[b].count);
+            }
+        };
+        const unsigned wanted = options.threads != 0 ? options.threads
+                                                     : std::max(1u, std::thread::hardware_concurrency());
+        std::vector<std::thread> crew;
+        for (unsigned t = 1; t < wanted; ++t) {
+            crew.emplace_back(work);
+        }
+        work();
+        for (std::thread& thread : crew) {
+            thread.join();
+        }
+        // A branch has its root at 0 and the rest behind it; the root goes
+        // where the top of the tree left room for it, the rest to the end.
+        for (std::size_t b = 0; b < branches.size(); ++b) {
+            const std::uint32_t base = static_cast<std::uint32_t>(nodes.size());
+            const auto moved = [&](Node node) {
+                if (node.count == 0) {
+                    node.first = base + node.first - 1;  // children are never the root
+                }
+                return node;
+            };
+            nodes[branches[b].node] = moved(built[b][0]);
+            for (std::size_t n = 1; n < built[b].size(); ++n) {
+                nodes.push_back(moved(built[b][n]));
+            }
+        }
     }
 
     // Where a ray enters the box of a node, or a negative number when it
@@ -742,9 +809,7 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
         d.centre = (low + high) * 0.5f;
         d.floorHeight = lowest;
         d.middle = camera.toView({d.centre.x, d.centre.y, d.centre.z}).z;
-        d.nodes.reserve(d.triangles.size() * 2);
-        d.nodes.emplace_back();
-        d.build(0, 0, static_cast<std::uint32_t>(d.triangles.size()));
+        d.buildTree();
         d.corners.reserve(d.triangles.size());
         for (const Triangle& t : d.triangles) {
             d.corners.push_back({t.p0, t.e1, t.e2});
