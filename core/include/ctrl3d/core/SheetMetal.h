@@ -72,4 +72,43 @@ struct FlatDrawing {
 // along x and the width along y, with a bend line across it at every bend.
 FlatDrawing flatDrawing(const SheetSection& section, double width);
 
+// A wall bent up from a straight edge of a flat plate.
+struct EdgeFlangeParams {
+    double thickness = 2.0;
+    double radius = 2.0;   // inside radius of the bend
+    double kFactor = 0.44;
+    // Of the wall, measured the way it is on a drawing: from where the
+    // outside of the plate and the outside of the wall would meet in a sharp
+    // corner, to the wall's free end.
+    double height = 20.0;
+    double angle = 90.0;   // degrees the wall is bent up by, above 0 and below 180
+};
+
+struct EdgeFlangeSection {
+    // The bend and the wall seen along the edge, counter-clockwise: x runs
+    // out of the plate, away from its edge at x = 0; y runs across the
+    // sheet, the plate lying between y = -thickness and y = 0, and the wall
+    // rises towards +y.
+    Loop outline;
+    double allowance = 0.0;  // length of sheet the bend takes up
+    double flat = 0.0;       // length of the straight part of the wall
+};
+
+// Nothing, with 'error' set, when the wall is too low for its bend or the
+// angle is out of range.
+std::optional<EdgeFlangeSection> edgeFlangeSection(const EdgeFlangeParams& params, std::string* error = nullptr);
+
+// The straight side of a plate's outline that a wall stands on: the side
+// whose ends are nearest 'a' and 'b' (in either order). Its index (the side
+// joins points[index] to the next), or nothing when no straight side is near.
+std::optional<std::size_t> plateEdge(const Loop& outer, const Point2& a, const Point2& b);
+
+// The unit direction out of the plate, square to that side.
+Point2 plateEdgeOutward(const Loop& outer, std::size_t index);
+
+// Unfolds a wall onto the flat plate: the side 'index' of the outline is
+// moved out by 'width' (the bend allowance and the straight wall), and the
+// line to bend along is added to 'drawing' when one is given.
+void addFlatFlange(Loop& outer, std::size_t index, double width, double allowance, FlatDrawing* drawing = nullptr);
+
 }  // namespace ctrl3d::core

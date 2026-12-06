@@ -1210,6 +1210,48 @@ struct Server::Impl {
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
 
+        add("edge_flange",
+            "Sheet metal. Bends a wall up from a straight outer edge of the flat plate a base "
+            "flange made, with a real bend of inside 'radius' (the sheet thickness by default). "
+            "'a' and 'b' are the ends of the edge as [x, y] in the plate's sketch plane; the wall "
+            "takes the whole edge. 'height' is measured outside, from the plate's far face to "
+            "the wall's end; 'angle' in degrees, 90 by default; 'down' sends the wall to the "
+            "other side of the plate. The flat pattern and its DXF include the wall. Undoable.",
+            objectSchema({{"a", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"b", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"height", {{"type", "number"}}},
+                          {"angle", {{"type", "number"}}},
+                          {"radius", {{"type", "number"}}},
+                          {"down", {{"type", "boolean"}}}},
+                         {"a", "b", "height"}),
+            [this](const json& args) {
+                const auto point = [&](const char* key) {
+                    if (!args.contains(key) || !args[key].is_array() || args[key].size() != 2 ||
+                        !args[key][0].is_number() || !args[key][1].is_number()) {
+                        throw ParamError(std::string("'") + key + "' must be [x, y]");
+                    }
+                    return args[key].get<std::array<double, 2>>();
+                };
+                const std::array<double, 2> a = point("a"), b = point("b");
+                std::map<std::string, double> params = {{geom::kParamEdgeAx, a[0]},
+                                                        {geom::kParamEdgeAy, a[1]},
+                                                        {geom::kParamEdgeBx, b[0]},
+                                                        {geom::kParamEdgeBy, b[1]},
+                                                        {geom::kParamHeight, requirePositive(args, "height")}};
+                if (args.contains("angle") && args["angle"].is_number()) {
+                    params[geom::kParamAngle] = args["angle"].get<double>();
+                }
+                if (args.contains("radius") && args["radius"].is_number()) {
+                    params[geom::kParamRadius] = args["radius"].get<double>();
+                }
+                if (args.contains("down") && args["down"].is_boolean() && args["down"].get<bool>()) {
+                    params[geom::kParamReverse] = 1.0;
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::EdgeFlange, "", std::move(params));
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
         add("base_flange",
             "Sheet metal. A sketch with one open chain of straight lines is the sheet seen from "
             "its edge: every corner becomes a bend with the inside 'radius' and the section is "

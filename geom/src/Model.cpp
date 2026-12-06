@@ -241,7 +241,62 @@ struct Flange {
     std::optional<core::SheetSection> section;  // nothing for a flat plate
     core::SketchFrame frame;
     double from = 0.0, to = 0.0;  // heights above the sketch plane
+    // A plate: its outlines as sketched, and as they are with every wall
+    // that edge flanges bent up from it laid back flat.
+    std::vector<core::Profile> plate;
+    std::vector<core::Profile> flat;
+    int walls = 0;
 };
+
+// The wall an edge flange bends up from a plate: which side of which outline
+// it stands on, and its section.
+struct PlateWall {
+    std::size_t profile = 0;
+    std::size_t index = 0;
+    core::EdgeFlangeSection section;
+};
+
+std::optional<PlateWall> plateWall(const core::Feature& base, const core::Feature& edge,
+                                   const std::vector<core::Profile>& plate, std::string& reason) {
+    core::EdgeFlangeParams params;
+    params.thickness = param(base, kParamThickness, 0.0);
+    params.radius = param(edge, kParamRadius, params.thickness);
+    params.kFactor = param(base, kParamKFactor, 0.44);
+    params.height = param(edge, kParamHeight, 0.0);
+    params.angle = param(edge, kParamAngle, 90.0);
+    PlateWall wall;
+    const auto section = core::edgeFlangeSection(params, &reason);
+    if (!section) {
+        return std::nullopt;
+    }
+    wall.section = *section;
+    const core::Point2 a{param(edge, kParamEdgeAx, 0.0), param(edge, kParamEdgeAy, 0.0)};
+    const core::Point2 b{param(edge, kParamEdgeBx, 0.0), param(edge, kParamEdgeBy, 0.0)};
+    for (std::size_t i = 0; i < plate.size(); ++i) {
+        if (const auto index = core::plateEdge(plate[i].outer, a, b)) {
+            wall.profile = i;
+            wall.index = *index;
+            return wall;
+        }
+    }
+    reason = "the edge it stood on is no longer a straight outer edge of the plate";
+    return std::nullopt;
+}
+
+// Lays a wall back onto the flat outlines.
+void unfoldWall(std::vector<core::Profile>& flat, const std::vector<core::Profile>& plate, const PlateWall& wall,
+                core::FlatDrawing* drawing) {
+    if (wall.profile >= flat.size() || wall.profile >= plate.size()) {
+        return;
+    }
+    const core::Loop& drawn = plate[wall.profile].outer;
+    const core::Point2& p = drawn.points[wall.index];
+    const core::Point2& q = drawn.points[(wall.index + 1) % drawn.points.size()];
+    if (const auto index = core::plateEdge(flat[wall.profile].outer, p, q)) {
+        core::addFlatFlange(flat[wall.profile].outer, *index, wall.section.allowance + wall.section.flat,
+                            wall.section.allowance, drawing);
+    }
+}
 
 // Cuts the groove of a thread into a body: a V wound round the axis, which
 // starts at 'origin' and runs 'length' along 'axis'. It begins one pitch
@@ -898,6 +953,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             std::vector<core::Profile> profiles = core::findProfiles(sketch);
             if (!profiles.empty()) {
                 // A plate: the sketch is its outline.
+                made.plate = profiles;
+                made.flat = profiles;
                 const double length = sheet.thickness;
                 made.from = (sheet.flip ? -outward : outward) > 0.0 ? 0.0 : -length;
                 made.to = made.from + length;
@@ -946,6 +1003,61 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     result.shape = united;
                 }
             }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::EdgeFlange) {
+            if (!flange || flange->section || flange->plate.empty()) {
+                fail("needs a flat plate made by a base flange before it");
+                continue;
+            }
+            std::string reason;
+            const auto wall = plateWall(*flange->feature, feature, flange->plate, reason);
+            if (!wall) {
+                fail(reason);
+                continue;
+            }
+            const core::Loop& outer = flange->plate[wall->profile].outer;
+            const core::Point2 p = outer.points[wall->index];
+            const core::Point2 q = outer.points[(wall->index + 1) % outer.points.size()];
+            const core::Point2 out = core::plateEdgeOutward(outer, wall->index);
+            // The wall rises from the face the picked edge was on.
+            const double side = param(feature, kParamSide, flange->to);
+            bool up = std::abs(side - flange->to) <= std::abs(side - flange->from);
+            if (param(feature, kParamReverse, 0.0) != 0.0) {
+                up = !up;
+            }
+            const std::array<double, 3>& n = flange->frame.normal;
+            const std::array<double, 3> rise = up ? n : std::array<double, 3>{-n[0], -n[1], -n[2]};
+            const std::array<double, 3> outward = inPlane(flange->frame, out);
+            // The section is drawn looking along the edge: out of the plate
+            // to the right, the wall rising; it is pulled along the edge from
+            // the end that makes that so.
+            const std::array<double, 3> along = {outward[1] * rise[2] - outward[2] * rise[1],
+                                                 outward[2] * rise[0] - outward[0] * rise[2],
+                                                 outward[0] * rise[1] - outward[1] * rise[0]};
+            const double inner = up ? flange->to : flange->from;
+            const std::array<double, 3> p3 = flange->frame.point(p, inner);
+            const std::array<double, 3> q3 = flange->frame.point(q, inner);
+            const std::array<double, 3> run = {q3[0] - p3[0], q3[1] - p3[1], q3[2] - p3[2]};
+            const auto wallFrame = core::makeFrame(dot3(along, run) > 0.0 ? p3 : q3, outward, rise);
+            const double length = std::sqrt(dot3(run, run));
+            core::Profile profile;
+            profile.outer = wall->section.outline;
+            const Shape solid = wallFrame ? kernel.extrude({profile}, *wallFrame, 0.0, length) : Shape{};
+            if (solid.isNull()) {
+                fail(kernel.isExact() ? "the kernel could not make the wall" : noKernel);
+                continue;
+            }
+            const Shape united = result.shape.isNull() ? Shape{} : kernel.fuse(result.shape, solid);
+            if (united.isNull()) {
+                fail("could not be united with the plate");
+                continue;
+            }
+            result.shape = united;
+            tools[feature.id].push_back({solid, false});
+            unfoldWall(flange->flat, flange->plate, *wall, nullptr);
+            ++flange->walls;
             continue;
         }
 
@@ -1048,7 +1160,36 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 continue;
             }
             if (!flange->section) {
-                continue;  // a plate is flat already, its cuts with it
+                if (flange->walls == 0) {
+                    continue;  // a plate is flat already, its cuts with it
+                }
+                // A plate with walls: the outline with every wall laid back
+                // flat, and what was cut through the plate cut again.
+                Shape flat = kernel.extrude(flange->flat, flange->frame, flange->from, flange->to);
+                if (flat.isNull()) {
+                    fail(kernel.isExact() ? "the kernel could not make the flat sheet" : noKernel);
+                    continue;
+                }
+                int missed = 0;
+                const double thickness = flange->to - flange->from;
+                for (const core::Loop& loop : cutsOnFlat(document, *flange, feature.id, sketchOf, missed)) {
+                    core::Profile profile;
+                    profile.outer = loop;
+                    const Shape tool =
+                        kernel.extrude({profile}, flange->frame, flange->from - thickness, flange->to + thickness);
+                    const Shape less = tool.isNull() ? Shape{} : kernel.cut(flat, tool);
+                    if (less.isNull()) {
+                        ++missed;
+                    } else {
+                        flat = less;
+                    }
+                }
+                result.shape = flat;
+                if (missed > 0) {
+                    fail(std::to_string(missed) + " cut(s) of the bent sheet are not in the flat pattern: "
+                         "only cuts square through the plate are");
+                }
+                continue;
             }
             // The flat sheet lies where the first piece of the bent one does.
             const core::SheetSection& section = *flange->section;
@@ -1514,7 +1655,18 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
         const std::vector<core::Profile> profiles = core::findProfiles(sketch);
         if (!profiles.empty()) {
             core::FlatDrawing drawing;
-            for (const core::Profile& profile : profiles) {
+            // Walls bent up from the plate's edges are laid back flat.
+            std::vector<core::Profile> flat = profiles;
+            for (const core::Feature& edge : document.features()) {
+                if (edge.type != core::FeatureType::EdgeFlange || !document.isActive(edge.id)) {
+                    continue;
+                }
+                std::string reason;
+                if (const auto wall = plateWall(feature, edge, profiles, reason)) {
+                    unfoldWall(flat, profiles, *wall, &drawing);
+                }
+            }
+            for (const core::Profile& profile : flat) {
                 drawing.outlines.push_back(profile.outer);
                 drawing.outlines.insert(drawing.outlines.end(), profile.holes.begin(), profile.holes.end());
             }
