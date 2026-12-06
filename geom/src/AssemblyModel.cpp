@@ -545,7 +545,16 @@ void AssemblyBuilder::place(const core::Document& assembly, const core::Transfor
         // component would take the square of the size of a large assembly.
         const std::size_t firstFace = result.mesh.faceColor.size();
         const std::uint32_t color = inheritedColor != 0 ? inheritedColor : component.color;
+        AssemblyPart part;
+        part.component = component.id;
+        part.firstVertex = result.mesh.positions.size() / 3;
+        part.firstTriangle = result.mesh.indices.size() / 3;
+        part.firstEdge = result.mesh.edges.size();
         append(result.mesh, loaded.mesh, loaded.faces, parent * component.placement, color, firstFace);
+        part.vertices = result.mesh.positions.size() / 3 - part.firstVertex;
+        part.triangles = result.mesh.indices.size() / 3 - part.firstTriangle;
+        part.edges = result.mesh.edges.size() - part.firstEdge;
+        result.parts.push_back(part);
         result.faceComponent.resize(result.mesh.faceColor.size(),
                                     topLevel != 0 ? topLevel : component.id);
     }

@@ -16,8 +16,19 @@ namespace ctrl3d::geom {
 using DocumentLoader =
     std::function<bool(const std::string& path, core::Document& document, std::string& error)>;
 
+// Where one component lies in the mesh of the assembly: its run of vertices,
+// triangles and edges. With it a moved component can be shown by changing
+// its own part of the mesh instead of putting the assembly together again.
+struct AssemblyPart {
+    core::ComponentId component = 0;
+    std::size_t firstVertex = 0, vertices = 0;
+    std::size_t firstTriangle = 0, triangles = 0;
+    std::size_t firstEdge = 0, edges = 0;
+};
+
 struct AssemblyResult {
     Mesh mesh;                                   // every visible component, placed
+    std::vector<AssemblyPart> parts;             // of the visible top-level components
     std::vector<core::ComponentId> faceComponent; // per face of the mesh: the top-level component
     double volume = 0.0;                         // mm3, visible and hidden components alike
     double massGrams = 0.0;                      // of the parts that have a material

@@ -1295,8 +1295,10 @@ void MainWindow::rebuildModel(bool fit) {
             m_assemblyBuilder->build(m_document, m_settings.meshQuality());
         m_shape = {};
         m_faceComponent = std::move(built.faceComponent);
+        m_assemblyParts = std::move(built.parts);
         m_assemblyVolume = built.volume;
         m_assemblyMass = built.massGrams;
+        m_viewport->setEdgePicking(false);
         m_viewport->setMesh(std::move(built.mesh), fit);
         if (!built.errors.empty()) {
             statusBar()->showMessage(
@@ -1305,6 +1307,8 @@ void MainWindow::rebuildModel(bool fit) {
         return;
     }
     m_faceComponent.clear();
+    m_assemblyParts.clear();
+    m_viewport->setEdgePicking(true);
     // The body after every feature is kept, so that a change builds only
     // from the feature it touched.
     const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document, 0, &m_buildCache);
@@ -2796,6 +2800,7 @@ void MainWindow::dragComponent(const QVector3D& offset) {
         m_dragged = component->id;
         m_dragStart = m_document.components();
         m_dragNow = m_dragStart;
+        m_dragShown = m_dragStart;
     }
     std::vector<ctrl3d::core::Component> moved = m_dragStart;
     for (ctrl3d::core::Component& component : moved) {
@@ -2809,18 +2814,32 @@ void MainWindow::dragComponent(const QVector3D& offset) {
         return;  // stay at the last place that held
     }
     m_dragNow = std::move(moved);
-    // A very large assembly cannot be put together anew at every step of
-    // the mouse: it moves once, when the button comes up.
-    if (m_viewport->mesh().triangleCount() > 1000000) {
-        statusBar()->showMessage(tr("Large assembly: the component moves when you release the button."));
-        return;
+    // Show it without touching the document yet: every component that
+    // moved (the dragged one and what its mates took along) has its own run
+    // of the mesh moved from where the view has it to where it is now. The
+    // assembly is not put together again, so this costs what those
+    // components cost, however large the assembly.
+    for (std::size_t i = 0; i < m_dragNow.size() && i < m_dragShown.size(); ++i) {
+        const ctrl3d::core::Component& now = m_dragNow[i];
+        const ctrl3d::core::Component& shown = m_dragShown[i];
+        if (now.id != shown.id || now.placement == shown.placement) {
+            continue;
+        }
+        const ctrl3d::core::Transform step = now.placement * shown.placement.inverse();
+        for (const ctrl3d::geom::AssemblyPart& part : m_assemblyParts) {
+            if (part.component == now.id) {
+                Viewport::MeshRange range;
+                range.firstVertex = part.firstVertex;
+                range.vertices = part.vertices;
+                range.firstTriangle = part.firstTriangle;
+                range.triangles = part.triangles;
+                range.firstEdge = part.firstEdge;
+                range.edges = part.edges;
+                m_viewport->transformMeshRange(range, step.m);
+            }
+        }
     }
-    // Show it without touching the document yet.
-    Document preview = m_document;
-    preview.setAssembly(m_dragNow, m_document.mates());
-    if (m_assemblyBuilder) {
-        m_viewport->updateMesh(m_assemblyBuilder->build(preview, m_settings.meshQuality()).mesh);
-    }
+    m_dragShown = m_dragNow;
 }
 
 void MainWindow::finishComponentDrag() {
@@ -2831,7 +2850,14 @@ void MainWindow::finishComponentDrag() {
     std::vector<ctrl3d::core::Component> result = std::move(m_dragNow);
     m_dragStart.clear();
     m_dragNow.clear();
+    const bool previewed = m_dragShown != m_document.components();
+    m_dragShown.clear();
     if (result == m_document.components()) {
+        if (previewed) {
+            // The view was moved but nothing came of it: back to the document.
+            rebuildModel(false);
+            updateSketchView();
+        }
         return;
     }
     execute(std::make_unique<ctrl3d::core::SetAssemblyCommand>(std::move(result), m_document.mates(),
