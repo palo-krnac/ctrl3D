@@ -215,3 +215,62 @@ TEST_CASE("visible edge lines cover the front edges and marked faces are tinted"
     CHECK(visibleLength > fullLength * 0.6);
     CHECK(visibleLength < fullLength * 0.9);
 }
+
+TEST_CASE("a pick window round the cursor answers as the whole picture does") {
+    const geom::Mesh mesh = boxMesh(100, 60, 40);
+    const view::Camera camera = isoCamera(400, 400, 2.0f);
+    view::Style style;
+    view::Frame whole;
+    whole.reset(400, 400, style.background);
+    view::renderMesh(mesh, camera, style, -1, whole);
+
+    view::Frame square;
+    for (int y = 7; y < 400; y += 23) {
+        for (int x = 5; x < 400; x += 19) {
+            const float fx = static_cast<float>(x) + 0.3f, fy = static_cast<float>(y) + 0.6f;
+            const view::PickWindow window = view::renderPickWindow(mesh, camera, fx, fy, 17, square);
+            REQUIRE(square.width == 35);
+            const float wx = fx - window.shiftX, wy = fy - window.shiftY;
+            CHECK(view::pickFace(square, static_cast<int>(wx), static_cast<int>(wy)) == view::pickFace(whole, x, y));
+            CHECK(view::pickEdge(mesh, window.camera, square, wx, wy, 6.0f) ==
+                  view::pickEdge(mesh, camera, whole, fx, fy, 6.0f));
+        }
+    }
+}
+
+// Many copies of the box side by side: the threads of the pick window must
+// agree with one thread, and a click must not take long.
+TEST_CASE("a pick window on a large mesh finds the face in front", "[raster]") {
+    const geom::Mesh box = boxMesh(10, 10, 10);
+    geom::Mesh mesh;
+    const int copies = 30000;  // 360 000 triangles, enough to start the threads
+    const std::uint32_t corners = static_cast<std::uint32_t>(box.positions.size() / 3);
+    for (int i = 0; i < copies; ++i) {
+        const float dx = static_cast<float>(i % 200) * 12.0f, dy = static_cast<float>(i / 200) * 12.0f;
+        for (std::size_t p = 0; p + 2 < box.positions.size(); p += 3) {
+            mesh.positions.insert(mesh.positions.end(), {box.positions[p] + dx, box.positions[p + 1] + dy, box.positions[p + 2]});
+        }
+        for (const std::uint32_t index : box.indices) {
+            mesh.indices.push_back(index + corners * static_cast<std::uint32_t>(i));
+        }
+        for (const std::uint32_t face : box.triangleFace) {
+            mesh.triangleFace.push_back(face + 6u * static_cast<std::uint32_t>(i));
+        }
+    }
+    view::Camera camera;  // looks along -Z: the top faces (z = 10) are in front
+    camera.scale = 1.0f;
+    camera.cx = 0.0f;
+    camera.cy = 2000.0f;
+    view::Frame square;
+    // The middle of box number 4321.
+    const int chosen = 4321;
+    const float x = static_cast<float>(chosen % 200) * 12.0f + 5.0f;
+    const float y = camera.cy - (static_cast<float>(chosen / 200) * 12.0f + 5.0f);
+    const view::PickWindow window = view::renderPickWindow(mesh, camera, x, y, 17, square);
+    const int face = view::pickFace(square, static_cast<int>(x - window.shiftX), static_cast<int>(y - window.shiftY));
+    REQUIRE(face >= 0);
+    CHECK(face / 6 == chosen);
+    view::Vec3 point, normal;
+    REQUIRE(view::facePlane(mesh, face, point, normal));
+    CHECK(point.z == Approx(10.0f));
+}

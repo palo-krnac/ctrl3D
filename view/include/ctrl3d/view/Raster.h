@@ -63,6 +63,19 @@ void renderEdges(const geom::Mesh& mesh, const Camera& camera, const Style& styl
 std::vector<float> visibleEdgeLines(const geom::Mesh& mesh, const Camera& camera,
                                     const Frame& frame);
 
+// A small square of the picture, 'half' pixels to every side of (x, y), with
+// only what picking reads: depth and face ids. Triangles that miss the
+// square cost next to nothing, so a click on a model of millions of
+// triangles need not draw all of it. Returns the camera of that square: the
+// pixel (x, y) of the whole picture is (x - shiftX, y - shiftY) in it.
+struct PickWindow {
+    Camera camera;
+    float shiftX = 0.0f;
+    float shiftY = 0.0f;
+};
+PickWindow renderPickWindow(const geom::Mesh& mesh, const Camera& camera, float x, float y, int half,
+                            Frame& frame);
+
 // Face id under a pixel, or -1.
 int pickFace(const Frame& frame, int x, int y);
 

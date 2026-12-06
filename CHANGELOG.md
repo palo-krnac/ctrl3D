@@ -24,6 +24,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 
 ### Zostavy
 - Väzba Dotyčnica: oblá plocha na rovnej alebo pri inej oblej, aj zvnútra.
+- Veľké modely: kliknutie na model s miliónmi trojuholníkov už nezamŕza. Výber sa hľadá len v malom okolí kurzora (vo vláknach) a zvýraznenie vybranej plochy sa kreslí z vlastného malého zásobníka, takže sa po každom kliknutí neposiela celý model nanovo na grafickú kartu. Vo veľmi veľkej zostave (nad milión trojuholníkov) sa ťahaný komponent presunie až po pustení tlačidla.
 - Ovládanie: držanie pravého tlačidla myši a ťahanie posúva pohľad (ak pravé tlačidlo nemá v nastaveniach inú úlohu); krátke kliknutie pravým v skici ďalej ukončí reťaz čiar.
 - Knižnica normalizovaných dielov (Toolbox) v paneli Knižnica: skrutky (šesťhranná hlava s plným aj čiastočným závitom, valcová, polguľatá a zápustná hlava, drážka, nastavovacie, závitová tyč), matice (aj nízka a poistná), podložky (aj veľká a pružná), kolíky, perá, poistné krúžky s očkami, guľkové ložiská s guľôčkami a klietkou (priemer a počet guľôčok podľa katalógu), vkladacie ložiská UC a jednotky UCP, UCF, UCFL, UCT, so závitmi; profily IPE, HEA, HEB, UPE, UPN, L rovnoramenné aj nerovnoramenné, jäkle a rúry sa pridajú ako skica na vysunutie; norma ISO alebo DIN sa vyberá v nastaveniach (aj cez MCP nástroje `toolbox_list`, `toolbox_part`).
 
