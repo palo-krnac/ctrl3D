@@ -4,6 +4,16 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 
 ## Nevydané
 
+### Program
+- **Pohyb v zostave: kĺby.** Na karte Zostava pribudli **Otočný kĺb** a **Posuvný kĺb**: klik na plochu komponentu, ktorý stojí (valcová dá os, rovinná priamku cez svoj stred), a na komponent, ktorý sa hýbe. V paneli Parametre má kĺb posúvač, presnú hodnotu, medze a **Prehrať**; model sa hýbe naživo a krok späť vráti celé potiahnutie. Kĺby za sebou tvoria rameno: čo visí na článku, ide s ním. Ukladajú sa so zostavou.
+- MCP: `add_joint`, `set_joints` a `remove_joint`; stav dokumentu vracia aj kĺby, takže program zvonka vie rameno postaviť a nastaviť mu pózu jedným volaním.
+- Knižnica má rozbaľovacie skupiny: kliknutím na nadpis sa skupina zbalí alebo rozbalí a program si pamätá, ktoré boli otvorené.
+- Knižnica je rozdelená na kapitoly: **Spojovací materiál** (skrutky, matice, podložky, kolíky a perá, poistné krúžky), **Ložiská a jednotky**, **Konštrukčné profily** a **Pohony**; pod nimi Moje diely.
+- Pohony: **krokové motory NEMA 17, 23 a 34** (príruba, rozstup dier a osadenie podľa NEMA ICS 16; dĺžky tela s prídržným momentom) a **servomotory s prírubou 40, 60 a 80 mm** (100 W až 1 kW; menovitý moment, otáčky a výkon). Dialóg veľkosti ukazuje moment, otáčky a výkon. Sú to typické hodnoty veľkosti, nie údaje jedného výrobcu.
+- Pohony: **planétové prevodovky** veľkostí 40, 60, 80 a 120 s prevodmi 3 až 100 (jeden a dva stupne); pri každej prevod, dovolený moment na výstupe a účinnosť.
+- **Návrh pohonu** (karta Vyhodnotenie): zo záťaže (otáčavá, hmota na guľôčkovej skrutke, hmota na remeni alebo hrebeni), rýchlosti, času rozbehu a bezpečnostného súčiniteľa vypočíta moment a otáčky na hriadeli a vypíše motory z knižnice, priamo alebo s prevodovkou, ktoré záťaž utiahnu: potrebný moment motora, vyťaženie, otáčky a pomer zotrvačností. Je to prvý odhad z typických menovitých hodnôt.
+- Knižnica: **Moje diely**. Vlastné diely (`.ctrl3d`) a telesá (STEP, BREP) sa do knižnice pridajú tlačidlom **Pridať vlastné diely…** alebo **Pridať otvorený diel**, voliteľne do kategórie. Dvojklik diel vloží do otvorenej zostavy alebo ho otvorí; pravé tlačidlo ponúkne odstránenie, otvorenie priečinka knižnice a obnovenie.
+
 ## 0.2.0
 
 ### Diely

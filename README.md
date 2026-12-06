@@ -160,7 +160,7 @@ Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľ
 
 ## Knižnica normalizovaných dielov (Toolbox)
 
-Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obrázkom (väčší náhľad je v bubline nad položkou a v dialógu veľkosti), v skupinách:
+Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obrázkom (väčší náhľad je v bubline nad položkou a v dialógu veľkosti), v rozbaľovacích skupinách (klik na nadpis skupinu zbalí alebo rozbalí). Pod nimi je skupina **Moje diely**: vlastné diely a telesá pridáš tlačidlami pod zoznamom, voliteľne do kategórií; sú to kópie súborov v priečinku knižnice v údajoch programu (pravé tlačidlo → Otvoriť priečinok knižnice), dvojklik ich vloží do otvorenej zostavy alebo otvorí. Normalizované diely sú v skupinách:
 
 | Diel | ISO | DIN |
 | --- | --- | --- |
@@ -180,6 +180,7 @@ Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obr�
 | Guľkové ložisko (rady 60, 62) | 15 | 625 |
 | Vkladacie ložisko UC a jednotky UCP, UCF, UCFL, UCT (204 až 210) | – | – |
 | Profily: IPE, HEA, HEB, UPE, UPN (úkos prírub 8 %), uholník L rovnoramenný a nerovnoramenný, jäkel štvorcový a obdĺžnikový, rúra | EN 10365, DIN 1026-1, EN 10056, 10219, 10220 | |
+| Pohony: krokové motory NEMA 17, 23, 34; servomotory s prírubou 40, 60, 80 mm | NEMA ICS 16 (príruba krokových motorov); servomotory podľa bežných prírub výrobcov | moment, otáčky a výkon sú typické hodnoty veľkosti |
 
 Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.
 
@@ -245,6 +246,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
+| `add_joint`, `set_joints`, `remove_joint` | Pohyb v zostave: otočný alebo posuvný kĺb medzi dvoma komponentmi, nastavenie hodnôt kĺbov (celá póza ramena jedným volaním) |
 
 Server zatiaľ beží samostatne, bez okna.
 
@@ -301,6 +303,16 @@ Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa sv
 Väzba **Zhodné** sa pri vytvorení pýta na medzeru medzi plochami: nula znamená dotyk, väčšia hodnota spraví z väzby Vzdialenosť. Tú istú hodnotu možno neskôr zmeniť v paneli Parametre.
 
 Ďalšie väzby len natáčajú: **Rovnobežné**, **Kolmé** a **Uhol** (uhol medzi normálami rovných plôch alebo osami valcových). Komponent pri nich ostáva voľný v posune.
+
+### Pohyb: kĺby
+
+Kĺb hovorí, ako sa jeden komponent hýbe voči druhému: **Otočný kĺb** ho otáča okolo osi, **Posuvný kĺb** posúva v smere. Klikni na príkaz na karte **Zostava**, potom na plochu komponentu, ktorý stojí (valcová plocha dá svoju os; rovinná plocha dá priamku cez svoj stred kolmo na ňu, čiže os čela hriadeľa alebo smer posuvu), a nakoniec na komponent, ktorý sa má hýbať. Poloha, v ktorej komponenty práve sú, je hodnota 0.
+
+Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktorým kĺb hýbe, je v paneli Parametre posúvač, presná hodnota (uhol v stupňoch alebo posun v mm) a medze **Od** a **Do**. Ťahanie posúvača hýbe modelom naživo; krok späť vráti celé potiahnutie naraz. **Prehrať** ukáže pohyb od jednej medze k druhej a späť; po zastavení sa kĺb vráti na svoju hodnotu.
+
+Kĺby sa dajú radiť za sebou: komponent, ktorým hýbe jeden kĺb, môže byť základňou ďalšieho, takže z článkov vznikne rameno a pohyb ramena v pleci nesie lakeť aj zápästie. Jedným komponentom hýbe najviac jeden kĺb a kĺby nemôžu ísť dokola. Polohu komponentu na kĺbe určuje kĺb, nie ťahanie myšou ani väzby. Kĺby sa ukladajú so zostavou; cez MCP ich vie pridať a nastavovať aj program zvonka (`add_joint`, `set_joints`), čo je základ pre robotiku.
+
+Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, bez kontroly kolízií, bez časovej osi a bez výpočtu polohy koncového bodu naspäť na uhly (inverzná kinematika). Komponent na kĺbe sa nedá potiahnuť myšou, len posúvačom.
 
 **Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty ako telesá na svojich miestach do jedného súboru. Názvy komponentov a štruktúra podzostáv sa do STEP zatiaľ neprenášajú.
 

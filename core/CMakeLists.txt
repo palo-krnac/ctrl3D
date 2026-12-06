@@ -10,6 +10,7 @@ add_library(ctrl3d_core STATIC
   src/SketchTools.cpp
   src/SheetMetal.cpp
   src/Weldment.cpp
+  src/DriveSizing.cpp
   src/Toolbox.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)

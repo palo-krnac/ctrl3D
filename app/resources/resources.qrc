@@ -49,6 +49,10 @@
     <file alias="structural-member.svg">icons/structural-member.svg</file>
     <file alias="cut-list.svg">icons/cut-list.svg</file>
     <file alias="thread.svg">icons/thread.svg</file>
+    <file alias="drive-sizing.svg">icons/drive-sizing.svg</file>
+    <file alias="joint-revolute.svg">icons/joint-revolute.svg</file>
+    <file alias="joint-prismatic.svg">icons/joint-prismatic.svg</file>
+    <file alias="player-play.svg">icons/player-play.svg</file>
     <file alias="x.svg">icons/x.svg</file>
     <file alias="file-export.svg">icons/file-export.svg</file>
     <file alias="file.svg">icons/file.svg</file>
@@ -105,12 +109,15 @@
     <file alias="parallel_key.png">toolbox/parallel_key.png</file>
     <file alias="parallel_pin.png">toolbox/parallel_pin.png</file>
     <file alias="pillow_block.png">toolbox/pillow_block.png</file>
+    <file alias="planetary_gearbox.png">toolbox/planetary_gearbox.png</file>
     <file alias="rect_tube.png">toolbox/rect_tube.png</file>
     <file alias="round_tube.png">toolbox/round_tube.png</file>
     <file alias="set_screw.png">toolbox/set_screw.png</file>
     <file alias="set_screw_cone.png">toolbox/set_screw_cone.png</file>
     <file alias="slotted_cheese_screw.png">toolbox/slotted_cheese_screw.png</file>
+    <file alias="servo_motor.png">toolbox/servo_motor.png</file>
     <file alias="socket_cap_screw.png">toolbox/socket_cap_screw.png</file>
+    <file alias="stepper_motor.png">toolbox/stepper_motor.png</file>
     <file alias="spring_washer.png">toolbox/spring_washer.png</file>
     <file alias="square_tube.png">toolbox/square_tube.png</file>
     <file alias="take_up_unit.png">toolbox/take_up_unit.png</file>

@@ -101,6 +101,46 @@ bool mateTypeFromString(const std::string& text, Mate::Type& type);
 bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mates,
                 ComponentId held = 0, std::string* error = nullptr);
 
+using JointId = std::uint64_t;
+
+// A joint: one component ('moving') turns about an axis of another ('base')
+// or slides along it, by 'value' (degrees or millimetres), between 'low' and
+// 'high'. Unlike a mate it is not solved for: the place of the moving
+// component follows from the base, the value and where it stood against the
+// base when the joint was made ('rest'). Joints in a row make an arm: each
+// base may itself be moved by another joint.
+struct Joint {
+    enum class Type { Revolute, Prismatic };
+    JointId id = 0;
+    Type type = Type::Revolute;
+    std::string name;
+    ComponentId base = 0;
+    ComponentId moving = 0;
+    // The axis, in the base component's own coordinates.
+    std::array<double, 3> point = {0, 0, 0};
+    std::array<double, 3> direction = {0, 0, 1};
+    // The moving component in the base's coordinates at value 0.
+    Transform rest;
+    double value = 0.0;
+    double low = -180.0;
+    double high = 180.0;
+
+    bool operator==(const Joint&) const = default;
+};
+
+const char* toString(Joint::Type type);
+bool jointTypeFromString(const std::string& text, Joint::Type& type);
+
+// A joint between two components as they stand now, about an axis given in
+// the assembly's coordinates; its value is 0 here.
+Joint makeJoint(Joint::Type type, const Component& base, const Component& moving,
+                const std::array<double, 3>& point, const std::array<double, 3>& direction);
+
+// Puts every moving component where its joint says, bases before what they
+// carry. A joint whose components are missing, or that would close a loop,
+// is left out.
+void applyJoints(std::vector<Component>& components, const std::vector<Joint>& joints);
+
 // What kind of file a component path names, by its extension.
 enum class ComponentKind { Part, Assembly, Solid, Unknown };
 ComponentKind componentKind(const std::string& path);
