@@ -820,5 +820,9 @@
  "Bend the other way": "Zegnij w przeciwną stronę",
  "Where the next side of the plate already has a wall bent the same way, this wall runs on to that wall's outer face, so that no gap is left in the corner.": "Tam, gdzie sąsiedni bok płyty ma już ściankę zagiętą w tę samą stronę, ta ścianka biegnie dalej do zewnętrznej powierzchni tamtej, więc w narożu nie zostaje szczelina.",
  "A sketched bend needs a plate made with Base Flange and a sketch on its face with one straight line across the plate: click the face, Sketch, draw the line, then Sketched Bend.": "Gięcie wzdłuż linii wymaga płyty utworzonej poleceniem Kołnierz bazowy i szkicu na jej powierzchni z jedną prostą linią w poprzek płyty: kliknij powierzchnię, Szkic, narysuj linię, potem Gięcie wzdłuż linii.",
- "The smaller side of the plate moves and bends towards the face the line was drawn on. The line is the middle of the bend in the flat sheet.": "Mniejsza strona płyty porusza się i zagina ku powierzchni, na której narysowano linię. Linia jest środkiem gięcia w rozwiniętej blasze."
+ "The smaller side of the plate moves and bends towards the face the line was drawn on. The line is the middle of the bend in the flat sheet.": "Mniejsza strona płyty porusza się i zagina ku powierzchni, na której narysowano linię. Linia jest środkiem gięcia w rozwiniętej blasze.",
+ "Bend %1: %2 %3°, R %4 %5": "Gięcie %1: %2 %3°, R %4 %5",
+ "up": "w górę",
+ "down": "w dół",
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "Rozwinięta blacha nachodzi sama na siebie: nie da się jej wyciąć z jednego kawałka."
 }

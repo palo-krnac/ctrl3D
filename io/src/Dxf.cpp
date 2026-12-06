@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -94,8 +95,29 @@ std::string dxfText(const core::FlatDrawing& drawing) {
             }
         }
     }
-    for (const auto& bend : drawing.bendLines) {
+    for (std::size_t i = 0; i < drawing.bendLines.size(); ++i) {
+        const auto& bend = drawing.bendLines[i];
         out.line("BEND", bend[0], bend[1]);
+        if (i < drawing.bends.size()) {
+            // Beside the middle of the line: which way, how far, how tight.
+            const core::FlatDrawing::Bend& note = drawing.bends[i];
+            char text[64];
+            std::snprintf(text, sizeof text, "%s %.4g R%.4g", note.up ? "UP" : "DOWN", note.angle, note.radius);
+            double angle = std::atan2(bend[1].y - bend[0].y, bend[1].x - bend[0].x) * 180.0 / std::acos(-1.0);
+            // Never upside down on the sheet.
+            if (angle > 90.0 + 1e-9) {
+                angle -= 180.0;
+            } else if (angle <= -90.0 + 1e-9) {
+                angle += 180.0;
+            }
+            out.group(0, "TEXT");
+            out.group(8, "BEND_TEXT");
+            out.group(10, (bend[0].x + bend[1].x) / 2.0);
+            out.group(20, (bend[0].y + bend[1].y) / 2.0);
+            out.group(40, 2.5);
+            out.group(1, std::string(text));
+            out.group(50, angle);
+        }
     }
     out.group(0, "ENDSEC");
     out.group(0, "EOF");

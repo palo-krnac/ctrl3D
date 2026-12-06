@@ -256,8 +256,12 @@ struct Flange {
         core::Point2 fp, fq, fout;       // the same edge there
         double flat = 0.0;               // the end of a wall: how far back from it the wall is straight
         std::size_t index = 0;           // a side of the plate: which one of its outline
+        // Whether 'up' is up in the flat sheet too, where the plate's upper
+        // face is up: 1, or -1 for a wall that was bent down.
+        double flatUp = 1.0;
     };
     std::map<core::FeatureId, Edge> ends;  // the free end of every wall made so far
+    std::map<core::FeatureId, std::array<Edge, 2>> sides;  // and the two sides of its straight part
     double thickness = 0.0;
     // A sheet drawn from its edge: the two edges its chain of lines ends at.
     std::optional<Edge> chainStart, chainEnd;
@@ -632,14 +636,22 @@ std::optional<BendWork> addPlateBend(Flange& flange, const core::Feature& featur
         const std::array<double, 3> tip = work.motion.apply(v);
         return std::array<double, 3>{tip[0] - zero[0], tip[1] - zero[1], tip[2] - zero[2]};
     };
-    for (auto& [wallId, end] : flange.ends) {
-        (void)wallId;
+    const auto carry = [&](Flange::Edge& end) {
         if (sideOf(bend, end.fp) > 0) {
             end.p = work.motion.apply(end.p);
             end.q = work.motion.apply(end.q);
             end.out = turnedBy(end.out);
             end.up = turnedBy(end.up);
         }
+    };
+    for (auto& [wallId, end] : flange.ends) {
+        (void)wallId;
+        carry(end);
+    }
+    for (auto& [wallId, flanks] : flange.sides) {
+        (void)wallId;
+        carry(flanks[0]);
+        carry(flanks[1]);
     }
     bend.motion = work.motion;
     flange.bends.push_back(bend);
@@ -647,7 +659,9 @@ std::optional<BendWork> addPlateBend(Flange& flange, const core::Feature& featur
         const auto on = [&](double far) {
             return core::Point2{bend.at.x + along.x * far, bend.at.y + along.y * far};
         };
+        drawing->bends.resize(drawing->bendLines.size());
         drawing->bendLines.push_back({on(low), on(high)});
+        drawing->bends.push_back({degrees, radius, up});
     }
     return work;
 }
@@ -689,6 +703,9 @@ void sectionEnds(Flange& made) {
     const core::Point2 tip{last.from.x + last.direction.x * last.length, last.from.y + last.direction.y * last.length};
     Flange::Edge end = edge(tip, last.direction, section.flatLength, 1.0);
     end.up = in3(across(last.direction));
+    // The sheet's own bends are up when they turn left; so are walls that rise to the left.
+    start.flatUp = left;
+    end.flatUp = left;
     made.chainStart = start;
     made.chainEnd = end;
 }
@@ -741,12 +758,14 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         side = param(edge, kParamSide, flange.to) - flange.from;
         onPlate = true;
     } else {
+        const int wallSide = static_cast<int>(param(edge, kParamWallSide, 0.0));
         const auto found = flange.ends.find(parentId);
-        if (found == flange.ends.end()) {
+        const auto flanks = flange.sides.find(parentId);
+        if (found == flange.ends.end() || (wallSide != 0 && flanks == flange.sides.end())) {
             reason = "the wall it stood on no longer exists";
             return std::nullopt;
         }
-        foot = found->second;
+        foot = wallSide == 1 ? flanks->second[0] : wallSide == 2 ? flanks->second[1] : found->second;
         side = param(edge, kParamSide, t);
     }
     bool up = std::abs(side - t) <= std::abs(side);
@@ -845,6 +864,27 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     free.fq = {b.x + foot.fout.x * width, b.y + foot.fout.y * width};
     free.fout = foot.fout;
     free.flat = section->flat;
+    free.flatUp = up ? foot.flatUp : -foot.flatUp;
+    // The two sides of the wall's straight part, from the bend to its end:
+    // a wall can stand on them too (a tab round a corner).
+    {
+        const auto back = [&](const Vec3& tip) { return add3(tip, free.out, -section->flat); };
+        const core::Point2 flatBack{-foot.fout.x * section->flat, -foot.fout.y * section->flat};
+        Flange::Edge first = free, second = free;
+        first.p = back(free.p);
+        first.q = free.p;
+        first.out = {-dir[0], -dir[1], -dir[2]};
+        first.fp = {free.fp.x + flatBack.x, free.fp.y + flatBack.y};
+        first.fq = free.fp;
+        first.fout = {-flatDir.x, -flatDir.y};
+        second.p = free.q;
+        second.q = back(free.q);
+        second.out = dir;
+        second.fp = free.fq;
+        second.fq = {free.fq.x + flatBack.x, free.fq.y + flatBack.y};
+        second.fout = flatDir;
+        flange.sides[edge.id] = {first, second};
+    }
     if (foot.profile < flange.flat.size()) {
         core::Loop& outer = flange.flat[foot.profile].outer;
         const auto index = core::sideHolding(outer, start < 0.0 ? foot.fp : a, end < 0.0 ? foot.fq : b);
@@ -853,6 +893,10 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             return std::nullopt;
         }
         core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing);
+        if (drawing != nullptr) {
+            drawing->bends.resize(drawing->bendLines.size() - 1);
+            drawing->bends.push_back({std::min(params.angle, 180.0), params.radius, free.flatUp > 0.0});
+        }
     }
     flange.ends[edge.id] = free;
     ++flange.walls;
@@ -1705,6 +1749,11 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 fail("could not be united with the plate");
                 continue;
             }
+            // Sheet that takes up less room together than apart lies in itself somewhere.
+            const double apart = kernel.volume(result.shape) + kernel.volume(solid);
+            if (kernel.isExact() && kernel.volume(united) < apart - std::max(apart * 1e-6, 1e-3)) {
+                fail("the wall runs into the sheet: it is made, but the part cannot be bent like this");
+            }
             result.shape = united;
             tools[feature.id].push_back({solid, false});
             continue;
@@ -1754,6 +1803,10 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             if (whole.isNull() || moved.isNull()) {
                 fail(kernel.isExact() ? "the kernel could not bend the plate" : noKernel);
                 continue;
+            }
+            const double apart = kernel.volume(staying) + kernel.volume(bend) + kernel.volume(moved);
+            if (kernel.isExact() && kernel.volume(whole) < apart - std::max(apart * 1e-6, 1e-3)) {
+                fail("the bent side runs into the sheet: it is made, but the part cannot be bent like this");
             }
             result.shape = whole;
             continue;
@@ -2344,6 +2397,35 @@ std::vector<core::CutRow> cutListOf(const core::Document& document) {
     return rows;
 }
 
+// Whether an outline crosses itself: strips of a flat sheet lying over each other.
+bool crossesItself(const core::Loop& loop) {
+    const std::vector<core::Point2> points = core::outline(loop);
+    const std::size_t count = points.size();
+    const auto turn = [](const core::Point2& a, const core::Point2& b, const core::Point2& c) {
+        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    };
+    for (std::size_t i = 0; i < count; ++i) {
+        const core::Point2& a = points[i];
+        const core::Point2& b = points[(i + 1) % count];
+        for (std::size_t j = i + 2; j < count; ++j) {
+            if (i == 0 && j == count - 1) {
+                continue;  // neighbours round the end
+            }
+            const core::Point2& c = points[j];
+            const core::Point2& d = points[(j + 1) % count];
+            const double scale = std::max({std::abs(b.x - a.x), std::abs(b.y - a.y), std::abs(d.x - c.x),
+                                           std::abs(d.y - c.y), 1e-9});
+            const double eps = 1e-7 * scale * scale;
+            const double t1 = turn(a, b, c), t2 = turn(a, b, d), t3 = turn(c, d, a), t4 = turn(c, d, b);
+            if (((t1 > eps && t2 < -eps) || (t1 < -eps && t2 > eps)) &&
+                ((t3 > eps && t4 < -eps) || (t3 < -eps && t4 > eps))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
     std::vector<SheetEdge> edges;
     Flange made;
@@ -2443,16 +2525,24 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
         }
     }
     all.insert(all.end(), edges.begin(), edges.end());
-    for (const auto& [wallId, free] : made.ends) {
+    const auto wallEdge = [&](core::FeatureId wallId, const Flange::Edge& from, int wallSide) {
         SheetEdge edge;
         edge.parent = wallId;
-        edge.a = free.p;
-        edge.b = free.q;
-        edge.up = free.up;
+        edge.wallSide = wallSide;
+        edge.a = from.p;
+        edge.b = from.q;
+        edge.up = from.up;
         edge.thickness = made.thickness;
         edge.lowerSide = 0.0;
         edge.upperSide = edge.thickness;
         all.push_back(edge);
+    };
+    for (const auto& [wallId, free] : made.ends) {
+        wallEdge(wallId, free, 0);
+    }
+    for (const auto& [wallId, flanks] : made.sides) {
+        wallEdge(wallId, flanks[0], 1);
+        wallEdge(wallId, flanks[1], 2);
     }
     return all;
 }
@@ -2547,6 +2637,7 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
             }
             const std::vector<core::Loop> cuts = cutsOnFlat(document, made, 0, asDrawn, drawing.missed);
             drawing.outlines.insert(drawing.outlines.end(), cuts.begin(), cuts.end());
+            drawing.overlapping = !drawing.outlines.empty() && crossesItself(drawing.outlines.front());
             return drawing;
         }
         core::SheetParams sheet;
@@ -2595,6 +2686,7 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
             }
             drawing.outlines.push_back(loop);
         }
+        drawing.overlapping = !drawing.outlines.empty() && crossesItself(drawing.outlines.front());
         return drawing;
     }
     return refuse("the part has no base flange");

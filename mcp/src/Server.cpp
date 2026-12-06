@@ -1218,6 +1218,7 @@ struct Server::Impl {
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
             "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
+            "With 'parent', 'wall_side' (1 or 2) stands it on a side of that wall instead of its end: a tab round a corner. "
             "'angle' 180 is a hem: the sheet folded back on itself, 'radius' half the gap between "
             "the layers (at least 0.05), 'height' the length of the fold. 'close_corners' runs the "
             "wall on to the outer face of a wall already standing on the next side of the plate. 'height' is "
@@ -1232,6 +1233,7 @@ struct Server::Impl {
                           {"down", {{"type", "boolean"}}},
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
+                          {"wall_side", {{"type", "integer"}}},
                           {"close_corners", {{"type", "boolean"}}},
                           {"start", {{"type", "number"}}},
                           {"end", {{"type", "number"}}}},
@@ -1251,6 +1253,13 @@ struct Server::Impl {
                         throw ToolError("'parent' must be an edge flange");
                     }
                     params[geom::kParamParent] = static_cast<double>(parent.id);
+                    if (args.contains("wall_side") && args["wall_side"].is_number_integer()) {
+                        const int which = args["wall_side"].get<int>();
+                        if (which != 1 && which != 2) {
+                            throw ParamError("'wall_side' is 1 (where the wall's edge starts) or 2 (where it ends)");
+                        }
+                        params[geom::kParamWallSide] = static_cast<double>(which);
+                    }
                 } else if (args.contains("sheet_end") && args["sheet_end"].is_number_integer()) {
                     const int which = args["sheet_end"].get<int>();
                     if (which != 1 && which != 2) {
@@ -1401,7 +1410,9 @@ struct Server::Impl {
 
         add("export_flat_pattern",
             "Writes the flat sheet of the base flange as a DXF file in millimetres for cutting: "
-            "the outline and the holes on the layer CUT, the bend lines on the layer BEND. "
+            "the outline and the holes on the layer CUT, the bend lines on the layer BEND, and by "
+            "each a note for the press brake on the layer BEND_TEXT (UP or DOWN, angle, inside radius); "
+            "'bendList' returns the same. 'overlapping' is true when the flat sheet lies over itself. "
             "Cuts and holes made square through a flat face of the bent sheet are laid out "
             "with it; 'missedCuts' counts those that cross a bend and are left out.",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
@@ -1420,9 +1431,15 @@ struct Server::Impl {
                 if (!io::writeDxf(*drawing, path)) {
                     throw ToolError("Writing the DXF file failed: " + path);
                 }
+                json bendList = json::array();
+                for (const auto& bend : drawing->bends) {
+                    bendList.push_back({{"direction", bend.up ? "up" : "down"}, {"angle", bend.angle}, {"radius", bend.radius}});
+                }
                 return json{{"path", path},
                             {"outlines", drawing->outlines.size()},
                             {"bends", drawing->bendLines.size()},
+                            {"bendList", bendList},
+                            {"overlapping", drawing->overlapping},
                             {"missedCuts", drawing->missed}};
             });
 

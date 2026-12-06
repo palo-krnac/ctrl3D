@@ -820,5 +820,9 @@
  "Bend the other way": "Doblar en el otro sentido",
  "Where the next side of the plate already has a wall bent the same way, this wall runs on to that wall's outer face, so that no gap is left in the corner.": "Donde el lado siguiente de la placa ya tiene una pared doblada en el mismo sentido, esta pared continúa hasta la cara exterior de aquella, de modo que no queda hueco en la esquina.",
  "A sketched bend needs a plate made with Base Flange and a sketch on its face with one straight line across the plate: click the face, Sketch, draw the line, then Sketched Bend.": "Un pliegue croquizado necesita una placa hecha con Brida base y un croquis en su cara con una línea recta que cruce la placa: haga clic en la cara, Croquis, dibuje la línea y luego Pliegue croquizado.",
- "The smaller side of the plate moves and bends towards the face the line was drawn on. The line is the middle of the bend in the flat sheet.": "El lado menor de la placa se mueve y se dobla hacia la cara en la que está dibujada la línea. La línea es el centro del pliegue en la chapa desarrollada."
+ "The smaller side of the plate moves and bends towards the face the line was drawn on. The line is the middle of the bend in the flat sheet.": "El lado menor de la placa se mueve y se dobla hacia la cara en la que está dibujada la línea. La línea es el centro del pliegue en la chapa desarrollada.",
+ "Bend %1: %2 %3°, R %4 %5": "Pliegue %1: %2 %3°, R %4 %5",
+ "up": "arriba",
+ "down": "abajo",
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "La chapa desplegada se solapa consigo misma: no puede cortarse de una sola pieza."
 }
