@@ -161,6 +161,20 @@ struct Server::Impl {
     }
 
     // Rebuilds the solid from the feature tree and describes the result.
+    static json jointJson(const core::Joint& joint) {
+        return {{"id", joint.id},
+                {"name", joint.name},
+                {"type", core::toString(joint.type)},
+                {"base", joint.base},
+                {"moving", joint.moving},
+                {"point", joint.point},
+                {"direction", joint.direction},
+                {"value", joint.value},
+                {"low", joint.low},
+                {"high", joint.high},
+                {"unit", joint.type == core::Joint::Type::Revolute ? "deg" : "mm"}};
+    }
+
     static json componentJson(const core::Component& component) {
         json result = {{"id", component.id},
                        {"name", component.name},
@@ -469,6 +483,13 @@ struct Server::Impl {
                      json list = json::array();
                      for (const core::Component& component : document.components()) {
                          list.push_back(componentJson(component));
+                     }
+                     return list;
+                 }()},
+                {"joints", [this] {
+                     json list = json::array();
+                     for (const core::Joint& joint : document.joints()) {
+                         list.push_back(jointJson(joint));
                      }
                      return list;
                  }()},
@@ -1672,6 +1693,139 @@ struct Server::Impl {
                 }
                 history.execute(document, std::make_unique<core::SetAssemblyCommand>(
                                               document.components(), std::move(mates), "Remove mate"));
+                return documentJson();
+            });
+
+        add("add_joint",
+            "Adds a joint: the component 'moving' turns about an axis of the component 'base' "
+            "(type Revolute, value in degrees) or slides along it (Prismatic, value in mm). "
+            "'point' and 'direction' give the axis in the assembly's coordinates as the "
+            "components stand now; that pose is value 0. 'low' and 'high' limit the value. "
+            "Joints in a row make an arm: the base of one may be moved by another; a component "
+            "is moved by one joint at most. Undoable.",
+            objectSchema({{"type", {{"type", "string"}, {"enum", {"Revolute", "Prismatic"}}}},
+                          {"base", {{"type", "integer"}}},
+                          {"moving", {{"type", "integer"}}},
+                          {"point", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"direction", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"low", {{"type", "number"}}},
+                          {"high", {{"type", "number"}}},
+                          {"name", {{"type", "string"}}}},
+                         {"type", "base", "moving", "point", "direction"}),
+            [this](const json& args) {
+                core::Joint::Type type = core::Joint::Type::Revolute;
+                if (!args.contains("type") || !args["type"].is_string() ||
+                    !core::jointTypeFromString(args["type"].get<std::string>(), type)) {
+                    throw ToolError("'type' is Revolute or Prismatic");
+                }
+                const auto vector = [&](const char* key) {
+                    if (!args.contains(key) || !args[key].is_array() || args[key].size() != 3) {
+                        throw ToolError(std::string("'") + key + "' is three numbers");
+                    }
+                    return args[key].get<std::array<double, 3>>();
+                };
+                const auto component = [&](const char* key) -> const core::Component& {
+                    const core::Component* found =
+                        args.contains(key) && args[key].is_number_integer()
+                            ? document.findComponent(args[key].get<core::ComponentId>())
+                            : nullptr;
+                    if (found == nullptr) {
+                        throw ToolError(std::string("No component with the id given as '") + key + "'");
+                    }
+                    return *found;
+                };
+                const core::Component& base = component("base");
+                const core::Component& moving = component("moving");
+                const std::array<double, 3> direction = vector("direction");
+                if (base.id == moving.id || (direction[0] == 0.0 && direction[1] == 0.0 && direction[2] == 0.0)) {
+                    throw ToolError("A joint needs two different components and a direction that is not zero");
+                }
+                core::Joint joint = core::makeJoint(type, base, moving, vector("point"), direction);
+                if (args.contains("low") && args["low"].is_number()) {
+                    joint.low = args["low"].get<double>();
+                }
+                if (args.contains("high") && args["high"].is_number()) {
+                    joint.high = args["high"].get<double>();
+                }
+                if (args.contains("name") && args["name"].is_string()) {
+                    joint.name = args["name"].get<std::string>();
+                }
+                // No circles: the base must not hang on what it is to move.
+                core::ComponentId up = base.id;
+                for (std::size_t guard = 0; guard <= document.joints().size(); ++guard) {
+                    const core::Joint* carrier = nullptr;
+                    for (const core::Joint& each : document.joints()) {
+                        if (each.moving == up) {
+                            carrier = &each;
+                        }
+                    }
+                    if (carrier == nullptr) {
+                        break;
+                    }
+                    up = carrier->base;
+                    if (up == moving.id) {
+                        throw ToolError("The base already hangs on the moving component; joints cannot go in a circle");
+                    }
+                }
+                std::vector<core::Joint> joints = document.joints();
+                joints.push_back(std::move(joint));
+                if (!history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Add joint"))) {
+                    throw ToolError("The component is already moved by another joint");
+                }
+                return json{{"joint", jointJson(document.joints().back())}, {"document", documentJson()}};
+            });
+
+        add("set_joints",
+            "Moves joints: 'values' is a list of {id, value} (degrees or mm), all applied in one "
+            "step, so a whole pose of an arm is one call; values past a joint's limits stop at "
+            "the limit. An entry may also give new 'low' and 'high'. Returns the joints and where "
+            "every component now is. Undoable.",
+            objectSchema({{"values", {{"type", "array"}, {"items", {{"type", "object"}}}}}}, {"values"}),
+            [this](const json& args) {
+                if (!args.contains("values") || !args["values"].is_array()) {
+                    throw ToolError("'values' is a list of {id, value}");
+                }
+                std::vector<core::Joint> joints = document.joints();
+                for (const json& entry : args["values"]) {
+                    if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_number_integer()) {
+                        throw ToolError("Each entry of 'values' needs the 'id' of a joint");
+                    }
+                    const core::JointId id = entry["id"].get<core::JointId>();
+                    bool found = false;
+                    for (core::Joint& joint : joints) {
+                        if (joint.id != id) {
+                            continue;
+                        }
+                        found = true;
+                        if (entry.contains("low") && entry["low"].is_number()) {
+                            joint.low = entry["low"].get<double>();
+                        }
+                        if (entry.contains("high") && entry["high"].is_number()) {
+                            joint.high = entry["high"].get<double>();
+                        }
+                        if (entry.contains("value") && entry["value"].is_number()) {
+                            joint.value = entry["value"].get<double>();
+                        }
+                    }
+                    if (!found) {
+                        throw ToolError("No joint with id " + std::to_string(id));
+                    }
+                }
+                history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Move joints"));
+                return documentJson();
+            });
+
+        add("remove_joint", "Removes a joint; the components stay where they are. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}}, {"id"}),
+            [this](const json& args) {
+                const core::JointId id = args.contains("id") && args["id"].is_number_integer()
+                                             ? args["id"].get<core::JointId>()
+                                             : 0;
+                std::vector<core::Joint> joints = document.joints();
+                if (std::erase_if(joints, [id](const core::Joint& joint) { return joint.id == id; }) == 0) {
+                    throw ToolError("No joint with that id");
+                }
+                history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Remove joint"));
                 return documentJson();
             });
 
