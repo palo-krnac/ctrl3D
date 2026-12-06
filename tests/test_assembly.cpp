@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -325,6 +326,55 @@ TEST_CASE("an assembly file keeps its components with paths relative to the file
     CHECK(result.errors.empty());
     CHECK(result.mesh.indices.size() == 3);
     CHECK(result.mesh.positions[0] == Approx(1.0));
+
+    // With a mesh cache the part is meshed once and found again by a later
+    // builder: this one is given a loader that reads the part as empty, so
+    // a mesh can only have come from the cache.
+    const std::string cache = (folder / "cache").generic_string();
+    {
+        geom::AssemblyBuilder first(kernel, [](const std::string& path, Document& out, std::string& why) {
+            return io::load(path, out, why);
+        });
+        first.setMeshCache(cache);
+        CHECK(first.build(loaded).mesh.indices.size() == 3);
+    }
+    const auto emptyLoader = [](const std::string&, Document& out, std::string&) {
+        out = Document(DocumentType::Part, "empty");
+        return true;
+    };
+    {
+        geom::AssemblyBuilder second(kernel, emptyLoader);
+        second.setMeshCache(cache);
+        const geom::AssemblyResult again = second.build(loaded);
+        CHECK(again.errors.empty());
+        REQUIRE(again.mesh.indices.size() == 3);
+        CHECK(again.mesh.positions == result.mesh.positions);
+        CHECK(again.mesh.edges == result.mesh.edges);
+        CHECK(again.faceComponent == result.faceComponent);
+    }
+    {
+        // The solid was not read with the mesh; an export fetches it.
+        geom::AssemblyBuilder third(kernel, [](const std::string& path, Document& out, std::string& why) {
+            return io::load(path, out, why);
+        });
+        third.setMeshCache(cache);
+        third.build(loaded);
+        std::vector<std::string> problems;
+        const int before = kernel.compounds;
+        CHECK_FALSE(third.solids(loaded, problems).isNull());
+        CHECK(kernel.compounds == before + 1);
+        CHECK(kernel.compoundSizes.back() == 1);
+    }
+    {
+        // A file changed since is not taken from the cache.
+        std::error_code failed;
+        const auto path = std::filesystem::path(read.path);
+        std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(10), failed);
+        REQUIRE_FALSE(failed);
+        geom::AssemblyBuilder fourth(kernel, emptyLoader);
+        fourth.setMeshCache(cache);
+        CHECK(fourth.build(loaded).mesh.indices.empty());
+    }
     std::error_code ignored;
     std::filesystem::remove_all(folder, ignored);
 }

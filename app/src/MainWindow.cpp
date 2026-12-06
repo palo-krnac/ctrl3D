@@ -1265,6 +1265,11 @@ void MainWindow::rebuildModel(bool fit) {
                 *m_kernel, [](const std::string& path, Document& out, std::string& error) {
                     return ctrl3d::io::load(path, out, error);
                 });
+            // Meshes of the parts stay on disk, so opening the assembly again is quick.
+            const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+            if (!cache.isEmpty()) {
+                m_assemblyBuilder->setMeshCache(QDir(cache).filePath(QStringLiteral("meshes")).toStdString());
+            }
         }
         ctrl3d::geom::AssemblyResult built =
             m_assemblyBuilder->build(m_document, m_settings.meshQuality());
