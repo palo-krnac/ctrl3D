@@ -776,5 +776,10 @@
  "Interference is checked in an assembly.": "Przenikanie sprawdza się w złożeniu.",
  "No components run into each other.": "Żadne komponenty się nie przenikają.",
  "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Komponenty, które się przenikają (na czerwono): %1.\n\n%2\n\nŚciany, które się tylko stykają, i pasujące do siebie ściany okrągłe nie są liczone.",
- "%1 – %2": "%1 – %2"
+ "%1 – %2": "%1 – %2",
+ "Stop at Collision": "Zatrzymaj przy kolizji",
+ "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "Przegub poruszany ręcznie (suwak, mysz) idzie tylko tak daleko, aż w nic nie uderzy. Wymaga włączonych Kolizji; odtwarzany ruch nie jest zatrzymywany.",
+ "Stopped at a collision: %1 – %2": "Zatrzymano przy kolizji: %1 – %2",
+ "Earlier": "Wcześniej",
+ "Later": "Później"
 }

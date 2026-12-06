@@ -881,6 +881,11 @@ TEST_CASE("poses in a row are a motion: joints go evenly from one to the next") 
     std::vector<Joint> now = jointsAt(assembly.joints(), assembly.poses(), 1.0);
     CHECK(now[0].value == Approx(45.0));
     CHECK(now[1].value == Approx(50.0));
+    // A quarter of the way in time is less than a quarter of the way there: it starts gently.
+    now = jointsAt(assembly.joints(), assembly.poses(), 0.5);
+    CHECK(now[0].value == Approx(90.0 * 0.15625));
+    now = jointsAt(assembly.joints(), assembly.poses(), 1.5);
+    CHECK(now[0].value == Approx(90.0 * (1.0 - 0.15625)));
     now = jointsAt(assembly.joints(), assembly.poses(), 2.0);
     CHECK(now[0].value == Approx(90.0));
     CHECK(now[1].value == Approx(100.0));
