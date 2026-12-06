@@ -4,6 +4,10 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 
 ## Nevydané
 
+### Program
+- Knižnica má rozbaľovacie skupiny: kliknutím na nadpis sa skupina zbalí alebo rozbalí a program si pamätá, ktoré boli otvorené.
+- Knižnica: **Moje diely**. Vlastné diely (`.ctrl3d`) a telesá (STEP, BREP) sa do knižnice pridajú tlačidlom **Pridať vlastné diely…** alebo **Pridať otvorený diel**, voliteľne do kategórie. Dvojklik diel vloží do otvorenej zostavy alebo ho otvorí; pravé tlačidlo ponúkne odstránenie, otvorenie priečinka knižnice a obnovenie.
+
 ## 0.2.0
 
 ### Diely
