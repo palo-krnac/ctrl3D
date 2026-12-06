@@ -1264,6 +1264,89 @@ struct Server::Impl {
                             {"bends", drawing->bendLines.size()}};
             });
 
+        add("structural_member",
+            "Weldment: puts a bar along every line of a sketch (construction lines excepted), "
+            "centred on the line. 'profile' is rect_tube (default), round_tube, angle, flat_bar "
+            "or round_bar; 'width' across in the sketch plane (the diameter of round ones), "
+            "'height' square to it, 'wall' thickness. Two bars that meet at a point are mitred "
+            "unless 'miter' is false. Undoable.",
+            objectSchema({{"sketch", {{"type", "integer"}}},
+                          {"profile", {{"type", "string"},
+                                       {"enum", {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar"}}}},
+                          {"width", {{"type", "number"}}},
+                          {"height", {{"type", "number"}}},
+                          {"wall", {{"type", "number"}}},
+                          {"miter", {{"type", "boolean"}}}},
+                         {"sketch", "width"}),
+            [this](const json& args) {
+                const FeatureId sketchId = requireId(args, "sketch");
+                const Feature& sketch = requireFeature(sketchId);
+                if (!sketch.sketch) {
+                    throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
+                }
+                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar"};
+                const std::string kind = args.value("profile", std::string("rect_tube"));
+                int index = -1;
+                for (int i = 0; i < 5; ++i) {
+                    if (kind == kinds[i]) {
+                        index = i;
+                    }
+                }
+                if (index < 0) {
+                    throw ParamError("'profile' must be rect_tube, round_tube, angle, flat_bar or round_bar");
+                }
+                std::map<std::string, double> params = {
+                    {geom::kParamProfile, static_cast<double>(index)},
+                    {geom::kParamWidth, requirePositive(args, "width")}};
+                const auto number = [&](const char* key, const char* name) {
+                    if (args.contains(key)) {
+                        if (!args[key].is_number()) {
+                            throw ParamError(std::string("'") + key + "' must be a number");
+                        }
+                        params[name] = args[key].get<double>();
+                    }
+                };
+                number("height", geom::kParamHeight);
+                number("wall", geom::kParamWall);
+                if (args.contains("miter") && args["miter"].is_boolean() && !args["miter"].get<bool>()) {
+                    params[geom::kParamMiter] = 0.0;
+                }
+                Feature probe;
+                probe.type = FeatureType::StructuralMember;
+                probe.params = params;
+                std::string error;
+                const core::MemberProfile profile = geom::memberProfileOf(probe);
+                if (!core::memberSection(profile, &error) ||
+                    core::membersOf(*sketch.sketch, profile, true, &error).empty()) {
+                    throw ToolError("The members cannot be made: " + error);
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(
+                    FeatureType::StructuralMember, "", std::move(params));
+                command->setSketches({sketchId});
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("cut_list",
+            "Lists the bars of every structural member of the part for the saw: profile, sizes "
+            "in mm, length along the longest side, the angles of the two end cuts to the axis "
+            "in degrees (90 is square) and how many equal bars there are.",
+            objectSchema(),
+            [this](const json&) {
+                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar"};
+                json rows = json::array();
+                double total = 0.0;
+                for (const core::CutRow& row : geom::cutListOf(document)) {
+                    rows.push_back({{"profile", kinds[static_cast<int>(row.profile.kind)]},
+                                    {"size", core::sizeText(row.profile)},
+                                    {"length", row.length},
+                                    {"angles", {row.startAngle, row.endAngle}},
+                                    {"count", row.count}});
+                    total += row.length * row.count;
+                }
+                return json{{"rows", rows}, {"totalLength", total}};
+            });
+
         add("shell",
             "Hollows the body, leaving walls 'thickness' mm thick, and opens it at 'faces' (face "
             "ids of the present body, as in get_model; at least one). The walls lie inside the "

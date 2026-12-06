@@ -7,6 +7,7 @@
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/SheetMetal.h"
+#include "ctrl3d/core/Weldment.h"
 #include "ctrl3d/geom/Kernel.h"
 
 namespace ctrl3d::geom {
@@ -74,6 +75,13 @@ inline constexpr const char* kParamRadius = "radius";      // Fillet; BaseFlange
 // "flip" puts the thickness on the other side of the sketched line,
 // "symmetric" spreads the depth to both sides of the sketch plane.
 inline constexpr const char* kParamKFactor = "kFactor";
+// StructuralMember: "profile" is a core::MemberKind, with "width", "height"
+// and "wall" in mm; "miter" = 0 cuts every end square.
+inline constexpr const char* kParamProfile = "profile";
+inline constexpr const char* kParamWidth = "width";
+inline constexpr const char* kParamHeight = "height";
+inline constexpr const char* kParamWall = "wall";
+inline constexpr const char* kParamMiter = "miter";
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
 // Sketch features an Extrude or Cut uses; empty for other feature types.
@@ -110,6 +118,10 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            while it is active the body is the sheet of the base flange
 //            before it rolled out flat; suppressed, the part is bent again.
 //            What later features did to the bent sheet is not unfolded.
+//   StructuralMember
+//            a welded frame: a bar of the given profile along every line of
+//            the sketch, centred on the line, the width of the profile in
+//            the sketch plane. Where two bars meet they are mitred.
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 //   Sketch   builds nothing; one tied to the body is brought up to date
@@ -125,6 +137,13 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document,
 // flange cannot be made.
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
                                                std::string* error = nullptr);
+
+// The profile a StructuralMember feature is made of.
+core::MemberProfile memberProfileOf(const core::Feature& feature);
+
+// The bars of every active structural member of the part, equal ones
+// together, for the saw.
+std::vector<core::CutRow> cutListOf(const core::Document& document);
 
 // The half section of a hole: radius across, depth downwards (negative), as a
 // closed outline to revolve about the vertical axis through the origin.

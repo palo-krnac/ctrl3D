@@ -1,0 +1,250 @@
+#include "ctrl3d/core/Weldment.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <tuple>
+
+namespace ctrl3d::core {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+std::string number(double value) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.6g", value);
+    return text;
+}
+
+Loop rectangle(double width, double height, bool clockwise) {
+    Loop loop;
+    loop.points = {{-width / 2, -height / 2}, {width / 2, -height / 2},
+                   {width / 2, height / 2}, {-width / 2, height / 2}};
+    if (clockwise) {
+        std::reverse(loop.points.begin(), loop.points.end());
+    }
+    return loop;
+}
+
+Loop circle(double radius) {
+    Loop loop;
+    loop.isCircle = true;
+    loop.radius = radius;
+    return loop;
+}
+
+bool refuse(std::string* error, const char* reason) {
+    if (error != nullptr) {
+        *error = reason;
+    }
+    return false;
+}
+
+bool round(MemberKind kind) { return kind == MemberKind::RoundTube || kind == MemberKind::RoundBar; }
+
+}  // namespace
+
+std::string sizeText(const MemberProfile& profile) {
+    switch (profile.kind) {
+        case MemberKind::RectTube:
+        case MemberKind::Angle:
+            return number(profile.width) + " x " + number(profile.height) + " x " + number(profile.wall);
+        case MemberKind::RoundTube:
+            return number(profile.width) + " x " + number(profile.wall);
+        case MemberKind::FlatBar:
+            return number(profile.width) + " x " + number(profile.height);
+        case MemberKind::RoundBar:
+            return number(profile.width);
+    }
+    return {};
+}
+
+std::optional<Profile> memberSection(const MemberProfile& profile, std::string* error) {
+    const double w = profile.width, h = profile.height, t = profile.wall;
+    if (w <= 0.0 || (!round(profile.kind) && h <= 0.0)) {
+        refuse(error, "the sizes of the profile must be positive");
+        return std::nullopt;
+    }
+    Profile section;
+    switch (profile.kind) {
+        case MemberKind::RectTube:
+            if (t <= 0.0 || 2.0 * t >= std::min(w, h)) {
+                refuse(error, "the wall must be thinner than half the tube");
+                return std::nullopt;
+            }
+            section.outer = rectangle(w, h, false);
+            section.holes.push_back(rectangle(w - 2.0 * t, h - 2.0 * t, true));
+            break;
+        case MemberKind::RoundTube:
+            if (t <= 0.0 || 2.0 * t >= w) {
+                refuse(error, "the wall must be thinner than half the tube");
+                return std::nullopt;
+            }
+            section.outer = circle(w / 2.0);
+            section.holes.push_back(circle(w / 2.0 - t));
+            break;
+        case MemberKind::Angle:
+            if (t <= 0.0 || t >= std::min(w, h)) {
+                refuse(error, "the wall must be thinner than the legs of the angle");
+                return std::nullopt;
+            }
+            section.outer.points = {{-w / 2, -h / 2},     {w / 2, -h / 2},     {w / 2, -h / 2 + t},
+                                    {-w / 2 + t, -h / 2 + t}, {-w / 2 + t, h / 2}, {-w / 2, h / 2}};
+            break;
+        case MemberKind::FlatBar:
+            section.outer = rectangle(w, h, false);
+            break;
+        case MemberKind::RoundBar:
+            section.outer = circle(w / 2.0);
+            break;
+    }
+    return section;
+}
+
+std::vector<Member> membersOf(const Sketch& sketch, const MemberProfile& profile, bool miter,
+                              std::string* error) {
+    std::vector<Member> members;
+    for (const SketchLine& line : sketch.lines) {
+        if (line.construction) {
+            continue;
+        }
+        Member member;
+        member.a = line.a;
+        member.b = line.b;
+        member.length = std::hypot(line.b.x - line.a.x, line.b.y - line.a.y);
+        if (member.length > 1e-9) {
+            members.push_back(member);
+        }
+    }
+    if (members.empty()) {
+        refuse(error, "the sketch has no line for a member to run along");
+        return members;
+    }
+    if (!miter) {
+        return members;
+    }
+
+    const double tolerance = 1e-6;
+    const auto same = [&](const Point2& p, const Point2& q) {
+        return std::hypot(p.x - q.x, p.y - q.y) <= tolerance;
+    };
+    // The cut at one end of a member: 'at' is the end, 'from' the other end.
+    const auto cut = [&](std::size_t index, const Point2& at, const Point2& from) {
+        MemberEnd end;
+        // The direction the one other member leaves this point in.
+        int meeting = 0;
+        Point2 other;
+        for (std::size_t k = 0; k < members.size(); ++k) {
+            if (k == index) {
+                continue;
+            }
+            if (same(members[k].a, at)) {
+                ++meeting;
+                other = members[k].b;
+            } else if (same(members[k].b, at)) {
+                ++meeting;
+                other = members[k].a;
+            }
+        }
+        const double mine = std::hypot(at.x - from.x, at.y - from.y);
+        const Point2 out = {(at.x - from.x) / mine, (at.y - from.y) / mine};
+        if (meeting == 0) {
+            // Ending on the line of another member, between its ends: stop
+            // at its side.
+            for (std::size_t k = 0; k < members.size(); ++k) {
+                if (k == index) {
+                    continue;
+                }
+                const Point2& p = members[k].a;
+                const Point2& q = members[k].b;
+                const double span = std::hypot(q.x - p.x, q.y - p.y);
+                const Point2 along = {(q.x - p.x) / span, (q.y - p.y) / span};
+                const double place = (at.x - p.x) * along.x + (at.y - p.y) * along.y;
+                const double off = (at.x - p.x) * -along.y + (at.y - p.y) * along.x;
+                if (std::abs(off) > tolerance || place <= tolerance || place >= span - tolerance) {
+                    continue;
+                }
+                // The side of the other member that faces this one.
+                Point2 normal = {-along.y, along.x};
+                double sine = normal.x * out.x + normal.y * out.y;
+                if (sine < 0.0) {
+                    normal = {-normal.x, -normal.y};
+                    sine = -sine;
+                }
+                if (sine < std::sin(20.0 * kPi / 180.0)) {
+                    break;  // too flat to trim
+                }
+                const double lean = std::asin(std::min(sine, 1.0));
+                end.mitred = true;
+                end.normal = normal;
+                end.back = profile.width / 2.0;
+                end.angle = lean * 180.0 / kPi;
+                end.extension = -profile.width / 2.0 * std::tan(lean / 2.0);
+                break;
+            }
+            return end;
+        }
+        if (meeting != 1) {
+            return end;
+        }
+        const double theirs = std::hypot(other.x - at.x, other.y - at.y);
+        const Point2 on = {(other.x - at.x) / theirs, (other.y - at.y) / theirs};
+        // How far the corner turns: nothing when the members run straight on.
+        const double turn = std::acos(std::clamp(out.x * on.x + out.y * on.y, -1.0, 1.0));
+        if (turn < 1e-6 || turn > 170.0 * kPi / 180.0) {
+            return end;
+        }
+        const double sum = std::hypot(out.x + on.x, out.y + on.y);
+        end.mitred = true;
+        end.normal = {(out.x + on.x) / sum, (out.y + on.y) / sum};
+        end.angle = 90.0 - turn * 90.0 / kPi;
+        end.extension = profile.width / 2.0 * std::tan(turn / 2.0);
+        return end;
+    };
+    for (std::size_t i = 0; i < members.size(); ++i) {
+        Member& member = members[i];
+        member.start = cut(i, member.a, member.b);
+        member.end = cut(i, member.b, member.a);
+        member.length += member.start.extension + member.end.extension;
+    }
+    return members;
+}
+
+void addToCutList(std::vector<CutRow>& rows, const std::vector<Member>& members,
+                  const MemberProfile& profile) {
+    const auto close = [](double a, double b) { return std::abs(a - b) <= 1e-6 * std::max(1.0, std::abs(a)); };
+    for (const Member& member : members) {
+        // Which end is which does not matter to the saw.
+        const double first = std::min(member.start.angle, member.end.angle);
+        const double second = std::max(member.start.angle, member.end.angle);
+        bool found = false;
+        for (CutRow& row : rows) {
+            if (row.profile.kind == profile.kind && close(row.profile.width, profile.width) &&
+                close(row.profile.height, profile.height) && close(row.profile.wall, profile.wall) &&
+                close(row.length, member.length) && close(row.startAngle, first) &&
+                close(row.endAngle, second)) {
+                ++row.count;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            CutRow row;
+            row.profile = profile;
+            row.length = member.length;
+            row.startAngle = first;
+            row.endAngle = second;
+            row.count = 1;
+            rows.push_back(row);
+        }
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const CutRow& p, const CutRow& q) {
+        const auto key = [](const CutRow& row) {
+            return std::make_tuple(static_cast<int>(row.profile.kind), -row.profile.width,
+                                   -row.profile.height, -row.profile.wall, -row.length);
+        };
+        return key(p) < key(q);
+    });
+}
+
+}  // namespace ctrl3d::core

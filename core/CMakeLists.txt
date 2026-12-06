@@ -9,6 +9,7 @@ add_library(ctrl3d_core STATIC
   src/SketchTrim.cpp
   src/SketchTools.cpp
   src/SheetMetal.cpp
+  src/Weldment.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)
 

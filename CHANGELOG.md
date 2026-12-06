@@ -19,6 +19,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Duplikovanie skice, referenčnej roviny a prvku zo skice.
 - Rebro: tenká stena od otvorenej čiary skice po teleso.
 - Plechy: Základná príruba ohne plech podľa otvorenej reťaze čiar (alebo spraví rovnú platňu z uzavretého obrysu), Rozvin ukáže plech rozvinutý do roviny s dĺžkou podľa K-faktora a rozvin sa dá uložiť ako DXF s čiarami ohybov (aj cez MCP nástroje `base_flange`, `flat_pattern`, `export_flat_pattern`).
+- Zvárance: Konštrukčný profil položí rúrku, uholník alebo tyč pozdĺž každej čiary skice, v rohoch ich zreže na pokos a profil končiaci na boku iného skráti po jeho stenu; Rezací zoznam ukáže dĺžky, uhly rezov a počty kusov a uloží ich do CSV (aj cez MCP nástroje `structural_member`, `cut_list`).
 
 ### Zostavy
 - Väzba Dotyčnica: oblá plocha na rovnej alebo pri inej oblej, aj zvnútra.
