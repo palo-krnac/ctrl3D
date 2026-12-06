@@ -645,5 +645,7 @@
  "Wide flange beam HEB": "Breitflanschträger HEB",
  "Cut a real thread on a pin or in a bore: a circle of the selected sketch marks its axis and where it starts": "Schneidet ein echtes Gewinde auf einen Zapfen oder in eine Bohrung: ein Kreis der gewählten Skizze legt Achse und Anfang fest",
  "Inside a bore (nut thread)": "In einer Bohrung (Muttergewinde)",
- "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Zeichnen Sie in der Skizze einen Kreis auf der Gewindeachse; seine Größe spielt keine Rolle."
+ "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Zeichnen Sie in der Skizze einen Kreis auf der Gewindeachse; seine Größe spielt keine Rolle.",
+ "Channel UPN": "U-Profil UPN",
+ "Unequal angle L": "Ungleichschenkliger Winkel L"
 }

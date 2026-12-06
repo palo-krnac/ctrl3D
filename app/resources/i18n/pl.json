@@ -645,5 +645,7 @@
  "Wide flange beam HEB": "Dwuteownik szerokostopowy HEB",
  "Cut a real thread on a pin or in a bore: a circle of the selected sketch marks its axis and where it starts": "Nacina prawdziwy gwint na czopie lub w otworze: okrąg wybranego szkicu wyznacza jego oś i początek",
  "Inside a bore (nut thread)": "W otworze (gwint nakrętki)",
- "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Narysuj w szkicu okrąg na osi gwintu; jego wielkość nie ma znaczenia."
+ "Draw a circle in the sketch on the axis of the thread; its size does not matter.": "Narysuj w szkicu okrąg na osi gwintu; jego wielkość nie ma znaczenia.",
+ "Channel UPN": "Ceownik UPN",
+ "Unequal angle L": "Kątownik nierównoramienny L"
 }

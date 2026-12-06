@@ -53,7 +53,7 @@ Prvé zostavenie trvá dlho, lebo vcpkg kompiluje Open CASCADE.
 | Akcia | Ovládanie |
 | --- | --- |
 | Otáčanie | stredné tlačidlo myši |
-| Posun | Ctrl + stredné tlačidlo |
+| Posun | pravé tlačidlo myši alebo Ctrl + stredné tlačidlo |
 | Zoom | koliesko alebo Shift + stredné tlačidlo |
 | Zobraziť všetko | F alebo dvojklik stredným tlačidlom |
 | Štandardné pohľady | Ctrl+1 až Ctrl+7 |
@@ -179,7 +179,7 @@ Panel **Knižnica** vpravo ponúka normalizované diely na mieru, v skupinách:
 | Poistný krúžok na hriadeľ / do diery | – | 471 / 472 |
 | Guľkové ložisko (rady 60, 62) | 15 | 625 |
 | Vkladacie ložisko UC a jednotky UCP, UCF, UCFL, UCT (204 až 210) | – | – |
-| Profily: IPE, HEA, HEB, UPE, uholník L, jäkel štvorcový a obdĺžnikový, rúra | EN 10365, 10056, 10219, 10220 | |
+| Profily: IPE, HEA, HEB, UPE, UPN (úkos prírub 8 %), uholník L rovnoramenný a nerovnoramenný, jäkel štvorcový a obdĺžnikový, rúra | EN 10365, DIN 1026-1, EN 10056, 10219, 10220 | |
 
 Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.
 
@@ -194,7 +194,7 @@ Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako kom
 Odkiaľ sú rozmery:
 
 - Porovnané s verejnými tabuľkami noriem a katalógov: ISO 4762, 4017, 4032, 4035, 7040, 7089, 7380, 10642, DIN 912, 933, 934, 985, 7991, 127 B, DIN 471 a 472, perá DIN 6885, rady ložísk 60 a 62 vrátane priemeru a počtu guľôčok (katalóg GMN), IPE, rozmery UCF a UCFL (katalóg FYH), UCP 204 až 210, UCT 204 až 210. Veľké podložky ISO 7093 / DIN 9021 len po M10, ISO 1207 len pre M10.
-- Overené cez plochu prierezu oproti tabuľkám: IPE, HEA, HEB, UPE, uholník, jäkel 40 × 40 × 3, rúra 48,3 × 3,2.
+- Overené cez plochu prierezu oproti tabuľkám: IPE, HEA, HEB, UPE, UPN 50 až 240, uholník rovnoramenný aj nerovnoramenný (30 × 20 × 3 až 150 × 100 × 10), jäkel 40 × 40 × 3, rúra 48,3 × 3,2.
 - Písané z pamäti, bez porovnania: ISO 4014 (najkratšia dĺžka s čiastočným závitom), ISO 1207 pod M10, nastavovacie skrutky ISO 4026 a 4027 / DIN 913 a 914, veľké podložky nad M10, kolíky. Pred výrobou ich over podľa normy.
 - Kde sa katalógy líšia: UCT 208 má šírku drážky 16 mm podľa FYH, NSK a NTN uvádzajú 18 mm; UCP 209 má výšku 106 mm, SNR uvádza 108 mm.
 
