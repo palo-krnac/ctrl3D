@@ -68,6 +68,8 @@ struct Feature {
     std::vector<FeatureId> sources;
     // Path of the file an Import feature reads (UTF-8).
     std::string path;
+
+    bool operator==(const Feature&) const = default;
 };
 
 // Where a Plane feature lies. The three base planes are known by their

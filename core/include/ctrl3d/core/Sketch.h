@@ -9,6 +9,8 @@ namespace ctrl3d::core {
 struct Point2 {
     double x = 0.0;
     double y = 0.0;
+
+    bool operator==(const Point2&) const = default;
 };
 
 // The base plane a sketch lies on. Sketch coordinates (x, y) map to the
@@ -25,11 +27,15 @@ struct SketchLine {
     // A construction line helps to draw (an axis, a line to mirror about) and
     // is not part of any profile or path.
     bool construction = false;
+
+    bool operator==(const SketchLine&) const = default;
 };
 
 struct SketchCircle {
     Point2 center;
     double radius = 0.0;
+
+    bool operator==(const SketchCircle&) const = default;
 };
 
 // A circular arc that runs counter-clockwise from a to b about its centre.
@@ -38,6 +44,8 @@ struct SketchArc {
     Point2 center;
     Point2 a;
     Point2 b;
+
+    bool operator==(const SketchArc&) const = default;
 };
 
 // A point of the sketch that a dimension can refer to.
@@ -64,6 +72,8 @@ struct PointRef {
     int index = -1;  // line, circle or arc index; unused for Origin and Fixed
     Point2 at;       // Fixed only: the position, in sketch coordinates
     ModelRef model;  // Fixed only: where on the body 'at' came from, if known
+
+    bool operator==(const PointRef&) const = default;
 };
 
 enum class ConstraintType {
@@ -127,6 +137,8 @@ struct SketchConstraint {
                type == ConstraintType::LineDistance || type == ConstraintType::Angle ||
                type == ConstraintType::EdgeDistance || type == ConstraintType::EdgeAngle;
     }
+
+    bool operator==(const SketchConstraint&) const = default;
 };
 
 // Where a sketch lies in the model: the point its origin sits at, its two
@@ -180,6 +192,8 @@ struct Sketch {
     std::vector<SketchConstraint> constraints;
 
     bool empty() const { return lines.empty() && circles.empty() && arcs.empty(); }
+
+    bool operator==(const Sketch&) const = default;
 };
 
 // Where the sketch lies: its base plane moved by its offset, or its own frame.

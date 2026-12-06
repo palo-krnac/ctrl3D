@@ -8,6 +8,7 @@
 
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Measure.h"
+#include "ctrl3d/geom/Model.h"
 
 using namespace ctrl3d::geom;
 
@@ -107,4 +108,71 @@ TEST_CASE("an outline wound round an axis makes a thread") {
     // The outline stands in the axial plane, so its cross-section square to the path is a little smaller.
     const double lean = 2.0 * pi * (4.0 + 1.0 / 3.0) / std::hypot(2.0 * pi * (4.0 + 1.0 / 3.0), 2.0);
     CHECK(kernel->volume(ridge) == Catch::Approx(0.5 * way * lean).epsilon(0.01));
+}
+
+// A build that is given the cache of the one before builds only from the
+// first feature that differs, and gives what a build from nothing gives.
+TEST_CASE("a build with a cache gives the same body as a build from nothing") {
+    using namespace ctrl3d;
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    core::Document doc;
+    const auto rectangle = [](double x, double y, double w, double h, double offset) {
+        core::Feature sketch;
+        sketch.type = core::FeatureType::Sketch;
+        sketch.sketch = core::Sketch{};
+        sketch.sketch->offset = offset;
+        sketch.sketch->lines = {{{x, y}, {x + w, y}}, {{x + w, y}, {x + w, y + h}}, {{x + w, y + h}, {x, y + h}}, {{x, y + h}, {x, y}}};
+        return sketch;
+    };
+    const core::FeatureId plate = doc.addFeature(rectangle(0, 0, 100, 60, 0));
+    doc.addFeature(core::FeatureType::Extrude, "", {{"sketch", static_cast<double>(plate)}, {"depth", 20.0}});
+    std::vector<core::FeatureId> cuts;
+    for (int i = 0; i < 4; ++i) {
+        const core::FeatureId pocket = doc.addFeature(rectangle(10.0 + 22.0 * i, 10, 12, 40, 20));
+        cuts.push_back(doc.addFeature(core::FeatureType::Cut, "", {{"sketch", static_cast<double>(pocket)}, {"depth", 5.0}}));
+    }
+    geom::BuildCache cache;
+    const auto same = [&](const core::Document& document, core::FeatureId stopBefore = 0) {
+        const geom::BuildResult fresh = geom::buildModel(*kernel, document, stopBefore);
+        const geom::BuildResult cached = geom::buildModel(*kernel, document, stopBefore, &cache);
+        REQUIRE(fresh.errors == cached.errors);
+        REQUIRE(fresh.shape.isNull() == cached.shape.isNull());
+        if (!fresh.shape.isNull()) {
+            CHECK(kernel->volume(cached.shape) == Catch::Approx(kernel->volume(fresh.shape)).epsilon(1e-9));
+        }
+        return fresh.shape.isNull() ? 0.0 : kernel->volume(fresh.shape);
+    };
+    const double whole = 100.0 * 60.0 * 20.0, pocket = 12.0 * 40.0 * 5.0;
+    CHECK(same(doc) == Catch::Approx(whole - 4 * pocket));
+    CHECK(same(doc) == Catch::Approx(whole - 4 * pocket));  // nothing changed: all from the cache
+
+    // Unchanged, the body is the very one the build before made: nothing was built again.
+    const geom::BuildResult first = geom::buildModel(*kernel, doc, 0, &cache);
+    const geom::BuildResult second = geom::buildModel(*kernel, doc, 0, &cache);
+    CHECK(first.shape.impl() == second.shape.impl());
+
+    doc.setParams(cuts[3], {{"sketch", doc.find(cuts[3])->params.at("sketch")}, {"depth", 10.0}});
+    CHECK(same(doc) == Catch::Approx(whole - 5 * pocket));  // the last feature
+    doc.setParams(cuts[0], {{"sketch", doc.find(cuts[0])->params.at("sketch")}, {"depth", 10.0}});
+    CHECK(same(doc) == Catch::Approx(whole - 6 * pocket));  // an early one
+    doc.setSuppressed(cuts[1], true);
+    CHECK(same(doc) == Catch::Approx(whole - 5 * pocket));  // one in the middle switched off
+    CHECK(same(doc, cuts[2]) == Catch::Approx(whole - 2 * pocket));  // the body a feature was made on
+    CHECK(same(doc) == Catch::Approx(whole - 5 * pocket));
+    doc.setSuppressed(cuts[1], false);
+    doc.removeFeature(cuts[3]);
+    CHECK(same(doc) == Catch::Approx(whole - 4 * pocket));  // one fewer at the end
+    const core::FeatureId more = doc.addFeature(rectangle(10, 52, 80, 4, 20));
+    doc.addFeature(core::FeatureType::Cut, "", {{"sketch", static_cast<double>(more)}, {"depth", 5.0}});
+    CHECK(same(doc) == Catch::Approx(whole - 4 * pocket - 80.0 * 4.0 * 5.0));  // one more
+
+    // A different document altogether shares nothing and is simply built.
+    core::Document other;
+    const core::FeatureId block = other.addFeature(rectangle(0, 0, 10, 10, 0));
+    other.addFeature(core::FeatureType::Extrude, "", {{"sketch", static_cast<double>(block)}, {"depth", 10.0}});
+    CHECK(same(other) == Catch::Approx(1000.0));
+    CHECK(same(doc) == Catch::Approx(whole - 4 * pocket - 80.0 * 4.0 * 5.0));
 }
