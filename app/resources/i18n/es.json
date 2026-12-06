@@ -649,5 +649,6 @@
  "Channel UPN": "Perfil U UPN",
  "Unequal angle L": "Angular de lados desiguales L",
  "Smooth grain": "Suavizar el grano",
- "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Promedia la luz entre píxeles vecinos de la misma superficie, de modo que unas pocas pasadas ya dan una imagen limpia; cuantas más pasadas, menos suaviza"
+ "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Promedia la luz entre píxeles vecinos de la misma superficie, de modo que unas pocas pasadas ya dan una imagen limpia; cuantas más pasadas, menos suaviza",
+ "Preparing the model…": "Preparando el modelo…"
 }

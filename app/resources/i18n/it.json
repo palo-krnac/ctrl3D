@@ -649,5 +649,6 @@
  "Channel UPN": "Profilo U UPN",
  "Unequal angle L": "Angolare a lati disuguali L",
  "Smooth grain": "Attenua la grana",
- "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Media la luce tra pixel vicini della stessa superficie, così bastano pochi passaggi per un'immagine pulita; più passaggi ci sono, meno attenua"
+ "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Media la luce tra pixel vicini della stessa superficie, così bastano pochi passaggi per un'immagine pulita; più passaggi ci sono, meno attenua",
+ "Preparing the model…": "Preparazione del modello…"
 }

@@ -198,6 +198,9 @@ void RenderDialog::refresh() {
             pixels = m_pixels;
         }
     }
+    // Before the first pass the model is sorted for the rays, which takes
+    // a while when it is large.
+    m_progress->setFormat(done == 0 && m_running.load() ? tr("Preparing the model…") : tr("%v of %m samples"));
     m_progress->setValue(done);
     if (version != m_shownVersion && !pixels.empty()) {
         m_shownVersion = version;

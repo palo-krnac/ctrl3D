@@ -649,5 +649,6 @@
  "Channel UPN": "U-profil UPN",
  "Unequal angle L": "Egyenlőtlen szárú szögacél L",
  "Smooth grain": "Szemcsézettség simítása",
- "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Átlagolja a fényt ugyanazon felület szomszédos képpontjai között, így már néhány menet is tiszta képet ad; minél több a menet, annál kevésbé simít"
+ "Averages the light between neighbouring pixels of the same surface, so that a few passes already give a clean picture; the more passes, the less it smooths": "Átlagolja a fényt ugyanazon felület szomszédos képpontjai között, így már néhány menet is tiszta képet ad; minél több a menet, annál kevésbé simít",
+ "Preparing the model…": "A modell előkészítése…"
 }
