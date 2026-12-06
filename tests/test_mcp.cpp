@@ -465,8 +465,11 @@ TEST_CASE("sheet metal through the server: flange, flat pattern, DXF") {
         (std::filesystem::temp_directory_path() / "ctrl3d_flat_test.dxf").string();
     const json written = call(server, "export_flat_pattern", {{"path", path}});
     CHECK(written["bends"] == 1);
-    std::ifstream file(path);
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::string text;
+    {
+        std::ifstream file(path);
+        text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }  // closed before the file is removed: Windows refuses otherwise
     CHECK(text.find("BEND") != std::string::npos);
     std::filesystem::remove(path);
 }
