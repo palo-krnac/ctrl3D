@@ -237,9 +237,8 @@ bool Document::setAssembly(std::vector<Component> components, std::vector<Mate> 
             mate.id = m_nextMateId++;
         }
         if (mate.name.empty()) {
-            const char* base = mate.type == Mate::Type::Concentric ? "Concentric"
-                               : mate.type == Mate::Type::Distance ? "Distance" : "Coincident";
-            mate.name = base + std::to_string(mate.id);
+            // Named after its kind: "Tangent3".
+            mate.name = toString(mate.type) + std::to_string(mate.id);
         }
     }
     if (!(components == m_components) || !(mates == m_mates)) {

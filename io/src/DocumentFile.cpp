@@ -407,10 +407,14 @@ std::string toJson(const Document& document) {
         root["components"] = std::move(components);
         json mates = json::array();
         const auto anchorJson = [](const core::MateAnchor& anchor) {
-            return json{{"component", anchor.component},
-                        {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
-                        {"point", anchor.point},
-                        {"direction", anchor.direction}};
+            json value = {{"component", anchor.component},
+                          {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
+                          {"point", anchor.point},
+                          {"direction", anchor.direction}};
+            if (anchor.radius > 0.0) {
+                value["radius"] = anchor.radius;
+            }
+            return value;
         };
         for (const core::Mate& mate : document.mates()) {
             json item = {{"id", mate.id},
@@ -518,6 +522,7 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                     anchor.point[i] = point[i].get<double>();
                     anchor.direction[i] = direction[i].get<double>();
                 }
+                anchor.radius = value.value("radius", 0.0);
                 return anchor;
             };
             for (const json& item : root.value("mates", json::array())) {

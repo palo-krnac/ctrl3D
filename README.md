@@ -205,7 +205,9 @@ Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže pri
 
 Na karte **Zostava** sú väzby **Zhodné** (dve rovné plochy na seba), **Vzdialenosť** (rovnobežne v zadanej vzdialenosti) a **Sústredné** (dve valcové plochy, napríklad čap a diera, na spoločnú os). Klikni na väzbu, potom na plochu jedného a na plochu druhého komponentu; druhý komponent príde k prvému. Väzby sú v strome pod **Väzby**; po kliknutí na väzbu sa v paneli Parametre dá zmeniť vzdialenosť, otočiť plochy rovnakým smerom alebo väzbu potlačiť, klávesom Delete ju zmažeš.
 
-Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýba väzba dotyčnica a hrany či body ako miesta väzby.
+Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýbajú hrany a body ako miesta väzby.
+
+**Dotyčnica** položí oblú plochu na rovnú (os valca beží pozdĺž plochy, o polomer nad ňou, takže valček sa po doske môže kotúľať a posúvať) alebo k inej oblej ploche (osi sú rovnobežné a vzdialené o súčet polomerov). Pri dvoch oblých plochách sa v paneli Parametre dá zvoliť dotyk zvnútra, napríklad čap ležiaci na stene väčšej diery. Aspoň jedna z dvoch plôch musí byť oblá.
 
 Väzba **Zhodné** sa pri vytvorení pýta na medzeru medzi plochami: nula znamená dotyk, väčšia hodnota spraví z väzby Vzdialenosť. Tú istú hodnotu možno neskôr zmeniť v paneli Parametre.
 
