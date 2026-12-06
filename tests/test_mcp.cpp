@@ -465,8 +465,30 @@ TEST_CASE("sheet metal through the server: flange, flat pattern, DXF") {
         (std::filesystem::temp_directory_path() / "ctrl3d_flat_test.dxf").string();
     const json written = call(server, "export_flat_pattern", {{"path", path}});
     CHECK(written["bends"] == 1);
-    std::ifstream file(path);
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::string text;
+    {
+        std::ifstream file(path);
+        text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }  // closed before the file is removed: Windows refuses otherwise
     CHECK(text.find("BEND") != std::string::npos);
     std::filesystem::remove(path);
+}
+
+TEST_CASE("a welded frame through the server: members and the cut list") {
+    Server server;
+    callExpectingToolError(server, "structural_member", {{"sketch", 1}, {"width", 40}});
+    const json sketch = call(server, "add_sketch",
+                             {{"plane", "Front"},
+                              {"lines", {{0, 0, 600, 0}, {600, 0, 600, 400}, {600, 400, 0, 400}, {0, 400, 0, 0}}}});
+    const json made = call(server, "structural_member",
+                           {{"sketch", sketch["id"]}, {"profile", "rect_tube"}, {"width", 40},
+                            {"height", 40}, {"wall", 3}});
+    CHECK(made["feature"]["type"] == "StructuralMember");
+    const json list = call(server, "cut_list");
+    REQUIRE(list["rows"].size() == 2);
+    CHECK(list["rows"][0]["length"].get<double>() == Catch::Approx(640.0));
+    CHECK(list["rows"][0]["count"] == 2);
+    CHECK(list["totalLength"].get<double>() == Catch::Approx(2160.0));
+    callExpectingToolError(server, "structural_member",
+                           {{"sketch", sketch["id"]}, {"width", 40}, {"height", 40}, {"wall", 30}});
 }

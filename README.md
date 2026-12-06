@@ -130,6 +130,17 @@ Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (po
 
 Obmedzenia: rozvin počíta len so základnou prírubou. Otvory a výrezy pridané do ohnutého plechu ďalšími prvkami sa do rozvinu neprenesú, a ďalšie lemy na hranách sa zatiaľ pridať nedajú.
 
+## Zvárance
+
+Karta **Zvárance** robí zvárané rámy z tyčového materiálu.
+
+1. Nakresli skicu s osami rámu: každá čiara je jedna tyč. Konštrukčné čiary sa vynechajú.
+2. Klikni na **Konštrukčný profil** a vyber profil: obdĺžniková rúrka, kruhová rúrka, uholník, plochá tyč alebo kruhová tyč, a jeho rozmery. Profil je vycentrovaný na čiare, šírka leží v rovine skice a výška kolmo na ňu.
+3. Kde sa v jednom bode stretnú dve tyče, zrežú sa **na pokos** v polovici uhla. Tyč, ktorá končí na boku inej tyče, sa skráti po jej stenu. Voľba **Zrezať rohy na pokos** sa dá vypnúť, potom sú všetky konce rovné a v osiach.
+4. **Rezací zoznam** ukáže tyče pre pílu: profil, dĺžku po dlhšej strane, uhly rezov na koncoch a počet rovnakých kusov, spolu s celkovou dĺžkou. Dá sa uložiť do CSV.
+
+Obmedzenia: celý rám je jedno teleso, tyče nie sú samostatné diely. V bode, kde sa stretnú tri a viac tyčí, ostanú konce rovné. Skica je rovinná, priestorový rám sa skladá z viacerých skíc a prvkov. Zvary, koncové záslepky a výstuhy zatiaľ nie sú.
+
 ## Nastavenia
 
 **Nástroje > Nastavenia** otvorí okno s ponukou sekcií vľavo:
@@ -172,6 +183,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
 | `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
 | `base_flange`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, rozvin a jeho export do DXF |
+| `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 
 Server zatiaľ beží samostatne, bez okna.
 
