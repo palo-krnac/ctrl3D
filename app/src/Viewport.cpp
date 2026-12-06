@@ -1425,10 +1425,11 @@ void Viewport::finishPendingDimension(const Point2& label) {
     m_dimensionFirst.reset();
     m_dimensionPaired = false;
     update();
+    // The prompt first: placing the dimension may have something to say.
+    emit statusMessage(tr("Dimension: click a line, a circle, an arc or a point."));
     if (dimension.value > 1e-9) {
         emit dimensionPlaced(dimension);
     }
-    emit statusMessage(tr("Dimension: click a line, a circle, an arc or a point."));
 }
 
 // ---------------------------------------------------------------------------
@@ -2347,19 +2348,25 @@ void Viewport::drawSketches(QPainter& painter) {
             continue;
         }
         // Points of the edited sketch, then its dimensions.
+        // Dark where the line, circle or arc they belong to is held.
         painter.setPen(Qt::NoPen);
-        painter.setBrush(kSketchColor);
-        for (const SketchLine& line : sketch.lines) {
-            painter.drawEllipse(projectSketch(frame, line.a), 2.5, 2.5);
-            painter.drawEllipse(projectSketch(frame, line.b), 2.5, 2.5);
+        const auto dot = [&](const std::vector<bool>& flags, std::size_t index) {
+            painter.setBrush(held(flags, index) ? Theme::foreground() : kSketchColor);
+        };
+        for (std::size_t l = 0; l < sketch.lines.size(); ++l) {
+            dot(m_sketchState.lines, l);
+            painter.drawEllipse(projectSketch(frame, sketch.lines[l].a), 2.5, 2.5);
+            painter.drawEllipse(projectSketch(frame, sketch.lines[l].b), 2.5, 2.5);
         }
-        for (const SketchCircle& circle : sketch.circles) {
-            painter.drawEllipse(projectSketch(frame, circle.center), 2.5, 2.5);
+        for (std::size_t c = 0; c < sketch.circles.size(); ++c) {
+            dot(m_sketchState.circles, c);
+            painter.drawEllipse(projectSketch(frame, sketch.circles[c].center), 2.5, 2.5);
         }
-        for (const SketchArc& arc : sketch.arcs) {
-            painter.drawEllipse(projectSketch(frame, arc.center), 2.5, 2.5);
-            painter.drawEllipse(projectSketch(frame, arc.a), 2.5, 2.5);
-            painter.drawEllipse(projectSketch(frame, arc.b), 2.5, 2.5);
+        for (std::size_t a = 0; a < sketch.arcs.size(); ++a) {
+            dot(m_sketchState.arcs, a);
+            painter.drawEllipse(projectSketch(frame, sketch.arcs[a].center), 2.5, 2.5);
+            painter.drawEllipse(projectSketch(frame, sketch.arcs[a].a), 2.5, 2.5);
+            painter.drawEllipse(projectSketch(frame, sketch.arcs[a].b), 2.5, 2.5);
         }
         painter.setBrush(Qt::NoBrush);
         // Points of the model that can be snapped to and dimensioned from.
@@ -2394,8 +2401,15 @@ void Viewport::drawDimension(QPainter& painter, const PlaneFrame& frame, const S
     painter.setBrush(color);
     const auto at = [&](const Point2& p) { return projectSketch(frame, p); };
 
+    // A driven dimension shows what the geometry measures, in brackets.
+    const double shown = dimension.driven ? ctrl3d::core::measure(sketch, dimension) : dimension.value;
+    if (dimension.driven && !highlighted) {
+        color.setAlpha(150);
+        painter.setPen(QPen(color, 1.0));
+        painter.setBrush(color);
+    }
     QPointF textAt;
-    QString text = formatValue(dimension.value);
+    QString text = formatValue(shown);
     switch (dimension.type) {
         case ConstraintType::Length: {
             if (dimension.entity < 0 || dimension.entity >= static_cast<int>(sketch.lines.size())) {
@@ -2546,8 +2560,7 @@ void Viewport::drawDimension(QPainter& painter, const PlaneFrame& frame, const S
                 drawArrow(painter, polyline.back(), polyline[polyline.size() - 2]);
             }
             textAt = at(dimension.label);
-            text = QString::number(std::round(dimension.value * 100.0) / 100.0, 'g', 10) +
-                   QStringLiteral("°");
+            text = QString::number(std::round(shown * 100.0) / 100.0, 'g', 10) + QStringLiteral("°");
             break;
         }
         case ConstraintType::Radius: {
@@ -2576,6 +2589,9 @@ void Viewport::drawDimension(QPainter& painter, const PlaneFrame& frame, const S
             return;
     }
 
+    if (dimension.driven) {
+        text = QStringLiteral("(") + text + QStringLiteral(")");
+    }
     // The value sits on a small plate of the background colour.
     const QFont normalFont = painter.font();
     QFont font = normalFont;

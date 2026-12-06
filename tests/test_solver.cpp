@@ -736,3 +736,37 @@ TEST_CASE("an empty sketch is fully defined, a broken one is not valid") {
     arc.arcs.push_back({{50, 50}, {60, 50}, {50, 60}});
     CHECK(analyze(arc).freedom == 5);
 }
+
+TEST_CASE("a driven dimension holds nothing and follows the geometry") {
+    Sketch sketch = rectangle(0, 0, 100, 60);
+    sketch.constraints.push_back(dimension(ConstraintType::Length, 0, 100.0));  // bottom
+    sketch.constraints.push_back(dimension(ConstraintType::Length, 3, 60.0));   // left
+
+    // The top is as long as the bottom already: a dimension there takes no
+    // freedom away, the height of something still free would.
+    const SketchConstraint top = dimension(ConstraintType::Length, 2, 100.0);
+    CHECK_FALSE(takesFreedom(sketch, top));
+    Sketch loose = rectangle(0, 0, 100, 60);
+    CHECK(takesFreedom(loose, dimension(ConstraintType::Length, 3, 60.0)));
+
+    // Added as driven with a stale value, it neither blocks nor moves anything.
+    SketchConstraint shown = top;
+    shown.driven = true;
+    shown.value = 7.0;
+    sketch.constraints.push_back(shown);
+    REQUIRE(solve(sketch));
+    CHECK(sketch.lines[2].a.x == Approx(100.0));
+    CHECK(sketch.constraints.back().value == Approx(100.0));
+    CHECK(analyze(sketch).fullyDefined());
+
+    // The width changes: the driven one reports the new size.
+    sketch.constraints[4].value = 140.0;
+    REQUIRE(solve(sketch));
+    CHECK(sketch.lines[2].a.x == Approx(140.0));
+    CHECK(sketch.constraints.back().value == Approx(140.0));
+
+    // As a driving dimension the same would contradict the width.
+    sketch.constraints.back().driven = false;
+    sketch.constraints.back().value = 90.0;
+    CHECK_FALSE(solve(sketch));
+}

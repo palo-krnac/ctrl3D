@@ -1682,6 +1682,37 @@ void MainWindow::updateProperties() {
             }
             m_properties->addRow(tr("Dimension:"), spin);
             const int index = entity.index;
+            // Driven: it shows the size and holds nothing.
+            spin->setEnabled(!chosen.driven);
+            auto* drivenBox = new QCheckBox(tr("Driven (only shows the size)"), parent);
+            drivenBox->setChecked(chosen.driven);
+            m_properties->addRow(drivenBox);
+            connect(drivenBox, &QCheckBox::toggled, this, [this, later, index](bool driven) {
+                later([this, index, driven] {
+                    const Feature* current = m_document.find(m_activeSketch);
+                    if (current == nullptr || !current->sketch ||
+                        index >= static_cast<int>(current->sketch->constraints.size())) {
+                        return;
+                    }
+                    Sketch edited = *current->sketch;
+                    SketchConstraint& dimension = edited.constraints[static_cast<std::size_t>(index)];
+                    if (!driven) {
+                        // It may drive only where something is still free.
+                        Sketch without = edited;
+                        ctrl3d::core::removeConstraint(without, index);
+                        if (!ctrl3d::core::takesFreedom(without, dimension)) {
+                            statusBar()->showMessage(
+                                tr("Other dimensions and relations already settle this size, so the "
+                                   "dimension stays driven. Remove one of them first."), 8000);
+                            updateProperties();
+                            return;
+                        }
+                        dimension.value = ctrl3d::core::measure(edited, dimension);
+                    }
+                    dimension.driven = driven;
+                    commitSketch(std::move(edited));
+                });
+            });
             connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, index](double value) {
                 later([this, index, value] {
                     const Feature* current = m_document.find(m_activeSketch);
@@ -3586,6 +3617,20 @@ void MainWindow::placeDimension(SketchConstraint dimension) {
         return;
     }
     const double measured = dimension.value;
+    // A dimension of something the others already settle would contradict
+    // them or only repeat them: it goes in as a driven one, which shows the
+    // size and holds nothing, without asking for a value.
+    if (!ctrl3d::core::takesFreedom(*feature->sketch, dimension)) {
+        dimension.driven = true;
+        Sketch sketch = *feature->sketch;
+        sketch.constraints.push_back(dimension);
+        if (commitSketch(std::move(sketch))) {
+            statusBar()->showMessage(
+                tr("This is already settled by other dimensions and relations: the dimension was "
+                   "added as a driven one (in brackets), which only shows the size."), 9000);
+        }
+        return;
+    }
     bool accepted = false;
     double value = 0.0;
     const bool isAngle =
@@ -3635,6 +3680,12 @@ void MainWindow::editDimension(int constraintIndex) {
     }
     Sketch sketch = *feature->sketch;
     SketchConstraint& dimension = sketch.constraints[static_cast<std::size_t>(constraintIndex)];
+    if (dimension.driven) {
+        statusBar()->showMessage(
+            tr("A driven dimension only shows the size. Change the dimensions that drive it, or "
+               "untick Driven in the Parameters panel."), 8000);
+        return;
+    }
     bool accepted = false;
     const double value =
         dimension.type == ConstraintType::Angle || dimension.type == ConstraintType::EdgeAngle
