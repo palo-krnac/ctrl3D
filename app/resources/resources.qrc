@@ -84,4 +84,41 @@
     <file alias="es.json">i18n/es.json</file>
     <file alias="it.json">i18n/it.json</file>
   </qresource>
+  <qresource prefix="/toolbox">
+    <file alias="ball_bearing.png">toolbox/ball_bearing.png</file>
+    <file alias="button_head_screw.png">toolbox/button_head_screw.png</file>
+    <file alias="channel.png">toolbox/channel.png</file>
+    <file alias="channel_n.png">toolbox/channel_n.png</file>
+    <file alias="countersunk_screw.png">toolbox/countersunk_screw.png</file>
+    <file alias="equal_angle.png">toolbox/equal_angle.png</file>
+    <file alias="external_circlip.png">toolbox/external_circlip.png</file>
+    <file alias="flange_unit_2.png">toolbox/flange_unit_2.png</file>
+    <file alias="flange_unit_4.png">toolbox/flange_unit_4.png</file>
+    <file alias="hex_bolt.png">toolbox/hex_bolt.png</file>
+    <file alias="hex_bolt_partial.png">toolbox/hex_bolt_partial.png</file>
+    <file alias="hex_nut.png">toolbox/hex_nut.png</file>
+    <file alias="i_beam.png">toolbox/i_beam.png</file>
+    <file alias="insert_bearing.png">toolbox/insert_bearing.png</file>
+    <file alias="internal_circlip.png">toolbox/internal_circlip.png</file>
+    <file alias="large_washer.png">toolbox/large_washer.png</file>
+    <file alias="lock_nut.png">toolbox/lock_nut.png</file>
+    <file alias="parallel_key.png">toolbox/parallel_key.png</file>
+    <file alias="parallel_pin.png">toolbox/parallel_pin.png</file>
+    <file alias="pillow_block.png">toolbox/pillow_block.png</file>
+    <file alias="rect_tube.png">toolbox/rect_tube.png</file>
+    <file alias="round_tube.png">toolbox/round_tube.png</file>
+    <file alias="set_screw.png">toolbox/set_screw.png</file>
+    <file alias="set_screw_cone.png">toolbox/set_screw_cone.png</file>
+    <file alias="slotted_cheese_screw.png">toolbox/slotted_cheese_screw.png</file>
+    <file alias="socket_cap_screw.png">toolbox/socket_cap_screw.png</file>
+    <file alias="spring_washer.png">toolbox/spring_washer.png</file>
+    <file alias="square_tube.png">toolbox/square_tube.png</file>
+    <file alias="take_up_unit.png">toolbox/take_up_unit.png</file>
+    <file alias="thin_nut.png">toolbox/thin_nut.png</file>
+    <file alias="threaded_rod.png">toolbox/threaded_rod.png</file>
+    <file alias="unequal_angle.png">toolbox/unequal_angle.png</file>
+    <file alias="washer.png">toolbox/washer.png</file>
+    <file alias="wide_beam_a.png">toolbox/wide_beam_a.png</file>
+    <file alias="wide_beam_b.png">toolbox/wide_beam_b.png</file>
+  </qresource>
 </RCC>
