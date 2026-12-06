@@ -93,6 +93,10 @@ public:
     void setNavigation(const Settings& settings);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
     int selectedFace() const { return m_selectedFace; }  // -1 for none
+    // The point of the model that the last click on a face hit, and the
+    // direction from the model towards the eye.
+    QVector3D pickedPoint() const { return m_pickedPoint; }
+    QVector3D viewDirection() const;
     // Replaces the mesh with one of the same faces, moved: the selection and
     // the view stay. Used while components of an assembly are dragged.
     void updateMesh(ctrl3d::geom::Mesh mesh);
@@ -302,6 +306,7 @@ private:
     float m_frameFactor = 2.0f;  // scale the current picture was rendered at
     bool m_fast = false;       // a coarse picture while a big model is turned
     QTimer m_settle;           // brings the full quality picture back
+    QVector3D m_pickedPoint;
     bool m_modelDrag = false;  // the left button went down on the model
     bool m_modelDragMoved = false;
     QPointF m_modelDragStart;

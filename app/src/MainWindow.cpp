@@ -229,7 +229,9 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem* item, int) {
-                if (isAssembly()) {
+                if (isAssembly() && !selectedPoses().empty()) {
+                    goToPose(selectedPoses().front());
+                } else if (isAssembly()) {
                     openComponent();
                 } else {
                     editFeature(item);
@@ -535,7 +537,9 @@ QWidget* MainWindow::buildRibbon() {
     assemblyAction("angle", "angle", tr("Angle"),
                    tr("Mate: a given angle between the normals of two faces or between two axes"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Angle); });
-    assembly->addSeparator();
+    QToolBar* assemblyBar = assembly;
+    assembly = addRibbonTab(tr("Motion"));
+    m_motionTab = m_ribbon->count() - 1;
     assemblyAction("joint-revolute", "joint-revolute", tr("Revolute Joint"),
                    tr("Motion: a component turns about an axis of another. Click a round face "
                       "(its axis) or a flat face (the line through its centre) of the component "
@@ -546,6 +550,16 @@ QWidget* MainWindow::buildRibbon() {
                       "face (it slides along its normal) or a round face (along its axis) of the "
                       "component that stays, then the component that slides."),
                    [this] { startJoint(ctrl3d::core::Joint::Type::Prismatic); });
+    assembly->addSeparator();
+    assemblyAction("save-pose", "keyframe", tr("Save Pose"),
+                   tr("Keep where the joints stand now as a pose. Poses in a row are a motion: "
+                      "set the joints, save a pose, move them, save the next."),
+                   [this] { savePose(); });
+    assemblyAction("play-motion", "keyframes-play", tr("Play Motion"),
+                   tr("Play the motion through the saved poses, from the first to the last. "
+                      "Press again to stop."),
+                   [this] { playMotion(); });
+    assembly = assemblyBar;
     assembly->addSeparator();
     assemblyAction("hide-show", "eye", tr("Hide / Show"), tr("Hide the selected "
                                                                        "components or show them again"),
@@ -1768,6 +1782,10 @@ void MainWindow::rebuildModel(bool fit) {
             m_jointTimer->stop();
         }
         m_playedJoint = 0;
+        if (m_motionTimer != nullptr) {
+            m_motionTimer->stop();
+        }
+        m_motionTime = -1.0;
         m_assemblyVolume = built.volume;
         m_assemblyMass = built.massGrams;
         m_viewport->setEdgePicking(false);
@@ -2130,6 +2148,10 @@ void MainWindow::updateActions() {
         m_ribbon->setTabEnabled(m_featuresTab, !assembly);
         m_ribbon->setTabEnabled(m_sketchTab, !assembly);
         m_ribbon->setTabEnabled(m_assemblyTab, assembly);
+        if (!assembly && m_ribbon->currentIndex() == m_motionTab) {
+            m_ribbon->setCurrentIndex(m_featuresTab);
+        }
+        m_ribbon->setTabEnabled(m_motionTab, assembly);
     }
 }
 
@@ -3001,6 +3023,7 @@ void MainWindow::refreshComponentTree() {
     const std::vector<ctrl3d::core::ComponentId> previous = selectedComponents();
     const std::vector<ctrl3d::core::MateId> previousMates = selectedMates();
     const std::vector<ctrl3d::core::JointId> previousJoints = selectedJoints();
+    const std::vector<ctrl3d::core::PoseId> previousPoses = selectedPoses();
     m_refreshing = true;
     m_tree->clear();
     m_items.clear();
@@ -3102,8 +3125,115 @@ void MainWindow::refreshComponentTree() {
         }
         group->setExpanded(true);
     }
+    if (!m_document.poses().empty()) {
+        auto* group = new QTreeWidgetItem(root);
+        group->setText(0, tr("Poses"));
+        group->setIcon(0, Icons::get("keyframes-play"));
+        group->setFlags(group->flags() & ~Qt::ItemIsSelectable);
+        bool first = true;
+        for (const ctrl3d::core::Pose& pose : m_document.poses()) {
+            auto* item = new QTreeWidgetItem(group);
+            item->setText(0, first ? QString::fromStdString(pose.name)
+                                   : tr("%1 (%2 s)").arg(QString::fromStdString(pose.name)).arg(pose.seconds, 0, 'g', 3));
+            first = false;
+            item->setIcon(0, Icons::get("keyframe"));
+            item->setData(0, Qt::UserRole + 4, QVariant::fromValue<qulonglong>(pose.id));
+            if (std::find(previousPoses.begin(), previousPoses.end(), pose.id) != previousPoses.end()) {
+                item->setSelected(true);
+            }
+        }
+        group->setExpanded(true);
+    }
     root->setExpanded(true);
     m_refreshing = false;
+}
+
+// ---------------------------------------------------------------------------
+// Poses and the motion through them
+
+std::vector<ctrl3d::core::PoseId> MainWindow::selectedPoses() const {
+    std::vector<ctrl3d::core::PoseId> ids;
+    if (m_tree == nullptr) {
+        return ids;
+    }
+    for (const QTreeWidgetItem* item : m_tree->selectedItems()) {
+        const QVariant value = item->data(0, Qt::UserRole + 4);
+        if (value.isValid()) {
+            ids.push_back(static_cast<ctrl3d::core::PoseId>(value.toULongLong()));
+        }
+    }
+    return ids;
+}
+
+void MainWindow::savePose() {
+    if (!isAssembly()) {
+        return;
+    }
+    stopJointPlay();
+    if (m_document.joints().empty()) {
+        statusBar()->showMessage(tr("There are no joints yet. Add a revolute or a prismatic joint first."), 7000);
+        return;
+    }
+    ctrl3d::core::Pose pose;
+    for (const ctrl3d::core::Joint& joint : m_document.joints()) {
+        pose.values.emplace_back(joint.id, joint.value);
+    }
+    std::vector<ctrl3d::core::Pose> poses = m_document.poses();
+    poses.push_back(std::move(pose));
+    if (execute(std::make_unique<ctrl3d::core::SetPosesCommand>(std::move(poses), "Save pose"))) {
+        statusBar()->showMessage(m_document.poses().size() == 1
+                                     ? tr("Pose saved. Move the joints and save the next one; Play "
+                                          "Motion then goes through them.")
+                                     : tr("Pose saved: %1 in the motion. Its time can be set in the "
+                                          "Parameters panel.").arg(m_document.poses().size()),
+                                 8000);
+    }
+}
+
+void MainWindow::goToPose(ctrl3d::core::PoseId id) {
+    const ctrl3d::core::Pose* pose = m_document.findPose(id);
+    if (pose == nullptr) {
+        return;
+    }
+    stopJointPlay();
+    std::vector<ctrl3d::core::Joint> joints = ctrl3d::core::jointsInPose(m_document.joints(), *pose);
+    if (!(joints == m_document.joints())) {
+        execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Go to pose"));
+    }
+}
+
+void MainWindow::playMotion() {
+    if (!isAssembly()) {
+        return;
+    }
+    if (m_motionTime >= 0.0) {
+        stopJointPlay();
+        return;
+    }
+    stopJointPlay();
+    if (m_document.poses().size() < 2 || ctrl3d::core::motionSeconds(m_document.poses()) <= 0.0) {
+        statusBar()->showMessage(tr("A motion needs at least two poses: set the joints, press Save "
+                                    "Pose, move them and save another."), 8000);
+        return;
+    }
+    if (m_motionTimer == nullptr) {
+        m_motionTimer = new QTimer(this);
+        m_motionTimer->setInterval(30);
+        connect(m_motionTimer, &QTimer::timeout, this, [this] {
+            const double length = ctrl3d::core::motionSeconds(m_document.poses());
+            m_motionTime += 0.03;
+            previewJoints(ctrl3d::core::jointsAt(m_document.joints(), m_document.poses(),
+                                                 std::min(m_motionTime, length)));
+            statusBar()->showMessage(tr("Motion: %1 of %2 s").arg(std::min(m_motionTime, length), 0, 'f', 1)
+                                         .arg(length, 0, 'f', 1));
+            if (m_motionTime >= length + 0.5) {  // rest a moment in the last pose
+                stopJointPlay();
+                statusBar()->showMessage(tr("The motion is over; the joints are back where they were."), 5000);
+            }
+        });
+    }
+    m_motionTime = 0.0;
+    m_motionTimer->start();
 }
 
 // ---------------------------------------------------------------------------
@@ -3355,6 +3485,12 @@ void MainWindow::playJoint(ctrl3d::core::JointId id) {
 // Playing only shows the motion: when it stops, the joint is back where the
 // document has it.
 void MainWindow::stopJointPlay() {
+    if (m_motionTime >= 0.0) {
+        m_motionTime = -1.0;
+        m_motionTimer->stop();
+        previewJoints(m_document.joints());
+        statusBar()->clearMessage();
+    }
     if (m_playedJoint == 0) {
         return;
     }
@@ -3641,6 +3777,10 @@ void MainWindow::dragComponent(const QVector3D& offset) {
     if (!isAssembly() || m_pendingMate.active || m_pendingJoint.active) {
         return;
     }
+    if (m_draggedJoint != 0) {
+        dragJoint(offset);
+        return;
+    }
     if (m_dragged == 0) {
         const int face = m_viewport->selectedFace();
         if (face < 0 || face >= static_cast<int>(m_faceComponent.size())) {
@@ -3648,7 +3788,27 @@ void MainWindow::dragComponent(const QVector3D& offset) {
         }
         const ctrl3d::core::Component* component =
             m_document.findComponent(m_faceComponent[static_cast<std::size_t>(face)]);
-        if (component == nullptr || component->fixed) {
+        if (component == nullptr) {
+            return;
+        }
+        // A component on a joint is moved by moving the joint.
+        if (m_draggedJoint == 0) {
+            for (const ctrl3d::core::Joint& joint : m_document.joints()) {
+                if (joint.moving == component->id) {
+                    stopJointPlay();
+                    m_draggedJoint = joint.id;
+                    m_dragJointStart = joint.value;
+                    m_dragJointValue = joint.value;
+                    m_dragJointTurn = 0.0;
+                    m_dragGrab = m_viewport->pickedPoint();
+                }
+            }
+        }
+        if (m_draggedJoint != 0) {
+            dragJoint(offset);
+            return;
+        }
+        if (component->fixed) {
             return;
         }
         m_dragged = component->id;
@@ -3679,7 +3839,84 @@ void MainWindow::dragComponent(const QVector3D& offset) {
     showComponents(m_dragNow, m_dragShown);
 }
 
+// The joint value that puts the grabbed point under the cursor: for a
+// revolute joint the cursor is followed in the plane square to the axis
+// through the grabbed point (or, seen edge-on, along the way the point
+// would go); for a prismatic one along its direction.
+bool MainWindow::dragJoint(const QVector3D& offset) {
+    const ctrl3d::core::Joint* joint = m_document.findJoint(m_draggedJoint);
+    const ctrl3d::core::Component* base = joint != nullptr ? m_document.findComponent(joint->base) : nullptr;
+    if (base == nullptr) {
+        return false;
+    }
+    const std::array<double, 3> a = base->placement.apply(joint->point);
+    const std::array<double, 3> tip = base->placement.apply({joint->point[0] + joint->direction[0],
+                                                             joint->point[1] + joint->direction[1],
+                                                             joint->point[2] + joint->direction[2]});
+    const QVector3D axisPoint(static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2]));
+    const QVector3D axis = QVector3D(static_cast<float>(tip[0] - a[0]), static_cast<float>(tip[1] - a[1]),
+                                     static_cast<float>(tip[2] - a[2])).normalized();
+    if (axis.isNull()) {
+        return false;
+    }
+    double value = m_dragJointStart;
+    if (joint->type == ctrl3d::core::Joint::Type::Prismatic) {
+        value += QVector3D::dotProduct(offset, axis);
+    } else {
+        const QVector3D eye = m_viewport->viewDirection();
+        const QVector3D from = m_dragGrab - axisPoint;
+        const QVector3D arm = from - axis * QVector3D::dotProduct(from, axis);
+        if (arm.length() < 1e-4f) {
+            return false;  // grabbed on the axis itself: nothing to turn by
+        }
+        double turned = 0.0;
+        const float facing = QVector3D::dotProduct(eye, axis);
+        if (std::abs(facing) > 0.25f) {
+            // Where the line of sight through the cursor meets that plane.
+            const QVector3D cursor = m_dragGrab + offset;
+            const QVector3D hit = cursor + eye * (QVector3D::dotProduct(m_dragGrab - cursor, axis) / facing);
+            const QVector3D to = hit - axisPoint;
+            const QVector3D reach = to - axis * QVector3D::dotProduct(to, axis);
+            if (reach.length() < 1e-4f) {
+                return false;
+            }
+            turned = std::atan2(QVector3D::dotProduct(axis, QVector3D::crossProduct(arm, reach)),
+                                QVector3D::dotProduct(arm, reach)) * 180.0 / 3.14159265358979323846;
+            // Count on through half a turn instead of jumping back.
+            while (turned - m_dragJointTurn > 180.0) {
+                turned -= 360.0;
+            }
+            while (turned - m_dragJointTurn < -180.0) {
+                turned += 360.0;
+            }
+        } else {
+            const QVector3D along = QVector3D::crossProduct(axis, arm).normalized();
+            turned = QVector3D::dotProduct(offset, along) / arm.length() * 180.0 / 3.14159265358979323846;
+        }
+        m_dragJointTurn = turned;
+        value += turned;
+    }
+    m_dragJointValue = std::clamp(value, std::min(joint->low, joint->high), std::max(joint->low, joint->high));
+    setJointValue(m_draggedJoint, m_dragJointValue, false);
+    const double low = std::min(joint->low, joint->high), high = std::max(joint->low, joint->high);
+    if (m_jointSlider && m_jointSlider->property("joint").toULongLong() == m_draggedJoint && high > low) {
+        const QSignalBlocker quiet(m_jointSlider);
+        m_jointSlider->setValue(static_cast<int>(std::lround((m_dragJointValue - low) / (high - low) * 1000.0)));
+    }
+    if (m_jointSpin && m_jointSlider && m_jointSlider->property("joint").toULongLong() == m_draggedJoint) {
+        const QSignalBlocker quiet(m_jointSpin);
+        m_jointSpin->setValue(m_dragJointValue);
+    }
+    return true;
+}
+
 void MainWindow::finishComponentDrag() {
+    if (m_draggedJoint != 0) {
+        const ctrl3d::core::JointId id = m_draggedJoint;
+        m_draggedJoint = 0;
+        setJointValue(id, m_dragJointValue, true);
+        return;
+    }
     if (m_dragged == 0) {
         return;
     }
@@ -3895,6 +4132,72 @@ void MainWindow::componentProperties() {
     m_jointSlider = nullptr;
     m_jointSpin = nullptr;
     m_jointPlay = nullptr;
+    // A selected pose: its name, the time to reach it, and a way to go there.
+    const std::vector<ctrl3d::core::PoseId> chosenPoses = selectedPoses();
+    if (chosenPoses.size() == 1 && selectedComponents().empty() && selectedMates().empty() &&
+        selectedJoints().empty()) {
+        const ctrl3d::core::Pose* pose = m_document.findPose(chosenPoses.front());
+        if (pose == nullptr) {
+            return;
+        }
+        const ctrl3d::core::PoseId poseId = pose->id;
+        const auto change = [this, later, poseId](std::function<void(ctrl3d::core::Pose&)> edit, const char* name) {
+            later([this, poseId, edit, name] {
+                std::vector<ctrl3d::core::Pose> poses = m_document.poses();
+                for (ctrl3d::core::Pose& each : poses) {
+                    if (each.id == poseId) {
+                        edit(each);
+                    }
+                }
+                if (poses == m_document.poses() ||
+                    !execute(std::make_unique<ctrl3d::core::SetPosesCommand>(std::move(poses), name))) {
+                    updateProperties();
+                }
+            });
+        };
+        auto* name = new QLineEdit(QString::fromStdString(pose->name), parent);
+        m_properties->addRow(tr("Name:"), name);
+        connect(name, &QLineEdit::editingFinished, this, [change, name] {
+            const std::string text = name->text().trimmed().toStdString();
+            if (!text.empty()) {
+                change([text](ctrl3d::core::Pose& each) { each.name = text; }, "Rename pose");
+            }
+        });
+        if (poseId != m_document.poses().front().id) {
+            auto* seconds = new QDoubleSpinBox(parent);
+            seconds->setDecimals(2);
+            seconds->setRange(0.05, 3600.0);
+            seconds->setSingleStep(0.5);
+            seconds->setKeyboardTracking(false);
+            seconds->setValue(pose->seconds);
+            m_properties->addRow(tr("Time to reach (s):"), seconds);
+            connect(seconds, &QDoubleSpinBox::valueChanged, this, [change](double value) {
+                change([value](ctrl3d::core::Pose& each) { each.seconds = value; }, "Change pose time");
+            });
+        } else {
+            note(tr("The motion starts in this pose."));
+        }
+        for (const auto& [jointId, value] : pose->values) {
+            if (const ctrl3d::core::Joint* joint = m_document.findJoint(jointId)) {
+                note(tr("%1: %2 %3").arg(QString::fromStdString(joint->name)).arg(value, 0, 'f', 1)
+                         .arg(joint->type == ctrl3d::core::Joint::Type::Revolute ? tr("°") : tr("mm")));
+            }
+        }
+        auto* go = new QPushButton(tr("Go to this pose"), parent);
+        m_properties->addRow(go);
+        connect(go, &QPushButton::clicked, this, [this, later, poseId] { later([this, poseId] { goToPose(poseId); }); });
+        auto* take = new QPushButton(tr("Take the joints as they are"), parent);
+        take->setToolTip(tr("Replace the values of this pose with where the joints stand now."));
+        m_properties->addRow(take);
+        connect(take, &QPushButton::clicked, this, [this, change] {
+            std::vector<std::pair<ctrl3d::core::JointId, double>> values;
+            for (const ctrl3d::core::Joint& joint : m_document.joints()) {
+                values.emplace_back(joint.id, joint.value);
+            }
+            change([values](ctrl3d::core::Pose& each) { each.values = values; }, "Update pose");
+        });
+        return;
+    }
     // A selected joint: where it stands, how far it may go, and Play.
     const std::vector<ctrl3d::core::JointId> chosenJoints = selectedJoints();
     if (chosenJoints.size() == 1 && selectedComponents().empty() && selectedMates().empty()) {
@@ -4166,6 +4469,17 @@ void MainWindow::deleteSelected() {
         const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
         const std::vector<ctrl3d::core::MateId> chosenMates = selectedMates();
         const std::vector<ctrl3d::core::JointId> chosenJoints = selectedJoints();
+        const std::vector<ctrl3d::core::PoseId> chosenPoses = selectedPoses();
+        if (!chosenPoses.empty()) {
+            std::vector<ctrl3d::core::Pose> poses = m_document.poses();
+            std::erase_if(poses, [&](const ctrl3d::core::Pose& pose) {
+                return std::find(chosenPoses.begin(), chosenPoses.end(), pose.id) != chosenPoses.end();
+            });
+            execute(std::make_unique<ctrl3d::core::SetPosesCommand>(std::move(poses), "Remove pose"));
+            if (chosen.empty() && chosenMates.empty() && chosenJoints.empty()) {
+                return;
+            }
+        }
         if (chosen.empty() && chosenMates.empty() && chosenJoints.empty()) {
             statusBar()->showMessage(tr("Select a component, a mate or a joint in the tree."), 4000);
             return;

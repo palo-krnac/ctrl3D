@@ -302,7 +302,23 @@ TEST_CASE("an agent can build an arm from joints and pose it") {
     CHECK(placed[7].get<double>() == Catch::Approx(100.0).margin(1e-9));
     CHECK(placed[0].get<double>() == Catch::Approx(-1.0).margin(1e-9));
 
-    doc = call(server, "undo");
+    // Two poses are a motion; half-way through it the joints are half-way.
+    const json folded = call(server, "save_pose", {{"name", "folded"}});
+    CHECK(folded["pose"]["name"] == "folded");
+    call(server, "set_joints", {{"values", {{{"id", shoulder["joint"]["id"]}, {"value", 0}},
+                                            {{"id", elbow["joint"]["id"]}, {"value", 0}}}}});
+    doc = call(server, "save_pose", {{"seconds", 2}})["document"];
+    CHECK(doc["poses"].size() == 2);
+    CHECK(doc["motionSeconds"] == 2.0);
+    doc = call(server, "go_to_pose", {{"time", 1.0}});
+    CHECK(doc["joints"][0]["value"].get<double>() == Catch::Approx(45.0));
+    doc = call(server, "go_to_pose", {{"id", folded["pose"]["id"]}});
+    CHECK(doc["joints"][0]["value"] == 90.0);
+    doc = call(server, "remove_pose", {{"id", folded["pose"]["id"]}});
+    CHECK(doc["poses"].size() == 1);
+    callExpectingToolError(server, "go_to_pose", {{"id", 99}});
+
+    doc = call(server, "set_joints", {{"values", {{{"id", elbow["joint"]["id"]}, {"value", 0}}}}});
     CHECK(doc["joints"][1]["value"] == 0.0);
     doc = call(server, "remove_joint", {{"id", elbow["joint"]["id"]}});
     CHECK(doc["joints"].size() == 1);

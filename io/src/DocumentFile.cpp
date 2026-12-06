@@ -458,6 +458,17 @@ std::string toJson(const Document& document) {
         if (!joints.empty()) {
             root["joints"] = std::move(joints);
         }
+        json poses = json::array();
+        for (const core::Pose& pose : document.poses()) {
+            json values = json::array();
+            for (const auto& [id, value] : pose.values) {
+                values.push_back({{"joint", id}, {"value", value}});
+            }
+            poses.push_back({{"id", pose.id}, {"name", pose.name}, {"seconds", pose.seconds}, {"values", std::move(values)}});
+        }
+        if (!poses.empty()) {
+            root["poses"] = std::move(poses);
+        }
     }
     const core::Appearance& appearance = document.appearance();
     if (!appearance.material.empty() || appearance.color != 0) {
@@ -587,6 +598,20 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
             }
             if (!loaded.setJoints(std::move(joints))) {
                 throw FormatError("two joints share an id or move the same component");
+            }
+            std::vector<core::Pose> poses;
+            for (const json& item : root.value("poses", json::array())) {
+                core::Pose pose;
+                pose.id = item.at("id").get<core::PoseId>();
+                pose.name = item.value("name", std::string());
+                pose.seconds = item.value("seconds", 1.0);
+                for (const json& value : item.value("values", json::array())) {
+                    pose.values.emplace_back(value.at("joint").get<core::JointId>(), value.at("value").get<double>());
+                }
+                poses.push_back(std::move(pose));
+            }
+            if (!loaded.setPoses(std::move(poses))) {
+                throw FormatError("two poses share an id");
             }
         }
         if (root.contains("appearance") && root.at("appearance").is_object()) {

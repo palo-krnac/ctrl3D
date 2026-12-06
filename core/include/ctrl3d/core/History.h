@@ -203,6 +203,22 @@ private:
     std::string m_name;
 };
 
+// Replaces the poses of an assembly: one saved, renamed, retimed or removed.
+class SetPosesCommand final : public Command {
+public:
+    explicit SetPosesCommand(std::vector<Pose> poses, std::string name = "Change poses")
+        : m_poses(std::move(poses)), m_name(std::move(name)) {}
+
+    std::string name() const override { return m_name; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    std::vector<Pose> m_poses;
+    std::vector<Pose> m_old;
+    std::string m_name;
+};
+
 // Replaces the joints of an assembly (a new joint, a new value or limits, one
 // removed); the components they carry move with them.
 class SetJointsCommand final : public Command {

@@ -256,6 +256,19 @@ void SetAssemblyCommand::undo(Document& document) {
     }
 }
 
+bool SetPosesCommand::redo(Document& document) {
+    m_old = document.poses();
+    if (!document.setPoses(m_poses)) {
+        return false;
+    }
+    m_poses = document.poses();
+    return true;
+}
+
+void SetPosesCommand::undo(Document& document) {
+    document.setPoses(m_old);
+}
+
 bool SetJointsCommand::redo(Document& document) {
     m_oldJoints = document.joints();
     m_oldComponents = document.components();

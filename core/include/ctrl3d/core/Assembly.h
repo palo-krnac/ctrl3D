@@ -141,6 +141,31 @@ Joint makeJoint(Joint::Type type, const Component& base, const Component& moving
 // is left out.
 void applyJoints(std::vector<Component>& components, const std::vector<Joint>& joints);
 
+using PoseId = std::uint64_t;
+
+// A pose: the values of the joints at one moment, kept by name. Poses in a
+// row are a motion: the assembly goes from each to the next in 'seconds'
+// (the time to reach this pose from the one before it).
+struct Pose {
+    PoseId id = 0;
+    std::string name;
+    double seconds = 1.0;
+    std::vector<std::pair<JointId, double>> values;
+
+    bool operator==(const Pose&) const = default;
+};
+
+// How long the motion through the poses takes: the first pose is at time 0.
+double motionSeconds(const std::vector<Pose>& poses);
+
+// The joints as they stand 'time' seconds into the motion: between two poses
+// every joint goes evenly from one value to the other. A joint a pose does
+// not mention keeps the value it has; values stay within the joint's limits.
+std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double time);
+
+// The joints with the values of one pose.
+std::vector<Joint> jointsInPose(const std::vector<Joint>& joints, const Pose& pose);
+
 // What kind of file a component path names, by its extension.
 enum class ComponentKind { Part, Assembly, Solid, Unknown };
 ComponentKind componentKind(const std::string& path);
