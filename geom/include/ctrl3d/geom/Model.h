@@ -1,10 +1,12 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/SheetMetal.h"
 #include "ctrl3d/geom/Kernel.h"
 
 namespace ctrl3d::geom {
@@ -66,7 +68,12 @@ inline constexpr const char* kParamHeadDepth = "headDepth";
 inline constexpr const char* kParamHeadAngle = "headAngle";
 // Rib: "thickness" of the wall, half to each side of the sketch plane;
 // "flip" = 1 fills to the other side of the sketched line first.
-inline constexpr const char* kParamRadius = "radius";      // Fillet
+inline constexpr const char* kParamRadius = "radius";      // Fillet; BaseFlange: inside bend radius
+// BaseFlange: "thickness" of the sheet, "radius" inside every bend,
+// "kFactor" (0.44 by default) for the flat length, "depth" across the bends,
+// "flip" puts the thickness on the other side of the sketched line,
+// "symmetric" spreads the depth to both sides of the sketch plane.
+inline constexpr const char* kParamKFactor = "kFactor";
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
 // Sketch features an Extrude or Cut uses; empty for other feature types.
@@ -94,6 +101,15 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //   Rib      a wall "thickness" thick from the open line of its sketch to
 //            the body: the line is the free edge of the rib, which fills
 //            the space between it and the body, in the sketch plane
+//   BaseFlange
+//            sheet metal. A sketch with one open chain of straight lines is
+//            the sheet seen from its edge: every corner becomes a bend and
+//            the section is pulled out by "depth". A sketch with closed
+//            profiles is a flat plate "thickness" thick.
+//   FlatPattern
+//            while it is active the body is the sheet of the base flange
+//            before it rolled out flat; suppressed, the part is bent again.
+//            What later features did to the bent sheet is not unfolded.
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 //   Sketch   builds nothing; one tied to the body is brought up to date
@@ -102,6 +118,13 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 // body the feature was made on.
 BuildResult buildModel(Kernel& kernel, const core::Document& document,
                        core::FeatureId stopBefore = 0);
+
+// The sheet of the first active base flange as a flat drawing to cut: the
+// rolled-out strip with its bend lines, or the outline of a plate with its
+// holes. Nothing, with 'error' set, when the part has no base flange or the
+// flange cannot be made.
+std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
+                                               std::string* error = nullptr);
 
 // The half section of a hole: radius across, depth downwards (negative), as a
 // closed outline to revolve about the vertical axis through the origin.

@@ -8,6 +8,7 @@ add_library(ctrl3d_core STATIC
   src/SketchSolver.cpp
   src/SketchTrim.cpp
   src/SketchTools.cpp
+  src/SheetMetal.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)
 

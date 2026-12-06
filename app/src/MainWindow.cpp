@@ -51,6 +51,7 @@
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
 
 #include "Icons.h"
@@ -530,8 +531,20 @@ QWidget* MainWindow::buildRibbon() {
                    });
 
     QToolBar* sheetMetal = addRibbonTab(tr("Sheet Metal"));
-    sheetMetal->addAction(makeStub("base-flange", "file", tr("Base Flange"), "M3"));     // placeholder
-    sheetMetal->addAction(makeStub("flat-pattern", "file-export", tr("Flat Pattern"), "M3"));        // placeholder
+    QAction* flangeAction = makeAction("base-flange", "base-flange", tr("Base Flange"),
+                                       tr("Sheet metal from a sketch: an open chain of lines is the "
+                                          "sheet seen from its edge and every corner becomes a bend; "
+                                          "a closed outline is a flat plate"));
+    connect(flangeAction, &QAction::triggered, this, &MainWindow::addBaseFlange);
+    sheetMetal->addAction(flangeAction);
+    QAction* flatAction = makeAction("flat-pattern", "flat-pattern", tr("Flat Pattern"),
+                                     tr("Shows the sheet rolled out flat; click again to bend it back"));
+    connect(flatAction, &QAction::triggered, this, &MainWindow::toggleFlatPattern);
+    sheetMetal->addAction(flatAction);
+    m_dxfAction = makeAction("export-flat-dxf", "file-export", tr("Export DXF"),
+                                    tr("Saves the flat sheet with its bend lines as a DXF file for cutting"));
+    connect(m_dxfAction, &QAction::triggered, this, &MainWindow::exportFlatPattern);
+    sheetMetal->addAction(m_dxfAction);
 
     QToolBar* weldments = addRibbonTab(tr("Weldments"));
     weldments->addAction(makeStub("structural-member", "binary-tree", tr("Structural Member"), "M3"));  // placeholder
@@ -673,6 +686,7 @@ void MainWindow::buildMenus() {
     QAction* stl = makeAction("export-stl", "file-export", tr("Export STL for 3D Printing…"));
     connect(stl, &QAction::triggered, this, &MainWindow::exportStl);
     file->addAction(stl);
+    file->addAction(m_dxfAction);
 
     file->addSeparator();
     QAction* closeTab = makeAction("close-document", QString(), tr("&Close Document"));
@@ -1418,6 +1432,8 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Sweep", tr("Sweep")},
                      {"Draft", tr("Draft")},
                      {"Rib", tr("Rib")},
+                     {"BaseFlange", tr("Base Flange")},
+                     {"FlatPattern", tr("Flat Pattern")},
                      {"Loft", tr("Loft")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
@@ -1461,25 +1477,27 @@ void MainWindow::refreshTree() {
         item->setText(0, text);
         item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(feature.id));
         switch (feature.type) {
-            case FeatureType::Plane:   item->setIcon(0, Icons::get("stack-2")); break;
-            case FeatureType::Origin:  item->setIcon(0, Icons::get("focus-centered")); break;
-            case FeatureType::Sketch:  item->setIcon(0, Icons::get("pencil")); break;
-            case FeatureType::Extrude: item->setIcon(0, Icons::get("arrow-bar-up")); break;
-            case FeatureType::Cut:     item->setIcon(0, Icons::get("cut")); break;
-            case FeatureType::Revolve: item->setIcon(0, Icons::get("rotate-360")); break;
-            case FeatureType::LinearPattern:   item->setIcon(0, Icons::get("layout-grid")); break;
-            case FeatureType::CircularPattern: item->setIcon(0, Icons::get("circular-pattern")); break;
-            case FeatureType::Mirror:  item->setIcon(0, Icons::get("flip-vertical")); break;
-            case FeatureType::Shell:   item->setIcon(0, Icons::get("box")); break;
-            case FeatureType::Hole:    item->setIcon(0, Icons::get("hole")); break;
-            case FeatureType::Draft:   item->setIcon(0, Icons::get("draft")); break;
-            case FeatureType::Rib:     item->setIcon(0, Icons::get("rib")); break;
-            case FeatureType::Sweep:   item->setIcon(0, Icons::get("sweep")); break;
-            case FeatureType::Loft:    item->setIcon(0, Icons::get("loft")); break;
-            case FeatureType::Fillet:  item->setIcon(0, Icons::get("circle-dashed")); break;
-            case FeatureType::Chamfer: item->setIcon(0, Icons::get("square-rounded")); break;
-            case FeatureType::Import:  item->setIcon(0, Icons::get("file")); break;
-            default:                   item->setIcon(0, Icons::get("box")); break;
+            case FeatureType::Plane:   item->setIcon(0, Icons::forTree("stack-2")); break;
+            case FeatureType::Origin:  item->setIcon(0, Icons::forTree("focus-centered")); break;
+            case FeatureType::Sketch:  item->setIcon(0, Icons::forTree("pencil")); break;
+            case FeatureType::Extrude: item->setIcon(0, Icons::forTree("arrow-bar-up")); break;
+            case FeatureType::Cut:     item->setIcon(0, Icons::forTree("cut")); break;
+            case FeatureType::Revolve: item->setIcon(0, Icons::forTree("rotate-360")); break;
+            case FeatureType::LinearPattern:   item->setIcon(0, Icons::forTree("layout-grid")); break;
+            case FeatureType::CircularPattern: item->setIcon(0, Icons::forTree("circular-pattern")); break;
+            case FeatureType::Mirror:  item->setIcon(0, Icons::forTree("flip-vertical")); break;
+            case FeatureType::Shell:   item->setIcon(0, Icons::forTree("box")); break;
+            case FeatureType::Hole:    item->setIcon(0, Icons::forTree("hole")); break;
+            case FeatureType::Draft:   item->setIcon(0, Icons::forTree("draft")); break;
+            case FeatureType::Rib:     item->setIcon(0, Icons::forTree("rib")); break;
+            case FeatureType::BaseFlange:  item->setIcon(0, Icons::forTree("base-flange")); break;
+            case FeatureType::FlatPattern: item->setIcon(0, Icons::forTree("flat-pattern")); break;
+            case FeatureType::Sweep:   item->setIcon(0, Icons::forTree("sweep")); break;
+            case FeatureType::Loft:    item->setIcon(0, Icons::forTree("loft")); break;
+            case FeatureType::Fillet:  item->setIcon(0, Icons::forTree("circle-dashed")); break;
+            case FeatureType::Chamfer: item->setIcon(0, Icons::forTree("square-rounded")); break;
+            case FeatureType::Import:  item->setIcon(0, Icons::forTree("file")); break;
+            default:                   item->setIcon(0, Icons::forTree("box")); break;
         }
         if (feature.suppressed || !m_document.isActive(feature.id)) {
             QFont font = item->font(0);
@@ -1854,6 +1872,24 @@ void MainWindow::updateProperties() {
         case FeatureType::Rib:
             numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamThickness, 5.0);
             flagRow(tr("Fill to the other side of the line"), ctrl3d::geom::kParamFlip);
+            break;
+        case FeatureType::BaseFlange: {
+            numberRow(tr("Sheet thickness:"), ctrl3d::geom::kParamThickness, 2.0);
+            const auto drawing = ctrl3d::geom::flatPatternOf(m_document);
+            if (feature->params.count(ctrl3d::geom::kParamDepth) != 0) {
+                numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
+                numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 50.0);
+                flagRow(tr("Material on the other side"), ctrl3d::geom::kParamFlip);
+                if (drawing && !drawing->outlines.empty() && drawing->outlines[0].points.size() == 4) {
+                    note(tr("Flat length: %1, bends: %2")
+                             .arg(Units::format(drawing->outlines[0].points[1].x) + " " + Units::suffix())
+                             .arg(drawing->bendLines.size()));
+                }
+            }
+            break;
+        }
+        case FeatureType::FlatPattern:
+            note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
             break;
         case FeatureType::Shell:
             numberRow(tr("Wall thickness:"), ctrl3d::geom::kParamThickness, 2.0);
@@ -3240,7 +3276,8 @@ void MainWindow::showTreeMenu(const QPoint& position) {
         const bool editable =
             feature->type == FeatureType::Extrude || feature->type == FeatureType::Cut ||
             feature->type == FeatureType::Revolve || feature->type == FeatureType::Hole ||
-            feature->type == FeatureType::Rib || feature->type == FeatureType::LinearPattern ||
+            feature->type == FeatureType::Rib || feature->type == FeatureType::BaseFlange ||
+            feature->type == FeatureType::LinearPattern ||
             feature->type == FeatureType::CircularPattern || feature->type == FeatureType::Mirror;
         add("settings", tr("Edit Feature…"), [this, id = feature->id] {
             const auto found = m_items.find(id);
@@ -4302,6 +4339,196 @@ void MainWindow::addRib() {
     selectFeature(featureId, false);
 }
 
+// ---------------------------------------------------------------------------
+// Sheet metal
+
+bool MainWindow::askFlange(std::map<std::string, double>& params, bool bent) {
+    const auto value = [&](const char* key, double fallback) {
+        const auto found = params.find(key);
+        return found != params.end() ? found->second : fallback;
+    };
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Base Flange"));
+    auto* form = new QFormLayout(&dialog);
+    const auto spin = [&](double shown, double low, double high) {
+        auto* box = new LengthSpin(&dialog);
+        box->setRange(low, high);
+        box->setValue(shown);
+        return box;
+    };
+    auto* thickness = spin(value(ctrl3d::geom::kParamThickness, 2.0), 0.01, 1000.0);
+    form->addRow(tr("Sheet thickness:"), thickness);
+    LengthSpin* radius = nullptr;
+    LengthSpin* depth = nullptr;
+    QDoubleSpinBox* kFactor = nullptr;
+    QCheckBox* symmetric = nullptr;
+    if (bent) {
+        radius = spin(value(ctrl3d::geom::kParamRadius, 2.0), 0.0, 10000.0);
+        form->addRow(tr("Bend radius:"), radius);
+        depth = spin(value(ctrl3d::geom::kParamDepth, 50.0), 0.01, 100000.0);
+        form->addRow(tr("Depth:"), depth);
+        kFactor = new QDoubleSpinBox(&dialog);
+        kFactor->setRange(0.0, 1.0);
+        kFactor->setDecimals(3);
+        kFactor->setSingleStep(0.01);
+        kFactor->setValue(value(ctrl3d::geom::kParamKFactor, 0.44));
+        kFactor->setToolTip(tr("Where through the thickness the sheet keeps its length in a bend: "
+                               "0 inside, 1 outside. About 0.44 for steel."));
+        form->addRow(tr("K-factor:"), kFactor);
+        symmetric = new QCheckBox(tr("Mid plane"), &dialog);
+        symmetric->setChecked(value(ctrl3d::geom::kParamSymmetric, 0.0) != 0.0);
+        form->addRow(symmetric);
+    }
+    auto* flip = new QCheckBox(tr("Material on the other side"), &dialog);
+    flip->setChecked(value(ctrl3d::geom::kParamFlip, 0.0) != 0.0);
+    form->addRow(flip);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+    params[ctrl3d::geom::kParamThickness] = thickness->value();
+    if (bent) {
+        params[ctrl3d::geom::kParamRadius] = radius->value();
+        params[ctrl3d::geom::kParamDepth] = depth->value();
+        params[ctrl3d::geom::kParamKFactor] = kFactor->value();
+        params[ctrl3d::geom::kParamSymmetric] = symmetric->isChecked() ? 1.0 : 0.0;
+    }
+    params[ctrl3d::geom::kParamFlip] = flip->isChecked() ? 1.0 : 0.0;
+    return true;
+}
+
+// Base flange: the first feature of a sheet-metal part.
+void MainWindow::addBaseFlange() {
+    if (isAssembly()) {
+        return;
+    }
+    // Which sketch: the one being edited, else the one selected, else the
+    // last one that no feature uses yet.
+    FeatureId sketchId = m_activeSketch;
+    if (sketchId == 0) {
+        for (const FeatureId id : selectedFeatures()) {
+            const Feature* feature = m_document.find(id);
+            if (feature != nullptr && feature->sketch) {
+                sketchId = id;
+                break;
+            }
+        }
+    }
+    if (sketchId == 0) {
+        std::vector<FeatureId> used;
+        for (const Feature& feature : m_document.features()) {
+            for (const FeatureId id : ctrl3d::geom::sketchesOf(feature)) {
+                used.push_back(id);
+            }
+        }
+        for (const Feature& feature : m_document.features()) {
+            if (feature.sketch && std::find(used.begin(), used.end(), feature.id) == used.end()) {
+                sketchId = feature.id;
+            }
+        }
+    }
+    const Feature* sketch = m_document.find(sketchId);
+    if (sketch == nullptr || !sketch->sketch) {
+        statusBar()->showMessage(
+            tr("A base flange needs a sketch: draw the sheet from its edge as a chain of lines, "
+               "or the outline of a flat plate."), 9000);
+        return;
+    }
+    const bool plate = !ctrl3d::core::findProfiles(*sketch->sketch).empty();
+    if (!plate) {
+        const auto path = ctrl3d::core::findPath(*sketch->sketch);
+        std::string reason;
+        ctrl3d::core::SheetParams probe;
+        probe.thickness = 0.01;  // only the shape of the line is checked here
+        probe.radius = 0.0;
+        if (!path || !ctrl3d::core::sheetSection(*path, probe, &reason)) {
+            statusBar()->showMessage(
+                tr("A base flange needs one open chain of straight lines with sharp corners (the "
+                   "sheet seen from its edge), or the closed outline of a flat plate."), 9000);
+            return;
+        }
+    }
+    std::map<std::string, double> params;
+    if (!askFlange(params, !plate)) {
+        return;
+    }
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::BaseFlange, "",
+                                                                      std::move(params));
+    command->setSketches({sketchId});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
+// Flat pattern: the sheet rolled out, and back.
+void MainWindow::toggleFlatPattern() {
+    if (isAssembly() || m_activeSketch != 0) {
+        return;
+    }
+    const Feature* existing = nullptr;
+    for (const Feature& feature : m_document.features()) {
+        if (feature.type == FeatureType::FlatPattern) {
+            existing = &feature;
+        }
+    }
+    if (existing != nullptr) {
+        const bool flat = existing->suppressed;  // what it becomes
+        execute(std::make_unique<ctrl3d::core::SuppressFeatureCommand>(existing->id, !existing->suppressed));
+        statusBar()->showMessage(flat ? tr("The sheet is shown flat.") : tr("The sheet is bent again."), 5000);
+        return;
+    }
+    std::string error;
+    if (!ctrl3d::geom::flatPatternOf(m_document, &error)) {
+        statusBar()->showMessage(tr("There is no sheet to unfold: make a base flange first."), 7000);
+        return;
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::FlatPattern);
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+    statusBar()->showMessage(tr("The sheet is shown flat."), 5000);
+}
+
+void MainWindow::exportFlatPattern() {
+    std::string error;
+    const auto drawing = isAssembly() ? std::nullopt : ctrl3d::geom::flatPatternOf(m_document, &error);
+    if (!drawing) {
+        statusBar()->showMessage(tr("There is no sheet to unfold: make a base flange first."), 7000);
+        return;
+    }
+    QString suggested = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
+                                             : QFileInfo(m_filePath).completeBaseName();
+    if (!m_filePath.isEmpty()) {
+        suggested = QFileInfo(m_filePath).dir().filePath(suggested);
+    }
+    QString path = QFileDialog::getSaveFileName(this, tr("Export Flat Pattern"),
+                                                suggested + QStringLiteral(".dxf"), tr("DXF (*.dxf)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (QFileInfo(path).suffix().isEmpty()) {
+        path += QStringLiteral(".dxf");
+    }
+    const bool ok = ctrl3d::io::writeDxf(*drawing, path.toStdString());
+    statusBar()->showMessage(ok ? tr("Saved: %1 (bend lines: %2, millimetres)")
+                                      .arg(path)
+                                      .arg(drawing->bendLines.size())
+                                : tr("Export failed: %1").arg(path),
+                             8000);
+}
+
 // Draft: the side faces lean inwards from the selected flat face.
 void MainWindow::addDraft() {
     if (isAssembly()) {
@@ -4801,6 +5028,13 @@ void MainWindow::editFeature(QTreeWidgetItem* item) {
         if (accepted) {
             std::map<std::string, double> params = feature->params;
             params[ctrl3d::geom::kParamThickness] = thickness;
+            execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
+        }
+        return;
+    }
+    if (feature->type == FeatureType::BaseFlange) {
+        std::map<std::string, double> params = feature->params;
+        if (askFlange(params, params.count(ctrl3d::geom::kParamDepth) != 0)) {
             execute(std::make_unique<ctrl3d::core::SetParamsCommand>(feature->id, std::move(params)));
         }
         return;

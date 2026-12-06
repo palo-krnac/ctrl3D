@@ -1,6 +1,7 @@
 #include "ctrl3d/geom/Model.h"
 
 #include "ctrl3d/geom/SketchFollow.h"
+#include "ctrl3d/core/SheetMetal.h"
 
 #include <algorithm>
 #include <array>
@@ -25,7 +26,7 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
     if (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut &&
         feature.type != core::FeatureType::Revolve && feature.type != core::FeatureType::Hole &&
         feature.type != core::FeatureType::Sweep && feature.type != core::FeatureType::Loft &&
-        feature.type != core::FeatureType::Rib) {
+        feature.type != core::FeatureType::Rib && feature.type != core::FeatureType::BaseFlange) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -208,6 +209,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
         bool removes = false;
     };
     std::map<core::FeatureId, std::vector<Tool>> tools;
+    // The sheet the last base flange made, for a flat pattern after it.
+    struct Flange {
+        const core::Feature* feature = nullptr;
+        std::optional<core::SheetSection> section;  // nothing for a flat plate
+        core::SketchFrame frame;
+        double from = 0.0, to = 0.0;  // heights above the sketch plane
+    };
+    std::optional<Flange> flange;
 
     // A sketch as the build sees it: brought up to date when it is tied to the body.
     const auto sketchOf = [&](const core::Feature& owner) -> const core::Sketch& {
@@ -477,6 +486,117 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 } else {
                     result.shape = tilted;
                 }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::BaseFlange) {
+            const std::vector<core::FeatureId> used = sketchesOf(feature);
+            const core::Feature* sketchFeature = used.empty() ? nullptr : document.find(used.front());
+            core::SheetParams sheet;
+            sheet.thickness = param(feature, kParamThickness, 0.0);
+            sheet.radius = param(feature, kParamRadius, sheet.thickness);
+            sheet.kFactor = param(feature, kParamKFactor, 0.44);
+            sheet.flip = param(feature, kParamFlip, 0.0) != 0.0;
+            if (sheet.thickness <= 0.0) {
+                fail("needs a positive 'thickness'");
+                continue;
+            }
+            if (sheet.kFactor < 0.0 || sheet.kFactor > 1.0) {
+                fail("the K-factor must be between 0 and 1");
+                continue;
+            }
+            if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                fail("its sketch no longer exists");
+                continue;
+            }
+            if (!document.isActive(sketchFeature->id)) {
+                fail("its sketch is suppressed or rolled back");
+                continue;
+            }
+            const core::Sketch& sketch = sketchOf(*sketchFeature);
+            const core::SketchFrame frame = core::frameOf(sketch);
+            const double outward = sketch.flipped ? -1.0 : 1.0;
+            Flange made;
+            made.frame = frame;
+            made.feature = &feature;
+            std::vector<core::Profile> profiles = core::findProfiles(sketch);
+            if (!profiles.empty()) {
+                // A plate: the sketch is its outline.
+                const double length = sheet.thickness;
+                made.from = (sheet.flip ? -outward : outward) > 0.0 ? 0.0 : -length;
+                made.to = made.from + length;
+            } else {
+                const auto path = core::findPath(sketch);
+                if (!path) {
+                    fail("the sketch needs either a closed outline of a plate or one open chain "
+                         "of lines: the sheet seen from its edge");
+                    continue;
+                }
+                std::string reason;
+                const auto section = core::sheetSection(*path, sheet, &reason);
+                if (!section) {
+                    fail(reason);
+                    continue;
+                }
+                const double depth = param(feature, kParamDepth, 0.0);
+                if (depth <= 0.0) {
+                    fail("the depth must be greater than zero");
+                    continue;
+                }
+                made.from = outward > 0.0 ? 0.0 : -depth;
+                if (param(feature, kParamSymmetric, 0.0) != 0.0) {
+                    made.from = -depth / 2.0;
+                }
+                made.to = made.from + depth;
+                made.section = section;
+                core::Profile profile;
+                profile.outer = section->outline;
+                profiles = {profile};
+            }
+            const Shape solid = kernel.extrude(profiles, frame, made.from, made.to);
+            if (solid.isNull()) {
+                fail(kernel.isExact() ? "the kernel could not make the sheet" : noKernel);
+                continue;
+            }
+            flange = made;
+            tools[feature.id].push_back({solid, false});
+            if (result.shape.isNull()) {
+                result.shape = solid;
+            } else {
+                const Shape united = kernel.fuse(result.shape, solid);
+                if (united.isNull()) {
+                    fail("could not be united with the body");
+                } else {
+                    result.shape = united;
+                }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::FlatPattern) {
+            if (!flange) {
+                fail("there is no base flange before it to unfold");
+                continue;
+            }
+            if (!flange->section) {
+                continue;  // a plate is flat already
+            }
+            // The flat sheet lies where the first piece of the bent one does.
+            const core::SheetSection& section = *flange->section;
+            const auto corner = [&](double along, double across) {
+                return core::Point2{section.start.x + section.along.x * along + section.side.x * across,
+                                    section.start.y + section.along.y * along + section.side.y * across};
+            };
+            const double thickness = param(*flange->feature, kParamThickness, 0.0);
+            core::Profile strip;
+            strip.outer.points = {corner(0.0, 0.0), corner(section.flatLength, 0.0),
+                                  corner(section.flatLength, thickness), corner(0.0, thickness)};
+            const Shape flat = kernel.extrude({strip}, flange->frame, flange->from, flange->to);
+            if (flat.isNull()) {
+                fail(kernel.isExact() ? "the kernel could not make the flat sheet" : noKernel);
+            } else {
+                result.shape = flat;
             }
             continue;
         }
@@ -840,6 +960,51 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
         }
     }
     return result;
+}
+
+std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, std::string* error) {
+    const auto refuse = [&](const std::string& reason) -> std::optional<core::FlatDrawing> {
+        if (error != nullptr) {
+            *error = reason;
+        }
+        return std::nullopt;
+    };
+    for (const core::Feature& feature : document.features()) {
+        if (feature.type != core::FeatureType::BaseFlange || !document.isActive(feature.id)) {
+            continue;
+        }
+        const std::vector<core::FeatureId> used = sketchesOf(feature);
+        const core::Feature* sketchFeature = used.empty() ? nullptr : document.find(used.front());
+        if (sketchFeature == nullptr || !sketchFeature->sketch) {
+            return refuse("the sketch of the base flange no longer exists");
+        }
+        const core::Sketch& sketch = *sketchFeature->sketch;
+        const std::vector<core::Profile> profiles = core::findProfiles(sketch);
+        if (!profiles.empty()) {
+            core::FlatDrawing drawing;
+            for (const core::Profile& profile : profiles) {
+                drawing.outlines.push_back(profile.outer);
+                drawing.outlines.insert(drawing.outlines.end(), profile.holes.begin(), profile.holes.end());
+            }
+            return drawing;
+        }
+        core::SheetParams sheet;
+        sheet.thickness = param(feature, kParamThickness, 0.0);
+        sheet.radius = param(feature, kParamRadius, sheet.thickness);
+        sheet.kFactor = param(feature, kParamKFactor, 0.44);
+        sheet.flip = param(feature, kParamFlip, 0.0) != 0.0;
+        const auto path = core::findPath(sketch);
+        if (!path) {
+            return refuse("the sketch of the base flange is neither a plate nor one chain of lines");
+        }
+        std::string reason;
+        const auto section = core::sheetSection(*path, sheet, &reason);
+        if (!section) {
+            return refuse(reason);
+        }
+        return core::flatDrawing(*section, param(feature, kParamDepth, 0.0));
+    }
+    return refuse("the part has no base flange");
 }
 
 bool sameSolid(Kernel& kernel, const core::Document& part, const std::string& brepPath) {

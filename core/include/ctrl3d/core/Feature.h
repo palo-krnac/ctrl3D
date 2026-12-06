@@ -29,6 +29,8 @@ enum class FeatureType {
     Loft,
     Draft,
     Rib,
+    BaseFlange,
+    FlatPattern,
     Fillet,
     Chamfer,
     Import,

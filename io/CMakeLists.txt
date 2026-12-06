@@ -1,5 +1,6 @@
 add_library(ctrl3d_io STATIC
   src/DocumentFile.cpp
+  src/Dxf.cpp
   src/FreeCadImport.cpp
   src/Zip.cpp
 )
