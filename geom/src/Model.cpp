@@ -24,7 +24,8 @@ double param(const core::Feature& feature, const char* key, double fallback) {
 std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
     if (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut &&
         feature.type != core::FeatureType::Revolve && feature.type != core::FeatureType::Hole &&
-        feature.type != core::FeatureType::Sweep && feature.type != core::FeatureType::Loft) {
+        feature.type != core::FeatureType::Sweep && feature.type != core::FeatureType::Loft &&
+        feature.type != core::FeatureType::Rib) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -475,6 +476,102 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                                           : noKernel);
                 } else {
                     result.shape = tilted;
+                }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::Rib) {
+            const double thickness = param(feature, kParamThickness, 0.0);
+            const std::vector<core::FeatureId> used = sketchesOf(feature);
+            const core::Feature* sketchFeature = used.empty() ? nullptr : document.find(used.front());
+            if (thickness <= 0.0) {
+                fail("needs a positive 'thickness'");
+            } else if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                fail("its sketch no longer exists");
+            } else if (!document.isActive(sketchFeature->id)) {
+                fail("its sketch is suppressed or rolled back");
+            } else if (result.shape.isNull()) {
+                fail("there is no body for the rib to reach");
+            } else if (!kernel.isExact()) {
+                fail(noKernel);
+            } else {
+                const core::Sketch& sketch = sketchOf(*sketchFeature);
+                const auto path = core::findPath(sketch);
+                if (!path || path->closed || path->points.size() < 2) {
+                    fail("the sketch must hold one open line or chain of lines: the free edge of the rib");
+                    continue;
+                }
+                const core::SketchFrame plane = core::frameOf(sketch);
+                const core::Point2 first = path->points.front(), last = path->points.back();
+                const double chord = std::hypot(last.x - first.x, last.y - first.y);
+                if (chord < 1e-9) {
+                    fail("the ends of the sketched line lie on each other");
+                    continue;
+                }
+                // The rib fills from the line to one side of it, square to
+                // the line between its ends, until it meets the body.
+                const core::Point2 left = {-(last.y - first.y) / chord, (last.x - first.x) / chord};
+                const double reach = std::max(kernel.extent(result.shape), chord) * 2.0;
+                const auto pieceTowards = [&](bool toLeft, double length) {
+                    core::Profile profile;
+                    core::Loop& loop = profile.outer;
+                    // Counter-clockwise: along the path with the fill on its left.
+                    std::vector<core::Point2> points = path->points;
+                    std::vector<core::LoopEdge> edges = path->edges;
+                    edges.resize(points.size() - 1);
+                    if (!toLeft) {
+                        std::reverse(points.begin(), points.end());
+                        std::reverse(edges.begin(), edges.end());
+                        for (core::LoopEdge& edge : edges) {
+                            edge.counterClockwise = !edge.counterClockwise;
+                        }
+                    }
+                    const double side = toLeft ? 1.0 : -1.0;
+                    const core::Point2 away = {left.x * side * length, left.y * side * length};
+                    loop.points = points;
+                    loop.edges = edges;
+                    loop.points.push_back({points.back().x + away.x, points.back().y + away.y});
+                    loop.points.push_back({points.front().x + away.x, points.front().y + away.y});
+                    loop.edges.resize(loop.points.size());  // the three new sides are straight
+                    const Shape wall = kernel.extrude({profile}, plane, -thickness / 2.0, thickness / 2.0);
+                    const Shape outside = kernel.cut(wall, result.shape);
+                    // The part of the wall that starts at the sketched line.
+                    const core::Point2& a = path->points[(path->points.size() - 1) / 2];
+                    const core::Point2& b = path->points[(path->points.size() - 1) / 2 + 1];
+                    const double step = std::min(thickness, chord) * 0.01;
+                    const core::Point2 probe = {(a.x + b.x) / 2.0 + left.x * side * step,
+                                                (a.y + b.y) / 2.0 + left.y * side * step};
+                    return kernel.pieceAt(outside, plane.point(probe));
+                };
+                const bool flip = param(feature, kParamFlip, 0.0) != 0.0;
+                Shape rib;
+                for (const bool toLeft : {!flip, flip}) {
+                    const Shape near = pieceTowards(toLeft, reach);
+                    if (near.isNull()) {
+                        continue;
+                    }
+                    // A wall that grows when it is given more room never met
+                    // the body on this side.
+                    const Shape far = pieceTowards(toLeft, reach * 2.0);
+                    const double volume = kernel.volume(near);
+                    if (far.isNull() || std::abs(kernel.volume(far) - volume) > volume * 1e-6) {
+                        continue;
+                    }
+                    rib = near;
+                    break;
+                }
+                if (rib.isNull()) {
+                    fail("the rib does not reach the body: the space between the sketched line "
+                         "and the body must be closed in the sketch plane");
+                    continue;
+                }
+                const Shape united = kernel.fuse(result.shape, rib);
+                if (united.isNull()) {
+                    fail("could not be united with the body");
+                } else {
+                    tools[feature.id].push_back({rib, false});
+                    result.shape = united;
                 }
             }
             continue;

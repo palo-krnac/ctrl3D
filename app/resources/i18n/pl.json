@@ -516,5 +516,10 @@
  "Sketch: a dimension or relation is broken": "Szkic: wymiar lub relacja jest uszkodzona",
  "Sketch fully defined": "Szkic w pełni zdefiniowany",
  "Sketch under defined: %1 free": "Szkic niedodefiniowany: %1 swobodnych",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometria utrzymywana przez wymiary i relacje jest rysowana ciemno; to, co może się jeszcze poruszać, jest niebieskie. Zwymiaruj ją od początku układu lub od modelu, aż nic niebieskiego nie zostanie."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometria utrzymywana przez wymiary i relacje jest rysowana ciemno; to, co może się jeszcze poruszać, jest niebieskie. Zwymiaruj ją od początku układu lub od modelu, aż nic niebieskiego nie zostanie.",
+ "Rib": "Żebro",
+ "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Cienka ścianka od otwartej linii szkicu do bryły: narysuj swobodną krawędź żebra, a potem podaj jego grubość",
+ "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Żebro wymaga szkicu z jedną otwartą linią (lub łańcuchem linii): swobodną krawędzią żebra, narysowaną od jednej ściany bryły do drugiej.",
+ "Thickness (mm):": "Grubość (mm):",
+ "Fill to the other side of the line": "Wypełnij po drugiej stronie linii"
 }
