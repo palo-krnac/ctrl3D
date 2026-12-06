@@ -619,8 +619,13 @@ QWidget* MainWindow::buildRibbon() {
     QAction* edgeFlangeAction = makeAction("edge-flange", "edge-flange", tr("Edge Flange"),
                                            tr("A wall bent up from an edge of the plate, with a real bend. "
                                               "Click a straight outer edge of the plate first."));
-    connect(edgeFlangeAction, &QAction::triggered, this, &MainWindow::addEdgeFlange);
+    connect(edgeFlangeAction, &QAction::triggered, this, [this] { addEdgeFlange(false); });
     sheetMetal->addAction(edgeFlangeAction);
+    QAction* hemAction = makeAction("hem", "hem", tr("Hem"),
+                                    tr("Folds the edge of the sheet back onto itself, to stiffen it and to hide the "
+                                       "sharp edge. Click a straight edge of the sheet first."));
+    connect(hemAction, &QAction::triggered, this, [this] { addEdgeFlange(true); });
+    sheetMetal->addAction(hemAction);
     QAction* flatAction = makeAction("flat-pattern", "flat-pattern", tr("Flat Pattern"),
                                      tr("Shows the sheet rolled out flat; click again to bend it back"));
     connect(flatAction, &QAction::triggered, this, &MainWindow::toggleFlatPattern);
@@ -2105,6 +2110,23 @@ void MainWindow::updateSketchView() {
         sketches.push_back(*feature.sketch);
         m_shownSketches.push_back(feature.id);
     }
+    // On a sheet shown rolled out flat: the lines it is bent along.
+    bool rolledOut = false;
+    for (const Feature& feature : m_document.features()) {
+        rolledOut = rolledOut || (feature.type == FeatureType::FlatPattern && m_document.isActive(feature.id));
+    }
+    if (rolledOut && m_activeSketch == 0) {
+        const auto drawing = ctrl3d::geom::flatPatternOf(m_document);
+        const auto frame = ctrl3d::geom::flatPatternFrame(m_document);
+        if (drawing && frame && !drawing->bendLines.empty()) {
+            ctrl3d::core::Sketch lines;
+            lines.frame = *frame;
+            for (const auto& line : drawing->bendLines) {
+                lines.lines.push_back({line[0], line[1], true});
+            }
+            sketches.push_back(std::move(lines));  // not a feature: it cannot be picked
+        }
+    }
     m_viewport->setSketches(std::move(sketches), active, std::move(highlighted));
     std::vector<ctrl3d::core::SketchFrame> planes;
     for (const Feature& feature : m_document.features()) {
@@ -2388,6 +2410,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Rib", tr("Rib")},
                      {"BaseFlange", tr("Base Flange")},
                      {"EdgeFlange", tr("Edge Flange")},
+                     {"Hem", tr("Hem")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
                      {"Thread", tr("Thread")},
@@ -2767,7 +2790,7 @@ void MainWindow::updateProperties() {
     // A length that may be zero.
     const auto gapRow = [&](const QString& label, const char* key) {
         QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, 0.0), parent, true);
-        spin->setRange(0.0, 100000.0);
+        spin->setRange(-100000.0, 100000.0);
         spin->setValue(paramOr(*feature, key, 0.0));
         m_properties->addRow(label, spin);
         const std::string name = key;
@@ -2848,6 +2871,7 @@ void MainWindow::updateProperties() {
             break;
         case FeatureType::BaseFlange: {
             numberRow(tr("Sheet thickness:"), ctrl3d::geom::kParamThickness, 2.0);
+            numberRow(tr("K-factor:"), ctrl3d::geom::kParamKFactor, 0.44, false);
             const auto drawing = ctrl3d::geom::flatPatternOf(m_document);
             if (feature->params.count(ctrl3d::geom::kParamDepth) != 0) {
                 numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
@@ -2862,17 +2886,38 @@ void MainWindow::updateProperties() {
             break;
         }
         case FeatureType::EdgeFlange:
-            numberRow(tr("Height:"), ctrl3d::geom::kParamHeight, 20.0);
-            numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 90.0, false);
-            numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
+            if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) >= 179.5) {
+                numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
+                numberRow(tr("Half the gap between the layers:"), ctrl3d::geom::kParamRadius, 0.25);
+            } else {
+                numberRow(tr("Height:"), ctrl3d::geom::kParamHeight, 20.0);
+                numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 90.0, false);
+                numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
+            }
             flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
             gapRow(tr("Gap at one end:"), ctrl3d::geom::kParamStart);
             gapRow(tr("Gap at the other end:"), ctrl3d::geom::kParamEnd);
-            note(tr("The height is measured outside, from the far face of what the wall stands on to its end."));
+            note(tr("A negative gap makes it longer than its edge."));
             break;
-        case FeatureType::FlatPattern:
+        case FeatureType::FlatPattern: {
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
+            if (const auto drawing = ctrl3d::geom::flatPatternOf(m_document); drawing && !drawing->outlines.empty()) {
+                double lowX = 1e300, highX = -1e300, lowY = 1e300, highY = -1e300;
+                for (const ctrl3d::core::Point2& p : ctrl3d::core::outline(drawing->outlines.front())) {
+                    lowX = std::min(lowX, p.x);
+                    highX = std::max(highX, p.x);
+                    lowY = std::min(lowY, p.y);
+                    highY = std::max(highY, p.y);
+                }
+                note(tr("Flat size: %1 × %2 %3").arg(Units::format(highX - lowX), Units::format(highY - lowY),
+                                                     Units::suffix()));
+                note(tr("Bends: %1, openings: %2").arg(drawing->bendLines.size()).arg(drawing->outlines.size() - 1));
+                if (drawing->missed > 0) {
+                    note(tr("Cuts that could not be laid out flat: %1").arg(drawing->missed));
+                }
+            }
             break;
+        }
         case FeatureType::Thread:
             numberRow(tr("Diameter:"), ctrl3d::geom::kParamDiameter, 8.0);
             numberRow(tr("Thread pitch:"), ctrl3d::geom::kParamPitch, 1.25);
@@ -6382,6 +6427,8 @@ bool MainWindow::askFlange(std::map<std::string, double>& params, bool bent) {
         form->addRow(tr("Bend radius:"), radius);
         depth = spin(value(ctrl3d::geom::kParamDepth, 50.0), 0.01, 100000.0);
         form->addRow(tr("Depth:"), depth);
+    }
+    {
         kFactor = new QDoubleSpinBox(&dialog);
         kFactor->setRange(0.0, 1.0);
         kFactor->setDecimals(3);
@@ -6390,6 +6437,8 @@ bool MainWindow::askFlange(std::map<std::string, double>& params, bool bent) {
         kFactor->setToolTip(tr("Where through the thickness the sheet keeps its length in a bend: "
                                "0 inside, 1 outside. About 0.44 for steel."));
         form->addRow(tr("K-factor:"), kFactor);
+    }
+    if (bent) {
         symmetric = new QCheckBox(tr("Mid plane"), &dialog);
         symmetric->setChecked(value(ctrl3d::geom::kParamSymmetric, 0.0) != 0.0);
         form->addRow(symmetric);
@@ -6405,10 +6454,10 @@ bool MainWindow::askFlange(std::map<std::string, double>& params, bool bent) {
         return false;
     }
     params[ctrl3d::geom::kParamThickness] = thickness->value();
+    params[ctrl3d::geom::kParamKFactor] = kFactor->value();
     if (bent) {
         params[ctrl3d::geom::kParamRadius] = radius->value();
         params[ctrl3d::geom::kParamDepth] = depth->value();
-        params[ctrl3d::geom::kParamKFactor] = kFactor->value();
         params[ctrl3d::geom::kParamSymmetric] = symmetric->isChecked() ? 1.0 : 0.0;
     }
     params[ctrl3d::geom::kParamFlip] = flip->isChecked() ? 1.0 : 0.0;
@@ -6486,29 +6535,20 @@ void MainWindow::addBaseFlange() {
 }
 
 // Edge flange: a wall bent up from the selected edge of a plate.
-void MainWindow::addEdgeFlange() {
+void MainWindow::addEdgeFlange(bool hem) {
     if (isAssembly() || m_activeSketch != 0) {
         return;
     }
-    // The plate: the last base flange made from a closed outline.
+    // The sheet: the base flange of the part.
     const Feature* base = nullptr;
-    const Feature* baseSketch = nullptr;
     for (const Feature& feature : m_document.features()) {
-        if (feature.type != FeatureType::BaseFlange || !m_document.isActive(feature.id)) {
-            continue;
-        }
-        const std::vector<FeatureId> used = ctrl3d::geom::sketchesOf(feature);
-        const Feature* sketch = used.empty() ? nullptr : m_document.find(used.front());
-        if (sketch != nullptr && sketch->sketch && !ctrl3d::core::findProfiles(*sketch->sketch).empty()) {
+        if (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id)) {
             base = &feature;
-            baseSketch = sketch;
         }
     }
     if (base == nullptr) {
-        statusBar()->showMessage(
-            tr("An edge flange stands on a flat plate: draw the closed outline of the plate and make it with "
-               "Base Flange first. A sheet drawn from its edge gets more walls by adding lines to its sketch."),
-            10000);
+        statusBar()->showMessage(tr("This needs a sheet: make one with Base Flange first, from the closed outline "
+                                    "of a plate or from a chain of lines, the sheet seen from its edge."), 10000);
         return;
     }
     const std::vector<int> edges = m_viewport->selectedEdges();
@@ -6520,7 +6560,6 @@ void MainWindow::addEdgeFlange() {
     }
     // Every chosen edge must be one a wall can stand on: a straight outer
     // edge of the plate, or the free end of a wall.
-    (void)baseSketch;
     const std::vector<ctrl3d::geom::SheetEdge> candidates = ctrl3d::geom::sheetEdgesOf(m_document);
     struct Picked {
         ctrl3d::geom::SheetEdge edge;
@@ -6558,40 +6597,52 @@ void MainWindow::addEdgeFlange() {
         }
     }
     if (picked.empty()) {
-        statusBar()->showMessage(tr("A wall cannot stand on the chosen edge. It can stand on a straight outer side "
-                                    "of the plate or on the long edge at the free end of another wall; not on a "
-                                    "round edge, on a hole or on the side of a wall."), 10000);
+        statusBar()->showMessage(tr("Nothing can be bent up from the chosen edge. It can be a straight outer side of "
+                                    "a plate, the edge at either end of a sheet drawn from its edge, or the long "
+                                    "edge at the free end of a wall; not a round edge, a hole or the side of a "
+                                    "wall."), 12000);
         return;
     }
     const double thickness = paramOr(*base, ctrl3d::geom::kParamThickness, 2.0);
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Edge Flange"));
+    dialog.setWindowTitle(hem ? tr("Hem") : tr("Edge Flange"));
     auto* form = new QFormLayout(&dialog);
     auto* height = new LengthSpin(&dialog);
     height->setRange(0.01, 100000.0);
-    height->setValue(QSettings().value(QStringLiteral("sheet/edgeFlangeHeight"), 20.0).toDouble());
-    form->addRow(tr("Height:"), height);
+    height->setValue(QSettings().value(hem ? QStringLiteral("sheet/hemLength") : QStringLiteral("sheet/edgeFlangeHeight"),
+                                       hem ? 10.0 : 20.0).toDouble());
+    form->addRow(hem ? tr("Length of the fold:") : tr("Height:"), height);
     auto* angle = new QDoubleSpinBox(&dialog);
-    angle->setRange(1.0, 179.0);
+    angle->setRange(1.0, 175.0);
     angle->setDecimals(2);
     angle->setValue(90.0);
-    form->addRow(tr("Angle (°):"), angle);
     auto* radius = new LengthSpin(&dialog);
-    radius->setRange(0.0, 10000.0);
-    radius->setValue(thickness);
-    form->addRow(tr("Bend radius:"), radius);
+    radius->setRange(hem ? 0.1 : 0.0, 10000.0);
+    // For a hem the field is the gap between the two layers; the bend radius is half of it.
+    radius->setValue(hem ? QSettings().value(QStringLiteral("sheet/hemGap"), 0.5).toDouble() : thickness);
+    if (hem) {
+        angle->setValue(180.0);
+        angle->hide();
+        form->addRow(tr("Gap between the layers:"), radius);
+    } else {
+        form->addRow(tr("Angle (°):"), angle);
+        form->addRow(tr("Bend radius:"), radius);
+    }
     auto* reverse = new QCheckBox(tr("To the other side"), &dialog);
     form->addRow(reverse);
     auto* gapStart = new LengthSpin(&dialog);
-    gapStart->setRange(0.0, 100000.0);
+    gapStart->setRange(-100000.0, 100000.0);
     gapStart->setValue(0.0);
     form->addRow(tr("Gap at one end:"), gapStart);
     auto* gapEnd = new LengthSpin(&dialog);
-    gapEnd->setRange(0.0, 100000.0);
+    gapEnd->setRange(-100000.0, 100000.0);
     gapEnd->setValue(0.0);
     form->addRow(tr("Gap at the other end:"), gapEnd);
-    auto* hint = new QLabel(tr("The height is measured outside, from the far face of what the wall stands on to "
-                               "its end. The gaps make the wall narrower than its edge."),
+    auto* hint = new QLabel(hem ? tr("The length is measured from the rounded edge of the fold to its end. A gap at "
+                                     "an end makes the fold shorter than its edge, a negative one longer.")
+                                : tr("The height is measured outside, from the far face of what the wall stands "
+                                     "on to its end. A gap at an end makes the wall narrower than its edge; a "
+                                     "negative gap makes it longer, to close a corner."),
                             &dialog);
     hint->setWordWrap(true);
     form->addRow(hint);
@@ -6602,7 +6653,11 @@ void MainWindow::addEdgeFlange() {
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    QSettings().setValue(QStringLiteral("sheet/edgeFlangeHeight"), height->value());
+    QSettings().setValue(hem ? QStringLiteral("sheet/hemLength") : QStringLiteral("sheet/edgeFlangeHeight"),
+                         height->value());
+    if (hem) {
+        QSettings().setValue(QStringLiteral("sheet/hemGap"), radius->value());
+    }
     FeatureId lastId = 0;
     for (const Picked& one : picked) {
         const double length = std::sqrt((one.edge.b[0] - one.edge.a[0]) * (one.edge.b[0] - one.edge.a[0]) +
@@ -6618,14 +6673,24 @@ void MainWindow::addEdgeFlange() {
                                                 {ctrl3d::geom::kParamEdgeBx, one.edge.b2.x},
                                                 {ctrl3d::geom::kParamEdgeBy, one.edge.b2.y},
                                                 {ctrl3d::geom::kParamParent, static_cast<double>(one.edge.parent)},
+                                                {ctrl3d::geom::kParamChainEnd, static_cast<double>(one.edge.chainEnd)},
                                                 {ctrl3d::geom::kParamStart, gapStart->value()},
                                                 {ctrl3d::geom::kParamEnd, gapEnd->value()},
                                                 {ctrl3d::geom::kParamSide, one.side},
                                                 {ctrl3d::geom::kParamHeight, height->value()},
-                                                {ctrl3d::geom::kParamAngle, angle->value()},
-                                                {ctrl3d::geom::kParamRadius, radius->value()},
+                                                {ctrl3d::geom::kParamAngle, hem ? 180.0 : angle->value()},
+                                                {ctrl3d::geom::kParamRadius, hem ? radius->value() / 2.0 : radius->value()},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
-        auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::EdgeFlange, "", std::move(params));
+        // A hem is an edge flange folded right back; it is named for what it is.
+        std::string name;
+        if (hem) {
+            int count = 0;
+            for (const Feature& feature : m_document.features()) {
+                count += feature.name.rfind("Hem", 0) == 0 ? 1 : 0;
+            }
+            name = "Hem" + std::to_string(count + 1);
+        }
+        auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::EdgeFlange, name, std::move(params));
         ctrl3d::core::AddFeatureCommand* added = command.get();
         m_history.execute(m_document, std::move(command));
         lastId = added->featureId();

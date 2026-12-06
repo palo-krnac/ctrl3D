@@ -132,7 +132,17 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Viac stien na jednej hrane a otvory v stenách.** Na jednej hrane môže stáť viac užších stien vedľa seba (napríklad dva jazýčky), ak sa neprekrývajú. Odobratie a Diera urobené kolmo cez rovnú časť steny sa prenesú do rozvinu aj do DXF na správne miesto; otvor, ktorý zasahuje do ohybu, program do rozvinu nedá a povie to.
 
-Obmedzenia príruby na hrane: stena sa nedá postaviť na oblú hranu, na otvor ani na bočnú hranu steny, rohy medzi susednými stenami ostávajú otvorené, bez odľahčení, a program nekontroluje, či stena po ohnutí nenarazí do iného miesta plechu.
+**Stena na konci plechu kresleného z hrany.** Aj plech zo skice L, U alebo Z dostane ďalšiu stenu Prírubou na hrane: klikni na rovnú hranu na jednom z dvoch koncov plechu (tam, kde sa reťaz čiar skice začína alebo končí). Steny, medzery aj rozvin fungujú rovnako ako pri platni.
+
+**Lem** prehne okraj plechu o 180° naspäť na seba: klikni na rovnú hranu, potom na **Lem** a zadaj dĺžku prehnutia a medzeru medzi vrstvami (najmenej 0,1 mm). Lem spevní okraj a skryje ostrú hranu; v rozvine je ako pás s čiarou ohybu.
+
+**Zatvorenie rohu.** Záporná medzera na konci spraví stenu dlhšiu než jej hrana. Tak sa dá jedna zo susedných stien predĺžiť o polomer a hrúbku a roh medzi nimi zavrieť.
+
+**K-faktor** sa zadáva aj pri platni (v dialógu Základnej príruby aj v paneli Parametre) a platí pre všetky steny na nej.
+
+**Rozvin** ukazuje na rozvinutom plechu čiary ohybov a v paneli Parametre rozmer rozvinu, počet ohybov a otvorov a počet výrezov, ktoré sa rozvinúť nedali.
+
+Čo plechy zatiaľ nevedia: stenu na oblej hrane, na otvore, na bočnej hrane steny a na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary nakreslenej na platni; automatické zrezanie alebo zatvorenie rohov a odľahčenia; presadenie, prelisy a tvarovacie nástroje; rozvin importovaného telesa. Program nekontroluje, či ohnutá stena nenarazí do iného miesta plechu, ani či sa pásy v rozvine neprekrývajú.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 

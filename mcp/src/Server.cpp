@@ -1215,8 +1215,11 @@ struct Server::Impl {
             "flange made, with a real bend of inside 'radius' (the sheet thickness by default). "
             "'a' and 'b' are the ends of the edge as [x, y] in the plate's sketch plane. Instead "
             "of them 'parent' (the feature id of an earlier edge flange) stands the wall on the "
-            "free end of that wall, for a Z, a return or a hem-like lip. 'start' and 'end' leave "
-            "gaps in mm at the two ends of the edge, for a wall narrower than it. 'height' is "
+            "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
+            "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
+            "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
+            "'angle' 180 is a hem: the sheet folded back on itself, 'radius' half the gap between "
+            "the layers (at least 0.05), 'height' the length of the fold. 'height' is "
             "measured outside, from the far face of what it stands on to the wall's end; 'angle' "
             "in degrees, 90 by default; 'down' sends the wall to the other side. The flat pattern "
             "and its DXF include the wall. Undoable.",
@@ -1227,6 +1230,7 @@ struct Server::Impl {
                           {"radius", {{"type", "number"}}},
                           {"down", {{"type", "boolean"}}},
                           {"parent", {{"type", "integer"}}},
+                          {"sheet_end", {{"type", "integer"}}},
                           {"start", {{"type", "number"}}},
                           {"end", {{"type", "number"}}}},
                          {"height"}),
@@ -1245,6 +1249,12 @@ struct Server::Impl {
                         throw ToolError("'parent' must be an edge flange");
                     }
                     params[geom::kParamParent] = static_cast<double>(parent.id);
+                } else if (args.contains("sheet_end") && args["sheet_end"].is_number_integer()) {
+                    const int which = args["sheet_end"].get<int>();
+                    if (which != 1 && which != 2) {
+                        throw ParamError("'sheet_end' is 1 (where the sheet's sketch starts) or 2 (where it ends)");
+                    }
+                    params[geom::kParamChainEnd] = static_cast<double>(which);
                 } else {
                     const std::array<double, 2> a = point("a"), b = point("b");
                     params[geom::kParamEdgeAx] = a[0];

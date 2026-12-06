@@ -5,6 +5,9 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: Lem.** Prehnutie okraja o 180° naspäť na seba, s dĺžkou a medzerou medzi vrstvami; v rozvine aj DXF.
+- **Plechy: steny na koncoch plechu kresleného z hrany** (L, U, Z), vrátane medzier, stien na stenách, otvorov a rozvinu.
+- **Plechy: zatvorenie rohu** zápornou medzerou (stena dlhšia než hrana); K-faktor aj pri platni; rozvinutý plech ukazuje čiary ohybov a panel jeho rozmer, počet ohybov a otvorov. MCP `edge_flange`: `sheet_end`, `angle` 180.
 - **Plechy: otvory v stenách v rozvine, viac stien na hrane.** Odobratie a Diera kolmo cez rovnú časť steny sú v rozvine aj v DXF; na jednej hrane môže stáť viac užších stien vedľa seba.
 - **Plechy: stena na stene a užšia stena.** Príruba na hrane sa dá postaviť na voľný koniec inej steny (tvar Z, vrátený okraj) a medzerami na koncoch zúžiť na časť hrany. Rozvin a DXF s tým počítajú. MCP `edge_flange` s `parent`, `start`, `end`.
 - **Plechy: Príruba na hrane.** Stena so skutočným ohybom na rovnej hrane platne: výška, uhol, polomer ohybu, smer. Rozvin a DXF ju obsahujú aj s čiarou ohybu. Doteraz sa stena k platni dala pridať len druhou základnou prírubou, čo dalo ostrý roh bez ohybu. MCP: `edge_flange`.
