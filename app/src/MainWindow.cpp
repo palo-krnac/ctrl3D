@@ -3777,6 +3777,29 @@ void MainWindow::dragComponent(const QVector3D& offset) {
     if (!isAssembly() || m_pendingMate.active || m_pendingJoint.active) {
         return;
     }
+    if (m_reachTip != 0) {
+        const QVector3D target = m_dragGrab + offset;
+        ctrl3d::core::reachPoint(m_reachJoints, m_document.components(), m_reachTip, m_reachLocal,
+                                 {static_cast<double>(target.x()), static_cast<double>(target.y()),
+                                  static_cast<double>(target.z())},
+                                 0.02, 40);
+        previewJoints(std::vector<ctrl3d::core::Joint>(m_reachJoints));
+        // The slider on show follows its joint.
+        if (m_jointSlider) {
+            for (const ctrl3d::core::Joint& joint : m_reachJoints) {
+                const double low = std::min(joint.low, joint.high), high = std::max(joint.low, joint.high);
+                if (joint.id == m_jointSlider->property("joint").toULongLong() && high > low) {
+                    const QSignalBlocker quiet(m_jointSlider);
+                    m_jointSlider->setValue(static_cast<int>(std::lround((joint.value - low) / (high - low) * 1000.0)));
+                    if (m_jointSpin) {
+                        const QSignalBlocker quietSpin(m_jointSpin);
+                        m_jointSpin->setValue(joint.value);
+                    }
+                }
+            }
+        }
+        return;
+    }
     if (m_draggedJoint != 0) {
         dragJoint(offset);
         return;
@@ -3789,6 +3812,23 @@ void MainWindow::dragComponent(const QVector3D& offset) {
         const ctrl3d::core::Component* component =
             m_document.findComponent(m_faceComponent[static_cast<std::size_t>(face)]);
         if (component == nullptr) {
+            return;
+        }
+        // A link of an arm takes the whole arm along: the joints above it are
+        // solved so that the grabbed point follows the cursor. With Ctrl
+        // held, only the link's own joint moves.
+        if (m_reachTip == 0 && ctrl3d::core::jointChainLength(m_document.joints(), component->id) >= 2 &&
+            !QApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
+            stopJointPlay();
+            m_reachTip = component->id;
+            m_dragGrab = m_viewport->pickedPoint();
+            m_reachLocal = component->placement.inverse().apply(
+                {static_cast<double>(m_dragGrab.x()), static_cast<double>(m_dragGrab.y()),
+                 static_cast<double>(m_dragGrab.z())});
+            m_reachJoints = m_document.joints();
+        }
+        if (m_reachTip != 0) {
+            dragComponent(offset);
             return;
         }
         // A component on a joint is moved by moving the joint.
@@ -3911,6 +3951,15 @@ bool MainWindow::dragJoint(const QVector3D& offset) {
 }
 
 void MainWindow::finishComponentDrag() {
+    if (m_reachTip != 0) {
+        m_reachTip = 0;
+        std::vector<ctrl3d::core::Joint> joints = std::move(m_reachJoints);
+        m_reachJoints.clear();
+        if (!(joints == m_document.joints())) {
+            execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Move arm"));
+        }
+        return;
+    }
     if (m_draggedJoint != 0) {
         const ctrl3d::core::JointId id = m_draggedJoint;
         m_draggedJoint = 0;

@@ -141,6 +141,20 @@ Joint makeJoint(Joint::Type type, const Component& base, const Component& moving
 // is left out.
 void applyJoints(std::vector<Component>& components, const std::vector<Joint>& joints);
 
+// Inverse kinematics: changes the values of the joints that carry 'tip' (its
+// own joint and those of the bases up the chain) so that the point 'local'
+// of that component comes to 'target' in the assembly, as near as the
+// limits and the reach of the chain allow. Each joint in turn is moved to
+// bring the point closest, from the tip towards the foot, round after
+// round. Returns the distance that is left; 'joints' start from the values
+// they have, so a small move of the target gives a small move of the arm.
+double reachPoint(std::vector<Joint>& joints, const std::vector<Component>& components, ComponentId tip,
+                  const std::array<double, 3>& local, const std::array<double, 3>& target,
+                  double tolerance = 0.01, int rounds = 80);
+
+// How many joints carry a component: the length of the chain above it.
+std::size_t jointChainLength(const std::vector<Joint>& joints, ComponentId tip);
+
 using PoseId = std::uint64_t;
 
 // A pose: the values of the joints at one moment, kept by name. Poses in a
