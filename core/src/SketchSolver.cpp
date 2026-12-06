@@ -164,6 +164,9 @@ bool evaluate(const Sketch& sketch, const System& system, const std::vector<doub
     rows.clear();
     for (std::size_t c = 0; c < sketch.constraints.size(); ++c) {
         const SketchConstraint& constraint = sketch.constraints[c];
+        if (constraint.isDimension() && constraint.driven) {
+            continue;  // it only reports, it holds nothing
+        }
         Row row;
         const bool onLine = constraint.entity >= 0 &&
                             constraint.entity < static_cast<int>(sketch.lines.size());
@@ -759,6 +762,14 @@ bool angleLines(const Sketch& sketch, const SketchConstraint& dimension, SketchL
     return false;
 }
 
+void updateDriven(Sketch& sketch) {
+    for (SketchConstraint& constraint : sketch.constraints) {
+        if (constraint.isDimension() && constraint.driven) {
+            constraint.value = measure(sketch, constraint);
+        }
+    }
+}
+
 void scaleSketch(Sketch& sketch, double factor) {
     const auto scale = [factor](Point2& p) {
         p.x *= factor;
@@ -875,7 +886,7 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
         return true;
     }
     for (const SketchConstraint& constraint : sketch.constraints) {
-        if (constraint.isDimension() && constraint.value <= 0.0) {
+        if (constraint.isDimension() && !constraint.driven && constraint.value <= 0.0) {
             return false;
         }
     }
@@ -976,6 +987,7 @@ bool solveWith(Sketch& sketch, double tolerance, const Pins* pins) {
         sketch.arcs[i].a = point(system.arcStart[i]);
         sketch.arcs[i].b = point(system.arcEnd[i]);
     }
+    updateDriven(sketch);
     return true;
 }
 
@@ -1177,6 +1189,15 @@ bool dragCircle(Sketch& sketch, int circle, double radius) {
     }
     sketch = std::move(moved);
     return true;
+}
+
+bool takesFreedom(const Sketch& sketch, const SketchConstraint& dimension) {
+    Sketch with = sketch;
+    SketchConstraint driving = dimension;
+    driving.driven = false;
+    with.constraints.push_back(driving);
+    const SketchState after = analyze(with);
+    return after.valid && after.freedom < analyze(sketch).freedom;
 }
 
 }  // namespace ctrl3d::core

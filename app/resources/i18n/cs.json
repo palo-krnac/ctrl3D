@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Skica: některá kóta nebo vazba je poškozená",
  "Sketch fully defined": "Skica je plně určená",
  "Sketch under defined: %1 free": "Skica není určená: volné %1",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, kterou drží kóty a vazby, je nakreslena tmavě; co se ještě může hýbat, je modré. Okótuj ji od počátku nebo od modelu, dokud nic modrého nezbude."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometrie, kterou drží kóty a vazby, je nakreslena tmavě; co se ještě může hýbat, je modré. Okótuj ji od počátku nebo od modelu, dokud nic modrého nezbude.",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Tohle už určují jiné kóty a vazby: kóta byla přidána jako řízená (v závorce), která rozměr jen ukazuje.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Řízená kóta rozměr jen ukazuje. Změň kóty, které ho určují, nebo v panelu Parametry zruš volbu Řízená.",
+ "Driven (only shows the size)": "Řízená (jen ukazuje rozměr)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Tento rozměr už určují jiné kóty a vazby, proto kóta zůstává řízená. Nejprve některou z nich odstraň."
 }
