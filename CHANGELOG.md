@@ -5,7 +5,11 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
-- **Pohyb v zostave: kĺby.** Na karte Zostava pribudli **Otočný kĺb** a **Posuvný kĺb**: klik na plochu komponentu, ktorý stojí (valcová dá os, rovinná priamku cez svoj stred), a na komponent, ktorý sa hýbe. V paneli Parametre má kĺb posúvač, presnú hodnotu, medze a **Prehrať**; model sa hýbe naživo a krok späť vráti celé potiahnutie. Kĺby za sebou tvoria rameno: čo visí na článku, ide s ním. Ukladajú sa so zostavou.
+- **Pózy a prehratie pohybu.** **Uložiť pózu** si zapamätá hodnoty kĺbov; pózy za sebou tvoria pohyb, ktorý **Prehrať pohyb** prejde od prvej po poslednú (každá póza má čas na dosiahnutie). Póza sa dá premenovať, prejsť do nej, prepísať terajšími hodnotami a zmazať. Ukladajú sa so zostavou.
+- Komponent na kĺbe sa dá ťahať myšou priamo na modeli: kĺb ide za kurzorom po svoje medze.
+- Kĺby a pózy majú vlastnú kartu **Pohyb**; karta Zostava sa znova zmestí do okna.
+- MCP: `save_pose`, `go_to_pose`, `remove_pose`.
+- **Pohyb v zostave: kĺby.** Pribudli **Otočný kĺb** a **Posuvný kĺb**: klik na plochu komponentu, ktorý stojí (valcová dá os, rovinná priamku cez svoj stred), a na komponent, ktorý sa hýbe. V paneli Parametre má kĺb posúvač, presnú hodnotu, medze a **Prehrať**; model sa hýbe naživo a krok späť vráti celé potiahnutie. Kĺby za sebou tvoria rameno: čo visí na článku, ide s ním. Ukladajú sa so zostavou.
 - MCP: `add_joint`, `set_joints` a `remove_joint`; stav dokumentu vracia aj kĺby, takže program zvonka vie rameno postaviť a nastaviť mu pózu jedným volaním.
 - Knižnica má rozbaľovacie skupiny: kliknutím na nadpis sa skupina zbalí alebo rozbalí a program si pamätá, ktoré boli otvorené.
 - Knižnica je rozdelená na kapitoly: **Spojovací materiál** (skrutky, matice, podložky, kolíky a perá, poistné krúžky), **Ložiská a jednotky**, **Konštrukčné profily** a **Pohony**; pod nimi Moje diely.
