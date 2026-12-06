@@ -31,22 +31,28 @@ std::size_t faceCount(const Mesh& mesh) {
 }
 
 // Appends 'part', moved by 'placement', to 'whole'.
-void append(Mesh& whole, const Mesh& part, const core::Transform& placement,
+void append(Mesh& whole, const Mesh& part, std::size_t faces, const core::Transform& placement,
             std::uint32_t color, std::size_t firstFace) {
     const auto base = static_cast<std::uint32_t>(whole.positions.size() / 3);
-    for (std::size_t i = 0; i + 2 < part.positions.size(); i += 3) {
+    const std::size_t firstPosition = whole.positions.size();
+    whole.positions.resize(firstPosition + part.positions.size() / 3 * 3);
+    float* target = whole.positions.data() + firstPosition;
+    for (std::size_t i = 0; i + 2 < part.positions.size(); i += 3, target += 3) {
         const auto p = placement.apply({part.positions[i], part.positions[i + 1], part.positions[i + 2]});
-        whole.positions.push_back(static_cast<float>(p[0]));
-        whole.positions.push_back(static_cast<float>(p[1]));
-        whole.positions.push_back(static_cast<float>(p[2]));
+        target[0] = static_cast<float>(p[0]);
+        target[1] = static_cast<float>(p[1]);
+        target[2] = static_cast<float>(p[2]);
     }
-    for (const std::uint32_t index : part.indices) {
-        whole.indices.push_back(base + index);
+    const std::size_t firstIndex = whole.indices.size();
+    whole.indices.resize(firstIndex + part.indices.size());
+    for (std::size_t i = 0; i < part.indices.size(); ++i) {
+        whole.indices[firstIndex + i] = base + part.indices[i];
     }
-    for (const std::uint32_t face : part.triangleFace) {
-        whole.triangleFace.push_back(static_cast<std::uint32_t>(firstFace) + face);
+    const std::size_t firstTriangle = whole.triangleFace.size();
+    whole.triangleFace.resize(firstTriangle + part.triangleFace.size());
+    for (std::size_t i = 0; i < part.triangleFace.size(); ++i) {
+        whole.triangleFace[firstTriangle + i] = static_cast<std::uint32_t>(firstFace) + part.triangleFace[i];
     }
-    const std::size_t faces = faceCount(part);
     whole.faceColor.resize(firstFace + faces, 0);
     for (std::size_t face = 0; face < faces; ++face) {
         const std::uint32_t own = face < part.faceColor.size() ? part.faceColor[face] : 0;
@@ -305,6 +311,7 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             loaded.error = path + ": this kind of file cannot be placed in an assembly";
             break;
     }
+    loaded.faces = faceCount(loaded.mesh);
     return m_sources[path] = std::move(loaded);
 }
 
@@ -312,8 +319,8 @@ void AssemblyBuilder::place(const core::Document& assembly, const core::Transfor
                             core::ComponentId topLevel, std::uint32_t inheritedColor,
                             const MeshQuality& quality, int depth, AssemblyResult& result) {
     for (const core::Component& component : assembly.components()) {
-        // Copy: loading another file may move the cache entries.
-        const Source loaded = source(component.path, quality, depth);
+        // The entries of the cache stay where they are when another file is loaded.
+        const Source& loaded = source(component.path, quality, depth);
         if (!loaded.error.empty()) {
             result.errors.push_back(loaded.error);
         }
@@ -322,10 +329,13 @@ void AssemblyBuilder::place(const core::Document& assembly, const core::Transfor
         if (component.hidden || loaded.mesh.indices.empty()) {
             continue;
         }
-        const std::size_t firstFace = faceCount(result.mesh);
+        // Every face so far has an entry in the colours, so their number is
+        // the number of faces: counting them through the triangles for every
+        // component would take the square of the size of a large assembly.
+        const std::size_t firstFace = result.mesh.faceColor.size();
         const std::uint32_t color = inheritedColor != 0 ? inheritedColor : component.color;
-        append(result.mesh, loaded.mesh, parent * component.placement, color, firstFace);
-        result.faceComponent.resize(faceCount(result.mesh),
+        append(result.mesh, loaded.mesh, loaded.faces, parent * component.placement, color, firstFace);
+        result.faceComponent.resize(result.mesh.faceColor.size(),
                                     topLevel != 0 ? topLevel : component.id);
     }
 }

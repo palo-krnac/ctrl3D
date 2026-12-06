@@ -48,6 +48,7 @@ public:
 private:
     struct Source {
         Mesh mesh;
+        std::size_t faces = 0;  // of the mesh
         Shape shape;  // the exact solid; a sub-assembly's solids side by side
         double volume = 0.0;
         double massGrams = 0.0;

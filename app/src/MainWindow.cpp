@@ -1272,7 +1272,7 @@ void MainWindow::rebuildModel(bool fit) {
         m_faceComponent = std::move(built.faceComponent);
         m_assemblyVolume = built.volume;
         m_assemblyMass = built.massGrams;
-        m_viewport->setMesh(built.mesh, fit);
+        m_viewport->setMesh(std::move(built.mesh), fit);
         if (!built.errors.empty()) {
             statusBar()->showMessage(
                 tr("Assembly: %1").arg(QString::fromStdString(built.errors.front())), 8000);
@@ -1305,7 +1305,7 @@ void MainWindow::rebuildModel(bool fit) {
             }
         }
     }
-    m_viewport->setMesh(mesh, fit);
+    m_viewport->setMesh(std::move(mesh), fit);
     if (!built.errors.empty()) {
         statusBar()->showMessage(
             tr("Rebuild: %1").arg(QString::fromStdString(built.errors.front())), 8000);
