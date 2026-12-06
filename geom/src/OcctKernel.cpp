@@ -7,6 +7,7 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -801,6 +802,39 @@ public:
         } catch (const Standard_Failure&) {
         }
         return result;
+    }
+
+    Shape pieceAt(const Shape& shape, const std::array<double, 3>& point) override {
+        if (shape.isNull()) {
+            return {};
+        }
+        try {
+            const gp_Pnt where(point[0], point[1], point[2]);
+            for (TopExp_Explorer solids(unwrap(shape), TopAbs_SOLID); solids.More(); solids.Next()) {
+                BRepClass3d_SolidClassifier classifier(solids.Current(), where, 1e-6);
+                if (classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON) {
+                    return wrap(solids.Current(), colorsOf(shape));
+                }
+            }
+        } catch (const Standard_Failure&) {
+        }
+        return {};
+    }
+
+    double extent(const Shape& shape) override {
+        if (shape.isNull()) {
+            return 0.0;
+        }
+        try {
+            Bnd_Box box;
+            BRepBndLib::Add(unwrap(shape), box);
+            if (box.IsVoid()) {
+                return 0.0;
+            }
+            return box.CornerMin().Distance(box.CornerMax());
+        } catch (const Standard_Failure&) {
+            return 0.0;
+        }
     }
 
     double volume(const Shape& shape) override {

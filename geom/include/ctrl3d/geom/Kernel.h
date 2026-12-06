@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -116,6 +117,13 @@ public:
     // that stands square on the neutral one. Null shape on failure.
     virtual Shape draft(const Shape& shape, const std::vector<int>& faces, int neutral,
                         double angle) = 0;
+    // Of a shape made of several separate solids, the one that the point
+    // lies in or on. Null when there is none.
+    virtual Shape pieceAt(const Shape& /*shape*/, const std::array<double, 3>& /*point*/) {
+        return {};
+    }
+    // The diagonal of the box around a shape, mm; 0 for a null shape.
+    virtual double extent(const Shape& /*shape*/) { return 0.0; }
     // Volume in cubic millimetres; 0 for a null shape.
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;
