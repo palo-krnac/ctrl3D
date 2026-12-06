@@ -521,5 +521,9 @@
  "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Eine dünne Wand von der offenen Linie einer Skizze bis zum Körper: die freie Kante der Rippe zeichnen, dann ihre Dicke eingeben",
  "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Eine Rippe braucht eine Skizze mit einer offenen Linie (oder Linienkette): die freie Kante der Rippe, von einer Wand des Körpers zur anderen gezeichnet.",
  "Thickness (mm):": "Dicke (mm):",
- "Fill to the other side of the line": "Zur anderen Seite der Linie füllen"
+ "Fill to the other side of the line": "Zur anderen Seite der Linie füllen",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Das ist durch andere Maße und Beziehungen bereits bestimmt: Das Maß wurde als gesteuertes Maß (in Klammern) hinzugefügt, das die Größe nur anzeigt.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Ein gesteuertes Maß zeigt die Größe nur an. Die Maße ändern, die es bestimmen, oder im Bereich Parameter die Option Gesteuert abwählen.",
+ "Driven (only shows the size)": "Gesteuert (zeigt nur die Größe)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Andere Maße und Beziehungen bestimmen diese Größe bereits, daher bleibt das Maß gesteuert. Zuerst eines davon entfernen."
 }
