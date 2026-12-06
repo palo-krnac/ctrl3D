@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <thread>
 
 namespace ctrl3d::view {
 namespace {
@@ -70,7 +71,95 @@ bool visible(const Frame& frame, const Camera& camera, int px, int py, float z) 
     return z + edgeBias(camera) >= frame.depth[index];
 }
 
+// Depth and face id of the triangles 'from' to 'to' where they cover the frame.
+void rasterIds(const geom::Mesh& mesh, const Camera& camera, std::size_t from, std::size_t to, Frame& frame) {
+    const float right = static_cast<float>(frame.width), bottom = static_cast<float>(frame.height);
+    for (std::size_t t = from * 3; t < to * 3 && t + 2 < mesh.indices.size(); t += 3) {
+        const Vec3 a = camera.toView(vertex(mesh, mesh.indices[t]));
+        const Vec3 b = camera.toView(vertex(mesh, mesh.indices[t + 1]));
+        const Vec3 c = camera.toView(vertex(mesh, mesh.indices[t + 2]));
+        const float ax = camera.cx + a.x * camera.scale, bx = camera.cx + b.x * camera.scale;
+        const float cx = camera.cx + c.x * camera.scale;
+        if (std::max({ax, bx, cx}) < 0.0f || std::min({ax, bx, cx}) > right) {
+            continue;
+        }
+        const float ay = camera.cy - a.y * camera.scale, by = camera.cy - b.y * camera.scale;
+        const float cy = camera.cy - c.y * camera.scale;
+        if (std::max({ay, by, cy}) < 0.0f || std::min({ay, by, cy}) > bottom) {
+            continue;
+        }
+        const float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        if (std::abs(area) < 1e-6f) {
+            continue;
+        }
+        const int faceId = t / 3 < mesh.triangleFace.size() ? static_cast<int>(mesh.triangleFace[t / 3]) : 0;
+        const int x0 = std::max(0, static_cast<int>(std::floor(std::min({ax, bx, cx}))));
+        const int x1 = std::min(frame.width - 1, static_cast<int>(std::ceil(std::max({ax, bx, cx}))));
+        const int y0 = std::max(0, static_cast<int>(std::floor(std::min({ay, by, cy}))));
+        const int y1 = std::min(frame.height - 1, static_cast<int>(std::ceil(std::max({ay, by, cy}))));
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                const float px = static_cast<float>(x) + 0.5f;
+                const float py = static_cast<float>(y) + 0.5f;
+                const float w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area;
+                const float w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area;
+                const float w2 = 1.0f - w0 - w1;
+                if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) {
+                    continue;
+                }
+                const float z = w0 * a.z + w1 * b.z + w2 * c.z;
+                const std::size_t index = static_cast<std::size_t>(y) * frame.width + x;
+                if (z > frame.depth[index]) {
+                    frame.depth[index] = z;
+                    frame.face[index] = faceId;
+                }
+            }
+        }
+    }
+}
+
 }  // namespace
+
+PickWindow renderPickWindow(const geom::Mesh& mesh, const Camera& camera, float x, float y, int half,
+                            Frame& frame) {
+    PickWindow window;
+    window.shiftX = std::floor(x) - static_cast<float>(half);
+    window.shiftY = std::floor(y) - static_cast<float>(half);
+    window.camera = camera;
+    window.camera.cx -= window.shiftX;
+    window.camera.cy -= window.shiftY;
+    const int size = 2 * half + 1;
+    frame.reset(size, size, 0);
+
+    const std::size_t triangles = mesh.indices.size() / 3;
+    const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+    const std::size_t workers = triangles < 200000 ? 1 : std::min<std::size_t>(cores, 16);
+    if (workers == 1) {
+        rasterIds(mesh, window.camera, 0, triangles, frame);
+        return window;
+    }
+    // Every thread fills a square of its own; the nearest surface wins.
+    std::vector<Frame> parts(workers);
+    std::vector<std::thread> threads;
+    for (std::size_t i = 0; i < workers; ++i) {
+        parts[i].reset(size, size, 0);
+        threads.emplace_back([&, i] {
+            rasterIds(mesh, window.camera, triangles * i / workers, triangles * (i + 1) / workers, parts[i]);
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    for (const Frame& part : parts) {
+        for (std::size_t i = 0; i < frame.depth.size(); ++i) {
+            if (part.depth[i] > frame.depth[i]) {
+                frame.depth[i] = part.depth[i];
+                frame.face[i] = part.face[i];
+            }
+        }
+    }
+    return window;
+}
 
 Vec3 Camera::toView(const Vec3& p) const {
     return {rotation[0] * p.x + rotation[1] * p.y + rotation[2] * p.z,
@@ -235,14 +324,35 @@ int pickEdge(const geom::Mesh& mesh, const Camera& camera, const Frame& frame, f
              float radius) {
     int best = -1;
     float bestDistance = radius * radius;
-    walkEdges(mesh, camera, [&](int edge, float ex, float ey, float z) {
-        const float distance = (ex - x) * (ex - x) + (ey - y) * (ey - y);
-        if (distance <= bestDistance &&
-            visible(frame, camera, static_cast<int>(std::floor(ex)), static_cast<int>(std::floor(ey)), z)) {
-            bestDistance = distance;
-            best = edge;
+    for (std::size_t edge = 0; edge < mesh.edges.size(); ++edge) {
+        const std::vector<float>& line = mesh.edges[edge];
+        for (std::size_t i = 0; i + 5 < line.size(); i += 3) {
+            const Vec3 a = camera.toView({line[i], line[i + 1], line[i + 2]});
+            const Vec3 b = camera.toView({line[i + 3], line[i + 4], line[i + 5]});
+            const float ax = camera.cx + a.x * camera.scale, bx = camera.cx + b.x * camera.scale;
+            // A piece that passes further than the radius cannot be the one.
+            if (std::max(ax, bx) < x - radius || std::min(ax, bx) > x + radius) {
+                continue;
+            }
+            const float ay = camera.cy - a.y * camera.scale, by = camera.cy - b.y * camera.scale;
+            if (std::max(ay, by) < y - radius || std::min(ay, by) > y + radius) {
+                continue;
+            }
+            const int steps =
+                std::max(1, static_cast<int>(std::ceil(std::max(std::abs(bx - ax), std::abs(by - ay)))));
+            for (int s = 0; s <= steps; ++s) {
+                const float t = static_cast<float>(s) / static_cast<float>(steps);
+                const float ex = ax + (bx - ax) * t, ey = ay + (by - ay) * t;
+                const float distance = (ex - x) * (ex - x) + (ey - y) * (ey - y);
+                if (distance <= bestDistance &&
+                    visible(frame, camera, static_cast<int>(std::floor(ex)), static_cast<int>(std::floor(ey)),
+                            a.z + (b.z - a.z) * t)) {
+                    bestDistance = distance;
+                    best = static_cast<int>(edge);
+                }
+            }
         }
-    });
+    }
     return best;
 }
 

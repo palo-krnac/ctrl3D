@@ -1461,17 +1461,11 @@ std::optional<ctrl3d::geom::MeasureTarget> Viewport::measureTargetAt(const QPoin
     if (m_mesh.empty()) {
         return std::nullopt;
     }
-    if (m_fast || m_frameDirty) {
-        // Pick against a full quality picture of the current view.
-        m_fast = false;
-        renderFrame();
-        m_frameDirty = false;
-        update();
-    }
-    const float factor = m_frameFactor;
-    const ctrl3d::view::Camera cam = camera(factor);
-    const float fx = static_cast<float>(pos.x()) * factor;
-    const float fy = static_cast<float>(pos.y()) * factor;
+    const PickView view = pickView(pos);
+    const float factor = view.factor;
+    const ctrl3d::view::Camera& cam = view.camera;
+    const ctrl3d::view::Frame& frame = *view.frame;
+    const float fx = view.x, fy = view.y;
 
     // A corner first: the end of an edge near the cursor, where an edge shows.
     double best = kSnapPixels;
@@ -1497,18 +1491,18 @@ std::optional<ctrl3d::geom::MeasureTarget> Viewport::measureTargetAt(const QPoin
     }
     if (corner) {
         const QPointF screen = project(*corner);
-        if (ctrl3d::view::pickEdge(m_mesh, cam, m_frame, static_cast<float>(screen.x()) * factor,
-                                   static_cast<float>(screen.y()) * factor, 3.0f * factor) >= 0) {
+        if (ctrl3d::view::pickEdge(m_mesh, cam, frame, static_cast<float>(screen.x()) * factor - view.shiftX,
+                                   static_cast<float>(screen.y()) * factor - view.shiftY, 3.0f * factor) >= 0) {
             return MeasureTarget{MeasureTarget::Kind::Vertex, -1,
                                  {corner->x(), corner->y(), corner->z()}};
         }
     }
-    const int edge = ctrl3d::view::pickEdge(m_mesh, cam, m_frame, fx, fy,
+    const int edge = ctrl3d::view::pickEdge(m_mesh, cam, frame, fx, fy,
                                             static_cast<float>(kHitPixels) * factor);
     if (edge >= 0) {
         return MeasureTarget{MeasureTarget::Kind::Edge, edge, {0, 0, 0}};
     }
-    const int face = ctrl3d::view::pickFace(m_frame, static_cast<int>(fx), static_cast<int>(fy));
+    const int face = ctrl3d::view::pickFace(frame, static_cast<int>(fx), static_cast<int>(fy));
     if (face >= 0) {
         return MeasureTarget{MeasureTarget::Kind::Face, face, {0, 0, 0}};
     }
@@ -1683,6 +1677,41 @@ void Viewport::drawMeasurements(QPainter& painter) const {
 // ---------------------------------------------------------------------------
 // Selection outside a sketch
 
+// The depth and face picture a pick at 'pos' reads. Where the software
+// renderer draws the window that is its own frame, brought up to date. Where
+// the graphics card draws, only a small square round the cursor is worked
+// out: drawing all of a model of millions of triangles for one click would
+// stall the program.
+Viewport::PickView Viewport::pickView(const QPointF& pos) {
+    PickView view;
+    if (m_gpu) {
+        const ctrl3d::view::Camera whole = camera(1.0f);
+        const int half = static_cast<int>(std::ceil(kSnapPixels + kHitPixels)) + 2;
+        const ctrl3d::view::PickWindow window = ctrl3d::view::renderPickWindow(
+            m_mesh, whole, static_cast<float>(pos.x()), static_cast<float>(pos.y()), half, m_pickFrame);
+        view.frame = &m_pickFrame;
+        view.camera = window.camera;
+        view.shiftX = window.shiftX;
+        view.shiftY = window.shiftY;
+        view.x = static_cast<float>(pos.x()) - window.shiftX;
+        view.y = static_cast<float>(pos.y()) - window.shiftY;
+        return view;
+    }
+    if (m_fast || m_frameDirty) {
+        // Pick against a full quality picture of the current view.
+        m_fast = false;
+        renderFrame();
+        m_frameDirty = false;
+        update();
+    }
+    view.factor = m_frameFactor;
+    view.frame = &m_frame;
+    view.camera = camera(view.factor);
+    view.x = static_cast<float>(pos.x()) * view.factor;
+    view.y = static_cast<float>(pos.y()) * view.factor;
+    return view;
+}
+
 void Viewport::pick(const QPointF& pos, bool add) {
     // A sketch under the cursor wins over the body behind it.
     for (int i = static_cast<int>(m_sketches.size()) - 1; i >= 0; --i) {
@@ -1695,18 +1724,11 @@ void Viewport::pick(const QPointF& pos, bool add) {
         }
     }
 
-    if (m_fast || m_frameDirty) {
-        // Pick against a full quality picture of the current view.
-        m_fast = false;
-        renderFrame();
-        m_frameDirty = false;
-        update();
-    }
-    const float factor = m_frameFactor;
-    const ctrl3d::view::Camera cam = camera(factor);
-    const float fx = static_cast<float>(pos.x()) * factor;
-    const float fy = static_cast<float>(pos.y()) * factor;
-    const int edge = ctrl3d::view::pickEdge(m_mesh, cam, m_frame, fx, fy,
+    const PickView view = pickView(pos);
+    const float factor = view.factor;
+    const ctrl3d::view::Camera& cam = view.camera;
+    const float fx = view.x, fy = view.y;
+    const int edge = ctrl3d::view::pickEdge(m_mesh, cam, *view.frame, fx, fy,
                                             static_cast<float>(kHitPixels) * factor);
     if (edge >= 0) {
         const auto it = std::find(m_selectedEdges.begin(), m_selectedEdges.end(), edge);
@@ -1719,7 +1741,7 @@ void Viewport::pick(const QPointF& pos, bool add) {
         }
         m_selectedFace = -1;
     } else {
-        m_selectedFace = ctrl3d::view::pickFace(m_frame, static_cast<int>(fx), static_cast<int>(fy));
+        m_selectedFace = ctrl3d::view::pickFace(*view.frame, static_cast<int>(fx), static_cast<int>(fy));
         if (!add) {
             m_selectedEdges.clear();
         }
@@ -1962,8 +1984,9 @@ void Viewport::initializeGL() {
         return;  // the software renderer takes over
     }
     m_faceBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+    m_tintBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
     m_lineBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
-    if (!m_faceBuffer.create() || !m_lineBuffer.create()) {
+    if (!m_faceBuffer.create() || !m_lineBuffer.create() || !m_tintBuffer.create()) {
         return;
     }
     if (m_vertexArray.isCreated()) {
@@ -1980,8 +2003,8 @@ void Viewport::initializeGL() {
 // Rebuilds the vertex buffers when the mesh, the selection or the theme changed.
 void Viewport::uploadMesh() {
     const bool dark = Theme::mode() == Theme::Mode::Dark;
-    if (m_uploaded.meshVersion == m_meshVersion && m_uploaded.selectedFace == m_selectedFace &&
-        m_uploaded.markedFaces == m_markedFaces && m_uploaded.dark == dark) {
+    const bool sameBody = m_uploaded.meshVersion == m_meshVersion && m_uploaded.dark == dark;
+    if (sameBody && m_uploaded.selectedFace == m_selectedFace && m_uploaded.markedFaces == m_markedFaces) {
         return;
     }
     const std::uint32_t solidDark = dark ? 0xFF4A4A4A : 0xFF7A7A7A;
@@ -1996,25 +2019,23 @@ void Viewport::uploadMesh() {
             marked[static_cast<std::size_t>(face)] = true;
         }
     }
+    const auto tintOf = [&](std::size_t face) {
+        if (static_cast<int>(face) == m_selectedFace) {
+            return 0.65f;
+        }
+        return face < marked.size() && marked[face] ? 0.4f : 0.0f;
+    };
 
+    // The three corners of a triangle, in the colours of its face mixed
+    // with the selection colour by 'tint'.
     const std::size_t triangles = m_mesh.indices.size() / 3;
-    std::vector<FaceVertex> vertices;
-    vertices.reserve(triangles * 3);
-    QVector3D low(1e30f, 1e30f, 1e30f), high(-1e30f, -1e30f, -1e30f);
-    for (std::size_t t = 0; t < triangles; ++t) {
-        const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
+    const auto add = [&](std::vector<FaceVertex>& vertices, std::size_t t, std::size_t face, float tint) {
         // Colours for a facet turned away from the light and one turned to it.
         std::uint32_t darkColor = solidDark, lightColor = solidLight;
         const std::uint32_t own = face < m_mesh.faceColor.size() ? m_mesh.faceColor[face] : 0;
         if (own != 0) {
             darkColor = mixColor(0xFF000000u, own, 0.35f);
             lightColor = own | 0xFF000000u;
-        }
-        float tint = 0.0f;
-        if (static_cast<int>(face) == m_selectedFace) {
-            tint = 0.65f;
-        } else if (face < marked.size() && marked[face]) {
-            tint = 0.4f;
         }
         if (tint > 0.0f) {
             darkColor = mixColor(darkColor, selection, tint);
@@ -2029,9 +2050,6 @@ void Viewport::uploadMesh() {
             for (int axis = 0; axis < 3; ++axis) {
                 vertex.position[axis] = m_mesh.positions[v + static_cast<std::size_t>(axis)];
             }
-            const QVector3D p(vertex.position[0], vertex.position[1], vertex.position[2]);
-            low = QVector3D(std::min(low.x(), p.x()), std::min(low.y(), p.y()), std::min(low.z(), p.z()));
-            high = QVector3D(std::max(high.x(), p.x()), std::max(high.y(), p.y()), std::max(high.z(), p.z()));
             const std::uint32_t colors[2] = {darkColor, lightColor};
             unsigned char* targets[2] = {vertex.dark, vertex.light};
             for (int k = 0; k < 2; ++k) {
@@ -2042,13 +2060,29 @@ void Viewport::uploadMesh() {
             }
             vertices.push_back(vertex);
         }
-    }
-    m_faceVertices = static_cast<int>(vertices.size());
-    m_faceBuffer.bind();
-    m_faceBuffer.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(FaceVertex)));
-    m_faceBuffer.release();
+    };
 
-    if (m_uploaded.meshVersion != m_meshVersion) {
+    if (!sameBody) {
+        // The body in its own colours. What is selected is drawn over it
+        // from a buffer of its own, so that a click does not send the whole
+        // model to the card again.
+        std::vector<FaceVertex> vertices;
+        vertices.reserve(triangles * 3);
+        for (std::size_t t = 0; t < triangles; ++t) {
+            add(vertices, t, t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0, 0.0f);
+        }
+        m_faceVertices = static_cast<int>(vertices.size());
+        m_faceBuffer.bind();
+        m_faceBuffer.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(FaceVertex)));
+        m_faceBuffer.release();
+
+        QVector3D low(1e30f, 1e30f, 1e30f), high(-1e30f, -1e30f, -1e30f);
+        for (const FaceVertex& vertex : vertices) {
+            const QVector3D p(vertex.position[0], vertex.position[1], vertex.position[2]);
+            low = QVector3D(std::min(low.x(), p.x()), std::min(low.y(), p.y()), std::min(low.z(), p.z()));
+            high = QVector3D(std::max(high.x(), p.x()), std::max(high.y(), p.y()), std::max(high.z(), p.z()));
+        }
+
         // Edges as separate line pieces.
         std::vector<float> lines;
         for (const std::vector<float>& edge : m_mesh.edges) {
@@ -2067,6 +2101,23 @@ void Viewport::uploadMesh() {
             m_meshRadius = std::max(1e-3f, (high - low).length() / 2.0f);
         }
     }
+
+    // The selected face and the marked ones, tinted.
+    std::vector<FaceVertex> tinted;
+    if (m_selectedFace >= 0 || !marked.empty()) {
+        for (std::size_t t = 0; t < triangles; ++t) {
+            const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
+            const float tint = tintOf(face);
+            if (tint > 0.0f) {
+                add(tinted, t, face, tint);
+            }
+        }
+    }
+    m_tintVertices = static_cast<int>(tinted.size());
+    m_tintBuffer.bind();
+    m_tintBuffer.allocate(tinted.data(), static_cast<int>(tinted.size() * sizeof(FaceVertex)));
+    m_tintBuffer.release();
+
     m_uploaded.meshVersion = m_meshVersion;
     m_uploaded.selectedFace = m_selectedFace;
     m_uploaded.markedFaces = m_markedFaces;
@@ -2123,24 +2174,32 @@ void Viewport::drawWithGpu() {
     m_faceProgram->bind();
     m_faceProgram->setUniformValue("uTransform", transform);
     m_faceProgram->setUniformValue("uRotation", rotation);
-    m_faceBuffer.bind();
     const int stride = static_cast<int>(sizeof(FaceVertex));
     const int position = m_faceProgram->attributeLocation("aPosition");
     const int darkColor = m_faceProgram->attributeLocation("aDark");
     const int lightColor = m_faceProgram->attributeLocation("aLight");
-    m_faceProgram->enableAttributeArray(position);
-    m_faceProgram->setAttributeBuffer(position, GL_FLOAT, 0, 3, stride);
-    glEnableVertexAttribArray(static_cast<GLuint>(darkColor));
-    glVertexAttribPointer(static_cast<GLuint>(darkColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
-                          reinterpret_cast<const void*>(offsetof(FaceVertex, dark)));
-    glEnableVertexAttribArray(static_cast<GLuint>(lightColor));
-    glVertexAttribPointer(static_cast<GLuint>(lightColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
-                          reinterpret_cast<const void*>(offsetof(FaceVertex, light)));
-    glDrawArrays(GL_TRIANGLES, 0, m_faceVertices);
-    m_faceProgram->disableAttributeArray(position);
-    glDisableVertexAttribArray(static_cast<GLuint>(darkColor));
-    glDisableVertexAttribArray(static_cast<GLuint>(lightColor));
-    m_faceBuffer.release();
+    const auto drawFaces = [&](QOpenGLBuffer& buffer, int count) {
+        buffer.bind();
+        m_faceProgram->enableAttributeArray(position);
+        m_faceProgram->setAttributeBuffer(position, GL_FLOAT, 0, 3, stride);
+        glEnableVertexAttribArray(static_cast<GLuint>(darkColor));
+        glVertexAttribPointer(static_cast<GLuint>(darkColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                              reinterpret_cast<const void*>(offsetof(FaceVertex, dark)));
+        glEnableVertexAttribArray(static_cast<GLuint>(lightColor));
+        glVertexAttribPointer(static_cast<GLuint>(lightColor), 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                              reinterpret_cast<const void*>(offsetof(FaceVertex, light)));
+        glDrawArrays(GL_TRIANGLES, 0, count);
+        m_faceProgram->disableAttributeArray(position);
+        glDisableVertexAttribArray(static_cast<GLuint>(darkColor));
+        glDisableVertexAttribArray(static_cast<GLuint>(lightColor));
+        buffer.release();
+    };
+    drawFaces(m_faceBuffer, m_faceVertices);
+    if (m_tintVertices > 0) {
+        // The selected faces once more, a hair nearer than the body's own.
+        glPolygonOffset(0.5f, 0.5f);
+        drawFaces(m_tintBuffer, m_tintVertices);
+    }
     m_faceProgram->release();
     glDisable(GL_POLYGON_OFFSET_FILL);
 
