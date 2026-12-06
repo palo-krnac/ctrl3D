@@ -765,5 +765,16 @@
  "Replace the values of this pose with where the joints stand now.": "Zastępuje wartości tej pozy obecnym położeniem przegubów.",
  "%1 (%2 s)": "%1 (%2 s)",
  "%1: %2 %3": "%1: %2 %3",
- "°": "°"
+ "°": "°",
+ "Collisions": "Kolizje",
+ "While joints move, show red the components that run into each other. Turn it off if a large assembly moves slowly.": "Podczas ruchu przegubów pokazuje na czerwono komponenty, które na siebie wchodzą. Wyłącz, jeśli duże złożenie porusza się wolno.",
+ "Interference": "Przenikanie",
+ "Finds the components of the assembly that run into each other and shows them red": "Znajduje komponenty złożenia, które się przenikają, i pokazuje je na czerwono",
+ "No collision.": "Brak kolizji.",
+ "Collision: %1 – %2": "Kolizja: %1 – %2",
+ "Collision: %1 – %2 and %3 more": "Kolizja: %1 – %2 i jeszcze %3",
+ "Interference is checked in an assembly.": "Przenikanie sprawdza się w złożeniu.",
+ "No components run into each other.": "Żadne komponenty się nie przenikają.",
+ "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Komponenty, które się przenikają (na czerwono): %1.\n\n%2\n\nŚciany, które się tylko stykają, i pasujące do siebie ściany okrągłe nie są liczone.",
+ "%1 – %2": "%1 – %2"
 }

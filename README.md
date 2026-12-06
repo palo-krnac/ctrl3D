@@ -247,6 +247,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
 | `add_joint`, `set_joints`, `remove_joint` | Pohyb v zostave: otočný alebo posuvný kĺb medzi dvoma komponentmi, nastavenie hodnôt kĺbov (celá póza ramena jedným volaním) |
+| `collisions` | Dvojice komponentov zostavy, ktoré do seba zasahujú, v terajšej polohe kĺbov |
 | `reach` | Inverzná kinematika: bod komponentu na konci ramena príde na dané súradnice, kĺby sa dopočítajú |
 | `save_pose`, `go_to_pose`, `remove_pose` | Pózy kĺbov a pohyb cez ne: uloženie pózy, prechod do pózy alebo do daného času pohybu |
 
@@ -316,7 +317,15 @@ Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktor�
 
 Kĺby sa dajú radiť za sebou: komponent, ktorým hýbe jeden kĺb, môže byť základňou ďalšieho, takže z článkov vznikne rameno a pohyb ramena v pleci nesie lakeť aj zápästie. Jedným komponentom hýbe najviac jeden kĺb a kĺby nemôžu ísť dokola. Polohu komponentu na kĺbe určuje kĺb, nie väzby. Kĺby sa ukladajú so zostavou; cez MCP ich vie pridať a nastavovať aj program zvonka (`add_joint`, `set_joints`), čo je základ pre robotiku.
 
-Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, bez kontroly kolízií, pohyb medzi pózami je len rovnomerný (bez rozbehu a dobehu, bez časovej osi na úpravu) a rameno sa dá poslať len do bodu, nie do bodu s danou orientáciou koncového článku.
+Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, pohyb medzi pózami je len rovnomerný (bez rozbehu a dobehu, bez časovej osi na úpravu) a rameno sa dá poslať len do bodu, nie do bodu s danou orientáciou koncového článku.
+
+### Kolízie
+
+Kým sa kĺby hýbu (posúvač, ťahanie myšou, Prehrať, Prehrať pohyb), program kontroluje, či komponenty na kĺboch do niečoho nenarážajú. Čo do seba naráža, je **červené** a stavový riadok povie, ktoré dva komponenty to sú; keď kolízia pominie, farba sa vráti. Dvojica spojená kĺbom (čap v diere) sa nepočíta, tá do seba pasovať má. Kontrola sa vypína tlačidlom **Kolízie** na karte Pohyb, ak sa veľká zostava hýbe pomaly.
+
+**Vyhodnotenie → Prieniky** skontroluje celú zostavu tak, ako stojí: vypíše všetky dvojice komponentov, ktoré do seba zasahujú, a ukáže ich načerveno. Cez MCP to isté vracia `collisions`.
+
+Kontrola pracuje so sieťou trojuholníkov, ktorou je zostava zobrazená. Plochy, ktoré sa len dotýkajú, a valcové plochy, ktoré do seba pasujú, sa nepočítajú; preto sa nepočíta ani veľmi plytký prienik (zhruba do 0,15 % veľkosti dielov pri strednej kvalite zobrazenia). Program kolíziu ukáže, pohyb pri nej nezastaví.
 
 ### Pózy a prehratie pohybu
 

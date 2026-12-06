@@ -18,6 +18,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
@@ -1829,6 +1830,36 @@ struct Server::Impl {
                 }
                 history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Move joints"));
                 return documentJson();
+            });
+
+        add("collisions",
+            "Finds the components of the assembly that run into each other as they stand now "
+            "(after set_joints, reach or go_to_pose: at that pose). Returns 'pairs' of component "
+            "ids and names; 'fitted' marks a pair joined by a joint, which is made to fit and "
+            "usually not a fault. Faces that only touch and round faces that fit are not counted.",
+            objectSchema(), [this](const json&) {
+                if (document.type() != DocumentType::Assembly) {
+                    throw ToolError("Collisions are checked in an assembly");
+                }
+                const geom::AssemblyResult built = assemblyBuilder.build(document);
+                geom::CollisionChecker checker;
+                json pairs = json::array();
+                for (const geom::CollisionPair& pair :
+                     checker.check(built.mesh, built.parts, document.components(), document.components(), {}, {})) {
+                    const core::Component* a = document.findComponent(pair.a);
+                    const core::Component* b = document.findComponent(pair.b);
+                    bool fitted = false;
+                    for (const core::Joint& joint : document.joints()) {
+                        fitted = fitted || (joint.base == pair.a && joint.moving == pair.b) ||
+                                 (joint.base == pair.b && joint.moving == pair.a);
+                    }
+                    pairs.push_back({{"a", pair.a},
+                                     {"b", pair.b},
+                                     {"aName", a != nullptr ? a->name : std::string()},
+                                     {"bName", b != nullptr ? b->name : std::string()},
+                                     {"fitted", fitted}});
+                }
+                return json{{"pairs", std::move(pairs)}, {"errors", built.errors}};
             });
 
         add("reach",

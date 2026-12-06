@@ -14,6 +14,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/Model.h"
 
 #include "Settings.h"
@@ -234,6 +235,13 @@ private:
     void previewJoints(const std::vector<ctrl3d::core::Joint>& joints);
     void setJointValue(ctrl3d::core::JointId id, double value, bool commit);
     void playJoint(ctrl3d::core::JointId id);
+    // Collisions: components that run into each other are shown red. While a
+    // joint moves, what the joints carry is checked against everything else.
+    void checkCollisions(const std::vector<ctrl3d::core::Component>& now,
+                         const std::vector<ctrl3d::core::Component>& shown, bool everything = false);
+    void showCollisions(std::vector<ctrl3d::geom::CollisionPair> pairs);
+    void markFaces();
+    void showInterference();
     // Poses: joint values kept by name; in a row they are a motion.
     std::vector<ctrl3d::core::PoseId> selectedPoses() const;
     void savePose();
@@ -278,6 +286,10 @@ private:
     double m_dragJointValue = 0.0;
     QVector3D m_dragGrab;
     int m_motionTab = -1;
+    ctrl3d::geom::CollisionChecker m_collisions;
+    std::string m_collisionKey;  // the components the checker knows
+    std::vector<ctrl3d::geom::CollisionPair> m_collisionShown;
+    bool m_collisionCheck = true;
     // An arm dragged by one of its links: the joints above it are solved so
     // that the grabbed point follows the cursor.
     ctrl3d::core::ComponentId m_reachTip = 0;
