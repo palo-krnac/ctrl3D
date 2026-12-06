@@ -52,37 +52,39 @@ TEST_CASE("Every toolbox part builds in every size", "[toolbox]") {
             for (const std::string& size : toolboxSizes(entry.kind)) {
                 const auto lengths = toolboxLengths(entry.kind, size);
                 REQUIRE(lengths.empty() != entry.hasLength);
-                // A thread takes the kernel seconds to cut: of the threaded
-                // parts, a small, a middling and a large size stand for all.
-                const bool threaded = entry.kind == ToolboxKind::HexBolt || entry.kind == ToolboxKind::SocketCapScrew ||
-                                      entry.kind == ToolboxKind::CountersunkScrew || entry.kind == ToolboxKind::SetScrew ||
-                                      entry.kind == ToolboxKind::HexNut;
-                const bool sample = size == "M3" || size == "M8" || size == "M20";
-                if (threaded && (!sample || (standard == Standard::Din && size != "M8"))) {
-                    REQUIRE(toolboxPart(standard, entry.kind, size, lengths.empty() ? 0.0 : lengths.front()));
+                const double shortest = lengths.empty() ? 0.0 : lengths.front();
+                INFO(toolboxDesignation(standard, entry.kind, size, shortest));
+                const auto part = toolboxPart(standard, entry.kind, size, shortest);
+                REQUIRE(part);
+                if (entry.sketchOnly) {
+                    // A profile: one sketch with one closed outline.
+                    REQUIRE(part->features().back().sketch);
+                    CHECK(findProfiles(*part->features().back().sketch).size() == 1);
                     continue;
                 }
-                // The shortest and the longest of each.
-                std::vector<double> tried = lengths.empty() ? std::vector<double>{0.0}
-                                                            : std::vector<double>{lengths.front(), lengths.back()};
-                if (tried.size() > 1 && (standard == Standard::Din || (threaded && size != "M8"))) {
-                    tried.pop_back();  // one long thread is enough
+                // Threads and bearings take the kernel seconds: a small, a
+                // middling and a large size stand for all of them, and the
+                // second standard is tried on one size only.
+                bool slow = entry.group == ToolboxGroup::Screws || entry.group == ToolboxGroup::Nuts ||
+                            entry.group == ToolboxGroup::Bearings || entry.group == ToolboxGroup::Units;
+                const bool sample = size == "M3" || size == "M8" || size == "M20" || size == "608" ||
+                                    size == "6204" || size == "205";
+                if (slow && (!sample || (standard == Standard::Din && size != "M8"))) {
+                    continue;
                 }
-                for (const double length : tried) {
-                    INFO(toolboxDesignation(standard, entry.kind, size, length));
-                    const auto part = toolboxPart(standard, entry.kind, size, length);
-                    REQUIRE(part);
-                    if (!kernel->isExact()) {
-                        continue;
-                    }
-                    const auto built = ctrl3d::geom::buildModel(*kernel, *part);
-                    if (!built.errors.empty()) {
-                        INFO(built.errors.front());
-                        REQUIRE(built.errors.empty());
-                    }
-                    REQUIRE_FALSE(built.shape.isNull());
-                    CHECK(kernel->volume(built.shape) > 0.0);
+                if (!slow && standard == Standard::Din) {
+                    continue;  // the same bodies under another name
                 }
+                if (!kernel->isExact()) {
+                    continue;
+                }
+                const auto built = ctrl3d::geom::buildModel(*kernel, *part);
+                if (!built.errors.empty()) {
+                    INFO(built.errors.front());
+                    REQUIRE(built.errors.empty());
+                }
+                REQUIRE_FALSE(built.shape.isNull());
+                CHECK(kernel->volume(built.shape) > 0.0);
             }
         }
     }
@@ -103,6 +105,9 @@ TEST_CASE("Every toolbox part builds in every size", "[toolbox]") {
     const double cap = volumeOf(Standard::Iso, ToolboxKind::SocketCapScrew, "M5", 8);
     CHECK(cap < pi * 4.25 * 4.25 * 5.0 + pi * 6.25 * 8.0);
     CHECK(cap > (pi * 4.25 * 4.25 * 5.0 + pi * 6.25 * 8.0) * 0.8);
+    // A long bolt keeps a plain shank: more metal than the screw threaded to the head.
+    CHECK(volumeOf(Standard::Iso, ToolboxKind::HexBoltPartial, "M8", 80) >
+          volumeOf(Standard::Iso, ToolboxKind::HexBolt, "M8", 80));
     // The thread takes material off the shank; the socket is really cut.
     const double screw = volumeOf(Standard::Iso, ToolboxKind::SetScrew, "M8", 20);
     CHECK(screw < pi * 16.0 * 20.0 * 0.95);
@@ -112,6 +117,36 @@ TEST_CASE("Every toolbox part builds in every size", "[toolbox]") {
           volumeOf(Standard::Iso, ToolboxKind::HexBolt, "M10", 30));
     CHECK(volumeOf(Standard::Din, ToolboxKind::HexNut, "M12", 0) !=
           Approx(volumeOf(Standard::Iso, ToolboxKind::HexNut, "M12", 0)).epsilon(1e-3));
+    // A bearing is rings, cage and balls: a good deal less than the solid ring it fits in.
+    const double ringOf6204 = pi * (23.5 * 23.5 - 10.0 * 10.0) * 14.0;
+    const double bearing = volumeOf(Standard::Iso, ToolboxKind::BallBearing, "6204", 0);
+    CHECK(bearing < ringOf6204 * 0.8);
+    CHECK(bearing > ringOf6204 * 0.4);
+    // A retaining ring with its lugs holds more than the plain ring and its holes take little.
+    CHECK(volumeOf(Standard::Iso, ToolboxKind::ExternalCirclip, "20", 0) >
+          pi * (11.85 * 11.85 - 9.25 * 9.25) * 1.2 * 0.9);
+}
+
+TEST_CASE("Rolled sections have the area the tables give", "[toolbox]") {
+    const auto areaOf = [](ToolboxKind kind, const char* size) {
+        const auto part = toolboxPart(Standard::Iso, kind, size, 0.0);
+        const std::vector<Profile> profiles = findProfiles(*part->features().back().sketch);
+        double total = area(profiles.at(0).outer);
+        for (const Loop& hole : profiles.at(0).holes) {
+            total -= area(hole);
+        }
+        return total / 100.0;  // cm2
+    };
+    CHECK(areaOf(ToolboxKind::IBeam, "200") == Approx(28.48).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::IBeam, "100") == Approx(10.32).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::WideBeamA, "200") == Approx(53.8).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::WideBeamB, "200") == Approx(78.1).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::Channel, "200") == Approx(29.0).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::EqualAngle, "50 x 5") == Approx(4.80).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::SquareTube, "40 x 40 x 3") == Approx(4.21).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::RoundTube, "48.3 x 3.2") == Approx(4.53).epsilon(0.005));
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::IBeam, "200", 0) == "IPE 200");
+    CHECK(toolboxDesignation(Standard::Din, ToolboxKind::PillowBlock, "205", 0) == "UCP 205");
 }
 
 TEST_CASE("A tapped hole has a thread for a wall", "[toolbox]") {

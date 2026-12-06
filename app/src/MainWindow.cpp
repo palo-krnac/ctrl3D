@@ -665,6 +665,43 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::ExternalCirclip:  return MainWindow::tr("Retaining ring for shafts");
         case ToolboxKind::InternalCirclip:  return MainWindow::tr("Retaining ring for bores");
         case ToolboxKind::BallBearing:      return MainWindow::tr("Deep groove ball bearing");
+        case ToolboxKind::HexBoltPartial:   return MainWindow::tr("Hexagon head bolt, part thread");
+        case ToolboxKind::ButtonHeadScrew:  return MainWindow::tr("Button head socket screw");
+        case ToolboxKind::SlottedCheeseScrew: return MainWindow::tr("Slotted cheese head screw");
+        case ToolboxKind::SetScrewCone:     return MainWindow::tr("Set screw, cone point");
+        case ToolboxKind::ThreadedRod:      return MainWindow::tr("Threaded rod");
+        case ToolboxKind::ThinNut:          return MainWindow::tr("Thin hexagon nut");
+        case ToolboxKind::LockNut:          return MainWindow::tr("Lock nut with nylon ring");
+        case ToolboxKind::LargeWasher:      return MainWindow::tr("Large washer");
+        case ToolboxKind::SpringWasher:     return MainWindow::tr("Spring washer");
+        case ToolboxKind::InsertBearing:    return MainWindow::tr("Insert bearing UC");
+        case ToolboxKind::PillowBlock:      return MainWindow::tr("Pillow block unit UCP");
+        case ToolboxKind::FlangeUnit4:      return MainWindow::tr("Square flange unit UCF");
+        case ToolboxKind::FlangeUnit2:      return MainWindow::tr("Oval flange unit UCFL");
+        case ToolboxKind::TakeUpUnit:       return MainWindow::tr("Take-up unit UCT");
+        case ToolboxKind::IBeam:            return MainWindow::tr("I-beam IPE");
+        case ToolboxKind::WideBeamA:        return MainWindow::tr("Wide flange beam HEA");
+        case ToolboxKind::WideBeamB:        return MainWindow::tr("Wide flange beam HEB");
+        case ToolboxKind::Channel:          return MainWindow::tr("Channel UPE");
+        case ToolboxKind::EqualAngle:       return MainWindow::tr("Equal angle L");
+        case ToolboxKind::SquareTube:       return MainWindow::tr("Square hollow section");
+        case ToolboxKind::RectTube:         return MainWindow::tr("Rectangular hollow section");
+        case ToolboxKind::RoundTube:        return MainWindow::tr("Round tube");
+    }
+    return {};
+}
+
+QString toolboxGroupName(ctrl3d::core::ToolboxGroup group) {
+    using ctrl3d::core::ToolboxGroup;
+    switch (group) {
+        case ToolboxGroup::Screws:   return MainWindow::tr("Screws and bolts");
+        case ToolboxGroup::Nuts:     return MainWindow::tr("Nuts");
+        case ToolboxGroup::Washers:  return MainWindow::tr("Washers");
+        case ToolboxGroup::Pins:     return MainWindow::tr("Pins and keys");
+        case ToolboxGroup::Rings:    return MainWindow::tr("Retaining rings");
+        case ToolboxGroup::Bearings: return MainWindow::tr("Bearings");
+        case ToolboxGroup::Units:    return MainWindow::tr("Bearing units");
+        case ToolboxGroup::Profiles: return MainWindow::tr("Profiles (sketch to extrude)");
     }
     return {};
 }
@@ -676,11 +713,18 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     using namespace ctrl3d::core;
     const ToolboxKind kind = static_cast<ToolboxKind>(kindIndex);
     const Standard standard = m_settings.standard == 1 ? Standard::Din : Standard::Iso;
-    bool hasLength = false;
+    bool hasLength = false, sketchOnly = false;
     for (const ToolboxEntry& entry : toolboxKinds()) {
         if (entry.kind == kind) {
             hasLength = entry.hasLength;
+            sketchOnly = entry.sketchOnly;
         }
+    }
+    if (sketchOnly && (isAssembly() || m_activeSketch != 0)) {
+        statusBar()->showMessage(
+            tr("A profile is added to a part as a sketch: open or start a part and finish the sketch "
+               "you are in."), 8000);
+        return;
     }
     QDialog dialog(this);
     dialog.setWindowTitle(toolboxName(kind));
@@ -722,7 +766,10 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     connect(size, &QComboBox::currentIndexChanged, &dialog, relist);
     connect(length, &QComboBox::currentIndexChanged, &dialog, rename);
     relist();
-    form->addRow(new QLabel(tr("The standard (ISO or DIN) is chosen in the settings."), &dialog));
+    form->addRow(new QLabel(sketchOnly ? tr("The profile is added as a sketch on the Front plane. "
+                                            "Extrude it to the length you need.")
+                                       : tr("The standard (ISO or DIN) is chosen in the settings."),
+                            &dialog));
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -734,6 +781,21 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     const auto part = toolboxPart(standard, kind, size->currentText().toStdString(), chosenLength(), &error);
     if (!part) {
         statusBar()->showMessage(tr("The part cannot be made: %1").arg(QString::fromStdString(error)), 7000);
+        return;
+    }
+    if (sketchOnly) {
+        // Only the cross-section: a sketch in this part, to be extruded.
+        const Feature& drawn = part->features().back();
+        auto command = std::make_unique<AddFeatureCommand>(FeatureType::Sketch, part->name(),
+                                                           std::map<std::string, double>{}, drawn.sketch);
+        AddFeatureCommand* added = command.get();
+        m_history.execute(m_document, std::move(command));
+        const FeatureId sketchId = added->featureId();
+        refreshAll(true);
+        selectFeature(sketchId, false);
+        m_viewport->zoomToFit();
+        statusBar()->showMessage(tr("Profile %1 added as a sketch. Extrude it to the length you need.")
+                                     .arg(QString::fromStdString(part->name())), 9000);
         return;
     }
     // Toolbox parts of a saved assembly live beside it, so the assembly can
@@ -762,13 +824,29 @@ QWidget* MainWindow::buildTaskPane() {
     pane->setDocumentMode(true);
     // The toolbox: standard parts made to size.
     auto* toolbox = new QListWidget(pane);
+    int group = -1;
     for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
-        auto* item = new QListWidgetItem(toolboxName(entry.kind), toolbox);
+        if (static_cast<int>(entry.group) != group) {
+            // A heading for each group: not something to pick.
+            group = static_cast<int>(entry.group);
+            auto* heading = new QListWidgetItem(toolboxGroupName(entry.group), toolbox);
+            heading->setFlags(Qt::NoItemFlags);
+            QFont bold = heading->font();
+            bold.setBold(true);
+            heading->setFont(bold);
+            heading->setForeground(Theme::foreground());
+            heading->setData(Qt::UserRole, -1);
+        }
+        auto* item = new QListWidgetItem(QStringLiteral("   ") + toolboxName(entry.kind), toolbox);
         item->setData(Qt::UserRole, static_cast<int>(entry.kind));
-        item->setToolTip(tr("Double click to choose a size and add the part"));
+        item->setToolTip(entry.sketchOnly ? tr("Double click to choose a size: the profile is added to "
+                                               "the part as a sketch, ready to extrude")
+                                          : tr("Double click to choose a size and add the part"));
     }
     connect(toolbox, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-        insertToolboxPart(item->data(Qt::UserRole).toInt());
+        if (item->data(Qt::UserRole).toInt() >= 0) {
+            insertToolboxPart(item->data(Qt::UserRole).toInt());
+        }
     });
     pane->addTab(toolbox, tr("Library"));
     for (const QString& title : {tr("Materials"), tr("Appearances")}) {

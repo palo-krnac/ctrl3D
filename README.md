@@ -160,28 +160,44 @@ Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľ
 
 ## Knižnica normalizovaných dielov (Toolbox)
 
-Panel **Knižnica** vpravo ponúka normalizované diely na mieru:
+Panel **Knižnica** vpravo ponúka normalizované diely na mieru, v skupinách:
 
 | Diel | ISO | DIN |
 | --- | --- | --- |
-| Skrutka so šesťhrannou hlavou | 4017 | 933 |
+| Skrutka so šesťhrannou hlavou, závit po hlavu | 4017 | 933 |
+| Skrutka so šesťhrannou hlavou, čiastočný závit | 4014 | 931 |
 | Skrutka s valcovou hlavou a vnútorným šesťhranom | 4762 | 912 |
+| Skrutka s polguľatou hlavou a vnútorným šesťhranom | 7380 | – |
 | Zápustná skrutka s vnútorným šesťhranom | 10642 | 7991 |
-| Nastavovacia skrutka | 4026 | 913 |
-| Šesťhranná matica | 4032 | 934 |
-| Plochá podložka | 7089 | 125 |
-| Valcový kolík | 2338 | 7 |
-| Pero | 773 | 6885 |
+| Skrutka s valcovou hlavou a drážkou | 1207 | 84 |
+| Nastavovacia skrutka, plochý koniec / hrot | 4026 / 4027 | 913 / 914 |
+| Závitová tyč | – | 976 |
+| Šesťhranná matica, nízka matica | 4032, 4035 | 934, 439 |
+| Poistná matica s polyamidovým krúžkom | 7040 | 985 |
+| Podložka plochá, veľká, pružná | 7089, 7093 | 125, 9021, 127 |
+| Valcový kolík, pero | 2338, 773 | 7, 6885 |
 | Poistný krúžok na hriadeľ / do diery | – | 471 / 472 |
 | Guľkové ložisko (rady 60, 62) | 15 | 625 |
+| Vkladacie ložisko UC a jednotky UCP, UCF, UCFL, UCT (204 až 210) | – | – |
+| Profily: IPE, HEA, HEB, UPE, uholník L, jäkel štvorcový a obdĺžnikový, rúra | EN 10365, 10056, 10219, 10220 | |
 
-Dvojklikom na diel vyberieš rozmer (M3 až M24) a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.
+Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.
 
-**Norma** (ISO alebo DIN) sa vyberá v Nastaveniach na karte s jednotkami. Mení označenie dielu a miestami aj rozmery: šesťhran DIN je pri M10, M12 a M14 o 1 mm širší, matice DIN sú nižšie.
+**Norma** (ISO alebo DIN) sa vyberá v Nastaveniach na karte s jednotkami. Mení označenie dielu a miestami aj rozmery: šesťhran DIN je pri M10, M12 a M14 o 1 mm širší, matice DIN sú nižšie, zápustná hlava DIN je menšia.
+
+**Profily** (nosníky, jäkle, rúry) vytvoria len skicu prierezu na prednej rovine otvoreného dielu. Vysunutím ju vytiahneš na dĺžku, akú potrebuješ. Prierezy majú zaoblenia podľa normy; ich plocha sedí s tabuľkami výrobcov.
 
 **Závity** sú skutočná skrutkovica: prvok **Závit** vyreže do valca závitovú drážku s profilom ISO (stúpanie hrubého radu, hĺbka podľa profilu). Majú ho skrutky aj matice z knižnice. V dialógu **Diera** voľba **Závit (závitová diera)** vyvŕta dieru na priemer pre závitník a vyreže do nej závit; priemer je vtedy menovitý rozmer závitu (8 pre M8).
 
-Obmedzenia: rozmery v tabuľkách sú menovité a písané z pamäti, pred výrobou ich over podľa normy. Poistné krúžky sú zjednodušené (bez očiek), ložisko je teleso v tvare krytého ložiska bez guľôčok. Závit končí bez výbehu a rezanie dlhého závitu trvá jadru niekoľko sekúnd. Prvok Závit sa zatiaľ pridáva len cez knižnicu a dieru, vlastné tlačidlo nemá. Palcové (ANSI) diely zatiaľ nie sú.
+**Guľkové ložisko** má vnútorný a vonkajší krúžok s obežnými dráhami, guľôčky a klietku. **Ložiskové jednotky** majú liatinové teleso s guľovým sedlom a vložené ložisko UC so širokým vnútorným krúžkom; hriadeľ ide v smere osi Z, pätka alebo príruba leží tak, ako sa priskrutkuje.
+
+Odkiaľ sú rozmery:
+
+- Porovnané s verejnými tabuľkami noriem a katalógov: ISO 4762, 4017, 4032, 7380, 10642, DIN 985, DIN 471 a 472, IPE, rozmery UCF a UCFL (katalóg FYH), UCP 204 až 208, UCT 204 až 207.
+- Overené cez plochu prierezu oproti tabuľkám: IPE, HEA, HEB, UPE, uholník, jäkel 40 × 40 × 3, rúra 48,3 × 3,2.
+- Písané z pamäti, bez porovnania: DIN 933/934/912/7991/913, ISO 4014 (len dĺžka závitu), 1207, 4026, 4027, 4035, 7040, 7089, 7093, DIN 127, kolíky, perá, rady ložísk 60 a 62, UCP 209 a 210, UCT 208 až 210. Pred výrobou ich over podľa normy.
+
+Obmedzenia: tvar telies jednotiek je zjednodušený (sedia pripojovacie rozmery, nie odliatok do detailu), ložisko UC nemá poistné skrutky ani tesnenia. Počet a priemer guľôčok sú odvodené z rozmerov ložiska, nie z katalógu. Pružná podložka je nakreslená rovná. Závit končí bez výbehu a rezanie dlhého závitu trvá jadru niekoľko sekúnd. Prvok Závit sa pridáva len cez knižnicu a dieru. Palcové (ANSI) diely, UPN a nerovnoramenné uholníky zatiaľ nie sú.
 
 ## Nastavenia
 

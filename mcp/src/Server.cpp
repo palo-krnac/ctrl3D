@@ -1802,7 +1802,9 @@ struct Server::Impl {
     void addToolbox() {
         add("toolbox_list",
             "Lists the standard parts of the toolbox: screws, nuts, washers, pins, keys, "
-            "retaining rings and bearings, each with the sizes it comes in.",
+            "retaining rings, ball bearings, bearing units (UCP, UCF, UCFL, UCT) and rolled "
+            "profiles, each with the sizes it comes in. A 'sketchOnly' kind is a profile: its "
+            "part holds only the cross-section as a sketch, to extrude to any length.",
             objectSchema(),
             [](const json&) {
                 json kinds = json::array();
@@ -1810,7 +1812,8 @@ struct Server::Impl {
                     kinds.push_back({{"kind", entry.id},
                                      {"name", entry.name},
                                      {"sizes", core::toolboxSizes(entry.kind)},
-                                     {"hasLength", entry.hasLength}});
+                                     {"hasLength", entry.hasLength},
+                                     {"sketchOnly", entry.sketchOnly}});
                 }
                 return json{{"kinds", kinds}};
             });

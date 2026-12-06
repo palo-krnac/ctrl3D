@@ -24,7 +24,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 
 ### Zostavy
 - Väzba Dotyčnica: oblá plocha na rovnej alebo pri inej oblej, aj zvnútra.
-- Knižnica normalizovaných dielov (Toolbox) v paneli Knižnica: skrutky so šesťhrannou, valcovou a zápustnou hlavou, nastavovacie skrutky, matice, podložky, kolíky, perá, poistné krúžky a guľkové ložiská, so závitmi; norma ISO alebo DIN sa vyberá v nastaveniach (aj cez MCP nástroje `toolbox_list`, `toolbox_part`).
+- Knižnica normalizovaných dielov (Toolbox) v paneli Knižnica: skrutky (šesťhranná hlava s plným aj čiastočným závitom, valcová, polguľatá a zápustná hlava, drážka, nastavovacie, závitová tyč), matice (aj nízka a poistná), podložky (aj veľká a pružná), kolíky, perá, poistné krúžky s očkami, guľkové ložiská s guľôčkami a klietkou, vkladacie ložiská UC a jednotky UCP, UCF, UCFL, UCT, so závitmi; profily IPE, HEA, HEB, UPE, L, jäkle a rúry sa pridajú ako skica na vysunutie; norma ISO alebo DIN sa vyberá v nastaveniach (aj cez MCP nástroje `toolbox_list`, `toolbox_part`).
 
 ### Program
 - Zelená fajka v 3D okne potvrdí rozrobenú prácu a zruší výber; výber zruší aj klik do prázdna.
