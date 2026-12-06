@@ -2,6 +2,7 @@
 
 #include "ctrl3d/geom/SketchFollow.h"
 #include "ctrl3d/core/SheetMetal.h"
+#include "ctrl3d/core/Weldment.h"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +27,8 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
     if (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut &&
         feature.type != core::FeatureType::Revolve && feature.type != core::FeatureType::Hole &&
         feature.type != core::FeatureType::Sweep && feature.type != core::FeatureType::Loft &&
-        feature.type != core::FeatureType::Rib && feature.type != core::FeatureType::BaseFlange) {
+        feature.type != core::FeatureType::Rib && feature.type != core::FeatureType::BaseFlange &&
+        feature.type != core::FeatureType::StructuralMember) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -574,6 +576,99 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             continue;
         }
 
+        if (feature.type == core::FeatureType::StructuralMember) {
+            const std::vector<core::FeatureId> used = sketchesOf(feature);
+            const core::Feature* sketchFeature = used.empty() ? nullptr : document.find(used.front());
+            if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                fail("its sketch no longer exists");
+                continue;
+            }
+            if (!document.isActive(sketchFeature->id)) {
+                fail("its sketch is suppressed or rolled back");
+                continue;
+            }
+            const core::MemberProfile profile = memberProfileOf(feature);
+            std::string reason;
+            const auto section = core::memberSection(profile, &reason);
+            if (!section) {
+                fail(reason);
+                continue;
+            }
+            const core::Sketch& sketch = sketchOf(*sketchFeature);
+            const std::vector<core::Member> members =
+                core::membersOf(sketch, profile, param(feature, kParamMiter, 1.0) != 0.0, &reason);
+            if (members.empty()) {
+                fail(reason);
+                continue;
+            }
+            const core::SketchFrame plane = core::frameOf(sketch);
+            const auto along = [&](const core::Point2& v) {
+                return std::array<double, 3>{plane.x[0] * v.x + plane.y[0] * v.y,
+                                             plane.x[1] * v.x + plane.y[1] * v.y,
+                                             plane.x[2] * v.x + plane.y[2] * v.y};
+            };
+            const auto cross = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+                return std::array<double, 3>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                                             a[0] * b[1] - a[1] * b[0]};
+            };
+            const double across = std::max(profile.width, profile.height);
+            bool failed = false;
+            for (const core::Member& member : members) {
+                const double line = std::hypot(member.b.x - member.a.x, member.b.y - member.a.y);
+                const core::Point2 direction = {(member.b.x - member.a.x) / line, (member.b.y - member.a.y) / line};
+                // The section stands on the line: its x to the left of the
+                // line in the sketch plane, its y along the plane's normal.
+                const auto frame = core::makeFrame(plane.point(member.a),
+                                                   along({-direction.y, direction.x}), plane.normal);
+                if (!frame) {
+                    failed = true;
+                    break;
+                }
+                // A mitred end is made too long and then sawn off.
+                const auto spare = [&](const core::MemberEnd& end) {
+                    return end.mitred ? std::max(end.extension, 0.0) + across : 0.0;
+                };
+                Shape bar = kernel.extrude({*section}, *frame, -spare(member.start), line + spare(member.end));
+                for (const auto& [end, at] : {std::pair<const core::MemberEnd&, const core::Point2&>{member.start, member.a},
+                                              {member.end, member.b}}) {
+                    if (!end.mitred || bar.isNull()) {
+                        continue;
+                    }
+                    const std::array<double, 3> normal = along(end.normal);
+                    const auto sawFrame = core::makeFrame(
+                        plane.point({at.x - end.normal.x * end.back, at.y - end.normal.y * end.back}),
+                        plane.normal, cross(normal, plane.normal));
+                    if (!sawFrame) {
+                        continue;
+                    }
+                    const double reach = (across + end.extension) * 4.0;
+                    core::Profile block;
+                    block.outer.points = {{-reach, -reach}, {reach, -reach}, {reach, reach}, {-reach, reach}};
+                    const Shape waste = kernel.extrude({block}, *sawFrame, 0.0, reach);
+                    bar = kernel.cut(bar, waste);
+                }
+                if (bar.isNull()) {
+                    failed = true;
+                    break;
+                }
+                tools[feature.id].push_back({bar, false});
+                if (result.shape.isNull()) {
+                    result.shape = bar;
+                } else {
+                    const Shape united = kernel.fuse(result.shape, bar);
+                    if (united.isNull()) {
+                        failed = true;
+                        break;
+                    }
+                    result.shape = united;
+                }
+            }
+            if (failed) {
+                fail(kernel.isExact() ? "the kernel could not make the members" : noKernel);
+            }
+            continue;
+        }
+
         if (feature.type == core::FeatureType::FlatPattern) {
             if (!flange) {
                 fail("there is no base flange before it to unfold");
@@ -960,6 +1055,34 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
         }
     }
     return result;
+}
+
+core::MemberProfile memberProfileOf(const core::Feature& feature) {
+    core::MemberProfile profile;
+    const int kind = static_cast<int>(std::lround(param(feature, kParamProfile, 0.0)));
+    profile.kind = static_cast<core::MemberKind>(std::clamp(kind, 0, 4));
+    profile.width = param(feature, kParamWidth, 40.0);
+    profile.height = param(feature, kParamHeight, profile.width);
+    profile.wall = param(feature, kParamWall, 3.0);
+    return profile;
+}
+
+std::vector<core::CutRow> cutListOf(const core::Document& document) {
+    std::vector<core::CutRow> rows;
+    for (const core::Feature& feature : document.features()) {
+        if (feature.type != core::FeatureType::StructuralMember || !document.isActive(feature.id)) {
+            continue;
+        }
+        const core::MemberProfile profile = memberProfileOf(feature);
+        const bool miter = param(feature, kParamMiter, 1.0) != 0.0;
+        for (const core::FeatureId id : sketchesOf(feature)) {
+            const core::Feature* sketch = document.find(id);
+            if (sketch != nullptr && sketch->sketch && document.isActive(id)) {
+                core::addToCutList(rows, core::membersOf(*sketch->sketch, profile, miter), profile);
+            }
+        }
+    }
+    return rows;
 }
 
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, std::string* error) {

@@ -133,6 +133,9 @@ private:
     void addRib();
     void addBaseFlange();
     void toggleFlatPattern();
+    void addStructuralMember();
+    void showCutList();
+    bool askMember(std::map<std::string, double>& params);
     // Asks for the sizes of a sheet; 'bent' also for its bends and depth.
     bool askFlange(std::map<std::string, double>& params, bool bent);
     void toggleConstruction();
