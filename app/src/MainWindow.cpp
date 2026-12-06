@@ -4585,11 +4585,14 @@ void MainWindow::exportFlatPattern() {
         path += QStringLiteral(".dxf");
     }
     const bool ok = ctrl3d::io::writeDxf(*drawing, path.toStdString());
-    statusBar()->showMessage(ok ? tr("Saved: %1 (bend lines: %2, millimetres)")
-                                      .arg(path)
-                                      .arg(drawing->bendLines.size())
-                                : tr("Export failed: %1").arg(path),
-                             8000);
+    QString message = ok ? tr("Saved: %1 (bend lines: %2, millimetres)").arg(path).arg(drawing->bendLines.size())
+                         : tr("Export failed: %1").arg(path);
+    if (ok && drawing->missed > 0) {
+        message += QStringLiteral(" ") +
+                   tr("Cuts left out: %1 (they cross a bend or are not square through a flat face).")
+                       .arg(drawing->missed);
+    }
+    statusBar()->showMessage(message, 12000);
 }
 
 // ---------------------------------------------------------------------------

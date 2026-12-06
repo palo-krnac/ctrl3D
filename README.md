@@ -128,7 +128,9 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 
-Obmedzenia: rozvin počíta len so základnou prírubou. Otvory a výrezy pridané do ohnutého plechu ďalšími prvkami sa do rozvinu neprenesú, a ďalšie lemy na hranách sa zatiaľ pridať nedajú.
+**Otvory a výrezy**: Odobratie a Diera urobené do ohnutého plechu kolmo cez niektorú rovnú plochu sa prenesú do rozvinu aj do DXF na správne miesto. Skicu otvorov nakresli na rovinu rovnobežnú s danou plochou plechu.
+
+Obmedzenia: otvor, ktorý zasahuje do ohybu alebo nie je kolmý na rovnú plochu, sa do rozvinu neprenesie; program to oznámi počtom vynechaných výrezov. Neprenesú sa ani otvory zopakované poľom alebo zrkadlením. Ďalšie lemy na hranách sa zatiaľ pridať nedajú.
 
 ## Zvárance
 

@@ -1214,8 +1214,8 @@ struct Server::Impl {
         add("flat_pattern",
             "Shows the sheet of the base flange rolled out flat ('flat' true, the default) or "
             "bent again ('flat' false). Adds a FlatPattern feature at the end of the tree the "
-            "first time and suppresses or unsuppresses it afterwards. What other features did to "
-            "the bent sheet is not unfolded. Undoable.",
+            "first time and suppresses or unsuppresses it afterwards. Cuts and holes made "
+            "square through a flat face are unfolded with the sheet. Undoable.",
             objectSchema({{"flat", {{"type", "boolean"}}}}),
             [this](const json& args) {
                 const bool flat = !args.contains("flat") || !args["flat"].is_boolean() ||
@@ -1243,7 +1243,9 @@ struct Server::Impl {
 
         add("export_flat_pattern",
             "Writes the flat sheet of the base flange as a DXF file in millimetres for cutting: "
-            "the outline on the layer CUT, the bend lines on the layer BEND.",
+            "the outline and the holes on the layer CUT, the bend lines on the layer BEND. "
+            "Cuts and holes made square through a flat face of the bent sheet are laid out "
+            "with it; 'missedCuts' counts those that cross a bend and are left out.",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
                          {"path"}),
             [this](const json& args) {
@@ -1262,7 +1264,8 @@ struct Server::Impl {
                 }
                 return json{{"path", path},
                             {"outlines", drawing->outlines.size()},
-                            {"bends", drawing->bendLines.size()}};
+                            {"bends", drawing->bendLines.size()},
+                            {"missedCuts", drawing->missed}};
             });
 
         add("structural_member",

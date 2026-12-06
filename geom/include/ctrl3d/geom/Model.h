@@ -117,7 +117,8 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //   FlatPattern
 //            while it is active the body is the sheet of the base flange
 //            before it rolled out flat; suppressed, the part is bent again.
-//            What later features did to the bent sheet is not unfolded.
+//            Cuts and holes made square through a flat face of the bent
+//            sheet, clear of the bends, are cut out of the flat sheet too.
 //   StructuralMember
 //            a welded frame: a bar of the given profile along every line of
 //            the sketch, centred on the line, the width of the profile in
@@ -133,7 +134,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document,
 
 // The sheet of the first active base flange as a flat drawing to cut: the
 // rolled-out strip with its bend lines, or the outline of a plate with its
-// holes. Nothing, with 'error' set, when the part has no base flange or the
+// holes, and what later cuts and holes take out of it. Nothing, with 'error' set, when the part has no base flange or the
 // flange cannot be made.
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
                                                std::string* error = nullptr);

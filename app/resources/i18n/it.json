@@ -588,5 +588,6 @@
  "Quality:": "Qualità:",
  "Save PNG…": "Salva PNG…",
  "Save Render": "Salva rendering",
- "Stop": "Ferma"
+ "Stop": "Ferma",
+ "Cuts left out: %1 (they cross a bend or are not square through a flat face).": "Tagli omessi: %1 (attraversano una piega o non sono perpendicolari a una faccia piana)."
 }

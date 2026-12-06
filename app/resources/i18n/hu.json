@@ -588,5 +588,6 @@
  "Quality:": "Minőség:",
  "Save PNG…": "PNG mentése…",
  "Save Render": "Render mentése",
- "Stop": "Leállítás"
+ "Stop": "Leállítás",
+ "Cuts left out: %1 (they cross a bend or are not square through a flat face).": "Kihagyott kivágások: %1 (hajlítást kereszteznek, vagy nem merőlegesek egy sík lapra)."
 }
