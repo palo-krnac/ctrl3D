@@ -30,6 +30,7 @@ enum class FeatureType {
     Draft,
     Rib,
     BaseFlange,
+    EdgeFlange,
     FlatPattern,
     StructuralMember,
     Thread,

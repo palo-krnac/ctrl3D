@@ -77,6 +77,18 @@ inline constexpr const char* kParamRadius = "radius";      // Fillet; BaseFlange
 // "flip" puts the thickness on the other side of the sketched line,
 // "symmetric" spreads the depth to both sides of the sketch plane.
 inline constexpr const char* kParamKFactor = "kFactor";
+// EdgeFlange: a wall bent up from a straight outer edge of the plate a base
+// flange made. "ax", "ay", "bx", "by" are the ends of that edge in the
+// plate's sketch plane, "side" the height above the plane of the edge that
+// was picked (the wall rises from the face that edge is on), "reverse" = 1
+// sends it the other way; "height" of the wall measured outside, "angle" in
+// degrees (90 by default), "radius" inside the bend.
+inline constexpr const char* kParamEdgeAx = "ax";
+inline constexpr const char* kParamEdgeAy = "ay";
+inline constexpr const char* kParamEdgeBx = "bx";
+inline constexpr const char* kParamEdgeBy = "by";
+inline constexpr const char* kParamSide = "side";
+inline constexpr const char* kParamReverse = "reverse";
 // StructuralMember: "profile" is a core::MemberKind, with "width", "height"
 // and "wall" in mm; "miter" = 0 cuts every end square.
 inline constexpr const char* kParamProfile = "profile";
