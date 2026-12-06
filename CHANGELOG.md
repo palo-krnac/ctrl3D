@@ -20,9 +20,11 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Rebro: tenká stena od otvorenej čiary skice po teleso.
 - Plechy: Základná príruba ohne plech podľa otvorenej reťaze čiar (alebo spraví rovnú platňu z uzavretého obrysu), Rozvin ukáže plech rozvinutý do roviny s dĺžkou podľa K-faktora a rozvin sa dá uložiť ako DXF s čiarami ohybov; otvory a výrezy urobené kolmo cez rovnú plochu ohnutého plechu sa prenesú do rozvinu aj do DXF (aj cez MCP nástroje `base_flange`, `flat_pattern`, `export_flat_pattern`).
 - Zvárance: Konštrukčný profil položí rúrku, uholník alebo tyč pozdĺž každej čiary skice, v rohoch ich zreže na pokos a profil končiaci na boku iného skráti po jeho stenu; Rezací zoznam ukáže dĺžky, uhly rezov a počty kusov a uloží ich do CSV (aj cez MCP nástroje `structural_member`, `cut_list`).
+- Závity: prvok Závit reže skutočnú skrutkovicovú drážku; Diera vie závitovú dieru (menovitý priemer a stúpanie, predvoľby M3 až M20).
 
 ### Zostavy
 - Väzba Dotyčnica: oblá plocha na rovnej alebo pri inej oblej, aj zvnútra.
+- Knižnica normalizovaných dielov (Toolbox) v paneli Knižnica: skrutky so šesťhrannou, valcovou a zápustnou hlavou, nastavovacie skrutky, matice, podložky, kolíky, perá, poistné krúžky a guľkové ložiská, so závitmi; norma ISO alebo DIN sa vyberá v nastaveniach (aj cez MCP nástroje `toolbox_list`, `toolbox_part`).
 
 ### Program
 - Zelená fajka v 3D okne potvrdí rozrobenú prácu a zruší výber; výber zruší aj klik do prázdna.

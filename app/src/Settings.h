@@ -24,6 +24,7 @@ struct Settings {
     QString scheme = QStringLiteral("light");  // colour scheme id, see Theme
     QString language = QStringLiteral("auto"); // "auto" or a language code such as "en"
     bool imperial = false;  // lengths in inches instead of millimetres
+    int standard = 0;       // whose numbers toolbox parts go by: 0 ISO, 1 DIN
     bool contextBar = true; // a small toolbar appears next to what was clicked
     // The three base planes leave the picture once the part has a sketch or a
     // body; they come back while one of them is chosen in the tree.

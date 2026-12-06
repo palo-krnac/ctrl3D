@@ -84,6 +84,7 @@ private:
     void exportStl();
     void exportFlatPattern();
     void showRender();
+    void insertToolboxPart(int kind);
     void showSettings();
     void showMaterial();
     static QString formatMass(double grams);

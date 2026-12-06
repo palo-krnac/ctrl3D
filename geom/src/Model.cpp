@@ -2,6 +2,7 @@
 
 #include "ctrl3d/geom/SketchFollow.h"
 #include "ctrl3d/core/SheetMetal.h"
+#include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/core/Weldment.h"
 
 #include <algorithm>
@@ -29,7 +30,7 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
         feature.type != core::FeatureType::Revolve && feature.type != core::FeatureType::Hole &&
         feature.type != core::FeatureType::Sweep && feature.type != core::FeatureType::Loft &&
         feature.type != core::FeatureType::Rib && feature.type != core::FeatureType::BaseFlange &&
-        feature.type != core::FeatureType::StructuralMember) {
+        feature.type != core::FeatureType::StructuralMember && feature.type != core::FeatureType::Thread) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -42,7 +43,7 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
     return {static_cast<core::FeatureId>(it->second)};
 }
 
-std::vector<core::Point2> holeSection(const core::Feature& feature, std::string& error) {
+std::vector<core::Point2> holeSection(const core::Feature& feature, std::string& error, double reach) {
     std::vector<core::Point2> outline;
     const double radius = param(feature, kParamDiameter, 0.0) / 2.0;
     const bool through = param(feature, kParamThrough, 0.0) != 0.0;
@@ -91,6 +92,32 @@ std::vector<core::Point2> holeSection(const core::Feature& feature, std::string&
         outline.push_back({radius, 0.0});
     }
     outline.push_back({0.0, 0.0});
+
+    // A tapped hole: the wall between the bottom and the head becomes a
+    // thread. 'diameter' is then the nominal size of the thread.
+    const double pitch = param(feature, kParamPitch, 0.0);
+    if (pitch > 0.0) {
+        if (pitch >= radius) {
+            error = "the pitch of the thread is too coarse for the hole";
+            outline.clear();
+            return outline;
+        }
+        const double top = outline[2].y;
+        // Through everything, the thread runs as deep as the body is large
+        // (but not without end); below it the hole is the tap drill.
+        double threaded = top + depth;
+        if (through) {
+            threaded = std::min(reach > 0.0 ? reach : 200.0 * pitch, 400.0 * pitch);
+        }
+        const double bottom = top - threaded;
+        const std::vector<core::Point2> wall = core::threadWall(2.0 * radius, pitch, bottom, top, true);
+        std::vector<core::Point2> tapped = {{0.0, -depth}, {wall.front().x, -depth}};
+        // Up the thread; the last point of the wall is on the crest at the
+        // top, where the outline goes on to the full radius.
+        tapped.insert(tapped.end(), bottom > -depth + 1e-9 ? wall.begin() : wall.begin() + 1, wall.end());
+        tapped.insert(tapped.end(), outline.begin() + 2, outline.end());
+        outline = std::move(tapped);
+    }
     return outline;
 }
 
@@ -213,6 +240,40 @@ struct Flange {
     core::SketchFrame frame;
     double from = 0.0, to = 0.0;  // heights above the sketch plane
 };
+
+// Cuts the groove of a thread into a body: a V wound round the axis, which
+// starts at 'origin' and runs 'length' along 'axis'. It begins one pitch
+// before the origin, so that the thread runs out at the open end. Null when
+// the kernel cannot. The pieces cut away are added to 'cutAway'.
+Shape threadGroove(Kernel& kernel, const std::array<double, 3>& origin, const std::array<double, 3>& axis,
+                   const std::array<double, 3>& side, double diameter, double pitch, double length,
+                   bool internal, const Shape& body, std::vector<Shape>* cutAway) {
+    const double outer = diameter / 2.0;
+    const double deep = pitch * (internal ? 0.5413 : 0.6134);
+    if (pitch <= 0.0 || length <= 0.0 || outer - deep <= pitch * 0.2) {
+        return {};
+    }
+    // A little past the surface it is cut from, and a little narrower than
+    // the pitch, so that neighbouring turns do not touch.
+    const double over = pitch * 0.1;
+    const double half = pitch * 0.47 * (deep + over) / deep;
+    std::vector<core::Point2> outline;
+    if (internal) {
+        outline = {{outer - deep - over, -half}, {outer, 0.0}, {outer - deep - over, half}};
+    } else {
+        outline = {{outer + over, -half}, {outer - deep, 0.0}, {outer + over, half}};
+    }
+    const Shape groove = kernel.helix(outline, origin, axis, side, pitch, -pitch, length);
+    const Shape cut = groove.isNull() ? Shape{} : kernel.cut(body, groove);
+    // A cut that went wrong shows in the volume: it must take a little away.
+    if (cut.isNull() || kernel.volume(cut) >= kernel.volume(body) || kernel.volume(cut) <= 0.0) {
+        return {};
+    }
+    if (cutAway != nullptr) {
+        cutAway->push_back(groove);
+    }
+    return cut;
+}
 
 std::array<double, 3> inPlane(const core::SketchFrame& plane, const core::Point2& v) {
     return {plane.x[0] * v.x + plane.y[0] * v.y, plane.x[1] * v.x + plane.y[1] * v.y,
@@ -527,9 +588,51 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             continue;
         }
 
+        if (feature.type == core::FeatureType::Thread) {
+            const double diameter = param(feature, kParamDiameter, 0.0);
+            const double pitch = param(feature, kParamPitch, 0.0);
+            const double length = param(feature, kParamDepth, 0.0);
+            const std::vector<core::FeatureId> placed = sketchesOf(feature);
+            const core::Feature* sketchFeature = placed.empty() ? nullptr : document.find(placed.front());
+            if (diameter <= 0.0 || pitch <= 0.0 || length <= 0.0) {
+                fail("needs a positive 'diameter', 'pitch' and 'depth'");
+            } else if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                fail("its sketch no longer exists");
+            } else if (!document.isActive(sketchFeature->id)) {
+                fail("its sketch is suppressed or rolled back");
+            } else if (result.shape.isNull()) {
+                fail("there is no body to cut the thread in");
+            } else {
+                const core::Sketch& sketch = sketchOf(*sketchFeature);
+                const core::SketchFrame plane = core::frameOf(sketch);
+                const double into = (sketch.flipped ? 1.0 : -1.0) *
+                                    (param(feature, kParamFlip, 0.0) != 0.0 ? -1.0 : 1.0);
+                const std::array<double, 3> axis = {into * plane.normal[0], into * plane.normal[1],
+                                                    into * plane.normal[2]};
+                if (sketch.circles.empty()) {
+                    fail("the sketch has no circle to mark the axis of the thread");
+                }
+                for (const core::SketchCircle& circle : sketch.circles) {
+                    std::vector<Shape> grooves;
+                    const Shape cut = threadGroove(kernel, plane.point(circle.center), axis, plane.x, diameter,
+                                                   pitch, length, param(feature, kParamInternal, 0.0) != 0.0,
+                                                   result.shape, &grooves);
+                    if (cut.isNull()) {
+                        fail(kernel.isExact() ? "the kernel could not cut the thread" : noKernel);
+                        break;
+                    }
+                    for (const Shape& groove : grooves) {
+                        tools[feature.id].push_back({groove, true});
+                    }
+                    result.shape = cut;
+                }
+            }
+            continue;
+        }
+
         if (feature.type == core::FeatureType::Hole) {
             std::string error;
-            const std::vector<core::Point2> section = holeSection(feature, error);
+            const std::vector<core::Point2> section = holeSection(feature, error, kernel.extent(result.shape));
             const std::vector<core::FeatureId> placed = sketchesOf(feature);
             if (section.empty()) {
                 fail(error);
@@ -545,6 +648,20 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             core::Profile profile;
             profile.outer.points = section;
+            // A tapped hole is drilled to the size of the tap drill and the
+            // thread is then cut as a helix. Where the kernel cannot, the
+            // section above, with its ring-shaped teeth, stands in.
+            const double pitch = param(feature, kParamPitch, 0.0);
+            const double nominal = param(feature, kParamDiameter, 0.0);
+            core::Profile bore;
+            if (pitch > 0.0) {
+                core::Feature plain = feature;
+                plain.params.erase(kParamPitch);
+                plain.params[kParamDiameter] = nominal - 2.0 * 0.5413 * pitch;
+                std::string unused;
+                bore.outer.points = holeSection(plain, unused);
+            }
+            const bool tapped = pitch > 0.0 && !bore.outer.points.empty() && kernel.isExact();
             for (const core::FeatureId sketchId : placed) {
                 const core::Feature* sketchFeature = document.find(sketchId);
                 if (sketchFeature == nullptr || !sketchFeature->sketch) {
@@ -564,7 +681,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 // Into the body: against the way the sketched face looks.
                 const bool flip = param(feature, kParamFlip, 0.0) != 0.0;
                 const double into = (sketch.flipped ? 1.0 : -1.0) * (flip ? -1.0 : 1.0);
-                const auto drill = [&](const core::SketchCircle& circle, double direction) {
+                const auto drill = [&](const core::SketchCircle& circle, double direction, bool plainBore = false) {
                     // A frame that stands on the sketch plane at the centre of
                     // the circle: its y runs out of the body, so the section's
                     // depth, which is negative, goes in.
@@ -577,15 +694,16 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     standing.normal = {standing.x[1] * standing.y[2] - standing.x[2] * standing.y[1],
                                        standing.x[2] * standing.y[0] - standing.x[0] * standing.y[2],
                                        standing.x[0] * standing.y[1] - standing.x[1] * standing.y[0]};
-                    return kernel.revolve({profile}, standing, {0.0, 0.0}, {0.0, 1.0}, 0.0,
+                    return kernel.revolve({plainBore ? bore : profile}, standing, {0.0, 0.0}, {0.0, 1.0}, 0.0,
                                           2.0 * 3.14159265358979323846);
                 };
                 for (const core::SketchCircle& circle : sketch.circles) {
-                    Shape tool = drill(circle, into);
+                    Shape tool = drill(circle, into, tapped);
                     if (tool.isNull()) {
                         fail(kernel.isExact() ? "the kernel could not make the hole" : noKernel);
                         break;
                     }
+                    double way = into;
                     Shape remaining = kernel.cut(result.shape, tool);
                     if (remaining.isNull()) {
                         fail("could not be cut from the body");
@@ -595,11 +713,37 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     // body lies. If nothing was removed, drill the other way.
                     const double before = kernel.volume(result.shape);
                     if (!flip && std::abs(kernel.volume(remaining) - before) <= before * 1e-9) {
-                        const Shape otherTool = drill(circle, -into);
+                        const Shape otherTool = drill(circle, -into, tapped);
                         const Shape other = otherTool.isNull() ? Shape() : kernel.cut(result.shape, otherTool);
                         if (!other.isNull()) {
                             remaining = other;
                             tool = otherTool;
+                            way = -into;
+                        }
+                    }
+                    if (tapped) {
+                        const bool through = param(feature, kParamThrough, 0.0) != 0.0;
+                        const double length = through ? std::min(std::max(kernel.extent(result.shape), pitch), 400.0 * pitch)
+                                                      : param(feature, kParamDepth, 0.0) - 0.6 * pitch;  // clear of the bottom
+                        const std::array<double, 3> axis = {way * plane.normal[0], way * plane.normal[1],
+                                                            way * plane.normal[2]};
+                        std::vector<Shape> grooves;
+                        const Shape threaded = threadGroove(kernel, plane.point(circle.center), axis, plane.x,
+                                                            nominal, pitch, length, true, remaining, &grooves);
+                        if (!threaded.isNull()) {
+                            tools[feature.id].push_back({tool, true});
+                            for (const Shape& groove : grooves) {
+                                tools[feature.id].push_back({groove, true});
+                            }
+                            result.shape = threaded;
+                            continue;
+                        }
+                        // Rings instead of a helix.
+                        const Shape ringed = drill(circle, way);
+                        const Shape instead = ringed.isNull() ? Shape{} : kernel.cut(result.shape, ringed);
+                        if (!instead.isNull()) {
+                            tool = ringed;
+                            remaining = instead;
                         }
                     }
                     tools[feature.id].push_back({tool, true});
