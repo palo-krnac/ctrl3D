@@ -179,6 +179,49 @@ void applyJoints(std::vector<Component>& components, const std::vector<Joint>& j
     }
 }
 
+double motionSeconds(const std::vector<Pose>& poses) {
+    double total = 0.0;
+    for (std::size_t i = 1; i < poses.size(); ++i) {
+        total += std::max(poses[i].seconds, 0.0);
+    }
+    return total;
+}
+
+std::vector<Joint> jointsInPose(const std::vector<Joint>& joints, const Pose& pose) {
+    std::vector<Joint> result = joints;
+    for (Joint& joint : result) {
+        for (const auto& [id, value] : pose.values) {
+            if (id == joint.id) {
+                joint.value = std::clamp(value, std::min(joint.low, joint.high), std::max(joint.low, joint.high));
+            }
+        }
+    }
+    return result;
+}
+
+std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double time) {
+    if (poses.empty()) {
+        return joints;
+    }
+    std::size_t next = 1;
+    double start = 0.0;
+    while (next < poses.size() && time > start + std::max(poses[next].seconds, 0.0)) {
+        start += std::max(poses[next].seconds, 0.0);
+        ++next;
+    }
+    if (next >= poses.size() || time <= 0.0) {
+        return jointsInPose(joints, time <= 0.0 ? poses.front() : poses.back());
+    }
+    const double span = std::max(poses[next].seconds, 0.0);
+    const double part = span > 0.0 ? std::clamp((time - start) / span, 0.0, 1.0) : 1.0;
+    const std::vector<Joint> from = jointsInPose(joints, poses[next - 1]);
+    std::vector<Joint> result = jointsInPose(joints, poses[next]);
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        result[i].value = from[i].value + (result[i].value - from[i].value) * part;
+    }
+    return result;
+}
+
 ComponentKind componentKind(const std::string& path) {
     const std::size_t dot = path.find_last_of('.');
     if (dot == std::string::npos) {

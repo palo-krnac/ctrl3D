@@ -1706,6 +1706,11 @@ void Viewport::drawMeasurements(QPainter& painter) const {
 // the graphics card draws, only a small square round the cursor is worked
 // out: drawing all of a model of millions of triangles for one click would
 // stall the program.
+QVector3D Viewport::viewDirection() const {
+    const ctrl3d::view::Camera cam = camera(1.0f);
+    return QVector3D(cam.rotation[6], cam.rotation[7], cam.rotation[8]);
+}
+
 Viewport::PickView Viewport::pickView(const QPointF& pos) {
     PickView view;
     if (m_gpu) {
@@ -1767,6 +1772,17 @@ void Viewport::pick(const QPointF& pos, bool add) {
         m_selectedFace = -1;
     } else {
         m_selectedFace = ctrl3d::view::pickFace(*view.frame, static_cast<int>(fx), static_cast<int>(fy));
+        const int px = static_cast<int>(fx), py = static_cast<int>(fy);
+        if (m_selectedFace >= 0 && px >= 0 && py >= 0 && px < view.frame->width && py < view.frame->height) {
+            // Back from the pixel and its depth to the model.
+            const float vx = (fx - cam.cx) / cam.scale;
+            const float vy = -(fy - cam.cy) / cam.scale;
+            const float vz = view.frame->depth[static_cast<std::size_t>(py) * static_cast<std::size_t>(view.frame->width) +
+                                               static_cast<std::size_t>(px)];
+            const auto& r = cam.rotation;
+            m_pickedPoint = QVector3D(r[0] * vx + r[3] * vy + r[6] * vz, r[1] * vx + r[4] * vy + r[7] * vz,
+                                      r[2] * vx + r[5] * vy + r[8] * vz);
+        }
         if (!add) {
             m_selectedEdges.clear();
         }

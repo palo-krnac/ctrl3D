@@ -851,3 +851,51 @@ TEST_CASE("joints are saved with the assembly and undone with one step") {
     REQUIRE(assembly.joints().size() == 1);
     CHECK(assembly.findComponent(arm)->placement.m[7] == Approx(20.0));
 }
+
+TEST_CASE("poses in a row are a motion: joints go evenly from one to the next") {
+    Document assembly(DocumentType::Assembly, "A");
+    const ComponentId base = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId arm = assembly.addComponent(componentAt("/p/b.ctrl3d", 20, 0, 0));
+    const ComponentId slide = assembly.addComponent(componentAt("/p/c.ctrl3d", 0, 0, 0));
+    REQUIRE(assembly.setJoints({makeJoint(Joint::Type::Revolute, *assembly.findComponent(base),
+                                          *assembly.findComponent(arm), {0, 0, 0}, {0, 0, 1}),
+                                makeJoint(Joint::Type::Prismatic, *assembly.findComponent(base),
+                                          *assembly.findComponent(slide), {0, 0, 0}, {1, 0, 0})}));
+    const JointId turn = assembly.joints()[0].id;
+    const JointId travel = assembly.joints()[1].id;
+
+    Pose home;
+    home.values = {{turn, 0.0}, {travel, 0.0}};
+    Pose reach;
+    reach.seconds = 2.0;
+    reach.values = {{turn, 90.0}, {travel, 500.0}};  // past the slide's limit of 100
+    Pose back;
+    back.seconds = 1.0;
+    back.values = {{turn, 30.0}};  // says nothing of the slide
+    History history;
+    REQUIRE(history.execute(assembly, std::make_unique<SetPosesCommand>(std::vector<Pose>{home, reach, back})));
+    REQUIRE(assembly.poses().size() == 3);
+    CHECK(assembly.poses()[0].name == "Pose1");
+    CHECK(motionSeconds(assembly.poses()) == 3.0);
+
+    std::vector<Joint> now = jointsAt(assembly.joints(), assembly.poses(), 1.0);
+    CHECK(now[0].value == Approx(45.0));
+    CHECK(now[1].value == Approx(50.0));
+    now = jointsAt(assembly.joints(), assembly.poses(), 2.0);
+    CHECK(now[0].value == Approx(90.0));
+    CHECK(now[1].value == Approx(100.0));
+    now = jointsAt(assembly.joints(), assembly.poses(), 2.5);
+    CHECK(now[0].value == Approx(60.0));
+    CHECK(now[1].value == Approx(50.0));  // towards the value the joint has, 0
+    now = jointsAt(assembly.joints(), assembly.poses(), 99.0);
+    CHECK(now[0].value == Approx(30.0));
+    CHECK(jointsAt(assembly.joints(), assembly.poses(), -1.0)[0].value == 0.0);
+
+    Document loaded;
+    std::string error;
+    REQUIRE(io::fromJson(io::toJson(assembly), loaded, error));
+    CHECK(loaded.poses() == assembly.poses());
+
+    history.undo(assembly);
+    CHECK(assembly.poses().empty());
+}
