@@ -781,5 +781,16 @@
  "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "Une liaison déplacée à la main (curseur, souris) ne va que jusqu'où rien n'est heurté. Nécessite Collisions activé ; le mouvement lu n'est pas arrêté.",
  "Stopped at a collision: %1 – %2": "Arrêté à une collision : %1 – %2",
  "Earlier": "Plus tôt",
- "Later": "Plus tard"
+ "Later": "Plus tard",
+ " (driven by %1)": " (entraînée par %1)",
+ "Nothing (free)": "Rien (libre)",
+ "Driven by:": "Entraînée par :",
+ "Ratio (° per °):": "Rapport (° par °) :",
+ "Ratio (° per mm):": "Rapport (° par mm) :",
+ "Ratio (mm per °):": "Rapport (mm par °) :",
+ "Ratio (mm per mm):": "Rapport (mm par mm) :",
+ "Gears: minus the teeth of the driving wheel over the teeth of this one, for example -20/40 = -0.5.": "Engrenages : moins le nombre de dents de la roue menante divisé par celui de cette roue, par exemple -20/40 = -0,5.",
+ "Screw: the lead over 360, for example 5 mm lead = 0.01389.": "Vis : le pas divisé par 360, par exemple un pas de 5 mm = 0,01389.",
+ "Rack and pinion: 360 over the pitch circumference, for example a 40 mm pinion = 2.86479.": "Crémaillère et pignon : 360 divisé par la circonférence primitive, par exemple un pignon de 40 mm = 2,86479.",
+ "For example 1 moves both alike, -1 against each other.": "Par exemple, 1 déplace les deux de la même façon, -1 l'une contre l'autre."
 }

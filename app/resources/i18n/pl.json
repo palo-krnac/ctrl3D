@@ -781,5 +781,16 @@
  "A joint moved by hand (slider, mouse) goes only as far as nothing is hit. Needs Collisions on; played motion is not stopped.": "Przegub poruszany ręcznie (suwak, mysz) idzie tylko tak daleko, aż w nic nie uderzy. Wymaga włączonych Kolizji; odtwarzany ruch nie jest zatrzymywany.",
  "Stopped at a collision: %1 – %2": "Zatrzymano przy kolizji: %1 – %2",
  "Earlier": "Wcześniej",
- "Later": "Później"
+ "Later": "Później",
+ " (driven by %1)": " (napędzany przez %1)",
+ "Nothing (free)": "Nic (swobodny)",
+ "Driven by:": "Napędzany przez:",
+ "Ratio (° per °):": "Przełożenie (° na °):",
+ "Ratio (° per mm):": "Przełożenie (° na mm):",
+ "Ratio (mm per °):": "Przełożenie (mm na °):",
+ "Ratio (mm per mm):": "Przełożenie (mm na mm):",
+ "Gears: minus the teeth of the driving wheel over the teeth of this one, for example -20/40 = -0.5.": "Koła zębate: minus liczba zębów koła napędzającego przez liczbę zębów tego koła, na przykład -20/40 = -0,5.",
+ "Screw: the lead over 360, for example 5 mm lead = 0.01389.": "Śruba: skok podzielony przez 360, na przykład skok 5 mm = 0,01389.",
+ "Rack and pinion: 360 over the pitch circumference, for example a 40 mm pinion = 2.86479.": "Zębatka i koło: 360 podzielone przez obwód koła podziałowego, na przykład koło 40 mm = 2,86479.",
+ "For example 1 moves both alike, -1 against each other.": "Na przykład 1 porusza oba jednakowo, -1 przeciwnie."
 }
