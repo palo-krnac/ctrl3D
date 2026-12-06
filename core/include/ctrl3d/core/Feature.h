@@ -31,6 +31,7 @@ enum class FeatureType {
     Rib,
     BaseFlange,
     EdgeFlange,
+    SketchedBend,
     FlatPattern,
     StructuralMember,
     Thread,

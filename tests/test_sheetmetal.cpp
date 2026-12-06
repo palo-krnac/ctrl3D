@@ -767,3 +767,135 @@ TEST_CASE("A hole through a wall on the end of an L sheet and through the L belo
         CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
     }
 }
+
+TEST_CASE("A plate is bent along a line drawn on it", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    // A line across the plate at x = 70, drawn on its upper face.
+    Feature line = sketchOf({{70, -10}, {70, 70}}, false);
+    line.sketch->offset = 2.0;
+    const FeatureId lineId = doc.addFeature(line);
+    Feature bend;
+    bend.type = FeatureType::SketchedBend;
+    bend.sketches = {lineId};
+    bend.params = {{"angle", 90.0}, {"radius", 3.0}};
+    const FeatureId bendId = doc.addFeature(bend);
+
+    // The flat sheet is the plate as drawn, with the line to bend along.
+    auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(area(drawing->outlines[0]) == Approx(6000.0));
+    REQUIRE(drawing->bendLines.size() == 1);
+    CHECK(drawing->bendLines[0][0].x == Approx(70.0));
+    CHECK(std::abs(drawing->bendLines[0][1].y - drawing->bendLines[0][0].y) == Approx(60.0));
+
+    // The side beyond the line, the smaller one, now stands up: its far edge is where a wall can stand.
+    std::vector<ctrl3d::geom::SheetEdge> edges = ctrl3d::geom::sheetEdgesOf(doc);
+    REQUIRE(edges.size() == 2);  // the two sides the bend crosses are out
+    const ctrl3d::geom::SheetEdge& far = edges[0].a2.x > 50.0 ? edges[0] : edges[1];
+    const double bendLength = kPi / 2.0 * 4.0;
+    CHECK(far.a[0] == Approx(70.0 - bendLength / 2.0 + 5.0));
+    CHECK(far.a[2] == Approx(5.0 + 30.0 - bendLength / 2.0));
+    CHECK(std::abs(far.up[0]) == Approx(1.0));
+
+    // A wall on that edge, and a hole through the upright part, made after the bend.
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 15.0}, {"radius", 3.0}};
+    doc.addFeature(wall);
+    Feature holes;
+    holes.type = FeatureType::Sketch;
+    holes.sketch = Sketch{};
+    holes.sketch->plane = SketchPlane::Right;
+    const SketchFrame right = frameOf(*holes.sketch);
+    holes.sketch->circles.push_back({right.project({0.0, 30.0, 20.0}), 4.0});
+    const FeatureId holesId = doc.addFeature(holes);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holesId};
+    cut.params = {{"through", 1.0}};
+    doc.addFeature(cut);
+
+    drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->missed == 0);
+    CHECK(drawing->bendLines.size() == 2);
+    const double flatArea = 6000.0 + 60.0 * (10.0 + bendLength);
+    CHECK(area(drawing->outlines[0]) == Approx(flatArea));
+    REQUIRE(drawing->outlines.size() == 2);
+    // 20 above the lower face is 15 up the straight part, which starts half a bend past the line.
+    CHECK(drawing->outlines[1].center.x == Approx(70.0 + bendLength / 2.0 + 15.0));
+    CHECK(drawing->outlines[1].center.y == Approx(30.0));
+
+    if (!kernel->isExact()) {
+        return;
+    }
+    auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    const double volume = (flatArea - kPi * 16.0) * 2.0;
+    CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
+    CHECK(span(*kernel, result.shape, 1) == Approx(60.0).epsilon(1e-6));
+    Feature unfold;
+    unfold.type = FeatureType::FlatPattern;
+    doc.addFeature(unfold);
+    result = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
+    CHECK(span(*kernel, result.shape, 2) == Approx(2.0).epsilon(1e-6));
+
+    // A line that stops short of the plate's far side cannot be bent along... it is taken as
+    // running on; one that is not square to the plate's sides is refused.
+    Document wrong;
+    const FeatureId sketchId = wrong.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    plate.sketches = {sketchId};
+    wrong.addFeature(plate);
+    Feature slanted = sketchOf({{60, 0}, {80, 60}}, false);
+    slanted.sketch->offset = 2.0;
+    const FeatureId slantedId = wrong.addFeature(slanted);
+    bend.sketches = {slantedId};
+    wrong.addFeature(bend);
+    CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 1);
+    CHECK(featureTypeFromString("SketchedBend") == FeatureType::SketchedBend);
+    (void)bendId;
+}
+
+TEST_CASE("Walls on neighbouring sides of a plate close the corner between them", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature first;
+    first.type = FeatureType::EdgeFlange;
+    first.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 20.0}, {"radius", 3.0},
+                    {"closeCorners", 1.0}};
+    doc.addFeature(first);
+    // The next side: it runs on past the corner as far as the outer face of the first wall, 5 out.
+    Feature second = first;
+    second.params["ax"] = 100.0;
+    second.params["ay"] = 60.0;
+    second.params["bx"] = 0.0;
+    second.params["by"] = 60.0;
+    doc.addFeature(second);
+
+    const double bendLength = kPi / 2.0 * 4.0;
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    const double flatArea = 6000.0 + 60.0 * (15.0 + bendLength) + 105.0 * (15.0 + bendLength);
+    CHECK(area(drawing->outlines[0]) == Approx(flatArea));
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    if (kernel->isExact()) {
+        REQUIRE(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx(flatArea * 2.0).epsilon(1e-6));
+        CHECK(span(*kernel, result.shape, 0) == Approx(105.0).epsilon(1e-6));
+    }
+}
