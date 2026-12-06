@@ -521,5 +521,9 @@
  "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Una pared fina desde la línea abierta de un croquis hasta el cuerpo: dibuje el borde libre del nervio e introduzca su espesor",
  "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Un nervio necesita un croquis con una línea abierta (o cadena de líneas): el borde libre del nervio, dibujado de una pared del cuerpo a otra.",
  "Thickness (mm):": "Espesor (mm):",
- "Fill to the other side of the line": "Rellenar hacia el otro lado de la línea"
+ "Fill to the other side of the line": "Rellenar hacia el otro lado de la línea",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Esto ya lo determinan otras cotas y relaciones: la cota se añadió como conducida (entre paréntesis), que solo muestra el tamaño.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Una cota conducida solo muestra el tamaño. Cambie las cotas que lo determinan o desmarque Conducida en el panel Parámetros.",
+ "Driven (only shows the size)": "Conducida (solo muestra el tamaño)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Otras cotas y relaciones ya determinan este tamaño, por lo que la cota sigue siendo conducida. Elimine primero una de ellas."
 }

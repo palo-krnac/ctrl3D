@@ -521,5 +521,9 @@
  "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Tenká stěna od otevřené čáry skici po těleso: nakresli volnou hranu žebra a zadej jeho tloušťku",
  "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Žebro potřebuje skicu s jednou otevřenou čárou (nebo řetězem čar): volnou hranu žebra, nakreslenou od jedné stěny tělesa ke druhé.",
  "Thickness (mm):": "Tloušťka (mm):",
- "Fill to the other side of the line": "Vyplnit na druhou stranu čáry"
+ "Fill to the other side of the line": "Vyplnit na druhou stranu čáry",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Tohle už určují jiné kóty a vazby: kóta byla přidána jako řízená (v závorce), která rozměr jen ukazuje.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Řízená kóta rozměr jen ukazuje. Změň kóty, které ho určují, nebo v panelu Parametry zruš volbu Řízená.",
+ "Driven (only shows the size)": "Řízená (jen ukazuje rozměr)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Tento rozměr už určují jiné kóty a vazby, proto kóta zůstává řízená. Nejprve některou z nich odstraň."
 }
