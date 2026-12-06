@@ -824,5 +824,10 @@
  "Bend %1: %2 %3°, R %4 %5": "Pli %1 : %2 %3°, R %4 %5",
  "up": "vers le haut",
  "down": "vers le bas",
- "The flat sheet overlaps itself: it cannot be cut from one piece.": "La tôle dépliée se chevauche : elle ne peut pas être découpée d'une seule pièce."
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "La tôle dépliée se chevauche : elle ne peut pas être découpée d'une seule pièce.",
+ "Jog": "Décalage",
+ "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Décale une plaque le long d'une ligne : deux plis, aller et retour, de sorte que le côté éloigné reste parallèle et finit plus haut ou plus bas. Dessine une ligne droite en travers de la plaque sur sa face, puis clique ici.",
+ "Offset:": "Décalage :",
+ "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Le décalage se mesure entre les mêmes faces de la plaque avant et après. Le plus petit côté de la plaque bouge, vers la face où la ligne est dessinée ; la ligne est le milieu du premier pli dans la tôle dépliée.",
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Avec ce rayon et cet angle, le plus petit décalage est %1 %2. Augmente le décalage ou réduis le rayon ou l'angle."
 }

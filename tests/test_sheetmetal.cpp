@@ -986,3 +986,58 @@ TEST_CASE("A flat sheet that lies over itself is told", "[sheetmetal]") {
     REQUIRE(drawing);
     CHECK(drawing->overlapping);
 }
+
+TEST_CASE("A jog steps the plate: two bends, the far side parallel and higher", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto with = [](double offset) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+        doc.addFeature(plate);
+        // A line across the plate at x = 70, on its upper face.
+        Feature lineSketch = sketchOf({{70, 0}, {70, 60}}, false);
+        lineSketch.sketch->offset = 2.0;
+        const FeatureId lineId = doc.addFeature(lineSketch);
+        Feature jog;
+        jog.type = FeatureType::SketchedBend;
+        jog.sketches = {lineId};
+        jog.params = {{"angle", 90.0}, {"radius", 3.0}, {"jog", offset}};
+        doc.addFeature(jog);
+        return doc;
+    };
+    const Document doc = with(20.0);
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    REQUIRE(drawing->bendLines.size() == 2);
+    REQUIRE(drawing->bends.size() == 2);
+    CHECK(drawing->bends[0].up);
+    CHECK_FALSE(drawing->bends[1].up);
+    // The plate keeps its outline; the second line is one allowance and the
+    // straight piece (20 - 2*3 - 2 = 12) beyond the first.
+    CHECK(area(drawing->outlines[0]) == Approx(6000.0));
+    const double allowance = kPi / 2.0 * 4.0;
+    CHECK(drawing->bendLines[0][0].x == Approx(70.0));
+    CHECK(drawing->bendLines[1][0].x == Approx(70.0 + allowance + 12.0));
+
+    if (kernel->isExact()) {
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        CHECK(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx(12000.0).epsilon(1e-3));
+        // The far side is 20 higher than the plate: 22 from the lowest face to the highest.
+        CHECK(span(*kernel, result.shape, 2) == Approx(22.0).margin(1e-3));
+    }
+
+    // Too small an offset for the two bends is refused; so is a jog that runs off the plate.
+    for (const double offset : {5.0, 40.0}) {
+        const Document wrong = with(offset);
+        const auto flat = ctrl3d::geom::flatPatternOf(wrong);
+        REQUIRE(flat);
+        CHECK(flat->bendLines.empty());
+        if (kernel->isExact()) {
+            CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 1);
+        }
+    }
+}

@@ -102,6 +102,9 @@ inline constexpr const char* kParamChainEnd = "chainEnd";
 // where the next side of the plate already has a wall bent the same way, so
 // that the corner between the two is closed.
 inline constexpr const char* kParamCloseCorners = "closeCorners";
+// SketchedBend as a jog: two bends, there and back, that leave the far side
+// parallel to the plate and this much above it (same face to same face).
+inline constexpr const char* kParamJog = "jog";
 // EdgeFlange on a side of another wall rather than on its free end: with
 // "parent" naming the wall, "wallSide" = 1 is the side where its edge starts,
 // 2 the side where it ends.

@@ -824,5 +824,10 @@
  "Bend %1: %2 %3°, R %4 %5": "Ohyb %1: %2 %3°, R %4 %5",
  "up": "nahoru",
  "down": "dolů",
- "The flat sheet overlaps itself: it cannot be cut from one piece.": "Rozvinutý plech se překrývá sám se sebou: nelze jej vyříznout z jednoho kusu."
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "Rozvinutý plech se překrývá sám se sebou: nelze jej vyříznout z jednoho kusu.",
+ "Jog": "Prosazení",
+ "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Prosadí desku podél čáry: dva ohyby, tam a zpět, takže vzdálená strana zůstane rovnoběžná a skončí výš nebo níž. Nakresli na plochu desky jednu rovnou čáru napříč deskou a pak klikni sem.",
+ "Offset:": "Prosazení:",
+ "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Prosazení se měří mezi stejnými plochami desky před prosazením a za ním. Pohne se menší strana desky, směrem k ploše, na které je čára; čára je středem prvního ohybu v rozvinu.",
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Při tomto poloměru a úhlu je nejmenší prosazení %1 %2. Zvětši prosazení, nebo zmenši poloměr či úhel."
 }

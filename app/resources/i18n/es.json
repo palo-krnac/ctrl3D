@@ -824,5 +824,10 @@
  "Bend %1: %2 %3°, R %4 %5": "Pliegue %1: %2 %3°, R %4 %5",
  "up": "arriba",
  "down": "abajo",
- "The flat sheet overlaps itself: it cannot be cut from one piece.": "La chapa desplegada se solapa consigo misma: no puede cortarse de una sola pieza."
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "La chapa desplegada se solapa consigo misma: no puede cortarse de una sola pieza.",
+ "Jog": "Escalón",
+ "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Escalona una placa a lo largo de una línea: dos pliegues, de ida y vuelta, de modo que el lado lejano queda paralelo y termina más alto o más bajo. Dibuja una línea recta que cruce la placa sobre su cara y haz clic aquí.",
+ "Offset:": "Desfase:",
+ "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "El desfase se mide entre las mismas caras de la placa antes y después del escalón. Se mueve el lado menor de la placa, hacia la cara donde se dibujó la línea; la línea es el centro del primer pliegue en la chapa desplegada.",
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Con este radio y ángulo el desfase mínimo es %1 %2. Aumenta el desfase o reduce el radio o el ángulo."
 }
