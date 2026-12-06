@@ -65,7 +65,7 @@ public:
 
     explicit Viewport(QWidget* parent = nullptr);
 
-    void setMesh(const ctrl3d::geom::Mesh& mesh, bool fit);
+    void setMesh(ctrl3d::geom::Mesh mesh, bool fit);
     // The camera that frames the model as this window does, for a picture
     // of another size.
     ctrl3d::view::Camera cameraFor(int pictureWidth, int pictureHeight) const;
@@ -95,7 +95,7 @@ public:
     int selectedFace() const { return m_selectedFace; }  // -1 for none
     // Replaces the mesh with one of the same faces, moved: the selection and
     // the view stay. Used while components of an assembly are dragged.
-    void updateMesh(const ctrl3d::geom::Mesh& mesh);
+    void updateMesh(ctrl3d::geom::Mesh mesh);
     // Faces to tint, for the feature chosen in the tree.
     void setMarkedFaces(std::vector<int> faces);
     void refreshIcons();

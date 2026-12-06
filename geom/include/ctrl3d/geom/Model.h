@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -136,8 +137,26 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            with the body as it is at that point (see SketchFollow.h)
 // With 'stopBefore' the walk ends just before that feature, which gives the
 // body the feature was made on.
+// What a build leaves behind for the next one: the body after every
+// feature. A build given the cache of the one before starts at the first
+// feature that differs, so changing the last feature of a long history
+// costs one feature, not all of them. It may be used for different
+// documents in turn; what does not match is simply built.
+class BuildCache {
+public:
+    BuildCache();
+    ~BuildCache();
+    BuildCache(const BuildCache&) = delete;
+    BuildCache& operator=(const BuildCache&) = delete;
+    void clear();
+
+    struct Steps;
+    std::unique_ptr<Steps> steps;
+};
+
 BuildResult buildModel(Kernel& kernel, const core::Document& document,
-                       core::FeatureId stopBefore = 0);
+                       core::FeatureId stopBefore = 0,
+                       BuildCache* cache = nullptr);
 
 // The sheet of the first active base flange as a flat drawing to cut: the
 // rolled-out strip with its bend lines, or the outline of a plate with its

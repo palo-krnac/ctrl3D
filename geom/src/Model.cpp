@@ -6,6 +6,8 @@
 #include "ctrl3d/core/Weldment.h"
 
 #include <algorithm>
+#include <memory>
+#include <filesystem>
 #include <array>
 #include <functional>
 #include <cmath>
@@ -410,16 +412,76 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
 
 }  // namespace
 
-BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore) {
+namespace {
+
+// What each feature added to or removed from the body, for patterns.
+struct BuildTool {
+    Shape shape;
+    bool removes = false;
+};
+
+// Everything a build carries from one feature to the next.
+struct BuildState {
     BuildResult result;
-    // What each feature added to or removed from the body, for patterns.
-    struct Tool {
-        Shape shape;
-        bool removes = false;
-    };
-    std::map<core::FeatureId, std::vector<Tool>> tools;
-    // The sheet the last base flange made, for a flat pattern after it.
+    std::map<core::FeatureId, std::vector<BuildTool>> tools;
     std::optional<Flange> flange;
+};
+
+long long fileStamp(const std::string& path) {
+    std::error_code failed;
+    const auto time = std::filesystem::last_write_time(
+        std::filesystem::path(std::u8string(path.begin(), path.end())), failed);
+    return failed ? 0 : static_cast<long long>(time.time_since_epoch().count());
+}
+
+}  // namespace
+
+// One entry per feature of the document, in order: the feature as it was,
+// and the state of the build after it.
+struct BuildCache::Steps {
+    struct Step {
+        core::Feature feature;
+        bool active = true;
+        long long stamp = 0;  // of the file an Import feature reads
+        BuildState state;
+        core::FeatureId flangeFeature = 0;
+    };
+    std::vector<Step> list;
+};
+
+BuildCache::BuildCache() : steps(std::make_unique<Steps>()) {}
+BuildCache::~BuildCache() = default;
+void BuildCache::clear() {
+    steps->list.clear();
+}
+
+BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore,
+                       BuildCache* cache) {
+    BuildState state;
+    BuildResult& result = state.result;
+    using Tool = BuildTool;
+    std::map<core::FeatureId, std::vector<Tool>>& tools = state.tools;
+    // The sheet the last base flange made, for a flat pattern after it.
+    std::optional<Flange>& flange = state.flange;
+
+    // The state after the first 'count' features of the cache, taken back.
+    std::vector<BuildCache::Steps::Step>* steps = cache != nullptr ? &cache->steps->list : nullptr;
+    const auto restore = [&](std::size_t count) {
+        if (count == 0) {
+            return;
+        }
+        const BuildCache::Steps::Step& step = (*steps)[count - 1];
+        state = step.state;
+        if (state.flange) {
+            // The flange names its feature in the document of the build that made it.
+            state.flange->feature = document.find(step.flangeFeature);
+            if (state.flange->feature == nullptr) {
+                state.flange.reset();
+            }
+        }
+    };
+    bool replaying = steps != nullptr;  // the features so far are those of the cache
+    std::size_t position = 0;           // of the feature in the document
 
     // A sketch as the build sees it: brought up to date when it is tied to the body.
     const auto sketchOf = [&](const core::Feature& owner) -> const core::Sketch& {
@@ -431,7 +493,34 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
         if (stopBefore != 0 && feature.id == stopBefore) {
             break;
         }
-        if (!document.isActive(feature.id)) {
+        const std::size_t index = position++;
+        const bool active = document.isActive(feature.id);
+        const long long stamp = feature.type == core::FeatureType::Import ? fileStamp(feature.path) : 0;
+        if (replaying) {
+            if (index < steps->size() && (*steps)[index].active == active && (*steps)[index].stamp == stamp &&
+                (*steps)[index].feature == feature) {
+                continue;  // as it was: its state is in the cache
+            }
+            // The first feature that differs: from here on everything is built.
+            replaying = false;
+            restore(index);
+            steps->resize(index);
+        }
+        // Keeps the state after this feature, however the feature ends.
+        struct Keep {
+            std::vector<BuildCache::Steps::Step>* steps;
+            const core::Feature& feature;
+            bool active;
+            long long stamp;
+            const BuildState& state;
+            ~Keep() {
+                if (steps != nullptr) {
+                    steps->push_back({feature, active, stamp, state,
+                                      state.flange && state.flange->feature != nullptr ? state.flange->feature->id : 0});
+                }
+            }
+        } keep{steps, feature, active, stamp, state};
+        if (!active) {
             continue;
         }
         const auto fail = [&](const std::string& reason) {
@@ -1361,6 +1450,13 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             tools[feature.id].push_back({tool, true});
             result.shape = remaining;
+        }
+    }
+    if (replaying) {
+        // Nothing differed as far as the build went.
+        restore(std::min(position, steps->size()));
+        if (stopBefore == 0) {
+            steps->resize(std::min(position, steps->size()));
         }
     }
     return result;

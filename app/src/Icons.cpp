@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QFile>
+#include <QHash>
 #include <QPainter>
 #include <QPixmap>
 #include <QSvgRenderer>
@@ -31,7 +32,26 @@ void addPixmaps(QIcon& icon, const QByteArray& svg, const QColor& color,
 
 }  // namespace
 
+// Drawing an icon from its SVG in every size and state takes a few
+// milliseconds; a tree of a thousand rows asks for the same few icons a
+// thousand times. Each is drawn once per theme.
+static QHash<QString, QIcon>& iconCache() {
+    static QHash<QString, QIcon> cache;
+    static QRgb drawnFor = 0;
+    const QRgb now = Theme::foreground().rgba() ^ (Theme::background().rgba() << 1);
+    if (now != drawnFor) {
+        cache.clear();
+        drawnFor = now;
+    }
+    return cache;
+}
+
 QIcon Icons::get(const QString& name) {
+    QHash<QString, QIcon>& cache = iconCache();
+    const auto known = cache.constFind(name);
+    if (known != cache.constEnd()) {
+        return *known;
+    }
     QFile file(QStringLiteral(":/icons/%1.svg").arg(name));
     if (!file.open(QIODevice::ReadOnly)) {
         return {};
@@ -46,10 +66,17 @@ QIcon Icons::get(const QString& name) {
     addPixmaps(icon, svg, Theme::background(), QIcon::Normal, QIcon::On);
     addPixmaps(icon, svg, Theme::background(), QIcon::Active, QIcon::On);
     addPixmaps(icon, svg, Theme::background(), QIcon::Selected, QIcon::Off);
+    cache.insert(name, icon);
     return icon;
 }
 
 QIcon Icons::forTree(const QString& name) {
+    QHash<QString, QIcon>& cache = iconCache();
+    const QString key = QStringLiteral("tree:") + name;
+    const auto known = cache.constFind(key);
+    if (known != cache.constEnd()) {
+        return *known;
+    }
     QFile file(QStringLiteral(":/icons/%1.svg").arg(name));
     if (!file.open(QIODevice::ReadOnly)) {
         return {};
@@ -62,6 +89,7 @@ QIcon Icons::forTree(const QString& name) {
         addPixmaps(icon, svg, Theme::disabled(), QIcon::Disabled, state);
         addPixmaps(icon, svg, Theme::background(), QIcon::Selected, state);
     }
+    cache.insert(key, icon);
     return icon;
 }
 
