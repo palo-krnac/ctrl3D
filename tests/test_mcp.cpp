@@ -493,3 +493,18 @@ TEST_CASE("a welded frame through the server: members and the cut list") {
     callExpectingToolError(server, "structural_member",
                            {{"sketch", sketch["id"]}, {"width", 40}, {"height", 40}, {"wall", 30}});
 }
+
+TEST_CASE("the toolbox through the server: list, part, standard") {
+    Server server;
+    const json list = call(server, "toolbox_list");
+    REQUIRE(list["kinds"].size() == 33);
+    CHECK(list["kinds"][0]["kind"] == "hex_bolt");
+    const json washer = call(server, "toolbox_part", {{"kind", "washer"}, {"size", "M8"}, {"standard", "din"}});
+    CHECK(washer["document"]["name"] == "DIN 125 - M8");
+    callExpectingToolError(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 33}});
+    const json pin = call(server, "toolbox_part", {{"kind", "parallel_pin"}, {"size", "6"}, {"length", 30}});
+    CHECK(pin["document"]["name"] == "ISO 2338 - 6 x 30");
+    if (pin["model"]["exactKernel"].get<bool>()) {
+        CHECK(pin["model"]["volume"].get<double>() == Catch::Approx(3.14159265358979 * 9.0 * 30.0));
+    }
+}

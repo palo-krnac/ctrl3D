@@ -16,6 +16,7 @@
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
+#include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
@@ -1063,8 +1064,9 @@ struct Server::Impl {
             "Drills a hole at the centre of every circle of a sketch, square to the sketch plane "
             "and into the body. 'diameter' of the bore; 'depth', or 'through' for through "
             "everything; 'kind' is plain (default), counterbore ('head_diameter', 'head_depth') "
-            "or countersink ('head_diameter', 'head_angle' in degrees, 90 by default). 'flip' "
-            "drills the other way. Undoable.",
+            "or countersink ('head_diameter', 'head_angle' in degrees, 90 by default). With "
+            "'pitch' the hole is tapped: 'diameter' is then the size of the thread (8 and 1.25 "
+            "for M8). 'flip' drills the other way. Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
                           {"diameter", {{"type", "number"}}},
                           {"depth", {{"type", "number"}}},
@@ -1073,6 +1075,7 @@ struct Server::Impl {
                           {"head_diameter", {{"type", "number"}}},
                           {"head_depth", {{"type", "number"}}},
                           {"head_angle", {{"type", "number"}}},
+                          {"pitch", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}}},
                          {"sketch", "diameter"}),
             [this](const json& args) {
@@ -1099,6 +1102,7 @@ struct Server::Impl {
                 number("head_diameter", geom::kParamHeadDiameter);
                 number("head_depth", geom::kParamHeadDepth);
                 number("head_angle", geom::kParamHeadAngle);
+                number("pitch", geom::kParamPitch);
                 const std::string kind = args.value("kind", std::string("plain"));
                 if (kind == "counterbore") {
                     params[geom::kParamHoleType] = 1.0;
@@ -1765,6 +1769,7 @@ struct Server::Impl {
             });
 
         addRender();
+        addToolbox();
 
         add("export_stl",
             "Writes the current body as a binary STL file in millimetres, for 3D printing. The "
@@ -1791,6 +1796,67 @@ struct Server::Impl {
                     throw ToolError("Writing the STL file failed: " + path);
                 }
                 return json{{"path", path}, {"triangles", mesh.triangleCount()}};
+            });
+    }
+
+    void addToolbox() {
+        add("toolbox_list",
+            "Lists the standard parts of the toolbox: screws, nuts, washers, pins, keys, "
+            "retaining rings, ball bearings, bearing units (UCP, UCF, UCFL, UCT) and rolled "
+            "profiles, each with the sizes it comes in. A 'sketchOnly' kind is a profile: its "
+            "part holds only the cross-section as a sketch, to extrude to any length.",
+            objectSchema(),
+            [](const json&) {
+                json kinds = json::array();
+                for (const core::ToolboxEntry& entry : core::toolboxKinds()) {
+                    kinds.push_back({{"kind", entry.id},
+                                     {"name", entry.name},
+                                     {"sizes", core::toolboxSizes(entry.kind)},
+                                     {"hasLength", entry.hasLength},
+                                     {"sketchOnly", entry.sketchOnly}});
+                }
+                return json{{"kinds", kinds}};
+            });
+
+        add("toolbox_part",
+            "Discards the current document and starts a standard part from the toolbox, built "
+            "from ordinary features with a visible thread: 'kind' and 'size' as toolbox_list "
+            "gives them (M8, 6204), 'length' in mm for parts that have one (a wrong one is "
+            "answered with the lengths the size comes in), 'standard' iso (default) or din. "
+            "Save it with save_document to use it as a component of an assembly.",
+            objectSchema({{"kind", {{"type", "string"}}},
+                          {"size", {{"type", "string"}}},
+                          {"length", {{"type", "number"}}},
+                          {"standard", {{"type", "string"}, {"enum", {"iso", "din"}}}}},
+                         {"kind", "size"}),
+            [this](const json& args) {
+                if (!args.contains("kind") || !args["kind"].is_string() || !args.contains("size") ||
+                    !args["size"].is_string()) {
+                    throw ParamError("'kind' and 'size' must be strings");
+                }
+                const core::ToolboxEntry* entry = core::findToolboxKind(args["kind"].get<std::string>());
+                if (entry == nullptr) {
+                    throw ParamError("Unknown 'kind'; toolbox_list names them");
+                }
+                const std::string standardName = args.value("standard", std::string("iso"));
+                if (standardName != "iso" && standardName != "din") {
+                    throw ParamError("'standard' must be iso or din");
+                }
+                const std::string size = args["size"].get<std::string>();
+                const double length = args.contains("length") && args["length"].is_number()
+                                          ? args["length"].get<double>() : 0.0;
+                std::string error;
+                auto part = core::toolboxPart(standardName == "din" ? core::Standard::Din : core::Standard::Iso,
+                                              entry->kind, size, length, &error);
+                if (!part) {
+                    json lengths = core::toolboxLengths(entry->kind, size);
+                    throw ToolError("The part cannot be made: " + error +
+                                    (lengths.empty() ? "" : ". Lengths of this size: " + lengths.dump()));
+                }
+                document = std::move(*part);
+                history.clear();
+                shape = {};
+                return json{{"document", documentJson()}, {"model", modelJson()}};
             });
     }
 

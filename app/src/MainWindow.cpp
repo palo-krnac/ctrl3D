@@ -40,6 +40,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
@@ -51,6 +52,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
+#include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
@@ -648,10 +650,206 @@ QWidget* MainWindow::buildLeftPanel() {
     return splitter;
 }
 
+namespace {
+QString toolboxName(ctrl3d::core::ToolboxKind kind) {
+    using ctrl3d::core::ToolboxKind;
+    switch (kind) {
+        case ToolboxKind::HexBolt:          return MainWindow::tr("Hexagon head screw");
+        case ToolboxKind::SocketCapScrew:   return MainWindow::tr("Socket head cap screw");
+        case ToolboxKind::CountersunkScrew: return MainWindow::tr("Countersunk socket screw");
+        case ToolboxKind::SetScrew:         return MainWindow::tr("Set screw");
+        case ToolboxKind::HexNut:           return MainWindow::tr("Hexagon nut");
+        case ToolboxKind::Washer:           return MainWindow::tr("Plain washer");
+        case ToolboxKind::ParallelPin:      return MainWindow::tr("Parallel pin");
+        case ToolboxKind::ParallelKey:      return MainWindow::tr("Parallel key");
+        case ToolboxKind::ExternalCirclip:  return MainWindow::tr("Retaining ring for shafts");
+        case ToolboxKind::InternalCirclip:  return MainWindow::tr("Retaining ring for bores");
+        case ToolboxKind::BallBearing:      return MainWindow::tr("Deep groove ball bearing");
+        case ToolboxKind::HexBoltPartial:   return MainWindow::tr("Hexagon head bolt, part thread");
+        case ToolboxKind::ButtonHeadScrew:  return MainWindow::tr("Button head socket screw");
+        case ToolboxKind::SlottedCheeseScrew: return MainWindow::tr("Slotted cheese head screw");
+        case ToolboxKind::SetScrewCone:     return MainWindow::tr("Set screw, cone point");
+        case ToolboxKind::ThreadedRod:      return MainWindow::tr("Threaded rod");
+        case ToolboxKind::ThinNut:          return MainWindow::tr("Thin hexagon nut");
+        case ToolboxKind::LockNut:          return MainWindow::tr("Lock nut with nylon ring");
+        case ToolboxKind::LargeWasher:      return MainWindow::tr("Large washer");
+        case ToolboxKind::SpringWasher:     return MainWindow::tr("Spring washer");
+        case ToolboxKind::InsertBearing:    return MainWindow::tr("Insert bearing UC");
+        case ToolboxKind::PillowBlock:      return MainWindow::tr("Pillow block unit UCP");
+        case ToolboxKind::FlangeUnit4:      return MainWindow::tr("Square flange unit UCF");
+        case ToolboxKind::FlangeUnit2:      return MainWindow::tr("Oval flange unit UCFL");
+        case ToolboxKind::TakeUpUnit:       return MainWindow::tr("Take-up unit UCT");
+        case ToolboxKind::IBeam:            return MainWindow::tr("I-beam IPE");
+        case ToolboxKind::WideBeamA:        return MainWindow::tr("Wide flange beam HEA");
+        case ToolboxKind::WideBeamB:        return MainWindow::tr("Wide flange beam HEB");
+        case ToolboxKind::Channel:          return MainWindow::tr("Channel UPE");
+        case ToolboxKind::EqualAngle:       return MainWindow::tr("Equal angle L");
+        case ToolboxKind::SquareTube:       return MainWindow::tr("Square hollow section");
+        case ToolboxKind::RectTube:         return MainWindow::tr("Rectangular hollow section");
+        case ToolboxKind::RoundTube:        return MainWindow::tr("Round tube");
+    }
+    return {};
+}
+
+QString toolboxGroupName(ctrl3d::core::ToolboxGroup group) {
+    using ctrl3d::core::ToolboxGroup;
+    switch (group) {
+        case ToolboxGroup::Screws:   return MainWindow::tr("Screws and bolts");
+        case ToolboxGroup::Nuts:     return MainWindow::tr("Nuts");
+        case ToolboxGroup::Washers:  return MainWindow::tr("Washers");
+        case ToolboxGroup::Pins:     return MainWindow::tr("Pins and keys");
+        case ToolboxGroup::Rings:    return MainWindow::tr("Retaining rings");
+        case ToolboxGroup::Bearings: return MainWindow::tr("Bearings");
+        case ToolboxGroup::Units:    return MainWindow::tr("Bearing units");
+        case ToolboxGroup::Profiles: return MainWindow::tr("Profiles (sketch to extrude)");
+    }
+    return {};
+}
+}  // namespace
+
+// A standard part from the toolbox: into the assembly as a component, or
+// opened as a part of its own.
+void MainWindow::insertToolboxPart(int kindIndex) {
+    using namespace ctrl3d::core;
+    const ToolboxKind kind = static_cast<ToolboxKind>(kindIndex);
+    const Standard standard = m_settings.standard == 1 ? Standard::Din : Standard::Iso;
+    bool hasLength = false, sketchOnly = false;
+    for (const ToolboxEntry& entry : toolboxKinds()) {
+        if (entry.kind == kind) {
+            hasLength = entry.hasLength;
+            sketchOnly = entry.sketchOnly;
+        }
+    }
+    if (sketchOnly && (isAssembly() || m_activeSketch != 0)) {
+        statusBar()->showMessage(
+            tr("A profile is added to a part as a sketch: open or start a part and finish the sketch "
+               "you are in."), 8000);
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(toolboxName(kind));
+    auto* form = new QFormLayout(&dialog);
+    auto* size = new QComboBox(&dialog);
+    for (const std::string& each : toolboxSizes(kind)) {
+        size->addItem(QString::fromStdString(each));
+    }
+    size->setCurrentIndex(std::min(4, size->count() - 1));
+    form->addRow(tr("Size:"), size);
+    auto* length = new QComboBox(&dialog);
+    if (hasLength) {
+        form->addRow(tr("Length (mm)"), length);
+    } else {
+        length->hide();
+    }
+    auto* name = new QLabel(&dialog);
+    form->addRow(tr("Designation:"), name);
+    const auto chosenLength = [=] { return hasLength ? length->currentData().toDouble() : 0.0; };
+    const auto rename = [=] {
+        name->setText(QString::fromStdString(
+            toolboxDesignation(standard, kind, size->currentText().toStdString(), chosenLength())));
+    };
+    const auto relist = [=] {
+        const double before = chosenLength();
+        length->clear();
+        int nearest = 0;
+        const std::vector<double> lengths = toolboxLengths(kind, size->currentText().toStdString());
+        for (std::size_t i = 0; i < lengths.size(); ++i) {
+            length->addItem(QString::number(lengths[i]), lengths[i]);
+            if (std::abs(lengths[i] - before) < std::abs(lengths[static_cast<std::size_t>(nearest)] - before)) {
+                nearest = static_cast<int>(i);
+            }
+        }
+        // The first time: a middling length.
+        length->setCurrentIndex(before > 0.0 ? nearest : static_cast<int>(lengths.size()) / 3);
+        rename();
+    };
+    connect(size, &QComboBox::currentIndexChanged, &dialog, relist);
+    connect(length, &QComboBox::currentIndexChanged, &dialog, rename);
+    relist();
+    form->addRow(new QLabel(sketchOnly ? tr("The profile is added as a sketch on the Front plane. "
+                                            "Extrude it to the length you need.")
+                                       : tr("The standard (ISO or DIN) is chosen in the settings."),
+                            &dialog));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    std::string error;
+    const auto part = toolboxPart(standard, kind, size->currentText().toStdString(), chosenLength(), &error);
+    if (!part) {
+        statusBar()->showMessage(tr("The part cannot be made: %1").arg(QString::fromStdString(error)), 7000);
+        return;
+    }
+    if (sketchOnly) {
+        // Only the cross-section: a sketch in this part, to be extruded.
+        const Feature& drawn = part->features().back();
+        auto command = std::make_unique<AddFeatureCommand>(FeatureType::Sketch, part->name(),
+                                                           std::map<std::string, double>{}, drawn.sketch);
+        AddFeatureCommand* added = command.get();
+        m_history.execute(m_document, std::move(command));
+        const FeatureId sketchId = added->featureId();
+        refreshAll(true);
+        selectFeature(sketchId, false);
+        m_viewport->zoomToFit();
+        statusBar()->showMessage(tr("Profile %1 added as a sketch. Extrude it to the length you need.")
+                                     .arg(QString::fromStdString(part->name())), 9000);
+        return;
+    }
+    // Toolbox parts of a saved assembly live beside it, so the assembly can
+    // be moved with them; otherwise in the program's own folder.
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                     QStringLiteral("/toolbox");
+    if (isAssembly() && !m_filePath.isEmpty()) {
+        folder = QFileInfo(m_filePath).dir().filePath(QStringLiteral("toolbox"));
+    }
+    QDir().mkpath(folder);
+    const QString path = QDir(folder).filePath(QString::fromStdString(part->name()) + QStringLiteral(".ctrl3d"));
+    if (!ctrl3d::io::save(*part, path.toStdString(), error)) {
+        QMessageBox::warning(this, toolboxName(kind),
+                             tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    if (isAssembly()) {
+        insertComponentFiles({path});
+    } else if (openFile(path)) {
+        statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
+    }
+}
+
 QWidget* MainWindow::buildTaskPane() {
     auto* pane = new QTabWidget(this);
     pane->setDocumentMode(true);
-    for (const QString& title : {tr("Library"), tr("Materials"), tr("Appearances")}) {
+    // The toolbox: standard parts made to size.
+    auto* toolbox = new QListWidget(pane);
+    int group = -1;
+    for (const ctrl3d::core::ToolboxEntry& entry : ctrl3d::core::toolboxKinds()) {
+        if (static_cast<int>(entry.group) != group) {
+            // A heading for each group: not something to pick.
+            group = static_cast<int>(entry.group);
+            auto* heading = new QListWidgetItem(toolboxGroupName(entry.group), toolbox);
+            heading->setFlags(Qt::NoItemFlags);
+            QFont bold = heading->font();
+            bold.setBold(true);
+            heading->setFont(bold);
+            heading->setForeground(Theme::foreground());
+            heading->setData(Qt::UserRole, -1);
+        }
+        auto* item = new QListWidgetItem(QStringLiteral("   ") + toolboxName(entry.kind), toolbox);
+        item->setData(Qt::UserRole, static_cast<int>(entry.kind));
+        item->setToolTip(entry.sketchOnly ? tr("Double click to choose a size: the profile is added to "
+                                               "the part as a sketch, ready to extrude")
+                                          : tr("Double click to choose a size and add the part"));
+    }
+    connect(toolbox, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+        if (item->data(Qt::UserRole).toInt() >= 0) {
+            insertToolboxPart(item->data(Qt::UserRole).toInt());
+        }
+    });
+    pane->addTab(toolbox, tr("Library"));
+    for (const QString& title : {tr("Materials"), tr("Appearances")}) {
         auto* list = new QListWidget(pane);
         list->addItem(tr("Empty for now"));
         list->setEnabled(false);
@@ -1451,6 +1649,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"BaseFlange", tr("Base Flange")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
+                     {"Thread", tr("Thread")},
                      {"Loft", tr("Loft")}};
     for (const auto& item : automatic) {
         const QString prefix = QString::fromLatin1(item.english);
@@ -1510,6 +1709,7 @@ void MainWindow::refreshTree() {
             case FeatureType::BaseFlange:  item->setIcon(0, Icons::forTree("base-flange")); break;
             case FeatureType::FlatPattern: item->setIcon(0, Icons::forTree("flat-pattern")); break;
             case FeatureType::StructuralMember: item->setIcon(0, Icons::forTree("structural-member")); break;
+            case FeatureType::Thread:  item->setIcon(0, Icons::forTree("thread")); break;
             case FeatureType::Sweep:   item->setIcon(0, Icons::forTree("sweep")); break;
             case FeatureType::Loft:    item->setIcon(0, Icons::forTree("loft")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::forTree("circle-dashed")); break;
@@ -1908,6 +2108,12 @@ void MainWindow::updateProperties() {
         }
         case FeatureType::FlatPattern:
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
+            break;
+        case FeatureType::Thread:
+            numberRow(tr("Diameter:"), ctrl3d::geom::kParamDiameter, 8.0);
+            numberRow(tr("Thread pitch:"), ctrl3d::geom::kParamPitch, 1.25);
+            numberRow(tr("Length:"), ctrl3d::geom::kParamDepth, 20.0);
+            flagRow(tr("Reverse direction"), ctrl3d::geom::kParamFlip);
             break;
         case FeatureType::StructuralMember: {
             const ctrl3d::core::MemberProfile profile = ctrl3d::geom::memberProfileOf(*feature);
@@ -4097,6 +4303,14 @@ bool MainWindow::askHole(std::map<std::string, double>& params) {
     };
     auto* diameter = spin(value(ctrl3d::geom::kParamDiameter, 6.6), 10000.0);
     form->addRow(tr("Diameter:"), diameter);
+    // A tapped hole: the diameter is the size of the thread.
+    auto* tapped = new QCheckBox(tr("Thread (tapped hole)"), &dialog);
+    tapped->setChecked(value(ctrl3d::geom::kParamPitch, 0.0) > 0.0);
+    form->addRow(tapped);
+    auto* pitch = new LengthSpin(&dialog);
+    pitch->setRange(0.05, 20.0);
+    pitch->setValue(value(ctrl3d::geom::kParamPitch, 1.0));
+    form->addRow(tr("Thread pitch:"), pitch);
     auto* through = new QCheckBox(tr("Through all"), &dialog);
     through->setChecked(value(ctrl3d::geom::kParamThrough, params.empty() ? 1.0 : 0.0) != 0.0);
     form->addRow(through);
@@ -4119,6 +4333,7 @@ bool MainWindow::askHole(std::map<std::string, double>& params) {
     // Only the fields the kind of hole uses can be edited.
     const auto refresh = [=] {
         depth->setEnabled(!through->isChecked());
+        pitch->setEnabled(tapped->isChecked());
         headDiameter->setEnabled(kind->currentIndex() != 0);
         headDepth->setEnabled(kind->currentIndex() == 1);
         headAngle->setEnabled(kind->currentIndex() == 2);
@@ -4129,7 +4344,11 @@ bool MainWindow::askHole(std::map<std::string, double>& params) {
             return;
         }
         const Screw& each = screws[chosen];
-        diameter->setValue(each.bore);
+        const double nominal = std::atof(each.name + 1);
+        diameter->setValue(tapped->isChecked() ? nominal : each.bore);
+        if (tapped->isChecked()) {
+            pitch->setValue(ctrl3d::core::coarsePitch(nominal));
+        }
         if (kind->currentIndex() == 1) {
             headDiameter->setValue(each.counterbore);
             headDepth->setValue(each.counterboreDepth);
@@ -4144,6 +4363,15 @@ bool MainWindow::askHole(std::map<std::string, double>& params) {
     });
     connect(screw, &QComboBox::currentIndexChanged, &dialog, fill);
     connect(through, &QCheckBox::toggled, &dialog, refresh);
+    connect(tapped, &QCheckBox::toggled, &dialog, [=] {
+        fill();
+        // A size the user typed: its coarse pitch, when it is a standard one.
+        const double coarse = ctrl3d::core::coarsePitch(diameter->value());
+        if (tapped->isChecked() && screw->currentIndex() == 0 && coarse > 0.0) {
+            pitch->setValue(coarse);
+        }
+        refresh();
+    });
     refresh();
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -4157,8 +4385,11 @@ bool MainWindow::askHole(std::map<std::string, double>& params) {
     std::map<std::string, double> chosen = params;
     for (const char* key : {ctrl3d::geom::kParamThrough, ctrl3d::geom::kParamFlip,
                             ctrl3d::geom::kParamHeadDiameter, ctrl3d::geom::kParamHeadDepth,
-                            ctrl3d::geom::kParamHeadAngle}) {
+                            ctrl3d::geom::kParamHeadAngle, ctrl3d::geom::kParamPitch}) {
         chosen.erase(key);
+    }
+    if (tapped->isChecked()) {
+        chosen[ctrl3d::geom::kParamPitch] = pitch->value();
     }
     chosen[ctrl3d::geom::kParamHoleType] = kind->currentIndex();
     chosen[ctrl3d::geom::kParamDiameter] = diameter->value();

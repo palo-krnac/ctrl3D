@@ -1,0 +1,212 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+
+#include "ctrl3d/core/Toolbox.h"
+#include "ctrl3d/geom/Model.h"
+
+using namespace ctrl3d::core;
+using Catch::Approx;
+
+TEST_CASE("Toolbox parts are named by the chosen standard", "[toolbox]") {
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::SocketCapScrew, "M8", 30) == "ISO 4762 - M8 x 30");
+    CHECK(toolboxDesignation(Standard::Din, ToolboxKind::SocketCapScrew, "M8", 30) == "DIN 912 - M8 x 30");
+    CHECK(toolboxDesignation(Standard::Din, ToolboxKind::HexNut, "M10", 0) == "DIN 934 - M10");
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::BallBearing, "6204", 0) == "ISO 15 - 6204");
+    CHECK(findToolboxKind("hex_bolt")->kind == ToolboxKind::HexBolt);
+    CHECK(findToolboxKind("spanner") == nullptr);
+    CHECK(coarsePitch(8.0) == Approx(1.25));
+    CHECK(coarsePitch(7.0) == 0.0);
+
+    const auto lengths = toolboxLengths(ToolboxKind::SocketCapScrew, "M8");
+    CHECK(lengths.front() == Approx(12.0));
+    CHECK(lengths.back() == Approx(90.0));
+    CHECK(toolboxLengths(ToolboxKind::HexNut, "M8").empty());
+
+    std::string error;
+    CHECK_FALSE(toolboxPart(Standard::Iso, ToolboxKind::HexBolt, "M7", 30, &error));
+    CHECK(error.find("no size") != std::string::npos);
+    CHECK_FALSE(toolboxPart(Standard::Iso, ToolboxKind::HexBolt, "M8", 33, &error));
+    CHECK(error.find("does not come") != std::string::npos);
+}
+
+TEST_CASE("A thread wall swings between crest and root once per pitch", "[toolbox]") {
+    const auto outside = threadWall(8.0, 1.25, 0.0, -10.0, false);
+    REQUIRE(outside.size() == 2 * 8 + 1);
+    CHECK(outside[0].x == Approx(4.0));
+    CHECK(outside[1].x == Approx(4.0 - 0.6134 * 1.25));
+    CHECK(outside[1].y == Approx(-0.625));
+    CHECK(outside.back().y == Approx(-10.0));
+    const auto inside = threadWall(8.0, 1.25, 0.0, 6.0, true);
+    CHECK(inside[0].x == Approx(4.0 - 0.5413 * 1.25));
+    CHECK(inside[1].x == Approx(4.0));
+    CHECK(inside.back().y == Approx(6.0));
+}
+
+TEST_CASE("Every toolbox part builds in every size", "[toolbox]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const double pi = std::acos(-1.0);
+    for (const Standard standard : {Standard::Iso, Standard::Din}) {
+        for (const ToolboxEntry& entry : toolboxKinds()) {
+            for (const std::string& size : toolboxSizes(entry.kind)) {
+                const auto lengths = toolboxLengths(entry.kind, size);
+                REQUIRE(lengths.empty() != entry.hasLength);
+                const double shortest = lengths.empty() ? 0.0 : lengths.front();
+                INFO(toolboxDesignation(standard, entry.kind, size, shortest));
+                const auto part = toolboxPart(standard, entry.kind, size, shortest);
+                REQUIRE(part);
+                if (entry.sketchOnly) {
+                    // A profile: one sketch with one closed outline.
+                    REQUIRE(part->features().back().sketch);
+                    CHECK(findProfiles(*part->features().back().sketch).size() == 1);
+                    continue;
+                }
+                // Threads and bearings take the kernel seconds: a small, a
+                // middling and a large size stand for all of them, and the
+                // second standard is tried on one size only.
+                bool slow = entry.group == ToolboxGroup::Screws || entry.group == ToolboxGroup::Nuts ||
+                            entry.group == ToolboxGroup::Bearings || entry.group == ToolboxGroup::Units;
+                const bool sample = size == "M3" || size == "M8" || size == "M20" || size == "608" ||
+                                    size == "6204" || size == "205";
+                if (slow && (!sample || (standard == Standard::Din && size != "M8"))) {
+                    continue;
+                }
+                if (!slow && standard == Standard::Din) {
+                    continue;  // the same bodies under another name
+                }
+                if (!kernel->isExact()) {
+                    continue;
+                }
+                const auto built = ctrl3d::geom::buildModel(*kernel, *part);
+                if (!built.errors.empty()) {
+                    INFO(built.errors.front());
+                    REQUIRE(built.errors.empty());
+                }
+                REQUIRE_FALSE(built.shape.isNull());
+                CHECK(kernel->volume(built.shape) > 0.0);
+            }
+        }
+    }
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto volumeOf = [&](Standard standard, ToolboxKind kind, const char* size, double length) {
+        return kernel->volume(ctrl3d::geom::buildModel(*kernel, *toolboxPart(standard, kind, size, length)).shape);
+    };
+    // A pin is a plain cylinder, a washer a plain ring.
+    CHECK(volumeOf(Standard::Iso, ToolboxKind::ParallelPin, "6", 30) == Approx(pi * 9.0 * 30.0).epsilon(1e-6));
+    CHECK(volumeOf(Standard::Iso, ToolboxKind::Washer, "M8", 0) ==
+          Approx(pi * (64.0 - 4.2 * 4.2) * 1.6).epsilon(1e-6));
+    // A key: a rectangle with two half discs for ends.
+    CHECK(volumeOf(Standard::Iso, ToolboxKind::ParallelKey, "8 x 7", 40) ==
+          Approx((32.0 * 8.0 + pi * 16.0) * 7.0).epsilon(1e-6));
+    // A socket cap screw: head and shank less the socket and the thread groove.
+    const double cap = volumeOf(Standard::Iso, ToolboxKind::SocketCapScrew, "M5", 8);
+    CHECK(cap < pi * 4.25 * 4.25 * 5.0 + pi * 6.25 * 8.0);
+    CHECK(cap > (pi * 4.25 * 4.25 * 5.0 + pi * 6.25 * 8.0) * 0.8);
+    // A long bolt keeps a plain shank: more metal than the screw threaded to the head.
+    CHECK(volumeOf(Standard::Iso, ToolboxKind::HexBoltPartial, "M8", 80) >
+          volumeOf(Standard::Iso, ToolboxKind::HexBolt, "M8", 80));
+    // The thread takes material off the shank; the socket is really cut.
+    const double screw = volumeOf(Standard::Iso, ToolboxKind::SetScrew, "M8", 20);
+    CHECK(screw < pi * 16.0 * 20.0 * 0.95);
+    CHECK(screw > pi * 16.0 * 20.0 * 0.6);
+    // The DIN hexagon for M10 is wider, the DIN nut lower.
+    CHECK(volumeOf(Standard::Din, ToolboxKind::HexBolt, "M10", 30) >
+          volumeOf(Standard::Iso, ToolboxKind::HexBolt, "M10", 30));
+    CHECK(volumeOf(Standard::Din, ToolboxKind::HexNut, "M12", 0) !=
+          Approx(volumeOf(Standard::Iso, ToolboxKind::HexNut, "M12", 0)).epsilon(1e-3));
+    // A bearing is rings, cage and balls: a good deal less than the solid ring it fits in.
+    const double ringOf6204 = pi * (23.5 * 23.5 - 10.0 * 10.0) * 14.0;
+    const double bearing = volumeOf(Standard::Iso, ToolboxKind::BallBearing, "6204", 0);
+    CHECK(bearing < ringOf6204 * 0.8);
+    CHECK(bearing > ringOf6204 * 0.4);
+    // A retaining ring with its lugs holds more than the plain ring and its holes take little.
+    CHECK(volumeOf(Standard::Iso, ToolboxKind::ExternalCirclip, "20", 0) >
+          pi * (11.85 * 11.85 - 9.25 * 9.25) * 1.2 * 0.9);
+}
+
+TEST_CASE("Rolled sections have the area the tables give", "[toolbox]") {
+    const auto areaOf = [](ToolboxKind kind, const char* size) {
+        const auto part = toolboxPart(Standard::Iso, kind, size, 0.0);
+        const std::vector<Profile> profiles = findProfiles(*part->features().back().sketch);
+        double total = area(profiles.at(0).outer);
+        for (const Loop& hole : profiles.at(0).holes) {
+            total -= area(hole);
+        }
+        return total / 100.0;  // cm2
+    };
+    CHECK(areaOf(ToolboxKind::IBeam, "200") == Approx(28.48).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::IBeam, "100") == Approx(10.32).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::WideBeamA, "200") == Approx(53.8).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::WideBeamB, "200") == Approx(78.1).epsilon(0.005));
+    CHECK(areaOf(ToolboxKind::Channel, "200") == Approx(29.0).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::EqualAngle, "50 x 5") == Approx(4.80).epsilon(0.01));
+    CHECK(areaOf(ToolboxKind::SquareTube, "40 x 40 x 3") == Approx(4.21).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::RoundTube, "48.3 x 3.2") == Approx(4.53).epsilon(0.005));
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::IBeam, "200", 0) == "IPE 200");
+    CHECK(toolboxDesignation(Standard::Din, ToolboxKind::PillowBlock, "205", 0) == "UCP 205");
+}
+
+TEST_CASE("A tapped hole has a thread for a wall", "[toolbox]") {
+    Feature hole;
+    hole.type = FeatureType::Hole;
+    hole.params = {{"diameter", 8.0}, {"depth", 10.0}, {"pitch", 1.25}};
+    std::string error;
+    const auto blind = ctrl3d::geom::holeSection(hole, error);
+    // Axis bottom, eight teeth up the wall, the rim, axis top.
+    REQUIRE(blind.size() == 1 + 17 + 2);
+    CHECK(blind[1].x == Approx(4.0 - 0.5413 * 1.25));
+    CHECK(blind[1].y == Approx(-10.0));
+    CHECK(blind[2].x == Approx(4.0));
+    CHECK(blind[blind.size() - 2].x == Approx(4.0));
+    CHECK(blind[blind.size() - 2].y == Approx(0.0));
+
+    // Through a body 30 mm large: 24 teeth, then the tap drill to the far side.
+    hole.params = {{"diameter", 8.0}, {"through", 1.0}, {"pitch", 1.25}};
+    const auto through = ctrl3d::geom::holeSection(hole, error, 30.0);
+    CHECK(through.size() == 2 + 49 + 2);
+    CHECK(through[2].y == Approx(-30.0));
+
+    hole.params = {{"diameter", 2.0}, {"depth", 10.0}, {"pitch", 1.5}};
+    CHECK(ctrl3d::geom::holeSection(hole, error).empty());
+    CHECK(error.find("pitch") != std::string::npos);
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc;
+    Feature block;
+    block.type = FeatureType::Sketch;
+    block.sketch = Sketch{};
+    const std::vector<Point2> corners = {{0, 0}, {40, 0}, {40, 30}, {0, 30}};
+    for (std::size_t i = 0; i < 4; ++i) {
+        block.sketch->lines.push_back({corners[i], corners[(i + 1) % 4]});
+    }
+    const FeatureId blockId = doc.addFeature(block);
+    Feature body;
+    body.type = FeatureType::Extrude;
+    body.sketches = {blockId};
+    body.params = {{"depth", 20.0}};
+    doc.addFeature(body);
+    Feature mark;
+    mark.type = FeatureType::Sketch;
+    mark.sketch = Sketch{};
+    mark.sketch->offset = 20.0;
+    mark.sketch->circles.push_back({{20, 15}, 2.0});
+    const FeatureId markId = doc.addFeature(mark);
+    Feature tap;
+    tap.type = FeatureType::Hole;
+    tap.params = {{"sketch", static_cast<double>(markId)}, {"diameter", 8.0}, {"through", 1.0}, {"pitch", 1.25}};
+    doc.addFeature(tap);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(built.errors.empty());
+    // More than a tap drill hole takes out, less than a plain 8 mm bore.
+    const double pi = std::acos(-1.0);
+    const double minor = 4.0 - 0.5413 * 1.25;
+    const double removed = 40.0 * 30.0 * 20.0 - kernel->volume(built.shape);
+    CHECK(removed > pi * minor * minor * 20.0);
+    CHECK(removed < pi * 16.0 * 20.0);
+}

@@ -41,6 +41,7 @@ Settings Settings::load() {
         store.value("display/scheme", oldDark ? QStringLiteral("dark") : QStringLiteral("light")).toString();
     settings.language = store.value("ui/language", QStringLiteral("auto")).toString();
     settings.imperial = store.value("ui/imperial", false).toBool();
+    settings.standard = store.value("toolbox/standard", 0).toInt() == 1 ? 1 : 0;
     settings.contextBar = store.value("ui/contextBar", true).toBool();
     settings.hidePlanes = store.value("display/hidePlanes", true).toBool();
     settings.fitFirstDimension = store.value("sketch/fitFirstDimension", true).toBool();
@@ -69,6 +70,7 @@ void Settings::save() const {
     store.setValue("display/scheme", scheme);
     store.setValue("ui/language", language);
     store.setValue("ui/imperial", imperial);
+    store.setValue("toolbox/standard", standard);
     store.setValue("ui/contextBar", contextBar);
     store.setValue("display/hidePlanes", hidePlanes);
     store.setValue("sketch/fitFirstDimension", fitFirstDimension);

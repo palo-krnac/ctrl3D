@@ -17,6 +17,12 @@
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
+#include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <BRepLib.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom2d_Line.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Dir2d.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <gp_Ax1.hxx>
@@ -507,6 +513,82 @@ public:
                 }
             }
             return wrap(result);
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape helix(const std::vector<core::Point2>& outline, const std::array<double, 3>& origin,
+                const std::array<double, 3>& axis, const std::array<double, 3>& side, double pitch,
+                double from, double to) override {
+        if (outline.size() < 3 || pitch <= 0.0 || to <= from) {
+            return {};
+        }
+        try {
+            const gp_Dir up(axis[0], axis[1], axis[2]);
+            const gp_Dir out(side[0], side[1], side[2]);
+            const gp_Pnt start(origin[0] + axis[0] * from, origin[1] + axis[1] * from,
+                               origin[2] + axis[2] * from);
+            // The spine: a straight line on the unrolled wall of a cylinder is
+            // a helix on the cylinder.
+            double reach = 0.0;
+            for (const core::Point2& p : outline) {
+                reach += p.x / static_cast<double>(outline.size());
+            }
+            if (reach <= 0.0) {
+                return {};
+            }
+            const double pi = 3.14159265358979323846;
+            const Handle(Geom_CylindricalSurface) wall = new Geom_CylindricalSurface(gp_Ax3(start, up, out), reach);
+            const Handle(Geom2d_Line) line = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(2.0 * pi, pitch));
+            const double turns = (to - from) / pitch;
+            // One edge for every half turn: a long helix in one piece is too
+            // roughly approximated for the cuts that follow.
+            const double perTurn = std::hypot(2.0 * pi, pitch);
+            const int pieces = std::max(1, static_cast<int>(std::ceil(turns * 2.0 - 1e-9)));
+            BRepBuilderAPI_MakeWire wire;
+            for (int i = 0; i < pieces; ++i) {
+                const double a = turns * perTurn * i / pieces;
+                const double b = turns * perTurn * (i + 1) / pieces;
+                BRepBuilderAPI_MakeEdge edge(line, wall, a, b);
+                if (!edge.IsDone()) {
+                    return {};
+                }
+                TopoDS_Edge helixEdge = edge.Edge();
+                BRepLib::BuildCurves3d(helixEdge);
+                wire.Add(helixEdge);
+            }
+            if (!wire.IsDone()) {
+                return {};
+            }
+            const TopoDS_Wire spine = wire.Wire();
+
+            BRepBuilderAPI_MakePolygon polygon;
+            for (const core::Point2& p : outline) {
+                polygon.Add(gp_Pnt(start.X() + side[0] * p.x + axis[0] * p.y, start.Y() + side[1] * p.x + axis[1] * p.y,
+                                   start.Z() + side[2] * p.x + axis[2] * p.y));
+            }
+            polygon.Close();
+            if (!polygon.IsDone()) {
+                return {};
+            }
+            // The outline keeps its lean to the axis all the way round.
+            BRepOffsetAPI_MakePipeShell pipe(spine);
+            pipe.SetMode(up);
+            pipe.Add(polygon.Wire());
+            pipe.Build();
+            if (!pipe.IsDone() || !pipe.MakeSolid()) {
+                return {};
+            }
+            // Whichever way round the outline was given, the solid must
+            // have its material inside.
+            TopoDS_Shape made = pipe.Shape();
+            GProp_GProps measure;
+            BRepGProp::VolumeProperties(made, measure);
+            if (measure.Mass() < 0.0) {
+                made.Reverse();
+            }
+            return wrap(made);
         } catch (const Standard_Failure&) {
             return {};
         }

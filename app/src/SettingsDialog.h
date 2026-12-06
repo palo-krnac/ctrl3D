@@ -77,6 +77,7 @@ private:
     QComboBox* m_language = nullptr;
     QCheckBox* m_gridSnap = nullptr;
     QComboBox* m_units = nullptr;
+    QComboBox* m_standard = nullptr;
     QCheckBox* m_contextBar = nullptr;
     QCheckBox* m_hidePlanes = nullptr;
     QCheckBox* m_fitFirstDimension = nullptr;
