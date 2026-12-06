@@ -504,3 +504,87 @@ TEST_CASE("A wall stands on the end of a wall, and a wall may be narrower than i
     wrong.addFeature(tab);
     CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 2);
 }
+
+TEST_CASE("Holes in a wall come out in the flat pattern, and two tabs share an edge", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 25.0}, {"radius", 3.0}};
+    doc.addFeature(wall);
+    // Two tabs on the opposite side: the first 15 and the last 20 of its 60.
+    Feature first = wall;
+    first.params = {{"ax", 0.0}, {"ay", 0.0}, {"bx", 0.0}, {"by", 60.0}, {"height", 12.0}, {"radius", 3.0}, {"end", 45.0}};
+    doc.addFeature(first);
+    Feature second = first;
+    second.params.erase("end");
+    second.params["start"] = 40.0;
+    doc.addFeature(second);
+
+    // A hole through the wall: its sketch on the Right plane, 30 along the edge, 15 above the plate's lower face.
+    Feature holes;
+    holes.type = FeatureType::Sketch;
+    holes.sketch = Sketch{};
+    holes.sketch->plane = SketchPlane::Right;
+    const SketchFrame right = frameOf(*holes.sketch);
+    holes.sketch->circles.push_back({right.project({0.0, 30.0, 15.0}), 4.0});
+    const FeatureId holesId = doc.addFeature(holes);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holesId};
+    cut.params = {{"through", 1.0}};
+    doc.addFeature(cut);
+
+    const double bend = kPi / 2.0 * 4.0;
+    auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->missed == 0);
+    CHECK(drawing->bendLines.size() == 3);
+    const double flatArea = 6000.0 + 60.0 * (20.0 + bend) + 15.0 * (7.0 + bend) + 20.0 * (7.0 + bend);
+    CHECK(area(drawing->outlines[0]) == Approx(flatArea));
+    REQUIRE(drawing->outlines.size() == 2);
+    CHECK(drawing->outlines[1].isCircle);
+    // The wall is straight from 5 to 25 above the lower face; the hole at 15 is 10 into it,
+    // so in the flat sheet 100 + the bend + 10 out, and still 30 along the edge.
+    CHECK(drawing->outlines[1].center.x == Approx(100.0 + bend + 10.0));
+    CHECK(drawing->outlines[1].center.y == Approx(30.0));
+
+    if (kernel->isExact()) {
+        auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx((flatArea - kPi * 16.0) * 2.0).epsilon(1e-6));
+        Feature unfold;
+        unfold.type = FeatureType::FlatPattern;
+        doc.addFeature(unfold);
+        result = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx((flatArea - kPi * 16.0) * 2.0).epsilon(1e-6));
+    }
+
+    // A hole that runs into the bend of the wall cannot be laid out flat.
+    Sketch reaching = *holes.sketch;
+    reaching.circles.push_back({right.project({0.0, 45.0, 6.0}), 3.0});
+    REQUIRE(doc.setSketch(holesId, reaching));
+    drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->outlines.size() == 2);
+    CHECK(drawing->missed == 1);
+
+    // Tabs that overlap on the edge are refused.
+    Document wrong;
+    const FeatureId sketchId = wrong.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    plate.sketches = {sketchId};
+    wrong.addFeature(plate);
+    wrong.addFeature(first);
+    second.params["start"] = 10.0;
+    wrong.addFeature(second);
+    if (kernel->isExact()) {
+        CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 1);
+    }
+}

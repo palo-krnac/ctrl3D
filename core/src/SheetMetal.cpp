@@ -302,6 +302,32 @@ void addFlatFlange(Loop& outer, std::size_t index, double width, double allowanc
     }
 }
 
+std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const Point2& b) {
+    if (outer.isCircle || outer.points.size() < 3) {
+        return std::nullopt;
+    }
+    const auto on = [](const Point2& p, const Point2& q, const Point2& x) {
+        const double length = std::hypot(q.x - p.x, q.y - p.y);
+        if (length < 1e-9) {
+            return false;
+        }
+        const double off = std::abs((x.x - p.x) * (q.y - p.y) - (x.y - p.y) * (q.x - p.x)) / length;
+        const double along = ((x.x - p.x) * (q.x - p.x) + (x.y - p.y) * (q.y - p.y)) / length;
+        return off < 1e-6 && along > -1e-6 && along < length + 1e-6;
+    };
+    for (std::size_t i = 0; i < outer.points.size(); ++i) {
+        if (i < outer.edges.size() && outer.edges[i].isArc) {
+            continue;
+        }
+        const Point2& p = outer.points[i];
+        const Point2& q = outer.points[(i + 1) % outer.points.size()];
+        if (on(p, q, a) && on(p, q, b)) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
 void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
                   double allowance, FlatDrawing* drawing) {
     if (index >= outer.points.size()) {

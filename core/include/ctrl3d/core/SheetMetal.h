@@ -111,6 +111,11 @@ Point2 plateEdgeOutward(const Loop& outer, std::size_t index);
 // line to bend along is added to 'drawing' when one is given.
 void addFlatFlange(Loop& outer, std::size_t index, double width, double allowance, FlatDrawing* drawing = nullptr);
 
+// The straight side of an outline that both 'a' and 'b' lie on, between its
+// ends: where a strip with that foot can be added. Nothing when they are on
+// different sides, as when another strip already took part of the stretch.
+std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const Point2& b);
+
 // The same for a strip that takes only a part of the side, or stands on the
 // end of a wall already unfolded: 'a' and 'b' are the ends of its foot on
 // the side 'index' and 'out' the unit direction it is laid out in.
