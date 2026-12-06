@@ -735,3 +735,119 @@ TEST_CASE("a tangent mate lays a roller on a plate and against another roller") 
     REQUIRE(mateTypeFromString("Tangent", type));
     CHECK(type == Mate::Type::Tangent);
 }
+
+TEST_CASE("a revolute joint turns a component about an axis of its base") {
+    Document assembly(DocumentType::Assembly, "A");
+    const ComponentId base = assembly.addComponent(componentAt("/p/a.ctrl3d", 10, 0, 0));
+    const ComponentId arm = assembly.addComponent(componentAt("/p/b.ctrl3d", 30, 0, 0));
+    // About the vertical line through x = 10: the arm stands 20 away from it.
+    Joint joint = makeJoint(Joint::Type::Revolute, *assembly.findComponent(base), *assembly.findComponent(arm),
+                            {10, 0, 0}, {0, 0, 1});
+    joint.value = 90.0;
+    REQUIRE(assembly.setJoints({joint}));
+    REQUIRE(assembly.joints().size() == 1);
+    CHECK(assembly.joints()[0].id != 0);
+    CHECK(assembly.joints()[0].name == "Revolute1");
+    const Transform& placed = assembly.findComponent(arm)->placement;
+    CHECK(placed.m[3] == Approx(10.0).margin(1e-9));
+    CHECK(placed.m[7] == Approx(20.0).margin(1e-9));
+    CHECK(placed.m[11] == Approx(0.0).margin(1e-9));
+    // Its own x axis now looks along y.
+    const std::array<double, 3> tip = placed.apply({1, 0, 0});
+    CHECK(tip[0] == Approx(10.0).margin(1e-9));
+    CHECK(tip[1] == Approx(21.0).margin(1e-9));
+
+    // A value past the limits stops at the limit.
+    Joint far = assembly.joints()[0];
+    far.value = 500.0;
+    REQUIRE(assembly.setJoints({far}));
+    CHECK(assembly.joints()[0].value == 180.0);
+    CHECK(assembly.findComponent(arm)->placement.m[3] == Approx(-10.0).margin(1e-9));
+}
+
+TEST_CASE("a prismatic joint slides a component along an axis of its base") {
+    Document assembly(DocumentType::Assembly, "A");
+    const ComponentId base = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId slide = assembly.addComponent(componentAt("/p/b.ctrl3d", 5, 6, 7));
+    Joint joint = makeJoint(Joint::Type::Prismatic, *assembly.findComponent(base), *assembly.findComponent(slide),
+                            {0, 0, 0}, {0, 0, 10});
+    joint.value = 25.0;
+    REQUIRE(assembly.setJoints({joint}));
+    const Transform& placed = assembly.findComponent(slide)->placement;
+    CHECK(placed.m[3] == Approx(5.0));
+    CHECK(placed.m[7] == Approx(6.0));
+    CHECK(placed.m[11] == Approx(32.0));  // the length of the direction does not matter
+}
+
+TEST_CASE("joints in a row make an arm: what hangs on a link moves with it") {
+    Document assembly(DocumentType::Assembly, "Arm");
+    const ComponentId foot = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId upper = assembly.addComponent(componentAt("/p/b.ctrl3d", 0, 0, 0));
+    const ComponentId lower = assembly.addComponent(componentAt("/p/c.ctrl3d", 100, 0, 0));
+    Joint shoulder = makeJoint(Joint::Type::Revolute, *assembly.findComponent(foot), *assembly.findComponent(upper),
+                               {0, 0, 0}, {0, 0, 1});
+    Joint elbow = makeJoint(Joint::Type::Revolute, *assembly.findComponent(upper), *assembly.findComponent(lower),
+                            {100, 0, 0}, {0, 0, 1});
+    shoulder.value = 90.0;
+    elbow.value = 90.0;
+    // Given elbow first: the order of the list does not matter.
+    REQUIRE(assembly.setJoints({elbow, shoulder}));
+    // The elbow sits at (0, 100) after the shoulder turned; the forearm
+    // points back along -x from there.
+    const Transform& placed = assembly.findComponent(lower)->placement;
+    CHECK(placed.m[3] == Approx(0.0).margin(1e-9));
+    CHECK(placed.m[7] == Approx(100.0).margin(1e-9));
+    const std::array<double, 3> tip = placed.apply({50, 0, 0});
+    CHECK(tip[0] == Approx(-50.0).margin(1e-9));
+    CHECK(tip[1] == Approx(100.0).margin(1e-9));
+
+    // Moving the foot carries the whole arm.
+    std::vector<Component> components = assembly.components();
+    components[0].placement.m[11] = 40.0;
+    REQUIRE(assembly.setAssembly(components, {}));
+    CHECK(assembly.findComponent(lower)->placement.m[11] == Approx(40.0));
+
+    // Two joints cannot move the same component.
+    Joint second = shoulder;
+    second.id = 0;
+    CHECK_FALSE(assembly.setJoints({shoulder, second}));
+
+    // A removed component takes its joints along.
+    components = assembly.components();
+    components.erase(components.begin() + 1);
+    History history;
+    REQUIRE(history.execute(assembly, std::make_unique<SetAssemblyCommand>(components, std::vector<Mate>{})));
+    CHECK(assembly.joints().empty());
+    history.undo(assembly);
+    CHECK(assembly.components().size() == 3);
+    CHECK(assembly.joints().size() == 2);
+}
+
+TEST_CASE("joints are saved with the assembly and undone with one step") {
+    Document assembly(DocumentType::Assembly, "A");
+    const ComponentId base = assembly.addComponent(componentAt("/p/a.ctrl3d", 0, 0, 0));
+    const ComponentId arm = assembly.addComponent(componentAt("/p/b.ctrl3d", 20, 0, 0));
+    History history;
+    Joint joint = makeJoint(Joint::Type::Revolute, *assembly.findComponent(base), *assembly.findComponent(arm),
+                            {0, 0, 0}, {0, 0, 1});
+    joint.value = 90.0;
+    joint.low = -45.0;
+    joint.high = 120.0;
+    REQUIRE(history.execute(assembly, std::make_unique<SetJointsCommand>(std::vector<Joint>{joint})));
+    CHECK(assembly.findComponent(arm)->placement.m[7] == Approx(20.0));
+
+    Document loaded;
+    std::string error;
+    REQUIRE(io::fromJson(io::toJson(assembly), loaded, error));
+    REQUIRE(loaded.joints().size() == 1);
+    CHECK(loaded.joints()[0] == assembly.joints()[0]);
+    CHECK(loaded.findComponent(arm)->placement.m[7] == Approx(20.0));
+
+    history.undo(assembly);
+    CHECK(assembly.joints().empty());
+    CHECK(assembly.findComponent(arm)->placement.m[3] == 20.0);
+    CHECK(assembly.findComponent(arm)->placement.m[7] == 0.0);
+    history.redo(assembly);
+    REQUIRE(assembly.joints().size() == 1);
+    CHECK(assembly.findComponent(arm)->placement.m[7] == Approx(20.0));
+}

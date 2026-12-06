@@ -93,6 +93,92 @@ bool mateTypeFromString(const std::string& text, Mate::Type& type) {
     return false;
 }
 
+const char* toString(Joint::Type type) {
+    return type == Joint::Type::Revolute ? "Revolute" : "Prismatic";
+}
+
+bool jointTypeFromString(const std::string& text, Joint::Type& type) {
+    if (text == "Revolute") {
+        type = Joint::Type::Revolute;
+        return true;
+    }
+    if (text == "Prismatic") {
+        type = Joint::Type::Prismatic;
+        return true;
+    }
+    return false;
+}
+
+Joint makeJoint(Joint::Type type, const Component& base, const Component& moving,
+                const std::array<double, 3>& point, const std::array<double, 3>& direction) {
+    Joint joint;
+    joint.type = type;
+    joint.base = base.id;
+    joint.moving = moving.id;
+    const Transform toBase = base.placement.inverse();
+    joint.point = toBase.apply(point);
+    const std::array<double, 3> tip = toBase.apply({point[0] + direction[0], point[1] + direction[1], point[2] + direction[2]});
+    joint.direction = {tip[0] - joint.point[0], tip[1] - joint.point[1], tip[2] - joint.point[2]};
+    joint.rest = toBase * moving.placement;
+    if (type == Joint::Type::Prismatic) {
+        joint.low = 0.0;
+        joint.high = 100.0;
+    }
+    return joint;
+}
+
+void applyJoints(std::vector<Component>& components, const std::vector<Joint>& joints) {
+    const auto find = [&](ComponentId id) -> Component* {
+        for (Component& component : components) {
+            if (component.id == id) {
+                return &component;
+            }
+        }
+        return nullptr;
+    };
+    // A joint is ready when no joint still to come moves its base.
+    std::vector<bool> done(joints.size(), false);
+    for (std::size_t round = 0; round < joints.size(); ++round) {
+        bool any = false;
+        for (std::size_t i = 0; i < joints.size(); ++i) {
+            if (done[i]) {
+                continue;
+            }
+            const Joint& joint = joints[i];
+            bool waits = false;
+            for (std::size_t k = 0; k < joints.size(); ++k) {
+                waits = waits || (!done[k] && k != i && joints[k].moving == joint.base);
+            }
+            if (waits) {
+                continue;
+            }
+            done[i] = true;
+            any = true;
+            Component* base = find(joint.base);
+            Component* moving = find(joint.moving);
+            if (base == nullptr || moving == nullptr || base == moving) {
+                continue;
+            }
+            const auto& p = joint.point;
+            const auto& d = joint.direction;
+            const double length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            Transform motion;
+            if (length > 1e-12 && joint.type == Joint::Type::Revolute) {
+                motion = Transform::translation(p[0], p[1], p[2]) *
+                         Transform::rotation(d[0], d[1], d[2], joint.value * 3.14159265358979323846 / 180.0) *
+                         Transform::translation(-p[0], -p[1], -p[2]);
+            } else if (length > 1e-12) {
+                motion = Transform::translation(d[0] / length * joint.value, d[1] / length * joint.value,
+                                                d[2] / length * joint.value);
+            }
+            moving->placement = base->placement * motion * joint.rest;
+        }
+        if (!any) {
+            break;  // what is left turns in a circle
+        }
+    }
+}
+
 ComponentKind componentKind(const std::string& path) {
     const std::size_t dot = path.find_last_of('.');
     if (dot == std::string::npos) {
