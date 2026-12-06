@@ -820,5 +820,9 @@
  "Bend the other way": "Ohnout opačným směrem",
  "Where the next side of the plate already has a wall bent the same way, this wall runs on to that wall's outer face, so that no gap is left in the corner.": "Kde už sousední strana desky má stěnu ohnutou stejným směrem, tato stěna pokračuje po vnější plochu té stěny, takže v rohu nezůstane mezera.",
  "A sketched bend needs a plate made with Base Flange and a sketch on its face with one straight line across the plate: click the face, Sketch, draw the line, then Sketched Bend.": "Ohyb podle čáry potřebuje desku vytvořenou funkcí Základní příruba a náčrt na její ploše s jednou rovnou čárou napříč deskou: klikněte na plochu, Náčrt, nakreslete čáru, potom Ohyb podle čáry.",
- "The smaller side of the plate moves and bends towards the face the line was drawn on. The line is the middle of the bend in the flat sheet.": "Menší strana desky se pohne a ohne se k ploše, na které je čára nakreslena. Čára je středem ohybu v rozvinutém plechu."
+ "The smaller side of the plate moves and bends towards the face the line was drawn on. The line is the middle of the bend in the flat sheet.": "Menší strana desky se pohne a ohne se k ploše, na které je čára nakreslena. Čára je středem ohybu v rozvinutém plechu.",
+ "Bend %1: %2 %3°, R %4 %5": "Ohyb %1: %2 %3°, R %4 %5",
+ "up": "nahoru",
+ "down": "dolů",
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "Rozvinutý plech se překrývá sám se sebou: nelze jej vyříznout z jednoho kusu."
 }

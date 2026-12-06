@@ -170,6 +170,7 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
     section.start = points.front();
     section.along = direction.front();
     section.side = leftOf(direction.front());
+    section.radius = r;
     return section;
 }
 
@@ -180,6 +181,8 @@ FlatDrawing flatDrawing(const SheetSection& section, double width) {
     drawing.outlines.push_back(outline);
     for (const SheetBend& bend : section.bends) {
         drawing.bendLines.push_back({Point2{bend.position, 0.0}, Point2{bend.position, width}});
+        // The drawing is seen from the side of the thickness: a turn to the left bends towards it.
+        drawing.bends.push_back({std::abs(bend.angle), section.radius, bend.angle > 0.0});
     }
     return drawing;
 }
