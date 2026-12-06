@@ -277,6 +277,42 @@ const Joint* Document::findJoint(JointId id) const {
     return nullptr;
 }
 
+const Pose* Document::findPose(PoseId id) const {
+    for (const Pose& pose : m_poses) {
+        if (pose.id == id) {
+            return &pose;
+        }
+    }
+    return nullptr;
+}
+
+bool Document::setPoses(std::vector<Pose> poses) {
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (poses[i].id != 0 && poses[i].id == poses[j].id) {
+                return false;
+            }
+        }
+    }
+    for (const Pose& pose : poses) {
+        m_nextPoseId = std::max(m_nextPoseId, pose.id + 1);
+    }
+    for (Pose& pose : poses) {
+        if (pose.id == 0) {
+            pose.id = m_nextPoseId++;
+        }
+        if (pose.name.empty()) {
+            pose.name = "Pose" + std::to_string(pose.id);
+        }
+        pose.seconds = std::max(pose.seconds, 0.0);
+    }
+    if (!(poses == m_poses)) {
+        m_poses = std::move(poses);
+        m_modified = true;
+    }
+    return true;
+}
+
 bool Document::setJoints(std::vector<Joint> joints) {
     for (std::size_t i = 0; i < joints.size(); ++i) {
         for (std::size_t j = 0; j < i; ++j) {

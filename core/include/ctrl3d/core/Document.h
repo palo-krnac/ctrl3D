@@ -87,6 +87,11 @@ public:
     const std::vector<Joint>& joints() const { return m_joints; }
     const Joint* findJoint(JointId id) const;
     bool setJoints(std::vector<Joint> joints);
+    // Poses of the joints, in the order of the motion. Setting them gives
+    // new ones an id and a name; false when two share an id.
+    const std::vector<Pose>& poses() const { return m_poses; }
+    const Pose* findPose(PoseId id) const;
+    bool setPoses(std::vector<Pose> poses);
 
     // Material and colour of the part.
     const Appearance& appearance() const { return m_appearance; }
@@ -111,6 +116,8 @@ private:
     MateId m_nextMateId = 1;
     std::vector<Joint> m_joints;
     JointId m_nextJointId = 1;
+    std::vector<Pose> m_poses;
+    PoseId m_nextPoseId = 1;
     std::vector<Feature> m_features;
     std::map<FeatureType, int> m_counters;
     std::size_t m_rollback = 0;

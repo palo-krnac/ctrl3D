@@ -161,6 +161,14 @@ struct Server::Impl {
     }
 
     // Rebuilds the solid from the feature tree and describes the result.
+    static json poseJson(const core::Pose& pose) {
+        json values = json::array();
+        for (const auto& [id, value] : pose.values) {
+            values.push_back({{"joint", id}, {"value", value}});
+        }
+        return {{"id", pose.id}, {"name", pose.name}, {"seconds", pose.seconds}, {"values", std::move(values)}};
+    }
+
     static json jointJson(const core::Joint& joint) {
         return {{"id", joint.id},
                 {"name", joint.name},
@@ -486,6 +494,14 @@ struct Server::Impl {
                      }
                      return list;
                  }()},
+                {"poses", [this] {
+                     json list = json::array();
+                     for (const core::Pose& pose : document.poses()) {
+                         list.push_back(poseJson(pose));
+                     }
+                     return list;
+                 }()},
+                {"motionSeconds", core::motionSeconds(document.poses())},
                 {"joints", [this] {
                      json list = json::array();
                      for (const core::Joint& joint : document.joints()) {
@@ -1812,6 +1828,66 @@ struct Server::Impl {
                     }
                 }
                 history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Move joints"));
+                return documentJson();
+            });
+
+        add("save_pose",
+            "Keeps where the joints stand now as a pose at the end of the motion. 'seconds' is "
+            "the time to reach it from the pose before (default 1). Poses in a row are a "
+            "motion the program plays; go_to_pose puts the joints into one. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}}, {"seconds", {{"type", "number"}}}}),
+            [this](const json& args) {
+                if (document.joints().empty()) {
+                    throw ToolError("There are no joints to keep a pose of");
+                }
+                core::Pose pose;
+                if (args.contains("name") && args["name"].is_string()) {
+                    pose.name = args["name"].get<std::string>();
+                }
+                if (args.contains("seconds") && args["seconds"].is_number()) {
+                    pose.seconds = args["seconds"].get<double>();
+                }
+                for (const core::Joint& joint : document.joints()) {
+                    pose.values.emplace_back(joint.id, joint.value);
+                }
+                std::vector<core::Pose> poses = document.poses();
+                poses.push_back(std::move(pose));
+                history.execute(document, std::make_unique<core::SetPosesCommand>(std::move(poses), "Save pose"));
+                return json{{"pose", poseJson(document.poses().back())}, {"document", documentJson()}};
+            });
+
+        add("go_to_pose",
+            "Puts the joints into a saved pose ('id'), or to where they are 'time' seconds into "
+            "the motion through all poses. Returns where every component now is. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}, {"time", {{"type", "number"}}}}),
+            [this](const json& args) {
+                std::vector<core::Joint> joints;
+                if (args.contains("id") && args["id"].is_number_integer()) {
+                    const core::Pose* pose = document.findPose(args["id"].get<core::PoseId>());
+                    if (pose == nullptr) {
+                        throw ToolError("No pose with that id");
+                    }
+                    joints = core::jointsInPose(document.joints(), *pose);
+                } else if (args.contains("time") && args["time"].is_number() && !document.poses().empty()) {
+                    joints = core::jointsAt(document.joints(), document.poses(), args["time"].get<double>());
+                } else {
+                    throw ToolError("Give the 'id' of a pose, or a 'time' when there are poses");
+                }
+                history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Go to pose"));
+                return documentJson();
+            });
+
+        add("remove_pose", "Removes a saved pose. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}}, {"id"}),
+            [this](const json& args) {
+                const core::PoseId id = args.contains("id") && args["id"].is_number_integer()
+                                            ? args["id"].get<core::PoseId>()
+                                            : 0;
+                std::vector<core::Pose> poses = document.poses();
+                if (std::erase_if(poses, [id](const core::Pose& pose) { return pose.id == id; }) == 0) {
+                    throw ToolError("No pose with that id");
+                }
+                history.execute(document, std::make_unique<core::SetPosesCommand>(std::move(poses), "Remove pose"));
                 return documentJson();
             });
 

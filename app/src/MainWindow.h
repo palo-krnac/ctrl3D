@@ -234,6 +234,13 @@ private:
     void previewJoints(const std::vector<ctrl3d::core::Joint>& joints);
     void setJointValue(ctrl3d::core::JointId id, double value, bool commit);
     void playJoint(ctrl3d::core::JointId id);
+    // Poses: joint values kept by name; in a row they are a motion.
+    std::vector<ctrl3d::core::PoseId> selectedPoses() const;
+    void savePose();
+    void goToPose(ctrl3d::core::PoseId id);
+    void playMotion();
+    // A component held by a joint, dragged with the mouse: the joint follows the cursor.
+    bool dragJoint(const QVector3D& offset);
     void stopJointPlay();
     // Moves each component's run of the mesh from where the view has it
     // ('shown') to where it is in 'now'.
@@ -263,6 +270,14 @@ private:
     std::vector<ctrl3d::core::Joint> m_jointPreview;    // the values of that preview
     QTimer* m_jointTimer = nullptr;
     ctrl3d::core::JointId m_playedJoint = 0;
+    QTimer* m_motionTimer = nullptr;
+    double m_motionTime = -1.0;  // seconds into the motion being played; below 0 when none is
+    ctrl3d::core::JointId m_draggedJoint = 0;
+    double m_dragJointStart = 0.0;
+    double m_dragJointTurn = 0.0;  // degrees turned since the drag began, counted through whole turns
+    double m_dragJointValue = 0.0;
+    QVector3D m_dragGrab;
+    int m_motionTab = -1;
     double m_playStep = 0.0;
     QPointer<QSlider> m_jointSlider;
     QPointer<QDoubleSpinBox> m_jointSpin;

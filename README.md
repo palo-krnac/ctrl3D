@@ -247,6 +247,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
 | `add_joint`, `set_joints`, `remove_joint` | Pohyb v zostave: otočný alebo posuvný kĺb medzi dvoma komponentmi, nastavenie hodnôt kĺbov (celá póza ramena jedným volaním) |
+| `save_pose`, `go_to_pose`, `remove_pose` | Pózy kĺbov a pohyb cez ne: uloženie pózy, prechod do pózy alebo do daného času pohybu |
 
 Server zatiaľ beží samostatne, bez okna.
 
@@ -306,13 +307,17 @@ Väzba **Zhodné** sa pri vytvorení pýta na medzeru medzi plochami: nula zname
 
 ### Pohyb: kĺby
 
-Kĺb hovorí, ako sa jeden komponent hýbe voči druhému: **Otočný kĺb** ho otáča okolo osi, **Posuvný kĺb** posúva v smere. Klikni na príkaz na karte **Zostava**, potom na plochu komponentu, ktorý stojí (valcová plocha dá svoju os; rovinná plocha dá priamku cez svoj stred kolmo na ňu, čiže os čela hriadeľa alebo smer posuvu), a nakoniec na komponent, ktorý sa má hýbať. Poloha, v ktorej komponenty práve sú, je hodnota 0.
+Kĺb hovorí, ako sa jeden komponent hýbe voči druhému: **Otočný kĺb** ho otáča okolo osi, **Posuvný kĺb** posúva v smere. Klikni na príkaz na karte **Pohyb**, potom na plochu komponentu, ktorý stojí (valcová plocha dá svoju os; rovinná plocha dá priamku cez svoj stred kolmo na ňu, čiže os čela hriadeľa alebo smer posuvu), a nakoniec na komponent, ktorý sa má hýbať. Poloha, v ktorej komponenty práve sú, je hodnota 0.
 
-Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktorým kĺb hýbe, je v paneli Parametre posúvač, presná hodnota (uhol v stupňoch alebo posun v mm) a medze **Od** a **Do**. Ťahanie posúvača hýbe modelom naživo; krok späť vráti celé potiahnutie naraz. **Prehrať** ukáže pohyb od jednej medze k druhej a späť; po zastavení sa kĺb vráti na svoju hodnotu.
+Kĺby sú v strome pod **Kĺby**. Po kliknutí na kĺb alebo na komponent, ktorým kĺb hýbe, je v paneli Parametre posúvač, presná hodnota (uhol v stupňoch alebo posun v mm) a medze **Od** a **Do**. Ťahanie posúvača hýbe modelom naživo; krok späť vráti celé potiahnutie naraz. Komponent na kĺbe sa dá chytiť aj **myšou priamo na modeli**: otočný kĺb sa točí za kurzorom, posuvný sa posúva, oboje len po medze. **Prehrať** ukáže pohyb od jednej medze k druhej a späť; po zastavení sa kĺb vráti na svoju hodnotu.
 
-Kĺby sa dajú radiť za sebou: komponent, ktorým hýbe jeden kĺb, môže byť základňou ďalšieho, takže z článkov vznikne rameno a pohyb ramena v pleci nesie lakeť aj zápästie. Jedným komponentom hýbe najviac jeden kĺb a kĺby nemôžu ísť dokola. Polohu komponentu na kĺbe určuje kĺb, nie ťahanie myšou ani väzby. Kĺby sa ukladajú so zostavou; cez MCP ich vie pridať a nastavovať aj program zvonka (`add_joint`, `set_joints`), čo je základ pre robotiku.
+Kĺby sa dajú radiť za sebou: komponent, ktorým hýbe jeden kĺb, môže byť základňou ďalšieho, takže z článkov vznikne rameno a pohyb ramena v pleci nesie lakeť aj zápästie. Jedným komponentom hýbe najviac jeden kĺb a kĺby nemôžu ísť dokola. Polohu komponentu na kĺbe určuje kĺb, nie väzby. Kĺby sa ukladajú so zostavou; cez MCP ich vie pridať a nastavovať aj program zvonka (`add_joint`, `set_joints`), čo je základ pre robotiku.
 
-Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, bez kontroly kolízií, bez časovej osi a bez výpočtu polohy koncového bodu naspäť na uhly (inverzná kinematika). Komponent na kĺbe sa nedá potiahnuť myšou, len posúvačom.
+Obmedzenia: zatiaľ len otočný a posuvný kĺb, bez prevodov medzi kĺbmi, bez kontroly kolízií, pohyb medzi pózami je len rovnomerný (bez rozbehu a dobehu, bez časovej osi na úpravu) a bez výpočtu polohy koncového bodu naspäť na uhly (inverzná kinematika).
+
+### Pózy a prehratie pohybu
+
+**Uložiť pózu** (karta Pohyb) si zapamätá, kde kĺby práve stoja. Pózy sú v strome pod **Pózy** a za sebou tvoria pohyb: nastav kĺby, ulož pózu, pohni nimi, ulož ďalšiu. **Prehrať pohyb** prejde cez pózy od prvej po poslednú, medzi dvoma pózami ide každý kĺb rovnomerne; po skončení sa kĺby vrátia tam, kde boli. Po kliknutí na pózu sa v paneli Parametre dá zmeniť jej názov a čas na dosiahnutie z predošlej pózy, prejsť do nej (aj dvojklikom v strome) alebo do nej prevziať terajšie hodnoty kĺbov; Delete ju zmaže. Cez MCP: `save_pose`, `go_to_pose` (póza alebo čas v pohybe), `remove_pose`.
 
 **Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty ako telesá na svojich miestach do jedného súboru. Názvy komponentov a štruktúra podzostáv sa do STEP zatiaľ neprenášajú.
 
