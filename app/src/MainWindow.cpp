@@ -1926,6 +1926,10 @@ std::vector<ctrl3d::geom::CollisionPair> MainWindow::collisionsAt(const std::vec
         for (const ctrl3d::core::Joint& joint : m_document.joints()) {
             movers.push_back(joint.moving);
             fitted.push_back({joint.base, joint.moving});
+            // Coupled joints are gears, or a screw and its nut: they mesh.
+            if (const ctrl3d::core::Joint* driver = m_document.findJoint(joint.driver)) {
+                fitted.push_back({driver->moving, joint.moving});
+            }
         }
     }
     return m_collisions.check(m_viewport->mesh(), m_assemblyParts, shown, now, movers, fitted,
@@ -3313,9 +3317,13 @@ void MainWindow::refreshComponentTree() {
         for (const ctrl3d::core::Joint& joint : m_document.joints()) {
             auto* item = new QTreeWidgetItem(group);
             const bool turns = joint.type == ctrl3d::core::Joint::Type::Revolute;
-            item->setText(0, (turns ? tr("Revolute %1°: %2 – %3") : tr("Prismatic %1 mm: %2 – %3"))
-                                 .arg(joint.value, 0, 'f', 1)
-                                 .arg(nameOf(joint.base), nameOf(joint.moving)));
+            QString text = (turns ? tr("Revolute %1°: %2 – %3") : tr("Prismatic %1 mm: %2 – %3"))
+                               .arg(joint.value, 0, 'f', 1)
+                               .arg(nameOf(joint.base), nameOf(joint.moving));
+            if (const ctrl3d::core::Joint* driver = m_document.findJoint(joint.driver)) {
+                text += tr(" (driven by %1)").arg(QString::fromStdString(driver->name));
+            }
+            item->setText(0, text);
             item->setIcon(0, Icons::get(turns ? "joint-revolute" : "joint-prismatic"));
             item->setData(0, Qt::UserRole + 3, QVariant::fromValue<qulonglong>(joint.id));
             if (std::find(previousJoints.begin(), previousJoints.end(), joint.id) != previousJoints.end()) {
@@ -3604,16 +3612,11 @@ void MainWindow::previewJoints(std::vector<ctrl3d::core::Joint> joints, bool hel
 
 void MainWindow::setJointValue(ctrl3d::core::JointId id, double value, bool commit) {
     std::vector<ctrl3d::core::Joint> joints = m_document.joints();
-    bool found = false;
-    for (ctrl3d::core::Joint& each : joints) {
-        if (each.id == id) {
-            each.value = std::clamp(value, std::min(each.low, each.high), std::max(each.low, each.high));
-            found = true;
-        }
-    }
-    if (!found) {
+    if (m_document.findJoint(id) == nullptr) {
         return;
     }
+    // A driven joint is moved by moving what drives it.
+    ctrl3d::core::driveJoint(joints, id, value);
     if (!commit) {
         previewJoints(joints, true);
         // The field shows where the joint really is, which is short of the
@@ -3655,21 +3658,19 @@ void MainWindow::playJoint(ctrl3d::core::JointId id) {
             if (m_jointPreview.empty()) {
                 m_jointPreview = m_document.joints();
             }
-            for (ctrl3d::core::Joint& each : m_jointPreview) {
-                if (each.id != m_playedJoint) {
+            for (std::size_t index = 0; index < m_jointPreview.size(); ++index) {
+                if (m_jointPreview[index].id != m_playedJoint) {
                     continue;
                 }
-                const double low = std::min(each.low, each.high);
-                const double high = std::max(each.low, each.high);
-                double next = each.value + m_playStep;
-                if (next >= high) {
-                    next = high;
-                    m_playStep = -std::abs(m_playStep);
-                } else if (next <= low) {
-                    next = low;
-                    m_playStep = std::abs(m_playStep);
+                const double low = std::min(m_jointPreview[index].low, m_jointPreview[index].high);
+                const double high = std::max(m_jointPreview[index].low, m_jointPreview[index].high);
+                const double before = m_jointPreview[index].value;
+                ctrl3d::core::driveJoint(m_jointPreview, m_playedJoint, before + m_playStep);
+                const double next = m_jointPreview[index].value;
+                // Turn round at a limit, its own or one further up the coupling.
+                if (std::abs(next - before) < std::abs(m_playStep) * 0.5) {
+                    m_playStep = -m_playStep;
                 }
-                each.value = next;
                 if (m_jointSlider) {
                     const QSignalBlocker quiet(m_jointSlider);
                     m_jointSlider->setValue(high > low ? static_cast<int>(std::lround((next - low) / (high - low) * 1000.0)) : 0);
@@ -3803,6 +3804,78 @@ void MainWindow::jointRows(const ctrl3d::core::Joint& joint) {
     };
     limit(turns ? tr("From (°):") : tr("From (mm):"), joint.low, true);
     limit(turns ? tr("To (°):") : tr("To (mm):"), joint.high, false);
+
+    // A coupling: the joint follows another one in a ratio.
+    auto* drivers = new QComboBox(parent);
+    drivers->addItem(tr("Nothing (free)"), QVariant::fromValue<qulonglong>(0));
+    for (const ctrl3d::core::Joint& other : m_document.joints()) {
+        // Not itself, and not a joint that this one already drives (that would be a circle).
+        bool below = other.id == id;
+        ctrl3d::core::JointId up = other.driver;
+        for (std::size_t guard = 0; up != 0 && guard <= m_document.joints().size() && !below; ++guard) {
+            below = up == id;
+            const ctrl3d::core::Joint* next = m_document.findJoint(up);
+            up = next != nullptr ? next->driver : 0;
+        }
+        if (!below) {
+            drivers->addItem(QString::fromStdString(other.name), QVariant::fromValue<qulonglong>(other.id));
+        }
+    }
+    drivers->setCurrentIndex(std::max(0, drivers->findData(QVariant::fromValue<qulonglong>(joint.driver))));
+    m_properties->addRow(tr("Driven by:"), drivers);
+    const auto couple = [this, later, id](ctrl3d::core::JointId driver, double ratio) {
+        later([this, id, driver, ratio] {
+            std::vector<ctrl3d::core::Joint> joints = m_document.joints();
+            for (ctrl3d::core::Joint& each : joints) {
+                if (each.id != id) {
+                    continue;
+                }
+                each.driver = driver;
+                each.ratio = ratio;
+                // From where both stand now, so nothing jumps.
+                if (const ctrl3d::core::Joint* other = m_document.findJoint(driver)) {
+                    each.offset = each.value - ratio * other->value;
+                }
+            }
+            if (joints == m_document.joints() ||
+                !execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Couple joints"))) {
+                updateProperties();
+            }
+        });
+    };
+    const double ratioNow = joint.ratio;
+    connect(drivers, &QComboBox::activated, this, [this, couple, drivers, ratioNow] {
+        stopJointPlay();
+        couple(drivers->currentData().toULongLong(), ratioNow);
+    });
+    if (const ctrl3d::core::Joint* driver = m_document.findJoint(joint.driver)) {
+        const bool driverTurns = driver->type == ctrl3d::core::Joint::Type::Revolute;
+        auto* ratio = new QDoubleSpinBox(parent);
+        ratio->setDecimals(5);
+        ratio->setRange(-1e6, 1e6);
+        ratio->setSingleStep(0.1);
+        ratio->setKeyboardTracking(false);
+        ratio->setValue(joint.ratio);
+        m_properties->addRow(turns ? (driverTurns ? tr("Ratio (° per °):") : tr("Ratio (° per mm):"))
+                                   : (driverTurns ? tr("Ratio (mm per °):") : tr("Ratio (mm per mm):")),
+                             ratio);
+        const ctrl3d::core::JointId driverId = driver->id;
+        connect(ratio, &QDoubleSpinBox::valueChanged, this, [this, couple, driverId](double value) {
+            stopJointPlay();
+            couple(driverId, value);
+        });
+        auto* hint = new QLabel(turns && driverTurns
+                                    ? tr("Gears: minus the teeth of the driving wheel over the teeth of this one, "
+                                         "for example -20/40 = -0.5.")
+                                    : !turns && driverTurns
+                                          ? tr("Screw: the lead over 360, for example 5 mm lead = 0.01389.")
+                                          : turns ? tr("Rack and pinion: 360 over the pitch circumference, for "
+                                                       "example a 40 mm pinion = 2.86479.")
+                                                  : tr("For example 1 moves both alike, -1 against each other."),
+                                parent);
+        hint->setWordWrap(true);
+        m_properties->addRow(hint);
+    }
 
     auto* play = new QPushButton(Icons::get("player-play"), tr("Play"), parent);
     play->setToolTip(tr("Show the motion from one limit to the other and back. The joint returns "

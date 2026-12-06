@@ -127,7 +127,57 @@ Joint makeJoint(Joint::Type type, const Component& base, const Component& moving
     return joint;
 }
 
-void applyJoints(std::vector<Component>& components, const std::vector<Joint>& joints) {
+void resolveDrivenJoints(std::vector<Joint>& joints) {
+    // As many rounds as there are joints settle the longest chain of drivers.
+    for (std::size_t round = 0; round < joints.size(); ++round) {
+        bool changed = false;
+        for (Joint& joint : joints) {
+            if (joint.driver == 0 || joint.driver == joint.id) {
+                continue;
+            }
+            for (const Joint& driver : joints) {
+                if (driver.id == joint.driver) {
+                    const double value = std::clamp(joint.offset + joint.ratio * driver.value,
+                                                    std::min(joint.low, joint.high), std::max(joint.low, joint.high));
+                    changed = changed || value != joint.value;
+                    joint.value = value;
+                }
+            }
+        }
+        if (!changed) {
+            break;
+        }
+    }
+}
+
+void driveJoint(std::vector<Joint>& joints, JointId id, double value) {
+    for (std::size_t guard = 0; guard <= joints.size(); ++guard) {
+        Joint* joint = nullptr;
+        for (Joint& each : joints) {
+            if (each.id == id) {
+                joint = &each;
+            }
+        }
+        if (joint == nullptr) {
+            return;
+        }
+        value = std::clamp(value, std::min(joint->low, joint->high), std::max(joint->low, joint->high));
+        const bool driven = joint->driver != 0 && joint->driver != joint->id && std::abs(joint->ratio) > 1e-12 &&
+                            std::any_of(joints.begin(), joints.end(),
+                                        [&](const Joint& each) { return each.id == joint->driver; });
+        if (!driven) {
+            joint->value = value;
+            break;
+        }
+        value = (value - joint->offset) / joint->ratio;
+        id = joint->driver;
+    }
+    resolveDrivenJoints(joints);
+}
+
+void applyJoints(std::vector<Component>& components, const std::vector<Joint>& given) {
+    std::vector<Joint> joints = given;
+    resolveDrivenJoints(joints);
     const auto find = [&](ComponentId id) -> Component* {
         for (Component& component : components) {
             if (component.id == id) {
@@ -249,8 +299,8 @@ double reachPoint(std::vector<Joint>& joints, const std::vector<Component>& comp
         for (const std::size_t index : chain) {
             Joint& joint = joints[index];
             const Component* base = find(joint.base);
-            if (base == nullptr) {
-                continue;
+            if (base == nullptr || joint.driver != 0) {
+                continue;  // a driven joint is not free to help
             }
             const Vec point = base->placement.apply(joint.point);
             Vec axis = sub(base->placement.apply({joint.point[0] + joint.direction[0], joint.point[1] + joint.direction[1],
@@ -284,7 +334,7 @@ double reachPoint(std::vector<Joint>& joints, const std::vector<Component>& comp
             ++nudges;
             double sign = 1.0;
             for (const std::size_t index : chain) {
-                if (joints[index].type == Joint::Type::Revolute) {
+                if (joints[index].type == Joint::Type::Revolute && joints[index].driver == 0) {
                     joints[index].value = clamp(joints[index], joints[index].value + sign * 3.0 * nudges);
                     sign = -sign;
                 }
@@ -293,6 +343,7 @@ double reachPoint(std::vector<Joint>& joints, const std::vector<Component>& comp
             left = distance(at);
         }
     }
+    resolveDrivenJoints(joints);
     return left;
 }
 

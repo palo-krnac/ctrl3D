@@ -336,6 +336,31 @@ bool Document::setJoints(std::vector<Joint> joints) {
         }
         joint.value = std::clamp(joint.value, std::min(joint.low, joint.high), std::max(joint.low, joint.high));
     }
+    // A driver that is gone frees its joint; drivers may not go in a circle.
+    for (Joint& joint : joints) {
+        const bool there = std::any_of(joints.begin(), joints.end(), [&](const Joint& each) {
+            return each.id == joint.driver && each.id != joint.id;
+        });
+        if (!there) {
+            joint.driver = 0;
+        }
+    }
+    for (const Joint& start : joints) {
+        JointId at = start.driver;
+        for (std::size_t step = 0; at != 0; ++step) {
+            if (step > joints.size()) {
+                return false;
+            }
+            JointId next = 0;
+            for (const Joint& each : joints) {
+                if (each.id == at) {
+                    next = each.driver;
+                }
+            }
+            at = next;
+        }
+    }
+    resolveDrivenJoints(joints);
     std::vector<Component> components = m_components;
     applyJoints(components, joints);
     if (!(joints == m_joints) || !(components == m_components)) {

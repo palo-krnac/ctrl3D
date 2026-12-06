@@ -124,9 +124,27 @@ struct Joint {
     double value = 0.0;
     double low = -180.0;
     double high = 180.0;
+    // A coupling: when 'driver' names another joint, this one is not free
+    // but follows it, value = offset + ratio * the driver's value. Two
+    // revolute joints are a pair of gears (ratio -z1/z2), a revolute driving
+    // a prismatic one a screw (millimetres per degree), a prismatic driving a
+    // revolute one a rack and pinion (degrees per millimetre).
+    JointId driver = 0;
+    double ratio = 1.0;
+    double offset = 0.0;
 
     bool operator==(const Joint&) const = default;
 };
+
+// Gives every driven joint the value its driver calls for, drivers before
+// what they drive, each within its own limits. A joint whose driver is not
+// among the joints stays as it is.
+void resolveDrivenJoints(std::vector<Joint>& joints);
+
+// Sets a joint to a value. A driven joint cannot be set by itself: its
+// driver (and the driver's driver) is set to what brings it there, and
+// everything driven follows.
+void driveJoint(std::vector<Joint>& joints, JointId id, double value);
 
 const char* toString(Joint::Type type);
 bool jointTypeFromString(const std::string& text, Joint::Type& type);
