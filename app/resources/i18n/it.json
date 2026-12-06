@@ -829,5 +829,7 @@
  "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Crea uno scalino nella piastra lungo una linea: due pieghe, andata e ritorno, così il lato lontano resta parallelo e finisce più in alto o più in basso. Disegna una linea retta attraverso la piastra sulla sua faccia, poi fai clic qui.",
  "Offset:": "Sfalsamento:",
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Lo sfalsamento si misura tra le stesse facce della piastra prima e dopo lo scalino. Si muove il lato minore della piastra, verso la faccia su cui è disegnata la linea; la linea è il centro della prima piega nello sviluppo.",
- "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Con questo raggio e angolo lo sfalsamento minimo è %1 %2. Aumenta lo sfalsamento o riduci il raggio o l'angolo."
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Con questo raggio e angolo lo sfalsamento minimo è %1 %2. Aumenta lo sfalsamento o riduci il raggio o l'angolo.",
+ "Mitre at one end (°):": "Smusso a un'estremità (°):",
+ "Mitre at the other end (°):": "Smusso all'altra estremità (°):"
 }

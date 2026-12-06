@@ -1218,6 +1218,8 @@ struct Server::Impl {
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
             "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
+            "'mitre_start' and 'mitre_end' (degrees from square, 0 to 85) cut the wall's ends at a slant "
+            "beyond the bend: 45 lets two lips returned from neighbouring walls meet in a corner. "
             "With 'parent', 'wall_side' (1 or 2) stands it on a side of that wall instead of its end: a tab round a corner. "
             "'angle' 180 is a hem: the sheet folded back on itself, 'radius' half the gap between "
             "the layers (at least 0.05), 'height' the length of the fold. 'close_corners' runs the "
@@ -1234,6 +1236,8 @@ struct Server::Impl {
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
                           {"wall_side", {{"type", "integer"}}},
+                          {"mitre_start", {{"type", "number"}}},
+                          {"mitre_end", {{"type", "number"}}},
                           {"close_corners", {{"type", "boolean"}}},
                           {"start", {{"type", "number"}}},
                           {"end", {{"type", "number"}}}},
@@ -1273,7 +1277,9 @@ struct Server::Impl {
                     params[geom::kParamEdgeBx] = b[0];
                     params[geom::kParamEdgeBy] = b[1];
                 }
-                for (const auto& [key, name] : {std::pair{"start", geom::kParamStart}, std::pair{"end", geom::kParamEnd}}) {
+                for (const auto& [key, name] : {std::pair{"start", geom::kParamStart}, std::pair{"end", geom::kParamEnd},
+                                                std::pair{"mitre_start", geom::kParamMitreStart},
+                                                std::pair{"mitre_end", geom::kParamMitreEnd}}) {
                     if (args.contains(key) && args[key].is_number()) {
                         params[name] = args[key].get<double>();
                     }

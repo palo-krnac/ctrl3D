@@ -2910,6 +2910,8 @@ void MainWindow::updateProperties() {
             flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
             gapRow(tr("Gap at one end:"), ctrl3d::geom::kParamStart);
             gapRow(tr("Gap at the other end:"), ctrl3d::geom::kParamEnd);
+            numberRow(tr("Mitre at one end (°):"), ctrl3d::geom::kParamMitreStart, 0.0, false);
+            numberRow(tr("Mitre at the other end (°):"), ctrl3d::geom::kParamMitreEnd, 0.0, false);
             flagRow(tr("Close corners to neighbouring walls"), ctrl3d::geom::kParamCloseCorners);
             note(tr("A negative gap makes it longer than its edge."));
             break;
@@ -6681,6 +6683,16 @@ void MainWindow::addEdgeFlange(bool hem) {
     gapEnd->setRange(-100000.0, 100000.0);
     gapEnd->setValue(0.0);
     form->addRow(tr("Gap at the other end:"), gapEnd);
+    // Ends cut at a slant, so that walls or lips meeting in a corner do not run into each other.
+    auto* mitreStart = new QDoubleSpinBox(&dialog);
+    auto* mitreEnd = new QDoubleSpinBox(&dialog);
+    for (QDoubleSpinBox* spin : {mitreStart, mitreEnd}) {
+        spin->setRange(0.0, 85.0);
+        spin->setDecimals(2);
+        spin->setValue(0.0);
+    }
+    form->addRow(tr("Mitre at one end (°):"), mitreStart);
+    form->addRow(tr("Mitre at the other end (°):"), mitreEnd);
     auto* hint = new QLabel(hem ? tr("The length is measured from the rounded edge of the fold to its end. A gap at "
                                      "an end makes the fold shorter than its edge, a negative one longer.")
                                 : tr("The height is measured outside, from the far face of what the wall stands "
@@ -6722,6 +6734,8 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamWallSide, static_cast<double>(one.edge.wallSide)},
                                                 {ctrl3d::geom::kParamStart, gapStart->value()},
                                                 {ctrl3d::geom::kParamEnd, gapEnd->value()},
+                                                {ctrl3d::geom::kParamMitreStart, mitreStart->value()},
+                                                {ctrl3d::geom::kParamMitreEnd, mitreEnd->value()},
                                                 {ctrl3d::geom::kParamSide, one.side},
                                                 {ctrl3d::geom::kParamHeight, height->value()},
                                                 {ctrl3d::geom::kParamAngle, hem ? 180.0 : angle->value()},
