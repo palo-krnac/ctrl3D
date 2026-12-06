@@ -17,7 +17,6 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - Meranie na modeli: Inteligentná kóta mimo skice meria hrany, rohy a plochy dielu aj zostavy.
 - Export STL pre 3D tlač (aj cez MCP nástroj `export_stl`).
 - Duplikovanie skice, referenčnej roviny a prvku zo skice.
-
 - Rebro: tenká stena od otvorenej čiary skice po teleso.
 
 ### Zostavy
