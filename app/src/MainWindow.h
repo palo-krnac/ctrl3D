@@ -131,6 +131,7 @@ private:
     void addReferencePlane();
     void addShell();
     void addHole();
+    void addThread();
     void addDraft();
     void addRib();
     void addBaseFlange();
@@ -145,6 +146,7 @@ private:
     void offsetSketch();
     void addSweepOrLoft(bool loft);
     bool askHole(std::map<std::string, double>& params);
+    bool askThread(std::map<std::string, double>& params);
     void measureSelection();
     void repeatFeatures(ctrl3d::core::FeatureType type);  // patterns and mirror
     bool sketchesForFeature(std::vector<ctrl3d::core::FeatureId>& sketchIds);

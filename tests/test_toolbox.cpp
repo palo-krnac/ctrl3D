@@ -122,6 +122,20 @@ TEST_CASE("Every toolbox part builds in every size", "[toolbox]") {
     const double bearing = volumeOf(Standard::Iso, ToolboxKind::BallBearing, "6204", 0);
     CHECK(bearing < ringOf6204 * 0.8);
     CHECK(bearing > ringOf6204 * 0.4);
+    // The balls are the ones bearing makers list: ten in a 6003, eight in a 6204 and in the insert UC 204.
+    const auto ballsOf = [](ToolboxKind kind, const char* size) {
+        const auto part = toolboxPart(Standard::Iso, kind, size, 0);
+        REQUIRE(part);
+        for (const ctrl3d::core::Feature& feature : part->features()) {
+            if (feature.type == ctrl3d::core::FeatureType::CircularPattern) {
+                return static_cast<int>(feature.params.at("count"));
+            }
+        }
+        return 0;
+    };
+    CHECK(ballsOf(ToolboxKind::BallBearing, "6003") == 10);
+    CHECK(ballsOf(ToolboxKind::BallBearing, "6204") == 8);
+    CHECK(ballsOf(ToolboxKind::InsertBearing, "204") == 8);
     // A retaining ring with its lugs holds more than the plain ring and its holes take little.
     CHECK(volumeOf(Standard::Iso, ToolboxKind::ExternalCirclip, "20", 0) >
           pi * (11.85 * 11.85 - 9.25 * 9.25) * 1.2 * 0.9);
