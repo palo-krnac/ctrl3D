@@ -1872,7 +1872,9 @@ struct Server::Impl {
                           {"height", {{"type", "integer"}}},
                           {"samples", {{"type", "integer"}}},
                           {"floor", {{"type", "boolean"}}},
-                          {"perspective", {{"type", "boolean"}}}},
+                          {"perspective", {{"type", "boolean"}}},
+                          {"smooth", {{"type", "boolean"},
+                                      {"description", "Smooth the grain of few samples away (default true)"}}}},
                          {"path"}),
             [this](const json& args) {
                 if (!args.contains("path") || !args["path"].is_string() ||
@@ -1915,7 +1917,9 @@ struct Server::Impl {
                 for (int i = 0; i < samples; ++i) {
                     tracer.renderPass();
                 }
-                if (!view::writePng(tracer.image(), options.width, options.height, path)) {
+                const bool smooth = !args.contains("smooth") || !args["smooth"].is_boolean() || args["smooth"].get<bool>();
+                if (!view::writePng(smooth ? tracer.smoothImage() : tracer.image(), options.width, options.height,
+                                    path)) {
                     throw ToolError("Writing the PNG file failed: " + path);
                 }
                 return json{{"path", path}, {"width", options.width}, {"height", options.height},

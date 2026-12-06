@@ -42,6 +42,13 @@ struct Triangle {
     V colour;      // linear
 };
 
+// What meeting a ray needs of a triangle, packed close together: the
+// search reads many of these and the rest of the triangle only for the one
+// that is hit.
+struct Corner {
+    V p0, e1, e2;
+};
+
 struct Node {
     V low, high;
     std::uint32_t first = 0;  // leaf: first triangle; else: left child (right is left + 1)
@@ -96,6 +103,7 @@ struct Hit {
 
 struct PathTracer::Impl {
     std::vector<Triangle> triangles;
+    std::vector<Corner> corners;  // of the triangles, in the same order
     std::vector<Node> nodes;
     Shade body;
     Shade floorShade;
@@ -109,7 +117,12 @@ struct PathTracer::Impl {
     float middle = 0.0f;
     std::vector<Lamp> lamps;
     std::vector<float> sum;  // r, g, b per pixel
+    // What the eye sees first in every pixel, summed over the passes like
+    // the light: which way the surface looks, where it is and its colour.
+    // Smoothing uses them to tell one surface from the next.
+    std::vector<float> seenNormal, seenPlace, seenColour;
     std::atomic<int> done{0};
+    std::atomic<bool> cancelled{false};
 
     // --- the model as a tree of boxes ---------------------------------
 
@@ -136,12 +149,92 @@ struct PathTracer::Impl {
             nodes[nodeIndex].count = count;
             return;
         }
-        const std::uint32_t half = count / 2;
-        std::nth_element(triangles.begin() + first, triangles.begin() + first + half,
-                         triangles.begin() + first + count, [&](const Triangle& a, const Triangle& b) {
-                             return axis(a.p0, widest) * 3.0f + axis(a.e1, widest) + axis(a.e2, widest) <
-                                    axis(b.p0, widest) * 3.0f + axis(b.e1, widest) + axis(b.e2, widest);
-                         });
+        // Where to cut: the triangles are sorted into slices along each
+        // axis and the cut between two slices is taken that leaves the two
+        // boxes with the least surface times triangles. Rays meet a box in
+        // proportion to its surface, so this keeps the search short; cutting
+        // at the middle triangle does not look at where the room is empty.
+        const auto centreOf = [](const Triangle& t, int k) {
+            return axis(t.p0, k) + (axis(t.e1, k) + axis(t.e2, k)) * (1.0f / 3.0f);
+        };
+        const auto surface = [](const V& l, const V& h) {
+            const V d = h - l;
+            return d.x * d.y + d.y * d.z + d.z * d.x;
+        };
+        constexpr int kSlices = 16;
+        float bestCost = std::numeric_limits<float>::max();
+        int bestAxis = -1, bestCut = 0;
+        for (int k = 0; k < 3; ++k) {
+            const float from = axis(centreLow, k), width = axis(spread, k);
+            if (width <= 0.0f) {
+                continue;
+            }
+            struct Slice {
+                V low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
+                std::uint32_t count = 0;
+            } slices[kSlices];
+            for (std::uint32_t i = first; i < first + count; ++i) {
+                const Triangle& t = triangles[i];
+                const int slice = std::min(kSlices - 1, static_cast<int>((centreOf(t, k) - from) / width * kSlices));
+                Slice& into = slices[slice];
+                ++into.count;
+                const V points[3] = {t.p0, t.p0 + t.e1, t.p0 + t.e2};
+                for (const V& q : points) {
+                    into.low = {std::min(into.low.x, q.x), std::min(into.low.y, q.y), std::min(into.low.z, q.z)};
+                    into.high = {std::max(into.high.x, q.x), std::max(into.high.y, q.y), std::max(into.high.z, q.z)};
+                }
+            }
+            // Surface and count of everything right of each cut, then sweep from the left.
+            float rightSurface[kSlices];
+            std::uint32_t rightCount[kSlices];
+            V l{1e30f, 1e30f, 1e30f}, h{-1e30f, -1e30f, -1e30f};
+            std::uint32_t n = 0;
+            for (int c = kSlices - 1; c > 0; --c) {
+                if (slices[c].count > 0) {
+                    l = {std::min(l.x, slices[c].low.x), std::min(l.y, slices[c].low.y), std::min(l.z, slices[c].low.z)};
+                    h = {std::max(h.x, slices[c].high.x), std::max(h.y, slices[c].high.y), std::max(h.z, slices[c].high.z)};
+                    n += slices[c].count;
+                }
+                rightSurface[c] = n > 0 ? surface(l, h) : 0.0f;
+                rightCount[c] = n;
+            }
+            l = {1e30f, 1e30f, 1e30f};
+            h = {-1e30f, -1e30f, -1e30f};
+            n = 0;
+            for (int c = 1; c < kSlices; ++c) {
+                if (slices[c - 1].count > 0) {
+                    l = {std::min(l.x, slices[c - 1].low.x), std::min(l.y, slices[c - 1].low.y), std::min(l.z, slices[c - 1].low.z)};
+                    h = {std::max(h.x, slices[c - 1].high.x), std::max(h.y, slices[c - 1].high.y), std::max(h.z, slices[c - 1].high.z)};
+                    n += slices[c - 1].count;
+                }
+                if (n == 0 || rightCount[c] == 0) {
+                    continue;
+                }
+                const float cost = surface(l, h) * static_cast<float>(n) + rightSurface[c] * static_cast<float>(rightCount[c]);
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    bestAxis = k;
+                    bestCut = c;
+                }
+            }
+        }
+        std::uint32_t half = count / 2;
+        if (bestAxis >= 0) {
+            const float from = axis(centreLow, bestAxis), width = axis(spread, bestAxis);
+            const auto middle = std::partition(
+                triangles.begin() + first, triangles.begin() + first + count, [&](const Triangle& t) {
+                    return std::min(kSlices - 1, static_cast<int>((centreOf(t, bestAxis) - from) / width * kSlices)) < bestCut;
+                });
+            half = static_cast<std::uint32_t>(middle - (triangles.begin() + first));
+        }
+        if (bestAxis < 0 || half == 0 || half == count) {
+            // No cut parts them: half and half along the widest side.
+            half = count / 2;
+            std::nth_element(triangles.begin() + first, triangles.begin() + first + half,
+                             triangles.begin() + first + count, [&](const Triangle& a, const Triangle& b) {
+                                 return centreOf(a, widest) < centreOf(b, widest);
+                             });
+        }
         const std::uint32_t left = static_cast<std::uint32_t>(nodes.size());
         nodes.emplace_back();
         nodes.emplace_back();
@@ -151,7 +244,9 @@ struct PathTracer::Impl {
         build(left + 1, first + half, count - half);
     }
 
-    static bool meetsBox(const Node& node, const V& origin, const V& inverse, float furthest) {
+    // Where a ray enters the box of a node, or a negative number when it
+    // misses it or enters it beyond 'furthest'.
+    static float entersBox(const Node& node, const V& origin, const V& inverse, float furthest) {
         float from = 0.0f, to = furthest;
         for (int k = 0; k < 3; ++k) {
             float a = (axis(node.low, k) - axis(origin, k)) * axis(inverse, k);
@@ -162,10 +257,10 @@ struct PathTracer::Impl {
             from = std::max(from, a);
             to = std::min(to, b);
             if (from > to) {
-                return false;
+                return -1.0f;
             }
         }
-        return true;
+        return from;
     }
 
     // The nearest triangle a ray meets; with 'any', the first one found.
@@ -177,24 +272,48 @@ struct PathTracer::Impl {
         const auto safe = [](float d) { return std::abs(d) > 1e-20f ? 1.0f / d : 1e20f; };
         const V inverse = {safe(direction.x), safe(direction.y), safe(direction.z)};
         const float tiny = size * 1e-5f;
-        std::uint32_t stack[64];
+        if (entersBox(nodes[0], origin, inverse, distance) < 0.0f) {
+            return false;
+        }
+        // The boxes still to look into, each with where the ray enters it.
+        // The nearer of two children is looked into first: what is found
+        // there often rules the other one out.
+        struct Waiting {
+            std::uint32_t node;
+            float enters;
+        } stack[64];
         int top = 0;
-        stack[top++] = 0;
+        stack[top++] = {0, 0.0f};
         bool found = false;
         while (top > 0) {
-            const Node& node = nodes[stack[--top]];
-            if (!meetsBox(node, origin, inverse, distance)) {
-                continue;
+            const Waiting waiting = stack[--top];
+            if (waiting.enters >= distance) {
+                continue;  // something nearer was found since
             }
+            const Node& node = nodes[waiting.node];
             if (node.count == 0) {
-                if (top < 62) {
-                    stack[top++] = node.first;
-                    stack[top++] = node.first + 1;
+                const float left = entersBox(nodes[node.first], origin, inverse, distance);
+                const float right = entersBox(nodes[node.first + 1], origin, inverse, distance);
+                if (top >= 62) {
+                    continue;
+                }
+                if (left >= 0.0f && right >= 0.0f) {
+                    if (left <= right) {
+                        stack[top++] = {node.first + 1, right};
+                        stack[top++] = {node.first, left};
+                    } else {
+                        stack[top++] = {node.first, left};
+                        stack[top++] = {node.first + 1, right};
+                    }
+                } else if (left >= 0.0f) {
+                    stack[top++] = {node.first, left};
+                } else if (right >= 0.0f) {
+                    stack[top++] = {node.first + 1, right};
                 }
                 continue;
             }
             for (std::uint32_t i = node.first; i < node.first + node.count; ++i) {
-                const Triangle& t = triangles[i];
+                const Corner& t = corners[i];
                 const V p = cross(direction, t.e2);
                 const float det = dot(t.e1, p);
                 if (std::abs(det) < 1e-20f) {
@@ -219,7 +338,7 @@ struct PathTracer::Impl {
                         return true;
                     }
                     if (which != nullptr) {
-                        *which = &t;
+                        *which = &triangles[i];
                         *u = a;
                         *v = b;
                     }
@@ -361,12 +480,15 @@ struct PathTracer::Impl {
 
     // --- one path -----------------------------------------------------
 
-    V follow(V origin, V direction, Random& random) const {
+    V follow(V origin, V direction, Random& random, Hit* first = nullptr) const {
         V light;
         V carried{1.0f, 1.0f, 1.0f};
         float lastChance = 0.0f;
         for (int depth = 0; depth < 8; ++depth) {
             const Hit hit = meet(origin, direction);
+            if (depth == 0 && first != nullptr) {
+                *first = hit;
+            }
             if (!hit.found) {
                 if (depth == 0) {
                     light = light + V{0.92f, 0.92f, 0.93f};  // the backdrop
@@ -449,7 +571,7 @@ struct PathTracer::Impl {
         direction = unit(toWorld(V{x, y, eyeZ - back} - eye));
     }
 
-    void pass() {
+    bool pass() {
         const int number = done.load();
         const unsigned wanted = options.threads != 0 ? options.threads
                                                      : std::max(1u, std::thread::hardware_concurrency());
@@ -457,7 +579,7 @@ struct PathTracer::Impl {
         const auto work = [&] {
             for (;;) {
                 const int row = nextRow.fetch_add(1);
-                if (row >= options.height) {
+                if (row >= options.height || cancelled.load(std::memory_order_relaxed)) {
                     return;
                 }
                 for (int column = 0; column < options.width; ++column) {
@@ -467,10 +589,21 @@ struct PathTracer::Impl {
                     V origin, direction;
                     eyeRay(static_cast<float>(column) + random.real(), static_cast<float>(row) + random.real(),
                            origin, direction);
-                    const V light = follow(origin, direction, random);
+                    Hit first;
+                    const V light = follow(origin, direction, random, &first);
                     sum[pixel * 3] += light.x;
                     sum[pixel * 3 + 1] += light.y;
                     sum[pixel * 3 + 2] += light.z;
+                    if (first.found) {
+                        const V place = origin + direction * first.distance;
+                        const V parts[3] = {first.normal, place, first.shade.colour};
+                        float* into[3] = {&seenNormal[pixel * 3], &seenPlace[pixel * 3], &seenColour[pixel * 3]};
+                        for (int k = 0; k < 3; ++k) {
+                            into[k][0] += parts[k].x;
+                            into[k][1] += parts[k].y;
+                            into[k][2] += parts[k].z;
+                        }
+                    }
                 }
             }
         };
@@ -482,7 +615,11 @@ struct PathTracer::Impl {
         for (std::thread& thread : crew) {
             thread.join();
         }
+        if (cancelled.load()) {
+            return false;
+        }
         done.store(number + 1);
+        return true;
     }
 };
 
@@ -529,6 +666,9 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
     d.floorShade.colour = {0.72f, 0.72f, 0.73f};
     d.floorShade.roughness = 0.55f;
     d.sum.assign(static_cast<std::size_t>(d.options.width) * d.options.height * 3, 0.0f);
+    d.seenNormal = d.sum;
+    d.seenPlace = d.sum;
+    d.seenColour = d.sum;
 
     const std::size_t points = mesh.positions.size() / 3;
     const auto point = [&](std::uint32_t index) {
@@ -605,6 +745,10 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
         d.nodes.reserve(d.triangles.size() * 2);
         d.nodes.emplace_back();
         d.build(0, 0, static_cast<std::uint32_t>(d.triangles.size()));
+        d.corners.reserve(d.triangles.size());
+        for (const Triangle& t : d.triangles) {
+            d.corners.push_back({t.p0, t.e1, t.e2});
+        }
     } else {
         d.nearest = 0.0f;
     }
@@ -629,7 +773,13 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
 
 PathTracer::~PathTracer() = default;
 
-void PathTracer::renderPass() { m_impl->pass(); }
+bool PathTracer::renderPass() {
+    return m_impl->pass();
+}
+
+void PathTracer::cancel() {
+    m_impl->cancelled.store(true);
+}
 int PathTracer::passes() const { return m_impl->done.load(); }
 int PathTracer::width() const { return m_impl->options.width; }
 int PathTracer::height() const { return m_impl->options.height; }
@@ -649,6 +799,162 @@ std::vector<std::uint32_t> PathTracer::image() const {
     for (std::size_t i = 0; i < pixels; ++i) {
         picture[i] = 0xFF000000u | (tone(d.sum[i * 3]) << 16) | (tone(d.sum[i * 3 + 1]) << 8) |
                      tone(d.sum[i * 3 + 2]);
+    }
+    return picture;
+}
+
+std::vector<std::uint32_t> PathTracer::smoothImage() const {
+    const Impl& d = *m_impl;
+    const int width = d.options.width, height = d.options.height;
+    const std::size_t pixels = static_cast<std::size_t>(width) * height;
+    const int passes = std::max(d.done.load(), 1);
+    const float scale = 1.0f / static_cast<float>(passes);
+
+    // Per pixel: the light with the surface colour taken out (so that a
+    // coloured face is not smeared into its neighbour), and what was seen.
+    struct Seen {
+        V normal, place, colour;
+        bool surface = false;
+    };
+    std::vector<Seen> seen(pixels);
+    std::vector<V> light(pixels), next(pixels);
+    for (std::size_t i = 0; i < pixels; ++i) {
+        Seen& s = seen[i];
+        const V n = {d.seenNormal[i * 3], d.seenNormal[i * 3 + 1], d.seenNormal[i * 3 + 2]};
+        const float length = std::sqrt(dot(n, n));
+        // Mostly backdrop behind this pixel: it is left alone.
+        s.surface = length > 0.5f * static_cast<float>(passes);
+        s.colour = {1.0f, 1.0f, 1.0f};
+        if (s.surface) {
+            s.normal = n * (1.0f / length);
+            s.place = V{d.seenPlace[i * 3], d.seenPlace[i * 3 + 1], d.seenPlace[i * 3 + 2]} * scale;
+            const V c = V{d.seenColour[i * 3], d.seenColour[i * 3 + 1], d.seenColour[i * 3 + 2]} * scale;
+            s.colour = {std::max(c.x, 0.02f), std::max(c.y, 0.02f), std::max(c.z, 0.02f)};
+        }
+        light[i] = {d.sum[i * 3] * scale / s.colour.x, d.sum[i * 3 + 1] * scale / s.colour.y,
+                    d.sum[i * 3 + 2] * scale / s.colour.z};
+    }
+
+    // A pixel that one rare bright path made far brighter than everything
+    // round it on the same surface (or one that stayed far darker) would
+    // pass through the smoothing untouched, since it is like none of its
+    // neighbours. It is brought to their mean first.
+    for (int row = 0; row < height; ++row) {
+        for (int column = 0; column < width; ++column) {
+            const std::size_t i = static_cast<std::size_t>(row) * width + column;
+            if (!seen[i].surface) {
+                next[i] = light[i];
+                continue;
+            }
+            V around;
+            int count = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int x = column + dx, y = row + dy;
+                    if ((dx == 0 && dy == 0) || x < 0 || y < 0 || x >= width || y >= height) {
+                        continue;
+                    }
+                    const std::size_t j = static_cast<std::size_t>(y) * width + x;
+                    if (seen[j].surface && dot(seen[i].normal, seen[j].normal) > 0.9f) {
+                        around = around + light[j];
+                        ++count;
+                    }
+                }
+            }
+            next[i] = light[i];
+            if (count >= 3) {
+                const V mean = around * (1.0f / static_cast<float>(count));
+                const float own = light[i].x + light[i].y + light[i].z, theirs = mean.x + mean.y + mean.z;
+                const float allowed = 1.0f + 12.0f / std::sqrt(static_cast<float>(passes));
+                if (own > theirs * allowed + 0.02f || own * allowed < theirs - 0.02f) {
+                    next[i] = mean;
+                }
+            }
+        }
+    }
+    light.swap(next);
+
+    // Five rounds, each reaching twice as far as the one before with the
+    // same few neighbours. How different two lights may be and still be
+    // averaged shrinks with the number of passes: grain falls with their
+    // square root, and so does the need to smooth.
+    float tolerance = 3.0f / std::sqrt(static_cast<float>(passes));
+    const float flat = d.size * 2e-3f;
+    const float kernel[5] = {1.0f / 16.0f, 1.0f / 4.0f, 3.0f / 8.0f, 1.0f / 4.0f, 1.0f / 16.0f};
+    const unsigned cores = d.options.threads != 0 ? d.options.threads
+                                                  : std::max(1u, std::thread::hardware_concurrency());
+    for (int round = 0; round < 5 && tolerance > 0.02f; ++round) {
+        const int step = 1 << round;
+        std::atomic<int> nextRow{0};
+        const auto work = [&] {
+            for (;;) {
+                const int row = nextRow.fetch_add(1);
+                if (row >= height) {
+                    return;
+                }
+                for (int column = 0; column < width; ++column) {
+                    const std::size_t i = static_cast<std::size_t>(row) * width + column;
+                    const Seen& here = seen[i];
+                    if (!here.surface) {
+                        next[i] = light[i];
+                        continue;
+                    }
+                    V total;
+                    float weights = 0.0f;
+                    for (int dy = -2; dy <= 2; ++dy) {
+                        const int y = row + dy * step;
+                        if (y < 0 || y >= height) {
+                            continue;
+                        }
+                        for (int dx = -2; dx <= 2; ++dx) {
+                            const int x = column + dx * step;
+                            if (x < 0 || x >= width) {
+                                continue;
+                            }
+                            const std::size_t j = static_cast<std::size_t>(y) * width + x;
+                            const Seen& there = seen[j];
+                            if (!there.surface) {
+                                continue;
+                            }
+                            // The same way round, and in the plane of this surface.
+                            const float alike = std::max(0.0f, dot(here.normal, there.normal));
+                            const float turned = alike * alike;
+                            const float off = std::abs(dot(here.normal, there.place - here.place)) / flat;
+                            const V apart = light[j] - light[i];
+                            const float differs = dot(apart, apart) / (tolerance * tolerance);
+                            const float weight = kernel[dy + 2] * kernel[dx + 2] * turned * turned * turned * turned *
+                                                 std::exp(-off - differs);
+                            total = total + light[j] * weight;
+                            weights += weight;
+                        }
+                    }
+                    next[i] = weights > 0.0f ? total * (1.0f / weights) : light[i];
+                }
+            }
+        };
+        std::vector<std::thread> crew;
+        for (unsigned t = 1; t < cores; ++t) {
+            crew.emplace_back(work);
+        }
+        work();
+        for (std::thread& thread : crew) {
+            thread.join();
+        }
+        light.swap(next);
+        tolerance *= 0.5f;
+    }
+
+    std::vector<std::uint32_t> picture(pixels, 0xFF000000u);
+    const auto tone = [](float x) {
+        x = std::max(x, 0.0f);
+        const float mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
+        const float shown = std::pow(std::clamp(mapped, 0.0f, 1.0f), 1.0f / 2.2f);
+        return static_cast<std::uint32_t>(shown * 255.0f + 0.5f);
+    };
+    for (std::size_t i = 0; i < pixels; ++i) {
+        const V c = seen[i].colour;
+        picture[i] = 0xFF000000u | (tone(light[i].x * c.x) << 16) | (tone(light[i].y * c.y) << 8) |
+                     tone(light[i].z * c.z);
     }
     return picture;
 }

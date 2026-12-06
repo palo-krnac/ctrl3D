@@ -9,6 +9,17 @@
 #include "Translator.h"
 #include "Units.h"
 
+#ifdef _WIN32
+// On a laptop with two graphics cards Windows starts a program on the weak
+// one built into the processor unless the program asks for the other. These
+// two names, exported from the program, are how the NVIDIA and AMD drivers
+// are asked for the fast card.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 int main(int argc, char* argv[]) {
     // The 3D view draws with OpenGL: a depth buffer and smoothed edges.
     QSurfaceFormat format;
