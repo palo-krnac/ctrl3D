@@ -187,17 +187,18 @@ Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako kom
 
 **Profily** (nosníky, jäkle, rúry) vytvoria len skicu prierezu na prednej rovine otvoreného dielu. Vysunutím ju vytiahneš na dĺžku, akú potrebuješ. Prierezy majú zaoblenia podľa normy; ich plocha sedí s tabuľkami výrobcov.
 
-**Závity** sú skutočná skrutkovica: prvok **Závit** vyreže do valca závitovú drážku s profilom ISO (stúpanie hrubého radu, hĺbka podľa profilu). Majú ho skrutky aj matice z knižnice. V dialógu **Diera** voľba **Závit (závitová diera)** vyvŕta dieru na priemer pre závitník a vyreže do nej závit; priemer je vtedy menovitý rozmer závitu (8 pre M8).
+**Závity** sú skutočná skrutkovica: prvok **Závit** vyreže do valca závitovú drážku s profilom ISO (stúpanie hrubého radu, hĺbka podľa profilu). Majú ho skrutky aj matice z knižnice. Na vlastnom diele sa pridá tlačidlom **Závit** na karte Prvky: v skici nakresli kružnicu na osi čapu alebo otvoru (na jej veľkosti nezáleží), v dialógu vyber rozmer M3 až M24 alebo zadaj vlastný priemer a stúpanie, dĺžku, a či ide o závit v otvore. V dialógu **Diera** voľba **Závit (závitová diera)** vyvŕta dieru na priemer pre závitník a vyreže do nej závit; priemer je vtedy menovitý rozmer závitu (8 pre M8).
 
 **Guľkové ložisko** má vnútorný a vonkajší krúžok s obežnými dráhami, guľôčky a klietku. **Ložiskové jednotky** majú liatinové teleso s guľovým sedlom a vložené ložisko UC so širokým vnútorným krúžkom; hriadeľ ide v smere osi Z, pätka alebo príruba leží tak, ako sa priskrutkuje.
 
 Odkiaľ sú rozmery:
 
-- Porovnané s verejnými tabuľkami noriem a katalógov: ISO 4762, 4017, 4032, 7380, 10642, DIN 985, DIN 471 a 472, IPE, rozmery UCF a UCFL (katalóg FYH), UCP 204 až 208, UCT 204 až 207.
+- Porovnané s verejnými tabuľkami noriem a katalógov: ISO 4762, 4017, 4032, 4035, 7040, 7089, 7380, 10642, DIN 912, 933, 934, 985, 7991, 127 B, DIN 471 a 472, perá DIN 6885, rady ložísk 60 a 62 vrátane priemeru a počtu guľôčok (katalóg GMN), IPE, rozmery UCF a UCFL (katalóg FYH), UCP 204 až 210, UCT 204 až 210. Veľké podložky ISO 7093 / DIN 9021 len po M10, ISO 1207 len pre M10.
 - Overené cez plochu prierezu oproti tabuľkám: IPE, HEA, HEB, UPE, uholník, jäkel 40 × 40 × 3, rúra 48,3 × 3,2.
-- Písané z pamäti, bez porovnania: DIN 933/934/912/7991/913, ISO 4014 (len dĺžka závitu), 1207, 4026, 4027, 4035, 7040, 7089, 7093, DIN 127, kolíky, perá, rady ložísk 60 a 62, UCP 209 a 210, UCT 208 až 210. Pred výrobou ich over podľa normy.
+- Písané z pamäti, bez porovnania: ISO 4014 (najkratšia dĺžka s čiastočným závitom), ISO 1207 pod M10, nastavovacie skrutky ISO 4026 a 4027 / DIN 913 a 914, veľké podložky nad M10, kolíky. Pred výrobou ich over podľa normy.
+- Kde sa katalógy líšia: UCT 208 má šírku drážky 16 mm podľa FYH, NSK a NTN uvádzajú 18 mm; UCP 209 má výšku 106 mm, SNR uvádza 108 mm.
 
-Obmedzenia: tvar telies jednotiek je zjednodušený (sedia pripojovacie rozmery, nie odliatok do detailu), ložisko UC nemá poistné skrutky ani tesnenia. Počet a priemer guľôčok sú odvodené z rozmerov ložiska, nie z katalógu. Pružná podložka je nakreslená rovná. Závit končí bez výbehu a rezanie dlhého závitu trvá jadru niekoľko sekúnd. Prvok Závit sa pridáva len cez knižnicu a dieru. Palcové (ANSI) diely, UPN a nerovnoramenné uholníky zatiaľ nie sú.
+Obmedzenia: tvar telies jednotiek je zjednodušený (sedia pripojovacie rozmery, nie odliatok do detailu), ložisko UC nemá poistné skrutky ani tesnenia. Guľôčky ložísk radov 60 a 62 a vložiek UC 204 až 206 sú podľa katalógu; pri UC 207 až 210 sú odvodené z rozmerov ložiska. Pružná podložka je nakreslená rovná. Závit končí bez výbehu a rezanie dlhého závitu trvá jadru niekoľko sekúnd. Palcové (ANSI) diely, UPN a nerovnoramenné uholníky zatiaľ nie sú.
 
 ## Nastavenia
 

@@ -87,14 +87,17 @@ const std::vector<Circlip>& circlips(bool internal) {
 struct Bearing {
     const char* name;
     double bore, outer, width;
+    double ball;  // ball diameter and how many there are, as bearing makers list them
+    int balls;
 };
 const std::vector<Bearing>& bearings() {
     static const std::vector<Bearing> table = {
-        {"625", 5, 16, 5},    {"626", 6, 19, 6},    {"608", 8, 22, 7},    {"6000", 10, 26, 8},
-        {"6001", 12, 28, 8},  {"6002", 15, 32, 9},  {"6003", 17, 35, 10}, {"6004", 20, 42, 12},
-        {"6005", 25, 47, 12}, {"6006", 30, 55, 13}, {"6200", 10, 30, 9},  {"6201", 12, 32, 10},
-        {"6202", 15, 35, 11}, {"6203", 17, 40, 12}, {"6204", 20, 47, 14}, {"6205", 25, 52, 15},
-        {"6206", 30, 62, 16}};
+        {"625", 5, 16, 5, 3.175, 6},     {"626", 6, 19, 6, 3.175, 8},     {"608", 8, 22, 7, 3.969, 7},
+        {"6000", 10, 26, 8, 4.762, 7},   {"6001", 12, 28, 8, 4.762, 8},   {"6002", 15, 32, 9, 4.762, 9},
+        {"6003", 17, 35, 10, 4.762, 10}, {"6004", 20, 42, 12, 6.35, 9},   {"6005", 25, 47, 12, 6.35, 10},
+        {"6006", 30, 55, 13, 7.144, 11}, {"6200", 10, 30, 9, 5.556, 7},   {"6201", 12, 32, 10, 5.953, 7},
+        {"6202", 15, 35, 11, 5.953, 8},  {"6203", 17, 40, 12, 6.747, 8},  {"6204", 20, 47, 14, 7.938, 8},
+        {"6205", 25, 52, 15, 7.938, 9},  {"6206", 30, 62, 16, 9.525, 9}};
     return table;
 }
 
@@ -444,7 +447,13 @@ struct Stand {
 void bearing(Document& part, const Stand& stand, double bore, double outside, double innerFrom,
              double innerTo, double outerWidth, bool sphere) {
     const double pitch = (bore + outside) / 4.0;         // radius of the circle of ball centres
-    const double ball = 0.3 * (outside - bore);          // ball diameter
+    // The balls as the makers list them where the size is in the table (an
+    // insert bearing has the inside of the 62 series), else in proportion.
+    const auto listed = std::find_if(bearings().begin(), bearings().end(), [&](const Bearing& each) {
+        return std::abs(each.bore - bore) < 1e-9 && std::abs(each.outer - outside) < 1e-9;
+    });
+    const bool known = listed != bearings().end();
+    const double ball = known ? listed->ball : 0.3 * (outside - bore);
     const double shoulder = 0.32 * ball;                 // how far the rings stand off the ball centres
     const double groove = 0.52 * ball;                   // raceway radius, a little more than the ball's
     const double rise = std::sqrt(groove * groove - shoulder * shoulder);
@@ -494,7 +503,8 @@ void bearing(Document& part, const Stand& stand, double bore, double outside, do
     round.lines.push_back({stand.at(pitch, ball / 2.0), stand.at(pitch, -ball / 2.0)});
     const FeatureId first = addFeature(part, FeatureType::Revolve, addSketch(part, std::move(round)),
                                        stand.about(pitch));
-    const int count = std::max(5, static_cast<int>(std::floor(2.0 * kPi * pitch / (1.55 * ball))));
+    const int count =
+        known ? listed->balls : std::max(5, static_cast<int>(std::floor(2.0 * kPi * pitch / (1.55 * ball))));
     Feature all;
     all.type = FeatureType::CircularPattern;
     all.sources = {first};
