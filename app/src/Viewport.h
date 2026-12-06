@@ -302,9 +302,11 @@ private:
     std::unique_ptr<QOpenGLShaderProgram> m_lineProgram;
     QOpenGLBuffer m_faceBuffer{QOpenGLBuffer::VertexBuffer};
     QOpenGLBuffer m_lineBuffer{QOpenGLBuffer::VertexBuffer};
+    QOpenGLBuffer m_tintBuffer{QOpenGLBuffer::VertexBuffer};  // the selected and marked faces
     QOpenGLVertexArrayObject m_vertexArray;
     int m_faceVertices = 0;
     int m_lineVertices = 0;
+    int m_tintVertices = 0;
     QVector3D m_meshCenter;
     float m_meshRadius = 1.0f;
     quint64 m_meshVersion = 1;  // goes up whenever the mesh is replaced
@@ -316,6 +318,18 @@ private:
         bool dark = false;
     };
     Uploaded m_uploaded;
+
+    // What a pick reads: a frame of depths and face ids, the camera that
+    // drew it and the cursor in its pixels.
+    struct PickView {
+        const ctrl3d::view::Frame* frame = nullptr;
+        ctrl3d::view::Camera camera;
+        float factor = 1.0f;
+        float x = 0.0f, y = 0.0f;
+        float shiftX = 0.0f, shiftY = 0.0f;
+    };
+    PickView pickView(const QPointF& pos);
+    ctrl3d::view::Frame m_pickFrame;  // the square round the cursor, when the card draws
     bool m_gridSnap = false;
     // Mouse navigation; see Settings.
     enum class Drag3D { None, Rotate, Pan, Zoom };
