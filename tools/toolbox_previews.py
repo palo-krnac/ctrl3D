@@ -21,8 +21,9 @@ TYPICAL = {
     "wide_beam_b": "100", "channel": "100", "channel_n": "100", "equal_angle": "50 x 5",
     "unequal_angle": "60 x 40 x 5", "square_tube": "40 x 40 x 3", "rect_tube": "60 x 40 x 3",
     "round_tube": "48.3 x 3.2", "external_circlip": "20", "internal_circlip": "20",
+    "stepper_motor": "NEMA 23", "servo_motor": "60 - 400 W",
 }
-LENGTHS = {"set_screw": 16, "set_screw_cone": 16, "hex_bolt_partial": 50}
+LENGTHS = {"set_screw": 16, "set_screw_cone": 16, "hex_bolt_partial": 50, "stepper_motor": 56}
 
 
 def call(number, name, arguments):

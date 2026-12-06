@@ -180,6 +180,7 @@ Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obr�
 | Guľkové ložisko (rady 60, 62) | 15 | 625 |
 | Vkladacie ložisko UC a jednotky UCP, UCF, UCFL, UCT (204 až 210) | – | – |
 | Profily: IPE, HEA, HEB, UPE, UPN (úkos prírub 8 %), uholník L rovnoramenný a nerovnoramenný, jäkel štvorcový a obdĺžnikový, rúra | EN 10365, DIN 1026-1, EN 10056, 10219, 10220 | |
+| Pohony: krokové motory NEMA 17, 23, 34; servomotory s prírubou 40, 60, 80 mm | NEMA ICS 16 (príruba krokových motorov); servomotory podľa bežných prírub výrobcov | moment, otáčky a výkon sú typické hodnoty veľkosti |
 
 Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.
 

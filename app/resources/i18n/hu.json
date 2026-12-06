@@ -670,5 +670,17 @@
  "Remove from library": "Eltávolítás a könyvtárból",
  "Remove %1 from the library? Its file in the library is deleted; this cannot be undone. Assemblies that use it will miss it.": "Eltávolítja a(z) %1 elemet a könyvtárból? A könyvtárbeli fájlja törlődik, és ez nem vonható vissza. Az őt használó összeállításokból hiányozni fog.",
  "Remove empty category": "Üres kategória eltávolítása",
- "Open library folder": "Könyvtármappa megnyitása"
+ "Open library folder": "Könyvtármappa megnyitása",
+ "Stepper motor NEMA": "NEMA léptetőmotor",
+ "Servo motor": "Szervomotor",
+ "Motors": "Motorok",
+ "Fasteners": "Kötőelemek",
+ "Bearings and units": "Csapágyak és csapágyegységek",
+ "Structural profiles (sketch to extrude)": "Szerkezeti profilok (kihúzandó vázlat)",
+ "Drives": "Hajtások",
+ "Holding torque: %1 N·m": "Tartónyomaték: %1 N·m",
+ "Rated torque: %1 N·m": "Névleges nyomaték: %1 N·m",
+ "Rated speed: %1 rpm": "Névleges fordulatszám: %1 ford/perc",
+ "Rated power: %1 W": "Névleges teljesítmény: %1 W",
+ "Typical values of this size; check the data sheet of the motor you buy.": "Erre a méretre jellemző értékek; ellenőrizze a megvásárolt motor adatlapját."
 }
