@@ -2782,6 +2782,12 @@ void MainWindow::dragComponent(const QVector3D& offset) {
         return;  // stay at the last place that held
     }
     m_dragNow = std::move(moved);
+    // A very large assembly cannot be put together anew at every step of
+    // the mouse: it moves once, when the button comes up.
+    if (m_viewport->mesh().triangleCount() > 1000000) {
+        statusBar()->showMessage(tr("Large assembly: the component moves when you release the button."));
+        return;
+    }
     // Show it without touching the document yet.
     Document preview = m_document;
     preview.setAssembly(m_dragNow, m_document.mates());
