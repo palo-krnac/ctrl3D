@@ -1265,6 +1265,11 @@ void MainWindow::rebuildModel(bool fit) {
                 *m_kernel, [](const std::string& path, Document& out, std::string& error) {
                     return ctrl3d::io::load(path, out, error);
                 });
+            // Meshes of the parts stay on disk, so opening the assembly again is quick.
+            const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+            if (!cache.isEmpty()) {
+                m_assemblyBuilder->setMeshCache(QDir(cache).filePath(QStringLiteral("meshes")).toStdString());
+            }
         }
         ctrl3d::geom::AssemblyResult built =
             m_assemblyBuilder->build(m_document, m_settings.meshQuality());
@@ -1272,7 +1277,7 @@ void MainWindow::rebuildModel(bool fit) {
         m_faceComponent = std::move(built.faceComponent);
         m_assemblyVolume = built.volume;
         m_assemblyMass = built.massGrams;
-        m_viewport->setMesh(built.mesh, fit);
+        m_viewport->setMesh(std::move(built.mesh), fit);
         if (!built.errors.empty()) {
             statusBar()->showMessage(
                 tr("Assembly: %1").arg(QString::fromStdString(built.errors.front())), 8000);
@@ -1280,7 +1285,9 @@ void MainWindow::rebuildModel(bool fit) {
         return;
     }
     m_faceComponent.clear();
-    const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document);
+    // The body after every feature is kept, so that a change builds only
+    // from the feature it touched.
+    const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document, 0, &m_buildCache);
     m_shape = built.shape;
     // Sketches tied to the body went with it; the document shows them where
     // the build used them.
@@ -1305,7 +1312,7 @@ void MainWindow::rebuildModel(bool fit) {
             }
         }
     }
-    m_viewport->setMesh(mesh, fit);
+    m_viewport->setMesh(std::move(mesh), fit);
     if (!built.errors.empty()) {
         statusBar()->showMessage(
             tr("Rebuild: %1").arg(QString::fromStdString(built.errors.front())), 8000);
@@ -3632,7 +3639,7 @@ void MainWindow::startSketch(FeatureId existing) {
     ctrl3d::geom::Mesh drawnOn;
     if (changedSince) {
         const ctrl3d::geom::Shape before =
-            ctrl3d::geom::buildModel(*m_kernel, m_document, existing).shape;
+            ctrl3d::geom::buildModel(*m_kernel, m_document, existing, &m_buildCache).shape;
         if (!before.isNull()) {
             drawnOn = m_kernel->tessellate(before, m_settings.meshQuality());
         }

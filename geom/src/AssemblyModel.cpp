@@ -3,7 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <utility>
 
 #include "ctrl3d/core/Material.h"
@@ -30,23 +34,185 @@ std::size_t faceCount(const Mesh& mesh) {
     return count;
 }
 
+// --- the mesh of a file, kept on disk between runs ------------------------
+
+constexpr char kCacheMagic[8] = {'C', '3', 'D', 'M', 'E', 'S', 'H', '2'};
+
+std::filesystem::path pathOf(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
+// Where the mesh of 'path' at this quality is kept: named by a hash, the
+// file itself says which path and quality it is of.
+std::filesystem::path cacheFile(const std::string& folder, const std::string& path, const MeshQuality& quality) {
+    std::uint64_t hash = 1469598103934665603ull;
+    const auto mix = [&](const void* data, std::size_t size) {
+        const auto* bytes = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < size; ++i) {
+            hash = (hash ^ bytes[i]) * 1099511628211ull;
+        }
+    };
+    mix(path.data(), path.size());
+    mix(&quality.relativeDeflection, sizeof(double));
+    mix(&quality.angle, sizeof(double));
+    char name[32];
+    std::snprintf(name, sizeof(name), "%016llx.mesh", static_cast<unsigned long long>(hash));
+    return pathOf(folder) / name;
+}
+
+template <typename T>
+void put(std::ofstream& out, const T& value) {
+    out.write(reinterpret_cast<const char*>(&value), sizeof(T));
+}
+template <typename T>
+void putAll(std::ofstream& out, const std::vector<T>& values) {
+    put(out, static_cast<std::uint64_t>(values.size()));
+    out.write(reinterpret_cast<const char*>(values.data()), static_cast<std::streamsize>(values.size() * sizeof(T)));
+}
+template <typename T>
+bool get(std::ifstream& in, T& value) {
+    in.read(reinterpret_cast<char*>(&value), sizeof(T));
+    return static_cast<bool>(in);
+}
+template <typename T>
+bool getAll(std::ifstream& in, std::vector<T>& values, std::uint64_t limit) {
+    std::uint64_t count = 0;
+    if (!get(in, count) || count > limit) {
+        return false;
+    }
+    values.resize(static_cast<std::size_t>(count));
+    in.read(reinterpret_cast<char*>(values.data()), static_cast<std::streamsize>(count * sizeof(T)));
+    return static_cast<bool>(in);
+}
+
+struct CachedMesh {
+    Mesh mesh;
+    double volume = 0.0;
+    double massGrams = 0.0;
+};
+
+void writeCache(const std::filesystem::path& file, const std::string& path, long long stamp,
+                const MeshQuality& quality, const CachedMesh& cached) {
+    std::error_code failed;
+    std::filesystem::create_directories(file.parent_path(), failed);
+    std::filesystem::path partial = file;
+    partial += ".part";
+    {
+        std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return;
+        }
+        out.write(kCacheMagic, sizeof(kCacheMagic));
+        put(out, static_cast<std::uint64_t>(path.size()));
+        out.write(path.data(), static_cast<std::streamsize>(path.size()));
+        put(out, stamp);
+        put(out, quality.relativeDeflection);
+        put(out, quality.angle);
+        put(out, cached.volume);
+        put(out, cached.massGrams);
+        putAll(out, cached.mesh.positions);
+        putAll(out, cached.mesh.indices);
+        putAll(out, cached.mesh.triangleFace);
+        putAll(out, cached.mesh.faceColor);
+        // The edges as one run of numbers and where each of them ends.
+        std::vector<std::uint64_t> ends;
+        std::vector<float> all;
+        for (const std::vector<float>& edge : cached.mesh.edges) {
+            all.insert(all.end(), edge.begin(), edge.end());
+            ends.push_back(all.size());
+        }
+        putAll(out, ends);
+        putAll(out, all);
+        if (!out) {
+            out.close();
+            std::filesystem::remove(partial, failed);
+            return;
+        }
+    }
+    // Put in place whole: a reader never sees half a file.
+    std::filesystem::rename(partial, file, failed);
+    if (failed) {
+        std::filesystem::remove(partial, failed);
+    }
+}
+
+bool readCache(const std::filesystem::path& file, const std::string& path, long long stamp,
+               const MeshQuality& quality, CachedMesh& cached) {
+    std::error_code failed;
+    const std::uint64_t size = static_cast<std::uint64_t>(std::filesystem::file_size(file, failed));
+    if (failed) {
+        return false;
+    }
+    std::ifstream in(file, std::ios::binary);
+    char magic[sizeof(kCacheMagic)];
+    in.read(magic, sizeof(magic));
+    std::uint64_t length = 0;
+    if (!in || std::memcmp(magic, kCacheMagic, sizeof(magic)) != 0 || !get(in, length) || length != path.size()) {
+        return false;
+    }
+    std::string stored(path.size(), ' ');
+    in.read(stored.data(), static_cast<std::streamsize>(stored.size()));
+    long long storedStamp = 0;
+    double deflection = 0.0, angle = 0.0;
+    if (!in || stored != path || !get(in, storedStamp) || storedStamp != stamp || !get(in, deflection) ||
+        !get(in, angle) || deflection != quality.relativeDeflection || angle != quality.angle ||
+        !get(in, cached.volume) || !get(in, cached.massGrams)) {
+        return false;
+    }
+    std::vector<std::uint64_t> ends;
+    std::vector<float> all;
+    // No list can hold more entries than the file has bytes.
+    if (!getAll(in, cached.mesh.positions, size) || !getAll(in, cached.mesh.indices, size) ||
+        !getAll(in, cached.mesh.triangleFace, size) || !getAll(in, cached.mesh.faceColor, size) ||
+        !getAll(in, ends, size) || !getAll(in, all, size)) {
+        return false;
+    }
+    // A file cut short or damaged must not lead outside the lists.
+    const std::size_t corners = cached.mesh.positions.size() / 3;
+    for (const std::uint32_t index : cached.mesh.indices) {
+        if (index >= corners) {
+            return false;
+        }
+    }
+    if (cached.mesh.indices.size() % 3 != 0 || cached.mesh.triangleFace.size() != cached.mesh.indices.size() / 3) {
+        return false;
+    }
+    std::uint64_t from = 0;
+    cached.mesh.edges.reserve(ends.size());
+    for (const std::uint64_t end : ends) {
+        if (end < from || end > all.size()) {
+            return false;
+        }
+        cached.mesh.edges.emplace_back(all.begin() + static_cast<std::ptrdiff_t>(from),
+                                       all.begin() + static_cast<std::ptrdiff_t>(end));
+        from = end;
+    }
+    return true;
+}
+
 // Appends 'part', moved by 'placement', to 'whole'.
-void append(Mesh& whole, const Mesh& part, const core::Transform& placement,
+void append(Mesh& whole, const Mesh& part, std::size_t faces, const core::Transform& placement,
             std::uint32_t color, std::size_t firstFace) {
     const auto base = static_cast<std::uint32_t>(whole.positions.size() / 3);
-    for (std::size_t i = 0; i + 2 < part.positions.size(); i += 3) {
+    const std::size_t firstPosition = whole.positions.size();
+    whole.positions.resize(firstPosition + part.positions.size() / 3 * 3);
+    float* target = whole.positions.data() + firstPosition;
+    for (std::size_t i = 0; i + 2 < part.positions.size(); i += 3, target += 3) {
         const auto p = placement.apply({part.positions[i], part.positions[i + 1], part.positions[i + 2]});
-        whole.positions.push_back(static_cast<float>(p[0]));
-        whole.positions.push_back(static_cast<float>(p[1]));
-        whole.positions.push_back(static_cast<float>(p[2]));
+        target[0] = static_cast<float>(p[0]);
+        target[1] = static_cast<float>(p[1]);
+        target[2] = static_cast<float>(p[2]);
     }
-    for (const std::uint32_t index : part.indices) {
-        whole.indices.push_back(base + index);
+    const std::size_t firstIndex = whole.indices.size();
+    whole.indices.resize(firstIndex + part.indices.size());
+    for (std::size_t i = 0; i < part.indices.size(); ++i) {
+        whole.indices[firstIndex + i] = base + part.indices[i];
     }
-    for (const std::uint32_t face : part.triangleFace) {
-        whole.triangleFace.push_back(static_cast<std::uint32_t>(firstFace) + face);
+    const std::size_t firstTriangle = whole.triangleFace.size();
+    whole.triangleFace.resize(firstTriangle + part.triangleFace.size());
+    for (std::size_t i = 0; i < part.triangleFace.size(); ++i) {
+        whole.triangleFace[firstTriangle + i] = static_cast<std::uint32_t>(firstFace) + part.triangleFace[i];
     }
-    const std::size_t faces = faceCount(part);
     whole.faceColor.resize(firstFace + faces, 0);
     for (std::size_t face = 0; face < faces; ++face) {
         const std::uint32_t own = face < part.faceColor.size() ? part.faceColor[face] : 0;
@@ -221,6 +387,23 @@ void AssemblyBuilder::clear() {
     m_sources.clear();
 }
 
+void AssemblyBuilder::setMeshCache(std::string folder) {
+    m_cacheFolder = std::move(folder);
+    if (m_cacheFolder.empty()) {
+        return;
+    }
+    // Meshes not written for two months belong to files long gone or changed.
+    std::error_code failed;
+    const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 60);
+    for (std::filesystem::directory_iterator it(pathOf(m_cacheFolder), failed), end; !failed && it != end;
+         it.increment(failed)) {
+        std::error_code ignored;
+        if (it->path().extension() == ".mesh" && std::filesystem::last_write_time(it->path(), ignored) < old) {
+            std::filesystem::remove(it->path(), ignored);
+        }
+    }
+}
+
 const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
                                                        const MeshQuality& quality, int depth) {
     const long long stamp = stampOf(path);
@@ -232,6 +415,26 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
     Source loaded;
     loaded.stamp = stamp;
     loaded.chord = quality.relativeDeflection;
+    // The mesh kept from an earlier run, when the file is as it was then.
+    long long cacheStamp = stamp;
+    const auto fromCache = [&] {
+        CachedMesh cached;
+        if (m_cacheFolder.empty() || stamp == 0 ||
+            !readCache(cacheFile(m_cacheFolder, path, quality), path, cacheStamp, quality, cached)) {
+            return false;
+        }
+        loaded.mesh = std::move(cached.mesh);
+        loaded.volume = cached.volume;
+        loaded.massGrams = cached.massGrams;
+        loaded.shapePending = true;
+        return true;
+    };
+    const auto toCache = [&] {
+        if (!m_cacheFolder.empty() && stamp != 0 && loaded.error.empty() && !loaded.mesh.indices.empty()) {
+            writeCache(cacheFile(m_cacheFolder, path, quality), path, cacheStamp, quality,
+                       CachedMesh{loaded.mesh, loaded.volume, loaded.massGrams});
+        }
+    };
 
     switch (core::componentKind(path)) {
         case core::ComponentKind::Part: {
@@ -239,6 +442,15 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             std::string error;
             if (!m_loader || !m_loader(path, part, error)) {
                 loaded.error = path + ": " + (error.empty() ? "the file could not be read" : error);
+                break;
+            }
+            // The mesh depends on the geometry the part brings in as well.
+            for (const core::Feature& feature : part.features()) {
+                if (feature.type == core::FeatureType::Import) {
+                    cacheStamp = cacheStamp * 31 + stampOf(feature.path);
+                }
+            }
+            if (fromCache()) {
                 break;
             }
             const BuildResult built = buildModel(m_kernel, part);
@@ -262,9 +474,13 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
                     }
                 }
             }
+            toCache();
             break;
         }
         case core::ComponentKind::Solid: {
+            if (fromCache()) {
+                break;
+            }
             const std::size_t dot = path.find_last_of('.');
             const char first = dot + 1 < path.size() ? path[dot + 1] : ' ';
             const bool brep = first == 'b' || first == 'B';
@@ -276,6 +492,7 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             loaded.shape = shape;
             loaded.mesh = m_kernel.tessellate(shape, quality);
             loaded.volume = m_kernel.volume(shape);
+            toCache();
             break;
         }
         case core::ComponentKind::Assembly: {
@@ -293,7 +510,7 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             AssemblyResult inner;
             place(nested, core::Transform{}, 0, 0, quality, depth + 1, inner);
             loaded.mesh = std::move(inner.mesh);
-            loaded.shape = solidsOf(nested, depth + 1, nullptr);
+            loaded.shapePending = true;  // put together when an export asks
             loaded.volume = inner.volume;
             loaded.massGrams = inner.massGrams;
             if (!inner.errors.empty()) {
@@ -305,6 +522,7 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             loaded.error = path + ": this kind of file cannot be placed in an assembly";
             break;
     }
+    loaded.faces = faceCount(loaded.mesh);
     return m_sources[path] = std::move(loaded);
 }
 
@@ -312,8 +530,8 @@ void AssemblyBuilder::place(const core::Document& assembly, const core::Transfor
                             core::ComponentId topLevel, std::uint32_t inheritedColor,
                             const MeshQuality& quality, int depth, AssemblyResult& result) {
     for (const core::Component& component : assembly.components()) {
-        // Copy: loading another file may move the cache entries.
-        const Source loaded = source(component.path, quality, depth);
+        // The entries of the cache stay where they are when another file is loaded.
+        const Source& loaded = source(component.path, quality, depth);
         if (!loaded.error.empty()) {
             result.errors.push_back(loaded.error);
         }
@@ -322,27 +540,76 @@ void AssemblyBuilder::place(const core::Document& assembly, const core::Transfor
         if (component.hidden || loaded.mesh.indices.empty()) {
             continue;
         }
-        const std::size_t firstFace = faceCount(result.mesh);
+        // Every face so far has an entry in the colours, so their number is
+        // the number of faces: counting them through the triangles for every
+        // component would take the square of the size of a large assembly.
+        const std::size_t firstFace = result.mesh.faceColor.size();
         const std::uint32_t color = inheritedColor != 0 ? inheritedColor : component.color;
-        append(result.mesh, loaded.mesh, parent * component.placement, color, firstFace);
-        result.faceComponent.resize(faceCount(result.mesh),
+        append(result.mesh, loaded.mesh, loaded.faces, parent * component.placement, color, firstFace);
+        result.faceComponent.resize(result.mesh.faceColor.size(),
                                     topLevel != 0 ? topLevel : component.id);
     }
+}
+
+// The exact solid of a file already loaded, read now if only its mesh was.
+Shape AssemblyBuilder::shapeOf(const std::string& path, int depth) {
+    const auto entry = m_sources.find(path);
+    if (entry == m_sources.end()) {
+        return {};
+    }
+    if (!entry->second.shapePending) {
+        return entry->second.shape;
+    }
+    Shape shape;
+    switch (core::componentKind(path)) {
+        case core::ComponentKind::Part: {
+            core::Document part;
+            std::string error;
+            if (m_loader && m_loader(path, part, error)) {
+                shape = buildModel(m_kernel, part).shape;
+            }
+            break;
+        }
+        case core::ComponentKind::Solid: {
+            const std::size_t dot = path.find_last_of('.');
+            const char first = dot + 1 < path.size() ? path[dot + 1] : ' ';
+            shape = first == 'b' || first == 'B' ? m_kernel.importBrep(path) : m_kernel.importStep(path);
+            break;
+        }
+        case core::ComponentKind::Assembly: {
+            core::Document nested;
+            std::string error;
+            if (depth < kMaxDepth && m_loader && m_loader(path, nested, error)) {
+                shape = solidsOf(nested, depth + 1, nullptr);
+            }
+            break;
+        }
+        case core::ComponentKind::Unknown:
+            break;
+    }
+    // Loading the solids of a sub-assembly may have added entries, but none moved.
+    Source& stored = m_sources.at(path);
+    stored.shape = shape;
+    stored.shapePending = false;
+    return shape;
 }
 
 Shape AssemblyBuilder::solidsOf(const core::Document& assembly, int depth,
                                 std::vector<std::string>* errors) {
     std::vector<Shape> placed;
     for (const core::Component& component : assembly.components()) {
-        // Copy: loading another file may move the cache entries.
-        const Source loaded = source(component.path, m_quality, depth);
-        if (errors != nullptr && !loaded.error.empty()) {
-            errors->push_back(loaded.error);
+        const std::string problem = source(component.path, m_quality, depth).error;
+        if (errors != nullptr && !problem.empty()) {
+            errors->push_back(problem);
         }
-        if (component.hidden || loaded.shape.isNull()) {
+        if (component.hidden) {
             continue;
         }
-        const Shape moved = m_kernel.transformed(loaded.shape, component.placement);
+        const Shape solid = shapeOf(component.path, depth);
+        if (solid.isNull()) {
+            continue;
+        }
+        const Shape moved = m_kernel.transformed(solid, component.placement);
         if (moved.isNull()) {
             if (errors != nullptr) {
                 errors->push_back(component.name + ": could not be placed");

@@ -1043,17 +1043,63 @@ private:
         return written;
     }
 
+    // The shape FreeCAD stored for 'object' as a file to check against; the
+    // caller removes it when it is done with it.
+    std::string checkFile(FcDocument& doc, const FcObject& object) {
+        return writeShape(doc, object, "_check_" + std::to_string(++m_checkCounter) + ".brep", false);
+    }
+    void discard(const std::string& file) {
+        if (!file.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove(pathOf(file), ignored);
+        }
+    }
+
     // Asks the check whether 'part' builds into the shape FreeCAD stored for 'object'.
     bool matches(FcDocument& doc, const FcObject& object, const core::Document& part) {
-        const std::string reference =
-            writeShape(doc, object, "_check_" + std::to_string(++m_checkCounter) + ".brep", false);
+        const std::string reference = checkFile(doc, object);
         if (reference.empty()) {
             return false;
         }
         const bool same = m_check(part, reference);
-        std::error_code ignored;
-        std::filesystem::remove(pathOf(reference), ignored);
+        discard(reference);
         return same;
+    }
+
+    // The same question for one more feature on a body already known to be
+    // right, asked the cheap way: the body as FreeCAD stored it before the
+    // feature ('before'), then just the feature. Building everything from
+    // the first feature for every check would make a long history take the
+    // square of its length. Empty when the feature cannot be asked this way.
+    static std::optional<core::Document> shortCheck(const core::Document& trial, core::FeatureId featureId,
+                                                    const std::string& before) {
+        const core::Feature* feature = trial.find(featureId);
+        if (feature == nullptr || before.empty() || !feature->sources.empty()) {
+            return std::nullopt;  // a pattern needs the features it repeats
+        }
+        if (feature->type != core::FeatureType::Extrude && feature->type != core::FeatureType::Cut &&
+            feature->type != core::FeatureType::Revolve) {
+            return std::nullopt;  // edges and faces are numbered by the body's own history
+        }
+        core::Document shortcut(core::DocumentType::Part, trial.name());
+        core::Feature base;
+        base.type = core::FeatureType::Import;
+        base.path = before;
+        shortcut.addFeature(std::move(base));
+        core::Feature copy = *feature;
+        const auto sketch = copy.params.find("sketch");
+        if (sketch != copy.params.end()) {
+            const core::Feature* drawn = trial.find(static_cast<core::FeatureId>(sketch->second));
+            if (drawn == nullptr || !drawn->sketch) {
+                return std::nullopt;
+            }
+            core::Feature sketchCopy = *drawn;
+            sketchCopy.id = 0;
+            sketch->second = static_cast<double>(shortcut.addFeature(std::move(sketchCopy)));
+        }
+        copy.id = 0;
+        shortcut.addFeature(std::move(copy));
+        return shortcut;
     }
 
     // The ways a FreeCAD feature could be written as ours, likeliest first.
@@ -1408,10 +1454,17 @@ private:
         std::map<std::string, core::FeatureId> made;      // FreeCAD feature -> our feature
         int converted = 0, folded = 0;
         std::string baseFile;
+        std::string before;  // the body as FreeCAD stored it after the feature before this one
         for (std::size_t i = 0; i < features.size(); ++i) {
             const FcObject& object = *features[i];
             bool kept = false;
-            for (const Candidate& candidate : candidatesFor(doc, object)) {
+            const std::vector<Candidate> candidates = candidatesFor(doc, object);
+            // What every candidate is held against, written once.
+            const std::string reference = candidates.empty() ? std::string() : checkFile(doc, object);
+            for (const Candidate& candidate : candidates) {
+                if (reference.empty()) {
+                    break;
+                }
                 core::Document trial = part;
                 std::map<std::string, core::FeatureId> trialSketches = sketches;
                 core::Feature feature = candidate.feature;
@@ -1447,7 +1500,8 @@ private:
                     continue;
                 }
                 const core::FeatureId madeId = trial.addFeature(std::move(feature));
-                if (matches(doc, object, trial)) {
+                const std::optional<core::Document> shortcut = shortCheck(trial, madeId, before);
+                if (m_check(shortcut ? *shortcut : trial, reference)) {
                     part = std::move(trial);
                     sketches = std::move(trialSketches);
                     made[object.name] = madeId;
@@ -1455,6 +1509,9 @@ private:
                     break;
                 }
             }
+            // The body after this feature is what the next one starts from.
+            discard(before);
+            before = reference.empty() ? checkFile(doc, object) : reference;
             if (kept) {
                 ++converted;
                 continue;
@@ -1468,6 +1525,7 @@ private:
             baseFile = writeShape(doc, object,
                                   safeName(doc.stem + "_" + body.name + "_base") + ".brep", false);
             if (baseFile.empty()) {
+                discard(before);
                 return result;
             }
             part = core::Document(core::DocumentType::Part, body.label);
@@ -1481,7 +1539,10 @@ private:
             folded = static_cast<int>(i) + 1;
             converted = 0;
         }
+        discard(before);
         std::error_code ignored;
+        // The whole history once more, from its first feature: the short
+        // checks above each trusted the step before them.
         if (converted == 0 || !matches(doc, body, part)) {
             // Nothing editable came out of it: the plain solid will do.
             if (!baseFile.empty()) {

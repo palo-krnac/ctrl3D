@@ -4,6 +4,8 @@
 
 #include <array>
 #include <algorithm>
+#include <cstring>
+#include <thread>
 #include <limits>
 #include <cmath>
 
@@ -219,8 +221,8 @@ void Viewport::invalidate() {
     update();
 }
 
-void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
-    m_mesh = mesh;
+void Viewport::setMesh(ctrl3d::geom::Mesh mesh, bool fit) {
+    m_mesh = std::move(mesh);
     ++m_meshVersion;
     m_selectedFace = -1;
     m_selectedEdges.clear();
@@ -238,8 +240,8 @@ void Viewport::setMesh(const ctrl3d::geom::Mesh& mesh, bool fit) {
     }
 }
 
-void Viewport::updateMesh(const ctrl3d::geom::Mesh& mesh) {
-    m_mesh = mesh;
+void Viewport::updateMesh(ctrl3d::geom::Mesh mesh) {
+    m_mesh = std::move(mesh);
     ++m_meshVersion;
     invalidate();
 }
@@ -2066,21 +2068,85 @@ void Viewport::uploadMesh() {
         // The body in its own colours. What is selected is drawn over it
         // from a buffer of its own, so that a click does not send the whole
         // model to the card again.
-        std::vector<FaceVertex> vertices;
-        vertices.reserve(triangles * 3);
-        for (std::size_t t = 0; t < triangles; ++t) {
-            add(vertices, t, t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0, 0.0f);
-        }
-        m_faceVertices = static_cast<int>(vertices.size());
+        // Filled by several threads, each its own run of triangles: three
+        // corners per triangle at a fixed place (a triangle with a corner
+        // out of range stays a point and draws nothing).
+        // They write straight into the card's buffer where it can be mapped,
+        // which spares a copy of some hundreds of megabytes.
+        const std::size_t count = triangles * 3;
+        std::vector<FaceVertex> local;
         m_faceBuffer.bind();
-        m_faceBuffer.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(FaceVertex)));
+        m_faceBuffer.allocate(static_cast<int>(count * sizeof(FaceVertex)));
+        FaceVertex* vertices = count > 0 ? static_cast<FaceVertex*>(m_faceBuffer.map(QOpenGLBuffer::WriteOnly)) : nullptr;
+        const bool mapped = vertices != nullptr;
+        if (!mapped) {
+            local.resize(count);
+            vertices = local.data();
+        }
+        const std::size_t positions = m_mesh.positions.size();
+        const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+        const std::size_t workers = triangles < 200000 ? 1 : std::min<std::size_t>(cores, 8);
+        std::vector<std::array<float, 6>> boxes(workers, {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f});
+        const auto fill = [&](std::size_t worker) {
+            std::array<float, 6>& box = boxes[worker];
+            const std::size_t from = triangles * worker / workers, to = triangles * (worker + 1) / workers;
+            for (std::size_t t = from; t < to; ++t) {
+                const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
+                std::uint32_t darkColor = solidDark, lightColor = solidLight;
+                const std::uint32_t own = face < m_mesh.faceColor.size() ? m_mesh.faceColor[face] : 0;
+                if (own != 0) {
+                    darkColor = mixColor(0xFF000000u, own, 0.35f);
+                    lightColor = own | 0xFF000000u;
+                }
+                const std::size_t corners[3] = {static_cast<std::size_t>(m_mesh.indices[t * 3]) * 3,
+                                                static_cast<std::size_t>(m_mesh.indices[t * 3 + 1]) * 3,
+                                                static_cast<std::size_t>(m_mesh.indices[t * 3 + 2]) * 3};
+                if (corners[0] + 2 >= positions || corners[1] + 2 >= positions || corners[2] + 2 >= positions) {
+                    std::memset(static_cast<void*>(vertices + t * 3), 0, 3 * sizeof(FaceVertex));
+                    continue;
+                }
+                for (int corner = 0; corner < 3; ++corner) {
+                    FaceVertex& vertex = vertices[t * 3 + static_cast<std::size_t>(corner)];
+                    for (int axis = 0; axis < 3; ++axis) {
+                        const float value = m_mesh.positions[corners[corner] + static_cast<std::size_t>(axis)];
+                        vertex.position[axis] = value;
+                        box[static_cast<std::size_t>(axis)] = std::min(box[static_cast<std::size_t>(axis)], value);
+                        box[static_cast<std::size_t>(axis) + 3] = std::max(box[static_cast<std::size_t>(axis) + 3], value);
+                    }
+                    const std::uint32_t colors[2] = {darkColor, lightColor};
+                    unsigned char* targets[2] = {vertex.dark, vertex.light};
+                    for (int k = 0; k < 2; ++k) {
+                        targets[k][0] = static_cast<unsigned char>((colors[k] >> 16) & 0xFFu);
+                        targets[k][1] = static_cast<unsigned char>((colors[k] >> 8) & 0xFFu);
+                        targets[k][2] = static_cast<unsigned char>(colors[k] & 0xFFu);
+                        targets[k][3] = 255;
+                    }
+                }
+            }
+        };
+        if (workers == 1) {
+            fill(0);
+        } else {
+            std::vector<std::thread> threads;
+            for (std::size_t worker = 0; worker < workers; ++worker) {
+                threads.emplace_back(fill, worker);
+            }
+            for (std::thread& thread : threads) {
+                thread.join();
+            }
+        }
+        m_faceVertices = static_cast<int>(count);
+        if (mapped) {
+            m_faceBuffer.unmap();
+        } else {
+            m_faceBuffer.allocate(local.data(), static_cast<int>(count * sizeof(FaceVertex)));
+        }
         m_faceBuffer.release();
 
         QVector3D low(1e30f, 1e30f, 1e30f), high(-1e30f, -1e30f, -1e30f);
-        for (const FaceVertex& vertex : vertices) {
-            const QVector3D p(vertex.position[0], vertex.position[1], vertex.position[2]);
-            low = QVector3D(std::min(low.x(), p.x()), std::min(low.y(), p.y()), std::min(low.z(), p.z()));
-            high = QVector3D(std::max(high.x(), p.x()), std::max(high.y(), p.y()), std::max(high.z(), p.z()));
+        for (const std::array<float, 6>& box : boxes) {
+            low = QVector3D(std::min(low.x(), box[0]), std::min(low.y(), box[1]), std::min(low.z(), box[2]));
+            high = QVector3D(std::max(high.x(), box[3]), std::max(high.y(), box[4]), std::max(high.z(), box[5]));
         }
 
         // Edges as separate line pieces.
@@ -2096,7 +2162,7 @@ void Viewport::uploadMesh() {
         m_lineBuffer.allocate(lines.data(), static_cast<int>(lines.size() * sizeof(float)));
         m_lineBuffer.release();
 
-        if (m_faceVertices > 0) {
+        if (m_faceVertices > 0 && low.x() <= high.x()) {
             m_meshCenter = (low + high) / 2.0f;
             m_meshRadius = std::max(1e-3f, (high - low).length() / 2.0f);
         }

@@ -2,7 +2,9 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -892,5 +894,105 @@ TEST_CASE("the colour of a FreeCAD 1.0 object is read from its appearance file")
     REQUIRE(assembly.components().size() == 2);
     CHECK(assembly.components()[0].color == 0xFF10A030);
     CHECK(assembly.components()[1].color == 0);  // FreeCAD's default grey
+    std::filesystem::remove_all(folder, ignored);
+}
+
+// A plate with a row of pockets, each a feature of its own: the import must
+// keep every one, and the time it takes must grow with their number, not
+// with its square.
+TEST_CASE("a body with many features comes in feature by feature") {
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) {
+        return;  // needs solid modelling
+    }
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "ctrl3d_freecad_many_test";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder);
+    const char* asked = std::getenv("CTRL3D_IMPORT_POCKETS");
+    const int pockets = asked != nullptr ? std::atoi(asked) : 12;
+    const double length = 12.0 * pockets + 8.0;
+
+    core::Document reference;
+    core::Feature plate;
+    plate.type = core::FeatureType::Sketch;
+    plate.sketch = core::Sketch{};
+    plate.sketch->lines = {{{0, 0}, {length, 0}}, {{length, 0}, {length, 30}}, {{length, 30}, {0, 30}}, {{0, 30}, {0, 0}}};
+    const core::FeatureId plateId = reference.addFeature(plate);
+    reference.addFeature(core::FeatureType::Extrude, "", {{"sketch", static_cast<double>(plateId)}, {"depth", 10.0}});
+
+    std::vector<std::string> names = {"Sketch", "Pad"};
+    std::vector<std::pair<std::string, std::string>> files;
+    std::string objects = "<Objects Count=\"1\"><Object type=\"PartDesign::Body\" name=\"Body\"/>"
+                          "<Object type=\"Sketcher::SketchObject\" name=\"Sketch\"/>"
+                          "<Object type=\"PartDesign::Pad\" name=\"Pad\"/>";
+    std::string data = sketchData("Sketch", placement(0, 0, 0), rectangleGeometry(0, 0, length, 30)) +
+                       sweepData("Pad", "Sketch", 10, 0, false);
+    const auto store = [&](const std::string& name) {
+        const geom::Shape shape = geom::buildModel(*kernel, reference).shape;
+        REQUIRE_FALSE(shape.isNull());
+        REQUIRE(kernel->exportBrep(shape, (folder / "step.brep").generic_string()));
+        files.push_back({name + ".Shape.brp", readFile(folder / "step.brep")});
+    };
+    store("Pad");
+    for (int i = 0; i < pockets; ++i) {
+        const double x = 10.0 + 12.0 * i;
+        core::Feature hole;
+        hole.type = core::FeatureType::Sketch;
+        hole.sketch = core::Sketch{};
+        hole.sketch->offset = 10.0;
+        hole.sketch->circles = {{{x, 15}, 4}};
+        const core::FeatureId holeId = reference.addFeature(hole);
+        reference.addFeature(core::FeatureType::Cut, "", {{"sketch", static_cast<double>(holeId)}, {"depth", 4.0}});
+        const std::string sketch = "Sketch" + std::to_string(i + 1), pocket = "Pocket" + std::to_string(i + 1);
+        objects += "<Object type=\"Sketcher::SketchObject\" name=\"" + sketch + "\"/>"
+                   "<Object type=\"PartDesign::Pocket\" name=\"" + pocket + "\"/>";
+        data += sketchData(sketch, placement(0, 0, 10), circleGeometry(x, 15, 4)) + sweepData(pocket, sketch, 4, 0, false);
+        names.push_back(sketch);
+        names.push_back(pocket);
+        store(pocket);
+    }
+    files.push_back({"Body.Shape.brp", files.back().second});
+    std::string members = "<LinkList count=\"" + std::to_string(names.size()) + "\">";
+    for (const std::string& name : names) {
+        members += "<Link value=\"" + name + "\"/>";
+    }
+    members += "</LinkList>";
+    const std::string body =
+        objectData("Body", property("Label", "<String value=\"Rail\"/>") + property("Placement", placement(0, 0, 0)) +
+                               property("Shape", "<Part file=\"Body.Shape.brp\"/>") + property("Group", members) +
+                               property("Tip", "<Link value=\"" + names.back() + "\"/>"));
+    files.insert(files.begin(), {"Document.xml", "<Document>" + objects + "</Objects><ObjectData>" + body + data + "</ObjectData></Document>"});
+    writeFile(folder / "rail.FCStd", makeZip(files));
+
+    int checks = 0;
+    const io::SolidCheck check = [&](const core::Document& part, const std::string& brep) {
+        ++checks;
+        return geom::sameSolid(*kernel, part, brep);
+    };
+    core::Document assembly;
+    std::vector<std::string> warnings;
+    std::string error;
+    io::FreeCadImportStats stats;
+    const auto started = std::chrono::steady_clock::now();
+    REQUIRE(io::importFreeCad((folder / "rail.FCStd").generic_string(), (folder / "rail.ctrl3dasm").generic_string(),
+                              assembly, warnings, error, check, &stats));
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    WARN("imported " << pockets << " pockets in " << seconds << " s with " << checks << " checks");
+    CHECK(stats.partsWithHistory == 1);
+    CHECK(stats.featuresConverted == pockets + 1);
+    CHECK(stats.featuresAsSolid == 0);
+
+    core::Document part;
+    REQUIRE(io::load(assembly.components()[0].path, part, error));
+    const geom::BuildResult rebuilt = geom::buildModel(*kernel, part);
+    REQUIRE(rebuilt.errors.empty());
+    const double pi = 3.14159265358979323846;
+    CHECK(kernel->volume(rebuilt.shape) == Approx(length * 30.0 * 10.0 - pockets * pi * 16.0 * 4.0).epsilon(1e-6));
+    // Nothing of the checking is left behind in the parts folder.
+    for (const auto& entry : std::filesystem::directory_iterator(folder / "rail.parts")) {
+        CHECK(entry.path().filename().string().rfind("_check_", 0) != 0);
+    }
     std::filesystem::remove_all(folder, ignored);
 }

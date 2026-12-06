@@ -44,11 +44,19 @@ public:
     Shape solids(const core::Document& assembly, std::vector<std::string>& errors);
     // Forgets every loaded file, for a full reload.
     void clear();
+    // A folder where the mesh of every part and solid file is kept between
+    // runs, so that opening a large assembly again need not read and mesh
+    // every file anew. A file changed since is meshed again. Empty: no cache.
+    void setMeshCache(std::string folder);
 
 private:
     struct Source {
         Mesh mesh;
+        std::size_t faces = 0;  // of the mesh
         Shape shape;  // the exact solid; a sub-assembly's solids side by side
+        // The mesh is here but the solid was not needed yet: it is read when
+        // an export asks for it.
+        bool shapePending = false;
         double volume = 0.0;
         double massGrams = 0.0;
         std::string error;
@@ -61,11 +69,13 @@ private:
                const MeshQuality& quality, int depth, AssemblyResult& result);
 
     Shape solidsOf(const core::Document& assembly, int depth, std::vector<std::string>* errors);
+    Shape shapeOf(const std::string& path, int depth);
 
     MeshQuality m_quality;  // of the last build, so an export reuses its cache
     Kernel& m_kernel;
     DocumentLoader m_loader;
     std::map<std::string, Source> m_sources;
+    std::string m_cacheFolder;
 };
 
 }  // namespace ctrl3d::geom

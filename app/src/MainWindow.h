@@ -13,6 +13,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Model.h"
 
 #include "Settings.h"
 #include "Viewport.h"
@@ -230,6 +231,7 @@ private:
     std::vector<ctrl3d::core::Component> m_dragNow;
 
     std::unique_ptr<ctrl3d::geom::AssemblyBuilder> m_assemblyBuilder;
+    ctrl3d::geom::BuildCache m_buildCache;  // the part after every feature, from the last build
     std::vector<ctrl3d::core::ComponentId> m_faceComponent;  // per face of the shown mesh
     double m_assemblyVolume = 0.0;
     double m_assemblyMass = 0.0;
