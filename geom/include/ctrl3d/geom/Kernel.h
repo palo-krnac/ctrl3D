@@ -124,6 +124,18 @@ public:
     }
     // The diagonal of the box around a shape, mm; 0 for a null shape.
     virtual double extent(const Shape& /*shape*/) { return 0.0; }
+
+    // The solid a closed outline sweeps as it winds round an axis like a
+    // screw thread: once round for every 'pitch' along the axis, to the
+    // right. The outline is given in the half plane through the axis, as
+    // (distance from the axis along 'side', height along 'axis'), where it
+    // stands when the sweep starts at height 'from'; it ends at height 'to'.
+    // Null when the kernel cannot do it.
+    virtual Shape helix(const std::vector<core::Point2>& /*outline*/, const std::array<double, 3>& /*origin*/,
+                        const std::array<double, 3>& /*axis*/, const std::array<double, 3>& /*side*/,
+                        double /*pitch*/, double /*from*/, double /*to*/) {
+        return {};
+    }
     // Volume in cubic millimetres; 0 for a null shape.
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;

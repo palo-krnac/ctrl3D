@@ -158,6 +158,31 @@ Scéna je fotoštúdio s tromi svetlami, ktoré sa stavajú podľa smeru pohľad
 
 Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľké obrázky vo vysokej kvalite trvajú minúty. Svetlá a pozadie sa zatiaľ nedajú meniť, nie je odšumovanie, sklo ani textúry. V zostave majú všetky komponenty rovnaký lesk, líšia sa len farbou.
 
+## Knižnica normalizovaných dielov (Toolbox)
+
+Panel **Knižnica** vpravo ponúka normalizované diely na mieru:
+
+| Diel | ISO | DIN |
+| --- | --- | --- |
+| Skrutka so šesťhrannou hlavou | 4017 | 933 |
+| Skrutka s valcovou hlavou a vnútorným šesťhranom | 4762 | 912 |
+| Zápustná skrutka s vnútorným šesťhranom | 10642 | 7991 |
+| Nastavovacia skrutka | 4026 | 913 |
+| Šesťhranná matica | 4032 | 934 |
+| Plochá podložka | 7089 | 125 |
+| Valcový kolík | 2338 | 7 |
+| Pero | 773 | 6885 |
+| Poistný krúžok na hriadeľ / do diery | – | 471 / 472 |
+| Guľkové ložisko (rady 60, 62) | 15 | 625 |
+
+Dvojklikom na diel vyberieš rozmer (M3 až M24) a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.
+
+**Norma** (ISO alebo DIN) sa vyberá v Nastaveniach na karte s jednotkami. Mení označenie dielu a miestami aj rozmery: šesťhran DIN je pri M10, M12 a M14 o 1 mm širší, matice DIN sú nižšie.
+
+**Závity** sú skutočná skrutkovica: prvok **Závit** vyreže do valca závitovú drážku s profilom ISO (stúpanie hrubého radu, hĺbka podľa profilu). Majú ho skrutky aj matice z knižnice. V dialógu **Diera** voľba **Závit (závitová diera)** vyvŕta dieru na priemer pre závitník a vyreže do nej závit; priemer je vtedy menovitý rozmer závitu (8 pre M8).
+
+Obmedzenia: rozmery v tabuľkách sú menovité a písané z pamäti, pred výrobou ich over podľa normy. Poistné krúžky sú zjednodušené (bez očiek), ložisko je teleso v tvare krytého ložiska bez guľôčok. Závit končí bez výbehu a rezanie dlhého závitu trvá jadru niekoľko sekúnd. Prvok Závit sa zatiaľ pridáva len cez knižnicu a dieru, vlastné tlačidlo nemá. Palcové (ANSI) diely zatiaľ nie sú.
+
 ## Nastavenia
 
 **Nástroje > Nastavenia** otvorí okno s ponukou sekcií vľavo:
@@ -202,6 +227,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `base_flange`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, rozvin a jeho export do DXF |
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
+| `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
 
 Server zatiaľ beží samostatne, bez okna.
 
