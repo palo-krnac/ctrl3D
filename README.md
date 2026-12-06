@@ -130,7 +130,9 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Stena na stene a užšia stena.** Príruba na hrane sa dá postaviť aj na dlhú hranu voľného konca inej steny: tak vznikne tvar Z, vrátený okraj alebo lem. Kliknutá hrana určí, na ktorú stranu stena pôjde (vonkajšia hrana von, vnútorná naspäť nad plech). **Medzera na jednom konci** a **Medzera na druhom konci** spravia stenu užšiu než jej hrana, napríklad jazýček v strede strany. Rozvin a DXF s tým počítajú.
 
-Obmedzenia príruby na hrane: na jednej hrane môže stáť jedna stena, nedá sa postaviť na oblú hranu, na otvor ani na bočnú hranu steny, rohy medzi susednými stenami ostávajú otvorené, bez odľahčení, a program nekontroluje, či stena po ohnutí nenarazí do iného miesta plechu. Otvory vyrezané do steny sa do rozvinu neprenášajú; otvory v platni áno.
+**Viac stien na jednej hrane a otvory v stenách.** Na jednej hrane môže stáť viac užších stien vedľa seba (napríklad dva jazýčky), ak sa neprekrývajú. Odobratie a Diera urobené kolmo cez rovnú časť steny sa prenesú do rozvinu aj do DXF na správne miesto; otvor, ktorý zasahuje do ohybu, program do rozvinu nedá a povie to.
+
+Obmedzenia príruby na hrane: stena sa nedá postaviť na oblú hranu, na otvor ani na bočnú hranu steny, rohy medzi susednými stenami ostávajú otvorené, bez odľahčení, a program nekontroluje, či stena po ohnutí nenarazí do iného miesta plechu.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 

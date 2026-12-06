@@ -253,6 +253,7 @@ struct Flange {
         std::array<double, 3> up{};      // unit, across the sheet to the upper (inner) face
         std::size_t profile = 0;         // which outline it is on in the flat sheet
         core::Point2 fp, fq, fout;       // the same edge there
+        double flat = 0.0;               // the end of a wall: how far back from it the wall is straight
     };
     std::map<core::FeatureId, Edge> ends;  // the free end of every wall made so far
 };
@@ -401,11 +402,12 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     free.fp = {a.x + foot.fout.x * width, a.y + foot.fout.y * width};
     free.fq = {b.x + foot.fout.x * width, b.y + foot.fout.y * width};
     free.fout = foot.fout;
+    free.flat = section->flat;
     if (foot.profile < flange.flat.size()) {
         core::Loop& outer = flange.flat[foot.profile].outer;
-        const auto index = core::plateEdge(outer, foot.fp, foot.fq);
+        const auto index = core::sideHolding(outer, a, b);
         if (!index) {
-            reason = "another wall already stands on this edge";
+            reason = "another wall already stands on this part of the edge";
             return std::nullopt;
         }
         core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing);
@@ -536,6 +538,74 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                             return flange.frame.project(p);
                         }));
                         placed[i] = true;
+                    }
+                }
+                // And through every wall it is square to, where it lies
+                // wholly on the wall's straight part and goes right through
+                // it. A cut of a given depth goes into the body from its
+                // sketch plane, as when the part is built; if it meets
+                // nothing that way, the material is on the other side.
+                const auto throughWalls = [&](double low, double high) {
+                    int count = 0;
+                    for (const auto& [wallId, end] : flange.ends) {
+                        (void)wallId;
+                        if (std::abs(std::abs(dot3(cut.normal, end.up)) - 1.0) > 1e-6) {
+                            continue;
+                        }
+                        const std::array<double, 3> edge = {end.q[0] - end.p[0], end.q[1] - end.p[1],
+                                                            end.q[2] - end.p[2]};
+                        const double length = std::sqrt(dot3(edge, edge));
+                        if (length < 1e-9) {
+                            continue;
+                        }
+                        const std::array<double, 3> along = {edge[0] / length, edge[1] / length, edge[2] / length};
+                        const std::array<double, 3> to = {end.p[0] - cut.origin[0], end.p[1] - cut.origin[1],
+                                                          end.p[2] - cut.origin[2]};
+                        const double one = dot3(to, cut.normal);
+                        const double other = one + dot3(end.up, cut.normal) * thickness;
+                        if (std::min(one, other) < low - 1e-6 || std::max(one, other) > high + 1e-6) {
+                            continue;
+                        }
+                        // Along the wall's free edge, and back from it towards the bend.
+                        const auto onWall = [&](const std::array<double, 3>& p) {
+                            const std::array<double, 3> from = {p[0] - end.p[0], p[1] - end.p[1], p[2] - end.p[2]};
+                            return core::Point2{dot3(from, along), dot3(from, end.out)};
+                        };
+                        const core::Point2 flatAlong{(end.fq.x - end.fp.x) / length, (end.fq.y - end.fp.y) / length};
+                        for (std::size_t i = 0; i < loops.size(); ++i) {
+                            bool inside = true;
+                            for (const core::Point2& p : core::outline(carried(loops[i], onWall))) {
+                                inside = inside && p.x >= -1e-6 && p.x <= length + 1e-6 && p.y <= 1e-6 &&
+                                         p.y >= -end.flat - 1e-6;
+                            }
+                            if (!inside) {
+                                continue;
+                            }
+                            flat.push_back(carried(loops[i], [&](const std::array<double, 3>& p) {
+                                const core::Point2 at = onWall(p);
+                                return core::Point2{end.fp.x + flatAlong.x * at.x + end.fout.x * at.y,
+                                                    end.fp.y + flatAlong.y * at.x + end.fout.y * at.y};
+                            }));
+                            placed[i] = true;
+                            ++count;
+                        }
+                    }
+                    return count;
+                };
+                if (through) {
+                    throughWalls(-1e300, 1e300);
+                } else {
+                    const double outward = sketch.flipped ? -1.0 : 1.0;
+                    const bool flip = param(feature, kParamFlip, 0.0) != 0.0;
+                    const bool symmetric = param(feature, kParamSymmetric, 0.0) != 0.0;
+                    const double direction = flip ? outward : -outward;
+                    double low = direction > 0.0 ? 0.0 : -depth;
+                    if (symmetric) {
+                        low = -depth / 2.0;
+                    }
+                    const bool any = std::count(placed.begin(), placed.end(), true) > 0;
+                    if (throughWalls(low, low + depth) == 0 && !any && !flip && !symmetric) {
+                        throughWalls(low + depth, low + 2.0 * depth);
                     }
                 }
             } else if (std::abs(dot3(cut.normal, up)) < 1e-6) {
