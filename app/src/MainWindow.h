@@ -232,7 +232,13 @@ private:
     void jointRows(const ctrl3d::core::Joint& joint);
     // Shows the assembly with these joint values without changing the
     // document; only the components that moved are touched in the view.
-    void previewJoints(const std::vector<ctrl3d::core::Joint>& joints);
+    // 'held' is for what the user moves by hand: with Stop at Collision on,
+    // the joints go only as far as nothing new is hit.
+    void previewJoints(std::vector<ctrl3d::core::Joint> joints, bool held = false);
+    std::vector<ctrl3d::geom::CollisionPair> collisionsAt(const std::vector<ctrl3d::core::Component>& now,
+                                                           bool everything = false);
+    std::vector<ctrl3d::core::Joint> clearOfCollision(const std::vector<ctrl3d::core::Joint>& from,
+                                                      std::vector<ctrl3d::core::Joint> to);
     void setJointValue(ctrl3d::core::JointId id, double value, bool commit);
     void playJoint(ctrl3d::core::JointId id);
     // Collisions: components that run into each other are shown red. While a
@@ -290,6 +296,7 @@ private:
     std::string m_collisionKey;  // the components the checker knows
     std::vector<ctrl3d::geom::CollisionPair> m_collisionShown;
     bool m_collisionCheck = true;
+    bool m_collisionStop = false;
     // An arm dragged by one of its links: the joints above it are solved so
     // that the grabbed point follows the cursor.
     ctrl3d::core::ComponentId m_reachTip = 0;

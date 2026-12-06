@@ -173,7 +173,7 @@ struct Pose {
 double motionSeconds(const std::vector<Pose>& poses);
 
 // The joints as they stand 'time' seconds into the motion: between two poses
-// every joint goes evenly from one value to the other. A joint a pose does
+// every joint goes from one value to the other, starting and ending gently. A joint a pose does
 // not mention keeps the value it has; values stay within the joint's limits.
 std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double time);
 
