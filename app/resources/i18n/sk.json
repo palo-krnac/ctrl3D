@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Skica: niektorá kóta alebo väzba je poškodená",
  "Sketch fully defined": "Skica je plne určená",
  "Sketch under defined: %1 free": "Skica nie je určená: voľné %1",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometria, ktorú držia kóty a väzby, je nakreslená tmavo; čo sa ešte môže hýbať, je modré. Okótuj ju od počiatku alebo od modelu, kým nič modré neostane."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "Geometria, ktorú držia kóty a väzby, je nakreslená tmavo; čo sa ešte môže hýbať, je modré. Okótuj ju od počiatku alebo od modelu, kým nič modré neostane.",
+ "Mate: a round face touches a flat face or another round face": "Väzba: oblá plocha sa dotýka rovnej plochy alebo inej oblej plochy",
+ "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Dotyčnica: klikni na oblú plochu (valček, čap, dieru) alebo na rovnú plochu, ktorej sa má dotýkať.",
+ "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Dotyčnica potrebuje aspoň jednu oblú plochu. Dve rovné plochy sa viažu väzbou Zhodné.",
+ "Touch from within (one inside the other)": "Dotyk zvnútra (jedna v druhej)"
 }

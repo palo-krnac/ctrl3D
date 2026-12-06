@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Vázlat: egy méret vagy kényszer hibás",
  "Sketch fully defined": "A vázlat teljesen határozott",
  "Sketch under defined: %1 free": "A vázlat alulhatározott: %1 szabad",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "A méretek és kényszerek által rögzített geometria sötét; ami még elmozdulhat, kék. Méretezze az origótól vagy a modelltől, amíg semmi sem marad kék."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "A méretek és kényszerek által rögzített geometria sötét; ami még elmozdulhat, kék. Méretezze az origótól vagy a modelltől, amíg semmi sem marad kék.",
+ "Mate: a round face touches a flat face or another round face": "Kényszer: egy hengeres lap érint egy sík lapot vagy egy másik hengeres lapot",
+ "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Érintő: kattintson egy hengeres lapra (görgő, csap, furat) vagy arra a sík lapra, amelyet érintenie kell.",
+ "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Az Érintőhöz legalább egy hengeres lap kell. Két sík lapot az Egybeeső kényszerrel lehet összekötni.",
+ "Touch from within (one inside the other)": "Érintés belülről (egyik a másikban)"
 }

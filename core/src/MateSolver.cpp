@@ -75,6 +75,36 @@ void residuals(const std::vector<Mate>& mates, const std::map<ComponentId, Trans
             for (int k = 0; k < 3; ++k) {
                 out.push_back(offset[k] - along * a.direction[k]);
             }
+        } else if (mate.type == Mate::Type::Tangent) {
+            const bool roundA = mate.a.kind == MateAnchor::Kind::Axis;
+            const bool roundB = mate.b.kind == MateAnchor::Kind::Axis;
+            if (roundA != roundB) {
+                // A round face on a flat one: its axis runs along the face,
+                // one radius out from it.
+                const World& flat = roundA ? b : a;
+                const World& round = roundA ? a : b;
+                const double radius = roundA ? mate.a.radius : mate.b.radius;
+                out.push_back(dot(round.direction, flat.direction) * reach);
+                out.push_back(dot(sub(round.point, flat.point), flat.direction) - radius);
+            } else {
+                // Two round faces: parallel axes, the radii apart, or their
+                // difference apart when one touches the other from within.
+                Vec3 side = cross(a.direction, {1, 0, 0});
+                if (dot(side, side) < 0.1) {
+                    side = cross(a.direction, {0, 1, 0});
+                }
+                side = unit(side);
+                const Vec3 other = cross(a.direction, side);
+                out.push_back(dot(b.direction, side) * reach);
+                out.push_back(dot(b.direction, other) * reach);
+                const Vec3 offset = sub(b.point, a.point);
+                const double along = dot(offset, a.direction);
+                const Vec3 across = {offset[0] - along * a.direction[0], offset[1] - along * a.direction[1],
+                                     offset[2] - along * a.direction[2]};
+                const double apart = mate.aligned ? std::abs(mate.a.radius - mate.b.radius)
+                                                  : mate.a.radius + mate.b.radius;
+                out.push_back(std::sqrt(dot(across, across)) - apart);
+            }
         } else if (mate.type == Mate::Type::Perpendicular || mate.type == Mate::Type::Angle) {
             // The cosine of the angle between the two directions.
             const double degrees = mate.type == Mate::Type::Angle ? mate.angle : 90.0;
@@ -200,7 +230,7 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
     };
     for (const Mate& mate : mates) {
         if (mate.suppressed || mate.type == Mate::Type::Concentric ||
-            mate.type == Mate::Type::Parallel) {
+            mate.type == Mate::Type::Parallel || mate.type == Mate::Type::Tangent) {
             continue;  // either way round will do
         }
         const auto pa = placements.find(mate.a.component);

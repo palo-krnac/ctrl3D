@@ -174,10 +174,14 @@ struct Server::Impl {
     }
 
     static json anchorJson(const core::MateAnchor& anchor) {
-        return {{"component", anchor.component},
-                {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
-                {"point", anchor.point},
-                {"direction", anchor.direction}};
+        json value = {{"component", anchor.component},
+                      {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
+                      {"point", anchor.point},
+                      {"direction", anchor.direction}};
+        if (anchor.radius > 0.0) {
+            value["radius"] = anchor.radius;
+        }
+        return value;
     }
 
     static json mateJson(const core::Mate& mate) {
@@ -212,6 +216,9 @@ struct Server::Impl {
             }
             anchor.point[i] = value["point"][i].get<double>();
             anchor.direction[i] = value["direction"][i].get<double>();
+        }
+        if (value.contains("radius") && value["radius"].is_number() && value["radius"].get<double>() > 0.0) {
+            anchor.radius = value["radius"].get<double>();
         }
         return anchor;
     }
@@ -1386,13 +1393,16 @@ struct Server::Impl {
             "'type' is Coincident (two flat faces in one plane, facing each other), Distance "
             "(the same, 'distance' mm apart), Concentric (two round faces on one axis), or one "
             "that only turns: Parallel, Perpendicular, or Angle ('angle' degrees between the two "
-            "directions, 0..180). Each "
+            "directions, 0..180). Tangent puts a round face on a flat one or against another "
+            "round one: a round side gives the point and direction of its axis and its 'radius', "
+            "a flat side gives no radius; 'aligned' with two round faces makes them touch from "
+            "within. Each "
             "side gives the component id and, in the component's own coordinates, a point and "
             "a direction: the outward normal of the flat face, or the direction of the axis. "
             "'aligned' makes flat faces look the same way. Fails when the mates cannot all "
             "hold. Undoable.",
             objectSchema({{"type", {{"type", "string"}, {"enum", {"Coincident", "Distance", "Concentric", "Parallel",
-                                                              "Perpendicular", "Angle"}}}},
+                                                              "Perpendicular", "Angle", "Tangent"}}}},
                           {"a", {{"type", "object"}}},
                           {"b", {{"type", "object"}}},
                           {"distance", {{"type", "number"}}},
@@ -1407,7 +1417,7 @@ struct Server::Impl {
                 core::Mate mate;
                 if (!core::mateTypeFromString(type, mate.type)) {
                     throw ParamError("'type' must be Coincident, Distance, Concentric, Parallel, "
-                                     "Perpendicular or Angle");
+                                     "Perpendicular, Angle or Tangent");
                 }
                 if (mate.type == core::Mate::Type::Angle) {
                     if (!args.contains("angle") || !args["angle"].is_number() ||
@@ -1423,6 +1433,16 @@ struct Server::Impl {
                 }
                 mate.a = readAnchor(args["a"], kind);
                 mate.b = readAnchor(args["b"], kind);
+                if (mate.type == core::Mate::Type::Tangent) {
+                    // A side with a radius is a round face, one without is flat.
+                    for (core::MateAnchor* side : {&mate.a, &mate.b}) {
+                        side->kind = side->radius > 0.0 ? core::MateAnchor::Kind::Axis
+                                                         : core::MateAnchor::Kind::Plane;
+                    }
+                    if (mate.a.radius <= 0.0 && mate.b.radius <= 0.0) {
+                        throw ParamError("Tangent needs a 'radius' on at least one side: the round face");
+                    }
+                }
                 if (mate.a.component == mate.b.component) {
                     throw ToolError("A mate needs two different components");
                 }

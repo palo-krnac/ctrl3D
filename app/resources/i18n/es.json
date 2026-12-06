@@ -516,5 +516,9 @@
  "Sketch: a dimension or relation is broken": "Croquis: una cota o relación está dañada",
  "Sketch fully defined": "Croquis completamente definido",
  "Sketch under defined: %1 free": "Croquis insuficientemente definido: %1 libres",
- "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometría que las cotas y relaciones mantienen en su sitio se dibuja oscura; lo que aún puede moverse es azul. Acótela desde el origen o desde el modelo hasta que no quede nada azul."
+ "Geometry that dimensions and relations hold in place is drawn dark; what can still move is blue. Dimension it from the origin or from the model until nothing is blue.": "La geometría que las cotas y relaciones mantienen en su sitio se dibuja oscura; lo que aún puede moverse es azul. Acótela desde el origen o desde el modelo hasta que no quede nada azul.",
+ "Mate: a round face touches a flat face or another round face": "Relación de posición: una cara redonda toca una cara plana u otra cara redonda",
+ "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Tangente: haga clic en una cara redonda (un rodillo, un pasador, un taladro) o en la cara plana que debe tocar.",
+ "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Tangente necesita al menos una cara redonda. Dos caras planas se relacionan con Coincidente.",
+ "Touch from within (one inside the other)": "Tocar desde dentro (una dentro de la otra)"
 }
