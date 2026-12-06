@@ -64,6 +64,8 @@ inline constexpr const char* kParamHoleType = "holeType";
 inline constexpr const char* kParamHeadDiameter = "headDiameter";
 inline constexpr const char* kParamHeadDepth = "headDepth";
 inline constexpr const char* kParamHeadAngle = "headAngle";
+// Rib: "thickness" of the wall, half to each side of the sketch plane;
+// "flip" = 1 fills to the other side of the sketched line first.
 inline constexpr const char* kParamRadius = "radius";      // Fillet
 inline constexpr const char* kParamDistance = "distance";  // Chamfer
 
@@ -89,6 +91,9 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature);
 //            with straight faces; "cut" = 1 removes the solid
 //   Hole     a bore, counterbore or countersink at every circle of its sketch
 //   Draft    tilts feature.faces by "angle" from the face "neutral"
+//   Rib      a wall "thickness" thick from the open line of its sketch to
+//            the body: the line is the free edge of the rib, which fills
+//            the space between it and the body, in the sketch plane
 //   Shell    param "thickness", feature.faces (the faces left open)
 //   Import   feature.path, a STEP file; becomes the body or is united with it
 //   Sketch   builds nothing; one tied to the body is brought up to date

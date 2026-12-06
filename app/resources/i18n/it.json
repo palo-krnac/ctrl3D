@@ -520,5 +520,14 @@
  "Mate: a round face touches a flat face or another round face": "Accoppiamento: una faccia tonda tocca una faccia piana o un'altra faccia tonda",
  "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Tangente: fai clic su una faccia tonda (un rullo, un perno, un foro) o sulla faccia piana che deve toccare.",
  "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Tangente richiede almeno una faccia tonda. Due facce piane si accoppiano con Coincidente.",
- "Touch from within (one inside the other)": "Tocca dall'interno (una dentro l'altra)"
+ "Touch from within (one inside the other)": "Tocca dall'interno (una dentro l'altra)",
+ "Rib": "Nervatura",
+ "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Una parete sottile dalla linea aperta di uno schizzo fino al corpo: disegna il bordo libero della nervatura, poi inserisci lo spessore",
+ "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Una nervatura richiede uno schizzo con una linea aperta (o una catena di linee): il bordo libero della nervatura, disegnato da una parete del corpo a un'altra.",
+ "Thickness (mm):": "Spessore (mm):",
+ "Fill to the other side of the line": "Riempi dall'altro lato della linea",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Questo è già determinato da altre quote e relazioni: la quota è stata aggiunta come quota guidata (tra parentesi), che mostra soltanto la dimensione.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Una quota guidata mostra soltanto la dimensione. Modifica le quote che la determinano, oppure deseleziona Guidata nel pannello Parametri.",
+ "Driven (only shows the size)": "Guidata (mostra solo la dimensione)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Altre quote e relazioni determinano già questa dimensione, quindi la quota resta guidata. Rimuovine prima una."
 }

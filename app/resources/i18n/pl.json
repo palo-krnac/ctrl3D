@@ -520,5 +520,14 @@
  "Mate: a round face touches a flat face or another round face": "Wiązanie: okrągła ściana dotyka płaskiej ściany lub innej okrągłej ściany",
  "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Styczność: kliknij okrągłą ścianę (rolkę, sworzeń, otwór) albo płaską ścianę, której ma dotykać.",
  "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Styczność wymaga co najmniej jednej okrągłej ściany. Dwie płaskie ściany wiąże się wiązaniem Wspólne.",
- "Touch from within (one inside the other)": "Styk od wewnątrz (jedna w drugiej)"
+ "Touch from within (one inside the other)": "Styk od wewnątrz (jedna w drugiej)",
+ "Rib": "Żebro",
+ "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Cienka ścianka od otwartej linii szkicu do bryły: narysuj swobodną krawędź żebra, a potem podaj jego grubość",
+ "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Żebro wymaga szkicu z jedną otwartą linią (lub łańcuchem linii): swobodną krawędzią żebra, narysowaną od jednej ściany bryły do drugiej.",
+ "Thickness (mm):": "Grubość (mm):",
+ "Fill to the other side of the line": "Wypełnij po drugiej stronie linii",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "To jest już określone przez inne wymiary i relacje: wymiar został dodany jako sterowany (w nawiasie), który tylko pokazuje rozmiar.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Wymiar sterowany tylko pokazuje rozmiar. Zmień wymiary, które go określają, albo odznacz Sterowany w panelu Parametry.",
+ "Driven (only shows the size)": "Sterowany (tylko pokazuje rozmiar)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "Inne wymiary i relacje już określają ten rozmiar, więc wymiar pozostaje sterowany. Najpierw usuń jeden z nich."
 }

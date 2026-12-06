@@ -62,6 +62,7 @@ std::string_view toString(FeatureType type) {
         case FeatureType::Sweep:   return "Sweep";
         case FeatureType::Loft:    return "Loft";
         case FeatureType::Draft:   return "Draft";
+        case FeatureType::Rib:     return "Rib";
         case FeatureType::Fillet:  return "Fillet";
         case FeatureType::Chamfer: return "Chamfer";
         case FeatureType::Import:  return "Import";
@@ -73,7 +74,7 @@ std::optional<FeatureType> featureTypeFromString(std::string_view text) {
     for (const FeatureType type :
          {FeatureType::Origin, FeatureType::Plane, FeatureType::Sketch, FeatureType::Extrude,
           FeatureType::Cut, FeatureType::Revolve, FeatureType::LinearPattern,
-          FeatureType::CircularPattern, FeatureType::Mirror, FeatureType::Shell, FeatureType::Hole, FeatureType::Sweep, FeatureType::Loft, FeatureType::Draft,
+          FeatureType::CircularPattern, FeatureType::Mirror, FeatureType::Shell, FeatureType::Hole, FeatureType::Sweep, FeatureType::Loft, FeatureType::Draft, FeatureType::Rib,
           FeatureType::Fillet, FeatureType::Chamfer,
           FeatureType::Import}) {
         if (toString(type) == text) {

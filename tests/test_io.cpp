@@ -276,10 +276,12 @@ TEST_CASE("the new dimension types survive a round trip through JSON") {
     aligned.b = {PointKind::LineEnd, 1};
     aligned.value = 70.7;
     feature.sketch->constraints.push_back(aligned);
+    feature.sketch->constraints.back().driven = true;  // the aligned distance only reports
+    feature.sketch->supportFace = 3;
     SketchConstraint fromEdge;
     fromEdge.type = ConstraintType::EdgeDistance;
     fromEdge.a = {PointKind::LineEnd, 1, {}};
-    fromEdge.b = {PointKind::Fixed, -1, {5.0, 80.0}};
+    fromEdge.b = {PointKind::Fixed, -1, {5.0, 80.0}, {ModelRef::Part::Edge, 7}};
     fromEdge.axis = {60.0, -2.5};
     fromEdge.value = 30.0;
     feature.sketch->constraints.push_back(fromEdge);
@@ -295,6 +297,11 @@ TEST_CASE("the new dimension types survive a round trip through JSON") {
     CHECK(sketch.constraints[3].b.at.y == 80.0);
     CHECK(sketch.constraints[3].axis.x == 60.0);
     CHECK(sketch.constraints[3].axis.y == -2.5);
+    CHECK(sketch.constraints[2].driven);
+    CHECK_FALSE(sketch.constraints[0].driven);
+    CHECK(sketch.supportFace == 3);
+    CHECK(sketch.constraints[3].b.model.part == ModelRef::Part::Edge);
+    CHECK(sketch.constraints[3].b.model.edge == 7);
     CHECK(sketch.constraints[0].type == ConstraintType::Angle);
     CHECK(sketch.constraints[0].entity2 == 1);
     CHECK(sketch.constraints[0].sector == 1);

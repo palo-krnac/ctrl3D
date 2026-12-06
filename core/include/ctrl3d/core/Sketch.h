@@ -112,6 +112,10 @@ struct SketchConstraint {
     // the direction of the first line round, bit 1 that of the second; the
     // angle is measured between the two directions.
     int sector = 0;
+    // Dimensions only: a driven dimension holds nothing. It shows what the
+    // geometry measures there, for a place the other dimensions and
+    // relations already settle; its value is kept up to date by solve().
+    bool driven = false;
     // EdgeDistance and EdgeAngle only: the edge of the model as a vector
     // from its start (point b) to its end, in sketch coordinates.
     Point2 axis;
@@ -242,6 +246,14 @@ int angleSector(const SketchLine& first, const SketchLine& second, const Point2&
 // constraint or an index out of range.
 bool angleLines(const Sketch& sketch, const SketchConstraint& dimension, SketchLine& first,
                 SketchLine& second);
+
+// Sets the value of every driven dimension to what the geometry measures.
+void updateDriven(Sketch& sketch);
+
+// Whether a dimension about to be added would take any freedom away from the
+// sketch. False for one that only repeats what the others already settle
+// (or contradicts them): such a dimension is best added as a driven one.
+bool takesFreedom(const Sketch& sketch, const SketchConstraint& dimension);
 
 // Scales the whole sketch about its origin: geometry, the values of its
 // length dimensions and where their texts sit. Angles stay as they are.

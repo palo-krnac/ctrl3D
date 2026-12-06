@@ -520,5 +520,14 @@
  "Mate: a round face touches a flat face or another round face": "Contrainte : une face ronde touche une face plane ou une autre face ronde",
  "Tangent: click a round face (a roller, a pin, a hole) or the flat face it should touch.": "Tangente : cliquez sur une face ronde (un rouleau, un axe, un perçage) ou sur la face plane qu'elle doit toucher.",
  "Tangent needs at least one round face. Two flat faces are mated with Coincident.": "Tangente nécessite au moins une face ronde. Deux faces planes se contraignent avec Coïncidente.",
- "Touch from within (one inside the other)": "Toucher de l'intérieur (l'une dans l'autre)"
+ "Touch from within (one inside the other)": "Toucher de l'intérieur (l'une dans l'autre)",
+ "Rib": "Nervure",
+ "A thin wall from the open line of a sketch to the body: draw the free edge of the rib, then enter its thickness": "Une paroi mince depuis la ligne ouverte d'une esquisse jusqu'au corps : dessinez le bord libre de la nervure, puis saisissez son épaisseur",
+ "A rib needs a sketch with one open line (or chain of lines): the free edge of the rib, drawn from one wall of the body to another.": "Une nervure a besoin d'une esquisse avec une ligne ouverte (ou une chaîne de lignes) : le bord libre de la nervure, dessiné d'une paroi du corps à une autre.",
+ "Thickness (mm):": "Épaisseur (mm) :",
+ "Fill to the other side of the line": "Remplir de l'autre côté de la ligne",
+ "This is already settled by other dimensions and relations: the dimension was added as a driven one (in brackets), which only shows the size.": "Ceci est déjà fixé par d'autres cotes et relations : la cote a été ajoutée comme cote pilotée (entre parenthèses), qui ne fait qu'afficher la taille.",
+ "A driven dimension only shows the size. Change the dimensions that drive it, or untick Driven in the Parameters panel.": "Une cote pilotée ne fait qu'afficher la taille. Modifiez les cotes qui la déterminent, ou décochez Pilotée dans le panneau Paramètres.",
+ "Driven (only shows the size)": "Pilotée (affiche seulement la taille)",
+ "Other dimensions and relations already settle this size, so the dimension stays driven. Remove one of them first.": "D'autres cotes et relations fixent déjà cette taille, la cote reste donc pilotée. Supprimez d'abord l'une d'elles."
 }

@@ -28,6 +28,7 @@ enum class FeatureType {
     Sweep,
     Loft,
     Draft,
+    Rib,
     Fillet,
     Chamfer,
     Import,
