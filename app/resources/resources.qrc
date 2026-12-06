@@ -43,6 +43,7 @@
     <file alias="layout-grid.svg">icons/layout-grid.svg</file>
     <file alias="check.svg">icons/check.svg</file>
     <file alias="copy.svg">icons/copy.svg</file>
+    <file alias="rib.svg">icons/rib.svg</file>
     <file alias="x.svg">icons/x.svg</file>
     <file alias="file-export.svg">icons/file-export.svg</file>
     <file alias="file.svg">icons/file.svg</file>
