@@ -283,6 +283,14 @@ void Viewport::setMarkedFaces(std::vector<int> faces) {
     }
 }
 
+void Viewport::setMarkColor(const QColor& color) {
+    const quint32 value = color.isValid() ? (color.rgb() | 0xFF000000u) : 0;
+    if (value != m_markColor) {
+        m_markColor = value;
+        invalidate();
+    }
+}
+
 void Viewport::setSketchBody(ctrl3d::geom::Mesh body) {
     m_sketchBody = std::move(body);
 }
@@ -1902,6 +1910,9 @@ void Viewport::renderFrame() {
     m_frame.reset(static_cast<int>(width() * factor), static_cast<int>(height() * factor),
                   style.background);
     const ctrl3d::view::Camera cam = camera(factor);
+    if (m_markColor != 0) {
+        style.markedFace = m_markColor;
+    }
     ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame, m_markedFaces);
     if (m_gpu) {
         m_edgeLines.clear();
@@ -2046,7 +2057,7 @@ void Viewport::uploadMesh() {
     const bool dark = Theme::mode() == Theme::Mode::Dark;
     const bool sameBody = m_uploaded.meshVersion == m_meshVersion && m_uploaded.dark == dark;
     if (sameBody && m_movedRanges.empty() && m_uploaded.selectedFace == m_selectedFace &&
-        m_uploaded.markedFaces == m_markedFaces) {
+        m_uploaded.markedFaces == m_markedFaces && m_uploaded.markColor == m_markColor) {
         return;
     }
     const std::uint32_t solidDark = dark ? 0xFF4A4A4A : 0xFF7A7A7A;
@@ -2080,8 +2091,12 @@ void Viewport::uploadMesh() {
             lightColor = own | 0xFF000000u;
         }
         if (tint > 0.0f) {
-            darkColor = mixColor(darkColor, selection, tint);
-            lightColor = mixColor(lightColor, selection, tint);
+            // The picked face keeps the selection colour; marked ones may have their own.
+            const std::uint32_t with =
+                m_markColor != 0 && static_cast<int>(face) != m_selectedFace ? m_markColor : selection;
+            const float share = with == selection ? tint : 0.6f;
+            darkColor = mixColor(darkColor, with, share);
+            lightColor = mixColor(lightColor, with, share);
         }
         for (int corner = 0; corner < 3; ++corner) {
             const std::size_t v = static_cast<std::size_t>(m_mesh.indices[t * 3 + corner]) * 3;
@@ -2280,6 +2295,7 @@ void Viewport::uploadMesh() {
     m_uploaded.meshVersion = m_meshVersion;
     m_uploaded.selectedFace = m_selectedFace;
     m_uploaded.markedFaces = m_markedFaces;
+    m_uploaded.markColor = m_markColor;
     m_uploaded.dark = dark;
 }
 
