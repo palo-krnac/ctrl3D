@@ -115,6 +115,9 @@ public:
     void transformMeshRange(const MeshRange& range, const std::array<double, 12>& placement);
     // Faces to tint, for the feature chosen in the tree.
     void setMarkedFaces(std::vector<int> faces);
+    // The colour the marked faces are tinted with; an invalid colour is the
+    // usual one, that of the selection.
+    void setMarkColor(const QColor& color);
     void refreshIcons();
 
     void setStandardView(StandardView view);
@@ -290,6 +293,7 @@ private:
     QImage m_image;            // the rendered 3D picture at widget size
     std::vector<float> m_edgeLines;  // visible model edges, widget pixels, x1 y1 x2 y2
     std::vector<int> m_markedFaces;
+    quint32 m_markColor = 0;  // 0xFFRRGGBB, or 0 for the selection colour
     std::vector<ctrl3d::core::Point2> m_modelPoints;
     // Straight edges of the model as they fall on the sketch plane: the
     // dimension tool measures from them.
@@ -337,6 +341,7 @@ private:
         quint64 meshVersion = 0;
         int selectedFace = -2;
         std::vector<int> markedFaces;
+        quint32 markColor = 0;
         bool dark = false;
     };
     Uploaded m_uploaded;

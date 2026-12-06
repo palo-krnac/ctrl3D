@@ -765,5 +765,16 @@
  "Replace the values of this pose with where the joints stand now.": "A póz értékeit a csuklók mostani állására cseréli.",
  "%1 (%2 s)": "%1 (%2 s)",
  "%1: %2 %3": "%1: %2 %3",
- "°": "°"
+ "°": "°",
+ "Collisions": "Ütközések",
+ "While joints move, show red the components that run into each other. Turn it off if a large assembly moves slowly.": "A csuklók mozgatásakor pirossal mutatja az egymásba ütköző komponenseket. Kapcsolja ki, ha egy nagy összeállítás lassan mozog.",
+ "Interference": "Áthatás",
+ "Finds the components of the assembly that run into each other and shows them red": "Megkeresi az összeállítás egymásba hatoló komponenseit, és pirossal mutatja őket",
+ "No collision.": "Nincs ütközés.",
+ "Collision: %1 – %2": "Ütközés: %1 – %2",
+ "Collision: %1 – %2 and %3 more": "Ütközés: %1 – %2 és még %3",
+ "Interference is checked in an assembly.": "Az áthatás összeállításban ellenőrizhető.",
+ "No components run into each other.": "Egyetlen komponens sem hatol másikba.",
+ "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Egymásba hatoló komponensek (pirossal): %1.\n\n%2\n\nA csak érintkező lapok és az illeszkedő hengeres felületek nem számítanak.",
+ "%1 – %2": "%1 – %2"
 }

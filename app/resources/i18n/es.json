@@ -765,5 +765,16 @@
  "Replace the values of this pose with where the joints stand now.": "Sustituye los valores de esta pose por la posición actual de las articulaciones.",
  "%1 (%2 s)": "%1 (%2 s)",
  "%1: %2 %3": "%1: %2 %3",
- "°": "°"
+ "°": "°",
+ "Collisions": "Colisiones",
+ "While joints move, show red the components that run into each other. Turn it off if a large assembly moves slowly.": "Al mover las articulaciones, muestra en rojo los componentes que chocan entre sí. Desactívelo si un ensamblaje grande se mueve despacio.",
+ "Interference": "Interferencia",
+ "Finds the components of the assembly that run into each other and shows them red": "Busca los componentes del ensamblaje que se atraviesan y los muestra en rojo",
+ "No collision.": "Sin colisión.",
+ "Collision: %1 – %2": "Colisión: %1 – %2",
+ "Collision: %1 – %2 and %3 more": "Colisión: %1 – %2 y %3 más",
+ "Interference is checked in an assembly.": "La interferencia se comprueba en un ensamblaje.",
+ "No components run into each other.": "Ningún componente atraviesa a otro.",
+ "Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch and round faces that fit are not counted.": "Componentes que se atraviesan (en rojo): %1.\n\n%2\n\nLas caras que solo se tocan y las caras redondas que encajan no se cuentan.",
+ "%1 – %2": "%1 – %2"
 }

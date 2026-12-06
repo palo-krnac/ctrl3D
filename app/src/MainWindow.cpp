@@ -559,6 +559,25 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Play the motion through the saved poses, from the first to the last. "
                       "Press again to stop."),
                    [this] { playMotion(); });
+    assembly->addSeparator();
+    {
+        QAction* collisions = makeAction(QStringLiteral("assembly-collisions"), "collision", tr("Collisions"),
+                                         tr("While joints move, show red the components that run into each "
+                                            "other. Turn it off if a large assembly moves slowly."));
+        collisions->setCheckable(true);
+        m_collisionCheck = QSettings().value(QStringLiteral("motion/collisions"), true).toBool();
+        collisions->setChecked(m_collisionCheck);
+        connect(collisions, &QAction::toggled, this, [this](bool on) {
+            m_collisionCheck = on;
+            QSettings().setValue(QStringLiteral("motion/collisions"), on);
+            if (isAssembly()) {
+                const std::vector<ctrl3d::core::Component>& shown =
+                    m_jointShown.empty() ? m_document.components() : m_jointShown;
+                checkCollisions(shown, shown);
+            }
+        });
+        assembly->addAction(collisions);
+    }
     assembly = assemblyBar;
     assembly->addSeparator();
     assemblyAction("hide-show", "eye", tr("Hide / Show"), tr("Hide the selected "
@@ -646,6 +665,11 @@ QWidget* MainWindow::buildRibbon() {
         statusBar()->showMessage(text);
     });
     evaluate->addAction(mass);
+    QAction* interference = makeAction("interference", "collision", tr("Interference"),
+                                       tr("Finds the components of the assembly that run into each other and "
+                                          "shows them red"));
+    connect(interference, &QAction::triggered, this, &MainWindow::showInterference);
+    evaluate->addAction(interference);
     QAction* driveSizing = makeAction("drive-sizing", "drive-sizing", tr("Drive Sizing"),
                                       tr("Works out the torque and speed a load asks for and lists the motors "
                                          "and gearboxes of the library that can drive it"));
@@ -1757,6 +1781,113 @@ void MainWindow::refreshAll(bool fit) {
     updateTitle();
 }
 
+// The faces tinted in an assembly: red those of components that collide,
+// otherwise in the selection colour those of the components chosen in the tree.
+void MainWindow::markFaces() {
+    std::vector<ctrl3d::core::ComponentId> chosen;
+    for (const ctrl3d::geom::CollisionPair& pair : m_collisionShown) {
+        chosen.push_back(pair.a);
+        chosen.push_back(pair.b);
+    }
+    const bool colliding = !chosen.empty();
+    if (!colliding) {
+        chosen = selectedComponents();
+    }
+    std::vector<int> faces;
+    if (!chosen.empty()) {
+        for (std::size_t face = 0; face < m_faceComponent.size(); ++face) {
+            if (std::find(chosen.begin(), chosen.end(), m_faceComponent[face]) != chosen.end()) {
+                faces.push_back(static_cast<int>(face));
+            }
+        }
+    }
+    m_viewport->setMarkColor(colliding ? QColor(0xE0, 0x30, 0x30) : QColor());
+    m_viewport->setMarkedFaces(std::move(faces));
+}
+
+void MainWindow::showCollisions(std::vector<ctrl3d::geom::CollisionPair> pairs) {
+    if (pairs == m_collisionShown) {
+        return;
+    }
+    const bool had = !m_collisionShown.empty();
+    m_collisionShown = std::move(pairs);
+    markFaces();
+    if (m_collisionShown.empty()) {
+        if (had) {
+            statusBar()->showMessage(tr("No collision."), 3000);
+        }
+        return;
+    }
+    const auto nameOf = [&](ctrl3d::core::ComponentId id) {
+        const ctrl3d::core::Component* component = m_document.findComponent(id);
+        return component != nullptr ? QString::fromStdString(component->name) : tr("?");
+    };
+    const ctrl3d::geom::CollisionPair& first = m_collisionShown.front();
+    statusBar()->showMessage(m_collisionShown.size() == 1
+                                 ? tr("Collision: %1 – %2").arg(nameOf(first.a), nameOf(first.b))
+                                 : tr("Collision: %1 – %2 and %3 more")
+                                       .arg(nameOf(first.a), nameOf(first.b))
+                                       .arg(m_collisionShown.size() - 1));
+}
+
+void MainWindow::checkCollisions(const std::vector<ctrl3d::core::Component>& now,
+                                 const std::vector<ctrl3d::core::Component>& shown, bool everything) {
+    if (!isAssembly() || (!everything && (!m_collisionCheck || m_document.joints().empty()))) {
+        showCollisions({});
+        return;
+    }
+    // Another assembly, or other components in this one: start afresh.
+    std::string key;
+    for (const ctrl3d::core::Component& component : m_document.components()) {
+        key += std::to_string(component.id) + ':' + component.path + (component.hidden ? "-;" : "+;");
+    }
+    if (key != m_collisionKey) {
+        m_collisionKey = std::move(key);
+        m_collisions.clear();
+    }
+    // What a joint moves is checked against everything but the component
+    // it turns or slides on: those two are made to fit.
+    std::vector<ctrl3d::core::ComponentId> movers;
+    std::vector<ctrl3d::geom::CollisionPair> fitted;
+    if (!everything) {
+        for (const ctrl3d::core::Joint& joint : m_document.joints()) {
+            movers.push_back(joint.moving);
+            fitted.push_back({joint.base, joint.moving});
+        }
+    }
+    showCollisions(m_collisions.check(m_viewport->mesh(), m_assemblyParts, shown, now, movers, fitted,
+                                      m_settings.meshQuality().relativeDeflection));
+}
+
+// Evaluate > Interference: every pair of components that run into each other, as they stand.
+void MainWindow::showInterference() {
+    if (!isAssembly()) {
+        statusBar()->showMessage(tr("Interference is checked in an assembly."), 5000);
+        return;
+    }
+    stopJointPlay();
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    checkCollisions(m_document.components(), m_document.components(), true);
+    QApplication::restoreOverrideCursor();
+    if (m_collisionShown.empty()) {
+        QMessageBox::information(this, tr("Interference"), tr("No components run into each other."));
+        return;
+    }
+    QStringList lines;
+    for (const ctrl3d::geom::CollisionPair& pair : m_collisionShown) {
+        const ctrl3d::core::Component* a = m_document.findComponent(pair.a);
+        const ctrl3d::core::Component* b = m_document.findComponent(pair.b);
+        if (a != nullptr && b != nullptr) {
+            lines << tr("%1 – %2").arg(QString::fromStdString(a->name), QString::fromStdString(b->name));
+        }
+    }
+    QMessageBox::information(this, tr("Interference"),
+                             tr("Components that run into each other (shown red): %1.\n\n%2\n\nFaces that only touch "
+                                "and round faces that fit are not counted.")
+                                 .arg(lines.size())
+                                 .arg(lines.join(QLatin1Char('\n'))));
+}
+
 void MainWindow::rebuildModel(bool fit) {
     if (isAssembly()) {
         if (!m_assemblyBuilder) {
@@ -1790,6 +1921,8 @@ void MainWindow::rebuildModel(bool fit) {
         m_assemblyMass = built.massGrams;
         m_viewport->setEdgePicking(false);
         m_viewport->setMesh(std::move(built.mesh), fit);
+        // What the joints carry may stand in something as the document has it.
+        checkCollisions(m_document.components(), m_document.components());
         if (!built.errors.empty()) {
             statusBar()->showMessage(
                 tr("Assembly: %1").arg(QString::fromStdString(built.errors.front())), 8000);
@@ -1798,6 +1931,8 @@ void MainWindow::rebuildModel(bool fit) {
     }
     m_faceComponent.clear();
     m_assemblyParts.clear();
+    m_collisionShown.clear();
+    m_viewport->setMarkColor(QColor());
     m_viewport->setEdgePicking(true);
     // The body after every feature is kept, so that a change builds only
     // from the feature it touched.
@@ -1841,16 +1976,7 @@ void MainWindow::updateSketchView() {
         m_viewport->setReferencePlanes({});
         m_viewport->setBasePlanesVisible(!m_settings.hidePlanes || m_document.components().empty());
         updateSketchState();
-        const std::vector<ctrl3d::core::ComponentId> chosen = selectedComponents();
-        std::vector<int> faces;
-        if (!chosen.empty()) {
-            for (std::size_t face = 0; face < m_faceComponent.size(); ++face) {
-                if (std::find(chosen.begin(), chosen.end(), m_faceComponent[face]) != chosen.end()) {
-                    faces.push_back(static_cast<int>(face));
-                }
-            }
-        }
-        m_viewport->setMarkedFaces(std::move(faces));
+        markFaces();
         return;
     }
     const std::vector<FeatureId> selected = selectedFeatures();
@@ -3397,6 +3523,7 @@ void MainWindow::previewJoints(const std::vector<ctrl3d::core::Joint>& joints) {
     ctrl3d::core::applyJoints(components, joints);
     showComponents(components, m_jointShown);
     m_jointPreview = joints;
+    checkCollisions(m_jointShown, m_jointShown);
 }
 
 void MainWindow::setJointValue(ctrl3d::core::JointId id, double value, bool commit) {
