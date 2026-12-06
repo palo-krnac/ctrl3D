@@ -198,6 +198,25 @@ private:
     std::vector<Mate> m_mates;
     std::vector<Component> m_oldComponents;
     std::vector<Mate> m_oldMates;
+    std::vector<Joint> m_oldJoints;  // a removed component takes its joints along
+    std::string m_name;
+};
+
+// Replaces the joints of an assembly (a new joint, a new value or limits, one
+// removed); the components they carry move with them.
+class SetJointsCommand final : public Command {
+public:
+    explicit SetJointsCommand(std::vector<Joint> joints, std::string name = "Change joints")
+        : m_joints(std::move(joints)), m_name(std::move(name)) {}
+
+    std::string name() const override { return m_name; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    std::vector<Joint> m_joints;
+    std::vector<Joint> m_oldJoints;
+    std::vector<Component> m_oldComponents;
     std::string m_name;
 };
 

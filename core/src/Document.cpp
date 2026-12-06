@@ -245,9 +245,62 @@ bool Document::setAssembly(std::vector<Component> components, std::vector<Mate> 
             mate.name = toString(mate.type) + std::to_string(mate.id);
         }
     }
-    if (!(components == m_components) || !(mates == m_mates)) {
+    // Joints of components that are gone go with them; the rest carry
+    // their components to where the bases now are.
+    std::vector<Joint> joints = m_joints;
+    std::erase_if(joints, [&](const Joint& joint) {
+        const auto has = [&](ComponentId id) {
+            return std::any_of(components.begin(), components.end(), [&](const Component& c) { return c.id == id; });
+        };
+        return !has(joint.base) || !has(joint.moving);
+    });
+    applyJoints(components, joints);
+    if (!(components == m_components) || !(mates == m_mates) || !(joints == m_joints)) {
         m_components = std::move(components);
         m_mates = std::move(mates);
+        m_joints = std::move(joints);
+        m_modified = true;
+    }
+    return true;
+}
+
+const Joint* Document::findJoint(JointId id) const {
+    for (const Joint& joint : m_joints) {
+        if (joint.id == id) {
+            return &joint;
+        }
+    }
+    return nullptr;
+}
+
+bool Document::setJoints(std::vector<Joint> joints) {
+    for (std::size_t i = 0; i < joints.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if ((joints[i].id != 0 && joints[i].id == joints[j].id) || joints[i].moving == joints[j].moving) {
+                return false;
+            }
+        }
+    }
+    std::erase_if(joints, [&](const Joint& joint) {
+        return findComponent(joint.base) == nullptr || findComponent(joint.moving) == nullptr;
+    });
+    for (const Joint& joint : joints) {
+        m_nextJointId = std::max(m_nextJointId, joint.id + 1);
+    }
+    for (Joint& joint : joints) {
+        if (joint.id == 0) {
+            joint.id = m_nextJointId++;
+        }
+        if (joint.name.empty()) {
+            joint.name = toString(joint.type) + std::to_string(joint.id);
+        }
+        joint.value = std::clamp(joint.value, std::min(joint.low, joint.high), std::max(joint.low, joint.high));
+    }
+    std::vector<Component> components = m_components;
+    applyJoints(components, joints);
+    if (!(joints == m_joints) || !(components == m_components)) {
+        m_joints = std::move(joints);
+        m_components = std::move(components);
         m_modified = true;
     }
     return true;

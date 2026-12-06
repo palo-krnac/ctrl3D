@@ -235,6 +235,7 @@ void SetComponentCommand::undo(Document& document) {
 bool SetAssemblyCommand::redo(Document& document) {
     m_oldComponents = document.components();
     m_oldMates = document.mates();
+    m_oldJoints = document.joints();
     if (!document.setAssembly(m_components, m_mates)) {
         return false;
     }
@@ -246,6 +247,24 @@ bool SetAssemblyCommand::redo(Document& document) {
 
 void SetAssemblyCommand::undo(Document& document) {
     document.setAssembly(m_oldComponents, m_oldMates);
+    if (!(document.joints() == m_oldJoints)) {
+        document.setJoints(m_oldJoints);
+    }
+}
+
+bool SetJointsCommand::redo(Document& document) {
+    m_oldJoints = document.joints();
+    m_oldComponents = document.components();
+    if (!document.setJoints(m_joints)) {
+        return false;
+    }
+    m_joints = document.joints();
+    return true;
+}
+
+void SetJointsCommand::undo(Document& document) {
+    document.setJoints(m_oldJoints);
+    document.setAssembly(m_oldComponents, document.mates());
 }
 
 bool SetAppearanceCommand::redo(Document& document) {

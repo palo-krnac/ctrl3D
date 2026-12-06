@@ -439,6 +439,25 @@ std::string toJson(const Document& document) {
         if (!mates.empty()) {
             root["mates"] = std::move(mates);
         }
+        json joints = json::array();
+        for (const core::Joint& joint : document.joints()) {
+            json item = json::object();
+            item["id"] = joint.id;
+            item["name"] = joint.name;
+            item["type"] = core::toString(joint.type);
+            item["base"] = joint.base;
+            item["moving"] = joint.moving;
+            item["point"] = joint.point;
+            item["direction"] = joint.direction;
+            item["rest"] = joint.rest.m;
+            item["value"] = joint.value;
+            item["low"] = joint.low;
+            item["high"] = joint.high;
+            joints.push_back(std::move(item));
+        }
+        if (!joints.empty()) {
+            root["joints"] = std::move(joints);
+        }
     }
     const core::Appearance& appearance = document.appearance();
     if (!appearance.material.empty() || appearance.color != 0) {
@@ -546,6 +565,28 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
             }
             if (!loaded.setAssembly(std::move(components), std::move(mates))) {
                 throw FormatError("two components or two mates share an id");
+            }
+            std::vector<core::Joint> joints;
+            for (const json& item : root.value("joints", json::array())) {
+                core::Joint joint;
+                joint.id = item.at("id").get<core::JointId>();
+                joint.name = item.value("name", std::string());
+                const std::string kind = item.value("type", std::string("Revolute"));
+                if (!core::jointTypeFromString(kind, joint.type)) {
+                    throw FormatError("unknown joint type '" + kind + "'");
+                }
+                joint.base = item.at("base").get<core::ComponentId>();
+                joint.moving = item.at("moving").get<core::ComponentId>();
+                joint.point = item.at("point").get<std::array<double, 3>>();
+                joint.direction = item.at("direction").get<std::array<double, 3>>();
+                joint.rest.m = item.at("rest").get<std::array<double, 12>>();
+                joint.value = item.value("value", 0.0);
+                joint.low = item.value("low", -180.0);
+                joint.high = item.value("high", 180.0);
+                joints.push_back(std::move(joint));
+            }
+            if (!loaded.setJoints(std::move(joints))) {
+                throw FormatError("two joints share an id or move the same component");
             }
         }
         if (root.contains("appearance") && root.at("appearance").is_object()) {
