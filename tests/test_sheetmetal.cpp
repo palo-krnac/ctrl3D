@@ -1253,3 +1253,68 @@ TEST_CASE("A relief beside the end of a flush wall is cut out of the flat sheet"
         CHECK(span(*kernel, result.shape, 0) == Approx(100.0).margin(1e-3));
     }
 }
+
+TEST_CASE("A bent body without a base flange unfolds like the sheet it is", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    // A tray made the usual way, then taken as a bare body, as an imported part would be.
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature holeSketch;
+    holeSketch.type = FeatureType::Sketch;
+    holeSketch.sketch = Sketch{};
+    holeSketch.sketch->circles.push_back({{30.0, 30.0}, 8.0});
+    const FeatureId holeId = doc.addFeature(holeSketch);
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature hole;
+    hole.type = FeatureType::Cut;
+    hole.sketches = {holeId};
+    hole.params = {{"depth", 10.0}, {"through", 1.0}};
+    doc.addFeature(hole);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0}};
+    const FeatureId wallId = doc.addFeature(wall);
+    wall.params = {{"ax", 0.0}, {"ay", 60.0}, {"bx", 0.0}, {"by", 0.0}, {"height", 20.0}, {"radius", 3.0}, {"side", 0.0}};
+    doc.addFeature(wall);
+    // A lip on the first wall: a bend beyond a bend.
+    wall.params = {{"parent", static_cast<double>(wallId)}, {"height", 12.0}, {"radius", 3.0}};
+    doc.addFeature(wall);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(built.errors.empty());
+    const auto own = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(own);
+
+    std::string reason;
+    const auto unfolded = kernel->unfoldSheet(built.shape, 0.5, reason);
+    INFO(reason);
+    REQUIRE(unfolded);
+    CHECK(unfolded->thickness == Approx(2.0));
+    CHECK(unfolded->drawing.bendLines.size() == 3);
+    CHECK(unfolded->drawing.bends.size() == 3);
+    CHECK_FALSE(unfolded->drawing.overlapping);
+    REQUIRE(unfolded->drawing.outlines.size() == 2);
+    CHECK(unfolded->drawing.outlines[1].isCircle);
+    CHECK(unfolded->drawing.outlines[1].radius == Approx(8.0));
+    // The same sheet as the part's own flat pattern: the same area, the same bends.
+    CHECK(area(unfolded->drawing.outlines[0]) == Approx(area(own->outlines[0])).epsilon(1e-6));
+    for (const auto& bend : unfolded->drawing.bends) {
+        CHECK(bend.angle == Approx(90.0));
+        CHECK(bend.radius == Approx(3.0));
+    }
+    // One wall goes down: seen from one face, two bends go one way and one the other.
+    int up = 0;
+    for (const auto& bend : unfolded->drawing.bends) {
+        up += bend.up ? 1 : 0;
+    }
+    CHECK((up == 1 || up == 2));
+
+    // A block is no sheet.
+    CHECK_FALSE(kernel->unfoldSheet(kernel->makeBox(10, 20, 30), 0.44, reason));
+}

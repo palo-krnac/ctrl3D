@@ -1415,10 +1415,12 @@ struct Server::Impl {
 
         add("flat_pattern",
             "Shows the sheet of the base flange rolled out flat ('flat' true, the default) or "
-            "bent again ('flat' false). Adds a FlatPattern feature at the end of the tree the "
+            "bent again ('flat' false). A part without a base flange (an imported STEP body, say) is "
+            "unfolded from its shape when it is one sheet of even thickness bent along straight lines "
+            "with a radius; 'k_factor' (0.44 by default) then places its neutral layer. Adds a FlatPattern feature at the end of the tree the "
             "first time and suppresses or unsuppresses it afterwards. Cuts and holes made "
             "square through a flat face are unfolded with the sheet. Undoable.",
-            objectSchema({{"flat", {{"type", "boolean"}}}}),
+            objectSchema({{"flat", {{"type", "boolean"}}}, {"k_factor", {{"type", "number"}}}}),
             [this](const json& args) {
                 const bool flat = !args.contains("flat") || !args["flat"].is_boolean() ||
                                   args["flat"].get<bool>();
@@ -1430,10 +1432,18 @@ struct Server::Impl {
                 }
                 if (id == 0) {
                     std::string error;
-                    if (!geom::flatPatternOf(document, &error)) {
+                    if (args.contains("k_factor") && args["k_factor"].is_number() &&
+                        (args["k_factor"].get<double>() < 0.0 || args["k_factor"].get<double>() > 1.0)) {
+                        throw ParamError("'k_factor' is between 0 and 1");
+                    }
+                    if (!geom::flatSheetOf(*kernel, document, &error)) {
                         throw ToolError("There is nothing to unfold: " + error);
                     }
-                    id = addAndReport(std::make_unique<core::AddFeatureCommand>(FeatureType::FlatPattern));
+                    std::map<std::string, double> params;
+                    if (args.contains("k_factor") && args["k_factor"].is_number()) {
+                        params[geom::kParamKFactor] = args["k_factor"].get<double>();
+                    }
+                    id = addAndReport(std::make_unique<core::AddFeatureCommand>(FeatureType::FlatPattern, "", std::move(params)));
                     if (!flat) {
                         history.execute(document, std::make_unique<core::SuppressFeatureCommand>(id, true));
                     }
@@ -1460,10 +1470,11 @@ struct Server::Impl {
                 }
                 const std::string path = args["path"].get<std::string>();
                 std::string error;
-                const auto drawing = geom::flatPatternOf(document, &error);
-                if (!drawing) {
+                const auto sheet = geom::flatSheetOf(*kernel, document, &error);
+                if (!sheet) {
                     throw ToolError("There is no flat pattern to export: " + error);
                 }
+                const core::FlatDrawing* drawing = &sheet->drawing;
                 if (!io::writeDxf(*drawing, path)) {
                     throw ToolError("Writing the DXF file failed: " + path);
                 }
