@@ -71,8 +71,19 @@ struct FlatDrawing {
         double angle = 0.0;
         double radius = 0.0;
         bool up = true;
+        // A further piece of the bend listed before it: one bend that a slot
+        // cuts in two has two lines.
+        bool part = false;
     };
     std::vector<Bend> bends;
+    // How many bends there are, pieces of one bend counted once.
+    std::size_t bendCount() const {
+        std::size_t count = bendLines.size();
+        for (std::size_t i = 0; i < bends.size() && i < bendLines.size(); ++i) {
+            count -= bends[i].part ? 1 : 0;
+        }
+        return count;
+    }
     // True when strips of the flat sheet lie over each other: it cannot be
     // cut from one piece as drawn.
     bool overlapping = false;

@@ -101,7 +101,7 @@ std::string dxfText(const core::FlatDrawing& drawing) {
     for (std::size_t i = 0; i < drawing.bendLines.size(); ++i) {
         const auto& bend = drawing.bendLines[i];
         out.line("BEND", bend[0], bend[1]);
-        if (i < drawing.bends.size()) {
+        if (i < drawing.bends.size() && !drawing.bends[i].part) {
             // Beside the middle of the line: which way, how far, how tight.
             const core::FlatDrawing::Bend& note = drawing.bends[i];
             char text[64];

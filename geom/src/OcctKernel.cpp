@@ -1147,22 +1147,102 @@ public:
                         out.Normalize();
                         // The bend itself, rolled out: a strip beside the edge.
                         const gp_Pnt p0 = from.Translated(gp_Vec(along) * low), p1 = from.Translated(gp_Vec(along) * high);
+                        // Every point of it goes as far along the axis as it was and as far
+                        // out as its share of the turn, so what is cut out of the bend
+                        // (a slot across it, a shortened end) is cut out of the strip.
+                        const auto unrolled = [&](const gp_Pnt& x) {
+                            const double at = gp_Vec(from, x).Dot(gp_Vec(along));
+                            const gp_Vec arm(footOn(bend.axis, x), x);
+                            double angle = 0.0;
+                            if (arm.Magnitude() > 1e-12) {
+                                angle = -sign * std::atan2(spoke.Crossed(arm).Dot(gp_Vec(bend.axis.Direction())),
+                                                           spoke.Dot(arm));
+                            }
+                            if (angle < 0.0) {
+                                angle = angle < -1e-6 ? angle + 2.0 * M_PI : 0.0;
+                            }
+                            angle = std::min(angle, bend.turn);
+                            return from.Translated(gp_Vec(along) * at + out * (length * angle / bend.turn))
+                                .Transformed(here);
+                        };
+                        const auto stripOf = [&](const TopoDS_Wire& wire) -> TopoDS_Shape {
+                            std::vector<gp_Pnt> corners;
+                            const auto add = [&](const gp_Pnt& p) {
+                                if (corners.empty() || corners.back().Distance(p) > 1e-7) {
+                                    corners.push_back(p);
+                                }
+                            };
+                            for (BRepTools_WireExplorer walk(wire, bend.face); walk.More(); walk.Next()) {
+                                const TopoDS_Edge piece = walk.Current();
+                                BRepAdaptor_Curve curve(piece);
+                                const bool back = piece.Orientation() == TopAbs_REVERSED;
+                                const double first = back ? curve.LastParameter() : curve.FirstParameter();
+                                const double last = back ? curve.FirstParameter() : curve.LastParameter();
+                                // Straight when rolled out: lines along the axis and arcs round it.
+                                const bool straight =
+                                    curve.GetType() == GeomAbs_Line ||
+                                    (curve.GetType() == GeomAbs_Circle &&
+                                     std::abs(curve.Circle().Axis().Direction().Dot(bend.axis.Direction())) > 1.0 - 1e-9);
+                                const int steps = straight ? 1 : 32;
+                                for (int step = 0; step < steps; ++step) {
+                                    add(unrolled(curve.Value(first + (last - first) * step / steps)));
+                                }
+                            }
+                            if (corners.size() > 1 && corners.front().Distance(corners.back()) <= 1e-7) {
+                                corners.pop_back();
+                            }
+                            if (corners.size() < 3) {
+                                return {};
+                            }
+                            BRepBuilderAPI_MakePolygon polygon;
+                            for (const gp_Pnt& corner : corners) {
+                                polygon.Add(corner);
+                            }
+                            polygon.Close();
+                            BRepBuilderAPI_MakeFace made(polygon.Wire(), true);
+                            return made.IsDone() ? TopoDS_Shape(made.Shape()) : TopoDS_Shape();
+                        };
                         if (length > 1e-9 && high - low > 1e-9) {
-                            BRepBuilderAPI_MakePolygon strip;
-                            strip.Add(p0.Transformed(here));
-                            strip.Add(p1.Transformed(here));
-                            strip.Add(p1.Translated(out * length).Transformed(here));
-                            strip.Add(p0.Translated(out * length).Transformed(here));
-                            strip.Close();
-                            BRepBuilderAPI_MakeFace sheet(strip.Wire(), true);
-                            if (sheet.IsDone()) {
-                                pieces.push_back(sheet.Shape());
+                            const TopoDS_Wire rim = BRepTools::OuterWire(bend.face);
+                            TopoDS_Shape strip = stripOf(rim);
+                            for (TopExp_Explorer wires(bend.face, TopAbs_WIRE); wires.More() && !strip.IsNull(); wires.Next()) {
+                                if (wires.Current().IsSame(rim)) {
+                                    continue;
+                                }
+                                const TopoDS_Shape hole = stripOf(TopoDS::Wire(wires.Current()));
+                                if (hole.IsNull()) {
+                                    continue;
+                                }
+                                BRepAlgoAPI_Cut cutter(strip, hole);
+                                if (cutter.IsDone()) {
+                                    for (TopExp_Explorer left(cutter.Shape(), TopAbs_FACE); left.More(); left.Next()) {
+                                        strip = left.Current();
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!strip.IsNull()) {
+                                pieces.push_back(strip);
                             }
                         }
-                        bendLines.push_back({p0.Translated(out * (length / 2.0)).Transformed(here),
-                                             p1.Translated(out * (length / 2.0)).Transformed(here)});
-                        unfolded.drawing.bends.push_back(
-                            {std::round(bend.turn * 180.0 / M_PI * 1e6) / 1e6, std::max(inner, 0.0), !bend.convex});
+                        // One bend cut in two by a slot is still one bend: its pieces share a line.
+                        const BendLine line{p0.Translated(out * (length / 2.0)).Transformed(here),
+                                            p1.Translated(out * (length / 2.0)).Transformed(here)};
+                        const core::FlatDrawing::Bend note{std::round(bend.turn * 180.0 / M_PI * 1e6) / 1e6,
+                                                           std::max(inner, 0.0), !bend.convex};
+                        core::FlatDrawing::Bend listed = note;
+                        for (std::size_t i = 0; i < bendLines.size() && !listed.part; ++i) {
+                            const BendLine& other = bendLines[i];
+                            const core::FlatDrawing::Bend& same = unfolded.drawing.bends[i];
+                            if (other.a.Distance(other.b) < 1e-9 || std::abs(same.angle - note.angle) > 1e-6 ||
+                                std::abs(same.radius - note.radius) > 1e-6 || same.up != note.up) {
+                                continue;
+                            }
+                            const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
+                            listed.part = through.Distance(line.a) < 1e-6 && through.Distance(line.b) < 1e-6;
+                        }
+                        bendLines.push_back(line);
+                        unfolded.drawing.bends.push_back(listed);
                         if (beyond != 0 && !seen[static_cast<std::size_t>(beyond)]) {
                             gp_Trsf turned, shifted;
                             turned.SetRotation(bend.axis, sign * bend.turn);
