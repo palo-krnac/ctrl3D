@@ -854,5 +854,6 @@
  "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Fügt am Ende jeder Wand eine zweite Wand dieser Höhe hinzu, nach innen gedreht. Wo Wände an benachbarten Seiten der Platte an einer rechtwinkligen Ecke zusammentreffen, werden die Ränder auf 45° geschnitten. 0 fügt keine hinzu.",
  "Return lip:": "Umgebogener Rand:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Biegeverkürzung einer 90°-Biegung mit einem Innenradius gleich der Blechdicke. Eine Änderung setzt den K-Faktor.",
- "Bend deduction (90°, R = t):": "Biegeverkürzung (90°, R = t):"
+ "Bend deduction (90°, R = t):": "Biegeverkürzung (90°, R = t):",
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Auf dem abgewickelten Blech erstellt: nur vorhanden, solange das Blech abgewickelt gezeigt wird."
 }

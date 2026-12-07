@@ -854,5 +854,6 @@
  "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Aggiunge all'estremità di ogni parete una seconda parete di questa altezza, rivolta verso l'interno. Dove le pareti di lati vicini della piastra si incontrano in un angolo retto, i bordi sono tagliati a 45°. 0 non ne aggiunge.",
  "Return lip:": "Bordo di ritorno:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Deduzione di piega di una piega a 90° con raggio interno pari allo spessore. Modificarla imposta il fattore K.",
- "Bend deduction (90°, R = t):": "Deduzione di piega (90°, R = t):"
+ "Bend deduction (90°, R = t):": "Deduzione di piega (90°, R = t):",
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Creato sulla lamiera sviluppata: esiste solo mentre la lamiera è mostrata sviluppata."
 }
