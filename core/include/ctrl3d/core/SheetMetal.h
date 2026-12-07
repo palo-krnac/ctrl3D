@@ -91,6 +91,9 @@ struct FlatDrawing {
     // inwards: where a wall set into the plate ends beside sheet that stays
     // flat or bends another way, the two must be parted before bending.
     std::vector<std::array<Point2, 2>> rips;
+    // Outlines of what is pressed into the sheet (Form features): the flat
+    // sheet is whole there, they only say where the tool goes.
+    std::vector<Loop> forms;
     // Cuts of the bent part that could not be laid out flat: they cross a
     // bend or are not cut square through a flat face.
     int missed = 0;

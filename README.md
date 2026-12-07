@@ -150,6 +150,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Úkos na koncoch steny.** Príruba na hrane má polia **Úkos na jednom konci** a **Úkos na druhom konci** (v stupňoch od kolmice, 0 až 85). Koniec steny sa zreže šikmo na rovnej časti za ohybom. S úkosom 45° sa vrátené okraje dvoch susedných stien stretnú v rohu a nevojdú do seba (vaňa s lemom dovnútra). Rozvin aj DXF majú zrezané rohy. Na zrezanú bočnú hranu sa ďalšia stena postaviť nedá.
 
+**Prelis** vtlačí do plechu tvar podľa uzavretého obrysu: jamku, výstupok alebo prelisovaný panel so stenami kolmými na plech. Klikni na rovnú plochu plechu, **Skica**, nakresli obrys (obdĺžnik, kruh, ľubovoľný uzavretý tvar) a klikni **Prelis**. Zadáš hĺbku; prelis ide smerom od plochy so skicou, voľba **Smerom k ploche so skicou** ho otočí. Obrys je vnútro priehlbiny, steny stoja o hrúbku plechu mimo neho. V rozvine ostáva plech celý a obrys prelisu je v ňom len vyznačený (v DXF vo vrstve `FORM`), aby bolo vidno, kam ide nástroj.
+
 **Zatvorenie rohu.** Príruba na hrane má voľbu **Zavrieť rohy k susedným stenám** (predvolene zapnutú): kde susedná strana platne už má stenu ohnutú tým istým smerom, nová stena pokračuje až po jej vonkajšiu plochu a v rohu neostane medzera. Ručne sa to isté dá spraviť zápornou medzerou na konci, ktorá stenu predĺži za jej hranu.
 
 **Stena na boku steny.** Príruba na hrane sa dá postaviť aj na bočnú hranu steny (tú, čo ide od ohybu po jej koniec): vznikne záložka za roh, napríklad na zvarenie alebo znitovanie rohu krabice. Postup je rovnaký, len klikneš na bočnú hranu.
@@ -280,7 +282,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `undo`, `redo` | Späť a znova |
 | `kernel_info`, `make_box`, `export_step` | Test geometrického jadra a exportu STEP |
 | `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
-| `base_flange`, `edge_flange`, `sketched_bend`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, stena s ohybom na hrane, ohyb platne podľa čiary alebo presadenie (`jog`), rozvin a jeho export do DXF |
+| `base_flange`, `edge_flange`, `sketched_bend`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, stena s ohybom na hrane, ohyb platne podľa čiary alebo presadenie (`jog`), prelis (`form`), rozvin a jeho export do DXF |
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |

@@ -151,6 +151,7 @@ private:
     void addBaseFlange();
     void addEdgeFlange(bool hem = false);
     void addSketchedBend(bool jog = false);
+    void addForm();
     void toggleFlatPattern();
     void addStructuralMember();
     void showCutList();
