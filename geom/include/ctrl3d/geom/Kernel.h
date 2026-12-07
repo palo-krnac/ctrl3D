@@ -111,6 +111,23 @@ public:
     // Boolean union and difference (a minus b). Null shape on failure.
     virtual Shape fuse(const Shape& a, const Shape& b) = 0;
     virtual Shape cut(const Shape& a, const Shape& b) = 0;
+    // The same with many tools at once: 'body' minus all of them, or united
+    // with all of them. One operation instead of one per tool, which is what
+    // makes a pattern of a hundred holes quick. Null shape on failure.
+    virtual Shape cutAll(const Shape& body, const std::vector<Shape>& tools) {
+        Shape result = body;
+        for (const Shape& tool : tools) {
+            result = result.isNull() ? Shape{} : cut(result, tool);
+        }
+        return result;
+    }
+    virtual Shape fuseAll(const Shape& body, const std::vector<Shape>& tools) {
+        Shape result = body;
+        for (const Shape& tool : tools) {
+            result = result.isNull() ? Shape{} : fuse(result, tool);
+        }
+        return result;
+    }
     // Rounds or bevels edges, given by edge id (see Mesh::edges). An empty
     // list means every edge. Null shape on failure.
     virtual Shape fillet(const Shape& shape, const std::vector<int>& edges, double radius) = 0;

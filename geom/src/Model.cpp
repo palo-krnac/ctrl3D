@@ -2685,6 +2685,35 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             if (!complete) {
                 continue;
             }
+            // Many instances that all take away, or all add: in one operation, which is far
+            // quicker than one after another. Tried only where it pays; if the kernel
+            // cannot, the instances are made one by one as before.
+            bool allRemove = true, allAdd = true;
+            for (const Tool& tool : repeated) {
+                allRemove = allRemove && tool.removes;
+                allAdd = allAdd && !tool.removes;
+            }
+            if ((allRemove || allAdd) && placements.size() * repeated.size() >= 8) {
+                std::vector<Shape> instances;
+                bool moved = true;
+                for (const core::Transform& placement : placements) {
+                    for (const Tool& tool : repeated) {
+                        const Shape instance = kernel.transformed(tool.shape, placement);
+                        moved = moved && !instance.isNull();
+                        instances.push_back(instance);
+                    }
+                }
+                const Shape combined = !moved ? Shape()
+                                       : allRemove ? kernel.cutAll(result.shape, instances)
+                                                   : kernel.fuseAll(result.shape, instances);
+                if (!combined.isNull()) {
+                    result.shape = combined;
+                    for (const Shape& instance : instances) {
+                        tools[feature.id].push_back({instance, allRemove});
+                    }
+                    continue;
+                }
+            }
             for (const core::Transform& placement : placements) {
                 for (const Tool& tool : repeated) {
                     const Shape moved = kernel.transformed(tool.shape, placement);
