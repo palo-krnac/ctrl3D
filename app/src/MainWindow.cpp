@@ -2135,6 +2135,9 @@ void MainWindow::updateSketchView() {
             for (const auto& line : drawing->bendLines) {
                 lines.lines.push_back({line[0], line[1], true});
             }
+            for (const auto& rip : drawing->rips) {
+                lines.lines.push_back({rip[0], rip[1], false});  // a cut, drawn solid
+            }
             sketches.push_back(std::move(lines));  // not a feature: it cannot be picked
         }
     }
@@ -2954,6 +2957,9 @@ void MainWindow::updateProperties() {
                 note(tr("Flat size: %1 × %2 %3").arg(Units::format(highX - lowX), Units::format(highY - lowY),
                                                      Units::suffix()));
                 note(tr("Bends: %1, openings: %2").arg(drawing->bendLines.size()).arg(drawing->outlines.size() - 1));
+                if (!drawing->rips.empty()) {
+                    note(tr("Slits at bend ends: %1").arg(drawing->rips.size()));
+                }
                 // What the press brake needs for every bend, in the order of the bend lines.
                 for (std::size_t i = 0; i < drawing->bends.size() && i < 12; ++i) {
                     const auto& bend = drawing->bends[i];

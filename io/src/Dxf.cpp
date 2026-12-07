@@ -95,6 +95,9 @@ std::string dxfText(const core::FlatDrawing& drawing) {
             }
         }
     }
+    for (const auto& rip : drawing.rips) {
+        out.line("CUT", rip[0], rip[1]);
+    }
     for (std::size_t i = 0; i < drawing.bendLines.size(); ++i) {
         const auto& bend = drawing.bendLines[i];
         out.line("BEND", bend[0], bend[1]);

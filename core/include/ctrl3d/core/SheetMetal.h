@@ -76,6 +76,10 @@ struct FlatDrawing {
     // True when strips of the flat sheet lie over each other: it cannot be
     // cut from one piece as drawn.
     bool overlapping = false;
+    // Slits to cut in the flat sheet, each a straight line from the outline
+    // inwards: where a wall set into the plate ends beside sheet that stays
+    // flat or bends another way, the two must be parted before bending.
+    std::vector<std::array<Point2, 2>> rips;
     // Cuts of the bent part that could not be laid out flat: they cross a
     // bend or are not cut square through a flat face.
     int missed = 0;

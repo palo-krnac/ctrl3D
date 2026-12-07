@@ -835,5 +835,6 @@
  "Material inside: outer face flush with the edge": "Materiał do środka: zewnętrzna powierzchnia równo z krawędzią",
  "Material outside: inner face flush with the edge": "Materiał na zewnątrz: wewnętrzna powierzchnia równo z krawędzią",
  "Bend outside: the bend starts at the edge": "Gięcie na zewnątrz: gięcie zaczyna się na krawędzi",
- "Position:": "Położenie:"
+ "Position:": "Położenie:",
+ "Slits at bend ends: %1": "Nacięcia na końcach gięć: %1"
 }

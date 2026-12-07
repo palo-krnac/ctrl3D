@@ -835,5 +835,6 @@
  "Material inside: outer face flush with the edge": "Anyag belül: a külső lap egy síkban az éllel",
  "Material outside: inner face flush with the edge": "Anyag kívül: a belső lap egy síkban az éllel",
  "Bend outside: the bend starts at the edge": "Hajlítás kívül: a hajlítás az élnél kezdődik",
- "Position:": "Helyzet:"
+ "Position:": "Helyzet:",
+ "Slits at bend ends: %1": "Bevágások a hajlítások végén: %1"
 }

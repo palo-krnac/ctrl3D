@@ -835,5 +835,6 @@
  "Material inside: outer face flush with the edge": "Material dentro: cara exterior a ras de la arista",
  "Material outside: inner face flush with the edge": "Material fuera: cara interior a ras de la arista",
  "Bend outside: the bend starts at the edge": "Pliegue fuera: el pliegue empieza en la arista",
- "Position:": "Posición:"
+ "Position:": "Posición:",
+ "Slits at bend ends: %1": "Cortes en extremos de pliegue: %1"
 }

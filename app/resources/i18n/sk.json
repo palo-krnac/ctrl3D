@@ -835,5 +835,6 @@
  "Material inside: outer face flush with the edge": "Materiál dnu: vonkajšia plocha v rovine hrany",
  "Material outside: inner face flush with the edge": "Materiál von: vnútorná plocha v rovine hrany",
  "Bend outside: the bend starts at the edge": "Ohyb von: ohyb sa začína na hrane",
- "Position:": "Poloha:"
+ "Position:": "Poloha:",
+ "Slits at bend ends: %1": "Nárezy na koncoch ohybov: %1"
 }

@@ -835,5 +835,6 @@
  "Material inside: outer face flush with the edge": "Matière à l'intérieur : face extérieure au ras de l'arête",
  "Material outside: inner face flush with the edge": "Matière à l'extérieur : face intérieure au ras de l'arête",
  "Bend outside: the bend starts at the edge": "Pli à l'extérieur : le pli commence à l'arête",
- "Position:": "Position :"
+ "Position:": "Position :",
+ "Slits at bend ends: %1": "Fentes en bout de pli : %1"
 }
