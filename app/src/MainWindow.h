@@ -144,7 +144,7 @@ private:
     void addRib();
     void addBaseFlange();
     void addEdgeFlange(bool hem = false);
-    void addSketchedBend();
+    void addSketchedBend(bool jog = false);
     void toggleFlatPattern();
     void addStructuralMember();
     void showCutList();

@@ -824,5 +824,10 @@
  "Bend %1: %2 %3°, R %4 %5": "Hajlítás %1: %2 %3°, R %4 %5",
  "up": "fel",
  "down": "le",
- "The flat sheet overlaps itself: it cannot be cut from one piece.": "A kiterített lemez átfedi önmagát: nem vágható ki egy darabból."
+ "The flat sheet overlaps itself: it cannot be cut from one piece.": "A kiterített lemez átfedi önmagát: nem vágható ki egy darabból.",
+ "Jog": "Lépcső",
+ "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Lépcsőt hajlít a lemezbe egy vonal mentén: két hajlítás, oda és vissza, így a távolabbi oldal párhuzamos marad, és magasabban vagy alacsonyabban végződik. Rajzolj a lemez lapjára egy egyenes vonalat a lemezen keresztül, majd kattints ide.",
+ "Offset:": "Eltolás:",
+ "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Az eltolás a lemez azonos lapjai között mérendő a lépcső előtt és után. A lemez kisebbik oldala mozdul, a vonalat hordozó lap felé; a vonal az első hajlítás közepe a kiterítésben.",
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Ezzel a sugárral és szöggel a legkisebb eltolás %1 %2. Növeld az eltolást, vagy csökkentsd a sugarat vagy a szöget."
 }
