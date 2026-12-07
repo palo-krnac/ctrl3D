@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Oprava rozvinu: vzory a zaoblenia.** Pole otvorov (lineárne, kruhové, zrkadlenie) a zaoblené rohy platne v rozvine a DXF chýbali: z poľa ôsmich otvorov bol v DXF jeden a program na to neupozornil. Teraz sú v rozvine všetky, aj na rovnej platni bez ohybov.
 - **Oprava:** dlhšie poznámky v paneli Parametre boli orezané (bolo vidno len časť textu).
 - **Plechy: rozvin zvinutých dielov a kužeľov.** Rozvin tela zvládne zvinutý plech bez rovnej plochy (časť rúry) aj zvinutý kužeľ (lievik), ak sú otvorené. Ohyb môže mať aj viac než 180°.
 - **Plechy: krabica jedným krokom.** Príruba na hrane bez vybranej hrany postaví steny na všetkých stranách platne; pole Vrátený okraj pridá okraje s úkosom 45° v rohoch. Pri Základnej prírube sa dá zadať skrátenie ohybu namiesto K-faktora.

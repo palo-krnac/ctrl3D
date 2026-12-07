@@ -939,7 +939,8 @@ public:
         }
     }
 
-    std::optional<SheetUnfold> unfoldSheet(const Shape& shape, double kFactor, std::string& reason) override {
+    std::optional<SheetUnfold> unfoldSheet(const Shape& shape, double kFactor, std::string& reason,
+                                           bool flatToo) override {
         const auto refuse = [&](const char* why) -> std::optional<SheetUnfold> {
             reason = why;
             return std::nullopt;
@@ -1243,7 +1244,7 @@ public:
                 const BendLine line{p0.Translated(out * (length / 2.0)).Transformed(here),
                                     p1.Translated(out * (length / 2.0)).Transformed(here)};
                 const core::FlatDrawing::Bend note{std::round(bend.turn * 180.0 / M_PI * 1e6) / 1e6,
-                                                   std::max(inner, 0.0), !bend.convex};
+                                                   std::round(std::max(inner, 0.0) * 1e9) / 1e9, !bend.convex};
                 core::FlatDrawing::Bend listed = note;
                 for (std::size_t i = 0; i < bendLines.size() && !listed.part; ++i) {
                     const BendLine& other = bendLines[i];
@@ -1387,7 +1388,7 @@ public:
             if (base != 0 && thickness > 0.0) {
                 walk();
             }
-            if (bendLines.empty()) {
+            if (bendLines.empty() && !(flatToo && base != 0 && thickness > 0.0)) {
                 // No flat face to start from, or no bends from it: a rolled sheet. Start from its
                 // largest round face, laid out from one of its straight edges.
                 int roll = 0;
