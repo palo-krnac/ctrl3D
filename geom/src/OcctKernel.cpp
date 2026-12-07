@@ -776,6 +776,61 @@ public:
         }
     }
 
+    Shape cutAll(const Shape& body, const std::vector<Shape>& tools) override {
+        return together(body, tools, true);
+    }
+
+    Shape fuseAll(const Shape& body, const std::vector<Shape>& tools) override {
+        return together(body, tools, false);
+    }
+
+    Shape together(const Shape& body, const std::vector<Shape>& tools, bool removes) {
+        if (body.isNull()) {
+            return {};
+        }
+        if (tools.empty()) {
+            return body;
+        }
+        try {
+            TopTools_ListOfShape arguments, others;
+            arguments.Append(unwrap(body));
+            for (const Shape& tool : tools) {
+                if (tool.isNull()) {
+                    return {};
+                }
+                others.Append(unwrap(tool));
+            }
+            TopoDS_Shape made;
+            if (removes) {
+                BRepAlgoAPI_Cut cutter;
+                cutter.SetArguments(arguments);
+                cutter.SetTools(others);
+                cutter.SetRunParallel(true);
+                cutter.Build();
+                if (!cutter.IsDone() || cutter.HasErrors()) {
+                    return {};
+                }
+                made = cutter.Shape();
+            } else {
+                BRepAlgoAPI_Fuse fuser;
+                fuser.SetArguments(arguments);
+                fuser.SetTools(others);
+                fuser.SetRunParallel(true);
+                fuser.Build();
+                if (!fuser.IsDone() || fuser.HasErrors()) {
+                    return {};
+                }
+                made = fuser.Shape();
+            }
+            if (made.IsNull()) {
+                return {};
+            }
+            return wrap(made, colorsOf(body));
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
     Shape fillet(const Shape& shape, const std::vector<int>& edges, double radius) override {
         return blend(shape, edges, radius, false);
     }

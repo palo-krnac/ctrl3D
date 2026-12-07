@@ -1786,3 +1786,38 @@ TEST_CASE("A plain plate with a pattern of holes exports every hole", "[sheetmet
     std::string reason;
     CHECK_FALSE(kernel->unfoldSheet(kernel->makeBox(10, 20, 30), 0.44, reason));
 }
+
+TEST_CASE("Many holes cut at once give the same body as one by one", "[kernel]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const ctrl3d::geom::Shape block = kernel->makeBox(120.0, 80.0, 5.0);
+    ctrl3d::core::Profile hole;
+    hole.outer.isCircle = true;
+    hole.outer.radius = 3.0;
+    std::vector<ctrl3d::geom::Shape> tools;
+    const ctrl3d::core::SketchFrame frame;
+    for (int i = 0; i < 9; ++i) {
+        hole.outer.center = {10.0 + 10.0 * i, 20.0};
+        tools.push_back(kernel->extrude({hole}, frame, -1.0, 10.0));
+    }
+    ctrl3d::geom::Shape one = block;
+    for (const auto& tool : tools) {
+        one = kernel->cut(one, tool);
+    }
+    const ctrl3d::geom::Shape all = kernel->cutAll(block, tools);
+    REQUIRE_FALSE(all.isNull());
+    CHECK(kernel->volume(all) == Approx(kernel->volume(one)).epsilon(1e-9));
+    // The edges come out in the same order, so features that name edges by number still find them.
+    const auto a = kernel->tessellate(one), b = kernel->tessellate(all);
+    REQUIRE(a.edges.size() == b.edges.size());
+    for (std::size_t i = 0; i < a.edges.size(); ++i) {
+        REQUIRE(a.edges[i].size() >= 3);
+        REQUIRE(b.edges[i].size() >= 3);
+        CHECK(a.edges[i][0] == Approx(b.edges[i][0]).margin(1e-3));
+        CHECK(a.edges[i][1] == Approx(b.edges[i][1]).margin(1e-3));
+        CHECK(a.edges[i][2] == Approx(b.edges[i][2]).margin(1e-3));
+    }
+    CHECK(kernel->fuseAll(block, {}).isNull() == false);
+}
