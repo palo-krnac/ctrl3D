@@ -1613,3 +1613,83 @@ TEST_CASE("A lip set flush with the end of a wall keeps the wall's height", "[sh
     REQUIRE(refused);
     CHECK(refused->bendLines.size() == 1);
 }
+
+TEST_CASE("A rolled sheet without a flat face unfolds from its round face", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    // A third of a tube: radius 50 inside, 2 thick, 40 long.
+    Document doc;
+    const FeatureId sketchId = doc.addFeature(sketchOf({{50, 0}, {52, 0}, {52, 40}, {50, 40}}, true));
+    Feature rolled;
+    rolled.type = FeatureType::Revolve;
+    rolled.sketches = {sketchId};
+    rolled.params = {{"angle", 120.0}, {"axisX", 0.0}, {"axisY", 0.0}, {"axisDirX", 0.0}, {"axisDirY", 1.0}};
+    doc.addFeature(rolled);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(built.errors.empty());
+    REQUIRE_FALSE(built.shape.isNull());
+    std::string reason;
+    const auto unfolded = kernel->unfoldSheet(built.shape, 0.5, reason);
+    INFO(reason);
+    REQUIRE(unfolded);
+    CHECK(unfolded->thickness == Approx(2.0));
+    CHECK_FALSE(unfolded->drawing.overlapping);
+    // As long as its neutral layer: a third of a turn at radius 51.
+    const double length = 2.0 * kPi / 3.0 * 51.0;
+    CHECK(area(unfolded->drawing.outlines[0]) == Approx(length * 40.0).epsilon(1e-6));
+    REQUIRE(unfolded->drawing.bends.size() == 1);
+    CHECK(unfolded->drawing.bends[0].angle == Approx(120.0));
+    CHECK(unfolded->drawing.bends[0].radius == Approx(50.0));
+
+    // A whole tube has no edge to start from.
+    Document tube;
+    const FeatureId ringId = tube.addFeature(sketchOf({{50, 0}, {52, 0}, {52, 40}, {50, 40}}, true));
+    rolled.sketches = {ringId};
+    rolled.params["angle"] = 360.0;
+    tube.addFeature(rolled);
+    const auto whole = ctrl3d::geom::buildModel(*kernel, tube);
+    REQUIRE_FALSE(whole.shape.isNull());
+    CHECK_FALSE(kernel->unfoldSheet(whole.shape, 0.5, reason));
+}
+
+TEST_CASE("A rolled cone develops into a piece of a ring", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    // Half a funnel: its inner face goes from radius 30 to 50 over a height of 40; the sheet, 2 thick, lies outside it.
+    const double nx = 40.0 / std::hypot(20.0, 40.0), ny = -20.0 / std::hypot(20.0, 40.0);
+    Document doc;
+    const FeatureId sketchId = doc.addFeature(
+        sketchOf({{30, 0}, {30 + 2 * nx, 2 * ny}, {50 + 2 * nx, 40 + 2 * ny}, {50, 40}}, true));
+    Feature rolled;
+    rolled.type = FeatureType::Revolve;
+    rolled.sketches = {sketchId};
+    rolled.params = {{"angle", 180.0}, {"axisX", 0.0}, {"axisY", 0.0}, {"axisDirX", 0.0}, {"axisDirY", 1.0}};
+    doc.addFeature(rolled);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(built.errors.empty());
+    REQUIRE_FALSE(built.shape.isNull());
+    std::string reason;
+    const auto unfolded = kernel->unfoldSheet(built.shape, 0.5, reason);
+    INFO(reason);
+    REQUIRE(unfolded);
+    CHECK(unfolded->thickness == Approx(2.0).epsilon(1e-6));
+    // Developing keeps the area of the neutral layer: half the side of a cone between radii
+    // 30 + nx and 50 + nx, slant length sqrt(20^2 + 40^2).
+    const double side = kPi * ((30.0 + nx) + (50.0 + nx)) * std::hypot(20.0, 40.0) / 2.0;
+    CHECK(area(unfolded->drawing.outlines[0]) == Approx(side).epsilon(2e-3));
+    // And the sheet its volume.
+    CHECK(area(unfolded->drawing.outlines[0]) * 2.0 == Approx(kernel->volume(built.shape)).epsilon(2e-3));
+
+    // Through the flat pattern feature too.
+    Feature flat;
+    flat.type = FeatureType::FlatPattern;
+    flat.params = {{"kFactor", 0.5}};
+    doc.addFeature(flat);
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(side * 2.0).epsilon(2e-3));
+}
