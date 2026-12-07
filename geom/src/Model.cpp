@@ -277,6 +277,8 @@ struct Flange {
         core::Transform motion;
     };
     std::vector<Bend> bends;
+    // Where gussets are pressed across bends, in the flat sheet: marks for the drawing.
+    std::vector<core::Loop> pressed;
     // The walls that stand on sides of the plate, for closing corners between them.
     struct Standing {
         std::size_t profile = 0, index = 0;
@@ -802,6 +804,11 @@ struct Wall {
         double low = 0.0, high = 0.0;
     };
     std::optional<Notch> notch;
+    // Gussets across its bend: their section in the wall's frame, pulled 'gussetWidth' along
+    // the edge from each of 'gussetsAt'.
+    core::Loop gusset;
+    std::vector<double> gussetsAt;
+    double gussetWidth = 0.0;
 };
 
 // Works out the wall of an edge flange on the plate or on the end of an
@@ -1011,6 +1018,49 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     wall.frame = *frame;
     wall.outline = section->outline;
 
+    // Gussets: ribs across the bend, from the plate up to the wall.
+    const int gussets = static_cast<int>(std::lround(param(edge, kParamGussets, 0.0)));
+    if (gussets > 0) {
+        const double degrees = std::min(params.angle, 180.0);
+        const double bent = degrees * pi / 180.0;
+        const double width = param(edge, kParamGussetWidth, 4.0);
+        const double depth = param(edge, kParamGussetDepth, 10.0);
+        // From where the inner faces of the plate and the wall would meet in a sharp corner.
+        const double corner = params.radius * std::tan(bent / 2.0);
+        if (degrees < 30.0 || degrees > 150.0) {
+            reason = "gussets go across a bend of 30 to 150 degrees";
+            return std::nullopt;
+        }
+        if (width < 1e-6 || gussets * width > wall.length - 1e-6) {
+            reason = "the gussets are wider together than the wall is long";
+            return std::nullopt;
+        }
+        if (depth < corner + 1e-6 || depth - corner > section->flat + 1e-6) {
+            reason = "a gusset reaches from the bend up the wall: its depth is between " + std::to_string(corner) +
+                     " and " + std::to_string(corner + section->flat);
+            return std::nullopt;
+        }
+        // Its section: along the inner face of the plate, round the bend inside the sheet, up
+        // the inner face of the wall and straight back.
+        const double mid = params.radius + t / 2.0;
+        const core::Point2 upWall{std::cos(bent), std::sin(bent)};
+        const core::Point2 intoWall{std::sin(bent), -std::cos(bent)};
+        const core::Point2 arcEnd{params.radius * std::sin(bent), params.radius - params.radius * std::cos(bent)};
+        const core::Point2 top{arcEnd.x + upWall.x * (depth - corner), arcEnd.y + upWall.y * (depth - corner)};
+        wall.gusset.points = {{corner - depth, 0.0}, {corner - depth, -t / 2.0}};
+        const int steps = std::max(4, static_cast<int>(std::ceil(degrees / 7.5)));
+        for (int i = 0; i <= steps; ++i) {
+            const double turn = bent * i / steps;
+            wall.gusset.points.push_back({mid * std::sin(turn), params.radius - mid * std::cos(turn)});
+        }
+        wall.gusset.points.push_back({top.x + intoWall.x * t / 2.0, top.y + intoWall.y * t / 2.0});
+        wall.gusset.points.push_back(top);
+        wall.gussetWidth = width;
+        for (int i = 0; i < gussets; ++i) {
+            wall.gussetsAt.push_back(wall.length * (i + 0.5) / gussets - width / 2.0);
+        }
+    }
+
     // The free end of the wall, for a wall that may stand on it: where the
     // section ends, the way the wall runs, and across it from outside to inside.
     const double turned = -pi / 2.0 + std::min(params.angle, 180.0) * pi / 180.0;
@@ -1112,6 +1162,17 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         if (drawing != nullptr) {
             drawing->bends.resize(drawing->bendLines.size() - 1);
             drawing->bends.push_back({std::min(params.angle, 180.0), params.radius, free.flatUp > 0.0});
+        }
+        // Where the gussets are pressed: across the strip the bend takes up.
+        for (const double at : wall.gussetsAt) {
+            const auto on = [&](double along, double across) {
+                return core::Point2{a.x + flatDir.x * (reliefStart + along) + foot.fout.x * (across - inset),
+                                    a.y + flatDir.y * (reliefStart + along) + foot.fout.y * (across - inset)};
+            };
+            core::Loop mark;
+            mark.points = {on(at, 0.0), on(at + wall.gussetWidth, 0.0), on(at + wall.gussetWidth, section->allowance),
+                           on(at, section->allowance)};
+            flange.pressed.push_back(mark);
         }
     }
     flange.ends[edge.id] = free;
@@ -2065,6 +2126,17 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             result.shape = united;
             tools[feature.id].push_back({solid, false});
+            for (const double at : wall->gussetsAt) {
+                core::Profile rib;
+                rib.outer = wall->gusset;
+                const Shape pressed = kernel.extrude({rib}, wall->frame, at, at + wall->gussetWidth);
+                const Shape with = pressed.isNull() ? Shape{} : kernel.fuse(result.shape, pressed);
+                if (with.isNull()) {
+                    fail(kernel.isExact() ? "the kernel could not make a gusset" : noKernel);
+                    break;
+                }
+                result.shape = with;
+            }
             continue;
         }
 
@@ -2997,9 +3069,24 @@ bool crossesItself(const core::Loop& loop) {
 // unfold it into one piece.
 // The bent body as it is unfolded: without what is pressed into it, which the
 // flat sheet does not show. 'asBuilt' when nothing is.
+// Takes the gussets off the walls of a part: they are pressed in and do not unfold. Whether there were any.
+bool withoutGussets(core::Document& part) {
+    bool any = false;
+    const std::vector<core::Feature> features = part.features();
+    for (const core::Feature& feature : features) {
+        if (feature.type == core::FeatureType::EdgeFlange && param(feature, kParamGussets, 0.0) >= 0.5) {
+            std::map<std::string, double> params = feature.params;
+            params.erase(kParamGussets);
+            part.setParams(feature.id, std::move(params));
+            any = any || part.isActive(feature.id);
+        }
+    }
+    return any;
+}
+
 Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt) {
-    bool pressed = false;
     core::Document bent = document;
+    bool pressed = withoutGussets(bent);
     bool past = false;
     for (const core::Feature& feature : document.features()) {
         past = past || feature.id == before;
@@ -3240,6 +3327,7 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
             drawing.outlines.insert(drawing.outlines.end(), cuts.begin(), cuts.end());
             int unplaced = 0;
             drawing.forms = cutsOnFlat(document, made, 0, asDrawn, unplaced, true);
+            drawing.forms.insert(drawing.forms.end(), made.pressed.begin(), made.pressed.end());
             drawing.overlapping = !drawing.outlines.empty() && crossesItself(drawing.outlines.front());
             return drawing;
         }
@@ -3362,6 +3450,7 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
                 bent.setSuppressed(feature.id, true);
             }
         }
+        withoutGussets(bent);
         return buildModel(kernel, bent).shape;
     };
     if (auto drawing = flatPatternOf(document, &reason)) {

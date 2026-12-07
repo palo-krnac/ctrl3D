@@ -855,5 +855,9 @@
  "Return lip:": "Umgebogener Rand:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Biegeverkürzung einer 90°-Biegung mit einem Innenradius gleich der Blechdicke. Eine Änderung setzt den K-Faktor.",
  "Bend deduction (90°, R = t):": "Biegeverkürzung (90°, R = t):",
- "Made on the flat sheet: it is there only while the sheet is shown flat.": "Auf dem abgewickelten Blech erstellt: nur vorhanden, solange das Blech abgewickelt gezeigt wird."
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Auf dem abgewickelten Blech erstellt: nur vorhanden, solange das Blech abgewickelt gezeigt wird.",
+ "Gussets:": "Sicken:",
+ "Gusset width:": "Sickenbreite:",
+ "Gusset depth:": "Sickentiefe:",
+ "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Versteifungssicken quer über die Biegung, gleichmäßig über die Wandlänge verteilt."
 }
