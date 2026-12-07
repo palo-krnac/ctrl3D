@@ -831,5 +831,10 @@
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Presadenie sa meria medzi rovnakými plochami platne pred presadením a za ním. Pohne sa menšia strana platne, smerom k ploche, na ktorej je čiara; čiara je stredom prvého ohybu v rozvine.",
  "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Pri tomto polomere a uhle je najmenšie presadenie %1 %2. Zväčši presadenie alebo zmenši polomer či uhol.",
  "Mitre at one end (°):": "Úkos na jednom konci (°):",
- "Mitre at the other end (°):": "Úkos na druhom konci (°):"
+ "Mitre at the other end (°):": "Úkos na druhom konci (°):",
+ "Material inside: outer face flush with the edge": "Materiál dnu: vonkajšia plocha v rovine hrany",
+ "Material outside: inner face flush with the edge": "Materiál von: vnútorná plocha v rovine hrany",
+ "Bend outside: the bend starts at the edge": "Ohyb von: ohyb sa začína na hrane",
+ "Position:": "Poloha:",
+ "Slits at bend ends: %1": "Nárezy na koncoch ohybov: %1"
 }

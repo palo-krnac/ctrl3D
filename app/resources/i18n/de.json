@@ -831,5 +831,10 @@
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Der Versatz wird zwischen denselben Flächen der Platte vor und nach dem Absatz gemessen. Die kleinere Seite der Platte bewegt sich zu der Fläche hin, auf der die Linie gezeichnet ist; die Linie ist die Mitte der ersten Biegung in der Abwicklung.",
  "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Mit diesem Radius und Winkel ist der kleinste Versatz %1 %2. Vergrößere den Versatz oder verkleinere Radius oder Winkel.",
  "Mitre at one end (°):": "Gehrung an einem Ende (°):",
- "Mitre at the other end (°):": "Gehrung am anderen Ende (°):"
+ "Mitre at the other end (°):": "Gehrung am anderen Ende (°):",
+ "Material inside: outer face flush with the edge": "Material innen: Außenfläche bündig mit der Kante",
+ "Material outside: inner face flush with the edge": "Material außen: Innenfläche bündig mit der Kante",
+ "Bend outside: the bend starts at the edge": "Biegung außen: die Biegung beginnt an der Kante",
+ "Position:": "Position:",
+ "Slits at bend ends: %1": "Schlitze an Biegeenden: %1"
 }

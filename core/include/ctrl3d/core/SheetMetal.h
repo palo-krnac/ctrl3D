@@ -76,6 +76,10 @@ struct FlatDrawing {
     // True when strips of the flat sheet lie over each other: it cannot be
     // cut from one piece as drawn.
     bool overlapping = false;
+    // Slits to cut in the flat sheet, each a straight line from the outline
+    // inwards: where a wall set into the plate ends beside sheet that stays
+    // flat or bends another way, the two must be parted before bending.
+    std::vector<std::array<Point2, 2>> rips;
     // Cuts of the bent part that could not be laid out flat: they cross a
     // bend or are not cut square through a flat face.
     int missed = 0;
@@ -137,6 +141,7 @@ std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const
 // end of a wall already unfolded: 'a' and 'b' are the ends of its foot on
 // the side 'index' and 'out' the unit direction it is laid out in.
 void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
-                  double allowance, FlatDrawing* drawing = nullptr, double mitreA = 0.0, double mitreB = 0.0);
+                  double allowance, FlatDrawing* drawing = nullptr, double mitreA = 0.0, double mitreB = 0.0,
+                  double inset = 0.0);
 
 }  // namespace ctrl3d::core
