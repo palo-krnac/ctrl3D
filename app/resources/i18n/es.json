@@ -543,7 +543,6 @@
  "A base flange needs one open chain of straight lines with sharp corners (the sheet seen from its edge), or the closed outline of a flat plate.": "Una brida base necesita una cadena abierta de líneas rectas con esquinas vivas (la chapa vista de canto), o el contorno cerrado de una placa plana.",
  "The sheet is shown flat.": "La chapa se muestra desplegada.",
  "The sheet is bent again.": "La chapa está plegada de nuevo.",
- "There is no sheet to unfold: make a base flange first.": "No hay chapa que desplegar: crea primero una brida base.",
  "Export Flat Pattern": "Exportar desarrollo",
  "DXF (*.dxf)": "DXF (*.dxf)",
  "Saved: %1 (bend lines: %2, millimetres)": "Guardado: %1 (líneas de pliegue: %2, milímetros)",
@@ -838,5 +837,6 @@
  "Position:": "Posición:",
  "Slits at bend ends: %1": "Cortes en extremos de pliegue: %1",
  "Relief width:": "Ancho del alivio:",
- "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Para una pared a ras de la arista: qué ancho de placa se recorta junto a cada extremo del pliegue que no está en una esquina. 0 deja un corte sin anchura."
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Para una pared a ras de la arista: qué ancho de placa se recorta junto a cada extremo del pliegue que no está en una esquina. 0 deja un corte sin anchura.",
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "No hay chapa que desplegar: crea primero una brida base o abre una pieza doblada de una sola chapa de espesor uniforme."
 }

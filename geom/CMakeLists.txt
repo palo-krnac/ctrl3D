@@ -15,7 +15,7 @@ if(CTRL3D_OCCT_FOUND)
   add_library(ctrl3d_geom STATIC src/OcctKernel.cpp src/Model.cpp src/AssemblyModel.cpp src/Collision.cpp src/Measure.cpp src/Stl.cpp src/SketchFollow.cpp)
   target_include_directories(ctrl3d_geom PRIVATE ${OpenCASCADE_INCLUDE_DIR})
   target_link_libraries(ctrl3d_geom PRIVATE
-    TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKBO TKFillet TKOffset TKMesh)
+    TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKBO TKFillet TKOffset TKMesh TKShHealing)
   # OCCT 7.8 moved STEP export from TKSTEP to TKDESTEP.
   if(TARGET TKDESTEP)
     target_link_libraries(ctrl3d_geom PRIVATE TKDESTEP TKXSBase)

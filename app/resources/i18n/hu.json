@@ -543,7 +543,6 @@
  "A base flange needs one open chain of straight lines with sharp corners (the sheet seen from its edge), or the closed outline of a flat plate.": "Az alapperemhez egy nyitott, egyenes vonalakból álló, éles sarkú lánc kell (a lemez élnézetben), vagy egy sík lap zárt körvonala.",
  "The sheet is shown flat.": "A lemez kiterítve látható.",
  "The sheet is bent again.": "A lemez újra meg van hajlítva.",
- "There is no sheet to unfold: make a base flange first.": "Nincs mit kiteríteni: előbb készíts alapperemet.",
  "Export Flat Pattern": "Kiterítés exportálása",
  "DXF (*.dxf)": "DXF (*.dxf)",
  "Saved: %1 (bend lines: %2, millimetres)": "Mentve: %1 (hajlítási vonalak: %2, milliméter)",
@@ -838,5 +837,6 @@
  "Position:": "Helyzet:",
  "Slits at bend ends: %1": "Bevágások a hajlítások végén: %1",
  "Relief width:": "Tehermentesítés szélessége:",
- "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Az éllel egy síkba állított falnál: milyen szélesen vágódik ki a lemez a hajlítás minden olyan vége mellett, amely nincs sarokban. 0 esetén szélesség nélküli bevágás marad."
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Az éllel egy síkba állított falnál: milyen szélesen vágódik ki a lemez a hajlítás minden olyan vége mellett, amely nincs sarokban. 0 esetén szélesség nélküli bevágás marad.",
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nincs kiteríthető lemez: előbb készíts alaplemezt, vagy nyiss meg egy azonos vastagságú lemezből hajlított alkatrészt."
 }

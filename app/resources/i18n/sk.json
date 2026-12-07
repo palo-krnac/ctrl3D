@@ -543,7 +543,6 @@
  "A base flange needs one open chain of straight lines with sharp corners (the sheet seen from its edge), or the closed outline of a flat plate.": "Základná príruba potrebuje jednu otvorenú reťaz rovných čiar s ostrými rohmi (plech pri pohľade z hrany), alebo uzavretý obrys rovnej platne.",
  "The sheet is shown flat.": "Plech je zobrazený rozvinutý.",
  "The sheet is bent again.": "Plech je znova ohnutý.",
- "There is no sheet to unfold: make a base flange first.": "Nie je čo rozvinúť: najprv vytvor základnú prírubu.",
  "Export Flat Pattern": "Export rozvinu",
  "DXF (*.dxf)": "DXF (*.dxf)",
  "Saved: %1 (bend lines: %2, millimetres)": "Uložené: %1 (čiary ohybov: %2, milimetre)",
@@ -838,5 +837,6 @@
  "Position:": "Poloha:",
  "Slits at bend ends: %1": "Nárezy na koncoch ohybov: %1",
  "Relief width:": "Šírka odľahčenia:",
- "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Pre stenu zapustenú do hrany: aký široký kus platne sa vyreže vedľa každého konca ohybu, ktorý nie je v rohu. 0 nechá nárez bez šírky."
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Pre stenu zapustenú do hrany: aký široký kus platne sa vyreže vedľa každého konca ohybu, ktorý nie je v rohu. 0 nechá nárez bez šírky.",
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nie je čo rozvinúť: najprv sprav základnú prírubu alebo otvor diel ohnutý z jedného plechu rovnakej hrúbky."
 }
