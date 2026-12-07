@@ -98,6 +98,23 @@ std::string dxfText(const core::FlatDrawing& drawing) {
     for (const auto& rip : drawing.rips) {
         out.line("CUT", rip[0], rip[1]);
     }
+    // What is pressed into the sheet: not cut, only shown where it goes.
+    for (const core::Loop& loop : drawing.forms) {
+        if (loop.isCircle) {
+            out.circle("FORM", loop.center, loop.radius);
+            continue;
+        }
+        const std::size_t count = loop.points.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            const core::Point2& a = loop.points[i];
+            const core::Point2& b = loop.points[(i + 1) % count];
+            if (i < loop.edges.size() && loop.edges[i].isArc) {
+                out.arc("FORM", loop.edges[i].center, a, b, loop.edges[i].counterClockwise);
+            } else {
+                out.line("FORM", a, b);
+            }
+        }
+    }
     for (std::size_t i = 0; i < drawing.bendLines.size(); ++i) {
         const auto& bend = drawing.bendLines[i];
         out.line("BEND", bend[0], bend[1]);

@@ -838,5 +838,11 @@
  "Slits at bend ends: %1": "Nárezy na koncoch ohybov: %1",
  "Relief width:": "Šírka odľahčenia:",
  "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Pre stenu zapustenú do hrany: aký široký kus platne sa vyreže vedľa každého konca ohybu, ktorý nie je v rohu. 0 nechá nárez bez šírky.",
- "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nie je čo rozvinúť: najprv sprav základnú prírubu alebo otvor diel ohnutý z jedného plechu rovnakej hrúbky."
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nie je čo rozvinúť: najprv sprav základnú prírubu alebo otvor diel ohnutý z jedného plechu rovnakej hrúbky.",
+ "Form": "Prelis",
+ "Presses a shape into the sheet: a pocket as large as a closed outline, with walls square to the sheet (a dimple, a boss, an embossed panel). Draw the outline on a flat face of the sheet, then click here. The flat pattern stays whole there.": "Vtlačí do plechu tvar: priehlbinu veľkú ako uzavretý obrys, so stenami kolmými na plech (jamka, výstupok, prelisovaný panel). Nakresli obrys na rovnú plochu plechu a potom klikni sem. Rozvin tam ostáva celý.",
+ "Towards the sketched face": "Smerom k ploche so skicou",
+ "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Prelis potrebuje plech zo Základnej príruby a skicu s uzavretým obrysom na jeho rovnej ploche: klikni na plochu, Skica, nakresli obrys a potom Prelis.",
+ "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Obrys je vnútro priehlbiny; jej steny stoja o hrúbku plechu mimo neho. Priehlbina sa vtlačí smerom od plochy, na ktorej je skica.",
+ "Formed shapes: %1": "Prelisy: %1"
 }

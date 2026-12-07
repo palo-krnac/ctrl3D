@@ -838,5 +838,11 @@
  "Slits at bend ends: %1": "Cortes en extremos de pliegue: %1",
  "Relief width:": "Ancho del alivio:",
  "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Para una pared a ras de la arista: qué ancho de placa se recorta junto a cada extremo del pliegue que no está en una esquina. 0 deja un corte sin anchura.",
- "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "No hay chapa que desplegar: crea primero una brida base o abre una pieza doblada de una sola chapa de espesor uniforme."
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "No hay chapa que desplegar: crea primero una brida base o abre una pieza doblada de una sola chapa de espesor uniforme.",
+ "Form": "Embutido",
+ "Presses a shape into the sheet: a pocket as large as a closed outline, with walls square to the sheet (a dimple, a boss, an embossed panel). Draw the outline on a flat face of the sheet, then click here. The flat pattern stays whole there.": "Embute una forma en la chapa: una cavidad del tamaño de un contorno cerrado, con paredes perpendiculares a la chapa (hoyuelo, resalte, panel embutido). Dibuja el contorno en una cara plana de la chapa y haz clic aquí. La chapa desplegada queda entera ahí.",
+ "Towards the sketched face": "Hacia la cara del croquis",
+ "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Un embutido necesita una chapa hecha con Brida base y un croquis con un contorno cerrado en una cara plana: haz clic en la cara, Croquis, dibuja el contorno y luego Embutido.",
+ "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "El contorno es el interior de la cavidad; sus paredes quedan un espesor de chapa por fuera. La cavidad se embute alejándose de la cara donde está el croquis.",
+ "Formed shapes: %1": "Embutidos: %1"
 }

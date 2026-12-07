@@ -1413,6 +1413,39 @@ struct Server::Impl {
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
 
+        add("form",
+            "Sheet metal: presses the closed outline of 'sketch', drawn on a flat face of the sheet, "
+            "'depth' mm out of the sheet, away from that face ('flip' true: towards it). The outline "
+            "is the inside of the pocket; its walls, square to the sheet, stand one thickness outside "
+            "it. Needs a base flange (or 'thickness' for a body without one) and the exact kernel. "
+            "The flat pattern stays whole there; export_flat_pattern draws the outline on the layer "
+            "FORM. Undoable.",
+            objectSchema({{"sketch", {{"type", "integer"}}},
+                          {"depth", {{"type", "number"}}},
+                          {"flip", {{"type", "boolean"}}},
+                          {"thickness", {{"type", "number"}}}},
+                         {"sketch", "depth"}),
+            [this](const json& args) {
+                const FeatureId sketchId = requireId(args, "sketch");
+                if (!requireFeature(sketchId).sketch) {
+                    throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
+                }
+                if (!args.contains("depth") || !args["depth"].is_number() || args["depth"].get<double>() <= 0.0) {
+                    throw ParamError("'depth' must be a positive number");
+                }
+                std::map<std::string, double> params = {{geom::kParamDepth, args["depth"].get<double>()}};
+                if (args.contains("flip") && args["flip"].is_boolean() && args["flip"].get<bool>()) {
+                    params[geom::kParamFlip] = 1.0;
+                }
+                if (args.contains("thickness") && args["thickness"].is_number()) {
+                    params[geom::kParamThickness] = args["thickness"].get<double>();
+                }
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Form, "", std::move(params));
+                command->setSketches({sketchId});
+                const FeatureId id = addAndReport(std::move(command));
+                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
         add("flat_pattern",
             "Shows the sheet of the base flange rolled out flat ('flat' true, the default) or "
             "bent again ('flat' false). A part without a base flange (an imported STEP body, say) is "
@@ -1489,6 +1522,7 @@ struct Server::Impl {
                             {"outlines", drawing->outlines.size()},
                             {"bends", drawing->bendCount()},
                             {"slits", drawing->rips.size()},
+                            {"forms", drawing->forms.size()},
                             {"bendList", bendList},
                             {"overlapping", drawing->overlapping},
                             {"missedCuts", drawing->missed}};

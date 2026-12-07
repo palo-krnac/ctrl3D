@@ -1421,3 +1421,53 @@ TEST_CASE("Round holes across and inside a bend come out in the flat sheet", "[s
     }
     CHECK(flatArea * 2.0 == Approx(kernel->volume(bent.shape)).epsilon(2e-3));
 }
+
+TEST_CASE("A form presses a pocket into the sheet and leaves the flat sheet whole", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto with = [](double flip) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}};
+        doc.addFeature(plate);
+        // An outline 30 x 20 on the upper face of the plate, pressed 5 deep.
+        Feature outline = sketchOf({{20, 20}, {50, 20}, {50, 40}, {20, 40}}, true);
+        outline.sketch->offset = 2.0;
+        const FeatureId shapeId = doc.addFeature(outline);
+        Feature form;
+        form.type = FeatureType::Form;
+        form.sketches = {shapeId};
+        form.params = {{"depth", 5.0}, {"flip", flip}};
+        doc.addFeature(form);
+        return doc;
+    };
+    // The flat sheet is whole; the form is only marked on it.
+    const auto drawing = ctrl3d::geom::flatPatternOf(with(0.0));
+    REQUIRE(drawing);
+    CHECK(drawing->outlines.size() == 1);
+    CHECK(drawing->missed == 0);
+    REQUIRE(drawing->forms.size() == 1);
+    CHECK(area(drawing->forms[0]) == Approx(600.0));
+    if (!kernel->isExact()) {
+        return;
+    }
+    for (const double flip : {0.0, 1.0}) {
+        Document doc = with(flip);
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        INFO("flip " << flip);
+        CHECK(result.errors.empty());
+        // The plate less the outline, plus a cup with walls and a floor one thickness thick:
+        // 12000 - 600 x 2 + (34 x 24 x 7 - 600 x 5) - (34 x 24 - 600) x 2.
+        CHECK(kernel->volume(result.shape) == Approx(13080.0).epsilon(1e-6));
+        CHECK(span(*kernel, result.shape, 2) == Approx(7.0).margin(1e-3));
+        // Laid flat the pocket is gone.
+        Feature flat;
+        flat.type = FeatureType::FlatPattern;
+        doc.addFeature(flat);
+        const auto rolled = ctrl3d::geom::buildModel(*kernel, doc);
+        CHECK(rolled.errors.empty());
+        CHECK(kernel->volume(rolled.shape) == Approx(12000.0).epsilon(1e-6));
+    }
+}

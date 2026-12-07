@@ -838,5 +838,11 @@
  "Slits at bend ends: %1": "Schlitze an Biegeenden: %1",
  "Relief width:": "Freischnittbreite:",
  "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Für eine bündig gesetzte Wand: wie breit die Platte neben jedem Biegeende ausgeschnitten wird, das nicht an einer Ecke liegt. 0 lässt einen Schlitz ohne Breite.",
- "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Es gibt kein Blech zum Abwickeln: Erstelle zuerst eine Basislasche oder öffne ein Teil, das aus einem Blech gleicher Dicke gebogen ist."
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Es gibt kein Blech zum Abwickeln: Erstelle zuerst eine Basislasche oder öffne ein Teil, das aus einem Blech gleicher Dicke gebogen ist.",
+ "Form": "Prägung",
+ "Presses a shape into the sheet: a pocket as large as a closed outline, with walls square to the sheet (a dimple, a boss, an embossed panel). Draw the outline on a flat face of the sheet, then click here. The flat pattern stays whole there.": "Drückt eine Form ins Blech: eine Vertiefung so groß wie ein geschlossener Umriss, mit Wänden senkrecht zum Blech (Delle, Erhebung, geprägtes Feld). Zeichne den Umriss auf eine ebene Fläche des Blechs und klicke dann hier. Die Abwicklung bleibt dort ganz.",
+ "Towards the sketched face": "Zur Skizzenfläche hin",
+ "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Eine Prägung braucht ein Blech aus einer Basislasche und eine Skizze mit geschlossenem Umriss auf einer ebenen Fläche davon: Fläche anklicken, Skizze, Umriss zeichnen, dann Prägung.",
+ "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Der Umriss ist das Innere der Vertiefung; ihre Wände stehen eine Blechdicke außerhalb. Die Vertiefung wird von der Fläche weg gedrückt, auf der die Skizze liegt.",
+ "Formed shapes: %1": "Prägungen: %1"
 }
