@@ -855,5 +855,9 @@
  "Return lip:": "Obrzeże powrotne:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Skrócenie gięcia dla gięcia 90° z promieniem wewnętrznym równym grubości. Zmiana ustawia współczynnik K.",
  "Bend deduction (90°, R = t):": "Skrócenie gięcia (90°, R = t):",
- "Made on the flat sheet: it is there only while the sheet is shown flat.": "Utworzone na rozwiniętej blasze: istnieje tylko wtedy, gdy blacha jest pokazana jako rozwinięta."
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Utworzone na rozwiniętej blasze: istnieje tylko wtedy, gdy blacha jest pokazana jako rozwinięta.",
+ "Gussets:": "Przetłoczenia:",
+ "Gusset width:": "Szerokość przetłoczenia:",
+ "Gusset depth:": "Głębokość przetłoczenia:",
+ "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Przetłoczenia usztywniające w poprzek gięcia, rozmieszczone równomiernie wzdłuż ścianki."
 }

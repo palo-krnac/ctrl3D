@@ -1923,3 +1923,69 @@ TEST_CASE("A file from before: what follows its flat pattern goes before it", "[
     CHECK(*doc.indexOf(12) < *doc.indexOf(11));
     CHECK(*doc.indexOf(11) < *doc.indexOf(13));
 }
+
+TEST_CASE("Gussets stiffen the bend of a wall and are marked in the flat sheet", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 2.0}};
+    Document plain = doc;
+    plain.addFeature(wall);
+    wall.params["gussets"] = 3.0;
+    wall.params["gussetWidth"] = 4.0;
+    wall.params["gussetDepth"] = 10.0;
+    const FeatureId wallId = doc.addFeature(wall);
+
+    // The flat sheet is that of the plain wall, with a mark across the bend for each gusset.
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    const auto same = ctrl3d::geom::flatPatternOf(plain);
+    REQUIRE(drawing);
+    REQUIRE(same);
+    CHECK(drawing->forms.size() == 3);
+    CHECK(same->forms.empty());
+    CHECK(drawing->bendCount() == 1);
+    REQUIRE(drawing->outlines.size() == same->outlines.size());
+
+    // Too deep for the wall, or too many for its length: refused with the reason.
+    Document deep = doc;
+    auto params = deep.find(wallId)->params;
+    params["gussetDepth"] = 40.0;
+    deep.setParams(wallId, params);
+    const auto kernel = ctrl3d::geom::createKernel();
+    CHECK(ctrl3d::geom::buildModel(*kernel, deep).errors.size() == 1);
+    params["gussetDepth"] = 10.0;
+    params["gussets"] = 20.0;
+    deep.setParams(wallId, params);
+    CHECK(ctrl3d::geom::buildModel(*kernel, deep).errors.size() == 1);
+
+    if (!kernel->isExact()) {
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    const auto without = ctrl3d::geom::buildModel(*kernel, plain);
+    CHECK(built.errors.empty());
+    // Each fills the corner between the plate, the bend and the wall: a triangle with legs of
+    // 10 less what the round inside of the bend leaves of its corner.
+    const double section = 50.0 - (4.0 - pi);
+    CHECK(kernel->volume(built.shape) - kernel->volume(without.shape) == Approx(3.0 * 4.0 * section).epsilon(1e-6));
+
+    // Rolled out, the sheet is the same as without them.
+    Feature flat;
+    flat.type = FeatureType::FlatPattern;
+    doc.addFeature(flat);
+    plain.addFeature(flat);
+    const auto rolled = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(rolled.errors.empty());
+    CHECK(kernel->volume(rolled.shape) == Approx(kernel->volume(ctrl3d::geom::buildModel(*kernel, plain).shape)));
+    // And so it is when the body itself has to be unfolded (a hole pattern makes it so).
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK(sheet->drawing.forms.size() == 3);
+}
