@@ -96,6 +96,7 @@ bool DuplicateFeatureCommand::canDuplicate(const Document& document, FeatureId i
         case FeatureType::Rib:
         case FeatureType::BaseFlange:
         case FeatureType::SketchedBend:
+        case FeatureType::Form:
         case FeatureType::StructuralMember:
             return true;
         default:

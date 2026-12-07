@@ -838,5 +838,11 @@
  "Slits at bend ends: %1": "Bevágások a hajlítások végén: %1",
  "Relief width:": "Tehermentesítés szélessége:",
  "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Az éllel egy síkba állított falnál: milyen szélesen vágódik ki a lemez a hajlítás minden olyan vége mellett, amely nincs sarokban. 0 esetén szélesség nélküli bevágás marad.",
- "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nincs kiteríthető lemez: előbb készíts alaplemezt, vagy nyiss meg egy azonos vastagságú lemezből hajlított alkatrészt."
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nincs kiteríthető lemez: előbb készíts alaplemezt, vagy nyiss meg egy azonos vastagságú lemezből hajlított alkatrészt.",
+ "Form": "Benyomás",
+ "Presses a shape into the sheet: a pocket as large as a closed outline, with walls square to the sheet (a dimple, a boss, an embossed panel). Draw the outline on a flat face of the sheet, then click here. The flat pattern stays whole there.": "Alakot nyom a lemezbe: zárt körvonal méretű mélyedést, a lemezre merőleges falakkal (horpadás, kiemelkedés, benyomott mező). Rajzold a körvonalat a lemez egy sík lapjára, majd kattints ide. A kiterítés ott egészben marad.",
+ "Towards the sketched face": "A vázlat lapja felé",
+ "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "A benyomáshoz Alaplemezből készült lemez és annak egy sík lapján zárt körvonalú vázlat kell: kattints a lapra, Vázlat, rajzold meg a körvonalat, majd Benyomás.",
+ "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "A körvonal a mélyedés belseje; falai egy lemezvastagsággal kívül állnak. A mélyedés attól a laptól távolodva készül, amelyen a vázlat van.",
+ "Formed shapes: %1": "Benyomások: %1"
 }

@@ -109,6 +109,11 @@ inline constexpr const char* kParamJog = "jog";
 // straight part beyond the bend: 45 lets two returned lips meet in a corner.
 inline constexpr const char* kParamMitreStart = "mitreStart";
 inline constexpr const char* kParamMitreEnd = "mitreEnd";
+// Form: presses the closed outline of its sketch, drawn on a flat face of
+// the sheet, "depth" out of the sheet, away from that face ("flip" = 1
+// towards it): a pocket as large as the outline with walls square to the
+// sheet. The sheet's thickness is the base flange's, or "thickness" for a
+// body without one. The flat pattern stays whole there.
 // EdgeFlange on a side of a plate, bent square: where it stands across the
 // side. 0 the bend starts at the side and the wall stands outside it; 1 the
 // wall's outer face is flush with the side (the part stays as long as the
