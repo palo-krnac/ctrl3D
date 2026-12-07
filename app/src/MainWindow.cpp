@@ -2929,6 +2929,24 @@ void MainWindow::updateProperties() {
         case FeatureType::BaseFlange: {
             numberRow(tr("Sheet thickness:"), ctrl3d::geom::kParamThickness, 2.0);
             numberRow(tr("K-factor:"), ctrl3d::geom::kParamKFactor, 0.44, false);
+            {
+                // The same thing as shops quote it: how much shorter the flat sheet is than the two
+                // outside lengths of a square bend whose inside radius is the thickness.
+                const double t = paramOr(*feature, ctrl3d::geom::kParamThickness, 2.0);
+                const double k = paramOr(*feature, ctrl3d::geom::kParamKFactor, 0.44);
+                QDoubleSpinBox* deduction = makeSpin(4.0 * t - M_PI / 2.0 * (1.0 + k) * t, parent, true);
+                deduction->setRange(0.0, 4.0 * t);
+                deduction->setValue(4.0 * t - M_PI / 2.0 * (1.0 + k) * t);
+                deduction->setToolTip(tr("Bend deduction of a 90° bend with an inside radius equal to the thickness. "
+                                         "Changing it sets the K-factor."));
+                m_properties->addRow(tr("Bend deduction (90°, R = t):"), deduction);
+                connect(deduction, &QDoubleSpinBox::valueChanged, this, [this, later, id, t](double value) {
+                    const double factor = std::clamp((4.0 * t - value) / (M_PI / 2.0 * t) - 1.0, 0.0, 1.0);
+                    later([this, id, factor] {
+                        execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, ctrl3d::geom::kParamKFactor, factor));
+                    });
+                });
+            }
             const auto drawing = ctrl3d::geom::flatPatternOf(m_document);
             if (feature->params.count(ctrl3d::geom::kParamDepth) != 0) {
                 numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
@@ -6678,11 +6696,6 @@ void MainWindow::addEdgeFlange(bool hem) {
     }
     const std::vector<int> edges = m_viewport->selectedEdges();
     const ctrl3d::geom::Mesh& mesh = m_viewport->mesh();
-    if (edges.empty()) {
-        statusBar()->showMessage(tr("Click a straight outer edge of the plate first, then Edge Flange. With Shift "
-                                    "several edges can be chosen at once."), 9000);
-        return;
-    }
     // Every chosen edge must be one a wall can stand on: a straight outer
     // edge of the plate, or the free end of a wall.
     const std::vector<ctrl3d::geom::SheetEdge> candidates = ctrl3d::geom::sheetEdgesOf(m_document);
@@ -6692,6 +6705,24 @@ void MainWindow::addEdgeFlange(bool hem) {
         double gapStart = 0.0, gapEnd = 0.0;  // a picked piece of the edge: how far its ends are from the edge's
     };
     std::vector<Picked> picked;
+    if (edges.empty()) {
+        // Nothing chosen: walls all round the plate, a box in one step.
+        std::vector<Picked> around;
+        for (const ctrl3d::geom::SheetEdge& candidate : candidates) {
+            if (candidate.parent == 0 && candidate.chainEnd == 0) {
+                around.push_back({candidate, candidate.upperSide});
+            }
+        }
+        if (hem || around.empty() ||
+            QMessageBox::question(this, tr("Edge Flange"),
+                                  tr("No edge is chosen. Put walls on all %1 straight sides of the plate?")
+                                      .arg(around.size())) != QMessageBox::Yes) {
+            statusBar()->showMessage(tr("Click a straight outer edge of the plate first, then Edge Flange. With Shift "
+                                        "several edges can be chosen at once."), 9000);
+            return;
+        }
+        picked = around;
+    }
     for (const int edge : edges) {
         if (edge < 0 || edge >= static_cast<int>(mesh.edges.size()) || mesh.edges[static_cast<std::size_t>(edge)].size() < 6) {
             continue;
@@ -6826,6 +6857,18 @@ void MainWindow::addEdgeFlange(bool hem) {
     }
     form->addRow(tr("Mitre at one end (°):"), mitreStart);
     form->addRow(tr("Mitre at the other end (°):"), mitreEnd);
+    // A lip turned in from the end of every wall, mitred where two of them meet at a corner.
+    auto* lip = new LengthSpin(&dialog);
+    lip->setRange(0.0, 10000.0);
+    lip->setValue(0.0);
+    lip->setToolTip(tr("Adds a second wall of this height on the end of each wall, turned inwards. Where walls on "
+                       "neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. "
+                       "0 adds none."));
+    if (!hem) {
+        form->addRow(tr("Return lip:"), lip);
+    } else {
+        lip->hide();
+    }
     auto* hint = new QLabel(hem ? tr("The length is measured from the rounded edge of the fold to its end. A gap at "
                                      "an end makes the fold shorter than its edge, a negative one longer.")
                                 : tr("The height is measured outside, from the far face of what the wall stands "
@@ -6905,6 +6948,44 @@ void MainWindow::addEdgeFlange(bool hem) {
         ctrl3d::core::AddFeatureCommand* added = command.get();
         m_history.execute(m_document, std::move(command));
         lastId = added->featureId();
+        if (!hem && lip->value() > 1e-9) {
+            // Its lip; mitred at the ends where another chosen side of the plate meets this one square.
+            double slantStart = 0.0, slantEnd = 0.0;
+            if (one.edge.parent == 0 && one.edge.chainEnd == 0) {
+                const auto wayOf = [](const ctrl3d::geom::SheetEdge& edge) {
+                    return ctrl3d::core::Point2{edge.b2.x - edge.a2.x, edge.b2.y - edge.a2.y};
+                };
+                for (const Picked& other : picked) {
+                    if (&other == &one || other.edge.parent != 0 || other.edge.chainEnd != 0) {
+                        continue;
+                    }
+                    const ctrl3d::core::Point2 mine = wayOf(one.edge), theirs = wayOf(other.edge);
+                    const bool square = std::abs(mine.x * theirs.x + mine.y * theirs.y) <
+                                        1e-6 * (std::hypot(mine.x, mine.y) * std::hypot(theirs.x, theirs.y) + 1e-12);
+                    const auto near = [](const ctrl3d::core::Point2& p, const ctrl3d::core::Point2& q) {
+                        return std::hypot(p.x - q.x, p.y - q.y) < 1e-6;
+                    };
+                    if (square && near(one.edge.a2, other.edge.b2) && std::abs(before) < 1e-9) {
+                        slantStart = 45.0;
+                    }
+                    if (square && near(one.edge.b2, other.edge.a2) && std::abs(after) < 1e-9) {
+                        slantEnd = 45.0;
+                    }
+                }
+            }
+            std::map<std::string, double> lipParams = {
+                {ctrl3d::geom::kParamParent, static_cast<double>(lastId)},
+                {ctrl3d::geom::kParamHeight, lip->value()},
+                {ctrl3d::geom::kParamAngle, 90.0},
+                {ctrl3d::geom::kParamRadius, radius->value()},
+                {ctrl3d::geom::kParamPosition,
+                 flush && plateSheet ? static_cast<double>(position->currentData().toInt()) : 0.0},
+                {ctrl3d::geom::kParamMitreStart, slantStart},
+                {ctrl3d::geom::kParamMitreEnd, slantEnd}};
+            auto lipCommand =
+                std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::EdgeFlange, "", std::move(lipParams));
+            m_history.execute(m_document, std::move(lipCommand));
+        }
     }
     if (lastId == 0) {
         return;
