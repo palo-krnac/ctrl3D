@@ -105,6 +105,10 @@ inline constexpr const char* kParamCloseCorners = "closeCorners";
 // SketchedBend as a jog: two bends, there and back, that leave the far side
 // parallel to the plate and this much above it (same face to same face).
 inline constexpr const char* kParamJog = "jog";
+// EdgeFlange with its ends cut at a slant, in degrees from square, over the
+// straight part beyond the bend: 45 lets two returned lips meet in a corner.
+inline constexpr const char* kParamMitreStart = "mitreStart";
+inline constexpr const char* kParamMitreEnd = "mitreEnd";
 // EdgeFlange on a side of another wall rather than on its free end: with
 // "parent" naming the wall, "wallSide" = 1 is the side where its edge starts,
 // 2 the side where it ends.

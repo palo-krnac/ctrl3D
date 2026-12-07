@@ -259,6 +259,7 @@ struct Flange {
         // Whether 'up' is up in the flat sheet too, where the plate's upper
         // face is up: 1, or -1 for a wall that was bent down.
         double flatUp = 1.0;
+        bool gone = false;  // a side cut at a slant: no wall can stand on it
     };
     std::map<core::FeatureId, Edge> ends;  // the free end of every wall made so far
     std::map<core::FeatureId, std::array<Edge, 2>> sides;  // and the two sides of its straight part
@@ -784,6 +785,9 @@ struct Wall {
     core::SketchFrame frame;
     core::Loop outline;
     double length = 0.0;
+    // What is cut off its ends for a mitre: outlines in their frames, pulled 'reach' both ways.
+    std::vector<std::pair<core::SketchFrame, core::Loop>> trims;
+    double reach = 0.0;
 };
 
 // Works out the wall of an edge flange on the plate or on the end of an
@@ -835,6 +839,10 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             return std::nullopt;
         }
         foot = wallSide == 1 ? flanks->second[0] : wallSide == 2 ? flanks->second[1] : found->second;
+        if (foot.gone) {
+            reason = "that side of the wall is cut at a slant and cannot carry a wall";
+            return std::nullopt;
+        }
         side = param(edge, kParamSide, t);
     }
     bool up = std::abs(side - t) <= std::abs(side);
@@ -936,6 +944,7 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     free.flatUp = up ? foot.flatUp : -foot.flatUp;
     // The two sides of the wall's straight part, from the bend to its end:
     // a wall can stand on them too (a tab round a corner).
+    double mitreStart = 0.0, mitreEnd = 0.0;
     {
         const auto back = [&](const Vec3& tip) { return add3(tip, free.out, -section->flat); };
         const core::Point2 flatBack{-foot.fout.x * section->flat, -foot.fout.y * section->flat};
@@ -952,7 +961,44 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         second.fp = free.fq;
         second.fq = {free.fq.x + flatBack.x, free.fq.y + flatBack.y};
         second.fout = flatDir;
+        // Mitred ends: the straight part is cut at a slant from where the bend ends.
+        const double slantStart = param(edge, kParamMitreStart, 0.0);
+        const double slantEnd = param(edge, kParamMitreEnd, 0.0);
+        if (slantStart < 0.0 || slantEnd < 0.0 || slantStart > 85.0 || slantEnd > 85.0) {
+            reason = "a mitre is between 0 and 85 degrees";
+            return std::nullopt;
+        }
+        mitreStart = section->flat * std::tan(slantStart * pi / 180.0);
+        mitreEnd = section->flat * std::tan(slantEnd * pi / 180.0);
+        if (mitreStart + mitreEnd > wall.length - 1e-6) {
+            reason = "the mitres take the whole end of the wall: make them smaller or the wall lower";
+            return std::nullopt;
+        }
+        const double far = 1.0 + section->flat;
+        const auto trim = [&](const Vec3& corner, double sign, double taken) {
+            // Seen square to the wall: x along the edge, y out to its end.
+            const auto seen = core::makeFrame(back(corner), dir, free.out);
+            if (!seen || taken < 1e-9) {
+                return;
+            }
+            const double slope = taken / section->flat;
+            core::Loop cut;
+            cut.points = {{0.0, 0.0},
+                          {sign * slope * (section->flat + far), section->flat + far},
+                          {-sign * far, section->flat + far},
+                          {-sign * far, 0.0}};
+            wall.trims.push_back({*seen, cut});
+        };
+        trim(free.p, 1.0, mitreStart);
+        trim(free.q, -1.0, mitreEnd);
+        wall.reach = t + 1.0;
+        first.gone = mitreStart > 1e-9;
+        second.gone = mitreEnd > 1e-9;
         flange.sides[edge.id] = {first, second};
+        free.p = add3(free.p, dir, mitreStart);
+        free.q = add3(free.q, dir, -mitreEnd);
+        free.fp = {free.fp.x + flatDir.x * mitreStart, free.fp.y + flatDir.y * mitreStart};
+        free.fq = {free.fq.x - flatDir.x * mitreEnd, free.fq.y - flatDir.y * mitreEnd};
     }
     if (foot.profile < flange.flat.size()) {
         core::Loop& outer = flange.flat[foot.profile].outer;
@@ -961,7 +1007,7 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             reason = "another wall already stands on this part of the edge";
             return std::nullopt;
         }
-        core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing);
+        core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing, mitreStart, mitreEnd);
         if (drawing != nullptr) {
             drawing->bends.resize(drawing->bendLines.size() - 1);
             drawing->bends.push_back({std::min(params.angle, 180.0), params.radius, free.flatUp > 0.0});
@@ -1808,7 +1854,13 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             core::Profile profile;
             profile.outer = wall->outline;
-            const Shape solid = kernel.extrude({profile}, wall->frame, 0.0, wall->length);
+            Shape solid = kernel.extrude({profile}, wall->frame, 0.0, wall->length);
+            for (const auto& [seen, cut] : wall->trims) {
+                core::Profile corner;
+                corner.outer = cut;
+                const Shape tool = kernel.extrude({corner}, seen, -wall->reach, wall->reach);
+                solid = solid.isNull() || tool.isNull() ? Shape{} : kernel.cut(solid, tool);
+            }
             if (solid.isNull()) {
                 fail(kernel.isExact() ? "the kernel could not make the wall" : noKernel);
                 continue;
@@ -2604,6 +2656,9 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
     }
     all.insert(all.end(), edges.begin(), edges.end());
     const auto wallEdge = [&](core::FeatureId wallId, const Flange::Edge& from, int wallSide) {
+        if (from.gone) {
+            return;
+        }
         SheetEdge edge;
         edge.parent = wallId;
         edge.wallSide = wallSide;

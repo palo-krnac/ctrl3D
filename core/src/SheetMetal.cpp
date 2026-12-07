@@ -336,7 +336,7 @@ std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const
 }
 
 void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
-                  double allowance, FlatDrawing* drawing) {
+                  double allowance, FlatDrawing* drawing, double mitreA, double mitreB) {
     if (index >= outer.points.size()) {
         return;
     }
@@ -345,14 +345,25 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     const Point2 q = outer.points[(index + 1) % outer.points.size()];
     if (distance(p, a) > distance(p, b)) {
         std::swap(a, b);  // 'a' is the end nearer the start of the side
+        std::swap(mitreA, mitreB);
     }
+    const double span = distance(a, b);
+    const Point2 along = span > 1e-12 ? Point2{(b.x - a.x) / span, (b.y - a.y) / span} : Point2{0.0, 0.0};
     const auto moved = [&](const Point2& from, double by) { return Point2{from.x + out.x * by, from.y + out.y * by}; };
     std::vector<Point2> added;
     if (distance(p, a) > 1e-9) {
         added.push_back(a);
     }
-    added.push_back(moved(a, width));
-    added.push_back(moved(b, width));
+    // A mitred end: square through the bend, then slanting in to the tip.
+    if (mitreA > 1e-9) {
+        added.push_back(moved(a, allowance));
+    }
+    const Point2 tipA = moved(a, width), tipB = moved(b, width);
+    added.push_back({tipA.x + along.x * mitreA, tipA.y + along.y * mitreA});
+    added.push_back({tipB.x - along.x * mitreB, tipB.y - along.y * mitreB});
+    if (mitreB > 1e-9) {
+        added.push_back(moved(b, allowance));
+    }
     if (distance(q, b) > 1e-9) {
         added.push_back(b);
     }

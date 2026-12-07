@@ -1041,3 +1041,65 @@ TEST_CASE("A jog steps the plate: two bends, the far side parallel and higher", 
         }
     }
 }
+
+TEST_CASE("Mitred ends let two returned lips meet in a corner", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto with = [](double mitre) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+        doc.addFeature(plate);
+        // Two walls on neighbouring sides, 30 high, each with a lip 20 long turned in over the plate.
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 2.0}};
+        const FeatureId first = doc.addFeature(wall);
+        wall.params = {{"ax", 100.0}, {"ay", 60.0}, {"bx", 0.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 2.0}};
+        const FeatureId second = doc.addFeature(wall);
+        Feature lip;
+        lip.type = FeatureType::EdgeFlange;
+        lip.params = {{"parent", static_cast<double>(first)}, {"height", 20.0}, {"radius", 2.0}, {"side", 2.0},
+                      {"mitreEnd", mitre}};
+        doc.addFeature(lip);
+        lip.params = {{"parent", static_cast<double>(second)}, {"height", 20.0}, {"radius", 2.0}, {"side", 2.0},
+                      {"mitreStart", mitre}};
+        doc.addFeature(lip);
+        return doc;
+    };
+    const double bend = kPi / 2.0 * 3.0;
+    const double straight = 16.0;  // 20 less the radius and the thickness
+    const auto square = ctrl3d::geom::flatPatternOf(with(0.0));
+    const auto mitred = ctrl3d::geom::flatPatternOf(with(45.0));
+    REQUIRE(square);
+    REQUIRE(mitred);
+    // Each mitre takes a triangle off its lip: half the straight part squared at 45 degrees.
+    CHECK(area(square->outlines[0]) - area(mitred->outlines[0]) == Approx(straight * straight).epsilon(1e-9));
+    CHECK(mitred->bendLines.size() == 4);
+    (void)bend;
+
+    // The mitred side carries no wall; the shortened end still does.
+    const auto edges = ctrl3d::geom::sheetEdgesOf(with(45.0));
+    CHECK(edges.size() == ctrl3d::geom::sheetEdgesOf(with(0.0)).size() - 2);
+
+    if (kernel->isExact()) {
+        // Square lips lie in each other in the corner; mitred ones do not.
+        const auto clash = ctrl3d::geom::buildModel(*kernel, with(0.0));
+        CHECK(clash.errors.size() == 1);
+        const auto clean = ctrl3d::geom::buildModel(*kernel, with(45.0));
+        CHECK(clean.errors.empty());
+        CHECK(kernel->volume(clean.shape) == Approx(area(mitred->outlines[0]) * 2.0).epsilon(1e-3));
+    }
+
+    // Mitres that take the whole end are refused.
+    Document wrong = with(0.0);
+    Feature lip;
+    lip.type = FeatureType::EdgeFlange;
+    lip.params = {{"ax", 0.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 0.0}, {"height", 70.0}, {"mitreStart", 45.0}, {"mitreEnd", 45.0}};
+    wrong.addFeature(lip);
+    const auto flat = ctrl3d::geom::flatPatternOf(wrong);
+    REQUIRE(flat);
+    CHECK(flat->bendLines.size() == 4);
+}
