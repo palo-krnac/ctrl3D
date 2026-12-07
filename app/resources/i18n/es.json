@@ -831,5 +831,9 @@
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "El desfase se mide entre las mismas caras de la placa antes y después del escalón. Se mueve el lado menor de la placa, hacia la cara donde se dibujó la línea; la línea es el centro del primer pliegue en la chapa desplegada.",
  "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Con este radio y ángulo el desfase mínimo es %1 %2. Aumenta el desfase o reduce el radio o el ángulo.",
  "Mitre at one end (°):": "Inglete en un extremo (°):",
- "Mitre at the other end (°):": "Inglete en el otro extremo (°):"
+ "Mitre at the other end (°):": "Inglete en el otro extremo (°):",
+ "Material inside: outer face flush with the edge": "Material dentro: cara exterior a ras de la arista",
+ "Material outside: inner face flush with the edge": "Material fuera: cara interior a ras de la arista",
+ "Bend outside: the bend starts at the edge": "Pliegue fuera: el pliegue empieza en la arista",
+ "Position:": "Posición:"
 }

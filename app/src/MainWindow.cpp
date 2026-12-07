@@ -2908,6 +2908,23 @@ void MainWindow::updateProperties() {
                 numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
             }
             flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
+            if (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
+                paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0 &&
+                paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) < 179.5) {
+                auto* where = new QComboBox(parent);
+                where->addItem(tr("Material inside: outer face flush with the edge"), 1);
+                where->addItem(tr("Material outside: inner face flush with the edge"), 2);
+                where->addItem(tr("Bend outside: the bend starts at the edge"), 0);
+                where->setCurrentIndex(std::max(0, where->findData(static_cast<int>(
+                                                       paramOr(*feature, ctrl3d::geom::kParamPosition, 0.0)))));
+                m_properties->addRow(tr("Position:"), where);
+                connect(where, &QComboBox::activated, this, [this, later, id, where] {
+                    const double value = where->currentData().toInt();
+                    later([this, id, value] {
+                        execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, ctrl3d::geom::kParamPosition, value));
+                    });
+                });
+            }
             gapRow(tr("Gap at one end:"), ctrl3d::geom::kParamStart);
             gapRow(tr("Gap at the other end:"), ctrl3d::geom::kParamEnd);
             numberRow(tr("Mitre at one end (°):"), ctrl3d::geom::kParamMitreStart, 0.0, false);
@@ -6600,6 +6617,7 @@ void MainWindow::addEdgeFlange(bool hem) {
     struct Picked {
         ctrl3d::geom::SheetEdge edge;
         double side = 0.0;
+        double gapStart = 0.0, gapEnd = 0.0;  // a picked piece of the edge: how far its ends are from the edge's
     };
     std::vector<Picked> picked;
     for (const int edge : edges) {
@@ -6619,11 +6637,23 @@ void MainWindow::addEdgeFlange(bool hem) {
                               static_cast<float>(candidate.b[2]));
             bool taken = false;
             for (int face = 0; face < 2 && !taken; ++face) {
+                // The picked edge lies on the candidate: all of it, or a piece
+                // left of it by a wall or a cut; then the wall goes on that piece.
                 const QVector3D lift = up * static_cast<float>(face == 0 ? 0.0 : candidate.thickness);
-                const float off = std::min((p - a - lift).length() + (q - b - lift).length(),
-                                           (p - b - lift).length() + (q - a - lift).length());
-                if (off < 0.02f) {
-                    picked.push_back({candidate, face == 0 ? candidate.lowerSide : candidate.upperSide});
+                const QVector3D from = a + lift;
+                const float length = (b - a).length();
+                if (length < 1e-6f) {
+                    continue;
+                }
+                const QVector3D along = (b - a) / length;
+                const float atP = QVector3D::dotProduct(p - from, along), atQ = QVector3D::dotProduct(q - from, along);
+                const float offP = (p - from - along * atP).length(), offQ = (q - from - along * atQ).length();
+                const float low = std::min(atP, atQ), high = std::max(atP, atQ);
+                if (offP < 0.02f && offQ < 0.02f && low > -0.02f && high < length + 0.02f && high - low > 0.05f) {
+                    Picked one{candidate, face == 0 ? candidate.lowerSide : candidate.upperSide};
+                    one.gapStart = low > 0.02f ? static_cast<double>(low) : 0.0;
+                    one.gapEnd = length - high > 0.02f ? static_cast<double>(length - high) : 0.0;
+                    picked.push_back(one);
                     taken = true;
                 }
             }
@@ -6675,13 +6705,29 @@ void MainWindow::addEdgeFlange(bool hem) {
     } else {
         closeCorners->hide();
     }
+    // Where the wall stands across the side of a plate.
+    auto* position = new QComboBox(&dialog);
+    position->addItem(tr("Material inside: outer face flush with the edge"), 1);
+    position->addItem(tr("Material outside: inner face flush with the edge"), 2);
+    position->addItem(tr("Bend outside: the bend starts at the edge"), 0);
+    position->setCurrentIndex(std::max(0, position->findData(QSettings().value(QStringLiteral("sheet/flangePosition"), 1).toInt())));
+    bool onPlate = false;
+    for (const Picked& one : picked) {
+        onPlate = onPlate || (one.edge.parent == 0 && one.edge.chainEnd == 0);
+    }
+    if (!hem && onPlate) {
+        form->addRow(tr("Position:"), position);
+    } else {
+        position->hide();
+    }
+    const bool piece = picked.size() == 1;
     auto* gapStart = new LengthSpin(&dialog);
     gapStart->setRange(-100000.0, 100000.0);
-    gapStart->setValue(0.0);
+    gapStart->setValue(piece ? picked.front().gapStart : 0.0);
     form->addRow(tr("Gap at one end:"), gapStart);
     auto* gapEnd = new LengthSpin(&dialog);
     gapEnd->setRange(-100000.0, 100000.0);
-    gapEnd->setValue(0.0);
+    gapEnd->setValue(piece ? picked.front().gapEnd : 0.0);
     form->addRow(tr("Gap at the other end:"), gapEnd);
     // Ends cut at a slant, so that walls or lips meeting in a corner do not run into each other.
     auto* mitreStart = new QDoubleSpinBox(&dialog);
@@ -6714,13 +6760,20 @@ void MainWindow::addEdgeFlange(bool hem) {
         QSettings().setValue(QStringLiteral("sheet/hemGap"), radius->value());
     } else {
         QSettings().setValue(QStringLiteral("sheet/closeCorners"), closeCorners->isChecked());
+        if (onPlate) {
+            QSettings().setValue(QStringLiteral("sheet/flangePosition"), position->currentData().toInt());
+        }
     }
     FeatureId lastId = 0;
     for (const Picked& one : picked) {
         const double length = std::sqrt((one.edge.b[0] - one.edge.a[0]) * (one.edge.b[0] - one.edge.a[0]) +
                                         (one.edge.b[1] - one.edge.a[1]) * (one.edge.b[1] - one.edge.a[1]) +
                                         (one.edge.b[2] - one.edge.a[2]) * (one.edge.b[2] - one.edge.a[2]));
-        if (gapStart->value() + gapEnd->value() >= length - 1e-6) {
+        const double before = gapStart->value() + (piece ? 0.0 : one.gapStart);
+        const double after = gapEnd->value() + (piece ? 0.0 : one.gapEnd);
+        // Flush with the side only where that can be: a square wall on a side of a plate.
+        const bool flush = !hem && one.edge.parent == 0 && one.edge.chainEnd == 0 && std::abs(angle->value() - 90.0) < 1e-6;
+        if (before + after >= length - 1e-6) {
             statusBar()->showMessage(tr("The gaps are as long as the edge (%1 %2): nothing of the wall is left. "
                                         "Make them smaller.").arg(Units::format(length), Units::suffix()), 10000);
             continue;
@@ -6732,8 +6785,10 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamParent, static_cast<double>(one.edge.parent)},
                                                 {ctrl3d::geom::kParamChainEnd, static_cast<double>(one.edge.chainEnd)},
                                                 {ctrl3d::geom::kParamWallSide, static_cast<double>(one.edge.wallSide)},
-                                                {ctrl3d::geom::kParamStart, gapStart->value()},
-                                                {ctrl3d::geom::kParamEnd, gapEnd->value()},
+                                                {ctrl3d::geom::kParamStart, before},
+                                                {ctrl3d::geom::kParamEnd, after},
+                                                {ctrl3d::geom::kParamPosition,
+                                                 flush ? static_cast<double>(position->currentData().toInt()) : 0.0},
                                                 {ctrl3d::geom::kParamMitreStart, mitreStart->value()},
                                                 {ctrl3d::geom::kParamMitreEnd, mitreEnd->value()},
                                                 {ctrl3d::geom::kParamSide, one.side},

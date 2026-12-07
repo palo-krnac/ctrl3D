@@ -831,5 +831,9 @@
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Przesunięcie mierzy się między tymi samymi powierzchniami płyty przed przetłoczeniem i za nim. Porusza się mniejsza strona płyty, w stronę powierzchni, na której narysowano linię; linia jest środkiem pierwszego gięcia w rozwinięciu.",
  "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Przy tym promieniu i kącie najmniejsze przesunięcie to %1 %2. Zwiększ przesunięcie albo zmniejsz promień lub kąt.",
  "Mitre at one end (°):": "Ukos na jednym końcu (°):",
- "Mitre at the other end (°):": "Ukos na drugim końcu (°):"
+ "Mitre at the other end (°):": "Ukos na drugim końcu (°):",
+ "Material inside: outer face flush with the edge": "Materiał do środka: zewnętrzna powierzchnia równo z krawędzią",
+ "Material outside: inner face flush with the edge": "Materiał na zewnątrz: wewnętrzna powierzchnia równo z krawędzią",
+ "Bend outside: the bend starts at the edge": "Gięcie na zewnątrz: gięcie zaczyna się na krawędzi",
+ "Position:": "Położenie:"
 }
