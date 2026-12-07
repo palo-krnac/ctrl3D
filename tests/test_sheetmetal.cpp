@@ -1693,3 +1693,96 @@ TEST_CASE("A rolled cone develops into a piece of a ring", "[sheetmetal]") {
     CHECK(result.errors.empty());
     CHECK(kernel->volume(result.shape) == Approx(side * 2.0).epsilon(2e-3));
 }
+
+TEST_CASE("A pattern of holes is in the flat sheet, every one of them", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 120.0}, {"ay", 0.0}, {"bx", 120.0}, {"by", 80.0}, {"height", 30.0}, {"radius", 2.0}};
+    doc.addFeature(wall);
+    Feature holeSketch;
+    holeSketch.type = FeatureType::Sketch;
+    holeSketch.sketch = Sketch{};
+    holeSketch.sketch->circles.push_back({{20.0, 20.0}, 4.0});
+    const FeatureId holeId = doc.addFeature(holeSketch);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holeId};
+    cut.params = {{"depth", 5.0}, {"through", 1.0}};
+    const FeatureId cutId = doc.addFeature(cut);
+    Feature pattern;
+    pattern.type = FeatureType::LinearPattern;
+    pattern.sources = {cutId};
+    pattern.params = {{"count", 4.0}, {"spacing", 20.0}, {"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}};
+    doc.addFeature(pattern);
+
+    // The sheet's own unfolding knows only the first hole, and says that something is missing.
+    const auto own = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(own);
+    CHECK(own->missed >= 1);
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto bent = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(bent.errors.empty());
+    // Unfolded from the body, all four are there, as circles.
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK(sheet->fromBody);
+    REQUIRE(sheet->drawing.outlines.size() == 5);
+    for (std::size_t i = 1; i < sheet->drawing.outlines.size(); ++i) {
+        CHECK(sheet->drawing.outlines[i].isCircle);
+        CHECK(sheet->drawing.outlines[i].radius == Approx(4.0));
+    }
+    // And the flat pattern in the tree shows them, without an error.
+    Feature flat;
+    flat.type = FeatureType::FlatPattern;
+    doc.addFeature(flat);
+    const auto rolled = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(rolled.errors.empty());
+    CHECK(kernel->volume(rolled.shape) == Approx(kernel->volume(bent.shape)).epsilon(1e-6));
+}
+
+TEST_CASE("A plain plate with a pattern of holes exports every hole", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    Feature holeSketch;
+    holeSketch.type = FeatureType::Sketch;
+    holeSketch.sketch = Sketch{};
+    holeSketch.sketch->circles.push_back({{20.0, 20.0}, 4.0});
+    const FeatureId holeId = doc.addFeature(holeSketch);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holeId};
+    cut.params = {{"depth", 5.0}, {"through", 1.0}};
+    const FeatureId cutId = doc.addFeature(cut);
+    Feature pattern;
+    pattern.type = FeatureType::LinearPattern;
+    pattern.sources = {cutId};
+    pattern.params = {{"count", 5.0}, {"spacing", 20.0}, {"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}};
+    doc.addFeature(pattern);
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK(sheet->drawing.bendLines.empty());
+    CHECK(area(sheet->drawing.outlines[0]) == Approx(9600.0));
+    CHECK(sheet->drawing.outlines.size() == 6);
+    // A block is still no sheet for the kernel on its own.
+    std::string reason;
+    CHECK_FALSE(kernel->unfoldSheet(kernel->makeBox(10, 20, 30), 0.44, reason));
+}

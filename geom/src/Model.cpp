@@ -1194,6 +1194,32 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                 bendsSoFar += bend.feature == feature.id ? 1 : 0;
             }
         }
+        // What changes the body in a way the sheet's own book-keeping does not follow (a
+        // pattern of holes, rounded corners, a boss): the flat sheet drawn from it would
+        // silently lack it, so it counts as not laid out and the body itself is unfolded.
+        if (!forms && after && document.isActive(feature.id)) {
+            switch (feature.type) {
+                case core::FeatureType::Extrude:
+                case core::FeatureType::Revolve:
+                case core::FeatureType::LinearPattern:
+                case core::FeatureType::CircularPattern:
+                case core::FeatureType::Mirror:
+                case core::FeatureType::Shell:
+                case core::FeatureType::Sweep:
+                case core::FeatureType::Loft:
+                case core::FeatureType::Draft:
+                case core::FeatureType::Rib:
+                case core::FeatureType::StructuralMember:
+                case core::FeatureType::Thread:
+                case core::FeatureType::Fillet:
+                case core::FeatureType::Chamfer:
+                case core::FeatureType::Import:
+                    ++missed;
+                    break;
+                default:
+                    break;
+            }
+        }
         const bool hole = !forms && feature.type == core::FeatureType::Hole;
         if (!after || !document.isActive(feature.id) ||
             (forms ? feature.type != core::FeatureType::Form : feature.type != core::FeatureType::Cut && !hole)) {
@@ -2488,8 +2514,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             result.shape = flat;
             if (missed > 0) {
-                fail(std::to_string(missed) + " cut(s) of the bent sheet are not in the flat pattern: "
-                     "they cross a bend or are not square through a flat face");
+                fail(std::to_string(missed) + " cut(s) or other feature(s) of the bent sheet are not in the flat pattern: "
+                     "they cross a bend, are not square through a flat face, or are of a kind it cannot follow");
             }
             continue;
         }
@@ -3253,7 +3279,9 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
             }
             std::string why;
             const Shape bent = bentBody();
-            const auto unfolded = bent.isNull() ? std::nullopt : kernel.unfoldSheet(bent, kFactor, why);
+            // A plate without bends is its own flat sheet: its face, with every hole in it.
+            const auto unfolded = bent.isNull() ? std::nullopt
+                                                : kernel.unfoldSheet(bent, kFactor, why, sheet.drawing.bendLines.empty());
             if (unfolded && !unfolded->drawing.overlapping) {
                 // The slits it needs lie on the plate; they keep their place when the body was
                 // unfolded from the plate too.
