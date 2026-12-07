@@ -854,5 +854,6 @@
  "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Dodaje na końcu każdej ściany drugą ścianę o tej wysokości, zwróconą do środka. Tam, gdzie ściany na sąsiednich bokach płyty spotykają się w prostym narożniku, obrzeża są ścinane pod kątem 45°. 0 nie dodaje żadnego.",
  "Return lip:": "Obrzeże powrotne:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Skrócenie gięcia dla gięcia 90° z promieniem wewnętrznym równym grubości. Zmiana ustawia współczynnik K.",
- "Bend deduction (90°, R = t):": "Skrócenie gięcia (90°, R = t):"
+ "Bend deduction (90°, R = t):": "Skrócenie gięcia (90°, R = t):",
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Utworzone na rozwiniętej blasze: istnieje tylko wtedy, gdy blacha jest pokazana jako rozwinięta."
 }

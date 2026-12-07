@@ -854,5 +854,6 @@
  "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Añade en el extremo de cada pared una segunda pared de esta altura, vuelta hacia dentro. Donde las paredes de lados vecinos de la placa se encuentran en una esquina a escuadra, los rebordes se cortan a 45°. 0 no añade ninguno.",
  "Return lip:": "Reborde de retorno:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Deducción de plegado de un pliegue de 90° con radio interior igual al espesor. Al cambiarla se ajusta el factor K.",
- "Bend deduction (90°, R = t):": "Deducción de plegado (90°, R = t):"
+ "Bend deduction (90°, R = t):": "Deducción de plegado (90°, R = t):",
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Hecho sobre la chapa desplegada: solo existe mientras la chapa se muestra desplegada."
 }

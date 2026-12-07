@@ -1821,3 +1821,105 @@ TEST_CASE("Many holes cut at once give the same body as one by one", "[kernel]")
     }
     CHECK(kernel->fuseAll(block, {}).isNull() == false);
 }
+
+TEST_CASE("What is made on the flat sheet follows the flat pattern and stays off the bent part", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 2.0}};
+    doc.addFeature(wall);
+    Feature flat;
+    flat.type = FeatureType::FlatPattern;
+    const FeatureId flatId = doc.addFeature(flat);
+
+    // Shown flat: a hole drawn where the wall lies rolled out.
+    Feature drawn;
+    drawn.type = FeatureType::Sketch;
+    drawn.sketch = Sketch{};
+    drawn.sketch->circles.push_back({{118.0, 30.0}, 4.0});
+    const FeatureId holeSketch = doc.addFeature(drawn);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holeSketch};
+    cut.params = {{"depth", 5.0}, {"through", 1.0}};
+    const FeatureId cutId = doc.addFeature(cut);
+    CHECK(doc.find(cutId)->params.count(kParamOnFlat) == 1);
+    CHECK(*doc.indexOf(cutId) > *doc.indexOf(flatId));
+
+    // Bent again: a second wall belongs to the bent part and goes before the flat pattern.
+    doc.setSuppressed(flatId, true);
+    Feature second;
+    second.type = FeatureType::EdgeFlange;
+    second.params = {{"ax", 0.0}, {"ay", 0.0}, {"bx", 0.0}, {"by", 60.0}, {"height", 20.0}, {"radius", 2.0}};
+    const FeatureId secondId = doc.addFeature(second);
+    CHECK(doc.find(secondId)->params.count(kParamOnFlat) == 0);
+    CHECK(*doc.indexOf(secondId) < *doc.indexOf(flatId));
+    // And so does a wall added while the sheet is shown flat.
+    doc.setSuppressed(flatId, false);
+    Feature third;
+    third.type = FeatureType::EdgeFlange;
+    third.params = {{"ax", 0.0}, {"ay", 60.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 10.0}, {"radius", 2.0}};
+    const FeatureId thirdId = doc.addFeature(third);
+    CHECK(*doc.indexOf(thirdId) < *doc.indexOf(flatId));
+    CHECK(doc.removeFeature(thirdId));
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    // Flat: the hole is in the body and in the drawing for the laser.
+    const auto shown = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(shown.errors.empty());
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    REQUIRE(sheet->drawing.outlines.size() == 2);
+    CHECK(sheet->drawing.missed == 0);
+    CHECK(sheet->drawing.bendCount() == 2);
+    CHECK(sheet->drawing.outlines[1].isCircle);
+    CHECK(sheet->drawing.outlines[1].radius == Approx(4.0));
+    CHECK(sheet->drawing.outlines[1].center.x == Approx(118.0));
+    CHECK(sheet->drawing.outlines[1].center.y == Approx(30.0));
+    Document without = doc;
+    without.setSuppressed(cutId, true);
+    const auto whole = ctrl3d::geom::buildModel(*kernel, without);
+    CHECK(kernel->volume(whole.shape) - kernel->volume(shown.shape) == Approx(pi * 16.0 * 2.0).epsilon(1e-6));
+
+    // Bent: the cut is not there, and nothing complains; the drawing still has the hole.
+    doc.setSuppressed(flatId, true);
+    without.setSuppressed(flatId, true);
+    const auto bent = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(bent.errors.empty());
+    CHECK(kernel->volume(bent.shape) == Approx(kernel->volume(ctrl3d::geom::buildModel(*kernel, without).shape)));
+    const auto again = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(again);
+    CHECK(again->drawing.outlines.size() == 2);
+}
+
+TEST_CASE("A file from before: what follows its flat pattern goes before it", "[sheetmetal]") {
+    std::vector<Feature> features;
+    Feature plate;
+    plate.id = 10;
+    plate.type = FeatureType::BaseFlange;
+    Feature flat;
+    flat.id = 11;
+    flat.type = FeatureType::FlatPattern;
+    Feature wall;
+    wall.id = 12;
+    wall.type = FeatureType::EdgeFlange;
+    Feature onFlat;
+    onFlat.id = 13;
+    onFlat.type = FeatureType::Cut;
+    onFlat.params[kParamOnFlat] = 1.0;
+    features = {plate, flat, wall, onFlat};
+    Document doc;
+    REQUIRE(doc.restore(features));
+    CHECK(*doc.indexOf(12) < *doc.indexOf(11));
+    CHECK(*doc.indexOf(11) < *doc.indexOf(13));
+}

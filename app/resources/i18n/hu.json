@@ -854,5 +854,6 @@
  "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Minden fal végére egy második, befelé forduló falat tesz ezzel a magassággal. Ahol a lemez szomszédos oldalain álló falak derékszögű sarokban találkoznak, a peremek 45°-ban vágódnak. 0 esetén nem készül.",
  "Return lip:": "Visszahajtott perem:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Egy 90°-os hajlítás hajlítási levonása, ha a belső sugár egyenlő a vastagsággal. Módosítása beállítja a K-tényezőt.",
- "Bend deduction (90°, R = t):": "Hajlítási levonás (90°, R = t):"
+ "Bend deduction (90°, R = t):": "Hajlítási levonás (90°, R = t):",
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "A kiterített lemezen készült: csak akkor van jelen, amikor a lemez kiterítve látszik."
 }
