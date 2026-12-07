@@ -1230,34 +1230,19 @@ public:
                                             p1.Translated(out * (length / 2.0)).Transformed(here)};
                         const core::FlatDrawing::Bend note{std::round(bend.turn * 180.0 / M_PI * 1e6) / 1e6,
                                                            std::max(inner, 0.0), !bend.convex};
-                        bool joined = false;
-                        for (std::size_t i = 0; i < bendLines.size() && !joined; ++i) {
-                            BendLine& other = bendLines[i];
+                        core::FlatDrawing::Bend listed = note;
+                        for (std::size_t i = 0; i < bendLines.size() && !listed.part; ++i) {
+                            const BendLine& other = bendLines[i];
                             const core::FlatDrawing::Bend& same = unfolded.drawing.bends[i];
                             if (other.a.Distance(other.b) < 1e-9 || std::abs(same.angle - note.angle) > 1e-6 ||
                                 std::abs(same.radius - note.radius) > 1e-6 || same.up != note.up) {
                                 continue;
                             }
                             const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
-                            if (through.Distance(line.a) > 1e-6 || through.Distance(line.b) > 1e-6) {
-                                continue;
-                            }
-                            const gp_Vec way(through.Direction());
-                            double low = 0.0, high = gp_Vec(other.a, other.b).Dot(way);
-                            for (const gp_Pnt& end : {line.a, line.b}) {
-                                const double at = gp_Vec(other.a, end).Dot(way);
-                                low = std::min(low, at);
-                                high = std::max(high, at);
-                            }
-                            const gp_Pnt from0 = other.a;
-                            other.a = from0.Translated(way * low);
-                            other.b = from0.Translated(way * high);
-                            joined = true;
+                            listed.part = through.Distance(line.a) < 1e-6 && through.Distance(line.b) < 1e-6;
                         }
-                        if (!joined) {
-                            bendLines.push_back(line);
-                            unfolded.drawing.bends.push_back(note);
-                        }
+                        bendLines.push_back(line);
+                        unfolded.drawing.bends.push_back(listed);
                         if (beyond != 0 && !seen[static_cast<std::size_t>(beyond)]) {
                             gp_Trsf turned, shifted;
                             turned.SetRotation(bend.axis, sign * bend.turn);
