@@ -2974,7 +2974,7 @@ void MainWindow::updateProperties() {
         case FeatureType::FlatPattern: {
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
             const auto& sheet = flatSheet();
-            if (sheet && sheet->fromBody) {
+            if (sheet && sheet->fromBody && !sheet->ownSheet) {
                 // A body without a base flange: the k-factor its bends are unrolled with.
                 numberRow(tr("K-factor:"), ctrl3d::geom::kParamKFactor, 0.44, false);
             }
@@ -2989,15 +2989,19 @@ void MainWindow::updateProperties() {
                 }
                 note(tr("Flat size: %1 × %2 %3").arg(Units::format(highX - lowX), Units::format(highY - lowY),
                                                      Units::suffix()));
-                note(tr("Bends: %1, openings: %2").arg(drawing->bendLines.size()).arg(drawing->outlines.size() - 1));
+                note(tr("Bends: %1, openings: %2").arg(drawing->bendCount()).arg(drawing->outlines.size() - 1));
                 if (!drawing->rips.empty()) {
                     note(tr("Slits at bend ends: %1").arg(drawing->rips.size()));
                 }
                 // What the press brake needs for every bend, in the order of the bend lines.
-                for (std::size_t i = 0; i < drawing->bends.size() && i < 12; ++i) {
+                for (std::size_t i = 0, number = 0; i < drawing->bends.size() && number < 12; ++i) {
                     const auto& bend = drawing->bends[i];
+                    if (bend.part) {
+                        continue;
+                    }
+                    ++number;
                     note(tr("Bend %1: %2 %3°, R %4 %5")
-                             .arg(i + 1)
+                             .arg(number)
                              .arg(bend.up ? tr("up") : tr("down"))
                              .arg(QString::number(bend.angle, 'g', 6), Units::format(bend.radius), Units::suffix()));
                 }
@@ -7080,7 +7084,7 @@ void MainWindow::exportFlatPattern() {
         path += QStringLiteral(".dxf");
     }
     const bool ok = ctrl3d::io::writeDxf(*drawing, path.toStdString());
-    QString message = ok ? tr("Saved: %1 (bend lines: %2, millimetres)").arg(path).arg(drawing->bendLines.size())
+    QString message = ok ? tr("Saved: %1 (bend lines: %2, millimetres)").arg(path).arg(drawing->bendCount())
                          : tr("Export failed: %1").arg(path);
     if (ok && drawing->missed > 0) {
         message += QStringLiteral(" ") +

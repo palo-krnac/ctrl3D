@@ -1318,3 +1318,106 @@ TEST_CASE("A bent body without a base flange unfolds like the sheet it is", "[sh
     // A block is no sheet.
     CHECK_FALSE(kernel->unfoldSheet(kernel->makeBox(10, 20, 30), 0.44, reason));
 }
+
+TEST_CASE("A slot cut across a bend is unrolled with the bend", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0}};
+    doc.addFeature(wall);
+    // A slot 20 wide drawn on the plate from x = 90 to beyond the wall, cut 12 deep:
+    // it takes 10 of the plate, the whole bend and the wall up to a height of 12.
+    const FeatureId slotId = doc.addFeature(sketchOf({{90, 20}, {115, 20}, {115, 40}, {90, 40}}, true));
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {slotId};
+    cut.params = {{"depth", 12.0}};
+    doc.addFeature(cut);
+
+    // The part's own book-keeping cannot lay such a cut flat and says so.
+    const auto own = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(own);
+    CHECK(own->missed == 1);
+    CHECK(own->outlines.size() == 1);
+    if (!kernel->isExact()) {
+        return;
+    }
+    // With the kernel the bent body is unfolded instead: the slot is as long as the
+    // sheet it took, 10 + the bend + 7, not the 25 it was drawn.
+    const double bend = kPi / 2.0 * 4.0;
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK(sheet->fromBody);
+    CHECK(sheet->ownSheet);
+    REQUIRE(sheet->drawing.outlines.size() == 2);
+    CHECK(area(sheet->drawing.outlines[0]) == Approx(6000.0 + 60.0 * (bend + 25.0)));
+    CHECK(area(sheet->drawing.outlines[1]) == Approx(20.0 * (10.0 + bend + 7.0)).epsilon(1e-6));
+    // One bend, in two pieces beside the slot: 20 of the 60 are missing from its line.
+    CHECK(sheet->drawing.bendCount() == 1);
+    REQUIRE(sheet->drawing.bendLines.size() == 2);
+    double drawn = 0.0;
+    for (const auto& line : sheet->drawing.bendLines) {
+        drawn += std::hypot(line[1].x - line[0].x, line[1].y - line[0].y);
+    }
+    CHECK(drawn == Approx(40.0));
+
+    // And the flat pattern in the tree shows the same, without an error.
+    Feature flat;
+    flat.type = FeatureType::FlatPattern;
+    doc.addFeature(flat);
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(result.errors.empty());
+    CHECK(kernel->volume(result.shape) ==
+          Approx((6000.0 + 60.0 * (bend + 25.0) - 20.0 * (10.0 + bend + 7.0)) * 2.0).epsilon(1e-6));
+}
+
+TEST_CASE("Round holes across and inside a bend come out in the flat sheet", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0}};
+    doc.addFeature(wall);
+    // One hole half on the plate, half in the bend; a small one wholly in the bend.
+    Feature holes;
+    holes.type = FeatureType::Sketch;
+    holes.sketch = Sketch{};
+    holes.sketch->circles.push_back({{101.0, 15.0}, 6.0});
+    holes.sketch->circles.push_back({{103.5, 40.0}, 1.5});
+    const FeatureId holesId = doc.addFeature(holes);
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {holesId};
+    cut.params = {{"depth", 8.0}};
+    doc.addFeature(cut);
+    const auto bent = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(bent.errors.empty());
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK(sheet->fromBody);
+    CHECK_FALSE(sheet->drawing.overlapping);
+    REQUIRE(sheet->drawing.outlines.size() == 3);
+    CHECK(sheet->drawing.bendCount() == 1);
+    // With the neutral layer in the middle the sheet keeps its volume when laid flat.
+    double flatArea = area(sheet->drawing.outlines[0]);
+    for (std::size_t i = 1; i < sheet->drawing.outlines.size(); ++i) {
+        flatArea -= area(sheet->drawing.outlines[i]);
+    }
+    CHECK(flatArea * 2.0 == Approx(kernel->volume(bent.shape)).epsilon(2e-3));
+}
