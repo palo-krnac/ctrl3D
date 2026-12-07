@@ -114,6 +114,11 @@ inline constexpr const char* kParamMitreEnd = "mitreEnd";
 // towards it): a pocket as large as the outline with walls square to the
 // sheet. The sheet's thickness is the base flange's, or "thickness" for a
 // body without one. The flat pattern stays whole there.
+// Form as a louver ("louver" = 1): the outline is a rectangle; the sheet in
+// it is cut loose along one long side and tilted about the other until that
+// side stands "depth" out of the sheet, with a wall closing each short end.
+// "reverse" = 1 opens the other long side.
+inline constexpr const char* kParamLouver = "louver";
 // EdgeFlange on a side of a plate, bent square: where it stands across the
 // side. 0 the bend starts at the side and the wall stands outside it; 1 the
 // wall's outer face is flush with the side (the part stays as long as the

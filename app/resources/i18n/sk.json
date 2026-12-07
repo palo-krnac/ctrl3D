@@ -844,5 +844,10 @@
  "Towards the sketched face": "Smerom k ploche so skicou",
  "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Prelis potrebuje plech zo Základnej príruby a skicu s uzavretým obrysom na jeho rovnej ploche: klikni na plochu, Skica, nakresli obrys a potom Prelis.",
  "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Obrys je vnútro priehlbiny; jej steny stoja o hrúbku plechu mimo neho. Priehlbina sa vtlačí smerom od plochy, na ktorej je skica.",
- "Formed shapes: %1": "Prelisy: %1"
+ "Formed shapes: %1": "Prelisy: %1",
+ "Pocket: the outline pressed in, walls all round": "Priehlbina: obrys vtlačený dnu, steny dookola",
+ "Louver: a rectangle tilted open along one long side": "Žalúzia: obdĺžnik vyklopený pozdĺž jednej dlhej strany",
+ "Shape:": "Tvar:",
+ "Open the other long side": "Otvoriť druhú dlhú stranu",
+ "Louver": "Žalúzia"
 }

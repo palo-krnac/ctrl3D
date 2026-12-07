@@ -844,5 +844,10 @@
  "Towards the sketched face": "Hacia la cara del croquis",
  "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Un embutido necesita una chapa hecha con Brida base y un croquis con un contorno cerrado en una cara plana: haz clic en la cara, Croquis, dibuja el contorno y luego Embutido.",
  "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "El contorno es el interior de la cavidad; sus paredes quedan un espesor de chapa por fuera. La cavidad se embute alejándose de la cara donde está el croquis.",
- "Formed shapes: %1": "Embutidos: %1"
+ "Formed shapes: %1": "Embutidos: %1",
+ "Pocket: the outline pressed in, walls all round": "Cavidad: el contorno embutido, con paredes alrededor",
+ "Louver: a rectangle tilted open along one long side": "Persiana: un rectángulo abierto a lo largo de un lado largo",
+ "Shape:": "Forma:",
+ "Open the other long side": "Abrir el otro lado largo",
+ "Louver": "Persiana"
 }

@@ -1218,7 +1218,7 @@ struct Server::Impl {
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
             "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
-            "'position' says where a square wall on a side of a plate stands: 'bend_outside' (default; the bend "
+            "'position' says where a square wall on a side of a plate (or, without gaps, on the end of a wall) stands: 'bend_outside' (default; the bend "
             "starts at the side), 'material_inside' (the plate is cut back so that the wall's outer face is "
             "flush with the side and the part stays as long as the plate) or 'material_outside' (its inner "
             "face is flush). A flush wall next to another one starts where that one's bend ends. "
@@ -1418,11 +1418,16 @@ struct Server::Impl {
             "'depth' mm out of the sheet, away from that face ('flip' true: towards it). The outline "
             "is the inside of the pocket; its walls, square to the sheet, stand one thickness outside "
             "it. Needs a base flange (or 'thickness' for a body without one) and the exact kernel. "
+            "'shape' 'louver' instead takes a rectangle, cuts it loose along one long side and tilts it "
+            "about the other until that side stands 'depth' out of the sheet, with a wall at each "
+            "short end ('reverse' true opens the other long side). "
             "The flat pattern stays whole there; export_flat_pattern draws the outline on the layer "
             "FORM. Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
                           {"depth", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}},
+                          {"shape", {{"type", "string"}, {"enum", {"pocket", "louver"}}}},
+                          {"reverse", {{"type", "boolean"}}},
                           {"thickness", {{"type", "number"}}}},
                          {"sketch", "depth"}),
             [this](const json& args) {
@@ -1434,13 +1439,31 @@ struct Server::Impl {
                     throw ParamError("'depth' must be a positive number");
                 }
                 std::map<std::string, double> params = {{geom::kParamDepth, args["depth"].get<double>()}};
+                std::string name;
+                if (args.contains("shape") && args["shape"].is_string()) {
+                    const std::string shape = args["shape"].get<std::string>();
+                    if (shape != "pocket" && shape != "louver") {
+                        throw ParamError("'shape' is pocket or louver");
+                    }
+                    if (shape == "louver") {
+                        params[geom::kParamLouver] = 1.0;
+                        if (args.contains("reverse") && args["reverse"].is_boolean() && args["reverse"].get<bool>()) {
+                            params[geom::kParamReverse] = 1.0;
+                        }
+                        int count = 0;
+                        for (const Feature& feature : document.features()) {
+                            count += feature.name.rfind("Louver", 0) == 0 ? 1 : 0;
+                        }
+                        name = "Louver" + std::to_string(count + 1);
+                    }
+                }
                 if (args.contains("flip") && args["flip"].is_boolean() && args["flip"].get<bool>()) {
                     params[geom::kParamFlip] = 1.0;
                 }
                 if (args.contains("thickness") && args["thickness"].is_number()) {
                     params[geom::kParamThickness] = args["thickness"].get<double>();
                 }
-                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Form, "", std::move(params));
+                auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
                 command->setSketches({sketchId});
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
