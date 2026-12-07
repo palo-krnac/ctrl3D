@@ -2630,6 +2630,10 @@ void MainWindow::updateProperties() {
     const auto note = [&](const QString& text) {
         auto* label = new QLabel(text, parent);
         label->setWordWrap(true);
+        // A wrapped label in a form asks for the height of its text on one long line and is
+        // then cut off: give it the height its text takes at the width of the panel.
+        const int across = std::max(160, parent->width() - 12);
+        label->setMinimumHeight(label->heightForWidth(across));
         m_properties->addRow(label);
     };
     // Applies a change after the signal that reported it has returned.
@@ -4676,6 +4680,10 @@ void MainWindow::componentProperties() {
     const auto note = [&](const QString& text) {
         auto* label = new QLabel(text, parent);
         label->setWordWrap(true);
+        // A wrapped label in a form asks for the height of its text on one long line and is
+        // then cut off: give it the height its text takes at the width of the panel.
+        const int across = std::max(160, parent->width() - 12);
+        label->setMinimumHeight(label->heightForWidth(across));
         m_properties->addRow(label);
     };
     const auto later = [this](std::function<void()> change) {
