@@ -637,6 +637,13 @@ QWidget* MainWindow::buildRibbon() {
                                        "the plate on its face, then click here."));
     connect(jogAction, &QAction::triggered, this, [this] { addSketchedBend(true); });
     sheetMetal->addAction(jogAction);
+    QAction* formAction = makeAction("form", "form", tr("Form"),
+                                     tr("Presses a shape into the sheet: a pocket as large as a closed outline, with "
+                                        "walls square to the sheet (a dimple, a boss, an embossed panel). Draw the "
+                                        "outline on a flat face of the sheet, then click here. The flat pattern "
+                                        "stays whole there."));
+    connect(formAction, &QAction::triggered, this, &MainWindow::addForm);
+    sheetMetal->addAction(formAction);
     QAction* flatAction = makeAction("flat-pattern", "flat-pattern", tr("Flat Pattern"),
                                      tr("Shows the sheet rolled out flat; click again to bend it back"));
     connect(flatAction, &QAction::triggered, this, &MainWindow::toggleFlatPattern);
@@ -2140,7 +2147,7 @@ void MainWindow::updateSketchView() {
     if (rolledOut && m_activeSketch == 0) {
         const auto& sheet = flatSheet();
         const ctrl3d::core::FlatDrawing* drawing = sheet ? &sheet->drawing : nullptr;
-        if (drawing != nullptr && !drawing->bendLines.empty()) {
+        if (drawing != nullptr && (!drawing->bendLines.empty() || !drawing->forms.empty())) {
             ctrl3d::core::Sketch lines;
             lines.frame = sheet->frame;
             for (const auto& line : drawing->bendLines) {
@@ -2148,6 +2155,13 @@ void MainWindow::updateSketchView() {
             }
             for (const auto& rip : drawing->rips) {
                 lines.lines.push_back({rip[0], rip[1], false});  // a cut, drawn solid
+            }
+            // Where shapes are pressed into the sheet.
+            for (const ctrl3d::core::Loop& loop : drawing->forms) {
+                const std::vector<ctrl3d::core::Point2> around = ctrl3d::core::outline(loop);
+                for (std::size_t i = 0; i < around.size(); ++i) {
+                    lines.lines.push_back({around[i], around[(i + 1) % around.size()], true});
+                }
             }
             sketches.push_back(std::move(lines));  // not a feature: it cannot be picked
         }
@@ -2437,6 +2451,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"EdgeFlange", tr("Edge Flange")},
                      {"Hem", tr("Hem")},
                      {"SketchedBend", tr("Sketched Bend")},
+                     {"Form", tr("Form")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
                      {"Thread", tr("Thread")},
@@ -2499,6 +2514,7 @@ void MainWindow::refreshTree() {
             case FeatureType::BaseFlange:  item->setIcon(0, Icons::forTree("base-flange")); break;
             case FeatureType::EdgeFlange:  item->setIcon(0, Icons::forTree("edge-flange")); break;
             case FeatureType::SketchedBend: item->setIcon(0, Icons::forTree("sketched-bend")); break;
+            case FeatureType::Form: item->setIcon(0, Icons::forTree("form")); break;
             case FeatureType::FlatPattern: item->setIcon(0, Icons::forTree("flat-pattern")); break;
             case FeatureType::StructuralMember: item->setIcon(0, Icons::forTree("structural-member")); break;
             case FeatureType::Thread:  item->setIcon(0, Icons::forTree("thread")); break;
@@ -2962,6 +2978,10 @@ void MainWindow::updateProperties() {
             flagRow(tr("Close corners to neighbouring walls"), ctrl3d::geom::kParamCloseCorners);
             note(tr("A negative gap makes it longer than its edge."));
             break;
+        case FeatureType::Form:
+            numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 5.0);
+            flagRow(tr("Towards the sketched face"), ctrl3d::geom::kParamFlip);
+            break;
         case FeatureType::SketchedBend:
             if (paramOr(*feature, ctrl3d::geom::kParamJog, 0.0) > 0.0) {
                 numberRow(tr("Offset:"), ctrl3d::geom::kParamJog, 10.0);
@@ -2992,6 +3012,9 @@ void MainWindow::updateProperties() {
                 note(tr("Bends: %1, openings: %2").arg(drawing->bendCount()).arg(drawing->outlines.size() - 1));
                 if (!drawing->rips.empty()) {
                     note(tr("Slits at bend ends: %1").arg(drawing->rips.size()));
+                }
+                if (!drawing->forms.empty()) {
+                    note(tr("Formed shapes: %1").arg(drawing->forms.size()));
                 }
                 // What the press brake needs for every bend, in the order of the bend lines.
                 for (std::size_t i = 0, number = 0; i < drawing->bends.size() && number < 12; ++i) {
@@ -6990,6 +7013,87 @@ void MainWindow::addSketchedBend(bool jog) {
                                             {ctrl3d::geom::kParamFlip, flip->isChecked() ? 1.0 : 0.0},
                                             {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::SketchedBend, name, std::move(params));
+    command->setSketches({sketchId});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+}
+
+// A shape pressed into the sheet from a closed sketch on one of its faces.
+void MainWindow::addForm() {
+    if (isAssembly()) {
+        return;
+    }
+    const Feature* base = nullptr;
+    for (const Feature& feature : m_document.features()) {
+        if (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id)) {
+            base = &feature;
+        }
+    }
+    // Which sketch: the one being edited, else the one selected, else the last one no feature uses yet.
+    FeatureId sketchId = m_activeSketch;
+    if (sketchId == 0) {
+        for (const FeatureId id : selectedFeatures()) {
+            const Feature* feature = m_document.find(id);
+            if (feature != nullptr && feature->sketch) {
+                sketchId = id;
+                break;
+            }
+        }
+    }
+    if (sketchId == 0) {
+        std::vector<FeatureId> used;
+        for (const Feature& feature : m_document.features()) {
+            for (const FeatureId id : ctrl3d::geom::sketchesOf(feature)) {
+                used.push_back(id);
+            }
+        }
+        for (const Feature& feature : m_document.features()) {
+            if (feature.sketch && std::find(used.begin(), used.end(), feature.id) == used.end()) {
+                sketchId = feature.id;
+            }
+        }
+    }
+    const Feature* sketch = m_document.find(sketchId);
+    const bool closed = sketch != nullptr && sketch->sketch && !ctrl3d::core::findProfiles(*sketch->sketch).empty();
+    if (base == nullptr || !closed) {
+        statusBar()->showMessage(tr("A form needs a sheet made with Base Flange and a sketch on a flat face of it "
+                                    "with a closed outline: click the face, Sketch, draw the outline, then Form."),
+                                 12000);
+        return;
+    }
+    const double sheet = paramOr(*base, ctrl3d::geom::kParamThickness, 2.0);
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Form"));
+    auto* form = new QFormLayout(&dialog);
+    auto* depth = new LengthSpin(&dialog);
+    depth->setRange(0.01, 10000.0);
+    depth->setValue(QSettings().value(QStringLiteral("sheet/formDepth"), 2.0 * sheet).toDouble());
+    form->addRow(tr("Depth:"), depth);
+    auto* towards = new QCheckBox(tr("Towards the sketched face"), &dialog);
+    form->addRow(towards);
+    auto* hint = new QLabel(tr("The outline is the inside of the pocket; its walls stand one sheet thickness "
+                               "outside it. The pocket is pressed away from the face the sketch is on."), &dialog);
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    QSettings().setValue(QStringLiteral("sheet/formDepth"), depth->value());
+    if (m_activeSketch != 0) {
+        m_activeSketch = 0;
+        m_viewport->endSketch();
+        m_viewport->setStandardView(Viewport::StandardView::Isometric);
+    }
+    std::map<std::string, double> params = {{ctrl3d::geom::kParamDepth, depth->value()},
+                                            {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0}};
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, "", std::move(params));
     command->setSketches({sketchId});
     ctrl3d::core::AddFeatureCommand* added = command.get();
     m_history.execute(m_document, std::move(command));

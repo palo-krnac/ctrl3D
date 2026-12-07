@@ -838,5 +838,11 @@
  "Slits at bend ends: %1": "Fentes en bout de pli : %1",
  "Relief width:": "Largeur du dégagement :",
  "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Pour une paroi au ras de l'arête : largeur de plaque découpée à côté de chaque extrémité du pli qui n'est pas dans un coin. 0 laisse une fente sans largeur.",
- "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Aucune tôle à déplier : crée d'abord une tôle de base ou ouvre une pièce pliée dans une seule tôle d'épaisseur constante."
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Aucune tôle à déplier : crée d'abord une tôle de base ou ouvre une pièce pliée dans une seule tôle d'épaisseur constante.",
+ "Form": "Emboutissage",
+ "Presses a shape into the sheet: a pocket as large as a closed outline, with walls square to the sheet (a dimple, a boss, an embossed panel). Draw the outline on a flat face of the sheet, then click here. The flat pattern stays whole there.": "Emboutit une forme dans la tôle : une cavité de la taille d'un contour fermé, avec des parois perpendiculaires à la tôle (cuvette, bossage, panneau embouti). Dessine le contour sur une face plane de la tôle, puis clique ici. La tôle dépliée y reste entière.",
+ "Towards the sketched face": "Vers la face de l'esquisse",
+ "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Un embouti a besoin d'une tôle faite avec Tôle de base et d'une esquisse à contour fermé sur une de ses faces planes : clique sur la face, Esquisse, dessine le contour, puis Emboutissage.",
+ "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Le contour est l'intérieur de la cavité ; ses parois se trouvent une épaisseur de tôle à l'extérieur. La cavité est emboutie en s'éloignant de la face où se trouve l'esquisse.",
+ "Formed shapes: %1": "Emboutis : %1"
 }

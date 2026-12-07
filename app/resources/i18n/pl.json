@@ -838,5 +838,11 @@
  "Slits at bend ends: %1": "Nacięcia na końcach gięć: %1",
  "Relief width:": "Szerokość podcięcia:",
  "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Dla ściany zlicowanej z krawędzią: jak szeroko wycina się płytę obok każdego końca gięcia, który nie leży w narożniku. 0 zostawia nacięcie bez szerokości.",
- "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nie ma blachy do rozwinięcia: najpierw utwórz kołnierz bazowy albo otwórz część wygiętą z jednej blachy o stałej grubości."
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nie ma blachy do rozwinięcia: najpierw utwórz kołnierz bazowy albo otwórz część wygiętą z jednej blachy o stałej grubości.",
+ "Form": "Przetłoczenie kształtu",
+ "Presses a shape into the sheet: a pocket as large as a closed outline, with walls square to the sheet (a dimple, a boss, an embossed panel). Draw the outline on a flat face of the sheet, then click here. The flat pattern stays whole there.": "Wytłacza kształt w blasze: zagłębienie wielkości zamkniętego konturu, ze ściankami prostopadłymi do blachy (wgłębienie, występ, wytłoczony panel). Narysuj kontur na płaskiej powierzchni blachy, a potem kliknij tutaj. Rozwinięcie pozostaje tam całe.",
+ "Towards the sketched face": "W stronę powierzchni ze szkicem",
+ "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Wytłoczenie wymaga blachy z Kołnierza bazowego i szkicu z zamkniętym konturem na jej płaskiej powierzchni: kliknij powierzchnię, Szkic, narysuj kontur, a potem Przetłoczenie kształtu.",
+ "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Kontur to wnętrze zagłębienia; jego ścianki stoją o grubość blachy na zewnątrz. Zagłębienie jest wytłaczane w kierunku od powierzchni, na której jest szkic.",
+ "Formed shapes: %1": "Wytłoczenia: %1"
 }

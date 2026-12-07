@@ -838,5 +838,11 @@
  "Slits at bend ends: %1": "Tagli a fine piega: %1",
  "Relief width:": "Larghezza dello scarico:",
  "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Per una parete a filo dello spigolo: quanto è largo il taglio nella piastra accanto a ogni estremità della piega che non è in un angolo. 0 lascia un taglio senza larghezza.",
- "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nessuna lamiera da sviluppare: crea prima una flangia di base o apri una parte piegata da un'unica lamiera di spessore uniforme."
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nessuna lamiera da sviluppare: crea prima una flangia di base o apri una parte piegata da un'unica lamiera di spessore uniforme.",
+ "Form": "Imbutitura",
+ "Presses a shape into the sheet: a pocket as large as a closed outline, with walls square to the sheet (a dimple, a boss, an embossed panel). Draw the outline on a flat face of the sheet, then click here. The flat pattern stays whole there.": "Imprime una forma nella lamiera: una cavità grande quanto un contorno chiuso, con pareti perpendicolari alla lamiera (fossetta, rilievo, pannello imbutito). Disegna il contorno su una faccia piana della lamiera, poi fai clic qui. Lo sviluppo lì resta intero.",
+ "Towards the sketched face": "Verso la faccia dello schizzo",
+ "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Un'imbutitura richiede una lamiera fatta con Flangia di base e uno schizzo con contorno chiuso su una sua faccia piana: fai clic sulla faccia, Schizzo, disegna il contorno, poi Imbutitura.",
+ "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Il contorno è l'interno della cavità; le sue pareti stanno uno spessore di lamiera all'esterno. La cavità viene impressa allontanandosi dalla faccia su cui si trova lo schizzo.",
+ "Formed shapes: %1": "Imbutiture: %1"
 }

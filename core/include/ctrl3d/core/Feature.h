@@ -32,6 +32,7 @@ enum class FeatureType {
     BaseFlange,
     EdgeFlange,
     SketchedBend,
+    Form,
     FlatPattern,
     StructuralMember,
     Thread,

@@ -49,6 +49,7 @@
     <file alias="hem.svg">icons/hem.svg</file>
     <file alias="sketched-bend.svg">icons/sketched-bend.svg</file>
     <file alias="jog.svg">icons/jog.svg</file>
+    <file alias="form.svg">icons/form.svg</file>
     <file alias="flat-pattern.svg">icons/flat-pattern.svg</file>
     <file alias="structural-member.svg">icons/structural-member.svg</file>
     <file alias="cut-list.svg">icons/cut-list.svg</file>

@@ -33,7 +33,7 @@ std::vector<core::FeatureId> sketchesOf(const core::Feature& feature) {
         feature.type != core::FeatureType::Sweep && feature.type != core::FeatureType::Loft &&
         feature.type != core::FeatureType::Rib && feature.type != core::FeatureType::BaseFlange &&
         feature.type != core::FeatureType::StructuralMember && feature.type != core::FeatureType::Thread &&
-        feature.type != core::FeatureType::SketchedBend) {
+        feature.type != core::FeatureType::SketchedBend && feature.type != core::FeatureType::Form) {
         return {};
     }
     if (!feature.sketches.empty()) {
@@ -1144,10 +1144,14 @@ double dot3(const std::array<double, 3>& a, const std::array<double, 3>& b) {
 // height above the flange's sketch plane); for a plate it is in the
 // coordinates of the plate's sketch. Only what is cut square through a flat
 // face, clear of the bends, can be laid out; 'missed' counts the rest.
+std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange& flange, core::FeatureId stopBefore,
+                                   const std::function<const core::Sketch&(const core::Feature&)>& sketchOf,
+                                   int& missed, bool forms = false);
+
 std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange& flange,
                                    core::FeatureId stopBefore,
                                    const std::function<const core::Sketch&(const core::Feature&)>& sketchOf,
-                                   int& missed) {
+                                   int& missed, bool forms) {
     std::vector<core::Loop> flat;
     missed = 0;
     const double thickness = param(*flange.feature, kParamThickness, 0.0);
@@ -1168,13 +1172,14 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                 bendsSoFar += bend.feature == feature.id ? 1 : 0;
             }
         }
-        const bool hole = feature.type == core::FeatureType::Hole;
+        const bool hole = !forms && feature.type == core::FeatureType::Hole;
         if (!after || !document.isActive(feature.id) ||
-            (feature.type != core::FeatureType::Cut && !hole)) {
+            (forms ? feature.type != core::FeatureType::Form : feature.type != core::FeatureType::Cut && !hole)) {
             continue;
         }
-        const bool through = param(feature, kParamThrough, 0.0) != 0.0;
-        const double depth = param(feature, kParamDepth, 0.0);
+        // What is pressed into the sheet lies on its face: it reaches no deeper than the sheet.
+        const bool through = !forms && param(feature, kParamThrough, 0.0) != 0.0;
+        const double depth = forms ? thickness : param(feature, kParamDepth, 0.0);
         for (const core::FeatureId sketchId : sketchesOf(feature)) {
             const core::Feature* sketchFeature = document.find(sketchId);
             if (sketchFeature == nullptr || !sketchFeature->sketch || !document.isActive(sketchId)) {
@@ -1450,6 +1455,7 @@ void BuildCache::clear() {
 }
 
 std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor);
+Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt);
 
 BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore,
                        BuildCache* cache) {
@@ -1997,6 +2003,110 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             continue;
         }
 
+        if (feature.type == core::FeatureType::Form) {
+            const std::vector<core::FeatureId> used = sketchesOf(feature);
+            const core::Feature* sketchFeature = used.empty() ? nullptr : document.find(used.front());
+            const double depth = param(feature, kParamDepth, 0.0);
+            const double thickness = flange ? flange->thickness : param(feature, kParamThickness, 0.0);
+            if (sketchFeature == nullptr || !sketchFeature->sketch) {
+                fail("its sketch no longer exists");
+                continue;
+            }
+            if (depth <= 0.0 || thickness <= 0.0) {
+                fail(depth <= 0.0 ? "needs a positive 'depth'" : "needs a base flange before it, or the sheet's 'thickness'");
+                continue;
+            }
+            if (result.shape.isNull() || !kernel.isExact()) {
+                fail(kernel.isExact() ? "there is no sheet to press it into" : noKernel);
+                continue;
+            }
+            const core::Sketch& drawn = sketchOf(*sketchFeature);
+            const core::SketchFrame frame = core::frameOf(drawn);
+            const std::vector<core::Profile> profiles = core::findProfiles(drawn);
+            if (profiles.empty()) {
+                fail("its sketch needs a closed outline");
+                continue;
+            }
+            bool done = true;
+            std::string why;
+            for (const core::Profile& profile : profiles) {
+                core::Profile inner;
+                inner.outer = profile.outer;
+                // A point inside the outline, to see on which side of the sketched face the sheet is.
+                const std::vector<core::Point2> around = core::outline(inner.outer);
+                std::optional<core::Point2> inside;
+                const auto tryPoint = [&](const core::Point2& p) {
+                    if (!inside && core::insideProfile(inner, p) && core::boundaryDistance(inner, p) > 1e-4) {
+                        inside = p;
+                    }
+                };
+                core::Point2 middle{0.0, 0.0};
+                for (const core::Point2& p : around) {
+                    middle.x += p.x / static_cast<double>(around.size());
+                    middle.y += p.y / static_cast<double>(around.size());
+                }
+                tryPoint(middle);
+                for (std::size_t i = 0; i < around.size() && !inside; ++i) {
+                    const core::Point2& a = around[i];
+                    const core::Point2& b = around[(i + 1) % around.size()];
+                    const core::Point2& c = around[(i + 2) % around.size()];
+                    tryPoint({(a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0});
+                }
+                double side = 0.0;
+                if (inside) {
+                    if (!kernel.pieceAt(result.shape, frame.point(*inside, thickness / 2.0)).isNull()) {
+                        side = 1.0;
+                    } else if (!kernel.pieceAt(result.shape, frame.point(*inside, -thickness / 2.0)).isNull()) {
+                        side = -1.0;
+                    }
+                }
+                if (side == 0.0) {
+                    done = false;
+                    why = "its sketch must lie on a flat face of the sheet";
+                    break;
+                }
+                // The outline one thickness wider: the outside of the pocket's walls.
+                core::Profile outer;
+                if (inner.outer.isCircle) {
+                    outer.outer = inner.outer;
+                    outer.outer.radius += thickness;
+                } else {
+                    const auto wider = core::offsetLoop(inner.outer, thickness);
+                    const std::vector<core::Profile> made = wider ? core::findProfiles(*wider) : std::vector<core::Profile>{};
+                    if (made.empty()) {
+                        done = false;
+                        why = "the outline cannot be widened by the thickness for the pocket's walls: round its "
+                              "sharp corners at arcs";
+                        break;
+                    }
+                    outer.outer = made.front().outer;
+                }
+                // Pressed away from the sketched face, or towards it from the far one.
+                const bool towards = param(feature, kParamFlip, 0.0) != 0.0;
+                const double start = towards ? side * thickness : 0.0;
+                const double way = towards ? -side : side;
+                const auto between = [&](const core::Profile& what, double reach) {
+                    const double end = start + way * reach;
+                    return kernel.extrude({what}, frame, std::min(start, end), std::max(start, end));
+                };
+                const Shape pocket = between(inner, depth);
+                const Shape block = between(outer, depth + thickness);
+                const Shape cup = pocket.isNull() || block.isNull() ? Shape{} : kernel.cut(block, pocket);
+                const Shape opened = pocket.isNull() ? Shape{} : kernel.cut(result.shape, pocket);
+                const Shape whole = cup.isNull() || opened.isNull() ? Shape{} : kernel.fuse(opened, cup);
+                if (whole.isNull()) {
+                    done = false;
+                    why = "the kernel could not press the shape into the sheet";
+                    break;
+                }
+                result.shape = whole;
+            }
+            if (!done) {
+                fail(why);
+            }
+            continue;
+        }
+
         if (feature.type == core::FeatureType::SketchedBend) {
             const std::vector<core::FeatureId> used = sketchesOf(feature);
             const core::Feature* sketchFeature = used.empty() ? nullptr : document.find(used.front());
@@ -2160,7 +2270,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     continue;
                 }
                 std::string reason;
-                const auto unfolded = kernel.unfoldSheet(result.shape, param(feature, kParamKFactor, 0.44), reason);
+                const auto unfolded = kernel.unfoldSheet(bentForUnfolding(kernel, document, feature.id, result.shape),
+                                                         param(feature, kParamKFactor, 0.44), reason);
                 if (!unfolded) {
                     fail(reason);
                     continue;
@@ -2181,7 +2292,9 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             if (!flange->section) {
                 if (flange->walls == 0 && flange->bends.empty()) {
-                    continue;  // a plate is flat already, its cuts with it
+                    // A plate is flat already, its cuts with it; only what was pressed into it goes.
+                    result.shape = bentForUnfolding(kernel, document, feature.id, result.shape);
+                    continue;
                 }
                 // A plate with walls: the outline with every wall laid back
                 // flat, and what was cut through the plate cut again.
@@ -2206,7 +2319,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 }
                 if (missed > 0) {
                     // Cuts the plate's own unfolding cannot follow: unfold the bent body instead.
-                    if (const auto whole = flatOfBody(kernel, result.shape, param(*flange->feature, kParamKFactor, 0.44))) {
+                    if (const auto whole = flatOfBody(kernel, bentForUnfolding(kernel, document, feature.id, result.shape),
+                                                      param(*flange->feature, kParamKFactor, 0.44))) {
                         result.shape = *whole;
                         continue;
                     }
@@ -2270,7 +2384,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 }
             }
             if (missed > 0) {
-                if (const auto whole = flatOfBody(kernel, result.shape, param(*flange->feature, kParamKFactor, 0.44))) {
+                if (const auto whole = flatOfBody(kernel, bentForUnfolding(kernel, document, feature.id, result.shape),
+                                                  param(*flange->feature, kParamKFactor, 0.44))) {
                     result.shape = *whole;
                     continue;
                 }
@@ -2712,6 +2827,22 @@ bool crossesItself(const core::Loop& loop) {
 // makes of it, as a solid. Used where the sheet's own book-keeping cannot
 // follow a cut (one that crosses a bend). Nothing when the kernel cannot
 // unfold it into one piece.
+// The bent body as it is unfolded: without what is pressed into it, which the
+// flat sheet does not show. 'asBuilt' when nothing is.
+Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt) {
+    bool pressed = false;
+    core::Document bent = document;
+    bool past = false;
+    for (const core::Feature& feature : document.features()) {
+        past = past || feature.id == before;
+        if (past || feature.type == core::FeatureType::Form) {
+            pressed = pressed || (!past && feature.type == core::FeatureType::Form && document.isActive(feature.id));
+            bent.setSuppressed(feature.id, true);
+        }
+    }
+    return pressed ? buildModel(kernel, bent).shape : asBuilt;
+}
+
 std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor) {
     std::string reason;
     const auto unfolded = kernel.unfoldSheet(bent, kFactor, reason);
@@ -2939,6 +3070,8 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
             }
             const std::vector<core::Loop> cuts = cutsOnFlat(document, made, 0, asDrawn, drawing.missed);
             drawing.outlines.insert(drawing.outlines.end(), cuts.begin(), cuts.end());
+            int unplaced = 0;
+            drawing.forms = cutsOnFlat(document, made, 0, asDrawn, unplaced, true);
             drawing.overlapping = !drawing.outlines.empty() && crossesItself(drawing.outlines.front());
             return drawing;
         }
@@ -3000,7 +3133,8 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
     const auto bentBody = [&] {
         core::Document bent = document;
         for (const core::Feature& feature : document.features()) {
-            if (feature.type == core::FeatureType::FlatPattern) {
+            // What is pressed into the sheet is not unfolded: the flat sheet is whole there.
+            if (feature.type == core::FeatureType::FlatPattern || feature.type == core::FeatureType::Form) {
                 bent.setSuppressed(feature.id, true);
             }
         }
@@ -3029,6 +3163,7 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
                 // unfolded from the plate too.
                 const core::SketchFrame own = sheet.frame;
                 const std::vector<std::array<core::Point2, 2>> rips = sheet.drawing.rips;
+                const std::vector<core::Loop> forms = sheet.drawing.forms;
                 sheet.drawing = unfolded->drawing;
                 sheet.frame = unfolded->frame;
                 sheet.fromBody = true;
@@ -3036,6 +3171,23 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
                     for (const auto& rip : rips) {
                         sheet.drawing.rips.push_back({sheet.frame.project(own.point(rip[0])),
                                                       sheet.frame.project(own.point(rip[1]))});
+                    }
+                    const core::Point2 o = sheet.frame.project(own.point({0.0, 0.0}));
+                    const core::Point2 ex = sheet.frame.project(own.point({1.0, 0.0}));
+                    const core::Point2 ey = sheet.frame.project(own.point({0.0, 1.0}));
+                    const bool mirrored = (ex.x - o.x) * (ey.y - o.y) - (ex.y - o.y) * (ey.x - o.x) < 0.0;
+                    for (core::Loop loop : forms) {
+                        loop.center = sheet.frame.project(own.point(loop.center));
+                        for (core::Point2& p : loop.points) {
+                            p = sheet.frame.project(own.point(p));
+                        }
+                        for (core::LoopEdge& edge : loop.edges) {
+                            if (edge.isArc) {
+                                edge.center = sheet.frame.project(own.point(edge.center));
+                                edge.counterClockwise = edge.counterClockwise != mirrored;
+                            }
+                        }
+                        sheet.drawing.forms.push_back(loop);
                     }
                 }
             }
