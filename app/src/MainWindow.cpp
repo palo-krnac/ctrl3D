@@ -1986,7 +1986,18 @@ void MainWindow::showInterference() {
                                  .arg(lines.join(QLatin1Char('\n'))));
 }
 
+const std::optional<ctrl3d::geom::FlatSheet>& MainWindow::flatSheet() {
+    if (!m_flatSheetKnown) {
+        m_flatSheetError.clear();
+        m_flatSheet = isAssembly() ? std::nullopt
+                                   : ctrl3d::geom::flatSheetOf(*m_kernel, m_document, &m_flatSheetError);
+        m_flatSheetKnown = true;
+    }
+    return m_flatSheet;
+}
+
 void MainWindow::rebuildModel(bool fit) {
+    m_flatSheetKnown = false;
     if (isAssembly()) {
         if (!m_assemblyBuilder) {
             m_assemblyBuilder = std::make_unique<ctrl3d::geom::AssemblyBuilder>(
@@ -2127,11 +2138,11 @@ void MainWindow::updateSketchView() {
         rolledOut = rolledOut || (feature.type == FeatureType::FlatPattern && m_document.isActive(feature.id));
     }
     if (rolledOut && m_activeSketch == 0) {
-        const auto drawing = ctrl3d::geom::flatPatternOf(m_document);
-        const auto frame = ctrl3d::geom::flatPatternFrame(m_document);
-        if (drawing && frame && !drawing->bendLines.empty()) {
+        const auto& sheet = flatSheet();
+        const ctrl3d::core::FlatDrawing* drawing = sheet ? &sheet->drawing : nullptr;
+        if (drawing != nullptr && !drawing->bendLines.empty()) {
             ctrl3d::core::Sketch lines;
-            lines.frame = *frame;
+            lines.frame = sheet->frame;
             for (const auto& line : drawing->bendLines) {
                 lines.lines.push_back({line[0], line[1], true});
             }
@@ -2962,7 +2973,13 @@ void MainWindow::updateProperties() {
             break;
         case FeatureType::FlatPattern: {
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
-            if (const auto drawing = ctrl3d::geom::flatPatternOf(m_document); drawing && !drawing->outlines.empty()) {
+            const auto& sheet = flatSheet();
+            if (sheet && sheet->fromBody) {
+                // A body without a base flange: the k-factor its bends are unrolled with.
+                numberRow(tr("K-factor:"), ctrl3d::geom::kParamKFactor, 0.44, false);
+            }
+            if (const ctrl3d::core::FlatDrawing* drawing = sheet ? &sheet->drawing : nullptr;
+                drawing != nullptr && !drawing->outlines.empty()) {
                 double lowX = 1e300, highX = -1e300, lowY = 1e300, highY = -1e300;
                 for (const ctrl3d::core::Point2& p : ctrl3d::core::outline(drawing->outlines.front())) {
                     lowX = std::min(lowX, p.x);
@@ -6994,9 +7011,9 @@ void MainWindow::toggleFlatPattern() {
         statusBar()->showMessage(flat ? tr("The sheet is shown flat.") : tr("The sheet is bent again."), 5000);
         return;
     }
-    std::string error;
-    if (!ctrl3d::geom::flatPatternOf(m_document, &error)) {
-        statusBar()->showMessage(tr("There is no sheet to unfold: make a base flange first."), 7000);
+    if (!flatSheet()) {
+        statusBar()->showMessage(tr("There is no sheet to unfold: make a base flange first, or open a part "
+                                    "bent from one sheet of even thickness."), 9000);
         return;
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::FlatPattern);
@@ -7042,10 +7059,11 @@ void MainWindow::showRender() {
 }
 
 void MainWindow::exportFlatPattern() {
-    std::string error;
-    const auto drawing = isAssembly() ? std::nullopt : ctrl3d::geom::flatPatternOf(m_document, &error);
-    if (!drawing) {
-        statusBar()->showMessage(tr("There is no sheet to unfold: make a base flange first."), 7000);
+    const auto& sheet = flatSheet();
+    const ctrl3d::core::FlatDrawing* drawing = sheet ? &sheet->drawing : nullptr;
+    if (drawing == nullptr) {
+        statusBar()->showMessage(tr("There is no sheet to unfold: make a base flange first, or open a part "
+                                    "bent from one sheet of even thickness."), 9000);
         return;
     }
     QString suggested = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())

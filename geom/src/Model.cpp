@@ -2127,7 +2127,29 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
 
         if (feature.type == core::FeatureType::FlatPattern) {
             if (!flange) {
-                fail("there is no base flange before it to unfold");
+                // No base flange: the body itself, if it is a bent sheet (an imported part).
+                if (result.shape.isNull()) {
+                    fail("there is no base flange or body before it to unfold");
+                    continue;
+                }
+                std::string reason;
+                const auto unfolded = kernel.unfoldSheet(result.shape, param(feature, kParamKFactor, 0.44), reason);
+                if (!unfolded) {
+                    fail(reason);
+                    continue;
+                }
+                core::Profile profile;
+                profile.outer = unfolded->drawing.outlines.front();
+                profile.holes.assign(unfolded->drawing.outlines.begin() + 1, unfolded->drawing.outlines.end());
+                const Shape flat = kernel.extrude({profile}, unfolded->frame, -unfolded->thickness, 0.0);
+                if (flat.isNull()) {
+                    fail("the kernel could not make the flat sheet");
+                    continue;
+                }
+                result.shape = flat;
+                if (unfolded->drawing.overlapping) {
+                    fail("the body does not unfold into one piece: only its largest part is shown");
+                }
                 continue;
             }
             if (!flange->section) {
@@ -2913,6 +2935,49 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
         return drawing;
     }
     return refuse("the part has no base flange");
+}
+
+std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error) {
+    std::string reason;
+    if (auto drawing = flatPatternOf(document, &reason)) {
+        const auto frame = flatPatternFrame(document);
+        FlatSheet sheet;
+        sheet.drawing = std::move(*drawing);
+        sheet.frame = frame ? *frame : core::SketchFrame{};
+        return sheet;
+    }
+    const auto refuse = [&](const std::string& why) -> std::optional<FlatSheet> {
+        if (error != nullptr) {
+            *error = why;
+        }
+        return std::nullopt;
+    };
+    double kFactor = 0.44;
+    core::Document bent = document;
+    for (const core::Feature& feature : document.features()) {
+        if (feature.type == core::FeatureType::BaseFlange && document.isActive(feature.id)) {
+            return refuse(reason);  // a sheet of its own making that cannot be laid flat
+        }
+        if (feature.type == core::FeatureType::FlatPattern) {
+            if (!feature.suppressed) {
+                kFactor = param(feature, kParamKFactor, 0.44);
+            }
+            bent.setSuppressed(feature.id, true);
+        }
+    }
+    const BuildResult built = buildModel(kernel, bent);
+    if (built.shape.isNull()) {
+        return refuse(reason);
+    }
+    const auto unfolded = kernel.unfoldSheet(built.shape, kFactor, reason);
+    if (!unfolded) {
+        return refuse(reason);
+    }
+    FlatSheet sheet;
+    sheet.drawing = unfolded->drawing;
+    sheet.frame = unfolded->frame;
+    sheet.fromBody = true;
+    return sheet;
 }
 
 bool sameSolid(Kernel& kernel, const core::Document& part, const std::string& brepPath) {

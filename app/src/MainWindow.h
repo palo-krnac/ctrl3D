@@ -73,6 +73,12 @@ private:
     void refreshTree();
     void refreshIcons();
     void rebuildModel(bool fit);
+    // The part's sheet laid flat (of its base flange, or of its body
+    // unfolded), worked out once after every rebuild, when first asked for.
+    const std::optional<ctrl3d::geom::FlatSheet>& flatSheet();
+    std::optional<ctrl3d::geom::FlatSheet> m_flatSheet;
+    bool m_flatSheetKnown = false;
+    std::string m_flatSheetError;
     void updateSketchView();
     std::vector<int> facesOfSelection() const;
     void updateProperties();

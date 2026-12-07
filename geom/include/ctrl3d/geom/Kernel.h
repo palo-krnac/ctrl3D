@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+#include "ctrl3d/core/SheetMetal.h"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -55,6 +57,15 @@ struct ShapeProperties {
     double volume = 0.0;        // mm3
     double area = 0.0;          // mm2
     double center[3] = {0, 0, 0};  // centre of mass
+};
+
+// A body of sheet metal rolled out flat: its outline, holes and bend lines in
+// 'frame', which lies on the face of the body the unfolding started from. The
+// sheet is 'thickness' thick, below that face.
+struct SheetUnfold {
+    core::FlatDrawing drawing;
+    core::SketchFrame frame;
+    double thickness = 0.0;
 };
 
 // The single interface to the geometry kernel. Nothing outside this layer
@@ -137,6 +148,16 @@ public:
         return {};
     }
     // Volume in cubic millimetres; 0 for a null shape.
+    // Unfolds a body that is one sheet of even thickness, bent along straight
+    // lines with a radius (an imported part, say): finds its largest flat
+    // face, follows the bends from it and lays every flat face beside it.
+    // 'kFactor' places the neutral layer. Nothing, with 'reason', when the
+    // body is not such a sheet.
+    virtual std::optional<SheetUnfold> unfoldSheet(const Shape& /*shape*/, double /*kFactor*/, std::string& reason) {
+        reason = "unfolding a body needs the exact geometry kernel";
+        return std::nullopt;
+    }
+
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;
     // The deflection follows the size of the shape, which keeps large
