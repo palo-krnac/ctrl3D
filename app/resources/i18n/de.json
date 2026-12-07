@@ -543,7 +543,6 @@
  "A base flange needs one open chain of straight lines with sharp corners (the sheet seen from its edge), or the closed outline of a flat plate.": "Eine Basislasche braucht eine offene Kette gerader Linien mit scharfen Ecken (das Blech von der Kante gesehen) oder den geschlossenen Umriss einer ebenen Platte.",
  "The sheet is shown flat.": "Das Blech wird abgewickelt gezeigt.",
  "The sheet is bent again.": "Das Blech ist wieder gebogen.",
- "There is no sheet to unfold: make a base flange first.": "Es gibt kein Blech zum Abwickeln: zuerst eine Basislasche erstellen.",
  "Export Flat Pattern": "Abwicklung exportieren",
  "DXF (*.dxf)": "DXF (*.dxf)",
  "Saved: %1 (bend lines: %2, millimetres)": "Gespeichert: %1 (Biegelinien: %2, Millimeter)",
@@ -838,5 +837,6 @@
  "Position:": "Position:",
  "Slits at bend ends: %1": "Schlitze an Biegeenden: %1",
  "Relief width:": "Freischnittbreite:",
- "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Für eine bündig gesetzte Wand: wie breit die Platte neben jedem Biegeende ausgeschnitten wird, das nicht an einer Ecke liegt. 0 lässt einen Schlitz ohne Breite."
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Für eine bündig gesetzte Wand: wie breit die Platte neben jedem Biegeende ausgeschnitten wird, das nicht an einer Ecke liegt. 0 lässt einen Schlitz ohne Breite.",
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Es gibt kein Blech zum Abwickeln: Erstelle zuerst eine Basislasche oder öffne ein Teil, das aus einem Blech gleicher Dicke gebogen ist."
 }

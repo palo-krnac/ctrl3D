@@ -231,6 +231,17 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
 // model: its x and y in this frame, on the upper face of the sheet.
 std::optional<core::SketchFrame> flatPatternFrame(const core::Document& document);
 
+// The flat sheet of a part, however it was made: of its base flange, as
+// flatPatternOf gives it, or, for a part without one (an imported body, say),
+// its body unfolded by the kernel with the k-factor of its FlatPattern
+// feature. 'frame' is where the drawing lies on the flat sheet in the model.
+struct FlatSheet {
+    core::FlatDrawing drawing;
+    core::SketchFrame frame;
+    bool fromBody = false;
+};
+std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error = nullptr);
+
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
                                                std::string* error = nullptr);
 

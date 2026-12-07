@@ -543,7 +543,6 @@
  "A base flange needs one open chain of straight lines with sharp corners (the sheet seen from its edge), or the closed outline of a flat plate.": "Una flangia di base richiede una catena aperta di linee rette con spigoli vivi (la lamiera vista di taglio), oppure il contorno chiuso di una piastra piana.",
  "The sheet is shown flat.": "La lamiera è mostrata sviluppata.",
  "The sheet is bent again.": "La lamiera è di nuovo piegata.",
- "There is no sheet to unfold: make a base flange first.": "Nessuna lamiera da sviluppare: crea prima una flangia di base.",
  "Export Flat Pattern": "Esporta sviluppo",
  "DXF (*.dxf)": "DXF (*.dxf)",
  "Saved: %1 (bend lines: %2, millimetres)": "Salvato: %1 (linee di piega: %2, millimetri)",
@@ -838,5 +837,6 @@
  "Position:": "Posizione:",
  "Slits at bend ends: %1": "Tagli a fine piega: %1",
  "Relief width:": "Larghezza dello scarico:",
- "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Per una parete a filo dello spigolo: quanto è largo il taglio nella piastra accanto a ogni estremità della piega che non è in un angolo. 0 lascia un taglio senza larghezza."
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Per una parete a filo dello spigolo: quanto è largo il taglio nella piastra accanto a ogni estremità della piega che non è in un angolo. 0 lascia un taglio senza larghezza.",
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nessuna lamiera da sviluppare: crea prima una flangia di base o apri una parte piegata da un'unica lamiera di spessore uniforme."
 }

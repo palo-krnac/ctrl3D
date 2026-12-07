@@ -543,7 +543,6 @@
  "A base flange needs one open chain of straight lines with sharp corners (the sheet seen from its edge), or the closed outline of a flat plate.": "Kołnierz bazowy wymaga jednego otwartego łańcucha prostych linii z ostrymi narożnikami (blacha widziana z krawędzi) albo zamkniętego obrysu płaskiej płyty.",
  "The sheet is shown flat.": "Blacha jest pokazana rozwinięta.",
  "The sheet is bent again.": "Blacha jest ponownie zagięta.",
- "There is no sheet to unfold: make a base flange first.": "Nie ma blachy do rozwinięcia: najpierw utwórz kołnierz bazowy.",
  "Export Flat Pattern": "Eksport rozwinięcia",
  "DXF (*.dxf)": "DXF (*.dxf)",
  "Saved: %1 (bend lines: %2, millimetres)": "Zapisano: %1 (linie gięcia: %2, milimetry)",
@@ -838,5 +837,6 @@
  "Position:": "Położenie:",
  "Slits at bend ends: %1": "Nacięcia na końcach gięć: %1",
  "Relief width:": "Szerokość podcięcia:",
- "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Dla ściany zlicowanej z krawędzią: jak szeroko wycina się płytę obok każdego końca gięcia, który nie leży w narożniku. 0 zostawia nacięcie bez szerokości."
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Dla ściany zlicowanej z krawędzią: jak szeroko wycina się płytę obok każdego końca gięcia, który nie leży w narożniku. 0 zostawia nacięcie bez szerokości.",
+ "There is no sheet to unfold: make a base flange first, or open a part bent from one sheet of even thickness.": "Nie ma blachy do rozwinięcia: najpierw utwórz kołnierz bazowy albo otwórz część wygiętą z jednej blachy o stałej grubości."
 }
