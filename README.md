@@ -140,6 +140,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Presadenie** urobí na platni schod: dva ohyby za sebou, tam a naspäť, takže vzdialená strana ostane rovnobežná s platňou a skončí vyššie alebo nižšie. Postup je ako pri Ohybe podľa čiary (plocha platne, **Skica**, jedna rovná čiara naprieč platňou), potom **Presadenie** a zadáš presadenie, uhol a polomer. Presadenie sa meria medzi rovnakými plochami pred schodom a za ním; najmenšie možné je (2 × polomer + hrúbka) × (1 − cos uhla) a program ho povie, keď zadáš menej. V rozvine sú dve čiary ohybu, jedna nahor a jedna nadol.
 
+**Úkos na koncoch steny.** Príruba na hrane má polia **Úkos na jednom konci** a **Úkos na druhom konci** (v stupňoch od kolmice, 0 až 85). Koniec steny sa zreže šikmo na rovnej časti za ohybom. S úkosom 45° sa vrátené okraje dvoch susedných stien stretnú v rohu a nevojdú do seba (vaňa s lemom dovnútra). Rozvin aj DXF majú zrezané rohy. Na zrezanú bočnú hranu sa ďalšia stena postaviť nedá.
+
 **Zatvorenie rohu.** Príruba na hrane má voľbu **Zavrieť rohy k susedným stenám** (predvolene zapnutú): kde susedná strana platne už má stenu ohnutú tým istým smerom, nová stena pokračuje až po jej vonkajšiu plochu a v rohu neostane medzera. Ručne sa to isté dá spraviť zápornou medzerou na konci, ktorá stenu predĺži za jej hranu.
 
 **Stena na boku steny.** Príruba na hrane sa dá postaviť aj na bočnú hranu steny (tú, čo ide od ohybu po jej koniec): vznikne záložka za roh, napríklad na zvarenie alebo znitovanie rohu krabice. Postup je rovnaký, len klikneš na bočnú hranu.

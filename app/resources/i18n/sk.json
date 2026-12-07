@@ -829,5 +829,7 @@
  "Steps a plate along a line: two bends, there and back, so that the far side stays parallel and ends higher or lower. Draw one straight line across the plate on its face, then click here.": "Presadí platňu pozdĺž čiary: dva ohyby, tam a naspäť, takže vzdialená strana ostane rovnobežná a skončí vyššie alebo nižšie. Nakresli na plochu platne jednu rovnú čiaru naprieč platňou a potom klikni sem.",
  "Offset:": "Presadenie:",
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Presadenie sa meria medzi rovnakými plochami platne pred presadením a za ním. Pohne sa menšia strana platne, smerom k ploche, na ktorej je čiara; čiara je stredom prvého ohybu v rozvine.",
- "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Pri tomto polomere a uhle je najmenšie presadenie %1 %2. Zväčši presadenie alebo zmenši polomer či uhol."
+ "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Pri tomto polomere a uhle je najmenšie presadenie %1 %2. Zväčši presadenie alebo zmenši polomer či uhol.",
+ "Mitre at one end (°):": "Úkos na jednom konci (°):",
+ "Mitre at the other end (°):": "Úkos na druhom konci (°):"
 }
