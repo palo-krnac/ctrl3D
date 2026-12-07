@@ -1480,11 +1480,14 @@ struct Server::Impl {
                 }
                 json bendList = json::array();
                 for (const auto& bend : drawing->bends) {
+                    if (bend.part) {
+                        continue;
+                    }
                     bendList.push_back({{"direction", bend.up ? "up" : "down"}, {"angle", bend.angle}, {"radius", bend.radius}});
                 }
                 return json{{"path", path},
                             {"outlines", drawing->outlines.size()},
-                            {"bends", drawing->bendLines.size()},
+                            {"bends", drawing->bendCount()},
                             {"slits", drawing->rips.size()},
                             {"bendList", bendList},
                             {"overlapping", drawing->overlapping},
