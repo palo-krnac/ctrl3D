@@ -849,5 +849,10 @@
  "Louver: a rectangle tilted open along one long side": "Zsalu: egy téglalap az egyik hosszú oldala mentén kinyitva",
  "Shape:": "Alak:",
  "Open the other long side": "A másik hosszú oldal nyitása",
- "Louver": "Zsalu"
+ "Louver": "Zsalu",
+ "No edge is chosen. Put walls on all %1 straight sides of the plate?": "Nincs kiválasztott él. Legyen fal a lemez mind a %1 egyenes oldalán?",
+ "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Minden fal végére egy második, befelé forduló falat tesz ezzel a magassággal. Ahol a lemez szomszédos oldalain álló falak derékszögű sarokban találkoznak, a peremek 45°-ban vágódnak. 0 esetén nem készül.",
+ "Return lip:": "Visszahajtott perem:",
+ "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Egy 90°-os hajlítás hajlítási levonása, ha a belső sugár egyenlő a vastagsággal. Módosítása beállítja a K-tényezőt.",
+ "Bend deduction (90°, R = t):": "Hajlítási levonás (90°, R = t):"
 }

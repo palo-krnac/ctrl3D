@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: krabica jedným krokom.** Príruba na hrane bez vybranej hrany postaví steny na všetkých stranách platne; pole Vrátený okraj pridá okraje s úkosom 45° v rohoch. Pri Základnej prírube sa dá zadať skrátenie ohybu namiesto K-faktora.
 - **Plechy: žalúzia, ostré ohyby, poloha okraja.** Prelis má tvar Žalúzia (obdĺžnik vyklopený pozdĺž dlhej strany). Rozvin tela zvládne ostré ohyby bez polomeru. Stena na konci inej steny môže mať polohu Materiál dnu alebo von. MCP: `form` má `shape` a `reverse`.
 - **Plechy: Prelis.** Nové tlačidlo vtlačí do plechu tvar podľa uzavretej skice (jamka, výstupok, panel). Rozvin ostáva celý a obrys prelisu je v DXF vo vrstve `FORM`. MCP: `form`.
 - **Plechy: výrez cez ohyb.** Výrez, ktorý zasahuje z platne cez ohyb do steny, je v rozvine a DXF správne dlhý (rozvinie sa s ohybom). Predtým sa vzal tak, ako bol nakreslený, a v rozvine bol dlhší, než mal byť.
