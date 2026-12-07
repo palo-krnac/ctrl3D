@@ -1318,3 +1318,55 @@ TEST_CASE("A bent body without a base flange unfolds like the sheet it is", "[sh
     // A block is no sheet.
     CHECK_FALSE(kernel->unfoldSheet(kernel->makeBox(10, 20, 30), 0.44, reason));
 }
+
+TEST_CASE("A slot cut across a bend is unrolled with the bend", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0}};
+    doc.addFeature(wall);
+    // A slot 20 wide drawn on the plate from x = 90 to beyond the wall, cut 12 deep:
+    // it takes 10 of the plate, the whole bend and the wall up to a height of 12.
+    const FeatureId slotId = doc.addFeature(sketchOf({{90, 20}, {115, 20}, {115, 40}, {90, 40}}, true));
+    Feature cut;
+    cut.type = FeatureType::Cut;
+    cut.sketches = {slotId};
+    cut.params = {{"depth", 12.0}};
+    doc.addFeature(cut);
+
+    // The part's own book-keeping cannot lay such a cut flat and says so.
+    const auto own = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(own);
+    CHECK(own->missed == 1);
+    CHECK(own->outlines.size() == 1);
+    if (!kernel->isExact()) {
+        return;
+    }
+    // With the kernel the bent body is unfolded instead: the slot is as long as the
+    // sheet it took, 10 + the bend + 7, not the 25 it was drawn.
+    const double bend = kPi / 2.0 * 4.0;
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK(sheet->fromBody);
+    CHECK(sheet->ownSheet);
+    REQUIRE(sheet->drawing.outlines.size() == 2);
+    CHECK(area(sheet->drawing.outlines[0]) == Approx(6000.0 + 60.0 * (bend + 25.0)));
+    CHECK(area(sheet->drawing.outlines[1]) == Approx(20.0 * (10.0 + bend + 7.0)).epsilon(1e-6));
+    CHECK(sheet->drawing.bendLines.size() == 1);
+
+    // And the flat pattern in the tree shows the same, without an error.
+    Feature flat;
+    flat.type = FeatureType::FlatPattern;
+    doc.addFeature(flat);
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(result.errors.empty());
+    CHECK(kernel->volume(result.shape) ==
+          Approx((6000.0 + 60.0 * (bend + 25.0) - 20.0 * (10.0 + bend + 7.0)) * 2.0).epsilon(1e-6));
+}
