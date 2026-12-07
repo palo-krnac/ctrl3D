@@ -152,8 +152,10 @@ public:
     // lines with a radius (an imported part, say): finds its largest flat
     // face, follows the bends from it and lays every flat face beside it.
     // 'kFactor' places the neutral layer. Nothing, with 'reason', when the
-    // body is not such a sheet.
-    virtual std::optional<SheetUnfold> unfoldSheet(const Shape& /*shape*/, double /*kFactor*/, std::string& reason) {
+    // body is not such a sheet. With 'flatToo' a plate without any bend is
+    // taken as it lies (its largest face, with everything cut through it).
+    virtual std::optional<SheetUnfold> unfoldSheet(const Shape& /*shape*/, double /*kFactor*/, std::string& reason,
+                                                   bool /*flatToo*/ = false) {
         reason = "unfolding a body needs the exact geometry kernel";
         return std::nullopt;
     }
