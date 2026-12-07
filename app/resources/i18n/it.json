@@ -844,5 +844,10 @@
  "Towards the sketched face": "Verso la faccia dello schizzo",
  "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Un'imbutitura richiede una lamiera fatta con Flangia di base e uno schizzo con contorno chiuso su una sua faccia piana: fai clic sulla faccia, Schizzo, disegna il contorno, poi Imbutitura.",
  "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Il contorno è l'interno della cavità; le sue pareti stanno uno spessore di lamiera all'esterno. La cavità viene impressa allontanandosi dalla faccia su cui si trova lo schizzo.",
- "Formed shapes: %1": "Imbutiture: %1"
+ "Formed shapes: %1": "Imbutiture: %1",
+ "Pocket: the outline pressed in, walls all round": "Tasca: il contorno imbutito, pareti tutt'intorno",
+ "Louver: a rectangle tilted open along one long side": "Feritoia: un rettangolo aperto lungo un lato lungo",
+ "Shape:": "Forma:",
+ "Open the other long side": "Apri l'altro lato lungo",
+ "Louver": "Feritoia"
 }

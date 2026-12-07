@@ -844,5 +844,10 @@
  "Towards the sketched face": "Zur Skizzenfläche hin",
  "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Eine Prägung braucht ein Blech aus einer Basislasche und eine Skizze mit geschlossenem Umriss auf einer ebenen Fläche davon: Fläche anklicken, Skizze, Umriss zeichnen, dann Prägung.",
  "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Der Umriss ist das Innere der Vertiefung; ihre Wände stehen eine Blechdicke außerhalb. Die Vertiefung wird von der Fläche weg gedrückt, auf der die Skizze liegt.",
- "Formed shapes: %1": "Prägungen: %1"
+ "Formed shapes: %1": "Prägungen: %1",
+ "Pocket: the outline pressed in, walls all round": "Tasche: Umriss eingedrückt, Wände ringsum",
+ "Louver: a rectangle tilted open along one long side": "Kieme: ein Rechteck, entlang einer langen Seite aufgestellt",
+ "Shape:": "Form:",
+ "Open the other long side": "Die andere lange Seite öffnen",
+ "Louver": "Kieme"
 }

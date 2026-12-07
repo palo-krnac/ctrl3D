@@ -844,5 +844,10 @@
  "Towards the sketched face": "W stronę powierzchni ze szkicem",
  "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Wytłoczenie wymaga blachy z Kołnierza bazowego i szkicu z zamkniętym konturem na jej płaskiej powierzchni: kliknij powierzchnię, Szkic, narysuj kontur, a potem Przetłoczenie kształtu.",
  "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Kontur to wnętrze zagłębienia; jego ścianki stoją o grubość blachy na zewnątrz. Zagłębienie jest wytłaczane w kierunku od powierzchni, na której jest szkic.",
- "Formed shapes: %1": "Wytłoczenia: %1"
+ "Formed shapes: %1": "Wytłoczenia: %1",
+ "Pocket: the outline pressed in, walls all round": "Kieszeń: kontur wytłoczony, ścianki dookoła",
+ "Louver: a rectangle tilted open along one long side": "Żaluzja: prostokąt odchylony wzdłuż jednego długiego boku",
+ "Shape:": "Kształt:",
+ "Open the other long side": "Otwórz drugi długi bok",
+ "Louver": "Żaluzja"
 }

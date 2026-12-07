@@ -1471,3 +1471,145 @@ TEST_CASE("A form presses a pocket into the sheet and leaves the flat sheet whol
         CHECK(kernel->volume(rolled.shape) == Approx(12000.0).epsilon(1e-6));
     }
 }
+
+TEST_CASE("A body with sharp bends unfolds too", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    // An angle drawn as a solid: 60 x 40 outside, 2 thick, 50 long, corners sharp inside and out.
+    Document doc;
+    const FeatureId sketchId =
+        doc.addFeature(sketchOf({{0, 0}, {60, 0}, {60, 2}, {2, 2}, {2, 40}, {0, 40}}, true));
+    Feature solid;
+    solid.type = FeatureType::Extrude;
+    solid.sketches = {sketchId};
+    solid.params = {{"depth", 50.0}};
+    doc.addFeature(solid);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(built.errors.empty());
+    std::string reason;
+    const auto unfolded = kernel->unfoldSheet(built.shape, 0.5, reason);
+    INFO(reason);
+    REQUIRE(unfolded);
+    CHECK(unfolded->thickness == Approx(2.0));
+    REQUIRE(unfolded->drawing.bends.size() == 1);
+    CHECK(unfolded->drawing.bends[0].angle == Approx(90.0));
+    CHECK(unfolded->drawing.bends[0].radius == Approx(0.0));
+    CHECK_FALSE(unfolded->drawing.overlapping);
+    // Inside lengths 58 and 38 and the neutral layer round the corner: a quarter turn at half the thickness.
+    const double flat = 58.0 + 38.0 + kPi / 2.0 * 0.5 * 2.0;
+    CHECK(area(unfolded->drawing.outlines[0]) == Approx(flat * 50.0).epsilon(1e-9));
+
+    // Through the part's own flat pattern feature as well.
+    Feature rolled;
+    rolled.type = FeatureType::FlatPattern;
+    rolled.params = {{"kFactor", 0.5}};
+    doc.addFeature(rolled);
+    const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(result.errors.empty());
+    CHECK(kernel->volume(result.shape) == Approx(flat * 50.0 * 2.0).epsilon(1e-9));
+}
+
+TEST_CASE("A louver tilts a rectangle of the sheet out of it", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    for (const double reverse : {0.0, 1.0}) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}};
+        doc.addFeature(plate);
+        // A slot 40 long and 8 wide on the upper face, opened 6.
+        Feature outline = sketchOf({{30, 20}, {70, 20}, {70, 28}, {30, 28}}, true);
+        outline.sketch->offset = 2.0;
+        const FeatureId shapeId = doc.addFeature(outline);
+        Feature louver;
+        louver.type = FeatureType::Form;
+        louver.sketches = {shapeId};
+        louver.params = {{"depth", 6.0}, {"louver", 1.0}, {"reverse", reverse}};
+        doc.addFeature(louver);
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        INFO("reverse " << reverse);
+        CHECK(result.errors.empty());
+        // The tilted strip keeps the volume of the sheet it was (a sheared slab);
+        // each end wall adds a triangle 8 x 6 / 2, one thickness thick, inside the strip's length:
+        // of that the strip already fills its own share, so what is new is the triangle under it.
+        const double added = kernel->volume(result.shape) - 12000.0;
+        CHECK(added == Approx(2.0 * (8.0 * 6.0 / 2.0) * 2.0).epsilon(1e-6));
+        CHECK(span(*kernel, result.shape, 2) == Approx(8.0).margin(1e-3));
+        // The flat sheet is whole and shows where the louver goes.
+        const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+        REQUIRE(drawing);
+        CHECK(drawing->outlines.size() == 1);
+        CHECK(drawing->forms.size() == 1);
+    }
+    // Not a rectangle: refused.
+    Document wrong;
+    const FeatureId outlineId = wrong.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    wrong.addFeature(plate);
+    Feature outline = sketchOf({{30, 20}, {70, 20}, {50, 40}}, true);
+    outline.sketch->offset = 2.0;
+    const FeatureId shapeId = wrong.addFeature(outline);
+    Feature louver;
+    louver.type = FeatureType::Form;
+    louver.sketches = {shapeId};
+    louver.params = {{"depth", 6.0}, {"louver", 1.0}};
+    wrong.addFeature(louver);
+    CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 1);
+}
+
+TEST_CASE("A lip set flush with the end of a wall keeps the wall's height", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0}};
+    const FeatureId wallId = doc.addFeature(wall);
+    Feature lip;
+    lip.type = FeatureType::EdgeFlange;
+    lip.params = {{"parent", static_cast<double>(wallId)}, {"height", 15.0}, {"radius", 3.0}, {"position", 1.0}};
+    doc.addFeature(lip);
+    const double bend = kPi / 2.0 * 4.0;
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    // The wall's straight part is 25, less the 5 cut back; then the lip's bend and its straight 10.
+    CHECK(area(drawing->outlines[0]) == Approx(6000.0 + 60.0 * (bend + 25.0 - 5.0 + bend + 10.0)));
+    CHECK(drawing->rips.empty());
+    if (kernel->isExact()) {
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        CHECK(result.errors.empty());
+        // The lip's outer face is where the wall's end was: the part is still 30 high.
+        CHECK(span(*kernel, result.shape, 2) == Approx(30.0).margin(1e-3));
+        CHECK(kernel->volume(result.shape) == Approx(area(drawing->outlines[0]) * 2.0).epsilon(1e-3));
+    }
+    // With gaps it is refused.
+    Document gapped = doc;
+    Feature narrow = lip;
+    narrow.params["start"] = 5.0;
+    Document other;
+    (void)gapped;
+    const FeatureId o = other.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    plate.sketches = {o};
+    other.addFeature(plate);
+    const FeatureId w = other.addFeature(wall);
+    narrow.params["parent"] = static_cast<double>(w);
+    other.addFeature(narrow);
+    const auto refused = ctrl3d::geom::flatPatternOf(other);
+    REQUIRE(refused);
+    CHECK(refused->bendLines.size() == 1);
+}
