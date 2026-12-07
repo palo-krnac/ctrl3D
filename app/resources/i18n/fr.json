@@ -836,5 +836,7 @@
  "Material outside: inner face flush with the edge": "Matière à l'extérieur : face intérieure au ras de l'arête",
  "Bend outside: the bend starts at the edge": "Pli à l'extérieur : le pli commence à l'arête",
  "Position:": "Position :",
- "Slits at bend ends: %1": "Fentes en bout de pli : %1"
+ "Slits at bend ends: %1": "Fentes en bout de pli : %1",
+ "Relief width:": "Largeur du dégagement :",
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Pour une paroi au ras de l'arête : largeur de plaque découpée à côté de chaque extrémité du pli qui n'est pas dans un coin. 0 laisse une fente sans largeur."
 }

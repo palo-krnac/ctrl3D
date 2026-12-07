@@ -836,5 +836,7 @@
  "Material outside: inner face flush with the edge": "Materiál ven: vnitřní plocha v rovině hrany",
  "Bend outside: the bend starts at the edge": "Ohyb ven: ohyb začíná na hraně",
  "Position:": "Poloha:",
- "Slits at bend ends: %1": "Nářezy na koncích ohybů: %1"
+ "Slits at bend ends: %1": "Nářezy na koncích ohybů: %1",
+ "Relief width:": "Šířka odlehčení:",
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Pro stěnu zapuštěnou do hrany: jak široký kus desky se vyřízne vedle každého konce ohybu, který není v rohu. 0 nechá nářez bez šířky."
 }

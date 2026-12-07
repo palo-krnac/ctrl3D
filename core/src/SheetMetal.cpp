@@ -336,7 +336,8 @@ std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const
 }
 
 void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
-                  double allowance, FlatDrawing* drawing, double mitreA, double mitreB, double inset) {
+                  double allowance, FlatDrawing* drawing, double mitreA, double mitreB, double inset,
+                  double reliefA, double reliefB) {
     if (index >= outer.points.size()) {
         return;
     }
@@ -346,6 +347,7 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     if (distance(p, a) > distance(p, b)) {
         std::swap(a, b);  // 'a' is the end nearer the start of the side
         std::swap(mitreA, mitreB);
+        std::swap(reliefA, reliefB);
     }
     const double span = distance(a, b);
     const Point2 along = span > 1e-12 ? Point2{(b.x - a.x) / span, (b.y - a.y) / span} : Point2{0.0, 0.0};
@@ -357,20 +359,34 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     // A wall set into the plate starts 'inset' inside the side: the strip
     // covers what is cut out of the plate for it and stands out that much less.
     // A mitred end: square through the bend, then slanting in to the tip.
+    // A relief: beside the end of the bend the plate is cut away 'relief'
+    // wide and the wall starts beyond it, so that nothing tears there.
+    const bool atQ = distance(q, b) <= 1e-9;
+    const bool atP = distance(p, a) <= 1e-9;
+    reliefA = inset > 1e-9 && !atP ? std::max(reliefA, 0.0) : 0.0;
+    reliefB = inset > 1e-9 && !atQ ? std::max(reliefB, 0.0) : 0.0;
+    const Point2 from{a.x + along.x * reliefA, a.y + along.y * reliefA};
+    const Point2 to{b.x - along.x * reliefB, b.y - along.y * reliefB};
     const double knee = allowance - inset;
-    const bool kneeA = mitreA > 1e-9 && std::abs(knee) > 1e-9;
-    const bool kneeB = mitreB > 1e-9 && std::abs(knee) > 1e-9;
-    if (kneeA) {
-        added.push_back(moved(a, knee));
+    const bool kneeA = mitreA > 1e-9 && (std::abs(knee) > 1e-9 || reliefA > 1e-9);
+    const bool kneeB = mitreB > 1e-9 && (std::abs(knee) > 1e-9 || reliefB > 1e-9);
+    if (reliefA > 1e-9) {
+        added.push_back(moved(a, -inset));
+        added.push_back(moved(from, -inset));
     }
-    const Point2 tipA = moved(a, width - inset), tipB = moved(b, width - inset);
+    if (kneeA) {
+        added.push_back(moved(from, knee));
+    }
+    const Point2 tipA = moved(from, width - inset), tipB = moved(to, width - inset);
     added.push_back({tipA.x + along.x * mitreA, tipA.y + along.y * mitreA});
     added.push_back({tipB.x - along.x * mitreB, tipB.y - along.y * mitreB});
     if (kneeB) {
-        added.push_back(moved(b, knee));
+        added.push_back(moved(to, knee));
     }
-    const bool atQ = distance(q, b) <= 1e-9;
-    const bool atP = distance(p, a) <= 1e-9;
+    if (reliefB > 1e-9) {
+        added.push_back(moved(to, -inset));
+        added.push_back(moved(b, -inset));
+    }
     if (!atQ) {
         added.push_back(b);
     }
@@ -380,11 +396,11 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     outer.points.insert(outer.points.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.begin(), added.end());
     outer.edges.insert(outer.edges.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.size(), LoopEdge{});
     if (drawing != nullptr) {
-        drawing->bendLines.push_back({moved(a, allowance / 2.0 - inset), moved(b, allowance / 2.0 - inset)});
-        if (inset > 1e-9 && !atP) {
+        drawing->bendLines.push_back({moved(from, allowance / 2.0 - inset), moved(to, allowance / 2.0 - inset)});
+        if (inset > 1e-9 && !atP && reliefA <= 1e-9) {
             drawing->rips.push_back({a, moved(a, -inset)});
         }
-        if (inset > 1e-9 && !atQ) {
+        if (inset > 1e-9 && !atQ && reliefB <= 1e-9) {
             drawing->rips.push_back({b, moved(b, -inset)});
         }
     }

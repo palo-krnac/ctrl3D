@@ -2803,6 +2803,19 @@ void MainWindow::updateProperties() {
             });
         });
     };
+    // An angle from nothing up to a limit.
+    const auto slantRow = [&](const QString& label, const char* key, double most) {
+        QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, 0.0), parent, false);
+        spin->setRange(0.0, most);
+        spin->setValue(paramOr(*feature, key, 0.0));
+        m_properties->addRow(label, spin);
+        const std::string name = key;
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id, name](double value) {
+            later([this, id, name, value] {
+                execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, name, value));
+            });
+        });
+    };
     // A length that may be zero.
     const auto gapRow = [&](const QString& label, const char* key) {
         QDoubleSpinBox* spin = makeSpin(paramOr(*feature, key, 0.0), parent, true);
@@ -2921,6 +2934,9 @@ void MainWindow::updateProperties() {
                 where->setCurrentIndex(std::max(0, where->findData(static_cast<int>(
                                                        paramOr(*feature, ctrl3d::geom::kParamPosition, 0.0)))));
                 m_properties->addRow(tr("Position:"), where);
+                if (paramOr(*feature, ctrl3d::geom::kParamPosition, 0.0) != 0.0) {
+                    gapRow(tr("Relief width:"), ctrl3d::geom::kParamRelief);
+                }
                 connect(where, &QComboBox::activated, this, [this, later, id, where] {
                     const double value = where->currentData().toInt();
                     later([this, id, value] {
@@ -2930,8 +2946,8 @@ void MainWindow::updateProperties() {
             }
             gapRow(tr("Gap at one end:"), ctrl3d::geom::kParamStart);
             gapRow(tr("Gap at the other end:"), ctrl3d::geom::kParamEnd);
-            numberRow(tr("Mitre at one end (°):"), ctrl3d::geom::kParamMitreStart, 0.0, false);
-            numberRow(tr("Mitre at the other end (°):"), ctrl3d::geom::kParamMitreEnd, 0.0, false);
+            slantRow(tr("Mitre at one end (°):"), ctrl3d::geom::kParamMitreStart, 85.0);
+            slantRow(tr("Mitre at the other end (°):"), ctrl3d::geom::kParamMitreEnd, 85.0);
             flagRow(tr("Close corners to neighbouring walls"), ctrl3d::geom::kParamCloseCorners);
             note(tr("A negative gap makes it longer than its edge."));
             break;
@@ -6721,10 +6737,17 @@ void MainWindow::addEdgeFlange(bool hem) {
     for (const Picked& one : picked) {
         onPlate = onPlate || (one.edge.parent == 0 && one.edge.chainEnd == 0);
     }
+    auto* relief = new LengthSpin(&dialog);
+    relief->setRange(0.0, 1000.0);
+    relief->setValue(QSettings().value(QStringLiteral("sheet/relief"), 0.0).toDouble());
+    relief->setToolTip(tr("For a wall set flush with the edge: how wide the plate is cut away beside each end of "
+                          "the bend that is not at a corner. 0 leaves a slit of no width."));
     if (!hem && onPlate) {
         form->addRow(tr("Position:"), position);
+        form->addRow(tr("Relief width:"), relief);
     } else {
         position->hide();
+        relief->hide();
     }
     const bool piece = picked.size() == 1;
     auto* gapStart = new LengthSpin(&dialog);
@@ -6768,6 +6791,7 @@ void MainWindow::addEdgeFlange(bool hem) {
         QSettings().setValue(QStringLiteral("sheet/closeCorners"), closeCorners->isChecked());
         if (onPlate) {
             QSettings().setValue(QStringLiteral("sheet/flangePosition"), position->currentData().toInt());
+            QSettings().setValue(QStringLiteral("sheet/relief"), relief->value());
         }
     }
     FeatureId lastId = 0;
@@ -6795,6 +6819,7 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamEnd, after},
                                                 {ctrl3d::geom::kParamPosition,
                                                  flush ? static_cast<double>(position->currentData().toInt()) : 0.0},
+                                                {ctrl3d::geom::kParamRelief, flush ? relief->value() : 0.0},
                                                 {ctrl3d::geom::kParamMitreStart, mitreStart->value()},
                                                 {ctrl3d::geom::kParamMitreEnd, mitreEnd->value()},
                                                 {ctrl3d::geom::kParamSide, one.side},

@@ -949,21 +949,27 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             flange.standing.push_back(made);
         }
     }
+    // Reliefs beside the ends of a wall set into the plate, where it does not end at a corner.
+    const double relief = inset > 0.0 ? std::max(param(edge, kParamRelief, 0.0), 0.0) : 0.0;
+    const double reliefStart = start > 1e-9 ? relief : 0.0;
+    const double reliefEnd = end > 1e-9 ? relief : 0.0;
     Wall wall;
-    wall.length = whole - start - end;
+    wall.length = whole - start - end - reliefStart - reliefEnd;
     if (whole < 1e-9 || wall.length < 1e-6) {
-        reason = "the gaps at its ends leave nothing of the edge for the wall";
+        reason = relief > 0.0 ? "the gaps and reliefs at its ends leave nothing of the edge for the wall"
+                              : "the gaps at its ends leave nothing of the edge for the wall";
         return std::nullopt;
     }
     const Vec3 dir = {run[0] / whole, run[1] / whole, run[2] / whole};
-    const Vec3 from = add3(add3(p, dir, start), foot.out, -inset);
-    const Vec3 to = add3(add3(q, dir, -end), foot.out, -inset);
+    const Vec3 from = add3(add3(p, dir, start + reliefStart), foot.out, -inset);
+    const Vec3 to = add3(add3(q, dir, -end - reliefEnd), foot.out, -inset);
     if (inset > 0.0) {
         const auto seen = core::makeFrame(add3(foot.p, dir, start), dir, foot.out);
         if (seen) {
             Wall::Notch notch;
             notch.frame = *seen;
-            notch.outline.points = {{0.0, -inset}, {wall.length, -inset}, {wall.length, 0.0}, {0.0, 0.0}};
+            const double cut = whole - start - end;
+            notch.outline.points = {{0.0, -inset}, {cut, -inset}, {cut, 0.0}, {0.0, 0.0}};
             const bool same = dot3(seen->normal, foot.up) > 0.0;
             notch.low = same ? 0.0 : -t;
             notch.high = same ? t : 0.0;
@@ -1007,8 +1013,10 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     const core::Point2 a{foot.fp.x + flatDir.x * start, foot.fp.y + flatDir.y * start};
     const core::Point2 b{foot.fq.x - flatDir.x * end, foot.fq.y - flatDir.y * end};
     free.profile = foot.profile;
-    free.fp = {a.x + foot.fout.x * (width - inset), a.y + foot.fout.y * (width - inset)};
-    free.fq = {b.x + foot.fout.x * (width - inset), b.y + foot.fout.y * (width - inset)};
+    free.fp = {a.x + flatDir.x * reliefStart + foot.fout.x * (width - inset),
+               a.y + flatDir.y * reliefStart + foot.fout.y * (width - inset)};
+    free.fq = {b.x - flatDir.x * reliefEnd + foot.fout.x * (width - inset),
+               b.y - flatDir.y * reliefEnd + foot.fout.y * (width - inset)};
     free.fout = foot.fout;
     free.flat = section->flat;
     free.flatUp = up ? foot.flatUp : -foot.flatUp;
@@ -1077,7 +1085,8 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             reason = "another wall already stands on this part of the edge";
             return std::nullopt;
         }
-        core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing, mitreStart, mitreEnd, inset);
+        core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing, mitreStart, mitreEnd, inset,
+                           reliefStart, reliefEnd);
         if (drawing != nullptr) {
             drawing->bends.resize(drawing->bendLines.size() - 1);
             drawing->bends.push_back({std::min(params.angle, 180.0), params.radius, free.flatUp > 0.0});

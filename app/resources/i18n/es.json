@@ -836,5 +836,7 @@
  "Material outside: inner face flush with the edge": "Material fuera: cara interior a ras de la arista",
  "Bend outside: the bend starts at the edge": "Pliegue fuera: el pliegue empieza en la arista",
  "Position:": "Posición:",
- "Slits at bend ends: %1": "Cortes en extremos de pliegue: %1"
+ "Slits at bend ends: %1": "Cortes en extremos de pliegue: %1",
+ "Relief width:": "Ancho del alivio:",
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Para una pared a ras de la arista: qué ancho de placa se recorta junto a cada extremo del pliegue que no está en una esquina. 0 deja un corte sin anchura."
 }
