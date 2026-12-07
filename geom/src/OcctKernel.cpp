@@ -9,6 +9,7 @@
 #include <BRepTools_WireExplorer.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <gp_Cone.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -964,6 +965,9 @@ public:
                 double radius = 0.0;
                 double turn = 0.0;     // how far round the cylinder it goes
                 bool convex = false;   // the body is inside the cylinder
+                bool conical = false;  // part of a cone: its apex, and the sine of its half angle
+                gp_Pnt apex;
+                double slope = 0.0;
             };
             std::vector<Info> infos(static_cast<std::size_t>(faces.Extent()) + 1);
             int base = 0;
@@ -1008,26 +1012,41 @@ public:
                     const gp_Pnt foot = line.Location().Translated(
                         gp_Vec(line.Direction()) * gp_Vec(line.Location(), at).Dot(gp_Vec(line.Direction())));
                     info.convex = gp_Vec(foot, at).Dot(out) > 0.0;
+                } else if (surface.GetType() == GeomAbs_Cone) {
+                    const gp_Cone cone = surface.Cone();
+                    info.conical = true;
+                    info.axis = cone.Axis();
+                    info.apex = cone.Apex();
+                    info.slope = std::abs(std::sin(cone.SemiAngle()));
+                    info.turn = surface.LastUParameter() - surface.FirstUParameter();
+                    const gp_Lin line(info.axis);
+                    const gp_Pnt foot = line.Location().Translated(
+                        gp_Vec(line.Direction()) * gp_Vec(line.Location(), at).Dot(gp_Vec(line.Direction())));
+                    info.convex = gp_Vec(foot, at).Dot(out) > 0.0;
                 }
             }
-            if (base == 0) {
-                return refuse("the body has no flat face to start unfolding from");
-            }
-            const Info& start = infos[static_cast<std::size_t>(base)];
+            // Where the unfolding starts: a point and the normal of the flat sheet there.
+            gp_Dir startNormal(0.0, 0.0, 1.0);
+            gp_Pnt startPoint;
+            TopoDS_Face startFace;
+            gp_Dir startAlong(1.0, 0.0, 0.0);
             // The thickness: the nearest flat face behind the starting one that looks the other way.
             double thickness = 0.0;
-            for (std::size_t i = 1; i < infos.size(); ++i) {
-                const Info& other = infos[i];
-                if (!other.flat || other.normal.Dot(start.normal) > -1.0 + 1e-9) {
-                    continue;
+            if (base != 0) {
+                const Info& start = infos[static_cast<std::size_t>(base)];
+                startNormal = start.normal;
+                startPoint = start.point;
+                startFace = start.face;
+                for (std::size_t i = 1; i < infos.size(); ++i) {
+                    const Info& other = infos[i];
+                    if (!other.flat || other.normal.Dot(start.normal) > -1.0 + 1e-9) {
+                        continue;
+                    }
+                    const double behind = gp_Vec(other.point, start.point).Dot(gp_Vec(start.normal));
+                    if (behind > 1e-6 && (thickness == 0.0 || behind < thickness)) {
+                        thickness = behind;
+                    }
                 }
-                const double behind = gp_Vec(other.point, start.point).Dot(gp_Vec(start.normal));
-                if (behind > 1e-6 && (thickness == 0.0 || behind < thickness)) {
-                    thickness = behind;
-                }
-            }
-            if (thickness <= 0.0) {
-                return refuse("the body is not a sheet: its largest flat face has no parallel face behind it");
             }
             // A straight edge, as a line, or nothing.
             const auto lineOf = [](const TopoDS_Edge& edge, gp_Pnt& from, gp_Pnt& to) {
@@ -1047,11 +1066,13 @@ public:
             // the plane of the first one; found by going over the bends.
             std::vector<bool> seen(infos.size(), false);
             std::vector<gp_Trsf> placed(infos.size());
-            std::vector<int> order{base};
-            seen[static_cast<std::size_t>(base)] = true;
+            std::vector<int> order;
+            if (base != 0) {
+                order.push_back(base);
+                seen[static_cast<std::size_t>(base)] = true;
+            }
             std::vector<TopoDS_Shape> pieces;
             SheetUnfold unfolded;
-            unfolded.thickness = thickness;
             struct BendLine {
                 gp_Pnt a, b;
             };
@@ -1060,6 +1081,192 @@ public:
             std::vector<int> sharpFrom(infos.size(), 0);
             std::vector<gp_Vec> sharpOut(infos.size());
             std::vector<double> sharpShift(infos.size(), 0.0);
+            // Over a bend: lays the bend out beside the straight edge it leaves a flat face by
+            // (from - to, where that face's normal is 'faceNormal' and 'here' lays it flat),
+            // and places the flat face beyond it.
+            const auto cross = [&](int bendIndex, const TopoDS_Edge& edge, const gp_Pnt& from, const gp_Pnt& to,
+                                   const gp_Dir& faceNormal, const gp_Trsf& here) {
+                const Info& bend = infos[static_cast<std::size_t>(bendIndex)];
+                const gp_Pnt middle((from.XYZ() + to.XYZ()) / 2.0);
+                if (!bend.round || bend.turn > 2.0 * M_PI - 1e-3) {
+                    return;
+                }
+                // The bend leaves the flat face smoothly along this edge.
+                const gp_Dir along(gp_Vec(from, to));
+                const gp_Vec spoke(footOn(bend.axis, middle), middle);
+                if (std::abs(along.Dot(bend.axis.Direction())) < 1.0 - 1e-6 || spoke.Magnitude() < 1e-9 ||
+                    std::abs(gp_Dir(spoke).Dot(faceNormal)) < 1.0 - 1e-6) {
+                    return;
+                }
+                const double inner = bend.convex ? bend.radius - thickness : bend.radius;
+                if (inner < -1e-6) {
+                    return;
+                }
+                seen[static_cast<std::size_t>(bendIndex)] = true;
+                // Round the axis, turning the far edge of the bend onto this one.
+                const double length = bend.turn * (std::max(inner, 0.0) + kFactor * thickness);
+                // How long the bend is along its axis.
+                double low = 0.0, high = 0.0;
+                bool any = false;
+                for (TopExp_Explorer corners(bend.face, TopAbs_VERTEX); corners.More(); corners.Next()) {
+                    const gp_Pnt corner = BRep_Tool::Pnt(TopoDS::Vertex(corners.Current()));
+                    const double at = gp_Vec(from, corner).Dot(gp_Vec(along));
+                    low = any ? std::min(low, at) : at;
+                    high = any ? std::max(high, at) : at;
+                    any = true;
+                }
+                // The far straight edge of the bend and the flat face beyond it.
+                int beyond = 0;
+                gp_Pnt farMiddle;
+                for (TopExp_Explorer others(bend.face, TopAbs_EDGE); others.More() && beyond == 0; others.Next()) {
+                    const TopoDS_Edge other = TopoDS::Edge(others.Current());
+                    gp_Pnt a, b;
+                    if (other.IsSame(edge) || !lineOf(other, a, b) || !facesOfEdge.Contains(other)) {
+                        continue;
+                    }
+                    if (std::abs(gp_Dir(gp_Vec(a, b)).Dot(bend.axis.Direction())) < 1.0 - 1e-6) {
+                        continue;
+                    }
+                    const gp_Pnt mid((a.XYZ() + b.XYZ()) / 2.0);
+                    if (gp_Lin(from, along).Distance(mid) < 1e-6) {
+                        continue;  // a further piece of the same edge
+                    }
+                    for (const TopoDS_Shape& far : facesOfEdge.FindFromKey(other)) {
+                        const int farIndex = faces.FindIndex(far);
+                        if (farIndex == 0 || farIndex == bendIndex) {
+                            continue;
+                        }
+                        const Info& wall = infos[static_cast<std::size_t>(farIndex)];
+                        const gp_Vec farSpoke(footOn(bend.axis, mid), mid);
+                        if (wall.flat && farSpoke.Magnitude() > 1e-9 &&
+                            std::abs(gp_Dir(farSpoke).Dot(wall.normal)) > 1.0 - 1e-6) {
+                            beyond = farIndex;
+                            farMiddle = mid;
+                        }
+                    }
+                }
+                // Which way round: the turn that brings the far edge onto this one;
+                // without a far face, the way the bend's own middle lies.
+                const gp_Pnt probe = beyond != 0 ? farMiddle : bend.point;
+                const double probeTurn = beyond != 0 ? bend.turn : bend.turn / 2.0;
+                double sign = 1.0;
+                {
+                    gp_Trsf one, other;
+                    one.SetRotation(bend.axis, probeTurn);
+                    other.SetRotation(bend.axis, -probeTurn);
+                    const gp_Lin onto(from, along);
+                    sign = onto.Distance(probe.Transformed(one)) <= onto.Distance(probe.Transformed(other)) ? 1.0 : -1.0;
+                }
+                gp_Vec out = gp_Vec(bend.axis.Direction()).Crossed(spoke) * -sign;
+                out.Normalize();
+                // The bend itself, rolled out: a strip beside the edge.
+                const gp_Pnt p0 = from.Translated(gp_Vec(along) * low), p1 = from.Translated(gp_Vec(along) * high);
+                // Every point of it goes as far along the axis as it was and as far
+                // out as its share of the turn, so what is cut out of the bend
+                // (a slot across it, a shortened end) is cut out of the strip.
+                const auto unrolled = [&](const gp_Pnt& x) {
+                    const double at = gp_Vec(from, x).Dot(gp_Vec(along));
+                    const gp_Vec arm(footOn(bend.axis, x), x);
+                    double angle = 0.0;
+                    if (arm.Magnitude() > 1e-12) {
+                        angle = -sign * std::atan2(spoke.Crossed(arm).Dot(gp_Vec(bend.axis.Direction())),
+                                                   spoke.Dot(arm));
+                    }
+                    if (angle < 0.0) {
+                        angle = angle < -1e-6 ? angle + 2.0 * M_PI : 0.0;
+                    }
+                    angle = std::min(angle, bend.turn);
+                    return from.Translated(gp_Vec(along) * at + out * (length * angle / bend.turn))
+                        .Transformed(here);
+                };
+                const auto stripOf = [&](const TopoDS_Wire& wire) -> TopoDS_Shape {
+                    std::vector<gp_Pnt> corners;
+                    const auto add = [&](const gp_Pnt& p) {
+                        if (corners.empty() || corners.back().Distance(p) > 1e-7) {
+                            corners.push_back(p);
+                        }
+                    };
+                    for (BRepTools_WireExplorer walk(wire, bend.face); walk.More(); walk.Next()) {
+                        const TopoDS_Edge piece = walk.Current();
+                        BRepAdaptor_Curve curve(piece);
+                        const bool back = piece.Orientation() == TopAbs_REVERSED;
+                        const double first = back ? curve.LastParameter() : curve.FirstParameter();
+                        const double last = back ? curve.FirstParameter() : curve.LastParameter();
+                        // Straight when rolled out: lines along the axis and arcs round it.
+                        const bool straight =
+                            curve.GetType() == GeomAbs_Line ||
+                            (curve.GetType() == GeomAbs_Circle &&
+                             std::abs(curve.Circle().Axis().Direction().Dot(bend.axis.Direction())) > 1.0 - 1e-9);
+                        const int steps = straight ? 1 : 32;
+                        for (int step = 0; step < steps; ++step) {
+                            add(unrolled(curve.Value(first + (last - first) * step / steps)));
+                        }
+                    }
+                    if (corners.size() > 1 && corners.front().Distance(corners.back()) <= 1e-7) {
+                        corners.pop_back();
+                    }
+                    if (corners.size() < 3) {
+                        return {};
+                    }
+                    BRepBuilderAPI_MakePolygon polygon;
+                    for (const gp_Pnt& corner : corners) {
+                        polygon.Add(corner);
+                    }
+                    polygon.Close();
+                    BRepBuilderAPI_MakeFace made(polygon.Wire(), true);
+                    return made.IsDone() ? TopoDS_Shape(made.Shape()) : TopoDS_Shape();
+                };
+                if (length > 1e-9 && high - low > 1e-9) {
+                    const TopoDS_Wire rim = BRepTools::OuterWire(bend.face);
+                    TopoDS_Shape strip = stripOf(rim);
+                    for (TopExp_Explorer wires(bend.face, TopAbs_WIRE); wires.More() && !strip.IsNull(); wires.Next()) {
+                        if (wires.Current().IsSame(rim)) {
+                            continue;
+                        }
+                        const TopoDS_Shape hole = stripOf(TopoDS::Wire(wires.Current()));
+                        if (hole.IsNull()) {
+                            continue;
+                        }
+                        BRepAlgoAPI_Cut cutter(strip, hole);
+                        if (cutter.IsDone()) {
+                            for (TopExp_Explorer left(cutter.Shape(), TopAbs_FACE); left.More(); left.Next()) {
+                                strip = left.Current();
+                                break;
+                            }
+                        }
+                    }
+                    if (!strip.IsNull()) {
+                        pieces.push_back(strip);
+                    }
+                }
+                // One bend cut in two by a slot is still one bend: its pieces share a line.
+                const BendLine line{p0.Translated(out * (length / 2.0)).Transformed(here),
+                                    p1.Translated(out * (length / 2.0)).Transformed(here)};
+                const core::FlatDrawing::Bend note{std::round(bend.turn * 180.0 / M_PI * 1e6) / 1e6,
+                                                   std::max(inner, 0.0), !bend.convex};
+                core::FlatDrawing::Bend listed = note;
+                for (std::size_t i = 0; i < bendLines.size() && !listed.part; ++i) {
+                    const BendLine& other = bendLines[i];
+                    const core::FlatDrawing::Bend& same = unfolded.drawing.bends[i];
+                    if (other.a.Distance(other.b) < 1e-9 || std::abs(same.angle - note.angle) > 1e-6 ||
+                        std::abs(same.radius - note.radius) > 1e-6 || same.up != note.up) {
+                        continue;
+                    }
+                    const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
+                    listed.part = through.Distance(line.a) < 1e-6 && through.Distance(line.b) < 1e-6;
+                }
+                bendLines.push_back(line);
+                unfolded.drawing.bends.push_back(listed);
+                if (beyond != 0 && !seen[static_cast<std::size_t>(beyond)]) {
+                    gp_Trsf turned, shifted;
+                    turned.SetRotation(bend.axis, sign * bend.turn);
+                    shifted.SetTranslation(out * length);
+                    placed[static_cast<std::size_t>(beyond)] = here.Multiplied(shifted.Multiplied(turned));
+                    seen[static_cast<std::size_t>(beyond)] = true;
+                    order.push_back(beyond);
+                }
+            };
+            const auto walk = [&] {
             for (std::size_t next = 0; next < order.size(); ++next) {
                 const int index = order[next];
                 const Info& flat = infos[static_cast<std::size_t>(index)];
@@ -1172,189 +1379,210 @@ public:
                         if (seen[static_cast<std::size_t>(bendIndex)]) {
                             continue;
                         }
-                        if (!bend.round || bend.turn > M_PI + 1e-6) {
-                            continue;
-                        }
-                        // The bend leaves the flat face smoothly along this edge.
-                        const gp_Dir along(gp_Vec(from, to));
-                        const gp_Vec spoke(footOn(bend.axis, middle), middle);
-                        if (std::abs(along.Dot(bend.axis.Direction())) < 1.0 - 1e-6 || spoke.Magnitude() < 1e-9 ||
-                            std::abs(gp_Dir(spoke).Dot(flat.normal)) < 1.0 - 1e-6) {
-                            continue;
-                        }
-                        const double inner = bend.convex ? bend.radius - thickness : bend.radius;
-                        if (inner < -1e-6) {
-                            continue;
-                        }
-                        seen[static_cast<std::size_t>(bendIndex)] = true;
-                        // Round the axis, turning the far edge of the bend onto this one.
-                        const double length = bend.turn * (std::max(inner, 0.0) + kFactor * thickness);
-                        // How long the bend is along its axis.
-                        double low = 0.0, high = 0.0;
-                        bool any = false;
-                        for (TopExp_Explorer corners(bend.face, TopAbs_VERTEX); corners.More(); corners.Next()) {
-                            const gp_Pnt corner = BRep_Tool::Pnt(TopoDS::Vertex(corners.Current()));
-                            const double at = gp_Vec(from, corner).Dot(gp_Vec(along));
-                            low = any ? std::min(low, at) : at;
-                            high = any ? std::max(high, at) : at;
-                            any = true;
-                        }
-                        // The far straight edge of the bend and the flat face beyond it.
-                        int beyond = 0;
-                        gp_Pnt farMiddle;
-                        for (TopExp_Explorer others(bend.face, TopAbs_EDGE); others.More() && beyond == 0; others.Next()) {
-                            const TopoDS_Edge other = TopoDS::Edge(others.Current());
-                            gp_Pnt a, b;
-                            if (other.IsSame(edge) || !lineOf(other, a, b) || !facesOfEdge.Contains(other)) {
-                                continue;
-                            }
-                            if (std::abs(gp_Dir(gp_Vec(a, b)).Dot(bend.axis.Direction())) < 1.0 - 1e-6) {
-                                continue;
-                            }
-                            const gp_Pnt mid((a.XYZ() + b.XYZ()) / 2.0);
-                            if (gp_Lin(from, along).Distance(mid) < 1e-6) {
-                                continue;  // a further piece of the same edge
-                            }
-                            for (const TopoDS_Shape& far : facesOfEdge.FindFromKey(other)) {
-                                const int farIndex = faces.FindIndex(far);
-                                if (farIndex == 0 || farIndex == bendIndex) {
-                                    continue;
-                                }
-                                const Info& wall = infos[static_cast<std::size_t>(farIndex)];
-                                const gp_Vec farSpoke(footOn(bend.axis, mid), mid);
-                                if (wall.flat && farSpoke.Magnitude() > 1e-9 &&
-                                    std::abs(gp_Dir(farSpoke).Dot(wall.normal)) > 1.0 - 1e-6) {
-                                    beyond = farIndex;
-                                    farMiddle = mid;
-                                }
-                            }
-                        }
-                        // Which way round: the turn that brings the far edge onto this one;
-                        // without a far face, the way the bend's own middle lies.
-                        const gp_Pnt probe = beyond != 0 ? farMiddle : bend.point;
-                        const double probeTurn = beyond != 0 ? bend.turn : bend.turn / 2.0;
-                        double sign = 1.0;
-                        {
-                            gp_Trsf one, other;
-                            one.SetRotation(bend.axis, probeTurn);
-                            other.SetRotation(bend.axis, -probeTurn);
-                            const gp_Lin onto(from, along);
-                            sign = onto.Distance(probe.Transformed(one)) <= onto.Distance(probe.Transformed(other)) ? 1.0 : -1.0;
-                        }
-                        gp_Vec out = gp_Vec(bend.axis.Direction()).Crossed(spoke) * -sign;
-                        out.Normalize();
-                        // The bend itself, rolled out: a strip beside the edge.
-                        const gp_Pnt p0 = from.Translated(gp_Vec(along) * low), p1 = from.Translated(gp_Vec(along) * high);
-                        // Every point of it goes as far along the axis as it was and as far
-                        // out as its share of the turn, so what is cut out of the bend
-                        // (a slot across it, a shortened end) is cut out of the strip.
-                        const auto unrolled = [&](const gp_Pnt& x) {
-                            const double at = gp_Vec(from, x).Dot(gp_Vec(along));
-                            const gp_Vec arm(footOn(bend.axis, x), x);
-                            double angle = 0.0;
-                            if (arm.Magnitude() > 1e-12) {
-                                angle = -sign * std::atan2(spoke.Crossed(arm).Dot(gp_Vec(bend.axis.Direction())),
-                                                           spoke.Dot(arm));
-                            }
-                            if (angle < 0.0) {
-                                angle = angle < -1e-6 ? angle + 2.0 * M_PI : 0.0;
-                            }
-                            angle = std::min(angle, bend.turn);
-                            return from.Translated(gp_Vec(along) * at + out * (length * angle / bend.turn))
-                                .Transformed(here);
-                        };
-                        const auto stripOf = [&](const TopoDS_Wire& wire) -> TopoDS_Shape {
-                            std::vector<gp_Pnt> corners;
-                            const auto add = [&](const gp_Pnt& p) {
-                                if (corners.empty() || corners.back().Distance(p) > 1e-7) {
-                                    corners.push_back(p);
-                                }
-                            };
-                            for (BRepTools_WireExplorer walk(wire, bend.face); walk.More(); walk.Next()) {
-                                const TopoDS_Edge piece = walk.Current();
-                                BRepAdaptor_Curve curve(piece);
-                                const bool back = piece.Orientation() == TopAbs_REVERSED;
-                                const double first = back ? curve.LastParameter() : curve.FirstParameter();
-                                const double last = back ? curve.FirstParameter() : curve.LastParameter();
-                                // Straight when rolled out: lines along the axis and arcs round it.
-                                const bool straight =
-                                    curve.GetType() == GeomAbs_Line ||
-                                    (curve.GetType() == GeomAbs_Circle &&
-                                     std::abs(curve.Circle().Axis().Direction().Dot(bend.axis.Direction())) > 1.0 - 1e-9);
-                                const int steps = straight ? 1 : 32;
-                                for (int step = 0; step < steps; ++step) {
-                                    add(unrolled(curve.Value(first + (last - first) * step / steps)));
-                                }
-                            }
-                            if (corners.size() > 1 && corners.front().Distance(corners.back()) <= 1e-7) {
-                                corners.pop_back();
-                            }
-                            if (corners.size() < 3) {
-                                return {};
-                            }
-                            BRepBuilderAPI_MakePolygon polygon;
-                            for (const gp_Pnt& corner : corners) {
-                                polygon.Add(corner);
-                            }
-                            polygon.Close();
-                            BRepBuilderAPI_MakeFace made(polygon.Wire(), true);
-                            return made.IsDone() ? TopoDS_Shape(made.Shape()) : TopoDS_Shape();
-                        };
-                        if (length > 1e-9 && high - low > 1e-9) {
-                            const TopoDS_Wire rim = BRepTools::OuterWire(bend.face);
-                            TopoDS_Shape strip = stripOf(rim);
-                            for (TopExp_Explorer wires(bend.face, TopAbs_WIRE); wires.More() && !strip.IsNull(); wires.Next()) {
-                                if (wires.Current().IsSame(rim)) {
-                                    continue;
-                                }
-                                const TopoDS_Shape hole = stripOf(TopoDS::Wire(wires.Current()));
-                                if (hole.IsNull()) {
-                                    continue;
-                                }
-                                BRepAlgoAPI_Cut cutter(strip, hole);
-                                if (cutter.IsDone()) {
-                                    for (TopExp_Explorer left(cutter.Shape(), TopAbs_FACE); left.More(); left.Next()) {
-                                        strip = left.Current();
-                                        break;
-                                    }
-                                }
-                            }
-                            if (!strip.IsNull()) {
-                                pieces.push_back(strip);
-                            }
-                        }
-                        // One bend cut in two by a slot is still one bend: its pieces share a line.
-                        const BendLine line{p0.Translated(out * (length / 2.0)).Transformed(here),
-                                            p1.Translated(out * (length / 2.0)).Transformed(here)};
-                        const core::FlatDrawing::Bend note{std::round(bend.turn * 180.0 / M_PI * 1e6) / 1e6,
-                                                           std::max(inner, 0.0), !bend.convex};
-                        core::FlatDrawing::Bend listed = note;
-                        for (std::size_t i = 0; i < bendLines.size() && !listed.part; ++i) {
-                            const BendLine& other = bendLines[i];
-                            const core::FlatDrawing::Bend& same = unfolded.drawing.bends[i];
-                            if (other.a.Distance(other.b) < 1e-9 || std::abs(same.angle - note.angle) > 1e-6 ||
-                                std::abs(same.radius - note.radius) > 1e-6 || same.up != note.up) {
-                                continue;
-                            }
-                            const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
-                            listed.part = through.Distance(line.a) < 1e-6 && through.Distance(line.b) < 1e-6;
-                        }
-                        bendLines.push_back(line);
-                        unfolded.drawing.bends.push_back(listed);
-                        if (beyond != 0 && !seen[static_cast<std::size_t>(beyond)]) {
-                            gp_Trsf turned, shifted;
-                            turned.SetRotation(bend.axis, sign * bend.turn);
-                            shifted.SetTranslation(out * length);
-                            placed[static_cast<std::size_t>(beyond)] = here.Multiplied(shifted.Multiplied(turned));
-                            seen[static_cast<std::size_t>(beyond)] = true;
-                            order.push_back(beyond);
-                        }
+                        cross(bendIndex, edge, from, to, flat.normal, here);
                     }
                 }
             }
-            if (bendLines.empty()) {
-                return refuse("no bends were found from the body's largest flat face: nothing to unfold");
+            };
+            if (base != 0 && thickness > 0.0) {
+                walk();
             }
+            if (bendLines.empty()) {
+                // No flat face to start from, or no bends from it: a rolled sheet. Start from its
+                // largest round face, laid out from one of its straight edges.
+                int roll = 0;
+                for (std::size_t i = 1; i < infos.size(); ++i) {
+                    if (infos[i].round && infos[i].turn < 2.0 * M_PI - 1e-3 &&
+                        (roll == 0 || infos[i].area > infos[static_cast<std::size_t>(roll)].area)) {
+                        roll = static_cast<int>(i);
+                    }
+                }
+                if (roll == 0) {
+                    // A rolled cone (a funnel, a transition): its largest conical face, developed from its apex.
+                    int funnel = 0;
+                    for (std::size_t i = 1; i < infos.size(); ++i) {
+                        if (infos[i].conical && infos[i].turn < 2.0 * M_PI - 1e-3 && infos[i].slope > 1e-6 &&
+                            (funnel == 0 || infos[i].area > infos[static_cast<std::size_t>(funnel)].area)) {
+                            funnel = static_cast<int>(i);
+                        }
+                    }
+                    if (funnel != 0) {
+                        const Info& cone = infos[static_cast<std::size_t>(funnel)];
+                        const gp_Vec axis(cone.axis.Direction());
+                        // Its other face: a cone of the same angle about the same axis; the sheet between
+                        // them is as thick as their apexes are apart, seen across the slope.
+                        double sheet = 0.0;
+                        for (std::size_t i = 1; i < infos.size(); ++i) {
+                            const Info& other = infos[i];
+                            if (!other.conical || static_cast<int>(i) == funnel || std::abs(other.slope - cone.slope) > 1e-6 ||
+                                gp_Lin(cone.axis).Distance(other.apex) > 1e-6) {
+                                continue;
+                            }
+                            const double apart = cone.apex.Distance(other.apex) * cone.slope;
+                            if (apart > 1e-6 && (sheet == 0.0 || apart < sheet)) {
+                                sheet = apart;
+                            }
+                        }
+                        if (sheet <= 0.0) {
+                            return refuse("the body is not a sheet: its conical face has no parallel face behind it");
+                        }
+                        BRepAdaptor_Surface surface(cone.face);
+                        const double u0 = surface.FirstUParameter();
+                        const double vMid = (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
+                        const auto radial = [&](const gp_Pnt& x) {
+                            const gp_Vec to(cone.apex, x);
+                            return to - axis * to.Dot(axis);
+                        };
+                        const gp_Pnt first = surface.Value(u0, vMid);
+                        const gp_Vec spoke0 = radial(first);
+                        const gp_Vec spoke1 = radial(surface.Value(u0 + std::min(cone.turn, 0.1), vMid));
+                        if (spoke0.Magnitude() < 1e-9) {
+                            return refuse("the conical face could not be developed");
+                        }
+                        const double way = spoke0.Crossed(spoke1).Dot(axis) >= 0.0 ? 1.0 : -1.0;
+                        // Into the sheet from this face, and so to its neutral layer.
+                        const double inwards = (cone.convex ? -1.0 : 1.0) * kFactor * sheet;
+                        const auto developed = [&](const gp_Pnt& x) {
+                            const gp_Vec to(cone.apex, x);
+                            const gp_Vec spoke = radial(x);
+                            const double slant = to.Magnitude();
+                            const double reach = spoke.Magnitude();
+                            if (reach < 1e-12 || slant < 1e-12) {
+                                return core::Point2{0.0, 0.0};
+                            }
+                            // The neutral layer is a cone of the same angle: across the slope its radius
+                            // differs by the offset over the cosine, and distances along it scale with the radius.
+                            const double cosine = std::sqrt(std::max(0.0, 1.0 - cone.slope * cone.slope));
+                            const double neutral = reach + inwards * cosine;
+                            double angle = way * std::atan2(spoke0.Crossed(spoke).Dot(axis), spoke0.Dot(spoke));
+                            if (angle < 0.0) {
+                                angle = angle < -1e-6 ? angle + 2.0 * M_PI : 0.0;
+                            }
+                            angle = std::min(angle, cone.turn);
+                            const double along = neutral / cone.slope;
+                            const double turned = angle * cone.slope;
+                            return core::Point2{along * std::cos(turned), along * std::sin(turned)};
+                        };
+                        const auto loopOfWire = [&](const TopoDS_Wire& wire) {
+                            core::Loop loop;
+                            for (BRepTools_WireExplorer walkWire(wire, cone.face); walkWire.More(); walkWire.Next()) {
+                                const TopoDS_Edge piece = walkWire.Current();
+                                BRepAdaptor_Curve curve(piece);
+                                const bool back = piece.Orientation() == TopAbs_REVERSED;
+                                const double from = back ? curve.LastParameter() : curve.FirstParameter();
+                                const double to = back ? curve.FirstParameter() : curve.LastParameter();
+                                const int steps = curve.GetType() == GeomAbs_Line ? 1 : 48;
+                                for (int step = 0; step < steps; ++step) {
+                                    const core::Point2 at = developed(curve.Value(from + (to - from) * step / steps));
+                                    if (loop.points.empty() ||
+                                        std::hypot(at.x - loop.points.back().x, at.y - loop.points.back().y) > 1e-7) {
+                                        loop.points.push_back(at);
+                                    }
+                                }
+                            }
+                            return loop;
+                        };
+                        const auto wound = [](core::Loop loop, bool counterClockwise) {
+                            double twice = 0.0;
+                            for (std::size_t i = 0; i < loop.points.size(); ++i) {
+                                const core::Point2& a = loop.points[i];
+                                const core::Point2& b = loop.points[(i + 1) % loop.points.size()];
+                                twice += a.x * b.y - a.y * b.x;
+                            }
+                            if ((twice > 0.0) != counterClockwise) {
+                                std::reverse(loop.points.begin(), loop.points.end());
+                            }
+                            return loop;
+                        };
+                        const TopoDS_Wire rim = BRepTools::OuterWire(cone.face);
+                        SheetUnfold flatCone;
+                        flatCone.thickness = sheet;
+                        flatCone.drawing.outlines.push_back(wound(loopOfWire(rim), true));
+                        for (TopExp_Explorer wires(cone.face, TopAbs_WIRE); wires.More(); wires.Next()) {
+                            if (!wires.Current().IsSame(rim)) {
+                                flatCone.drawing.outlines.push_back(wound(loopOfWire(TopoDS::Wire(wires.Current())), false));
+                            }
+                        }
+                        if (flatCone.drawing.outlines.front().points.size() < 3) {
+                            return refuse("the conical face could not be developed");
+                        }
+                        // Laid in the plane that touches the cone along its first straight line, apex in place.
+                        gp_Vec along0(cone.apex, first);
+                        along0.Normalize();
+                        gp_Vec round0 = axis.Crossed(spoke0) * way;
+                        round0.Normalize();
+                        gp_Vec up = along0.Crossed(round0);
+                        const gp_Vec outward = cone.convex ? spoke0 : -spoke0;
+                        if (up.Dot(outward) < 0.0) {
+                            // Seen from the face's own side: the drawing is mirrored to match.
+                            up.Reverse();
+                            for (core::Loop& loop : flatCone.drawing.outlines) {
+                                for (core::Point2& point : loop.points) {
+                                    point.y = -point.y;
+                                }
+                                std::reverse(loop.points.begin(), loop.points.end());
+                            }
+                            round0.Reverse();
+                        }
+                        flatCone.frame.origin = {cone.apex.X(), cone.apex.Y(), cone.apex.Z()};
+                        flatCone.frame.x = {along0.X(), along0.Y(), along0.Z()};
+                        flatCone.frame.y = {round0.X(), round0.Y(), round0.Z()};
+                        flatCone.frame.normal = {up.X(), up.Y(), up.Z()};
+                        return flatCone;
+                    }
+                    return refuse(base == 0 ? "the body has no flat face and no open rolled face to start unfolding from"
+                                            : "the body is not a bent sheet: no bends were found from its largest flat face");
+                }
+                const Info& rolled = infos[static_cast<std::size_t>(roll)];
+                // Its other face: round the same axis, the nearest in radius.
+                thickness = 0.0;
+                for (std::size_t i = 1; i < infos.size(); ++i) {
+                    const Info& other = infos[i];
+                    if (!other.round || static_cast<int>(i) == roll ||
+                        std::abs(other.axis.Direction().Dot(rolled.axis.Direction())) < 1.0 - 1e-9 ||
+                        gp_Lin(rolled.axis).Distance(other.axis.Location()) > 1e-6) {
+                        continue;
+                    }
+                    const double apart = rolled.convex ? rolled.radius - other.radius : other.radius - rolled.radius;
+                    if (apart > 1e-6 && (thickness == 0.0 || apart < thickness)) {
+                        thickness = apart;
+                    }
+                }
+                if (thickness <= 0.0) {
+                    return refuse("the body is not a sheet: its largest round face has no parallel face behind it");
+                }
+                std::fill(seen.begin(), seen.end(), false);
+                order.clear();
+                pieces.clear();
+                bool begun = false;
+                for (TopExp_Explorer edges(rolled.face, TopAbs_EDGE); edges.More() && !begun; edges.Next()) {
+                    const TopoDS_Edge edge = TopoDS::Edge(edges.Current());
+                    gp_Pnt from, to;
+                    if (!lineOf(edge, from, to) ||
+                        std::abs(gp_Dir(gp_Vec(from, to)).Dot(rolled.axis.Direction())) < 1.0 - 1e-6) {
+                        continue;
+                    }
+                    const gp_Pnt middle((from.XYZ() + to.XYZ()) / 2.0);
+                    gp_Vec spoke(footOn(rolled.axis, middle), middle);
+                    if (spoke.Magnitude() < 1e-9) {
+                        continue;
+                    }
+                    startNormal = gp_Dir(rolled.convex ? spoke : -spoke);
+                    startPoint = middle;
+                    startFace = TopoDS_Face();
+                    startAlong = gp_Dir(gp_Vec(from, to));
+                    cross(roll, edge, from, to, startNormal, gp_Trsf());
+                    begun = seen[static_cast<std::size_t>(roll)];
+                }
+                walk();
+                if (bendLines.empty()) {
+                    return refuse("the rolled face could not be laid out: it needs a straight edge along its axis");
+                }
+            }
+            if (thickness <= 0.0) {
+                return refuse("the body is not a sheet: its largest flat face has no parallel face behind it");
+            }
+            unfolded.thickness = thickness;
             // All the pieces as one flat face.
             // Every piece facing the way the first one does, so that they join into one face.
             for (TopoDS_Shape& piece : pieces) {
@@ -1368,7 +1596,7 @@ public:
                 if (face.Orientation() == TopAbs_REVERSED) {
                     out.Reverse();
                 }
-                if (out.Dot(gp_Vec(start.normal)) < 0.0) {
+                if (out.Dot(gp_Vec(startNormal)) < 0.0) {
                     piece.Reverse();
                 }
             }
@@ -1408,20 +1636,22 @@ public:
             }
             const TopoDS_Face sheet = TopoDS::Face(sheets(largest));
             // The drawing's plane: on the starting face, x along its first straight edge.
-            gp_Dir x = gp_Dir(gp_Vec(start.normal).Crossed(std::abs(start.normal.Z()) < 0.9 ? gp_Vec(0, 0, 1) : gp_Vec(1, 0, 0)));
-            for (TopExp_Explorer edges(start.face, TopAbs_EDGE); edges.More(); edges.Next()) {
+            gp_Dir x = startFace.IsNull()
+                           ? startAlong
+                           : gp_Dir(gp_Vec(startNormal).Crossed(std::abs(startNormal.Z()) < 0.9 ? gp_Vec(0, 0, 1) : gp_Vec(1, 0, 0)));
+            for (TopExp_Explorer edges(startFace, TopAbs_EDGE); !startFace.IsNull() && edges.More(); edges.Next()) {
                 gp_Pnt a, b;
                 if (lineOf(TopoDS::Edge(edges.Current()), a, b)) {
                     x = gp_Dir(gp_Vec(a, b));
                     break;
                 }
             }
-            const gp_Dir y = start.normal.Crossed(x);
-            const gp_Pnt origin = start.point;
+            const gp_Dir y = startNormal.Crossed(x);
+            const gp_Pnt origin = startPoint;
             unfolded.frame.origin = {origin.X(), origin.Y(), origin.Z()};
             unfolded.frame.x = {x.X(), x.Y(), x.Z()};
             unfolded.frame.y = {y.X(), y.Y(), y.Z()};
-            unfolded.frame.normal = {start.normal.X(), start.normal.Y(), start.normal.Z()};
+            unfolded.frame.normal = {startNormal.X(), startNormal.Y(), startNormal.Z()};
             const auto flatOf = [&](const gp_Pnt& p) {
                 const gp_Vec to(origin, p);
                 return core::Point2{to.Dot(gp_Vec(x)), to.Dot(gp_Vec(y))};
@@ -1452,7 +1682,7 @@ public:
                         core::LoopEdge arc;
                         arc.isArc = true;
                         arc.center = flatOf(circle.Location());
-                        arc.counterClockwise = (circle.Axis().Direction().Dot(start.normal) > 0.0) != back;
+                        arc.counterClockwise = (circle.Axis().Direction().Dot(startNormal) > 0.0) != back;
                         // An arc of more than half a turn is drawn as two.
                         const int parts = std::abs(last - first) > M_PI - 1e-6 ? 2 : 1;
                         for (int part = 0; part < parts; ++part) {
