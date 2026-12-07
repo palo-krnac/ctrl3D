@@ -1134,6 +1134,7 @@ TEST_CASE("Walls set flush with the sides keep the part as long as the plate", "
         const auto drawing = ctrl3d::geom::flatPatternOf(doc);
         REQUIRE(drawing);
         CHECK(area(drawing->outlines[0]) == Approx(6000.0 + 60.0 * (bend + 25.0 - 5.0)));
+        CHECK(drawing->rips.empty());  // it takes the whole side: nothing to part it from
         REQUIRE(drawing->bendLines.size() == 1);
         CHECK(drawing->bendLines[0][0].x == Approx(100.0 - 5.0 + bend / 2.0));
         if (kernel->isExact()) {
@@ -1162,6 +1163,13 @@ TEST_CASE("Walls set flush with the sides keep the part as long as the plate", "
         REQUIRE(drawing);
         CHECK(area(drawing->outlines[0]) == Approx(6000.0 + (60.0 + 95.0) * (bend + 20.0)));
         CHECK_FALSE(drawing->overlapping);
+        // The second wall's bend lies beside the first one's in the flat sheet: a slit parts them,
+        // from the side of the plate in to where the second bend starts.
+        REQUIRE(drawing->rips.size() == 1);
+        CHECK(drawing->rips[0][0].x == Approx(95.0));
+        CHECK(drawing->rips[0][0].y == Approx(60.0));
+        CHECK(drawing->rips[0][1].x == Approx(95.0));
+        CHECK(drawing->rips[0][1].y == Approx(55.0));
         if (kernel->isExact()) {
             const auto result = ctrl3d::geom::buildModel(*kernel, doc);
             CHECK(result.errors.empty());

@@ -381,6 +381,12 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     outer.edges.insert(outer.edges.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.size(), LoopEdge{});
     if (drawing != nullptr) {
         drawing->bendLines.push_back({moved(a, allowance / 2.0 - inset), moved(b, allowance / 2.0 - inset)});
+        if (inset > 1e-9 && !atP) {
+            drawing->rips.push_back({a, moved(a, -inset)});
+        }
+        if (inset > 1e-9 && !atQ) {
+            drawing->rips.push_back({b, moved(b, -inset)});
+        }
     }
     // A knee inside the plate at a corner of the side: where the outline
     // would run back along the neighbouring side, the corner itself goes.

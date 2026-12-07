@@ -835,5 +835,6 @@
  "Material inside: outer face flush with the edge": "Materiale all'interno: faccia esterna a filo dello spigolo",
  "Material outside: inner face flush with the edge": "Materiale all'esterno: faccia interna a filo dello spigolo",
  "Bend outside: the bend starts at the edge": "Piega all'esterno: la piega inizia allo spigolo",
- "Position:": "Posizione:"
+ "Position:": "Posizione:",
+ "Slits at bend ends: %1": "Tagli a fine piega: %1"
 }

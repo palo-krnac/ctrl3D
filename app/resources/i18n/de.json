@@ -835,5 +835,6 @@
  "Material inside: outer face flush with the edge": "Material innen: Außenfläche bündig mit der Kante",
  "Material outside: inner face flush with the edge": "Material außen: Innenfläche bündig mit der Kante",
  "Bend outside: the bend starts at the edge": "Biegung außen: die Biegung beginnt an der Kante",
- "Position:": "Position:"
+ "Position:": "Position:",
+ "Slits at bend ends: %1": "Schlitze an Biegeenden: %1"
 }
