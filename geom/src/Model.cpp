@@ -285,6 +285,13 @@ struct Flange {
         double start = 0.0, end = 0.0;
     };
     std::vector<Standing> standing;
+    // Every wall on a side of the plate: which part of the side it takes
+    // and how far into the plate it is set.
+    struct Taken {
+        std::size_t profile = 0, index = 0;
+        double start = 0.0, end = 0.0, inset = 0.0;
+    };
+    std::vector<Taken> taken;
 };
 
 // On which side of a bend a point of the flat plate lies: 1 where it moves,
@@ -788,6 +795,13 @@ struct Wall {
     // What is cut off its ends for a mitre: outlines in their frames, pulled 'reach' both ways.
     std::vector<std::pair<core::SketchFrame, core::Loop>> trims;
     double reach = 0.0;
+    // What is cut out of the plate first, for a wall set into it: an outline in its frame, pulled from 'low' to 'high'.
+    struct Notch {
+        core::SketchFrame frame;
+        core::Loop outline;
+        double low = 0.0, high = 0.0;
+    };
+    std::optional<Notch> notch;
 };
 
 // Works out the wall of an edge flange on the plate or on the end of an
@@ -858,16 +872,56 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     // Gaps at the ends; a negative gap makes the wall longer than its edge.
     double start = param(edge, kParamStart, 0.0);
     double end = param(edge, kParamEnd, 0.0);
+    // Set into the plate, so that its outer or its inner face is flush with the side.
+    const int position = static_cast<int>(param(edge, kParamPosition, 0.0));
+    double inset = 0.0;
+    if (position == 1 || position == 2) {
+        if (!onPlate || flange.section || std::abs(params.angle - 90.0) > 1e-6) {
+            reason = "only a wall bent square on a side of a plate can be set flush with that side";
+            return std::nullopt;
+        }
+        inset = position == 1 ? params.radius + t : params.radius;
+    }
     if (onPlate && foot.profile < flange.plate.size()) {
         const core::Loop& outer = flange.plate[foot.profile].outer;
         const std::size_t sides = outer.points.size();
         const core::Point2 along{(foot.fq.x - foot.fp.x), (foot.fq.y - foot.fp.y)};
         const double length = std::hypot(along.x, along.y);
+        // Walls on the neighbouring sides that come right up to a shared
+        // square corner: where one is set into the plate, the plate is gone
+        // there and this wall starts beyond it; and the plate must not be
+        // cut away from under one that is not.
+        for (const Flange::Taken& other : flange.taken) {
+            if (other.profile != foot.profile || length < 1e-9) {
+                continue;
+            }
+            const core::Point2 out = core::plateEdgeOutward(outer, other.index);
+            const double turn = (out.x * along.x + out.y * along.y) / length;
+            const bool before = other.index == (foot.index + sides - 1) % sides && other.end <= 1e-9 && turn < -1.0 + 1e-6;
+            const bool after = other.index == (foot.index + 1) % sides && other.start <= 1e-9 && turn > 1.0 - 1e-6;
+            if (((before && start <= 1e-9) || (after && end <= 1e-9)) && inset > 0.0 && other.inset <= 1e-9) {
+                reason = "the wall on the next side comes right up to the corner and the plate would be cut away "
+                         "under it: give that wall or this one a gap at the corner, or set that wall flush too";
+                return std::nullopt;
+            }
+            if (before && other.inset > 0.0) {
+                start = std::max(start, other.inset);
+            }
+            if (after && other.inset > 0.0) {
+                end = std::max(end, other.inset);
+            }
+        }
+        if (inset > 0.0 && (start < 0.0 || end < 0.0)) {
+            reason = "a wall set flush with the side cannot be longer than the side";
+            return std::nullopt;
+        }
+        flange.taken.push_back({foot.profile, foot.index, start, end, inset});
         // Closing corners: where the side before or after this one carries a
         // wall bent the same way that comes right up to the shared corner,
         // and the corner is a square outer one, this wall runs on as far as
         // the outer face of that wall.
-        if (param(edge, kParamCloseCorners, 0.0) != 0.0 && length > 1e-9 && std::abs(params.angle - 90.0) < 1e-6) {
+        if (param(edge, kParamCloseCorners, 0.0) != 0.0 && inset <= 0.0 && length > 1e-9 &&
+            std::abs(params.angle - 90.0) < 1e-6) {
             for (const Flange::Standing& other : flange.standing) {
                 if (other.profile != foot.profile || other.up != up) {
                     continue;
@@ -888,10 +942,10 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         made.profile = foot.profile;
         made.index = foot.index;
         made.up = up;
-        made.reach = std::abs(params.angle - 90.0) < 1e-6 ? params.radius + t : -1.0;
+        made.reach = std::abs(params.angle - 90.0) < 1e-6 ? params.radius + t - inset : -1.0;
         made.start = start;
         made.end = end;
-        if (made.reach > 0.0) {
+        if (made.reach > 1e-9) {
             flange.standing.push_back(made);
         }
     }
@@ -902,8 +956,20 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         return std::nullopt;
     }
     const Vec3 dir = {run[0] / whole, run[1] / whole, run[2] / whole};
-    const Vec3 from = add3(p, dir, start);
-    const Vec3 to = add3(q, dir, -end);
+    const Vec3 from = add3(add3(p, dir, start), foot.out, -inset);
+    const Vec3 to = add3(add3(q, dir, -end), foot.out, -inset);
+    if (inset > 0.0) {
+        const auto seen = core::makeFrame(add3(foot.p, dir, start), dir, foot.out);
+        if (seen) {
+            Wall::Notch notch;
+            notch.frame = *seen;
+            notch.outline.points = {{0.0, -inset}, {wall.length, -inset}, {wall.length, 0.0}, {0.0, 0.0}};
+            const bool same = dot3(seen->normal, foot.up) > 0.0;
+            notch.low = same ? 0.0 : -t;
+            notch.high = same ? t : 0.0;
+            wall.notch = notch;
+        }
+    }
     // The section is drawn looking along the edge: out of the sheet to the
     // right, the wall rising; it is pulled along the edge from the end that
     // makes that so.
@@ -932,13 +998,17 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     free.up = add3(Vec3{-foot.out[0] * outS.x, -foot.out[1] * outS.x, -foot.out[2] * outS.x}, rise, -outS.y);
     // In the flat sheet the wall is a strip laid out from its foot.
     const double width = section->allowance + section->flat;
+    if (width - inset < 1e-6) {
+        reason = "the wall is too low to be set flush with the side";
+        return std::nullopt;
+    }
     const double flatWhole = std::hypot(foot.fq.x - foot.fp.x, foot.fq.y - foot.fp.y);
     const core::Point2 flatDir{(foot.fq.x - foot.fp.x) / flatWhole, (foot.fq.y - foot.fp.y) / flatWhole};
     const core::Point2 a{foot.fp.x + flatDir.x * start, foot.fp.y + flatDir.y * start};
     const core::Point2 b{foot.fq.x - flatDir.x * end, foot.fq.y - flatDir.y * end};
     free.profile = foot.profile;
-    free.fp = {a.x + foot.fout.x * width, a.y + foot.fout.y * width};
-    free.fq = {b.x + foot.fout.x * width, b.y + foot.fout.y * width};
+    free.fp = {a.x + foot.fout.x * (width - inset), a.y + foot.fout.y * (width - inset)};
+    free.fq = {b.x + foot.fout.x * (width - inset), b.y + foot.fout.y * (width - inset)};
     free.fout = foot.fout;
     free.flat = section->flat;
     free.flatUp = up ? foot.flatUp : -foot.flatUp;
@@ -1007,7 +1077,7 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             reason = "another wall already stands on this part of the edge";
             return std::nullopt;
         }
-        core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing, mitreStart, mitreEnd);
+        core::addFlatStrip(outer, *index, a, b, foot.fout, width, section->allowance, drawing, mitreStart, mitreEnd, inset);
         if (drawing != nullptr) {
             drawing->bends.resize(drawing->bendLines.size() - 1);
             drawing->bends.push_back({std::min(params.angle, 180.0), params.radius, free.flatUp > 0.0});
@@ -1864,6 +1934,17 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             if (solid.isNull()) {
                 fail(kernel.isExact() ? "the kernel could not make the wall" : noKernel);
                 continue;
+            }
+            if (wall->notch && !result.shape.isNull()) {
+                core::Profile strip;
+                strip.outer = wall->notch->outline;
+                const Shape tool = kernel.extrude({strip}, wall->notch->frame, wall->notch->low, wall->notch->high);
+                const Shape cut = tool.isNull() ? Shape{} : kernel.cut(result.shape, tool);
+                if (cut.isNull()) {
+                    fail(kernel.isExact() ? "the kernel could not cut the plate back for the wall" : noKernel);
+                    continue;
+                }
+                result.shape = cut;
             }
             const Shape united = result.shape.isNull() ? Shape{} : kernel.fuse(result.shape, solid);
             if (united.isNull()) {

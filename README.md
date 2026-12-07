@@ -140,6 +140,10 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Presadenie** urobí na platni schod: dva ohyby za sebou, tam a naspäť, takže vzdialená strana ostane rovnobežná s platňou a skončí vyššie alebo nižšie. Postup je ako pri Ohybe podľa čiary (plocha platne, **Skica**, jedna rovná čiara naprieč platňou), potom **Presadenie** a zadáš presadenie, uhol a polomer. Presadenie sa meria medzi rovnakými plochami pred schodom a za ním; najmenšie možné je (2 × polomer + hrúbka) × (1 − cos uhla) a program ho povie, keď zadáš menej. V rozvine sú dve čiary ohybu, jedna nahor a jedna nadol.
 
+**Poloha steny.** Pri stene ohnutej o 90° na hrane platne vyberieš, kde stojí: **Materiál dnu** (vonkajšia plocha steny je v rovine hrany, diel ostane taký dlhý ako platňa; platňa sa pre ohyb skráti), **Materiál von** (v rovine hrany je vnútorná plocha) alebo **Ohyb von** (ohyb sa začína na hrane, ako doteraz). Dve steny s materiálom dnu na susedných stranách sa v rohu nestretnú v sebe: druhá sa začne tam, kde sa končí ohyb prvej. Rozvin s tým počíta a tam, kde zapustená stena končí vedľa plechu, ktorý ostáva rovný alebo sa ohýba inam, pridá **nárez** (krátka rovná čiara od okraja po začiatok ohybu, v DXF vo vrstve `CUT`). Bez neho by sa plech v rohu nedal ohnúť.
+
+**Stena na kúsku hrany.** Ak klikneš na hranu, ktorú skrátila iná stena alebo výrez, program doplní medzery tak, aby stena stála práve na tom kúsku.
+
 **Úkos na koncoch steny.** Príruba na hrane má polia **Úkos na jednom konci** a **Úkos na druhom konci** (v stupňoch od kolmice, 0 až 85). Koniec steny sa zreže šikmo na rovnej časti za ohybom. S úkosom 45° sa vrátené okraje dvoch susedných stien stretnú v rohu a nevojdú do seba (vaňa s lemom dovnútra). Rozvin aj DXF majú zrezané rohy. Na zrezanú bočnú hranu sa ďalšia stena postaviť nedá.
 
 **Zatvorenie rohu.** Príruba na hrane má voľbu **Zavrieť rohy k susedným stenám** (predvolene zapnutú): kde susedná strana platne už má stenu ohnutú tým istým smerom, nová stena pokračuje až po jej vonkajšiu plochu a v rohu neostane medzera. Ručne sa to isté dá spraviť zápornou medzerou na konci, ktorá stenu predĺži za jej hranu.

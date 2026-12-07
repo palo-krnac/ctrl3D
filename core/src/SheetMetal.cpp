@@ -336,7 +336,7 @@ std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const
 }
 
 void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
-                  double allowance, FlatDrawing* drawing, double mitreA, double mitreB) {
+                  double allowance, FlatDrawing* drawing, double mitreA, double mitreB, double inset) {
     if (index >= outer.points.size()) {
         return;
     }
@@ -354,17 +354,24 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     if (distance(p, a) > 1e-9) {
         added.push_back(a);
     }
+    // A wall set into the plate starts 'inset' inside the side: the strip
+    // covers what is cut out of the plate for it and stands out that much less.
     // A mitred end: square through the bend, then slanting in to the tip.
-    if (mitreA > 1e-9) {
-        added.push_back(moved(a, allowance));
+    const double knee = allowance - inset;
+    const bool kneeA = mitreA > 1e-9 && std::abs(knee) > 1e-9;
+    const bool kneeB = mitreB > 1e-9 && std::abs(knee) > 1e-9;
+    if (kneeA) {
+        added.push_back(moved(a, knee));
     }
-    const Point2 tipA = moved(a, width), tipB = moved(b, width);
+    const Point2 tipA = moved(a, width - inset), tipB = moved(b, width - inset);
     added.push_back({tipA.x + along.x * mitreA, tipA.y + along.y * mitreA});
     added.push_back({tipB.x - along.x * mitreB, tipB.y - along.y * mitreB});
-    if (mitreB > 1e-9) {
-        added.push_back(moved(b, allowance));
+    if (kneeB) {
+        added.push_back(moved(b, knee));
     }
-    if (distance(q, b) > 1e-9) {
+    const bool atQ = distance(q, b) <= 1e-9;
+    const bool atP = distance(p, a) <= 1e-9;
+    if (!atQ) {
         added.push_back(b);
     }
     if (outer.edges.empty()) {
@@ -373,7 +380,38 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     outer.points.insert(outer.points.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.begin(), added.end());
     outer.edges.insert(outer.edges.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.size(), LoopEdge{});
     if (drawing != nullptr) {
-        drawing->bendLines.push_back({moved(a, allowance / 2.0), moved(b, allowance / 2.0)});
+        drawing->bendLines.push_back({moved(a, allowance / 2.0 - inset), moved(b, allowance / 2.0 - inset)});
+        if (inset > 1e-9 && !atP) {
+            drawing->rips.push_back({a, moved(a, -inset)});
+        }
+        if (inset > 1e-9 && !atQ) {
+            drawing->rips.push_back({b, moved(b, -inset)});
+        }
+    }
+    // A knee inside the plate at a corner of the side: where the outline
+    // would run back along the neighbouring side, the corner itself goes.
+    const auto spike = [&](std::size_t at) {
+        const std::size_t count = outer.points.size();
+        const Point2 before = outer.points[(at + count - 1) % count], here = outer.points[at],
+                     after = outer.points[(at + 1) % count];
+        const Point2 in{here.x - before.x, here.y - before.y}, on{after.x - here.x, after.y - here.y};
+        const double cross = in.x * on.y - in.y * on.x, dot = in.x * on.x + in.y * on.y;
+        if (std::abs(cross) <= 1e-9 * (std::hypot(in.x, in.y) * std::hypot(on.x, on.y) + 1e-300) && dot < 0.0) {
+            outer.points.erase(outer.points.begin() + static_cast<std::ptrdiff_t>(at));
+            outer.edges.erase(outer.edges.begin() + static_cast<std::ptrdiff_t>(at));
+            return true;
+        }
+        return false;
+    };
+    if (knee < -1e-9) {
+        const std::size_t last = (index + added.size() + 1) % outer.points.size();
+        bool gone = false;
+        if (kneeB && atQ) {
+            gone = spike(last) && last < index;
+        }
+        if (kneeA && atP) {
+            spike(gone ? index - 1 : index);
+        }
     }
 }
 

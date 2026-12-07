@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: poloha steny.** Príruba na hrane platne môže stáť s materiálom dnu (vonkajší rozmer dielu = rozmer platne), s materiálom von alebo s ohybom von. Susedné steny sa v rohu samy skrátia. Klik na skrátenú hranu doplní medzery. MCP `edge_flange` má `position`.
 - **Plechy: úkos na koncoch steny.** Príruba na hrane vie zrezať konce steny šikmo (napríklad 45°), aby sa vrátené okraje susedných stien stretli v rohu. Rozvin a DXF s tým počítajú. MCP `edge_flange` má `mitre_start` a `mitre_end`.
 - **Plechy: Presadenie.** Nové tlačidlo urobí na platni schod podľa čiary: dva protismerné ohyby so zadaným presadením, uhlom a polomerom. Rozvin má obe čiary ohybu. MCP `sketched_bend` má parameter `jog`.
 - **Plechy: stena na boku steny, údaje o ohyboch, kontroly.** Príruba na hrane sa dá postaviť aj na bočnú hranu steny (záložka za roh). Rozvin vypíše pri každom ohybe smer, uhol a polomer a DXF ich má ako text vo vrstve `BEND_TEXT`. Program upozorní, keď stena vojde do plechu alebo keď sa rozvin prekrýva sám so sebou. MCP `edge_flange` má `wall_side`, `export_flat_pattern` vracia `bendList` a `overlapping`.
