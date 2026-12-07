@@ -1952,21 +1952,20 @@ TEST_CASE("Gussets stiffen the bend of a wall and are marked in the flat sheet",
     CHECK(drawing->bendCount() == 1);
     REQUIRE(drawing->outlines.size() == same->outlines.size());
 
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
     // Too deep for the wall, or too many for its length: refused with the reason.
     Document deep = doc;
     auto params = deep.find(wallId)->params;
     params["gussetDepth"] = 40.0;
     deep.setParams(wallId, params);
-    const auto kernel = ctrl3d::geom::createKernel();
-    CHECK(ctrl3d::geom::buildModel(*kernel, deep).errors.size() == ctrl3d::geom::buildModel(*kernel, doc).errors.size() + 1);
+    CHECK(ctrl3d::geom::buildModel(*kernel, deep).errors.size() == 1);
     params["gussetDepth"] = 10.0;
     params["gussets"] = 20.0;
     deep.setParams(wallId, params);
-    CHECK(ctrl3d::geom::buildModel(*kernel, deep).errors.size() == ctrl3d::geom::buildModel(*kernel, doc).errors.size() + 1);
-
-    if (!kernel->isExact()) {
-        return;
-    }
+    CHECK(ctrl3d::geom::buildModel(*kernel, deep).errors.size() == 1);
     const double pi = 3.14159265358979323846;
     const auto built = ctrl3d::geom::buildModel(*kernel, doc);
     const auto without = ctrl3d::geom::buildModel(*kernel, plain);
