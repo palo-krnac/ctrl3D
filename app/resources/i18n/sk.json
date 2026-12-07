@@ -836,5 +836,7 @@
  "Material outside: inner face flush with the edge": "Materiál von: vnútorná plocha v rovine hrany",
  "Bend outside: the bend starts at the edge": "Ohyb von: ohyb sa začína na hrane",
  "Position:": "Poloha:",
- "Slits at bend ends: %1": "Nárezy na koncoch ohybov: %1"
+ "Slits at bend ends: %1": "Nárezy na koncoch ohybov: %1",
+ "Relief width:": "Šírka odľahčenia:",
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Pre stenu zapustenú do hrany: aký široký kus platne sa vyreže vedľa každého konca ohybu, ktorý nie je v rohu. 0 nechá nárez bez šírky."
 }

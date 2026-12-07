@@ -114,6 +114,10 @@ inline constexpr const char* kParamMitreEnd = "mitreEnd";
 // wall's outer face is flush with the side (the part stays as long as the
 // plate); 2 its inner face is. For 1 and 2 the plate is cut back for the bend.
 inline constexpr const char* kParamPosition = "position";
+// EdgeFlange set into the plate (position 1 or 2): the width of the relief
+// cut beside each end of its bend that is not at a corner of the plate. 0 is
+// a slit of no width.
+inline constexpr const char* kParamRelief = "relief";
 // EdgeFlange on a side of another wall rather than on its free end: with
 // "parent" naming the wall, "wallSide" = 1 is the side where its edge starts,
 // 2 the side where it ends.
