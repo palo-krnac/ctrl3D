@@ -1218,6 +1218,10 @@ struct Server::Impl {
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
             "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
+            "'position' says where a square wall on a side of a plate stands: 'bend_outside' (default; the bend "
+            "starts at the side), 'material_inside' (the plate is cut back so that the wall's outer face is "
+            "flush with the side and the part stays as long as the plate) or 'material_outside' (its inner "
+            "face is flush). A flush wall next to another one starts where that one's bend ends. "
             "'mitre_start' and 'mitre_end' (degrees from square, 0 to 85) cut the wall's ends at a slant "
             "beyond the bend: 45 lets two lips returned from neighbouring walls meet in a corner. "
             "With 'parent', 'wall_side' (1 or 2) stands it on a side of that wall instead of its end: a tab round a corner. "
@@ -1236,6 +1240,7 @@ struct Server::Impl {
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
                           {"wall_side", {{"type", "integer"}}},
+                          {"position", {{"type", "string"}, {"enum", {"bend_outside", "material_inside", "material_outside"}}}},
                           {"mitre_start", {{"type", "number"}}},
                           {"mitre_end", {{"type", "number"}}},
                           {"close_corners", {{"type", "boolean"}}},
@@ -1276,6 +1281,13 @@ struct Server::Impl {
                     params[geom::kParamEdgeAy] = a[1];
                     params[geom::kParamEdgeBx] = b[0];
                     params[geom::kParamEdgeBy] = b[1];
+                }
+                if (args.contains("position") && args["position"].is_string()) {
+                    const std::string where = args["position"].get<std::string>();
+                    if (where != "bend_outside" && where != "material_inside" && where != "material_outside") {
+                        throw ParamError("'position' is bend_outside, material_inside or material_outside");
+                    }
+                    params[geom::kParamPosition] = where == "material_inside" ? 1.0 : where == "material_outside" ? 2.0 : 0.0;
                 }
                 for (const auto& [key, name] : {std::pair{"start", geom::kParamStart}, std::pair{"end", geom::kParamEnd},
                                                 std::pair{"mitre_start", geom::kParamMitreStart},

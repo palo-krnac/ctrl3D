@@ -831,5 +831,9 @@
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Az eltolás a lemez azonos lapjai között mérendő a lépcső előtt és után. A lemez kisebbik oldala mozdul, a vonalat hordozó lap felé; a vonal az első hajlítás közepe a kiterítésben.",
  "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Ezzel a sugárral és szöggel a legkisebb eltolás %1 %2. Növeld az eltolást, vagy csökkentsd a sugarat vagy a szöget.",
  "Mitre at one end (°):": "Ferde vágás az egyik végén (°):",
- "Mitre at the other end (°):": "Ferde vágás a másik végén (°):"
+ "Mitre at the other end (°):": "Ferde vágás a másik végén (°):",
+ "Material inside: outer face flush with the edge": "Anyag belül: a külső lap egy síkban az éllel",
+ "Material outside: inner face flush with the edge": "Anyag kívül: a belső lap egy síkban az éllel",
+ "Bend outside: the bend starts at the edge": "Hajlítás kívül: a hajlítás az élnél kezdődik",
+ "Position:": "Helyzet:"
 }

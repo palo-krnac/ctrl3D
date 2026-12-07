@@ -831,5 +831,9 @@
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Lo sfalsamento si misura tra le stesse facce della piastra prima e dopo lo scalino. Si muove il lato minore della piastra, verso la faccia su cui è disegnata la linea; la linea è il centro della prima piega nello sviluppo.",
  "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Con questo raggio e angolo lo sfalsamento minimo è %1 %2. Aumenta lo sfalsamento o riduci il raggio o l'angolo.",
  "Mitre at one end (°):": "Smusso a un'estremità (°):",
- "Mitre at the other end (°):": "Smusso all'altra estremità (°):"
+ "Mitre at the other end (°):": "Smusso all'altra estremità (°):",
+ "Material inside: outer face flush with the edge": "Materiale all'interno: faccia esterna a filo dello spigolo",
+ "Material outside: inner face flush with the edge": "Materiale all'esterno: faccia interna a filo dello spigolo",
+ "Bend outside: the bend starts at the edge": "Piega all'esterno: la piega inizia allo spigolo",
+ "Position:": "Posizione:"
 }

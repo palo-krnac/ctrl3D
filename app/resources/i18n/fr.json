@@ -831,5 +831,9 @@
  "The offset is measured between the same faces of the plate before and after the jog. The smaller side of the plate moves, towards the face the line was drawn on; the line is the middle of the first bend in the flat sheet.": "Le décalage se mesure entre les mêmes faces de la plaque avant et après. Le plus petit côté de la plaque bouge, vers la face où la ligne est dessinée ; la ligne est le milieu du premier pli dans la tôle dépliée.",
  "With this radius and angle the smallest offset is %1 %2. Make the offset larger, or the radius or the angle smaller.": "Avec ce rayon et cet angle, le plus petit décalage est %1 %2. Augmente le décalage ou réduis le rayon ou l'angle.",
  "Mitre at one end (°):": "Onglet à une extrémité (°) :",
- "Mitre at the other end (°):": "Onglet à l'autre extrémité (°) :"
+ "Mitre at the other end (°):": "Onglet à l'autre extrémité (°) :",
+ "Material inside: outer face flush with the edge": "Matière à l'intérieur : face extérieure au ras de l'arête",
+ "Material outside: inner face flush with the edge": "Matière à l'extérieur : face intérieure au ras de l'arête",
+ "Bend outside: the bend starts at the edge": "Pli à l'extérieur : le pli commence à l'arête",
+ "Position:": "Position :"
 }

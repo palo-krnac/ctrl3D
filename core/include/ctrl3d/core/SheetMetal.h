@@ -137,6 +137,7 @@ std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const
 // end of a wall already unfolded: 'a' and 'b' are the ends of its foot on
 // the side 'index' and 'out' the unit direction it is laid out in.
 void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Point2& out, double width,
-                  double allowance, FlatDrawing* drawing = nullptr, double mitreA = 0.0, double mitreB = 0.0);
+                  double allowance, FlatDrawing* drawing = nullptr, double mitreA = 0.0, double mitreB = 0.0,
+                  double inset = 0.0);
 
 }  // namespace ctrl3d::core

@@ -1103,3 +1103,106 @@ TEST_CASE("Mitred ends let two returned lips meet in a corner", "[sheetmetal]") 
     REQUIRE(flat);
     CHECK(flat->bendLines.size() == 4);
 }
+
+TEST_CASE("Walls set flush with the sides keep the part as long as the plate", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto with = [](double position, double secondPosition) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+        doc.addFeature(plate);
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0},
+                       {"position", position}};
+        doc.addFeature(wall);
+        if (secondPosition >= 0.0) {
+            wall.params = {{"ax", 100.0}, {"ay", 60.0}, {"bx", 0.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0},
+                           {"position", secondPosition}};
+            doc.addFeature(wall);
+        }
+        return doc;
+    };
+    const double bend = kPi / 2.0 * 4.0;  // the allowance of a bend of radius 3 in sheet 2 at k 0.5
+    // Material inside: the wall's outer face is where the side was. The flat sheet is the
+    // plate less the 5 cut back, plus the bend and the straight 25.
+    {
+        const Document doc = with(1.0, -1.0);
+        const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+        REQUIRE(drawing);
+        CHECK(area(drawing->outlines[0]) == Approx(6000.0 + 60.0 * (bend + 25.0 - 5.0)));
+        REQUIRE(drawing->bendLines.size() == 1);
+        CHECK(drawing->bendLines[0][0].x == Approx(100.0 - 5.0 + bend / 2.0));
+        if (kernel->isExact()) {
+            const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+            CHECK(result.errors.empty());
+            CHECK(span(*kernel, result.shape, 0) == Approx(100.0).margin(1e-3));
+            CHECK(kernel->volume(result.shape) == Approx(area(drawing->outlines[0]) * 2.0).epsilon(1e-3));
+        }
+    }
+    // Material outside: its inner face is where the side was, the part is one thickness longer.
+    {
+        const Document doc = with(2.0, -1.0);
+        const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+        REQUIRE(drawing);
+        CHECK(area(drawing->outlines[0]) == Approx(6000.0 + 60.0 * (bend + 25.0 - 3.0)));
+        if (kernel->isExact()) {
+            const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+            CHECK(result.errors.empty());
+            CHECK(span(*kernel, result.shape, 0) == Approx(102.0).margin(1e-3));
+        }
+    }
+    // Two flush walls round a corner: the second starts where the first one's bend ends.
+    {
+        const Document doc = with(1.0, 1.0);
+        const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+        REQUIRE(drawing);
+        CHECK(area(drawing->outlines[0]) == Approx(6000.0 + (60.0 + 95.0) * (bend + 20.0)));
+        CHECK_FALSE(drawing->overlapping);
+        if (kernel->isExact()) {
+            const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+            CHECK(result.errors.empty());
+            CHECK(span(*kernel, result.shape, 0) == Approx(100.0).margin(1e-3));
+            CHECK(kernel->volume(result.shape) == Approx(area(drawing->outlines[0]) * 2.0).epsilon(1e-3));
+        }
+    }
+    // A flush wall next to one that stands outside up to the corner would cut the plate from under it.
+    if (kernel->isExact()) {
+        CHECK(ctrl3d::geom::buildModel(*kernel, with(0.0, 1.0)).errors.size() == 1);
+        CHECK(ctrl3d::geom::buildModel(*kernel, with(1.0, 0.0)).errors.empty());
+    }
+}
+
+TEST_CASE("A flush wall with mitred ends has a clean flat outline", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}, {"kFactor", 0.1}};
+    doc.addFeature(plate);
+    // With so low a k-factor the bend is shorter than what is cut back: the mitre's knee lies inside the plate.
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 20.0}, {"radius", 1.0},
+                   {"position", 1.0}, {"mitreStart", 45.0}, {"mitreEnd", 45.0}};
+    doc.addFeature(wall);
+    const double bend = kPi / 2.0 * 1.2;
+    REQUIRE(bend < 3.0);
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK_FALSE(drawing->overlapping);
+    // The plate less the strip cut back, plus the bend, plus the straight 17 with a triangle off each end.
+    CHECK(area(drawing->outlines[0]) == Approx(6000.0 - 60.0 * 3.0 + 60.0 * bend + 60.0 * 17.0 - 17.0 * 17.0));
+    // Both corners of that side have gone: 4 corners, less 2, plus 2 knees and 2 tips.
+    CHECK(drawing->outlines[0].points.size() == 6);
+    if (kernel->isExact()) {
+        const auto result = ctrl3d::geom::buildModel(*kernel, doc);
+        CHECK(result.errors.empty());
+        CHECK(span(*kernel, result.shape, 0) == Approx(100.0).margin(1e-3));
+    }
+}
