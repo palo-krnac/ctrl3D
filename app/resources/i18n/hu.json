@@ -836,5 +836,7 @@
  "Material outside: inner face flush with the edge": "Anyag kívül: a belső lap egy síkban az éllel",
  "Bend outside: the bend starts at the edge": "Hajlítás kívül: a hajlítás az élnél kezdődik",
  "Position:": "Helyzet:",
- "Slits at bend ends: %1": "Bevágások a hajlítások végén: %1"
+ "Slits at bend ends: %1": "Bevágások a hajlítások végén: %1",
+ "Relief width:": "Tehermentesítés szélessége:",
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Az éllel egy síkba állított falnál: milyen szélesen vágódik ki a lemez a hajlítás minden olyan vége mellett, amely nincs sarokban. 0 esetén szélesség nélküli bevágás marad."
 }

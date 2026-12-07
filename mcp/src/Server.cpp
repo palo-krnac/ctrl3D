@@ -1222,6 +1222,8 @@ struct Server::Impl {
             "starts at the side), 'material_inside' (the plate is cut back so that the wall's outer face is "
             "flush with the side and the part stays as long as the plate) or 'material_outside' (its inner "
             "face is flush). A flush wall next to another one starts where that one's bend ends. "
+            "'relief' (mm) is the width cut out of the plate beside each end of a flush wall's bend that is "
+            "not at a corner of the plate; 0, the default, leaves a slit. "
             "'mitre_start' and 'mitre_end' (degrees from square, 0 to 85) cut the wall's ends at a slant "
             "beyond the bend: 45 lets two lips returned from neighbouring walls meet in a corner. "
             "With 'parent', 'wall_side' (1 or 2) stands it on a side of that wall instead of its end: a tab round a corner. "
@@ -1241,6 +1243,7 @@ struct Server::Impl {
                           {"sheet_end", {{"type", "integer"}}},
                           {"wall_side", {{"type", "integer"}}},
                           {"position", {{"type", "string"}, {"enum", {"bend_outside", "material_inside", "material_outside"}}}},
+                          {"relief", {{"type", "number"}}},
                           {"mitre_start", {{"type", "number"}}},
                           {"mitre_end", {{"type", "number"}}},
                           {"close_corners", {{"type", "boolean"}}},
@@ -1291,6 +1294,7 @@ struct Server::Impl {
                 }
                 for (const auto& [key, name] : {std::pair{"start", geom::kParamStart}, std::pair{"end", geom::kParamEnd},
                                                 std::pair{"mitre_start", geom::kParamMitreStart},
+                                                std::pair{"relief", geom::kParamRelief},
                                                 std::pair{"mitre_end", geom::kParamMitreEnd}}) {
                     if (args.contains(key) && args[key].is_number()) {
                         params[name] = args[key].get<double>();

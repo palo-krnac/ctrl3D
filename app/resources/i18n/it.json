@@ -836,5 +836,7 @@
  "Material outside: inner face flush with the edge": "Materiale all'esterno: faccia interna a filo dello spigolo",
  "Bend outside: the bend starts at the edge": "Piega all'esterno: la piega inizia allo spigolo",
  "Position:": "Posizione:",
- "Slits at bend ends: %1": "Tagli a fine piega: %1"
+ "Slits at bend ends: %1": "Tagli a fine piega: %1",
+ "Relief width:": "Larghezza dello scarico:",
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Per una parete a filo dello spigolo: quanto è largo il taglio nella piastra accanto a ogni estremità della piega che non è in un angolo. 0 lascia un taglio senza larghezza."
 }

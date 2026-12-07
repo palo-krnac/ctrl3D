@@ -836,5 +836,7 @@
  "Material outside: inner face flush with the edge": "Materiał na zewnątrz: wewnętrzna powierzchnia równo z krawędzią",
  "Bend outside: the bend starts at the edge": "Gięcie na zewnątrz: gięcie zaczyna się na krawędzi",
  "Position:": "Położenie:",
- "Slits at bend ends: %1": "Nacięcia na końcach gięć: %1"
+ "Slits at bend ends: %1": "Nacięcia na końcach gięć: %1",
+ "Relief width:": "Szerokość podcięcia:",
+ "For a wall set flush with the edge: how wide the plate is cut away beside each end of the bend that is not at a corner. 0 leaves a slit of no width.": "Dla ściany zlicowanej z krawędzią: jak szeroko wycina się płytę obok każdego końca gięcia, który nie leży w narożniku. 0 zostawia nacięcie bez szerokości."
 }

@@ -1214,3 +1214,42 @@ TEST_CASE("A flush wall with mitred ends has a clean flat outline", "[sheetmetal
         CHECK(span(*kernel, result.shape, 0) == Approx(100.0).margin(1e-3));
     }
 }
+
+TEST_CASE("A relief beside the end of a flush wall is cut out of the flat sheet", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto with = [](double relief) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}, {"kFactor", 0.5}};
+        doc.addFeature(plate);
+        // A wall 40 wide in the middle of the side at x = 100, set flush, with gaps of 10 at its ends.
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 3.0},
+                       {"position", 1.0}, {"start", 10.0}, {"end", 10.0}, {"relief", relief}};
+        doc.addFeature(wall);
+        return doc;
+    };
+    const double bend = kPi / 2.0 * 4.0;
+    const auto slit = ctrl3d::geom::flatPatternOf(with(0.0));
+    const auto cut = ctrl3d::geom::flatPatternOf(with(2.0));
+    REQUIRE(slit);
+    REQUIRE(cut);
+    CHECK(slit->rips.size() == 2);
+    CHECK(cut->rips.empty());
+    // With slits the wall is 40 wide; with reliefs of 2 it is 36, and 2 x 5 is open at each of its ends.
+    CHECK(area(slit->outlines[0]) == Approx(6000.0 + 40.0 * (bend + 25.0 - 5.0)));
+    CHECK(area(cut->outlines[0]) == Approx(6000.0 - 40.0 * 5.0 + 36.0 * (bend + 25.0)));
+    CHECK_FALSE(cut->overlapping);
+    REQUIRE(cut->bendLines.size() == 1);
+    CHECK(std::abs(cut->bendLines[0][0].y - cut->bendLines[0][1].y) == Approx(36.0));
+    if (kernel->isExact()) {
+        const auto result = ctrl3d::geom::buildModel(*kernel, with(2.0));
+        CHECK(result.errors.empty());
+        CHECK(kernel->volume(result.shape) == Approx(area(cut->outlines[0]) * 2.0).epsilon(1e-3));
+        CHECK(span(*kernel, result.shape, 0) == Approx(100.0).margin(1e-3));
+    }
+}
