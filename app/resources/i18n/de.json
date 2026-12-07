@@ -849,5 +849,10 @@
  "Louver: a rectangle tilted open along one long side": "Kieme: ein Rechteck, entlang einer langen Seite aufgestellt",
  "Shape:": "Form:",
  "Open the other long side": "Die andere lange Seite öffnen",
- "Louver": "Kieme"
+ "Louver": "Kieme",
+ "No edge is chosen. Put walls on all %1 straight sides of the plate?": "Keine Kante gewählt. Wände an allen %1 geraden Seiten der Platte aufstellen?",
+ "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Fügt am Ende jeder Wand eine zweite Wand dieser Höhe hinzu, nach innen gedreht. Wo Wände an benachbarten Seiten der Platte an einer rechtwinkligen Ecke zusammentreffen, werden die Ränder auf 45° geschnitten. 0 fügt keine hinzu.",
+ "Return lip:": "Umgebogener Rand:",
+ "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Biegeverkürzung einer 90°-Biegung mit einem Innenradius gleich der Blechdicke. Eine Änderung setzt den K-Faktor.",
+ "Bend deduction (90°, R = t):": "Biegeverkürzung (90°, R = t):"
 }

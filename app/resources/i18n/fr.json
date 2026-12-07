@@ -849,5 +849,10 @@
  "Louver: a rectangle tilted open along one long side": "Ouïe : un rectangle relevé le long d'un grand côté",
  "Shape:": "Forme :",
  "Open the other long side": "Ouvrir l'autre grand côté",
- "Louver": "Ouïe"
+ "Louver": "Ouïe",
+ "No edge is chosen. Put walls on all %1 straight sides of the plate?": "Aucune arête choisie. Mettre des parois sur les %1 côtés droits de la plaque ?",
+ "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Ajoute au bout de chaque paroi une seconde paroi de cette hauteur, tournée vers l'intérieur. Là où les parois de côtés voisins de la plaque se rejoignent à un coin d'équerre, les rebords sont coupés à 45°. 0 n'en ajoute pas.",
+ "Return lip:": "Rebord de retour :",
+ "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Déduction de pliage d'un pli à 90° avec un rayon intérieur égal à l'épaisseur. La modifier règle le facteur K.",
+ "Bend deduction (90°, R = t):": "Déduction de pliage (90°, R = t) :"
 }
