@@ -1056,6 +1056,10 @@ public:
                 gp_Pnt a, b;
             };
             std::vector<BendLine> bendLines;
+            // Walls reached over a sharp bend: from which face, which way and how far they were laid.
+            std::vector<int> sharpFrom(infos.size(), 0);
+            std::vector<gp_Vec> sharpOut(infos.size());
+            std::vector<double> sharpShift(infos.size(), 0.0);
             for (std::size_t next = 0; next < order.size(); ++next) {
                 const int index = order[next];
                 const Info& flat = infos[static_cast<std::size_t>(index)];
@@ -1070,10 +1074,104 @@ public:
                     const gp_Pnt middle((from.XYZ() + to.XYZ()) / 2.0);
                     for (const TopoDS_Shape& beside : facesOfEdge.FindFromKey(edge)) {
                         const int bendIndex = faces.FindIndex(beside);
-                        if (bendIndex == 0 || bendIndex == index || seen[static_cast<std::size_t>(bendIndex)]) {
+                        if (bendIndex == 0 || bendIndex == index) {
                             continue;
                         }
                         const Info& bend = infos[static_cast<std::size_t>(bendIndex)];
+                        if (bend.flat) {
+                            // A sharp bend: two flat faces of the skin meet in a corner, without a radius.
+                            const std::size_t wallAt = static_cast<std::size_t>(bendIndex);
+                            const gp_Vec edgeWay(from, to);
+                            const auto stripBeside = [&](const gp_Vec& out, double shift) {
+                                if (shift <= 1e-9) {
+                                    return;
+                                }
+                                BRepBuilderAPI_MakePolygon strip;
+                                strip.Add(from.Transformed(here));
+                                strip.Add(to.Transformed(here));
+                                strip.Add(to.Translated(out * shift).Transformed(here));
+                                strip.Add(from.Translated(out * shift).Transformed(here));
+                                strip.Close();
+                                BRepBuilderAPI_MakeFace sheet(strip.Wire(), true);
+                                if (sheet.IsDone()) {
+                                    pieces.push_back(sheet.Shape());
+                                }
+                            };
+                            if (seen[wallAt]) {
+                                // A further piece of the edge the wall was reached over: its part of the bend.
+                                if (sharpFrom[wallAt] == index) {
+                                    stripBeside(sharpOut[wallAt], sharpShift[wallAt]);
+                                }
+                                continue;
+                            }
+                            const double cosine = bend.normal.Dot(flat.normal);
+                            if (std::abs(cosine) > 1.0 - 1e-9) {
+                                continue;
+                            }
+                            // Not the narrow face of the sheet's own edge: the wall reaches further than the thickness.
+                            double reach = 0.0;
+                            for (TopExp_Explorer corners(bend.face, TopAbs_VERTEX); corners.More(); corners.Next()) {
+                                const gp_Pnt corner = BRep_Tool::Pnt(TopoDS::Vertex(corners.Current()));
+                                reach = std::max(reach, std::abs(gp_Vec(middle, corner).Dot(gp_Vec(flat.normal))));
+                            }
+                            if (reach <= thickness * (1.0 + 1e-6) + 1e-6) {
+                                continue;
+                            }
+                            // And it is sheet itself, not the side of a cut: its other face lies one thickness behind it.
+                            bool backed = false;
+                            for (std::size_t i = 1; i < infos.size() && !backed; ++i) {
+                                const Info& other = infos[i];
+                                backed = other.flat && other.normal.Dot(bend.normal) < -1.0 + 1e-9 &&
+                                         std::abs(gp_Vec(other.point, bend.point).Dot(gp_Vec(bend.normal)) - thickness) <
+                                             1e-6 * (1.0 + thickness);
+                            }
+                            if (!backed) {
+                                continue;
+                            }
+                            const double turn = std::acos(std::clamp(cosine, -1.0, 1.0));
+                            // On the outside of the corner the wall goes behind this face.
+                            const bool outside = gp_Vec(middle, bend.point).Dot(gp_Vec(flat.normal)) < 0.0;
+                            const gp_Ax1 hinge(middle, gp_Dir(edgeWay));
+                            gp_Trsf turned;
+                            {
+                                gp_Trsf one, other;
+                                one.SetRotation(hinge, turn);
+                                other.SetRotation(hinge, -turn);
+                                const gp_Vec want(flat.normal);
+                                turned = gp_Vec(bend.normal).Transformed(one).Dot(want) >=
+                                                 gp_Vec(bend.normal).Transformed(other).Dot(want)
+                                             ? one
+                                             : other;
+                            }
+                            gp_Vec out(middle, bend.point.Transformed(turned));
+                            out -= gp_Vec(hinge.Direction()) * out.Dot(gp_Vec(hinge.Direction()));
+                            out -= gp_Vec(flat.normal) * out.Dot(gp_Vec(flat.normal));
+                            if (out.Magnitude() < 1e-9) {
+                                continue;
+                            }
+                            out.Normalize();
+                            // The neutral layer through the corner; measured on the outside the two
+                            // faces also share what the corner itself takes.
+                            const double shift =
+                                turn * kFactor * thickness - (outside ? 2.0 * thickness * std::tan(turn / 2.0) : 0.0);
+                            stripBeside(out, shift);
+                            bendLines.push_back({from.Translated(out * (shift / 2.0)).Transformed(here),
+                                                 to.Translated(out * (shift / 2.0)).Transformed(here)});
+                            unfolded.drawing.bends.push_back(
+                                {std::round(turn * 180.0 / M_PI * 1e6) / 1e6, 0.0, !outside});
+                            gp_Trsf shifted;
+                            shifted.SetTranslation(out * shift);
+                            placed[wallAt] = here.Multiplied(shifted.Multiplied(turned));
+                            seen[wallAt] = true;
+                            sharpFrom[wallAt] = index;
+                            sharpOut[wallAt] = out;
+                            sharpShift[wallAt] = shift;
+                            order.push_back(bendIndex);
+                            continue;
+                        }
+                        if (seen[static_cast<std::size_t>(bendIndex)]) {
+                            continue;
+                        }
                         if (!bend.round || bend.turn > M_PI + 1e-6) {
                             continue;
                         }

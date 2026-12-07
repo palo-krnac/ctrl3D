@@ -844,5 +844,10 @@
  "Towards the sketched face": "Vers la face de l'esquisse",
  "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "Un embouti a besoin d'une tôle faite avec Tôle de base et d'une esquisse à contour fermé sur une de ses faces planes : clique sur la face, Esquisse, dessine le contour, puis Emboutissage.",
  "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "Le contour est l'intérieur de la cavité ; ses parois se trouvent une épaisseur de tôle à l'extérieur. La cavité est emboutie en s'éloignant de la face où se trouve l'esquisse.",
- "Formed shapes: %1": "Emboutis : %1"
+ "Formed shapes: %1": "Emboutis : %1",
+ "Pocket: the outline pressed in, walls all round": "Cuvette : le contour embouti, parois tout autour",
+ "Louver: a rectangle tilted open along one long side": "Ouïe : un rectangle relevé le long d'un grand côté",
+ "Shape:": "Forme :",
+ "Open the other long side": "Ouvrir l'autre grand côté",
+ "Louver": "Ouïe"
 }

@@ -876,11 +876,33 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     const int position = static_cast<int>(param(edge, kParamPosition, 0.0));
     double inset = 0.0;
     if (position == 1 || position == 2) {
-        if (!onPlate || flange.section || std::abs(params.angle - 90.0) > 1e-6) {
-            reason = "only a wall bent square on a side of a plate can be set flush with that side";
+        const bool onEnd = parentId != 0 && static_cast<int>(param(edge, kParamWallSide, 0.0)) == 0;
+        if ((!onPlate && !onEnd) || flange.section || std::abs(params.angle - 90.0) > 1e-6) {
+            reason = "only a wall bent square on a side of a plate or on the end of a wall can be set flush with it";
             return std::nullopt;
         }
         inset = position == 1 ? params.radius + t : params.radius;
+        if (onEnd) {
+            // On the end of a wall: that wall is cut back for the bend, over its whole end.
+            if (std::abs(start) > 1e-9 || std::abs(end) > 1e-9) {
+                reason = "a wall set flush with the end of a wall takes the whole end: no gaps";
+                return std::nullopt;
+            }
+            if (foot.flat < inset + 1e-6) {
+                reason = "the wall it stands on is too low to be cut back for the bend";
+                return std::nullopt;
+            }
+            auto flanks = flange.sides.find(parentId);
+            if (flanks != flange.sides.end()) {
+                // The sides of that wall end where it was cut back.
+                Flange::Edge& first = flanks->second[0];
+                Flange::Edge& second = flanks->second[1];
+                first.q = add3(first.q, foot.out, -inset);
+                first.fq = {first.fq.x - foot.fout.x * inset, first.fq.y - foot.fout.y * inset};
+                second.p = add3(second.p, foot.out, -inset);
+                second.fp = {second.fp.x - foot.fout.x * inset, second.fp.y - foot.fout.y * inset};
+            }
+        }
     }
     if (onPlate && foot.profile < flange.plate.size()) {
         const core::Loop& outer = flange.plate[foot.profile].outer;
@@ -2064,6 +2086,80 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     done = false;
                     why = "its sketch must lie on a flat face of the sheet";
                     break;
+                }
+                if (param(feature, kParamLouver, 0.0) != 0.0) {
+                    // A louver: the rectangle tilted about one long side.
+                    const std::vector<core::Point2>& q = inner.outer.points;
+                    bool square = q.size() == 4 && !inner.outer.isCircle;
+                    for (std::size_t i = 0; square && i < inner.outer.edges.size(); ++i) {
+                        square = !inner.outer.edges[i].isArc;
+                    }
+                    const auto between2 = [&](std::size_t i, std::size_t j) {
+                        return core::Point2{q[j].x - q[i].x, q[j].y - q[i].y};
+                    };
+                    if (square) {
+                        const core::Point2 a = between2(0, 1), b = between2(1, 2);
+                        square = std::abs(a.x * b.x + a.y * b.y) < 1e-6 * (std::hypot(a.x, a.y) * std::hypot(b.x, b.y) + 1e-12);
+                    }
+                    if (!square) {
+                        done = false;
+                        why = "a louver needs a rectangle";
+                        break;
+                    }
+                    // The hinge is a long side: side 0-1 or 1-2, or the one opposite with 'reverse'.
+                    const bool firstLong = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y) >=
+                                           std::hypot(q[2].x - q[1].x, q[2].y - q[1].y);
+                    std::size_t h0 = firstLong ? 0 : 1;
+                    if (param(feature, kParamReverse, 0.0) != 0.0) {
+                        h0 += 2;
+                    }
+                    const core::Point2 hinge0 = q[h0 % 4], hinge1 = q[(h0 + 1) % 4], open1 = q[(h0 + 2) % 4];
+                    const double length = std::hypot(hinge1.x - hinge0.x, hinge1.y - hinge0.y);
+                    const double width = std::hypot(open1.x - hinge1.x, open1.y - hinge1.y);
+                    if (length < 2.0 * thickness + 1e-6 || width < 1e-6) {
+                        done = false;
+                        why = "the louver is too short for the walls at its ends";
+                        break;
+                    }
+                    const core::Point2 alongHinge{(hinge1.x - hinge0.x) / length, (hinge1.y - hinge0.y) / length};
+                    const core::Point2 across{(open1.x - hinge1.x) / width, (open1.y - hinge1.y) / width};
+                    const bool towards = param(feature, kParamFlip, 0.0) != 0.0;
+                    const double start = towards ? side * thickness : 0.0;
+                    const double way = towards ? -side : side;
+                    const std::array<double, 3> push = {frame.normal[0] * way, frame.normal[1] * way, frame.normal[2] * way};
+                    const std::array<double, 3> run = inPlane(frame, alongHinge);
+                    // Seen along the hinge: x across the louver, y out of the sheet.
+                    const auto seen = core::makeFrame(frame.point(hinge0, start), inPlane(frame, across), push);
+                    if (!seen) {
+                        done = false;
+                        why = "the kernel could not place the louver";
+                        break;
+                    }
+                    const double turn = dot3(seen->normal, run) >= 0.0 ? 1.0 : -1.0;
+                    const auto slab = [&](const std::vector<core::Point2>& outline, double from, double to) {
+                        core::Profile section;
+                        section.outer.points = outline;
+                        return kernel.extrude({section}, *seen, std::min(turn * from, turn * to),
+                                              std::max(turn * from, turn * to));
+                    };
+                    const Shape hole = slab({{0.0, 0.0}, {width, 0.0}, {width, thickness}, {0.0, thickness}}, 0.0, length);
+                    const Shape ramp = slab({{0.0, 0.0}, {width, depth}, {width, depth + thickness}, {0.0, thickness}},
+                                            0.0, length);
+                    const std::vector<core::Point2> cheek = {{0.0, 0.0}, {width, 0.0}, {width, depth + thickness},
+                                                             {0.0, thickness}};
+                    const Shape near = slab(cheek, 0.0, thickness);
+                    const Shape far = slab(cheek, length - thickness, length);
+                    Shape whole = hole.isNull() ? Shape{} : kernel.cut(result.shape, hole);
+                    for (const Shape* part : {&ramp, &near, &far}) {
+                        whole = whole.isNull() || part->isNull() ? Shape{} : kernel.fuse(whole, *part);
+                    }
+                    if (whole.isNull()) {
+                        done = false;
+                        why = "the kernel could not press the louver into the sheet";
+                        break;
+                    }
+                    result.shape = whole;
+                    continue;
                 }
                 // The outline one thickness wider: the outside of the pocket's walls.
                 core::Profile outer;

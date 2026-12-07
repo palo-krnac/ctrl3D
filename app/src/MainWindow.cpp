@@ -2452,6 +2452,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"Hem", tr("Hem")},
                      {"SketchedBend", tr("Sketched Bend")},
                      {"Form", tr("Form")},
+                     {"Louver", tr("Louver")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
                      {"Thread", tr("Thread")},
@@ -2951,8 +2952,10 @@ void MainWindow::updateProperties() {
                 numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
             }
             flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
-            if (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
-                paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0 &&
+            if (((paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
+                  paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0) ||
+                 (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) != 0.0 &&
+                  paramOr(*feature, ctrl3d::geom::kParamWallSide, 0.0) == 0.0)) &&
                 paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) < 179.5) {
                 auto* where = new QComboBox(parent);
                 where->addItem(tr("Material inside: outer face flush with the edge"), 1);
@@ -2981,6 +2984,9 @@ void MainWindow::updateProperties() {
         case FeatureType::Form:
             numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 5.0);
             flagRow(tr("Towards the sketched face"), ctrl3d::geom::kParamFlip);
+            if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) != 0.0) {
+                flagRow(tr("Open the other long side"), ctrl3d::geom::kParamReverse);
+            }
             break;
         case FeatureType::SketchedBend:
             if (paramOr(*feature, ctrl3d::geom::kParamJog, 0.0) > 0.0) {
@@ -6777,9 +6783,17 @@ void MainWindow::addEdgeFlange(bool hem) {
     position->addItem(tr("Material outside: inner face flush with the edge"), 2);
     position->addItem(tr("Bend outside: the bend starts at the edge"), 0);
     position->setCurrentIndex(std::max(0, position->findData(QSettings().value(QStringLiteral("sheet/flangePosition"), 1).toInt())));
+    // A sheet drawn from its edge (L, U) has no sides to set a wall flush with.
+    bool plateSheet = false;
+    for (const Feature& feature : m_document.features()) {
+        if (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id)) {
+            plateSheet = feature.params.count(ctrl3d::geom::kParamDepth) == 0;
+        }
+    }
     bool onPlate = false;
     for (const Picked& one : picked) {
-        onPlate = onPlate || (one.edge.parent == 0 && one.edge.chainEnd == 0);
+        onPlate = onPlate || (one.edge.parent == 0 && one.edge.chainEnd == 0) ||
+                  (plateSheet && one.edge.parent != 0 && one.edge.wallSide == 0);
     }
     auto* relief = new LengthSpin(&dialog);
     relief->setRange(0.0, 1000.0);
@@ -6846,7 +6860,12 @@ void MainWindow::addEdgeFlange(bool hem) {
         const double before = gapStart->value() + (piece ? 0.0 : one.gapStart);
         const double after = gapEnd->value() + (piece ? 0.0 : one.gapEnd);
         // Flush with the side only where that can be: a square wall on a side of a plate.
-        const bool flush = !hem && one.edge.parent == 0 && one.edge.chainEnd == 0 && std::abs(angle->value() - 90.0) < 1e-6;
+        // Flush only where that can be: a square wall on a side of a plate, or on
+        // the whole end of a wall of a plate.
+        const bool wallEnd = plateSheet && one.edge.parent != 0 && one.edge.wallSide == 0 &&
+                             std::abs(before) < 1e-9 && std::abs(after) < 1e-9;
+        const bool flush = !hem && ((one.edge.parent == 0 && one.edge.chainEnd == 0) || wallEnd) &&
+                           std::abs(angle->value() - 90.0) < 1e-6;
         if (before + after >= length - 1e-6) {
             statusBar()->showMessage(tr("The gaps are as long as the edge (%1 %2): nothing of the wall is left. "
                                         "Make them smaller.").arg(Units::format(length), Units::suffix()), 10000);
@@ -7071,9 +7090,18 @@ void MainWindow::addForm() {
     auto* depth = new LengthSpin(&dialog);
     depth->setRange(0.01, 10000.0);
     depth->setValue(QSettings().value(QStringLiteral("sheet/formDepth"), 2.0 * sheet).toDouble());
+    auto* shape = new QComboBox(&dialog);
+    shape->addItem(tr("Pocket: the outline pressed in, walls all round"), 0);
+    shape->addItem(tr("Louver: a rectangle tilted open along one long side"), 1);
+    form->addRow(tr("Shape:"), shape);
     form->addRow(tr("Depth:"), depth);
     auto* towards = new QCheckBox(tr("Towards the sketched face"), &dialog);
     form->addRow(towards);
+    auto* otherSide = new QCheckBox(tr("Open the other long side"), &dialog);
+    form->addRow(otherSide);
+    otherSide->setEnabled(false);
+    connect(shape, &QComboBox::currentIndexChanged, &dialog,
+            [shape, otherSide] { otherSide->setEnabled(shape->currentData().toInt() == 1); });
     auto* hint = new QLabel(tr("The outline is the inside of the pocket; its walls stand one sheet thickness "
                                "outside it. The pocket is pressed away from the face the sketch is on."), &dialog);
     hint->setWordWrap(true);
@@ -7091,9 +7119,20 @@ void MainWindow::addForm() {
         m_viewport->endSketch();
         m_viewport->setStandardView(Viewport::StandardView::Isometric);
     }
+    const bool louver = shape->currentData().toInt() == 1;
     std::map<std::string, double> params = {{ctrl3d::geom::kParamDepth, depth->value()},
-                                            {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0}};
-    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, "", std::move(params));
+                                            {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0},
+                                            {ctrl3d::geom::kParamLouver, louver ? 1.0 : 0.0},
+                                            {ctrl3d::geom::kParamReverse, louver && otherSide->isChecked() ? 1.0 : 0.0}};
+    std::string name;
+    if (louver) {
+        int count = 0;
+        for (const Feature& feature : m_document.features()) {
+            count += feature.name.rfind("Louver", 0) == 0 ? 1 : 0;
+        }
+        name = "Louver" + std::to_string(count + 1);
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
     command->setSketches({sketchId});
     ctrl3d::core::AddFeatureCommand* added = command.get();
     m_history.execute(m_document, std::move(command));

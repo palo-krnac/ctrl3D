@@ -844,5 +844,10 @@
  "Towards the sketched face": "A vázlat lapja felé",
  "A form needs a sheet made with Base Flange and a sketch on a flat face of it with a closed outline: click the face, Sketch, draw the outline, then Form.": "A benyomáshoz Alaplemezből készült lemez és annak egy sík lapján zárt körvonalú vázlat kell: kattints a lapra, Vázlat, rajzold meg a körvonalat, majd Benyomás.",
  "The outline is the inside of the pocket; its walls stand one sheet thickness outside it. The pocket is pressed away from the face the sketch is on.": "A körvonal a mélyedés belseje; falai egy lemezvastagsággal kívül állnak. A mélyedés attól a laptól távolodva készül, amelyen a vázlat van.",
- "Formed shapes: %1": "Benyomások: %1"
+ "Formed shapes: %1": "Benyomások: %1",
+ "Pocket: the outline pressed in, walls all round": "Mélyedés: a körvonal benyomva, körben falakkal",
+ "Louver: a rectangle tilted open along one long side": "Zsalu: egy téglalap az egyik hosszú oldala mentén kinyitva",
+ "Shape:": "Alak:",
+ "Open the other long side": "A másik hosszú oldal nyitása",
+ "Louver": "Zsalu"
 }
