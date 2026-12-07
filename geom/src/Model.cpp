@@ -1224,9 +1224,34 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                 if (bendsSoFar == 0) {
                     if (std::abs(std::abs(dot3(cut.normal, up)) - 1.0) < 1e-6) {
                         for (std::size_t i = 0; i < loops.size(); ++i) {
-                            flat.push_back(carried(loops[i], [&](const std::array<double, 3>& p) {
+                            const core::Loop moved = carried(loops[i], [&](const std::array<double, 3>& p) {
                                 return flange.frame.project(p);
-                            }));
+                            });
+                            // A cut that reaches over a side where a wall stands crosses the bend:
+                            // what it takes out of the bend and the wall is not this loop laid flat.
+                            bool overWall = false;
+                            for (std::size_t sheet = 0; sheet < flange.flat.size() && sheet < flange.plate.size(); ++sheet) {
+                                core::Profile hole;
+                                hole.outer = moved;
+                                core::Profile plate;
+                                plate.outer = flange.plate[sheet].outer;
+                                core::Profile whole;
+                                whole.outer = flange.flat[sheet].outer;
+                                for (const core::Point2& corner : core::outline(moved)) {
+                                    overWall = overWall || (core::insideProfile(whole, corner) &&
+                                                            !core::insideProfile(plate, corner) &&
+                                                            core::boundaryDistance(plate, corner) > 1e-6);
+                                }
+                                for (const core::Point2& corner : core::outline(whole.outer)) {
+                                    overWall = overWall || (core::insideProfile(hole, corner) &&
+                                                            !core::insideProfile(plate, corner) &&
+                                                            core::boundaryDistance(plate, corner) > 1e-6);
+                                }
+                            }
+                            if (overWall) {
+                                continue;
+                            }
+                            flat.push_back(moved);
                             placed[i] = true;
                         }
                     }
@@ -1423,6 +1448,8 @@ BuildCache::~BuildCache() = default;
 void BuildCache::clear() {
     steps->list.clear();
 }
+
+std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor);
 
 BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore,
                        BuildCache* cache) {
@@ -2177,6 +2204,13 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                         flat = less;
                     }
                 }
+                if (missed > 0) {
+                    // Cuts the plate's own unfolding cannot follow: unfold the bent body instead.
+                    if (const auto whole = flatOfBody(kernel, result.shape, param(*flange->feature, kParamKFactor, 0.44))) {
+                        result.shape = *whole;
+                        continue;
+                    }
+                }
                 result.shape = flat;
                 if (missed > 0) {
                     fail(std::to_string(missed) + " cut(s) of the bent sheet are not in the flat pattern: "
@@ -2233,6 +2267,12 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     ++missed;
                 } else {
                     flat = less;
+                }
+            }
+            if (missed > 0) {
+                if (const auto whole = flatOfBody(kernel, result.shape, param(*flange->feature, kParamKFactor, 0.44))) {
+                    result.shape = *whole;
+                    continue;
                 }
             }
             result.shape = flat;
@@ -2668,6 +2708,23 @@ bool crossesItself(const core::Loop& loop) {
     return false;
 }
 
+// The flat sheet of a bent body, by unfolding its shape: what the kernel
+// makes of it, as a solid. Used where the sheet's own book-keeping cannot
+// follow a cut (one that crosses a bend). Nothing when the kernel cannot
+// unfold it into one piece.
+std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor) {
+    std::string reason;
+    const auto unfolded = kernel.unfoldSheet(bent, kFactor, reason);
+    if (!unfolded || unfolded->drawing.overlapping || unfolded->drawing.outlines.empty()) {
+        return std::nullopt;
+    }
+    core::Profile profile;
+    profile.outer = unfolded->drawing.outlines.front();
+    profile.holes.assign(unfolded->drawing.outlines.begin() + 1, unfolded->drawing.outlines.end());
+    const Shape flat = kernel.extrude({profile}, unfolded->frame, -unfolded->thickness, 0.0);
+    return flat.isNull() ? std::nullopt : std::optional<Shape>(flat);
+}
+
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
     std::vector<SheetEdge> edges;
     Flange made;
@@ -2939,11 +2996,50 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
 
 std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error) {
     std::string reason;
+    // The part without its FlatPattern features: bent.
+    const auto bentBody = [&] {
+        core::Document bent = document;
+        for (const core::Feature& feature : document.features()) {
+            if (feature.type == core::FeatureType::FlatPattern) {
+                bent.setSuppressed(feature.id, true);
+            }
+        }
+        return buildModel(kernel, bent).shape;
+    };
     if (auto drawing = flatPatternOf(document, &reason)) {
         const auto frame = flatPatternFrame(document);
         FlatSheet sheet;
         sheet.drawing = std::move(*drawing);
         sheet.frame = frame ? *frame : core::SketchFrame{};
+        sheet.ownSheet = true;
+        if (sheet.drawing.missed > 0 && kernel.isExact()) {
+            // Cuts its own unfolding cannot follow (they cross a bend): the bent body unfolded instead.
+            double kFactor = 0.44;
+            for (const core::Feature& feature : document.features()) {
+                if (feature.type == core::FeatureType::BaseFlange && document.isActive(feature.id)) {
+                    kFactor = param(feature, kParamKFactor, 0.44);
+                    break;
+                }
+            }
+            std::string why;
+            const Shape bent = bentBody();
+            const auto unfolded = bent.isNull() ? std::nullopt : kernel.unfoldSheet(bent, kFactor, why);
+            if (unfolded && !unfolded->drawing.overlapping) {
+                // The slits it needs lie on the plate; they keep their place when the body was
+                // unfolded from the plate too.
+                const core::SketchFrame own = sheet.frame;
+                const std::vector<std::array<core::Point2, 2>> rips = sheet.drawing.rips;
+                sheet.drawing = unfolded->drawing;
+                sheet.frame = unfolded->frame;
+                sheet.fromBody = true;
+                if (std::abs(std::abs(dot3(own.normal, sheet.frame.normal)) - 1.0) < 1e-9) {
+                    for (const auto& rip : rips) {
+                        sheet.drawing.rips.push_back({sheet.frame.project(own.point(rip[0])),
+                                                      sheet.frame.project(own.point(rip[1]))});
+                    }
+                }
+            }
+        }
         return sheet;
     }
     const auto refuse = [&](const std::string& why) -> std::optional<FlatSheet> {

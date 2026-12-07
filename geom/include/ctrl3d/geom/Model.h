@@ -238,7 +238,8 @@ std::optional<core::SketchFrame> flatPatternFrame(const core::Document& document
 struct FlatSheet {
     core::FlatDrawing drawing;
     core::SketchFrame frame;
-    bool fromBody = false;
+    bool fromBody = false;  // unfolded from the shape of the body
+    bool ownSheet = false;  // the part has a base flange (its k-factor is the flange's)
 };
 std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error = nullptr);
 

@@ -2974,7 +2974,7 @@ void MainWindow::updateProperties() {
         case FeatureType::FlatPattern: {
             note(tr("Shows the sheet rolled out flat. Suppress it to bend the sheet again."));
             const auto& sheet = flatSheet();
-            if (sheet && sheet->fromBody) {
+            if (sheet && sheet->fromBody && !sheet->ownSheet) {
                 // A body without a base flange: the k-factor its bends are unrolled with.
                 numberRow(tr("K-factor:"), ctrl3d::geom::kParamKFactor, 0.44, false);
             }
