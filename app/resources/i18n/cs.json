@@ -849,5 +849,10 @@
  "Louver: a rectangle tilted open along one long side": "Žaluzie: obdélník vyklopený podél jedné dlouhé strany",
  "Shape:": "Tvar:",
  "Open the other long side": "Otevřít druhou dlouhou stranu",
- "Louver": "Žaluzie"
+ "Louver": "Žaluzie",
+ "No edge is chosen. Put walls on all %1 straight sides of the plate?": "Není vybrána žádná hrana. Postavit stěny na všech %1 rovných stranách desky?",
+ "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Přidá na konec každé stěny druhou stěnu této výšky, otočenou dovnitř. Kde se stěny na sousedních stranách desky potkají v pravém rohu, okraje se seříznou na 45°. 0 nepřidá nic.",
+ "Return lip:": "Vrácený okraj:",
+ "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Zkrácení ohybu při ohybu 90° s vnitřním poloměrem rovným tloušťce. Změna nastaví K-faktor.",
+ "Bend deduction (90°, R = t):": "Zkrácení ohybu (90°, R = t):"
 }

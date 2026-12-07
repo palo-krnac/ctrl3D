@@ -144,6 +144,10 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Výrez cez ohyb.** Výrez, ktorý zasahuje z platne cez ohyb do steny (drážka, okno v rohu), sa v rozvine rozvinie spolu s ohybom: je taký dlhý, koľko plechu naozaj zobral, nie koľko meria nakreslený. Program vtedy rozvíja hotové ohnuté telo, takže to platí pre vlastné aj importované diely.
 
+**Krabica jedným krokom.** Ak klikneš **Príruba na hrane** bez vybranej hrany, program ponúkne postaviť steny na všetkých rovných stranách platne naraz. Pole **Vrátený okraj** pridá na koniec každej steny okraj otočený dovnútra; kde sa susedné steny stretnú v pravom rohu, okraje sa zrežú na 45°. Každá stena a každý okraj je v strome samostatný prvok, takže sa dajú jednotlivo upraviť.
+
+**Skrátenie ohybu.** Pri Základnej prírube je vedľa K-faktora pole **Skrátenie ohybu (90°, R = t)**: hodnota, akú udáva dielňa pre ohyb 90° s vnútorným polomerom rovným hrúbke. Zmena prepočíta K-faktor.
+
 **Poloha steny.** Pri stene ohnutej o 90° na hrane platne vyberieš, kde stojí: **Materiál dnu** (vonkajšia plocha steny je v rovine hrany, diel ostane taký dlhý ako platňa; platňa sa pre ohyb skráti), **Materiál von** (v rovine hrany je vnútorná plocha) alebo **Ohyb von** (ohyb sa začína na hrane, ako doteraz). Polohu má aj stena na konci inej steny (okraj), ak zaberá celý koniec: s materiálom dnu ostane stena pod ňou rovnako vysoká. Dve steny s materiálom dnu na susedných stranách sa v rohu nestretnú v sebe: druhá sa začne tam, kde sa končí ohyb prvej. Rozvin s tým počíta a tam, kde zapustená stena končí vedľa plechu, ktorý ostáva rovný alebo sa ohýba inam, pridá **nárez** (krátka rovná čiara od okraja po začiatok ohybu, v DXF vo vrstve `CUT`). Bez neho by sa plech v rohu nedal ohnúť. Pole **Šírka odľahčenia** spraví namiesto nárezu výrez so zadanou šírkou; stena sa o túto šírku začne ďalej.
 
 **Stena na kúsku hrany.** Ak klikneš na hranu, ktorú skrátila iná stena alebo výrez, program doplní medzery tak, aby stena stála práve na tom kúsku.
