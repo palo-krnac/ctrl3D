@@ -90,6 +90,8 @@ struct Server::Impl {
     Document document;
     core::History history;
     std::unique_ptr<geom::Kernel> kernel = geom::createKernel();
+    // What the last build made, feature by feature: a change rebuilds only from where it is.
+    geom::BuildCache buildCache;
     geom::Shape shape;
     geom::AssemblyBuilder assemblyBuilder{
         *kernel, [](const std::string& path, Document& out, std::string& error) {
@@ -306,7 +308,7 @@ struct Server::Impl {
             }
             return result;
         }
-        const geom::BuildResult built = geom::buildModel(*kernel, document);
+        const geom::BuildResult built = geom::buildModel(*kernel, document, 0, &buildCache);
         shape = built.shape;
         json result = {{"hasBody", !shape.isNull()},
                        {"exactKernel", kernel->isExact()},
