@@ -243,6 +243,19 @@ struct SheetEdge {
 };
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
 
+// Two square walls on the sides of an inner corner of the plate need the same piece of the sheet.
+// For a wall about to be added with 'params' (an edge of the plate by its ends): where it would
+// share such a corner with a wall already there, both get a gap at the corner a little longer than
+// the bend takes up and a 45 degree mitre, so that the two lie side by side along the diagonal in
+// the flat sheet with a cut between them.
+// 'params' is changed for the new wall; returned are the walls already there with their new
+// parameters. Ends that already have a gap or a mitre are left as they are.
+struct CornerMitre {
+    core::FeatureId wall = 0;
+    std::map<std::string, double> params;
+};
+std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::map<std::string, double>& params);
+
 // Where the flat drawing of flatPatternOf lies on the flat sheet in the
 // model: its x and y in this frame, on the upper face of the sheet.
 std::optional<core::SketchFrame> flatPatternFrame(const core::Document& document);

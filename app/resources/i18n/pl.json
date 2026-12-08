@@ -860,5 +860,6 @@
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Przetłoczenia usztywniające w poprzek gięcia, rozmieszczone równomiernie wzdłuż ścianki.",
  "Edge radius:": "Promień krawędzi:",
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najpierw kliknij prostą zewnętrzną krawędź płyty, potem %1. Z Shiftem można wybrać kilka krawędzi naraz.",
- "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Część bryły nie jest blachą tej grubości i nie ma jej w rozwinięciu."
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Część bryły nie jest blachą tej grubości i nie ma jej w rozwinięciu.",
+ "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "W wewnętrznym narożniku płyty obie ścianki otrzymały odstęp i ukos 45°, aby dało się je wyciąć z jednego arkusza."
 }

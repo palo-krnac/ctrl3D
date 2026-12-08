@@ -860,5 +860,6 @@
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Výztužné prolisy přes ohyb, rovnoměrně rozložené po délce stěny.",
  "Edge radius:": "Poloměr hran:",
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Nejprve klikněte na rovnou vnější hranu desky, potom na %1. Se Shiftem lze vybrat více hran najednou.",
- "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Část tělesa není plech této tloušťky a v rozvinu není."
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Část tělesa není plech této tloušťky a v rozvinu není.",
+ "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Ve vnitřním rohu desky dostaly obě stěny mezeru a úkos 45°, aby se daly vyříznout z jednoho plechu."
 }

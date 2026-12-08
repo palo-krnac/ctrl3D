@@ -2182,3 +2182,100 @@ TEST_CASE("Two walls in an inner corner of the plate are told apart from a wall 
     REQUIRE(clear);
     CHECK_FALSE(clear->drawing.overlapping);
 }
+
+TEST_CASE("Walls on both sides of an inner corner give way to each other", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 40}, {60, 40}, {60, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 1.5}};
+    doc.addFeature(plate);
+    Feature first;
+    first.type = FeatureType::EdgeFlange;
+    first.params = {{"ax", 120.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 40.0}, {"height", 15.0}, {"radius", 1.5}};
+    const FeatureId firstId = doc.addFeature(first);
+
+    // A wall on an outer corner next to it changes nothing.
+    std::map<std::string, double> outer = {{"ax", 120.0}, {"ay", 0.0}, {"bx", 120.0}, {"by", 40.0}, {"height", 15.0}, {"radius", 1.5}};
+    CHECK(ctrl3d::geom::mitreInnerCorners(doc, outer).empty());
+    CHECK(outer.count("start") == 0);
+    CHECK(outer.count("end") == 0);
+
+    // The wall on the other side of the inner corner, given either way round.
+    for (const bool reversed : {false, true}) {
+        std::map<std::string, double> second = {{"height", 15.0}, {"radius", 1.5}};
+        second["ax"] = 60.0;
+        second["ay"] = reversed ? 80.0 : 40.0;
+        second["bx"] = 60.0;
+        second["by"] = reversed ? 40.0 : 80.0;
+        const auto fixes = ctrl3d::geom::mitreInnerCorners(doc, second);
+        REQUIRE(fixes.size() == 1);
+        CHECK(fixes[0].wall == firstId);
+        // What the bend takes up (a quarter turn of the neutral layer) and half a thickness, rounded up.
+        const double gap = std::ceil(((1.5 + 0.44 * 1.5) * 3.14159265358979323846 / 2.0 + 0.75) * 100.0) / 100.0;
+        CHECK(second.at("start") == Approx(gap));
+        CHECK(second.at("mitreStart") == Approx(45.0));
+        CHECK(second.count("end") == 0);
+        CHECK(fixes[0].params.at("end") == Approx(gap));
+        CHECK(fixes[0].params.at("mitreEnd") == Approx(45.0));
+        CHECK(fixes[0].params.at("height") == Approx(15.0));
+
+        const auto kernel = ctrl3d::geom::createKernel();
+        if (!kernel->isExact()) {
+            continue;
+        }
+        Document both = doc;
+        both.setParams(firstId, fixes[0].params);
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = second;
+        both.addFeature(wall);
+        CHECK(ctrl3d::geom::buildModel(*kernel, both).errors.empty());
+        const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, both);
+        REQUIRE(sheet);
+        CHECK_FALSE(sheet->drawing.overlapping);
+        CHECK(sheet->drawing.bendCount() == 2);
+    }
+
+    // An end that has a gap of its own is left as it is.
+    std::map<std::string, double> own = {{"ax", 60.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 80.0}, {"height", 15.0}, {"radius", 1.5}, {"start", 20.0}};
+    CHECK(ctrl3d::geom::mitreInnerCorners(doc, own).empty());
+    CHECK(own.at("start") == Approx(20.0));
+}
+
+TEST_CASE("Closed corners leave slits in the flat sheet, not an outline that doubles back", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 1.5}};
+    doc.addFeature(plate);
+    const double corners[4][4] = {{0, 0, 120, 0}, {120, 0, 120, 80}, {120, 80, 0, 80}, {0, 80, 0, 0}};
+    for (const auto& side : corners) {
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = {{"ax", side[0]}, {"ay", side[1]}, {"bx", side[2]}, {"by", side[3]},
+                       {"height", 20.0}, {"radius", 1.5}, {"closeCorners", 1.0}};
+        doc.addFeature(wall);
+    }
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    REQUIRE(drawing->outlines.size() == 1);
+    CHECK(drawing->rips.size() == 4);
+    // No corner of the outline turns straight back on itself.
+    const auto& points = drawing->outlines[0].points;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto& prev = points[(i + points.size() - 1) % points.size()];
+        const auto& cur = points[i];
+        const auto& next = points[(i + 1) % points.size()];
+        const double cross = (cur.x - prev.x) * (next.y - cur.y) - (cur.y - prev.y) * (next.x - cur.x);
+        const double along = (cur.x - prev.x) * (next.x - cur.x) + (cur.y - prev.y) * (next.y - cur.y);
+        CHECK_FALSE((std::abs(cross) < 1e-9 && along < 0.0));
+    }
+    // Each slit is as long as a closed corner reaches: the bend radius and the thickness.
+    for (const auto& slit : drawing->rips) {
+        CHECK(std::hypot(slit[1].x - slit[0].x, slit[1].y - slit[0].y) == Approx(3.0));
+    }
+}
