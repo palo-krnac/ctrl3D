@@ -250,9 +250,12 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
 // the flat sheet with a cut between them.
 // 'params' is changed for the new wall; returned are the walls already there with their new
 // parameters. Ends that already have a gap or a mitre are left as they are.
+// Likewise two hems folded the same way on the sides of an outer corner lie on each other there:
+// both get a 45 degree mitre ('hem' is then true).
 struct CornerMitre {
     core::FeatureId wall = 0;
     std::map<std::string, double> params;
+    bool hem = false;
 };
 std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::map<std::string, double>& params);
 

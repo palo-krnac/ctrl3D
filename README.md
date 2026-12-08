@@ -146,6 +146,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Steny vo vnútornom rohu.** Dve steny na hranách vnútorného rohu platne (L alebo U výrez) potrebujú ten istý kus plechu. Stena pridaná k stene, ktorá tam už stojí, dostane spolu s ňou medzeru pri rohu a úkos 45°, takže sa v rozvine neprekrývajú. Hodnoty sú v paneli Parametre oboch stien a dajú sa zmeniť.
 
+**Lemy dookola.** Dva lemy zahnuté na tú istú stranu by v rohu platne ležali na sebe. Lem pridaný vedľa lemu dostane spolu s ním úkos 45°, takže sa v rohu stretnú po uhlopriečke.
+
 **Zaoblený prelis.** Prelis (Form) má v paneli Parametre polomer hrán: dno prechádza do stien oblúkom, zvnútra daným polomerom a zvonka o hrúbku väčším. Polomer musí byť menší ako hĺbka.
 
 **Výstuhy cez ohyb.** Stena na hrane má v paneli Parametre počet výstuh, ich šírku a hĺbku: prelisy cez ohyb, rovnomerne rozložené po dĺžke steny. V rozvine a v DXF sú vyznačené na vrstve FORM, tvar plechu nemenia.

@@ -1232,6 +1232,8 @@ struct Server::Impl {
             "In an inner corner of the plate two square walls need the same piece of sheet: a wall added "
             "next to one already there gets, like that one, a gap at the corner and a 45 degree mitre, unless "
             "that end has a gap or mitre already or 'mitre_inner_corners' is false; 'mitredWith' names the wall changed. "
+            "The same switch gives two hems folded the same way on the sides of an outer corner a 45 degree mitre each, "
+            "so that they do not lie on each other. "
             "With 'parent', 'wall_side' (1 or 2) stands it on a side of that wall instead of its end: a tab round a corner. "
             "'angle' 180 is a hem: the sheet folded back on itself, 'radius' half the gap between "
             "the layers (at least 0.05), 'height' the length of the fold. 'close_corners' runs the "
