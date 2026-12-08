@@ -794,7 +794,6 @@
  "For example 1 moves both alike, -1 against each other.": "Per esempio 1 muove entrambi allo stesso modo, -1 l'uno contro l'altro.",
  "Edge Flange": "Flangia sul bordo",
  "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Una parete piegata da un bordo della piastra, con una piega vera. Fare prima clic su un bordo esterno rettilineo della piastra.",
- "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Fare prima clic su un bordo esterno rettilineo della piastra, poi su Flangia sul bordo. Con Maiusc si possono scegliere più bordi insieme.",
  "To the other side": "Verso l'altro lato",
  "Gap at one end:": "Spazio a un'estremità:",
  "Gap at the other end:": "Spazio all'altra estremità:",
@@ -802,7 +801,6 @@
  "Hem": "Orlo",
  "Folds the edge of the sheet back onto itself, to stiffen it and to hide the sharp edge. Click a straight edge of the sheet first.": "Ripiega il bordo della lamiera su sé stesso per irrigidirlo e nascondere lo spigolo vivo. Fare prima clic su un bordo rettilineo della lamiera.",
  "Length of the fold:": "Lunghezza della piega:",
- "Half the gap between the layers:": "Metà dello spazio tra gli strati:",
  "A negative gap makes it longer than its edge.": "Uno spazio negativo lo rende più lungo del suo bordo.",
  "Flat size: %1 × %2 %3": "Dimensioni dello sviluppo: %1 × %2 %3",
  "Bends: %1, openings: %2": "Pieghe: %1, aperture: %2",
@@ -860,5 +858,6 @@
  "Gusset width:": "Larghezza nervatura:",
  "Gusset depth:": "Profondità nervatura:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Nervature di rinforzo impresse attraverso la piega, distribuite uniformemente lungo la parete.",
- "Edge radius:": "Raggio degli spigoli:"
+ "Edge radius:": "Raggio degli spigoli:",
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Fare prima clic su un bordo esterno rettilineo della piastra, poi su %1. Con Maiusc si possono scegliere più bordi insieme."
 }
