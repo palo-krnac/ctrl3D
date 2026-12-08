@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: drobnosti z preklikania.** Lem má v paneli medzeru medzi vrstvami rovnako ako v dialógu (doteraz polovicu); nápoveda pri lemu bez vybranej hrany menuje Lem, nie prírubu; skica výrezu z rozvinu sa na ohnutom diele nekreslí ani keď je vybraná.
 - **Plechy: zaoblený prelis.** Prelis má polomer hrán: dno prechádza do stien oblúkom (šošovka, zaoblený prelis ľubovoľného obrysu).
 - **Plechy: výstuhy cez ohyb.** Stena na hrane môže mať výstuhy (počet, šírka, hĺbka), rovnomerne rozložené po dĺžke. V rozvine a DXF sú vyznačené na vrstve FORM.
 - **Plechy: výrez na rozvine.** Čo sa pridá na rozvinutom plechu (výrez, zaoblenie rohov, pole), ostáva na rozvine: je v DXF a na ohnutom diele nie je. Doteraz taký výrez v DXF chýbal a po ohnutí potichu zmizol alebo rezal na nesprávnom mieste.

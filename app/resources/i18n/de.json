@@ -794,7 +794,6 @@
  "For example 1 moves both alike, -1 against each other.": "Zum Beispiel bewegt 1 beide gleich, -1 gegeneinander.",
  "Edge Flange": "Kantenlasche",
  "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Eine von einer Kante der Platte hochgebogene Wand mit echter Biegung. Klicken Sie zuerst auf eine gerade Außenkante der Platte.",
- "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Klicken Sie zuerst auf eine gerade Außenkante der Platte, dann auf Kantenlasche. Mit Umschalt lassen sich mehrere Kanten auf einmal wählen.",
  "To the other side": "Zur anderen Seite",
  "Gap at one end:": "Lücke an einem Ende:",
  "Gap at the other end:": "Lücke am anderen Ende:",
@@ -802,7 +801,6 @@
  "Hem": "Saum",
  "Folds the edge of the sheet back onto itself, to stiffen it and to hide the sharp edge. Click a straight edge of the sheet first.": "Faltet die Blechkante auf sich selbst zurück, um sie zu versteifen und die scharfe Kante zu verdecken. Klicken Sie zuerst auf eine gerade Blechkante.",
  "Length of the fold:": "Länge des Umschlags:",
- "Half the gap between the layers:": "Halber Spalt zwischen den Lagen:",
  "A negative gap makes it longer than its edge.": "Eine negative Lücke macht ihn länger als seine Kante.",
  "Flat size: %1 × %2 %3": "Abwicklungsmaß: %1 × %2 %3",
  "Bends: %1, openings: %2": "Biegungen: %1, Öffnungen: %2",
@@ -860,5 +858,6 @@
  "Gusset width:": "Sickenbreite:",
  "Gusset depth:": "Sickentiefe:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Versteifungssicken quer über die Biegung, gleichmäßig über die Wandlänge verteilt.",
- "Edge radius:": "Kantenradius:"
+ "Edge radius:": "Kantenradius:",
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Klicken Sie zuerst auf eine gerade Außenkante der Platte, dann auf %1. Mit Umschalt lassen sich mehrere Kanten auf einmal wählen."
 }
