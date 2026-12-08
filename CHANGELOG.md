@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: pole prelisov a žalúzií.** Prelis a žalúzia sa dajú opakovať poľom a zrkadlením (vetracia mriežka zo žalúzií); doteraz to program odmietol. V rozvine je vyznačená každá inštancia.
 - **Plechy: vnútorný roh pre všetky steny.** Medzeru a úkos vo vnútornom rohu platne dostanú aj lemy, šikmé steny a steny v polohe „materiál dnu/von“, nielen kolmé steny s ohybom von.
 - **Plechy: lemy dookola.** Lemy na susedných stranách platne dostanú v rohu úkos 45°; doteraz program hlásil, že lem vchádza do plechu.
 - **Plechy: úkosové lemy s poľom otvorov.** Dva úkosové lemy, ktoré sa v rohu stretnú, sa v telese zliali do jedného kusu; keď diel mal aj pole otvorov alebo zaoblenie, rozvin položil kus lemu na nesprávnu stranu. Opravené, a rozvin z telesa sa odteraz porovnáva s rozvinom z prvkov plechu: keď nesedia, výrezy sa ohlásia ako nerozvinuté namiesto zlého výkresu.
