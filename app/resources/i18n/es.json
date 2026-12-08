@@ -855,5 +855,9 @@
  "Return lip:": "Reborde de retorno:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Deducción de plegado de un pliegue de 90° con radio interior igual al espesor. Al cambiarla se ajusta el factor K.",
  "Bend deduction (90°, R = t):": "Deducción de plegado (90°, R = t):",
- "Made on the flat sheet: it is there only while the sheet is shown flat.": "Hecho sobre la chapa desplegada: solo existe mientras la chapa se muestra desplegada."
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Hecho sobre la chapa desplegada: solo existe mientras la chapa se muestra desplegada.",
+ "Gussets:": "Refuerzos:",
+ "Gusset width:": "Ancho del refuerzo:",
+ "Gusset depth:": "Profundidad del refuerzo:",
+ "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Nervios de refuerzo estampados a través del pliegue, repartidos uniformemente a lo largo de la pared."
 }

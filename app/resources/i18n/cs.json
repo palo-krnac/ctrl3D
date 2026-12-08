@@ -855,5 +855,9 @@
  "Return lip:": "Vrácený okraj:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Zkrácení ohybu při ohybu 90° s vnitřním poloměrem rovným tloušťce. Změna nastaví K-faktor.",
  "Bend deduction (90°, R = t):": "Zkrácení ohybu (90°, R = t):",
- "Made on the flat sheet: it is there only while the sheet is shown flat.": "Vytvořeno na rozvinutém plechu: je zde jen tehdy, když je plech zobrazen rozvinutý."
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Vytvořeno na rozvinutém plechu: je zde jen tehdy, když je plech zobrazen rozvinutý.",
+ "Gussets:": "Výztuhy:",
+ "Gusset width:": "Šířka výztuhy:",
+ "Gusset depth:": "Hloubka výztuhy:",
+ "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Výztužné prolisy přes ohyb, rovnoměrně rozložené po délce stěny."
 }

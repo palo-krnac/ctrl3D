@@ -3010,6 +3010,28 @@ void MainWindow::updateProperties() {
             gapRow(tr("Gap at the other end:"), ctrl3d::geom::kParamEnd);
             slantRow(tr("Mitre at one end (°):"), ctrl3d::geom::kParamMitreStart, 85.0);
             slantRow(tr("Mitre at the other end (°):"), ctrl3d::geom::kParamMitreEnd, 85.0);
+            if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) < 179.5) {
+                // Stiffening ribs pressed across the bend.
+                auto* ribs = new QSpinBox(parent);
+                ribs->setRange(0, 99);
+                ribs->setValue(static_cast<int>(std::lround(paramOr(*feature, ctrl3d::geom::kParamGussets, 0.0))));
+                ribs->setToolTip(tr("Stiffening ribs pressed across the bend, spread evenly along the wall."));
+                m_properties->addRow(tr("Gussets:"), ribs);
+                connect(ribs, &QSpinBox::editingFinished, this, [this, later, id, ribs] {
+                    const double value = ribs->value();
+                    const Feature* now = m_document.find(id);
+                    if (now == nullptr || paramOr(*now, ctrl3d::geom::kParamGussets, 0.0) == value) {
+                        return;
+                    }
+                    later([this, id, value] {
+                        execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, ctrl3d::geom::kParamGussets, value));
+                    });
+                });
+                if (paramOr(*feature, ctrl3d::geom::kParamGussets, 0.0) >= 0.5) {
+                    numberRow(tr("Gusset width:"), ctrl3d::geom::kParamGussetWidth, 4.0);
+                    numberRow(tr("Gusset depth:"), ctrl3d::geom::kParamGussetDepth, 10.0);
+                }
+            }
             flagRow(tr("Close corners to neighbouring walls"), ctrl3d::geom::kParamCloseCorners);
             note(tr("A negative gap makes it longer than its edge."));
             break;

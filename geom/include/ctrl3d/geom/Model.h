@@ -128,6 +128,12 @@ inline constexpr const char* kParamPosition = "position";
 // cut beside each end of its bend that is not at a corner of the plate. 0 is
 // a slit of no width.
 inline constexpr const char* kParamRelief = "relief";
+// Gussets of an edge flange: stiffening ribs pressed across its bend, 'gussets' of them spread
+// evenly along the wall, each 'gussetWidth' wide and reaching 'gussetDepth' from the inside
+// corner of the bend along the plate and up the wall.
+inline constexpr const char* kParamGussets = "gussets";
+inline constexpr const char* kParamGussetWidth = "gussetWidth";
+inline constexpr const char* kParamGussetDepth = "gussetDepth";
 // EdgeFlange on a side of another wall rather than on its free end: with
 // "parent" naming the wall, "wallSide" = 1 is the side where its edge starts,
 // 2 the side where it ends.
