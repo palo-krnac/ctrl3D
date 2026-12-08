@@ -7031,16 +7031,17 @@ void MainWindow::addEdgeFlange(bool hem) {
                         return std::hypot(p.x - q.x, p.y - q.y) < 1e-6;
                     };
                     // Walls set into the plate do not all reach the corner: the wall made later
-                    // starts where the earlier one's bend ends, and its lip must start as much
-                    // later again, or the two lips lie in each other.
-                    const bool later = &other < &one;
+                    // starts where the earlier one's bend ends. The earlier one's lip, which does
+                    // reach the corner, ends as much sooner: then the two mitres meet on the
+                    // diagonal of the corner.
+                    const bool earlier = &one < &other;
                     if (square && near(one.edge.a2, other.edge.b2) && std::abs(before) < 1e-9) {
                         slantStart = 45.0;
-                        lipGapStart = later ? setIn : 0.0;
+                        lipGapStart = earlier ? setIn : 0.0;
                     }
                     if (square && near(one.edge.b2, other.edge.a2) && std::abs(after) < 1e-9) {
                         slantEnd = 45.0;
-                        lipGapEnd = later ? setIn : 0.0;
+                        lipGapEnd = earlier ? setIn : 0.0;
                     }
                 }
             }

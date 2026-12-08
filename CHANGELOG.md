@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: súmerné lemy v rohu zapustených stien.** Návratové lemy na stenách „materiál dnu/von“ sa v rohu stretnú úkosmi po uhlopriečke; po predošlej oprave medzi nimi ostávala medzera.
 - **Rýchlosť: pole prelisov a žalúzií.** Mriežka 40 žalúzií: 13,8 s → 1,0 s. Inštancie sa robia dvoma spoločnými operáciami namiesto štyroch za každú žalúziu.
 - **Rýchlosť: MCP.** Server si pamätá postavený model po prvkoch ako okno programu; `get_model` na diele s mriežkou 15 s → 0,1 s, každý ďalší krok prestavia len to, čo sa zmenilo.
 - **Plechy: návratový lem na zapustených stenách.** Krabica so stenami „materiál dnu/von“ a návratovým lemom hlásila kolíziu lemov v rohoch. Lemy teraz dostanú v rohoch medzeru a stoja na konci steny s ohybom von.
