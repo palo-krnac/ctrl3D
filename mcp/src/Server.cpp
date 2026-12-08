@@ -1229,6 +1229,9 @@ struct Server::Impl {
             "corner of the bend along the plate and up the wall; the flat pattern marks them on the FORM layer. "
             "'mitre_start' and 'mitre_end' (degrees from square, 0 to 85) cut the wall's ends at a slant "
             "beyond the bend: 45 lets two lips returned from neighbouring walls meet in a corner. "
+            "In an inner corner of the plate two square walls need the same piece of sheet: a wall added "
+            "next to one already there gets, like that one, a gap at the corner and a 45 degree mitre, unless "
+            "that end has a gap or mitre already or 'mitre_inner_corners' is false; 'mitredWith' names the wall changed. "
             "With 'parent', 'wall_side' (1 or 2) stands it on a side of that wall instead of its end: a tab round a corner. "
             "'angle' 180 is a hem: the sheet folded back on itself, 'radius' half the gap between "
             "the layers (at least 0.05), 'height' the length of the fold. 'close_corners' runs the "
@@ -1247,6 +1250,7 @@ struct Server::Impl {
                           {"wall_side", {{"type", "integer"}}},
                           {"position", {{"type", "string"}, {"enum", {"bend_outside", "material_inside", "material_outside"}}}},
                           {"relief", {{"type", "number"}}},
+                          {"mitre_inner_corners", {{"type", "boolean"}}},
                           {"gussets", {{"type", "integer"}}},
                           {"gusset_width", {{"type", "number"}}},
                           {"gusset_depth", {{"type", "number"}}},
@@ -1322,9 +1326,23 @@ struct Server::Impl {
                     args["close_corners"].get<bool>()) {
                     params[geom::kParamCloseCorners] = 1.0;
                 }
+                // In an inner corner of the plate this wall and the one already on the next side
+                // give way to each other.
+                json mitred = json::array();
+                if (!args.contains("mitre_inner_corners") || !args["mitre_inner_corners"].is_boolean() ||
+                    args["mitre_inner_corners"].get<bool>()) {
+                    for (geom::CornerMitre& fix : geom::mitreInnerCorners(document, params)) {
+                        mitred.push_back(fix.wall);
+                        history.execute(document, std::make_unique<core::SetParamsCommand>(fix.wall, std::move(fix.params)));
+                    }
+                }
                 auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::EdgeFlange, "", std::move(params));
                 const FeatureId id = addAndReport(std::move(command));
-                return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+                json reply = json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+                if (!mitred.empty()) {
+                    reply["mitredWith"] = mitred;
+                }
+                return reply;
             });
 
         add("sketched_bend",
