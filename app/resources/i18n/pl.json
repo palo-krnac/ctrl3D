@@ -859,5 +859,6 @@
  "Gusset depth:": "Głębokość przetłoczenia:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Przetłoczenia usztywniające w poprzek gięcia, rozmieszczone równomiernie wzdłuż ścianki.",
  "Edge radius:": "Promień krawędzi:",
- "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najpierw kliknij prostą zewnętrzną krawędź płyty, potem %1. Z Shiftem można wybrać kilka krawędzi naraz."
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najpierw kliknij prostą zewnętrzną krawędź płyty, potem %1. Z Shiftem można wybrać kilka krawędzi naraz.",
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Część bryły nie jest blachą tej grubości i nie ma jej w rozwinięciu."
 }

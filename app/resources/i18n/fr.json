@@ -859,5 +859,6 @@
  "Gusset depth:": "Profondeur du gousset :",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Nervures de renfort embouties en travers du pli, réparties régulièrement le long de la paroi.",
  "Edge radius:": "Rayon des arêtes :",
- "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Cliquez d'abord sur une arête extérieure droite de la plaque, puis sur %1. Avec Maj, plusieurs arêtes peuvent être choisies à la fois."
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Cliquez d'abord sur une arête extérieure droite de la plaque, puis sur %1. Avec Maj, plusieurs arêtes peuvent être choisies à la fois.",
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Une partie du corps n’est pas de la tôle de cette épaisseur et n’est pas dans le déplié."
 }

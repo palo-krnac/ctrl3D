@@ -2038,3 +2038,147 @@ TEST_CASE("A form with an edge radius is a rounded dimple of the same sheet", "[
     // As deep as it is round leaves no wall: refused.
     CHECK(ctrl3d::geom::buildModel(*kernel, pressed(5.0, true)).errors.size() == 1);
 }
+
+namespace {
+// A 100 x 60 plate 2 thick with a wall on its x = 100 side, and what 'more' adds to it.
+Document plateWithWall() {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 2.0}};
+    doc.addFeature(wall);
+    return doc;
+}
+
+FeatureId withFeature(Document& doc, FeatureType type, const std::vector<ctrl3d::core::Point2>& outline,
+                      std::map<std::string, double> params) {
+    const FeatureId sketchId = doc.addFeature(sketchOf(outline, true));
+    Feature feature;
+    feature.type = type;
+    feature.sketches = {sketchId};
+    feature.params = std::move(params);
+    return doc.addFeature(feature);
+}
+
+double sheetArea(const ctrl3d::core::FlatDrawing& drawing) {
+    double largest = 0.0, total = 0.0;
+    for (const auto& loop : drawing.outlines) {
+        const double size = std::abs(ctrl3d::core::area(loop));
+        largest = std::max(largest, size);
+        total += size;
+    }
+    return 2.0 * largest - total;
+}
+}  // namespace
+
+TEST_CASE("Cuts over the edge of the sheet and cuts that miss it", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto plain = ctrl3d::geom::flatSheetOf(*kernel, plateWithWall());
+    REQUIRE(plain);
+    const double whole = sheetArea(plain->drawing);
+
+    // A notch drawn across the edge is part of the outline, not a loop lying over it.
+    Document notched = plateWithWall();
+    withFeature(notched, FeatureType::Cut, {{40, -10}, {60, -10}, {60, 10}, {40, 10}}, {{"depth", 5.0}, {"through", 1.0}});
+    CHECK(ctrl3d::geom::buildModel(*kernel, notched).errors.empty());
+    const auto notch = ctrl3d::geom::flatSheetOf(*kernel, notched);
+    REQUIRE(notch);
+    CHECK(notch->drawing.outlines.size() == 1);
+    CHECK(notch->drawing.missed == 0);
+    CHECK(sheetArea(notch->drawing) == Approx(whole - 20.0 * 10.0).epsilon(1e-6));
+
+    // So is a corner cut off with its ends on the outline.
+    Document cornered = plateWithWall();
+    withFeature(cornered, FeatureType::Cut, {{0, 0}, {15, 0}, {0, 15}}, {{"depth", 5.0}, {"through", 1.0}});
+    const auto corner = ctrl3d::geom::flatSheetOf(*kernel, cornered);
+    REQUIRE(corner);
+    CHECK(corner->drawing.outlines.size() == 1);
+    CHECK(sheetArea(corner->drawing) == Approx(whole - 112.5).epsilon(1e-6));
+
+    // A cut that misses the body says so, and leaves nothing in the drawing for the laser.
+    Document missed = plateWithWall();
+    withFeature(missed, FeatureType::Cut, {{300, 300}, {310, 300}, {310, 310}, {300, 310}}, {{"depth", 5.0}, {"through", 1.0}});
+    const auto built = ctrl3d::geom::buildModel(*kernel, missed);
+    REQUIRE(built.errors.size() == 1);
+    CHECK(built.errors[0].find("removes nothing") != std::string::npos);
+    const auto apart = ctrl3d::geom::flatSheetOf(*kernel, missed);
+    REQUIRE(apart);
+    CHECK(apart->drawing.outlines.size() == 1);
+    CHECK(sheetArea(apart->drawing) == Approx(whole).epsilon(1e-9));
+}
+
+TEST_CASE("Material added to the sheet: a tab in its plane unfolds, a block beside it is reported", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto plain = ctrl3d::geom::flatSheetOf(*kernel, plateWithWall());
+    REQUIRE(plain);
+    const double whole = sheetArea(plain->drawing);
+    int inPlane = 0, beside = 0;
+    for (const double flip : {0.0, 1.0}) {
+        Document doc = plateWithWall();
+        withFeature(doc, FeatureType::Extrude, {{40, -15}, {60, -15}, {60, 0}, {40, 0}}, {{"depth", 2.0}, {"flip", flip}});
+        CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.empty());
+        const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+        REQUIRE(sheet);
+        if (sheet->drawing.partial) {
+            // Beside the sheet: not in the flat pattern, and it says so.
+            ++beside;
+            CHECK(sheetArea(sheet->drawing) == Approx(whole).epsilon(1e-6));
+        } else {
+            ++inPlane;
+            CHECK(sheetArea(sheet->drawing) == Approx(whole + 20.0 * 15.0).epsilon(1e-6));
+        }
+    }
+    CHECK(inPlane == 1);
+    CHECK(beside == 1);
+    CHECK_FALSE(plain->drawing.partial);
+}
+
+TEST_CASE("Two walls in an inner corner of the plate are told apart from a wall in the sheet", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto corner = [&](double gap) {
+        Document doc;
+        const FeatureId outlineId =
+            doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 40}, {60, 40}, {60, 80}, {0, 80}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 1.5}};
+        doc.addFeature(plate);
+        Feature first;
+        first.type = FeatureType::EdgeFlange;
+        first.params = {{"ax", 120.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 40.0}, {"height", 15.0}, {"radius", 1.5}};
+        doc.addFeature(first);
+        Feature second;
+        second.type = FeatureType::EdgeFlange;
+        second.params = {{"ax", 60.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 80.0}, {"height", 15.0}, {"radius", 1.5},
+                         {"start", gap}};
+        doc.addFeature(second);
+        return doc;
+    };
+    const auto crowded = ctrl3d::geom::buildModel(*kernel, corner(0.0));
+    REQUIRE(crowded.errors.size() == 1);
+    CHECK(crowded.errors[0].find("inner corner") != std::string::npos);
+    const auto over = ctrl3d::geom::flatSheetOf(*kernel, corner(0.0));
+    REQUIRE(over);
+    CHECK(over->drawing.overlapping);
+    // With a gap as long as the other wall is high the part can be cut and bent.
+    CHECK(ctrl3d::geom::buildModel(*kernel, corner(17.0)).errors.empty());
+    const auto clear = ctrl3d::geom::flatSheetOf(*kernel, corner(17.0));
+    REQUIRE(clear);
+    CHECK_FALSE(clear->drawing.overlapping);
+}
