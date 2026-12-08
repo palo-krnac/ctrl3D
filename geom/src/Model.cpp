@@ -3177,14 +3177,31 @@ bool crossesItself(const core::Loop& loop) {
 // unfold it into one piece.
 // The bent body as it is unfolded: without what is pressed into it, which the
 // flat sheet does not show. 'asBuilt' when nothing is.
-// Takes the gussets off the walls of a part: they are pressed in and do not unfold. Whether there were any.
+// Makes a part ready for its body to be unfolded: takes the gussets off its walls (they are
+// pressed in and do not unfold) and parts mitred lips that touch. Whether anything changed.
 bool withoutGussets(core::Document& part) {
     bool any = false;
     const std::vector<core::Feature> features = part.features();
     for (const core::Feature& feature : features) {
-        if (feature.type == core::FeatureType::EdgeFlange && param(feature, kParamGussets, 0.0) >= 0.5) {
-            std::map<std::string, double> params = feature.params;
+        if (feature.type != core::FeatureType::EdgeFlange) {
+            continue;
+        }
+        std::map<std::string, double> params = feature.params;
+        bool changed = false;
+        if (param(feature, kParamGussets, 0.0) >= 0.5) {
             params.erase(kParamGussets);
+            changed = true;
+        }
+        // Two lips mitred to meet in a corner touch all along the mitre and are one piece in the
+        // body, which then cannot be told apart again. A hair more slant keeps them two.
+        for (const char* slant : {kParamMitreStart, kParamMitreEnd}) {
+            const double angle = param(feature, slant, 0.0);
+            if (angle > 1e-9 && angle < 84.9) {
+                params[slant] = angle + 0.05;
+                changed = true;
+            }
+        }
+        if (changed) {
             part.setParams(feature.id, std::move(params));
             any = any || part.isActive(feature.id);
         }
@@ -3680,11 +3697,11 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
 }
 
 namespace {
-std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& document, std::string* error);
+std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& document, std::string* error, bool fromBody);
 }
 
-std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error) {
-    std::optional<FlatSheet> sheet = sheetAsBent(kernel, document, error);
+std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error, bool fromBody) {
+    std::optional<FlatSheet> sheet = sheetAsBent(kernel, document, error, fromBody);
     if (!sheet || !kernel.isExact()) {
         return sheet;
     }
@@ -3756,7 +3773,50 @@ bool allUnfolded(Kernel& kernel, const Shape& body, const SheetUnfold& unfolded,
     return expected < 1e-9 || std::abs(flat - expected) < 0.005 * expected + 1e-3;
 }
 
-std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& document, std::string* error) {
+// The length of an outline.
+double lengthRound(const core::Loop& loop) {
+    if (loop.isCircle) {
+        return 2.0 * std::acos(-1.0) * loop.radius;
+    }
+    double length = 0.0;
+    const std::size_t count = loop.points.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        const core::Point2& a = loop.points[i];
+        const core::Point2& b = loop.points[(i + 1) % count];
+        if (i < loop.edges.size() && loop.edges[i].isArc) {
+            const core::Point2& c = loop.edges[i].center;
+            const double radius = std::hypot(a.x - c.x, a.y - c.y);
+            double turn = std::atan2(b.y - c.y, b.x - c.x) - std::atan2(a.y - c.y, a.x - c.x);
+            if (!loop.edges[i].counterClockwise) {
+                turn = -turn;
+            }
+            while (turn <= 1e-12) {
+                turn += 2.0 * std::acos(-1.0);
+            }
+            length += radius * turn;
+        } else {
+            length += std::hypot(b.x - a.x, b.y - a.y);
+        }
+    }
+    return length;
+}
+
+// How the bend lines of a drawing lie to each other: the distances between their middles,
+// which do not change with where the sheet lies or which way round.
+std::vector<double> bendSpacing(const core::FlatDrawing& drawing) {
+    std::vector<double> apart;
+    for (std::size_t i = 0; i < drawing.bendLines.size(); ++i) {
+        for (std::size_t j = i + 1; j < drawing.bendLines.size(); ++j) {
+            const auto& a = drawing.bendLines[i];
+            const auto& b = drawing.bendLines[j];
+            apart.push_back(std::hypot((a[0].x + a[1].x - b[0].x - b[1].x) / 2.0, (a[0].y + a[1].y - b[0].y - b[1].y) / 2.0));
+        }
+    }
+    std::sort(apart.begin(), apart.end());
+    return apart;
+}
+
+std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& document, std::string* error, bool fromBody) {
     std::string reason;
     // The part without its FlatPattern features: bent.
     const auto bentBody = [&] {
@@ -3776,7 +3836,7 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
         sheet.drawing = std::move(*drawing);
         sheet.frame = frame ? *frame : core::SketchFrame{};
         sheet.ownSheet = true;
-        if (sheet.drawing.missed > 0 && kernel.isExact()) {
+        if ((sheet.drawing.missed > 0 || fromBody) && kernel.isExact()) {
             // Cuts its own unfolding cannot follow (they cross a bend): the bent body unfolded instead.
             double kFactor = 0.44;
             for (const core::Feature& feature : document.features()) {
@@ -3790,7 +3850,30 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
             // A plate without bends is its own flat sheet: its face, with every hole in it.
             const auto unfolded = bent.isNull() ? std::nullopt
                                                 : kernel.unfoldSheet(bent, kFactor, why, sheet.drawing.bendLines.empty());
-            if (unfolded && !unfolded->drawing.overlapping) {
+            // The body unfolded must have its bends where the sheet's own lay-out has them. It does
+            // not where two pieces of the sheet touch and became one in the body (two mitred lips
+            // meeting in a corner): then the body is not to be trusted, and the cuts stay missed.
+            bool trusted = unfolded.has_value();
+            if (trusted && unfolded->drawing.bendLines.size() == sheet.drawing.bendLines.size()) {
+                const std::vector<double> own = bendSpacing(sheet.drawing), other = bendSpacing(unfolded->drawing);
+                for (std::size_t i = 0; i < own.size() && trusted; ++i) {
+                    trusted = std::abs(own[i] - other[i]) < 1e-3 + 1e-6 * own[i];
+                }
+            }
+            // And an outline of the same area is the same outline: a piece laid out on the wrong
+            // side keeps the area and changes the length round.
+            if (trusted && !sheet.drawing.outlines.empty() && !unfolded->drawing.outlines.empty()) {
+                const core::Loop& own = sheet.drawing.outlines.front();
+                const core::Loop& other = unfolded->drawing.outlines.front();
+                if (std::abs(std::abs(core::area(own)) - std::abs(core::area(other))) < 1e-2 &&
+                    std::abs(lengthRound(own) - lengthRound(other)) > 0.5) {
+                    trusted = false;
+                }
+            }
+            if (!trusted && sheet.drawing.missed == 0) {
+                sheet.drawing.missed = 1;  // asked for the body's unfolding, which cannot be had
+            }
+            if (trusted && !unfolded->drawing.overlapping) {
                 // The slits it needs lie on the plate; they keep their place when the body was
                 // unfolded from the plate too.
                 const core::SketchFrame own = sheet.frame;

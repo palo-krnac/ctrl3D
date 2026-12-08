@@ -270,7 +270,10 @@ struct FlatSheet {
     bool fromBody = false;  // unfolded from the shape of the body
     bool ownSheet = false;  // the part has a base flange (its k-factor is the flange's)
 };
-std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error = nullptr);
+// 'fromBody' unfolds the built body with the kernel even where the sheet's own book-keeping
+// could lay it out: a second way to the same drawing, to check one against the other.
+std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error = nullptr,
+                                     bool fromBody = false);
 
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
                                                std::string* error = nullptr);
