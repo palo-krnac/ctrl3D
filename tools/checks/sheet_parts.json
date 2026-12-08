@@ -8430,5 +8430,739 @@
 }
 ]
 ]
+},
+{
+"name": "box_lips_inside_r3",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 30,
+"radius": 3,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 30,
+"radius": 3,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 30,
+"radius": 3,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 30,
+"radius": 3,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45
+}
+],
+[
+"edge_flange",
+{
+"parent": 8,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 4.5
+}
+],
+[
+"edge_flange",
+{
+"parent": 9,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 4.5
+}
+],
+[
+"edge_flange",
+{
+"parent": 10,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 4.5,
+"end": 4.5
+}
+]
+]
+},
+{
+"name": "box_lips_outside_r3",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 30,
+"radius": 3,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 30,
+"radius": 3,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 30,
+"radius": 3,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 30,
+"radius": 3,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45
+}
+],
+[
+"edge_flange",
+{
+"parent": 8,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 3
+}
+],
+[
+"edge_flange",
+{
+"parent": 9,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 3
+}
+],
+[
+"edge_flange",
+{
+"parent": 10,
+"height": 12,
+"radius": 3,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 3,
+"end": 3
+}
+]
+]
+},
+{
+"name": "box_lips_outside_r1",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 30,
+"radius": 1,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 30,
+"radius": 1,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 30,
+"radius": 1,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 30,
+"radius": 1,
+"position": "material_outside"
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45
+}
+],
+[
+"edge_flange",
+{
+"parent": 8,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 1
+}
+],
+[
+"edge_flange",
+{
+"parent": 9,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 1
+}
+],
+[
+"edge_flange",
+{
+"parent": 10,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 1,
+"end": 1
+}
+]
+]
+},
+{
+"name": "box_lips_inside_r1",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 30,
+"radius": 1,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 30,
+"radius": 1,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 30,
+"radius": 1,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 30,
+"radius": 1,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45
+}
+],
+[
+"edge_flange",
+{
+"parent": 8,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 2.5
+}
+],
+[
+"edge_flange",
+{
+"parent": 9,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 2.5
+}
+],
+[
+"edge_flange",
+{
+"parent": 10,
+"height": 12,
+"radius": 1,
+"mitre_start": 45,
+"mitre_end": 45,
+"start": 2.5,
+"end": 2.5
+}
+]
+]
+},
+{
+"name": "louver_grid_40",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+300,
+0
+],
+[
+300,
+0,
+300,
+200
+],
+[
+300,
+200,
+0,
+200
+],
+[
+0,
+200,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+300,
+0
+],
+"b": [
+300,
+200
+],
+"height": 40,
+"radius": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+30,
+70,
+30
+],
+[
+70,
+30,
+70,
+36
+],
+[
+70,
+36,
+30,
+36
+],
+[
+30,
+36,
+30,
+30
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 8,
+"depth": 4,
+"shape": "louver"
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+9
+],
+"direction": [
+0,
+0,
+-1
+],
+"count": 10,
+"spacing": 14,
+"direction2": [
+1,
+0,
+0
+],
+"count2": 4,
+"spacing2": 60
+}
+]
+]
 }
 ]

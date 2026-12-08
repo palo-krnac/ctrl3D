@@ -2396,9 +2396,17 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                         whole = whole.isNull() || part->isNull() ? Shape{} : kernel.fuse(whole, *part);
                     }
                     if (!whole.isNull()) {
+                        // For a pattern: the opening, and the louver as one piece (fewer pieces
+                        // to unite when there are many of them).
                         tools[feature.id].push_back({hole, true});
-                        for (const Shape* part : {&ramp, &near, &far}) {
-                            tools[feature.id].push_back({*part, false});
+                        const Shape ends = kernel.fuse(near, far);
+                        const Shape louver = ends.isNull() ? Shape{} : kernel.fuse(ramp, ends);
+                        if (louver.isNull()) {
+                            for (const Shape* part : {&ramp, &near, &far}) {
+                                tools[feature.id].push_back({*part, false});
+                            }
+                        } else {
+                            tools[feature.id].push_back({louver, false});
                         }
                     }
                     if (whole.isNull()) {
@@ -2985,6 +2993,41 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     result.shape = combined;
                     for (const Shape& instance : instances) {
                         tools[feature.id].push_back({instance, allRemove});
+                    }
+                    continue;
+                }
+            }
+            // What takes away first and then adds (a shape pressed into sheet: its opening, then
+            // its walls), or adds first and then takes away (a boss with a hole): all that comes
+            // first in one operation, then all that comes second. Instances that lie in each
+            // other are not what a pattern is for, and are not told apart here.
+            std::size_t turns = 0;
+            for (std::size_t i = 1; i < repeated.size(); ++i) {
+                turns += repeated[i].removes != repeated[i - 1].removes ? 1 : 0;
+            }
+            if (turns == 1 && placements.size() * repeated.size() >= 8) {
+                std::vector<Shape> first, second;
+                bool moved = true;
+                for (const core::Transform& placement : placements) {
+                    for (const Tool& tool : repeated) {
+                        const Shape instance = kernel.transformed(tool.shape, placement);
+                        moved = moved && !instance.isNull();
+                        (tool.removes == repeated.front().removes ? first : second).push_back(instance);
+                    }
+                }
+                const bool removesFirst = repeated.front().removes;
+                const Shape half = !moved ? Shape()
+                                   : removesFirst ? kernel.cutAll(result.shape, first) : kernel.fuseAll(result.shape, first);
+                const Shape combined = half.isNull() ? Shape()
+                                       : removesFirst ? kernel.fuseAll(half, second) : kernel.cutAll(half, second);
+                if (!combined.isNull()) {
+                    result.shape = combined;
+                    // Remembered in the order a pattern of this pattern must apply them.
+                    for (const Shape& instance : first) {
+                        tools[feature.id].push_back({instance, removesFirst});
+                    }
+                    for (const Shape& instance : second) {
+                        tools[feature.id].push_back({instance, !removesFirst});
                     }
                     continue;
                 }
