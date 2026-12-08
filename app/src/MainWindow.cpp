@@ -2125,7 +2125,7 @@ void MainWindow::updateSketchView() {
         const bool isActive = feature.id == m_activeSketch;
         const bool highlight = isSelected(feature.id) || contains(ofSelected, feature.id);
         // Drawn on the flat sheet: not shown on the bent one, where it would hang in the air.
-        if (!isActive && !highlight && feature.params.count(ctrl3d::core::kParamOnFlat) != 0 && !sheetShownFlat()) {
+        if (!isActive && feature.params.count(ctrl3d::core::kParamOnFlat) != 0 && !sheetShownFlat()) {
             continue;
         }
         // A sketch that already made a feature stays out of the way until it
@@ -2977,7 +2977,14 @@ void MainWindow::updateProperties() {
         case FeatureType::EdgeFlange:
             if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) >= 179.5) {
                 numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
-                numberRow(tr("Half the gap between the layers:"), ctrl3d::geom::kParamRadius, 0.25);
+                // Kept as the radius of the fold; shown as the gap it leaves, as in the dialog.
+                QDoubleSpinBox* gap = makeSpin(2.0 * paramOr(*feature, ctrl3d::geom::kParamRadius, 0.25), parent, true);
+                m_properties->addRow(tr("Gap between the layers:"), gap);
+                connect(gap, &QDoubleSpinBox::valueChanged, this, [this, later, id](double value) {
+                    later([this, id, value] {
+                        execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, ctrl3d::geom::kParamRadius, value / 2.0));
+                    });
+                });
             } else {
                 numberRow(tr("Height:"), ctrl3d::geom::kParamHeight, 20.0);
                 numberRow(tr("Angle (°):"), ctrl3d::geom::kParamAngle, 90.0, false);
@@ -6759,8 +6766,8 @@ void MainWindow::addEdgeFlange(bool hem) {
             QMessageBox::question(this, tr("Edge Flange"),
                                   tr("No edge is chosen. Put walls on all %1 straight sides of the plate?")
                                       .arg(around.size())) != QMessageBox::Yes) {
-            statusBar()->showMessage(tr("Click a straight outer edge of the plate first, then Edge Flange. With Shift "
-                                        "several edges can be chosen at once."), 9000);
+            statusBar()->showMessage(tr("Click a straight outer edge of the plate first, then %1. With Shift "
+                                        "several edges can be chosen at once.").arg(hem ? tr("Hem") : tr("Edge Flange")), 9000);
             return;
         }
         picked = around;

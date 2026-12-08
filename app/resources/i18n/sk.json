@@ -794,7 +794,6 @@
  "For example 1 moves both alike, -1 against each other.": "Napríklad 1 hýbe oboma rovnako, -1 proti sebe.",
  "Edge Flange": "Príruba na hrane",
  "A wall bent up from an edge of the plate, with a real bend. Click a straight outer edge of the plate first.": "Stena ohnutá z hrany platne, so skutočným ohybom. Najprv kliknite na rovnú vonkajšiu hranu platne.",
- "Click a straight outer edge of the plate first, then Edge Flange. With Shift several edges can be chosen at once.": "Najprv kliknite na rovnú vonkajšiu hranu platne, potom na Príruba na hrane. So Shiftom sa dá vybrať viac hrán naraz.",
  "To the other side": "Na druhú stranu",
  "Gap at one end:": "Medzera na jednom konci:",
  "Gap at the other end:": "Medzera na druhom konci:",
@@ -802,7 +801,6 @@
  "Hem": "Lem",
  "Folds the edge of the sheet back onto itself, to stiffen it and to hide the sharp edge. Click a straight edge of the sheet first.": "Prehne okraj plechu naspäť na seba, aby ho spevnil a skryl ostrú hranu. Najprv kliknite na rovnú hranu plechu.",
  "Length of the fold:": "Dĺžka prehnutia:",
- "Half the gap between the layers:": "Polovica medzery medzi vrstvami:",
  "A negative gap makes it longer than its edge.": "Záporná medzera ho spraví dlhší než jeho hrana.",
  "Flat size: %1 × %2 %3": "Rozmer rozvinu: %1 × %2 %3",
  "Bends: %1, openings: %2": "Ohyby: %1, otvory: %2",
@@ -860,5 +858,6 @@
  "Gusset width:": "Šírka výstuhy:",
  "Gusset depth:": "Hĺbka výstuhy:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Výstužné prelisy cez ohyb, rovnomerne rozložené po dĺžke steny.",
- "Edge radius:": "Polomer hrán:"
+ "Edge radius:": "Polomer hrán:",
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najprv kliknite na rovnú vonkajšiu hranu platne, potom na %1. So Shiftom sa dá vybrať viac hrán naraz."
 }
