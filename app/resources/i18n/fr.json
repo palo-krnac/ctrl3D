@@ -861,5 +861,6 @@
  "Edge radius:": "Rayon des arêtes :",
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Cliquez d'abord sur une arête extérieure droite de la plaque, puis sur %1. Avec Maj, plusieurs arêtes peuvent être choisies à la fois.",
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Une partie du corps n’est pas de la tôle de cette épaisseur et n’est pas dans le déplié.",
- "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Dans le coin intérieur de la plaque, les deux parois ont reçu un jeu et un onglet de 45° pour pouvoir être découpées dans une seule tôle."
+ "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Dans le coin intérieur de la plaque, les deux parois ont reçu un jeu et un onglet de 45° pour pouvoir être découpées dans une seule tôle.",
+ "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Là où deux ourlets se rejoignent dans un coin, les deux ont reçu un onglet de 45° pour ne pas se chevaucher."
 }
