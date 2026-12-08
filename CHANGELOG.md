@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: lemy dookola.** Lemy na susedných stranách platne dostanú v rohu úkos 45°; doteraz program hlásil, že lem vchádza do plechu.
 - **Plechy: úkosové lemy s poľom otvorov.** Dva úkosové lemy, ktoré sa v rohu stretnú, sa v telese zliali do jedného kusu; keď diel mal aj pole otvorov alebo zaoblenie, rozvin položil kus lemu na nesprávnu stranu. Opravené, a rozvin z telesa sa odteraz porovnáva s rozvinom z prvkov plechu: keď nesedia, výrezy sa ohlásia ako nerozvinuté namiesto zlého výkresu.
 - **Plechy: kontrola dvoma cestami.** Rozvin každého z 51 kontrolných dielov sa počíta dvakrát nezávisle (z prvkov plechu a rozvinutím hotového telesa) a porovnáva sa obrys, otvory a čiary ohybov vrátane polohy. `export_flat_pattern` má na to `from_body`.
 - **Plechy: steny vo vnútornom rohu platne.** Stena pridaná vedľa steny vo vnútornom rohu (L, U výrez) dostane spolu s ňou medzeru a úkos 45°; doteraz program len hlásil, že sa diel nedá vyrezať.

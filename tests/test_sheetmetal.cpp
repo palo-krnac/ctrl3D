@@ -2378,3 +2378,66 @@ TEST_CASE("Mitred lips that meet in a corner stay two pieces when the body is un
         CHECK(holed->drawing.outlines.size() == 5);
     }
 }
+
+TEST_CASE("Hems that meet in an outer corner are mitred so that they do not lie on each other", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    const double sides[4][4] = {{0, 0, 120, 0}, {120, 0, 120, 80}, {120, 80, 0, 80}, {0, 80, 0, 0}};
+    const auto hemOn = [&](int side) {
+        return std::map<std::string, double>{{"ax", sides[side][0]}, {"ay", sides[side][1]}, {"bx", sides[side][2]},
+                                             {"by", sides[side][3]}, {"height", 8.0}, {"radius", 0.4}, {"angle", 180.0}};
+    };
+    Document plain = doc;
+    std::vector<FeatureId> hems;
+    for (int side = 0; side < 4; ++side) {
+        Feature untouched;
+        untouched.type = FeatureType::EdgeFlange;
+        untouched.params = hemOn(side);
+        plain.addFeature(untouched);
+
+        std::map<std::string, double> params = hemOn(side);
+        const auto fixes = ctrl3d::geom::mitreInnerCorners(doc, params);
+        // The first has no neighbour yet, the last has one at each end.
+        CHECK(fixes.size() == (side == 0 ? 0u : side == 3 ? 2u : 1u));
+        for (const auto& fix : fixes) {
+            CHECK(fix.hem);
+            doc.setParams(fix.wall, fix.params);
+        }
+        // Mitres only: a hem needs no gap at the corner.
+        CHECK(params.count("start") == 0);
+        CHECK(params.count("end") == 0);
+        Feature hem;
+        hem.type = FeatureType::EdgeFlange;
+        hem.params = params;
+        hems.push_back(doc.addFeature(hem));
+    }
+    for (const FeatureId id : hems) {
+        CHECK(doc.find(id)->params.at("mitreStart") == Approx(45.0));
+        CHECK(doc.find(id)->params.at("mitreEnd") == Approx(45.0));
+    }
+    // A hem folded the other way does not meet its neighbour, and a wall is not a hem.
+    Document other = doc;
+    other.removeFeature(hems[3]);
+    std::map<std::string, double> down = hemOn(3);
+    down["reverse"] = 1.0;
+    CHECK(ctrl3d::geom::mitreInnerCorners(other, down).empty());
+    std::map<std::string, double> wall = hemOn(3);
+    wall["angle"] = 90.0;
+    CHECK(ctrl3d::geom::mitreInnerCorners(other, wall).empty());
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.empty());
+    CHECK_FALSE(ctrl3d::geom::buildModel(*kernel, plain).errors.empty());
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK_FALSE(sheet->drawing.overlapping);
+    CHECK(sheet->drawing.bendCount() == 4);
+}

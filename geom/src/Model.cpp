@@ -3247,7 +3247,17 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                value(wall, kParamChainEnd, 0.0) == 0.0 && std::abs(value(wall, kParamAngle, 90.0) - 90.0) < 1e-6 &&
                value(wall, kParamPosition, 0.0) == 0.0;
     };
-    if (!square(params)) {
+    // A hem on a side of the plate, and which way it is folded.
+    const auto folded = [&](const std::map<std::string, double>& wall) {
+        return wall.count(kParamEdgeAx) != 0 && value(wall, kParamParent, 0.0) == 0.0 &&
+               value(wall, kParamChainEnd, 0.0) == 0.0 && value(wall, kParamAngle, 90.0) > 180.0 - 1e-6;
+    };
+    const auto sameWay = [&](const std::map<std::string, double>& a, const std::map<std::string, double>& b) {
+        return (value(a, kParamReverse, 0.0) != 0.0) == (value(b, kParamReverse, 0.0) != 0.0) &&
+               value(a, kParamSide, 0.0) == value(b, kParamSide, 0.0);
+    };
+    const bool hem = folded(params);
+    if (!hem && !square(params)) {
         return changed;
     }
     const core::Feature* base = nullptr;
@@ -3318,10 +3328,12 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
             if (!straight(next)) {
                 continue;
             }
-            // An inner corner: the next side looks along this one, towards it.
+            // An inner corner: the next side looks along this one, towards it. Hems meet in an
+            // outer one, where it looks away.
             const core::Point2 out = core::plateEdgeOutward(outer, next);
             const double turn = (out.x * (q.x - p.x) + out.y * (q.y - p.y)) / length;
-            if (atStart ? turn < 1.0 - 1e-6 : turn > -1.0 + 1e-6) {
+            const double inner = atStart ? 1.0 : -1.0;
+            if (std::abs(turn - (hem ? -inner : inner)) > 1e-6) {
                 continue;
             }
             // Gaps are counted the way the outline runs, whichever way the wall's edge was given.
@@ -3331,7 +3343,8 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                 continue;
             }
             for (const core::Feature& other : document.features()) {
-                if (other.type != core::FeatureType::EdgeFlange || !document.isActive(other.id) || !square(other.params)) {
+                if (other.type != core::FeatureType::EdgeFlange || !document.isActive(other.id) ||
+                    (hem ? !folded(other.params) || !sameWay(params, other.params) : !square(other.params))) {
                     continue;
                 }
                 bool otherForward = true;
@@ -3350,17 +3363,22 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                 const double apart = std::max(0.2, thickness / 2.0);
                 const double gap =
                     std::ceil((std::max(takenUp(params), takenUp(other.params)) + apart) * 100.0 - 1e-6) / 100.0;
-                params[mine] = gap;
+                if (!hem) {
+                    params[mine] = gap;
+                }
                 params[mySlant] = 45.0;
                 CornerMitre fix;
                 fix.wall = other.id;
+                fix.hem = hem;
                 fix.params = other.params;
                 for (const CornerMitre& earlier : changed) {
                     if (earlier.wall == other.id) {
                         fix.params = earlier.params;
                     }
                 }
-                fix.params[its] = gap;
+                if (!hem) {
+                    fix.params[its] = gap;
+                }
                 fix.params[itsSlant] = 45.0;
                 changed.erase(std::remove_if(changed.begin(), changed.end(),
                                              [&](const CornerMitre& earlier) { return earlier.wall == other.id; }),

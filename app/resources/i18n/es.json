@@ -861,5 +861,6 @@
  "Edge radius:": "Radio de aristas:",
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Haga clic primero en una arista exterior recta de la placa y luego en %1. Con Mayús se pueden elegir varias aristas a la vez.",
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Una parte del cuerpo no es chapa de este espesor y no está en el desarrollo.",
- "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "En la esquina interior de la placa ambas paredes recibieron una holgura y un inglete de 45° para poder cortarse de una sola chapa."
+ "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "En la esquina interior de la placa ambas paredes recibieron una holgura y un inglete de 45° para poder cortarse de una sola chapa.",
+ "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Donde dos dobladillos se encuentran en una esquina, ambos recibieron un inglete de 45° para que no queden uno sobre otro."
 }
