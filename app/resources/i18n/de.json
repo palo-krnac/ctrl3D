@@ -859,5 +859,6 @@
  "Gusset depth:": "Sickentiefe:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Versteifungssicken quer über die Biegung, gleichmäßig über die Wandlänge verteilt.",
  "Edge radius:": "Kantenradius:",
- "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Klicken Sie zuerst auf eine gerade Außenkante der Platte, dann auf %1. Mit Umschalt lassen sich mehrere Kanten auf einmal wählen."
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Klicken Sie zuerst auf eine gerade Außenkante der Platte, dann auf %1. Mit Umschalt lassen sich mehrere Kanten auf einmal wählen.",
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Ein Teil des Körpers ist kein Blech dieser Dicke und fehlt in der Abwicklung."
 }

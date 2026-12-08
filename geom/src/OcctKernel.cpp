@@ -1046,7 +1046,17 @@ public:
             return refuse("there is no body to unfold");
         }
         try {
-            const TopoDS_Shape& occ = unwrap(shape);
+            // Faces that lie in one plane but were made by separate features (a tab added to the
+            // plate, say) are one face of the sheet.
+            TopoDS_Shape occ = unwrap(shape);
+            try {
+                ShapeUpgrade_UnifySameDomain same(occ, true, true, false);
+                same.Build();
+                if (!same.Shape().IsNull()) {
+                    occ = same.Shape();
+                }
+            } catch (const Standard_Failure&) {
+            }
             TopTools_IndexedMapOfShape faces;
             TopExp::MapShapes(occ, TopAbs_FACE, faces);
             TopTools_IndexedDataMapOfShapeListOfShape facesOfEdge;

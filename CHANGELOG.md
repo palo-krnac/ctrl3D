@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: kontrola 40 bežných dielov.** Objem rozvinutého telesa sa porovnal s plochou DXF krát hrúbka. Opravené tiché chyby: pásik pridaný vysunutím v rovine plechu v rozvine chýbal; výrez mimo plechu sa do DXF dostal ako otvor; zárez cez okraj bol v DXF ako samostatná slučka cez obrys, teraz je súčasťou obrysu.
+- **Plechy: nové hlásenia.** Výrez, ktorý nič neuberá, to povie. Rozvin hlási, keď časť telesa nie je plech danej hrúbky a v rozvine nie je. Dve steny vo vnútornom rohu platne majú vlastné hlásenie s radou (medzera pri rohu).
 - **Plechy: drobnosti z preklikania.** Lem má v paneli medzeru medzi vrstvami rovnako ako v dialógu (doteraz polovicu); nápoveda pri lemu bez vybranej hrany menuje Lem, nie prírubu; skica výrezu z rozvinu sa na ohnutom diele nekreslí ani keď je vybraná.
 - **Plechy: zaoblený prelis.** Prelis má polomer hrán: dno prechádza do stien oblúkom (šošovka, zaoblený prelis ľubovoľného obrysu).
 - **Plechy: výstuhy cez ohyb.** Stena na hrane môže mať výstuhy (počet, šírka, hĺbka), rovnomerne rozložené po dĺžke. V rozvine a DXF sú vyznačené na vrstve FORM.

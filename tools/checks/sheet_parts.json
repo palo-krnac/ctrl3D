@@ -1,0 +1,3978 @@
+[
+{
+"name": "box4",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 25,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "box4_inside",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 2,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 25,
+"radius": 2,
+"position": "material_inside"
+}
+]
+]
+},
+{
+"name": "box4_outside_close",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2,
+"position": "material_outside",
+"close_corners": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2,
+"position": "material_outside",
+"close_corners": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 2,
+"position": "material_outside",
+"close_corners": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 25,
+"radius": 2,
+"position": "material_outside",
+"close_corners": true
+}
+]
+]
+},
+{
+"name": "box4_down_60",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2,
+"down": true,
+"angle": 60
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2,
+"down": true,
+"angle": 60
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 2,
+"down": true,
+"angle": 60
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 25,
+"radius": 2,
+"down": true,
+"angle": 60
+}
+]
+]
+},
+{
+"name": "angles",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2,
+"angle": 30
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 5,
+"angle": 120
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 1,
+"angle": 135
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 25,
+"radius": 2,
+"angle": 45,
+"down": true
+}
+]
+]
+},
+{
+"name": "z_return",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"height": 15,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"parent": 8,
+"height": 10,
+"radius": 2,
+"down": true
+}
+]
+]
+},
+{
+"name": "hem",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"height": 8,
+"radius": 0.25,
+"angle": 180
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 10,
+"radius": 0.5,
+"angle": 180
+}
+]
+]
+},
+{
+"name": "partial_relief",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2,
+"start": 20,
+"end": 30,
+"position": "material_inside",
+"relief": 3
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 2,
+"start": 10,
+"end": 10,
+"position": "material_inside"
+}
+]
+]
+},
+{
+"name": "mitre",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2,
+"mitre_start": 45,
+"mitre_end": 45
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2,
+"mitre_start": 45,
+"mitre_end": 30
+}
+]
+]
+},
+{
+"name": "wall_side",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"wall_side": 1,
+"height": 12,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"wall_side": 2,
+"height": 12,
+"radius": 2,
+"down": true
+}
+]
+]
+},
+{
+"name": "gussets_cut",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2,
+"gussets": 3
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+40,
+40,
+8
+],
+[
+80,
+40,
+8
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 5,
+"through": true
+}
+]
+]
+},
+{
+"name": "hole_pattern_walls",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+15,
+15,
+3
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 9,
+"depth": 5,
+"through": true
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+10
+],
+"direction": [
+1,
+0,
+0
+],
+"count": 6,
+"spacing": 18
+}
+]
+]
+},
+{
+"name": "sketched_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "jog",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+60,
+0,
+60,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2,
+"jog": 10
+}
+]
+]
+},
+{
+"name": "skew_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+60,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 45,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "forms",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+40,
+8
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 8,
+"depth": 4,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+60,
+20,
+100,
+20
+],
+[
+100,
+20,
+100,
+30
+],
+[
+100,
+30,
+60,
+30
+],
+[
+60,
+30,
+60,
+20
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 10,
+"depth": 4,
+"shape": "louver"
+}
+]
+]
+},
+{
+"name": "L_plate",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+40
+],
+[
+120,
+40,
+60,
+40
+],
+[
+60,
+40,
+60,
+80
+],
+[
+60,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 20,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+40
+],
+"b": [
+60,
+40
+],
+"height": 15,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+60,
+40
+],
+"b": [
+60,
+80
+],
+"height": 15,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 20,
+"radius": 1.5,
+"down": true
+}
+]
+]
+},
+{
+"name": "thick",
+"t": 5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 40,
+"radius": 5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 40,
+"radius": 5
+}
+]
+]
+},
+{
+"name": "thin_bigR",
+"t": 0.8,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 0.8
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 40,
+"radius": 10
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 40,
+"radius": 10
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 40,
+"radius": 10
+}
+]
+]
+},
+{
+"name": "cut_across_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 40,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+100,
+30,
+130,
+30
+],
+[
+130,
+30,
+130,
+50
+],
+[
+130,
+50,
+100,
+50
+],
+[
+100,
+50,
+100,
+30
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 50,
+"through": true
+}
+]
+]
+},
+{
+"name": "disc",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+0,
+0,
+50
+],
+[
+0,
+0,
+10
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+]
+]
+},
+{
+"name": "plate_inner_hole_loop",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+],
+[
+30,
+30,
+60,
+30
+],
+[
+60,
+30,
+60,
+50
+],
+[
+60,
+50,
+30,
+50
+],
+[
+30,
+50,
+30,
+30
+]
+],
+"circles": [
+[
+90,
+40,
+10
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 25,
+"radius": 2,
+"position": "material_inside"
+}
+]
+]
+},
+{
+"name": "hole_tool_on_plate",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+1
+],
+[
+60,
+30,
+1
+]
+]
+}
+],
+[
+"hole",
+{
+"sketch": 8,
+"diameter": 6,
+"through": true
+}
+]
+]
+},
+{
+"name": "countersink",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+1
+]
+]
+}
+],
+[
+"hole",
+{
+"sketch": 8,
+"diameter": 4,
+"through": true,
+"kind": "countersink",
+"head_diameter": 8
+}
+]
+]
+},
+{
+"name": "extrude_tab",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+-15,
+60,
+-15
+],
+[
+60,
+-15,
+60,
+0
+],
+[
+60,
+0,
+40,
+0
+],
+[
+40,
+0,
+40,
+-15
+]
+]
+}
+],
+[
+"extrude",
+{
+"sketch": 8,
+"depth": 2,
+"reverse": true
+}
+]
+]
+},
+{
+"name": "chamfer_free",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+15,
+0
+],
+[
+15,
+0,
+0,
+15
+],
+[
+0,
+15,
+0,
+0
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 5,
+"through": true
+}
+]
+]
+},
+{
+"name": "mirror_hole",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+20,
+40,
+5
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 9,
+"depth": 5,
+"through": true
+}
+],
+[
+"mirror",
+{
+"features": [
+10
+],
+"plane": "Right",
+"offset": 60
+}
+]
+]
+},
+{
+"name": "onflat_after_walls",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"flat_pattern",
+{
+"flat": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+135,
+40,
+4
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 9,
+"depth": 5,
+"through": true
+}
+],
+[
+"flat_pattern",
+{
+"flat": false
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 25,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "sketched_bend_with_holes",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+20,
+40,
+6
+],
+[
+90,
+40,
+6
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 5,
+"through": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 90,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "wall_then_bend_plate",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 25,
+"radius": 2,
+"start": 45,
+"end": 5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 8,
+"angle": 60,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "L_crowded",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+40
+],
+[
+120,
+40,
+60,
+40
+],
+[
+60,
+40,
+60,
+80
+],
+[
+60,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+40
+],
+"b": [
+60,
+40
+],
+"height": 15,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+60,
+40
+],
+"b": [
+60,
+80
+],
+"height": 15,
+"radius": 1.5
+}
+]
+]
+},
+{
+"name": "L_gap",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+40
+],
+[
+120,
+40,
+60,
+40
+],
+[
+60,
+40,
+60,
+80
+],
+[
+60,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+40
+],
+"b": [
+60,
+40
+],
+"height": 15,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+60,
+40
+],
+"b": [
+60,
+80
+],
+"height": 15,
+"radius": 1.5,
+"start": 17
+}
+]
+]
+},
+{
+"name": "L_gap_other_end",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+40
+],
+[
+120,
+40,
+60,
+40
+],
+[
+60,
+40,
+60,
+80
+],
+[
+60,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+60,
+40
+],
+"b": [
+60,
+80
+],
+"height": 15,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+40
+],
+"b": [
+60,
+40
+],
+"height": 15,
+"radius": 1.5,
+"end": 17
+}
+]
+]
+},
+{
+"name": "L_opposite_ways",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+40
+],
+[
+120,
+40,
+60,
+40
+],
+[
+60,
+40,
+60,
+80
+],
+[
+60,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+40
+],
+"b": [
+60,
+40
+],
+"height": 15,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+60,
+40
+],
+"b": [
+60,
+80
+],
+"height": 15,
+"radius": 1.5,
+"down": true
+}
+]
+]
+},
+{
+"name": "cut_on_wall_face",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 40,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Right",
+"offset": 124,
+"circles": [
+[
+40,
+25,
+6
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 10,
+"through": true
+}
+]
+]
+},
+{
+"name": "cut_misses",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+300,
+300,
+6
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+]
+]
+},
+{
+"name": "circ_pattern",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+-60,
+-60,
+60,
+-60
+],
+[
+60,
+-60,
+60,
+60
+],
+[
+60,
+60,
+-60,
+60
+],
+[
+-60,
+60,
+-60,
+-60
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+60,
+-60
+],
+"b": [
+60,
+60
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+0,
+4
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 5,
+"through": true
+}
+],
+[
+"circular_pattern",
+{
+"features": [
+9
+],
+"axis_direction": [
+0,
+1,
+0
+],
+"count": 6
+}
+]
+]
+},
+{
+"name": "corner_cut",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+15,
+0
+],
+[
+15,
+0,
+0,
+15
+],
+[
+0,
+15,
+0,
+0
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 5,
+"through": true
+}
+]
+]
+},
+{
+"name": "notch_over_edge",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+50,
+-10,
+70,
+-10
+],
+[
+70,
+-10,
+70,
+10
+],
+[
+70,
+10,
+50,
+10
+],
+[
+50,
+10,
+50,
+-10
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 5,
+"through": true
+}
+]
+]
+},
+{
+"name": "round_notch",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+0,
+40,
+8
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 5,
+"through": true
+}
+]
+]
+},
+{
+"name": "hole_inside",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+40,
+40,
+8
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 5,
+"through": true
+}
+]
+]
+},
+{
+"name": "tab0",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+-15,
+60,
+-15
+],
+[
+60,
+-15,
+60,
+0
+],
+[
+60,
+0,
+40,
+0
+],
+[
+40,
+0,
+40,
+-15
+]
+]
+}
+],
+[
+"extrude",
+{
+"sketch": 8,
+"depth": 2,
+"flip": true
+}
+]
+]
+},
+{
+"name": "tab1",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+-15,
+60,
+-15
+],
+[
+60,
+-15,
+60,
+0
+],
+[
+60,
+0,
+40,
+0
+],
+[
+40,
+0,
+40,
+-15
+]
+]
+}
+],
+[
+"extrude",
+{
+"sketch": 8,
+"depth": 2,
+"reverse": true
+}
+]
+]
+},
+{
+"name": "tab2",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 25,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+-15,
+60,
+-15
+],
+[
+60,
+-15,
+60,
+0
+],
+[
+60,
+0,
+40,
+0
+],
+[
+40,
+0,
+40,
+-15
+]
+]
+}
+],
+[
+"extrude",
+{
+"sketch": 8,
+"depth": 2,
+"direction": "reverse"
+}
+]
+]
+}
+]
