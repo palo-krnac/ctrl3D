@@ -1427,6 +1427,8 @@ struct Server::Impl {
             "'depth' mm out of the sheet, away from that face ('flip' true: towards it). The outline "
             "is the inside of the pocket; its walls, square to the sheet, stand one thickness outside "
             "it. Needs a base flange (or 'thickness' for a body without one) and the exact kernel. "
+            "'radius' rounds where the pocket's bottom meets its walls (a dimple or an embossed bead), "
+            "inside by that radius and outside by one thickness more; it is smaller than the depth. "
             "'shape' 'louver' instead takes a rectangle, cuts it loose along one long side and tilts it "
             "about the other until that side stands 'depth' out of the sheet, with a wall at each "
             "short end ('reverse' true opens the other long side). "
@@ -1436,6 +1438,7 @@ struct Server::Impl {
                           {"depth", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}},
                           {"shape", {{"type", "string"}, {"enum", {"pocket", "louver"}}}},
+                          {"radius", {{"type", "number"}}},
                           {"reverse", {{"type", "boolean"}}},
                           {"thickness", {{"type", "number"}}}},
                          {"sketch", "depth"}),
@@ -1471,6 +1474,12 @@ struct Server::Impl {
                 }
                 if (args.contains("thickness") && args["thickness"].is_number()) {
                     params[geom::kParamThickness] = args["thickness"].get<double>();
+                }
+                if (args.contains("radius") && args["radius"].is_number() && args["radius"].get<double>() > 0.0) {
+                    if (params.count(geom::kParamLouver) != 0) {
+                        throw ParamError("'radius' rounds a pocket, not a louver");
+                    }
+                    params[geom::kParamRadius] = args["radius"].get<double>();
                 }
                 auto command = std::make_unique<core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
                 command->setSketches({sketchId});

@@ -143,6 +143,14 @@ public:
     // 'angle' radians as they rise from it through the body (outwards when
     // negative). 'faces' are the ids to tilt; when empty, every flat face
     // that stands square on the neutral one. Null shape on failure.
+    // A solid made into a cup: its flat faces lying in the plane through 'point' with the normal
+    // 'normal' are opened, and a wall of 'thickness' is put outside all the others. Null when
+    // it cannot be done.
+    virtual Shape cupOf(const Shape& /*solid*/, const std::array<double, 3>& /*point*/,
+                        const std::array<double, 3>& /*normal*/, double /*thickness*/) {
+        return {};
+    }
+
     virtual Shape draft(const Shape& shape, const std::vector<int>& faces, int neutral,
                         double angle) = 0;
     // Of a shape made of several separate solids, the one that the point
