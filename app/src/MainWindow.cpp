@@ -3040,6 +3040,8 @@ void MainWindow::updateProperties() {
             flagRow(tr("Towards the sketched face"), ctrl3d::geom::kParamFlip);
             if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) != 0.0) {
                 flagRow(tr("Open the other long side"), ctrl3d::geom::kParamReverse);
+            } else {
+                gapRow(tr("Edge radius:"), ctrl3d::geom::kParamRadius);
             }
             break;
         case FeatureType::SketchedBend:

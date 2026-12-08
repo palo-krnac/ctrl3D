@@ -144,6 +144,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Vzory, zaoblenia a iné prvky na plechu.** Lineárne a kruhové pole otvorov, zrkadlenie, zaoblené alebo zrazené rohy platne a ďalšie prvky pridané na plech sa do rozvinu a DXF dostanú všetky: program vtedy rozvíja hotové telo, nie len to, čo si o plechu eviduje. Platí aj pre rovnú platňu bez ohybov (predný panel s poľom otvorov).
 
+**Zaoblený prelis.** Prelis (Form) má v paneli Parametre polomer hrán: dno prechádza do stien oblúkom, zvnútra daným polomerom a zvonka o hrúbku väčším. Polomer musí byť menší ako hĺbka.
+
 **Výstuhy cez ohyb.** Stena na hrane má v paneli Parametre počet výstuh, ich šírku a hĺbku: prelisy cez ohyb, rovnomerne rozložené po dĺžke steny. V rozvine a v DXF sú vyznačené na vrstve FORM, tvar plechu nemenia.
 
 **Výrez na rozvine.** Čo pridáš, kým je plech zobrazený rozvinutý (výrez nakreslený na rozvine, zaoblenie rohov, pole otvorov), urobí sa na rozvinutom plechu: v strome je za rozvinom, je v DXF pre laser a na ohnutom diele nie je (v strome je vtedy sivé). Steny a ohyby pridané v rozvinutom stave patria ďalej ohnutému dielu.

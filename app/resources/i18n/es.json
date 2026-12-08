@@ -859,5 +859,6 @@
  "Gussets:": "Refuerzos:",
  "Gusset width:": "Ancho del refuerzo:",
  "Gusset depth:": "Profundidad del refuerzo:",
- "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Nervios de refuerzo estampados a través del pliegue, repartidos uniformemente a lo largo de la pared."
+ "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Nervios de refuerzo estampados a través del pliegue, repartidos uniformemente a lo largo de la pared.",
+ "Edge radius:": "Radio de aristas:"
 }
