@@ -388,6 +388,12 @@ struct Server::Impl {
                     case FeatureType::Loft:
                     case FeatureType::Form:
                         break;
+                    case FeatureType::BaseFlange:
+                    case FeatureType::EdgeFlange:
+                    case FeatureType::SketchedBend:
+                        throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: walls and bends of a "
+                                        "sheet are not repeated one by one. For a part with two like halves, mirror "
+                                        "the whole body (mirror without 'features'); its flat pattern follows");
                     default:
                         throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: only "
                                         "extrudes, cuts, revolves, forms and patterns can");

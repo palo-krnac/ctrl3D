@@ -8082,5 +8082,353 @@
 }
 ]
 ]
+},
+{
+"name": "w_circ_forms",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+-60,
+-60,
+60,
+-60
+],
+[
+60,
+-60,
+60,
+60
+],
+[
+60,
+60,
+-60,
+60
+],
+[
+-60,
+60,
+-60,
+-60
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+35,
+0,
+5
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 3,
+"radius": 1
+}
+],
+[
+"circular_pattern",
+{
+"features": [
+8
+],
+"axis_direction": [
+0,
+1,
+0
+],
+"count": 6
+}
+]
+]
+},
+{
+"name": "w_nested_forms",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+15,
+15,
+4
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 3
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+8
+],
+"direction": [
+1,
+0,
+0
+],
+"count": 3,
+"spacing": 15
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+9
+],
+"direction": [
+0,
+0,
+-1
+],
+"count": 2,
+"spacing": 20
+}
+]
+]
+},
+{
+"name": "w_mirror_body",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 20,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 20,
+"radius": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+5
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 9,
+"depth": 5,
+"through": true
+}
+],
+[
+"mirror",
+{
+"plane": "Right",
+"offset": 0
+}
+]
+]
+},
+{
+"name": "w_mirror_wall",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 20,
+"radius": 1.5
+}
+],
+[
+"mirror",
+{
+"features": [
+7
+],
+"plane": "Right",
+"offset": 60
+}
+]
+]
 }
 ]

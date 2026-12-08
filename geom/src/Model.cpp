@@ -1317,11 +1317,19 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
         // pattern of holes, rounded corners, a boss): the flat sheet drawn from it would
         // silently lack it, so it counts as not laid out and the body itself is unfolded.
         // A pattern of nothing but pressed shapes leaves the flat sheet as it is.
-        bool onlyPressed = !feature.sources.empty();
-        for (const core::FeatureId sourceId : feature.sources) {
-            const core::Feature* source = document.find(sourceId);
-            onlyPressed = onlyPressed && source != nullptr && source->type == core::FeatureType::Form;
-        }
+        const std::function<bool(const core::Feature&, int)> pressedOnly = [&](const core::Feature& pattern, int deep) {
+            bool only = !pattern.sources.empty() && deep < 5;
+            for (const core::FeatureId sourceId : pattern.sources) {
+                const core::Feature* source = document.find(sourceId);
+                const bool nested = source != nullptr && (source->type == core::FeatureType::LinearPattern ||
+                                                          source->type == core::FeatureType::CircularPattern ||
+                                                          source->type == core::FeatureType::Mirror);
+                only = only && source != nullptr &&
+                       (source->type == core::FeatureType::Form || (nested && pressedOnly(*source, deep + 1)));
+            }
+            return only;
+        };
+        const bool onlyPressed = pressedOnly(feature, 0);
         if (!forms && after && document.isActive(feature.id) && !onlyPressed) {
             switch (feature.type) {
                 case core::FeatureType::Extrude:
@@ -1595,17 +1603,34 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
         };
         if (forms && repeats) {
             if (after && document.isActive(feature.id)) {
-                std::string unused;
-                const std::vector<core::Transform> placements = patternPlacements(feature, unused);
-                for (const core::FeatureId sourceId : feature.sources) {
-                    const core::Feature* source = document.find(sourceId);
-                    if (source == nullptr || source->type != core::FeatureType::Form || !document.isActive(sourceId)) {
-                        continue;
-                    }
-                    for (const core::Transform& placement : placements) {
-                        layOut(*source, &placement);
-                    }
-                }
+                // A pattern repeats what its sources made: a shape itself, or the instances an
+                // earlier pattern made of one, each moved on again.
+                const std::function<void(const core::Feature&, const core::Transform*, int)> repeat =
+                    [&](const core::Feature& pattern, const core::Transform* outer, int deep) {
+                        std::string unused;
+                        const std::vector<core::Transform> placements = patternPlacements(pattern, unused);
+                        for (const core::FeatureId sourceId : pattern.sources) {
+                            const core::Feature* source = document.find(sourceId);
+                            if (source == nullptr || !document.isActive(sourceId)) {
+                                continue;
+                            }
+                            const bool nested = source->type == core::FeatureType::LinearPattern ||
+                                                source->type == core::FeatureType::CircularPattern ||
+                                                source->type == core::FeatureType::Mirror;
+                            if (source->type != core::FeatureType::Form && (!nested || deep >= 4)) {
+                                continue;
+                            }
+                            for (const core::Transform& placement : placements) {
+                                const core::Transform whole = outer != nullptr ? *outer * placement : placement;
+                                if (nested) {
+                                    repeat(*source, &whole, deep + 1);
+                                } else {
+                                    layOut(*source, &whole);
+                                }
+                            }
+                        }
+                    };
+                repeat(feature, nullptr, 0);
             }
             continue;
         }
