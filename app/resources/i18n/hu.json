@@ -860,5 +860,6 @@
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "A hajlításon átnyomott merevítő bordák, egyenletesen elosztva a fal mentén.",
  "Edge radius:": "Élek sugara:",
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Előbb kattintson a lemez egy egyenes külső élére, majd erre: %1. Shifttel több él is kijelölhető egyszerre.",
- "A part of the body is not sheet of this thickness and is not in the flat sheet.": "A test egy része nem ilyen vastagságú lemez, és nincs benne a kiterítésben."
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "A test egy része nem ilyen vastagságú lemez, és nincs benne a kiterítésben.",
+ "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "A lemez belső sarkában mindkét fal hézagot és 45°-os gérvágást kapott, hogy egy lemezből kivághatók legyenek."
 }
