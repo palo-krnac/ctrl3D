@@ -2441,3 +2441,56 @@ TEST_CASE("Hems that meet in an outer corner are mitred so that they do not lie 
     CHECK_FALSE(sheet->drawing.overlapping);
     CHECK(sheet->drawing.bendCount() == 4);
 }
+
+TEST_CASE("In an inner corner hems, slanted walls and walls set into the plate give way too", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto part = [&](std::map<std::string, double> more, std::map<std::string, double> moreOther) {
+        Document doc;
+        const FeatureId outlineId =
+            doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 40}, {60, 40}, {60, 80}, {0, 80}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 1.5}};
+        doc.addFeature(plate);
+        Feature first;
+        first.type = FeatureType::EdgeFlange;
+        first.params = {{"ax", 120.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 40.0}, {"height", 12.0}, {"radius", 1.5}};
+        first.params.insert(more.begin(), more.end());
+        for (const auto& [key, value] : more) {
+            first.params[key] = value;
+        }
+        const FeatureId firstId = doc.addFeature(first);
+        std::map<std::string, double> second = {{"ax", 60.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 80.0}, {"height", 12.0}, {"radius", 1.5}};
+        for (const auto& [key, value] : moreOther) {
+            second[key] = value;
+        }
+        const auto fixes = ctrl3d::geom::mitreInnerCorners(doc, second);
+        REQUIRE(fixes.size() == 1);
+        CHECK(fixes[0].wall == firstId);
+        CHECK_FALSE(fixes[0].hem);
+        CHECK(second.at("mitreStart") == Approx(45.0));
+        CHECK(second.at("start") > 0.0);
+        doc.setParams(firstId, fixes[0].params);
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = second;
+        doc.addFeature(wall);
+        return doc;
+    };
+    const std::map<std::string, double> hem = {{"angle", 180.0}, {"radius", 0.3}};
+    const std::map<std::string, double> slanted = {{"angle", 60.0}};
+    const std::map<std::string, double> inside = {{"position", 1.0}};
+    for (const auto& [a, b] : {std::pair{hem, hem}, std::pair{slanted, slanted}, std::pair{inside, inside},
+                               std::pair{std::map<std::string, double>{}, hem}}) {
+        const Document doc = part(a, b);
+        if (!kernel->isExact()) {
+            continue;
+        }
+        CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.empty());
+        const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+        REQUIRE(sheet);
+        CHECK_FALSE(sheet->drawing.overlapping);
+        CHECK(sheet->drawing.bendCount() == 2);
+    }
+}
