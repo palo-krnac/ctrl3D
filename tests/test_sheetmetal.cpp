@@ -2279,3 +2279,102 @@ TEST_CASE("Closed corners leave slits in the flat sheet, not an outline that dou
         CHECK(std::hypot(slit[1].x - slit[0].x, slit[1].y - slit[0].y) == Approx(3.0));
     }
 }
+
+TEST_CASE("The sheet laid out from its features and the body unfolded by the kernel agree", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc = plateWithWall();
+    Feature back;
+    back.type = FeatureType::EdgeFlange;
+    back.params = {{"ax", 0.0}, {"ay", 60.0}, {"bx", 0.0}, {"by", 0.0}, {"height", 18.0}, {"radius", 3.0}, {"angle", 60.0}};
+    doc.addFeature(back);
+    withFeature(doc, FeatureType::Cut, {{20, 20}, {35, 20}, {35, 30}, {20, 30}}, {{"depth", 5.0}, {"through", 1.0}});
+    const auto own = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    const auto body = ctrl3d::geom::flatSheetOf(*kernel, doc, nullptr, true);
+    REQUIRE(own);
+    REQUIRE(body);
+    CHECK_FALSE(own->fromBody);
+    CHECK(body->fromBody);
+    CHECK_FALSE(body->drawing.partial);
+    CHECK(sheetArea(body->drawing) == Approx(sheetArea(own->drawing)).epsilon(1e-6));
+    CHECK(body->drawing.outlines.size() == own->drawing.outlines.size());
+    REQUIRE(body->drawing.bendCount() == own->drawing.bendCount());
+    // The bend lines are as long and as far apart either way.
+    const auto apart = [](const ctrl3d::core::FlatDrawing& drawing) {
+        const auto& a = drawing.bendLines[0];
+        const auto& b = drawing.bendLines[1];
+        return std::hypot((a[0].x + a[1].x - b[0].x - b[1].x) / 2.0, (a[0].y + a[1].y - b[0].y - b[1].y) / 2.0);
+    };
+    REQUIRE(own->drawing.bendLines.size() == 2);
+    REQUIRE(body->drawing.bendLines.size() == 2);
+    CHECK(apart(body->drawing) == Approx(apart(own->drawing)).epsilon(1e-6));
+}
+
+TEST_CASE("Mitred lips that meet in a corner stay two pieces when the body is unfolded", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    Feature front;
+    front.type = FeatureType::EdgeFlange;
+    front.params = {{"ax", 0.0}, {"ay", 0.0}, {"bx", 120.0}, {"by", 0.0}, {"height", 25.0}, {"radius", 2.0}};
+    const FeatureId frontId = doc.addFeature(front);
+    Feature side;
+    side.type = FeatureType::EdgeFlange;
+    side.params = {{"ax", 120.0}, {"ay", 0.0}, {"bx", 120.0}, {"by", 80.0}, {"height", 25.0}, {"radius", 2.0}};
+    const FeatureId sideId = doc.addFeature(side);
+    Feature lip;
+    lip.type = FeatureType::EdgeFlange;
+    lip.params = {{"parent", static_cast<double>(frontId)}, {"height", 10.0}, {"radius", 2.0}, {"mitreEnd", 45.0}};
+    doc.addFeature(lip);
+    lip.params = {{"parent", static_cast<double>(sideId)}, {"height", 10.0}, {"radius", 2.0}, {"mitreStart", 45.0}};
+    doc.addFeature(lip);
+
+    const auto own = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    const auto body = ctrl3d::geom::flatSheetOf(*kernel, doc, nullptr, true);
+    REQUIRE(own);
+    REQUIRE(body);
+    REQUIRE(body->fromBody);
+    CHECK(body->drawing.missed == 0);
+    REQUIRE(own->drawing.outlines.size() == 1);
+    REQUIRE(body->drawing.outlines.size() == 1);
+    // The same outline: as large, and as long round (the lips are parted by a hair of slant).
+    CHECK(sheetArea(body->drawing) == Approx(sheetArea(own->drawing)).margin(0.05));
+    const auto round = [](const ctrl3d::core::Loop& loop) {
+        double length = 0.0;
+        for (std::size_t i = 0; i < loop.points.size(); ++i) {
+            const auto& a = loop.points[i];
+            const auto& b = loop.points[(i + 1) % loop.points.size()];
+            length += std::hypot(b.x - a.x, b.y - a.y);
+        }
+        return length;
+    };
+    CHECK(round(body->drawing.outlines[0]) == Approx(round(own->drawing.outlines[0])).margin(0.1));
+
+    // With a pattern of holes the body is what gets unfolded: the holes are there and the lips where they belong.
+    const FeatureId holeId = withFeature(doc, FeatureType::Cut, {{17, 17}, {23, 17}, {23, 23}, {17, 23}}, {{"depth", 5.0}, {"through", 1.0}});
+    Feature pattern;
+    pattern.type = FeatureType::LinearPattern;
+    pattern.sources = {holeId};
+    pattern.params = {{"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}, {"count", 4.0}, {"spacing", 20.0}};
+    doc.addFeature(pattern);
+    const auto holed = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(holed);
+    if (holed->drawing.outlines.size() == 5) {
+        CHECK(holed->drawing.missed == 0);
+        CHECK(sheetArea(holed->drawing) == Approx(sheetArea(own->drawing) - 4.0 * 36.0).margin(0.05));
+        CHECK(round(holed->drawing.outlines[0]) == Approx(round(own->drawing.outlines[0])).margin(0.1));
+    } else {
+        // The pattern's parameters are not what this test takes them to be.
+        CHECK(holed->drawing.outlines.size() == 5);
+    }
+}
