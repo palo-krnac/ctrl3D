@@ -296,6 +296,44 @@ struct Flange {
     std::vector<Taken> taken;
 };
 
+// Where an outline runs out along a line and straight back (a wall made longer to close a
+// corner lies against the next wall's strip there), that is a slit, not a piece of outline: it
+// is taken out of the loop and returned as the cut it is.
+std::vector<std::array<core::Point2, 2>> takeSlits(core::Loop& loop) {
+    std::vector<std::array<core::Point2, 2>> slits;
+    bool again = !loop.isCircle;
+    while (again && loop.points.size() > 3) {
+        again = false;
+        const std::size_t count = loop.points.size();
+        const bool edged = loop.edges.size() == count;
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::size_t before = (i + count - 1) % count, after = (i + 1) % count;
+            if (edged && (loop.edges[before].isArc || loop.edges[i].isArc)) {
+                continue;
+            }
+            const core::Point2 prev = loop.points[before], cur = loop.points[i], next = loop.points[after];
+            const core::Point2 in{cur.x - prev.x, cur.y - prev.y}, out{next.x - cur.x, next.y - cur.y};
+            const double come = std::hypot(in.x, in.y), go = std::hypot(out.x, out.y);
+            bool drop = come < 1e-9;  // the same point twice
+            if (!drop && go > 1e-9 && std::abs(in.x * out.y - in.y * out.x) < 1e-9 * come * go &&
+                in.x * out.x + in.y * out.y < 0.0) {
+                slits.push_back(go <= come ? std::array<core::Point2, 2>{next, cur}
+                                           : std::array<core::Point2, 2>{prev, cur});
+                drop = true;
+            }
+            if (drop) {
+                loop.points.erase(loop.points.begin() + static_cast<std::ptrdiff_t>(i));
+                if (edged) {
+                    loop.edges.erase(loop.edges.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+                again = true;
+                break;
+            }
+        }
+    }
+    return slits;
+}
+
 // On which side of a bend a point of the flat plate lies: 1 where it moves,
 // -1 where it stays, 0 in the bend itself.
 int sideOf(const Flange::Bend& bend, const core::Point2& p) {
@@ -2571,7 +2609,11 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 }
                 // A plate with walls: the outline with every wall laid back
                 // flat, and what was cut through the plate cut again.
-                Shape flat = kernel.extrude(flange->flat, flange->frame, flange->from, flange->to);
+                std::vector<core::Profile> sheet = flange->flat;
+                for (core::Profile& profile : sheet) {
+                    takeSlits(profile.outer);
+                }
+                Shape flat = kernel.extrude(sheet, flange->frame, flange->from, flange->to);
                 if (flat.isNull()) {
                     fail(kernel.isExact() ? "the kernel could not make the flat sheet" : noKernel);
                     continue;
@@ -2623,6 +2665,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 const auto lying = core::makeFrame(flange->frame.point(section.start),
                                                    inPlane(flange->frame, section.along), flange->frame.normal);
                 core::Profile outline = flange->flat.front();
+                takeSlits(outline.outer);
                 for (core::Point2& p : outline.outer.points) {
                     p.y += flange->from;
                 }
@@ -3176,6 +3219,143 @@ std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFacto
     return flat.isNull() ? std::nullopt : std::optional<Shape>(flat);
 }
 
+std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::map<std::string, double>& params) {
+    std::vector<CornerMitre> changed;
+    const auto value = [](const std::map<std::string, double>& from, const char* key, double fallback) {
+        const auto found = from.find(key);
+        return found == from.end() ? fallback : found->second;
+    };
+    const auto square = [&](const std::map<std::string, double>& wall) {
+        return wall.count(kParamEdgeAx) != 0 && value(wall, kParamParent, 0.0) == 0.0 &&
+               value(wall, kParamChainEnd, 0.0) == 0.0 && std::abs(value(wall, kParamAngle, 90.0) - 90.0) < 1e-6 &&
+               value(wall, kParamPosition, 0.0) == 0.0;
+    };
+    if (!square(params)) {
+        return changed;
+    }
+    const core::Feature* base = nullptr;
+    for (const core::Feature& feature : document.features()) {
+        if (feature.type == core::FeatureType::BaseFlange && document.isActive(feature.id)) {
+            base = &feature;
+            break;
+        }
+    }
+    if (base == nullptr) {
+        return changed;
+    }
+    const std::vector<core::FeatureId> drawn = sketchesOf(*base);
+    const core::Feature* outline = drawn.empty() ? nullptr : document.find(drawn.front());
+    if (outline == nullptr || !outline->sketch) {
+        return changed;
+    }
+    const double thickness = param(*base, kParamThickness, 0.0);
+    const auto takenUp = [&](const std::map<std::string, double>& wall) {
+        core::EdgeFlangeParams bend;
+        bend.thickness = thickness;
+        bend.radius = value(wall, kParamRadius, thickness);
+        bend.kFactor = param(*base, kParamKFactor, 0.44);
+        bend.height = value(wall, kParamHeight, 0.0);
+        bend.angle = 90.0;
+        const auto section = core::edgeFlangeSection(bend);
+        return std::max(section ? section->allowance : 0.0, bend.radius + thickness);
+    };
+    const auto same = [](const core::Point2& p, double x, double y) {
+        return std::abs(p.x - x) < 1e-6 && std::abs(p.y - y) < 1e-6;
+    };
+    // Which side of an outline a wall stands on, and whether its 'a' is where the side starts.
+    const auto sideOf = [&](const core::Loop& outer, const std::map<std::string, double>& wall, bool& forward) {
+        const std::size_t sides = outer.points.size();
+        const double ax = value(wall, kParamEdgeAx, 0.0), ay = value(wall, kParamEdgeAy, 0.0);
+        const double bx = value(wall, kParamEdgeBx, 0.0), by = value(wall, kParamEdgeBy, 0.0);
+        for (std::size_t i = 0; i < sides; ++i) {
+            const core::Point2& p = outer.points[i];
+            const core::Point2& q = outer.points[(i + 1) % sides];
+            if (same(p, ax, ay) && same(q, bx, by)) {
+                forward = true;
+                return i;
+            }
+            if (same(p, bx, by) && same(q, ax, ay)) {
+                forward = false;
+                return i;
+            }
+        }
+        return sides;
+    };
+    for (const core::Profile& profile : core::findProfiles(*outline->sketch)) {
+        const core::Loop& outer = profile.outer;
+        const std::size_t sides = outer.points.size();
+        bool forward = true;
+        const std::size_t index = sides < 3 || outer.isCircle ? sides : sideOf(outer, params, forward);
+        if (index >= sides) {
+            continue;
+        }
+        const auto straight = [&](std::size_t side) { return side >= outer.edges.size() || !outer.edges[side].isArc; };
+        const core::Point2& p = outer.points[index];
+        const core::Point2& q = outer.points[(index + 1) % sides];
+        const double length = std::hypot(q.x - p.x, q.y - p.y);
+        if (length < 1e-9 || !straight(index)) {
+            continue;
+        }
+        for (const bool atStart : {true, false}) {
+            const std::size_t next = atStart ? (index + sides - 1) % sides : (index + 1) % sides;
+            if (!straight(next)) {
+                continue;
+            }
+            // An inner corner: the next side looks along this one, towards it.
+            const core::Point2 out = core::plateEdgeOutward(outer, next);
+            const double turn = (out.x * (q.x - p.x) + out.y * (q.y - p.y)) / length;
+            if (atStart ? turn < 1.0 - 1e-6 : turn > -1.0 + 1e-6) {
+                continue;
+            }
+            // Gaps are counted the way the outline runs, whichever way the wall's edge was given.
+            const char* mine = atStart ? kParamStart : kParamEnd;
+            const char* mySlant = atStart ? kParamMitreStart : kParamMitreEnd;
+            if (std::abs(value(params, mine, 0.0)) > 1e-9 || std::abs(value(params, mySlant, 0.0)) > 1e-9) {
+                continue;
+            }
+            for (const core::Feature& other : document.features()) {
+                if (other.type != core::FeatureType::EdgeFlange || !document.isActive(other.id) || !square(other.params)) {
+                    continue;
+                }
+                bool otherForward = true;
+                if (sideOf(outer, other.params, otherForward) != next) {
+                    continue;
+                }
+                // The corner is where the side before this one ends, or where the one after it starts.
+                const bool cornerAtItsStart = !atStart;
+                const char* its = cornerAtItsStart ? kParamStart : kParamEnd;
+                const char* itsSlant = cornerAtItsStart ? kParamMitreStart : kParamMitreEnd;
+                if (std::abs(value(other.params, its, 0.0)) > 1e-9 || std::abs(value(other.params, itsSlant, 0.0)) > 1e-9) {
+                    continue;
+                }
+                // A little more than the bend takes up, so that the two mitres stand apart in the
+                // flat sheet and there is a cut between them, not a line they share.
+                const double apart = std::max(0.2, thickness / 2.0);
+                const double gap =
+                    std::ceil((std::max(takenUp(params), takenUp(other.params)) + apart) * 100.0 - 1e-6) / 100.0;
+                params[mine] = gap;
+                params[mySlant] = 45.0;
+                CornerMitre fix;
+                fix.wall = other.id;
+                fix.params = other.params;
+                for (const CornerMitre& earlier : changed) {
+                    if (earlier.wall == other.id) {
+                        fix.params = earlier.params;
+                    }
+                }
+                fix.params[its] = gap;
+                fix.params[itsSlant] = 45.0;
+                changed.erase(std::remove_if(changed.begin(), changed.end(),
+                                             [&](const CornerMitre& earlier) { return earlier.wall == other.id; }),
+                              changed.end());
+                changed.push_back(std::move(fix));
+                break;
+            }
+        }
+    }
+    return changed;
+}
+
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
     std::vector<SheetEdge> edges;
     Flange made;
@@ -3386,6 +3566,9 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
             }
             for (const core::Profile& profile : made.flat) {
                 drawing.outlines.push_back(profile.outer);
+                for (const auto& slit : takeSlits(drawing.outlines.back())) {
+                    drawing.rips.push_back(slit);
+                }
                 drawing.outlines.insert(drawing.outlines.end(), profile.holes.begin(), profile.holes.end());
             }
             for (const core::Loop& cut : cutsOnFlat(document, made, 0, asDrawn, drawing.missed)) {
@@ -3475,6 +3658,9 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
         }
         if (!made.flat.empty() && !drawing.outlines.empty()) {
             drawing.outlines.front() = made.flat.front().outer;
+            for (const auto& slit : takeSlits(drawing.outlines.front())) {
+                drawing.rips.push_back(slit);
+            }
         }
         for (core::Loop loop : cutsOnFlat(document, made, 0, asDrawn, drawing.missed)) {
             // From heights above the sketch plane to the drawing, which starts at the edge of the sheet.

@@ -6948,6 +6948,7 @@ void MainWindow::addEdgeFlange(bool hem) {
         }
     }
     FeatureId lastId = 0;
+    int mitredCorners = 0;
     for (const Picked& one : picked) {
         const double length = std::sqrt((one.edge.b[0] - one.edge.a[0]) * (one.edge.b[0] - one.edge.a[0]) +
                                         (one.edge.b[1] - one.edge.a[1]) * (one.edge.b[1] - one.edge.a[1]) +
@@ -6987,6 +6988,14 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamCloseCorners,
                                                  !hem && closeCorners->isChecked() ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
+        // In an inner corner of the plate this wall and the one on the next side give way to each other.
+        if (!hem) {
+            for (ctrl3d::geom::CornerMitre& fix : ctrl3d::geom::mitreInnerCorners(m_document, params)) {
+                m_history.execute(m_document,
+                                  std::make_unique<ctrl3d::core::SetParamsCommand>(fix.wall, std::move(fix.params)));
+                ++mitredCorners;
+            }
+        }
         // A hem is an edge flange folded right back; it is named for what it is.
         std::string name;
         if (hem) {
@@ -7046,6 +7055,10 @@ void MainWindow::addEdgeFlange(bool hem) {
     hideContextBar();
     refreshAll(false);
     selectFeature(lastId, false);
+    if (mitredCorners > 0) {
+        statusBar()->showMessage(tr("In the inner corner of the plate both walls got a gap and a 45° mitre, so that "
+                                    "they can be cut from one sheet."), 12000);
+    }
 }
 
 // Sketched bend: a plate bent along the line of a sketch.
