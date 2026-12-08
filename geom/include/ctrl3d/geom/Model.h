@@ -243,7 +243,8 @@ struct SheetEdge {
 };
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
 
-// Two square walls on the sides of an inner corner of the plate need the same piece of the sheet.
+// Two walls on the sides of an inner corner of the plate (square or slanted, hems, set into the
+// plate or not) need the same piece of the sheet.
 // For a wall about to be added with 'params' (an edge of the plate by its ends): where it would
 // share such a corner with a wall already there, both get a gap at the corner a little longer than
 // the bend takes up and a 45 degree mitre, so that the two lie side by side along the diagonal in
