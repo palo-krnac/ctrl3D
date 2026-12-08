@@ -839,6 +839,48 @@ public:
         return blend(shape, edges, distance, true);
     }
 
+    Shape cupOf(const Shape& solid, const std::array<double, 3>& point, const std::array<double, 3>& normal,
+                double thickness) override {
+        if (solid.isNull() || thickness <= 0.0) {
+            return {};
+        }
+        try {
+            const TopoDS_Shape& occ = unwrap(solid);
+            const gp_Pnt through(point[0], point[1], point[2]);
+            const gp_Dir square(normal[0], normal[1], normal[2]);
+            TopTools_ListOfShape open;
+            for (TopExp_Explorer it(occ, TopAbs_FACE); it.More(); it.Next()) {
+                const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
+                if (surface.GetType() == GeomAbs_Plane && surface.Plane().Distance(through) < 1e-6 &&
+                    surface.Plane().Axis().Direction().IsParallel(square, 1e-9)) {
+                    open.Append(it.Current());
+                }
+            }
+            if (open.IsEmpty()) {
+                return {};
+            }
+            for (const GeomAbs_JoinType join : {GeomAbs_Intersection, GeomAbs_Arc}) {
+                try {
+                    BRepOffsetAPI_MakeThickSolid maker;
+                    maker.MakeThickSolidByJoin(occ, open, thickness, 1e-6, BRepOffset_Skin, Standard_False,
+                                               Standard_False, join);
+                    maker.Build();
+                    if (maker.IsDone() && !maker.Shape().IsNull()) {
+                        GProp_GProps mass;
+                        BRepGProp::VolumeProperties(maker.Shape(), mass);
+                        if (mass.Mass() > 1e-9) {
+                            return wrap(maker.Shape());
+                        }
+                    }
+                } catch (const Standard_Failure&) {
+                }
+            }
+            return {};
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
     Shape shell(const Shape& shape, const std::vector<int>& faces, double thickness,
                 bool outward) override {
         if (shape.isNull() || faces.empty() || thickness <= 0.0) {

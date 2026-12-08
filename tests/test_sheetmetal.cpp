@@ -1988,3 +1988,53 @@ TEST_CASE("Gussets stiffen the bend of a wall and are marked in the flat sheet",
     REQUIRE(sheet);
     CHECK(sheet->drawing.forms.size() == 3);
 }
+
+TEST_CASE("A form with an edge radius is a rounded dimple of the same sheet", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto pressed = [&](double radius, bool round) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}};
+        doc.addFeature(plate);
+        Feature drawn = round ? Feature{} : sketchOf({{30, 20}, {70, 20}, {70, 40}, {30, 40}}, true);
+        if (round) {
+            drawn.type = FeatureType::Sketch;
+            drawn.sketch = Sketch{};
+            drawn.sketch->circles.push_back({{50.0, 30.0}, 10.0});
+        }
+        const FeatureId shapeId = doc.addFeature(drawn);
+        Feature form;
+        form.type = FeatureType::Form;
+        form.sketches = {shapeId};
+        form.params = {{"depth", 5.0}};
+        if (radius > 0.0) {
+            form.params["radius"] = radius;
+        }
+        doc.addFeature(form);
+        return doc;
+    };
+    for (const bool round : {true, false}) {
+        const auto sharp = ctrl3d::geom::buildModel(*kernel, pressed(0.0, round));
+        const auto soft = ctrl3d::geom::buildModel(*kernel, pressed(2.0, round));
+        REQUIRE(sharp.errors.empty());
+        REQUIRE(soft.errors.empty());
+        // Rounding takes a little off the corners of the bottom, and no more than that.
+        const double less = kernel->volume(sharp.shape) - kernel->volume(soft.shape);
+        CHECK(less > 0.0);
+        CHECK(less < 0.2 * (kernel->volume(sharp.shape) - 100.0 * 60.0 * 2.0 + 1.0) + 150.0);
+        // Still one closed body with the form marked in the flat sheet.
+        CHECK(kernel->properties(soft.shape).volume == Approx(kernel->volume(soft.shape)));
+        const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, pressed(2.0, round));
+        REQUIRE(sheet);
+        CHECK(sheet->drawing.forms.size() == 1);
+        CHECK(sheet->drawing.outlines.size() == 1);
+    }
+    // As deep as it is round leaves no wall: refused.
+    CHECK(ctrl3d::geom::buildModel(*kernel, pressed(5.0, true)).errors.size() == 1);
+}
