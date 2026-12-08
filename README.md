@@ -148,6 +148,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Lemy dookola.** Dva lemy zahnuté na tú istú stranu by v rohu platne ležali na sebe. Lem pridaný vedľa lemu dostane spolu s ním úkos 45°, takže sa v rohu stretnú po uhlopriečke.
 
+**Pole prelisov a žalúzií.** Prelis aj žalúzia sa dajú opakovať lineárnym a kruhovým poľom a zrkadlením, aj spolu s otvormi. V rozvine a DXF je každá inštancia vyznačená na vrstve FORM.
+
 **Zaoblený prelis.** Prelis (Form) má v paneli Parametre polomer hrán: dno prechádza do stien oblúkom, zvnútra daným polomerom a zvonka o hrúbku väčším. Polomer musí byť menší ako hĺbka.
 
 **Výstuhy cez ohyb.** Stena na hrane má v paneli Parametre počet výstuh, ich šírku a hĺbku: prelisy cez ohyb, rovnomerne rozložené po dĺžke steny. V rozvine a v DXF sú vyznačené na vrstve FORM, tvar plechu nemenia.

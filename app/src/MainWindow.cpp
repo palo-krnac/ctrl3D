@@ -8019,6 +8019,7 @@ void MainWindow::repeatFeatures(FeatureType type) {
             case FeatureType::Hole:
             case FeatureType::Sweep:
             case FeatureType::Loft:
+            case FeatureType::Form:
                 sources.push_back(id);
                 names << displayName(*feature);
                 break;

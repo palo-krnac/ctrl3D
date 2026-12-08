@@ -386,10 +386,11 @@ struct Server::Impl {
                     case FeatureType::Hole:
                     case FeatureType::Sweep:
                     case FeatureType::Loft:
+                    case FeatureType::Form:
                         break;
                     default:
                         throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: only "
-                                        "extrudes, cuts, revolves and patterns can");
+                                        "extrudes, cuts, revolves, forms and patterns can");
                 }
                 sources.push_back(id);
             }
