@@ -2300,7 +2300,48 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     const double end = start + way * reach;
                     return kernel.extrude({what}, frame, std::min(start, end), std::max(start, end));
                 };
-                const Shape pocket = between(inner, depth);
+                // Rounded: the bottom of the pocket meets its walls in a radius, inside and out.
+                const double rounding = param(feature, kParamRadius, 0.0);
+                if (rounding > depth - 1e-6) {
+                    done = false;
+                    why = "the edge radius must be smaller than the depth";
+                    break;
+                }
+                const auto roundedAt = [&](const Shape& tool, double reach, double radius) {
+                    if (rounding <= 1e-9 || tool.isNull()) {
+                        return tool;
+                    }
+                    const std::array<double, 3> origin = frame.point({0.0, 0.0}, start + way * reach);
+                    const Mesh mesh = kernel.tessellate(tool);
+                    std::vector<int> rim;
+                    for (std::size_t i = 0; i < mesh.edges.size(); ++i) {
+                        bool there = mesh.edges[i].size() >= 3;
+                        for (std::size_t k = 0; there && k + 2 < mesh.edges[i].size(); k += 3) {
+                            const std::array<double, 3> off = {mesh.edges[i][k] - origin[0], mesh.edges[i][k + 1] - origin[1],
+                                                               mesh.edges[i][k + 2] - origin[2]};
+                            there = std::abs(dot3(off, frame.normal)) < 1e-6;
+                        }
+                        if (there) {
+                            rim.push_back(static_cast<int>(i));
+                        }
+                    }
+                    return rim.empty() ? Shape{} : kernel.fillet(tool, rim, radius);
+                };
+                const Shape pocket = roundedAt(between(inner, depth), depth, rounding);
+                if (rounding > 1e-9) {
+                    // Its walls: one thickness outside the rounded pocket all round.
+                    const Shape walls = pocket.isNull() ? Shape{}
+                                                        : kernel.cupOf(pocket, frame.point({0.0, 0.0}, start), frame.normal, thickness);
+                    const Shape open = pocket.isNull() ? Shape{} : kernel.cut(result.shape, pocket);
+                    const Shape pressed = walls.isNull() || open.isNull() ? Shape{} : kernel.fuse(open, walls);
+                    if (pressed.isNull()) {
+                        done = false;
+                        why = "the edge radius is too large for this outline";
+                        break;
+                    }
+                    result.shape = pressed;
+                    continue;
+                }
                 const Shape block = between(outer, depth + thickness);
                 const Shape cup = pocket.isNull() || block.isNull() ? Shape{} : kernel.cut(block, pocket);
                 const Shape opened = pocket.isNull() ? Shape{} : kernel.cut(result.shape, pocket);
