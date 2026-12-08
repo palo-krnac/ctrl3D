@@ -2552,3 +2552,36 @@ TEST_CASE("A pattern of pressed shapes repeats them in the body and marks them i
     CHECK(sheet->drawing.missed == 0);
     CHECK_FALSE(sheet->drawing.partial);
 }
+
+TEST_CASE("A pattern of a pattern of pressed shapes marks every one of them", "[sheetmetal]") {
+    Document doc = plateWithWall();
+    const FeatureId dimple = withFeature(doc, FeatureType::Form, {{10, 8}, {18, 8}, {18, 16}, {10, 16}}, {{"depth", 3.0}});
+    Feature row;
+    row.type = FeatureType::LinearPattern;
+    row.sources = {dimple};
+    row.params = {{"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}, {"count", 3.0}, {"spacing", 15.0}};
+    const FeatureId rowId = doc.addFeature(row);
+    Feature rows;
+    rows.type = FeatureType::LinearPattern;
+    rows.sources = {rowId};
+    rows.params = {{"dirX", 0.0}, {"dirY", 1.0}, {"dirZ", 0.0}, {"count", 2.0}, {"spacing", 20.0}};
+    doc.addFeature(rows);
+    // The shape, the two more of the row, and the two the second pattern makes of those.
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->forms.size() == 5);
+    CHECK(drawing->missed == 0);
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document single = plateWithWall();
+    withFeature(single, FeatureType::Form, {{10, 8}, {18, 8}, {18, 16}, {10, 16}}, {{"depth", 3.0}});
+    const double plain = kernel->volume(ctrl3d::geom::buildModel(*kernel, plateWithWall()).shape);
+    const double each = kernel->volume(ctrl3d::geom::buildModel(*kernel, single).shape) - plain;
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(built.errors.empty());
+    // As many in the body as are marked.
+    CHECK(kernel->volume(built.shape) - plain == Approx(5.0 * each).epsilon(1e-6));
+}
