@@ -1188,6 +1188,9 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
             after = true;
             continue;
         }
+        if (param(feature, core::kParamOnFlat, 0.0) != 0.0) {
+            continue;  // made on the flat sheet itself: not something to lay out
+        }
         // A cut meets the plate as it was bent when the cut was made.
         if (after && feature.type == core::FeatureType::SketchedBend && document.isActive(feature.id)) {
             for (const Flange::Bend& bend : flange.bends) {
@@ -1472,6 +1475,7 @@ struct BuildState {
     BuildResult result;
     std::map<core::FeatureId, std::vector<BuildTool>> tools;
     std::optional<Flange> flange;
+    bool flatShown = false;  // an active flat pattern has rolled the sheet out
 };
 
 long long fileStamp(const std::string& path) {
@@ -1539,6 +1543,10 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
         return moved != result.sketches.end() ? moved->second : *owner.sketch;
     };
 
+    bool hasFlatPattern = false;
+    for (const core::Feature& feature : document.features()) {
+        hasFlatPattern = hasFlatPattern || feature.type == core::FeatureType::FlatPattern;
+    }
     for (const core::Feature& feature : document.features()) {
         if (stopBefore != 0 && feature.id == stopBefore) {
             break;
@@ -1576,6 +1584,15 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
         const auto fail = [&](const std::string& reason) {
             result.errors.push_back(feature.name + ": " + reason);
         };
+        if (feature.type == core::FeatureType::FlatPattern) {
+            state.flatShown = true;
+        } else if (!state.flatShown && param(feature, core::kParamOnFlat, 0.0) != 0.0) {
+            // Made on the flat sheet: not there while the sheet is bent.
+            if (!hasFlatPattern && feature.type != core::FeatureType::Sketch) {
+                fail("it was made on the flat sheet, and the flat pattern is no longer in the tree");
+            }
+            continue;
+        }
 
         if (feature.type == core::FeatureType::Sketch) {
             // A sketch drawn on the body, or dimensioned from it, goes where
@@ -3278,7 +3295,63 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
     return refuse("the part has no base flange");
 }
 
+namespace {
+std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& document, std::string* error);
+}
+
 std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error) {
+    std::optional<FlatSheet> sheet = sheetAsBent(kernel, document, error);
+    if (!sheet || !kernel.isExact()) {
+        return sheet;
+    }
+    // What was made on the flat sheet itself (a cut drawn on the flat pattern): the outline is
+    // that of the flat body with it.
+    int made = 0;
+    core::Document flat = document;
+    for (const core::Feature& feature : document.features()) {
+        if (feature.type == core::FeatureType::FlatPattern) {
+            flat.setSuppressed(feature.id, false);
+        } else if (feature.type != core::FeatureType::Sketch && document.isActive(feature.id) &&
+                   param(feature, core::kParamOnFlat, 0.0) != 0.0) {
+            ++made;
+        }
+    }
+    if (made == 0) {
+        return sheet;
+    }
+    const BuildResult built = buildModel(kernel, flat);
+    std::string why;
+    const auto face = built.shape.isNull() ? std::nullopt : kernel.unfoldSheet(built.shape, 0.44, why, true);
+    if (!face || face->drawing.outlines.empty() ||
+        std::abs(std::abs(dot3(face->frame.normal, sheet->frame.normal)) - 1.0) > 1e-9) {
+        sheet->drawing.missed += made;
+        return sheet;
+    }
+    const core::SketchFrame& from = face->frame;
+    const core::SketchFrame& to = sheet->frame;
+    const core::Point2 o = to.project(from.point({0.0, 0.0}));
+    const core::Point2 ex = to.project(from.point({1.0, 0.0}));
+    const core::Point2 ey = to.project(from.point({0.0, 1.0}));
+    const bool mirrored = (ex.x - o.x) * (ey.y - o.y) - (ex.y - o.y) * (ey.x - o.x) < 0.0;
+    sheet->drawing.outlines.clear();
+    for (core::Loop loop : face->drawing.outlines) {
+        loop.center = to.project(from.point(loop.center));
+        for (core::Point2& p : loop.points) {
+            p = to.project(from.point(p));
+        }
+        for (core::LoopEdge& edge : loop.edges) {
+            if (edge.isArc) {
+                edge.center = to.project(from.point(edge.center));
+                edge.counterClockwise = edge.counterClockwise != mirrored;
+            }
+        }
+        sheet->drawing.outlines.push_back(std::move(loop));
+    }
+    return sheet;
+}
+
+namespace {
+std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& document, std::string* error) {
     std::string reason;
     // The part without its FlatPattern features: bent.
     const auto bentBody = [&] {
@@ -3380,6 +3453,7 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
     sheet.fromBody = true;
     return sheet;
 }
+}  // namespace
 
 bool sameSolid(Kernel& kernel, const core::Document& part, const std::string& brepPath) {
     const BuildResult built = buildModel(kernel, part);

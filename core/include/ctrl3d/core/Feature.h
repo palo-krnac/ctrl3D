@@ -41,6 +41,11 @@ enum class FeatureType {
     Import,
 };
 
+// Marks a feature made on the sheet while it was shown rolled out flat (a cut drawn on the
+// flat pattern, say): it follows the FlatPattern feature in the tree and exists only while the
+// sheet is flat.
+inline constexpr const char* kParamOnFlat = "onFlat";
+
 // English base name of a feature type, used for automatic names ("Extrude1").
 std::string_view toString(FeatureType type);
 

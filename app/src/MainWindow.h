@@ -153,6 +153,7 @@ private:
     void addSketchedBend(bool jog = false);
     void addForm();
     void toggleFlatPattern();
+    bool sheetShownFlat() const;
     void addStructuralMember();
     void showCutList();
     bool askMember(std::map<std::string, double>& params);
