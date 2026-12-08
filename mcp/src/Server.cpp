@@ -1558,7 +1558,11 @@ struct Server::Impl {
             "Cuts and holes made square through a flat face of the bent sheet are laid out "
             "with it; 'missedCuts' counts those that cross a bend and are left out; 'partial' true says a part "
             "of the body is not sheet of this thickness (a boss, a block beside the sheet) and is not in the flat pattern.",
-            objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
+            objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}},
+                          {"from_body",
+                           {{"type", "boolean"},
+                            {"description", "Unfold the built body with the kernel instead of laying the sheet out from "
+                                            "its features: a second way to the same drawing, for checking"}}}},
                          {"path"}),
             [this](const json& args) {
                 if (!args.contains("path") || !args["path"].is_string() ||
@@ -1567,7 +1571,8 @@ struct Server::Impl {
                 }
                 const std::string path = args["path"].get<std::string>();
                 std::string error;
-                const auto sheet = geom::flatSheetOf(*kernel, document, &error);
+                const bool fromBody = args.contains("from_body") && args["from_body"].is_boolean() && args["from_body"].get<bool>();
+                const auto sheet = geom::flatSheetOf(*kernel, document, &error, fromBody);
                 if (!sheet) {
                     throw ToolError("There is no flat pattern to export: " + error);
                 }
@@ -1590,7 +1595,8 @@ struct Server::Impl {
                             {"bendList", bendList},
                             {"overlapping", drawing->overlapping},
                             {"missedCuts", drawing->missed},
-                            {"partial", drawing->partial}};
+                            {"partial", drawing->partial},
+                            {"fromBody", sheet->fromBody}};
             });
 
         add("structural_member",
