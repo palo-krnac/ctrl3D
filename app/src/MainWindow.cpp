@@ -3100,6 +3100,9 @@ void MainWindow::updateProperties() {
                 if (drawing->missed > 0) {
                     note(tr("Cuts that could not be laid out flat: %1").arg(drawing->missed));
                 }
+                if (drawing->partial) {
+                    note(tr("A part of the body is not sheet of this thickness and is not in the flat sheet."));
+                }
                 if (drawing->overlapping) {
                     note(tr("The flat sheet overlaps itself: it cannot be cut from one piece."));
                 }
@@ -7372,6 +7375,9 @@ void MainWindow::exportFlatPattern() {
         message += QStringLiteral(" ") +
                    tr("Cuts left out: %1 (they cross a bend or are not square through a flat face).")
                        .arg(drawing->missed);
+    }
+    if (ok && drawing->partial) {
+        message += QStringLiteral(" ") + tr("A part of the body is not sheet of this thickness and is not in the flat sheet.");
     }
     statusBar()->showMessage(message, 12000);
 }

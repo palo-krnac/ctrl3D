@@ -1538,7 +1538,8 @@ struct Server::Impl {
             "'bendList' returns the same. 'slits' counts the straight cuts added on CUT where a wall set flush "
             "with a side ends beside sheet that stays flat. 'overlapping' is true when the flat sheet lies over itself. "
             "Cuts and holes made square through a flat face of the bent sheet are laid out "
-            "with it; 'missedCuts' counts those that cross a bend and are left out.",
+            "with it; 'missedCuts' counts those that cross a bend and are left out; 'partial' true says a part "
+            "of the body is not sheet of this thickness (a boss, a block beside the sheet) and is not in the flat pattern.",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
                          {"path"}),
             [this](const json& args) {
@@ -1570,7 +1571,8 @@ struct Server::Impl {
                             {"forms", drawing->forms.size()},
                             {"bendList", bendList},
                             {"overlapping", drawing->overlapping},
-                            {"missedCuts", drawing->missed}};
+                            {"missedCuts", drawing->missed},
+                            {"partial", drawing->partial}};
             });
 
         add("structural_member",

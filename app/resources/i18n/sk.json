@@ -859,5 +859,6 @@
  "Gusset depth:": "Hĺbka výstuhy:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Výstužné prelisy cez ohyb, rovnomerne rozložené po dĺžke steny.",
  "Edge radius:": "Polomer hrán:",
- "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najprv kliknite na rovnú vonkajšiu hranu platne, potom na %1. So Shiftom sa dá vybrať viac hrán naraz."
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najprv kliknite na rovnú vonkajšiu hranu platne, potom na %1. So Shiftom sa dá vybrať viac hrán naraz.",
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Časť telesa nie je plech tejto hrúbky a v rozvine nie je."
 }
