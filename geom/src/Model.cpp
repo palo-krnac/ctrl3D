@@ -1316,7 +1316,13 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
         // What changes the body in a way the sheet's own book-keeping does not follow (a
         // pattern of holes, rounded corners, a boss): the flat sheet drawn from it would
         // silently lack it, so it counts as not laid out and the body itself is unfolded.
-        if (!forms && after && document.isActive(feature.id)) {
+        // A pattern of nothing but pressed shapes leaves the flat sheet as it is.
+        bool onlyPressed = !feature.sources.empty();
+        for (const core::FeatureId sourceId : feature.sources) {
+            const core::Feature* source = document.find(sourceId);
+            onlyPressed = onlyPressed && source != nullptr && source->type == core::FeatureType::Form;
+        }
+        if (!forms && after && document.isActive(feature.id) && !onlyPressed) {
             switch (feature.type) {
                 case core::FeatureType::Extrude:
                 case core::FeatureType::Revolve:
@@ -1340,10 +1346,12 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
             }
         }
         const bool hole = !forms && feature.type == core::FeatureType::Hole;
-        if (!after || !document.isActive(feature.id) ||
-            (forms ? feature.type != core::FeatureType::Form : feature.type != core::FeatureType::Cut && !hole)) {
-            continue;
-        }
+        // A pattern or mirror of shapes pressed into the sheet: each of them again where an
+        // instance lies. (Of cuts it is the body that shows them: counted as missed above.)
+        const bool repeats = feature.type == core::FeatureType::LinearPattern ||
+                             feature.type == core::FeatureType::CircularPattern ||
+                             feature.type == core::FeatureType::Mirror;
+        const auto layOut = [&](const core::Feature& feature, const core::Transform* copy) {
         // What is pressed into the sheet lies on its face: it reaches no deeper than the sheet.
         const bool through = !forms && param(feature, kParamThrough, 0.0) != 0.0;
         const double depth = forms ? thickness : param(feature, kParamDepth, 0.0);
@@ -1353,7 +1361,19 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                 continue;
             }
             const core::Sketch& sketch = sketchOf(*sketchFeature);
-            const core::SketchFrame cut = core::frameOf(sketch);
+            core::SketchFrame cut = core::frameOf(sketch);
+            if (copy != nullptr) {
+                // An instance of a pattern: the same sketch, where the instance lies.
+                const std::array<double, 3> origin = copy->apply(cut.origin);
+                const std::array<double, 3> alongX = copy->apply(add3(cut.origin, cut.x, 1.0));
+                const std::array<double, 3> alongY = copy->apply(add3(cut.origin, cut.y, 1.0));
+                const auto moved = core::makeFrame(origin, {alongX[0] - origin[0], alongX[1] - origin[1], alongX[2] - origin[2]},
+                                                   {alongY[0] - origin[0], alongY[1] - origin[1], alongY[2] - origin[2]});
+                if (!moved) {
+                    continue;
+                }
+                cut = *moved;
+            }
             std::vector<core::Loop> loops;
             if (hole) {
                 for (const core::SketchCircle& circle : sketch.circles) {
@@ -1572,6 +1592,29 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
             }
             missed += static_cast<int>(std::count(placed.begin(), placed.end(), false));
         }
+        };
+        if (forms && repeats) {
+            if (after && document.isActive(feature.id)) {
+                std::string unused;
+                const std::vector<core::Transform> placements = patternPlacements(feature, unused);
+                for (const core::FeatureId sourceId : feature.sources) {
+                    const core::Feature* source = document.find(sourceId);
+                    if (source == nullptr || source->type != core::FeatureType::Form || !document.isActive(sourceId)) {
+                        continue;
+                    }
+                    for (const core::Transform& placement : placements) {
+                        layOut(*source, &placement);
+                    }
+                }
+            }
+            continue;
+        }
+        if (!after || !document.isActive(feature.id) ||
+            (forms ? feature.type != core::FeatureType::Form : feature.type != core::FeatureType::Cut && !hole)) {
+            continue;
+        }
+        layOut(feature, nullptr);
+
     }
     return flat;
 }
@@ -2327,6 +2370,12 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     for (const Shape* part : {&ramp, &near, &far}) {
                         whole = whole.isNull() || part->isNull() ? Shape{} : kernel.fuse(whole, *part);
                     }
+                    if (!whole.isNull()) {
+                        tools[feature.id].push_back({hole, true});
+                        for (const Shape* part : {&ramp, &near, &far}) {
+                            tools[feature.id].push_back({*part, false});
+                        }
+                    }
                     if (whole.isNull()) {
                         done = false;
                         why = "the kernel could not press the louver into the sheet";
@@ -2398,6 +2447,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                         why = "the edge radius is too large for this outline";
                         break;
                     }
+                    tools[feature.id].push_back({pocket, true});
+                    tools[feature.id].push_back({walls, false});
                     result.shape = pressed;
                     continue;
                 }
@@ -2410,6 +2461,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     why = "the kernel could not press the shape into the sheet";
                     break;
                 }
+                tools[feature.id].push_back({pocket, true});
+                tools[feature.id].push_back({cup, false});
                 result.shape = whole;
             }
             if (!done) {
@@ -2868,6 +2921,9 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 if (source == nullptr) {
                     fail("a feature it repeats no longer exists");
                     complete = false;
+                } else if (source->type == core::FeatureType::Form && !document.isActive(sourceId)) {
+                    // A pressed shape that is switched off is not repeated either: so is the
+                    // sheet built when it is unfolded, with nothing pressed into it.
                 } else if (found == tools.end() || found->second.empty()) {
                     fail("'" + source->name + "' cannot be repeated: it is suppressed, failed, comes "
                          "later in the tree, or is not an extrude, cut, revolve or pattern");
@@ -2876,7 +2932,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     repeated.insert(repeated.end(), found->second.begin(), found->second.end());
                 }
             }
-            if (!complete) {
+            if (!complete || repeated.empty()) {
                 continue;
             }
             // Many instances that all take away, or all add: in one operation, which is far

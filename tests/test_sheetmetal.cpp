@@ -2494,3 +2494,61 @@ TEST_CASE("In an inner corner hems, slanted walls and walls set into the plate g
         CHECK(sheet->drawing.bendCount() == 2);
     }
 }
+
+TEST_CASE("A pattern of pressed shapes repeats them in the body and marks them in the flat sheet", "[sheetmetal]") {
+    Document doc = plateWithWall();
+    const FeatureId louver = withFeature(doc, FeatureType::Form, {{15, 8}, {45, 8}, {45, 14}, {15, 14}},
+                                         {{"depth", 4.0}, {"louver", 1.0}});
+    Document single = doc;
+    Feature row;
+    row.type = FeatureType::LinearPattern;
+    row.sources = {louver};
+    row.params = {{"dirX", 0.0}, {"dirY", 1.0}, {"dirZ", 0.0}, {"count", 4.0}, {"spacing", 12.0}};
+    const FeatureId rowId = doc.addFeature(row);
+
+    // The flat sheet keeps its outline; each louver is marked where it is pressed.
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    const auto one = ctrl3d::geom::flatPatternOf(single);
+    REQUIRE(drawing);
+    REQUIRE(one);
+    CHECK(one->forms.size() == 1);
+    REQUIRE(drawing->forms.size() == 4);
+    CHECK(drawing->missed == 0);
+    CHECK(drawing->outlines.size() == 1);
+    // The marks are the first one moved on by the spacing each time.
+    for (std::size_t i = 1; i < 4; ++i) {
+        const double dx = drawing->forms[i].points[0].x - drawing->forms[0].points[0].x;
+        const double dy = drawing->forms[i].points[0].y - drawing->forms[0].points[0].y;
+        CHECK(std::hypot(dx, dy) == Approx(12.0 * i));
+    }
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto plain = ctrl3d::geom::buildModel(*kernel, plateWithWall());
+    const auto once = ctrl3d::geom::buildModel(*kernel, single);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(built.errors.empty());
+    const double each = kernel->volume(once.shape) - kernel->volume(plain.shape);
+    CHECK(each > 0.0);
+    CHECK(kernel->volume(built.shape) - kernel->volume(plain.shape) == Approx(4.0 * each).epsilon(1e-6));
+
+    // With holes repeated beside them the body is unfolded, without what is pressed into it:
+    // the holes are in the drawing and the marks stay.
+    const FeatureId hole = withFeature(doc, FeatureType::Cut, {{60, 8}, {66, 8}, {66, 14}, {60, 14}}, {{"depth", 5.0}, {"through", 1.0}});
+    auto params = doc.find(rowId)->params;
+    doc.removeFeature(rowId);
+    Feature both;
+    both.type = FeatureType::LinearPattern;
+    both.sources = {louver, hole};
+    both.params = params;
+    doc.addFeature(both);
+    CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.empty());
+    const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(sheet);
+    CHECK(sheet->drawing.outlines.size() == 5);
+    CHECK(sheet->drawing.forms.size() == 4);
+    CHECK(sheet->drawing.missed == 0);
+    CHECK_FALSE(sheet->drawing.partial);
+}
