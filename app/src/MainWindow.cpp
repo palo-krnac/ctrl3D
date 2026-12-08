@@ -3041,6 +3041,10 @@ void MainWindow::updateProperties() {
             }
             flagRow(tr("Close corners to neighbouring walls"), ctrl3d::geom::kParamCloseCorners);
             note(tr("A negative gap makes it longer than its edge."));
+            if (paramOr(*feature, ctrl3d::geom::kParamCornerStart, 0.0) != 0.0 ||
+                paramOr(*feature, ctrl3d::geom::kParamCornerEnd, 0.0) != 0.0) {
+                note(tr("In an inner corner of the plate the gap is never less than the bend takes up."));
+            }
             break;
         case FeatureType::Form:
             numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 5.0);

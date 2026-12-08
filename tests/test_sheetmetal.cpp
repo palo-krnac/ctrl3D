@@ -2585,3 +2585,54 @@ TEST_CASE("A pattern of a pattern of pressed shapes marks every one of them", "[
     // As many in the body as are marked.
     CHECK(kernel->volume(built.shape) - plain == Approx(5.0 * each).epsilon(1e-6));
 }
+
+TEST_CASE("The gap in an inner corner follows the bend when the sheet is made thicker", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 40}, {60, 40}, {60, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 1.0}};
+    const FeatureId plateId = doc.addFeature(plate);
+    Feature first;
+    first.type = FeatureType::EdgeFlange;
+    first.params = {{"ax", 120.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 40.0}, {"height", 15.0}, {"radius", 1.0}};
+    const FeatureId firstId = doc.addFeature(first);
+    std::map<std::string, double> second = {{"ax", 60.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 80.0}, {"height", 15.0}, {"radius", 1.0}};
+    const auto fixes = ctrl3d::geom::mitreInnerCorners(doc, second);
+    REQUIRE(fixes.size() == 1);
+    CHECK(second.at("cornerStart") == Approx(1.0));
+    CHECK(fixes[0].params.at("cornerEnd") == Approx(1.0));
+    doc.setParams(firstId, fixes[0].params);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = second;
+    const FeatureId secondId = doc.addFeature(wall);
+    const double asSet = second.at("start");
+
+    // Three times as thick, and a bend three times as wide: the gaps as they were set are too short now.
+    doc.setParams(plateId, {{"thickness", 3.0}});
+    for (const FeatureId id : {firstId, secondId}) {
+        auto params = doc.find(id)->params;
+        params["radius"] = 3.0;
+        doc.setParams(id, params);
+    }
+    CHECK(doc.find(secondId)->params.at("start") == Approx(asSet));
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK_FALSE(drawing->overlapping);
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (kernel->isExact()) {
+        CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.empty());
+    }
+    // Without the marks the same change brings the two walls into each other.
+    for (const FeatureId id : {firstId, secondId}) {
+        auto params = doc.find(id)->params;
+        params.erase("cornerStart");
+        params.erase("cornerEnd");
+        doc.setParams(id, params);
+    }
+    const auto stale = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(stale);
+    CHECK(stale->overlapping);
+}
