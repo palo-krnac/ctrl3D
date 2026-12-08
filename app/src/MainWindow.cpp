@@ -2124,6 +2124,10 @@ void MainWindow::updateSketchView() {
         }
         const bool isActive = feature.id == m_activeSketch;
         const bool highlight = isSelected(feature.id) || contains(ofSelected, feature.id);
+        // Drawn on the flat sheet: not shown on the bent one, where it would hang in the air.
+        if (!isActive && !highlight && feature.params.count(ctrl3d::core::kParamOnFlat) != 0 && !sheetShownFlat()) {
+            continue;
+        }
         // A sketch that already made a feature stays out of the way until it
         // or its feature is chosen in the tree.
         if (!isActive && !highlight && contains(consumed, feature.id)) {
@@ -2491,6 +2495,7 @@ void MainWindow::refreshTree() {
         }
     }
 
+    const bool flatNow = sheetShownFlat();
     const auto fill = [&](QTreeWidgetItem* item, const Feature& feature) {
         QString text = displayName(feature);
         if (feature.id == m_activeSketch) {
@@ -2531,6 +2536,11 @@ void MainWindow::refreshTree() {
             font.setStrikeOut(feature.suppressed);
             item->setFont(0, font);
             item->setForeground(0, Theme::disabled());
+        } else if (feature.params.count(ctrl3d::core::kParamOnFlat) != 0) {
+            item->setToolTip(0, tr("Made on the flat sheet: it is there only while the sheet is shown flat."));
+            if (!flatNow) {
+                item->setForeground(0, Theme::disabled());
+            }
         }
         m_items[feature.id] = item;
     };
@@ -7231,6 +7241,15 @@ void MainWindow::addForm() {
 }
 
 // Flat pattern: the sheet rolled out, and back.
+bool MainWindow::sheetShownFlat() const {
+    for (const Feature& feature : m_document.features()) {
+        if (feature.type == FeatureType::FlatPattern && m_document.isActive(feature.id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void MainWindow::toggleFlatPattern() {
     if (isAssembly() || m_activeSketch != 0) {
         return;

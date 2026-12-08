@@ -1474,7 +1474,11 @@ struct Server::Impl {
             "bent again ('flat' false). A part without a base flange (an imported STEP body, say) is "
             "unfolded from its shape when it is one sheet of even thickness bent along straight lines "
             "with a radius; 'k_factor' (0.44 by default) then places its neutral layer. Adds a FlatPattern feature at the end of the tree the "
-            "first time and suppresses or unsuppresses it afterwards. Cuts and holes made "
+            "first time and suppresses or unsuppresses it afterwards. What is added while the sheet is "
+            "flat (a cut drawn on the flat sheet, rounded corners) is made on the flat sheet: it comes "
+            "after the FlatPattern in the tree with the parameter 'onFlat', is in the exported flat "
+            "pattern and is not there while the sheet is bent; walls and bends added then still "
+            "belong to the bent part. Cuts and holes made "
             "square through a flat face are unfolded with the sheet. Undoable.",
             objectSchema({{"flat", {{"type", "boolean"}}}, {"k_factor", {{"type", "number"}}}}),
             [this](const json& args) {

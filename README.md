@@ -144,6 +144,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Vzory, zaoblenia a iné prvky na plechu.** Lineárne a kruhové pole otvorov, zrkadlenie, zaoblené alebo zrazené rohy platne a ďalšie prvky pridané na plech sa do rozvinu a DXF dostanú všetky: program vtedy rozvíja hotové telo, nie len to, čo si o plechu eviduje. Platí aj pre rovnú platňu bez ohybov (predný panel s poľom otvorov).
 
+**Výrez na rozvine.** Čo pridáš, kým je plech zobrazený rozvinutý (výrez nakreslený na rozvine, zaoblenie rohov, pole otvorov), urobí sa na rozvinutom plechu: v strome je za rozvinom, je v DXF pre laser a na ohnutom diele nie je (v strome je vtedy sivé). Steny a ohyby pridané v rozvinutom stave patria ďalej ohnutému dielu.
+
 **Výrez cez ohyb.** Výrez, ktorý zasahuje z platne cez ohyb do steny (drážka, okno v rohu), sa v rozvine rozvinie spolu s ohybom: je taký dlhý, koľko plechu naozaj zobral, nie koľko meria nakreslený. Program vtedy rozvíja hotové ohnuté telo, takže to platí pre vlastné aj importované diely.
 
 **Krabica jedným krokom.** Ak klikneš **Príruba na hrane** bez vybranej hrany, program ponúkne postaviť steny na všetkých rovných stranách platne naraz. Pole **Vrátený okraj** pridá na koniec každej steny okraj otočený dovnútra; kde sa susedné steny stretnú v pravom rohu, okraje sa zrežú na 45°. Každá stena a každý okraj je v strome samostatný prvok, takže sa dajú jednotlivo upraviť.

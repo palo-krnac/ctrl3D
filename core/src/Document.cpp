@@ -419,8 +419,26 @@ FeatureId Document::addFeature(Feature feature) {
     }
 
     const FeatureId id = feature.id;
-    m_features.insert(m_features.begin() + static_cast<std::ptrdiff_t>(m_rollback),
-                      std::move(feature));
+    // With a flat pattern in the tree: what is made while the sheet is shown flat is made on
+    // the flat sheet and follows the flat pattern; everything else belongs to the bent part and
+    // goes before it, so that the flat pattern unfolds it too.
+    std::size_t at = m_rollback;
+    if (feature.type != FeatureType::FlatPattern) {
+        for (std::size_t i = m_baseCount; i < m_rollback; ++i) {
+            if (m_features[i].type != FeatureType::FlatPattern) {
+                continue;
+            }
+            const bool sheet = feature.type == FeatureType::BaseFlange || feature.type == FeatureType::EdgeFlange ||
+                               feature.type == FeatureType::SketchedBend || feature.type == FeatureType::Form;
+            if (m_features[i].suppressed || sheet) {
+                at = i;
+            } else {
+                feature.params[kParamOnFlat] = 1.0;
+            }
+            break;
+        }
+    }
+    m_features.insert(m_features.begin() + static_cast<std::ptrdiff_t>(at), std::move(feature));
     ++m_rollback;
     m_modified = true;
     return id;
@@ -495,6 +513,17 @@ bool Document::restore(std::vector<Feature> features) {
             feature.sketch.reset();
         }
         m_features.push_back(std::move(feature));
+    }
+    // A file from before features could be made on the flat sheet: what follows its flat
+    // pattern was made on the bent part, and goes before it.
+    for (std::size_t i = m_baseCount; i < m_features.size(); ++i) {
+        if (m_features[i].type == FeatureType::FlatPattern) {
+            std::stable_partition(m_features.begin() + static_cast<std::ptrdiff_t>(i), m_features.end(),
+                                  [](const Feature& f) {
+                                      return f.type != FeatureType::FlatPattern && f.params.count(kParamOnFlat) == 0;
+                                  });
+            break;
+        }
     }
     m_rollback = m_features.size();
     m_modified = false;

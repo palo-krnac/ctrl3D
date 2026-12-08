@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: výrez na rozvine.** Čo sa pridá na rozvinutom plechu (výrez, zaoblenie rohov, pole), ostáva na rozvine: je v DXF a na ohnutom diele nie je. Doteraz taký výrez v DXF chýbal a po ohnutí potichu zmizol alebo rezal na nesprávnom mieste.
+- **Plechy: stena pridaná po rozvinutí.** Stena alebo otvor pridané po tom, čo bol plech raz rozvinutý a znova ohnutý, sa rozvinú tiež; doteraz ostala taká stena v rozvine ohnutá.
 - **Rýchlosť: polia otvorov.** Pole s mnohými inštanciami sa robí jednou operáciou namiesto jednej za každú inštanciu. Pole 153 otvorov na plechovej krabici: 5,3 s → 0,9 s; rozvin toho istého dielu 9,8 s → 1,3 s.
 - **Oprava rozvinu: vzory a zaoblenia.** Pole otvorov (lineárne, kruhové, zrkadlenie) a zaoblené rohy platne v rozvine a DXF chýbali: z poľa ôsmich otvorov bol v DXF jeden a program na to neupozornil. Teraz sú v rozvine všetky, aj na rovnej platni bez ohybov.
 - **Oprava:** dlhšie poznámky v paneli Parametre boli orezané (bolo vidno len časť textu).

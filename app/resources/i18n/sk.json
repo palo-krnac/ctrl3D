@@ -854,5 +854,6 @@
  "Adds a second wall of this height on the end of each wall, turned inwards. Where walls on neighbouring sides of the plate meet at a square corner, the lips are mitred at 45°. 0 adds none.": "Pridá na koniec každej steny druhú stenu tejto výšky, otočenú dovnútra. Kde sa steny na susedných stranách platne stretnú v pravom rohu, okraje sa zrežú na 45°. 0 nepridá nič.",
  "Return lip:": "Vrátený okraj:",
  "Bend deduction of a 90° bend with an inside radius equal to the thickness. Changing it sets the K-factor.": "Skrátenie ohybu pri ohybe 90° s vnútorným polomerom rovným hrúbke. Zmena nastaví K-faktor.",
- "Bend deduction (90°, R = t):": "Skrátenie ohybu (90°, R = t):"
+ "Bend deduction (90°, R = t):": "Skrátenie ohybu (90°, R = t):",
+ "Made on the flat sheet: it is there only while the sheet is shown flat.": "Vytvorené na rozvinutom plechu: je tu len vtedy, keď je plech zobrazený rozvinutý."
 }
