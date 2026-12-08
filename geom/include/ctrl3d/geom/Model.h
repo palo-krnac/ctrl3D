@@ -131,6 +131,10 @@ inline constexpr const char* kParamRelief = "relief";
 // Gussets of an edge flange: stiffening ribs pressed across its bend, 'gussets' of them spread
 // evenly along the wall, each 'gussetWidth' wide and reaching 'gussetDepth' from the inside
 // corner of the bend along the plate and up the wall.
+// Set on an end of a wall that shares an inner corner of the plate with another wall: the gap
+// there is never less than its bend takes up, whatever the thickness and radius become later.
+inline constexpr const char* kParamCornerStart = "cornerStart";
+inline constexpr const char* kParamCornerEnd = "cornerEnd";
 inline constexpr const char* kParamGussets = "gussets";
 inline constexpr const char* kParamGussetWidth = "gussetWidth";
 inline constexpr const char* kParamGussetDepth = "gussetDepth";

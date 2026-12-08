@@ -919,6 +919,15 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     // Gaps at the ends; a negative gap makes the wall longer than its edge.
     double start = param(edge, kParamStart, 0.0);
     double end = param(edge, kParamEnd, 0.0);
+    // In an inner corner of the plate shared with another wall the gap follows the bend: a
+    // thicker sheet or a larger radius set later does not bring the two walls into each other.
+    const double clearOfCorner = std::max(section->allowance, params.radius + t) + std::max(0.2, t / 2.0);
+    if (param(edge, kParamCornerStart, 0.0) != 0.0) {
+        start = std::max(start, clearOfCorner);
+    }
+    if (param(edge, kParamCornerEnd, 0.0) != 0.0) {
+        end = std::max(end, clearOfCorner);
+    }
     // Set into the plate, so that its outer or its inner face is flush with the side.
     const int position = static_cast<int>(param(edge, kParamPosition, 0.0));
     double inset = 0.0;
@@ -3492,6 +3501,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                     std::ceil((std::max(takenUp(params), takenUp(other.params)) + apart) * 100.0 - 1e-6) / 100.0;
                 if (!hem) {
                     params[mine] = gap;
+                    params[atStart ? kParamCornerStart : kParamCornerEnd] = 1.0;
                 }
                 params[mySlant] = 45.0;
                 CornerMitre fix;
@@ -3505,6 +3515,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                 }
                 if (!hem) {
                     fix.params[its] = gap;
+                    fix.params[cornerAtItsStart ? kParamCornerStart : kParamCornerEnd] = 1.0;
                 }
                 fix.params[itsSlant] = 45.0;
                 changed.erase(std::remove_if(changed.begin(), changed.end(),
