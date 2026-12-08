@@ -859,5 +859,6 @@
  "Gusset depth:": "Profondità nervatura:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Nervature di rinforzo impresse attraverso la piega, distribuite uniformemente lungo la parete.",
  "Edge radius:": "Raggio degli spigoli:",
- "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Fare prima clic su un bordo esterno rettilineo della piastra, poi su %1. Con Maiusc si possono scegliere più bordi insieme."
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Fare prima clic su un bordo esterno rettilineo della piastra, poi su %1. Con Maiusc si possono scegliere più bordi insieme.",
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Una parte del corpo non è lamiera di questo spessore e non è nello sviluppo."
 }

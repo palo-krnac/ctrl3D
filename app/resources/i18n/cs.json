@@ -859,5 +859,6 @@
  "Gusset depth:": "Hloubka výztuhy:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Výztužné prolisy přes ohyb, rovnoměrně rozložené po délce stěny.",
  "Edge radius:": "Poloměr hran:",
- "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Nejprve klikněte na rovnou vnější hranu desky, potom na %1. Se Shiftem lze vybrat více hran najednou."
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Nejprve klikněte na rovnou vnější hranu desky, potom na %1. Se Shiftem lze vybrat více hran najednou.",
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Část tělesa není plech této tloušťky a v rozvinu není."
 }

@@ -859,5 +859,6 @@
  "Gusset depth:": "Profundidad del refuerzo:",
  "Stiffening ribs pressed across the bend, spread evenly along the wall.": "Nervios de refuerzo estampados a través del pliegue, repartidos uniformemente a lo largo de la pared.",
  "Edge radius:": "Radio de aristas:",
- "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Haga clic primero en una arista exterior recta de la placa y luego en %1. Con Mayús se pueden elegir varias aristas a la vez."
+ "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Haga clic primero en una arista exterior recta de la placa y luego en %1. Con Mayús se pueden elegir varias aristas a la vez.",
+ "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Una parte del cuerpo no es chapa de este espesor y no está en el desarrollo."
 }
