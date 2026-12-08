@@ -3242,10 +3242,10 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
         const auto found = from.find(key);
         return found == from.end() ? fallback : found->second;
     };
-    const auto square = [&](const std::map<std::string, double>& wall) {
+    // A wall on a side of the plate, whatever its angle and wherever it stands on the side.
+    const auto onSide = [&](const std::map<std::string, double>& wall) {
         return wall.count(kParamEdgeAx) != 0 && value(wall, kParamParent, 0.0) == 0.0 &&
-               value(wall, kParamChainEnd, 0.0) == 0.0 && std::abs(value(wall, kParamAngle, 90.0) - 90.0) < 1e-6 &&
-               value(wall, kParamPosition, 0.0) == 0.0;
+               value(wall, kParamChainEnd, 0.0) == 0.0;
     };
     // A hem on a side of the plate, and which way it is folded.
     const auto folded = [&](const std::map<std::string, double>& wall) {
@@ -3256,10 +3256,10 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
         return (value(a, kParamReverse, 0.0) != 0.0) == (value(b, kParamReverse, 0.0) != 0.0) &&
                value(a, kParamSide, 0.0) == value(b, kParamSide, 0.0);
     };
-    const bool hem = folded(params);
-    if (!hem && !square(params)) {
+    if (!onSide(params)) {
         return changed;
     }
+    const bool isHem = folded(params);
     const core::Feature* base = nullptr;
     for (const core::Feature& feature : document.features()) {
         if (feature.type == core::FeatureType::BaseFlange && document.isActive(feature.id)) {
@@ -3282,7 +3282,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
         bend.radius = value(wall, kParamRadius, thickness);
         bend.kFactor = param(*base, kParamKFactor, 0.44);
         bend.height = value(wall, kParamHeight, 0.0);
-        bend.angle = 90.0;
+        bend.angle = value(wall, kParamAngle, 90.0);
         const auto section = core::edgeFlangeSection(bend);
         return std::max(section ? section->allowance : 0.0, bend.radius + thickness);
     };
@@ -3332,8 +3332,11 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
             // outer one, where it looks away.
             const core::Point2 out = core::plateEdgeOutward(outer, next);
             const double turn = (out.x * (q.x - p.x) + out.y * (q.y - p.y)) / length;
+            // In an inner corner any two walls need the same sheet; in an outer one only hems meet.
             const double inner = atStart ? 1.0 : -1.0;
-            if (std::abs(turn - (hem ? -inner : inner)) > 1e-6) {
+            const bool innerCorner = std::abs(turn - inner) < 1e-6;
+            const bool hem = !innerCorner && isHem && std::abs(turn + inner) < 1e-6;
+            if (!innerCorner && !hem) {
                 continue;
             }
             // Gaps are counted the way the outline runs, whichever way the wall's edge was given.
@@ -3344,7 +3347,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
             }
             for (const core::Feature& other : document.features()) {
                 if (other.type != core::FeatureType::EdgeFlange || !document.isActive(other.id) ||
-                    (hem ? !folded(other.params) || !sameWay(params, other.params) : !square(other.params))) {
+                    (hem ? !folded(other.params) || !sameWay(params, other.params) : !onSide(other.params))) {
                     continue;
                 }
                 bool otherForward = true;
