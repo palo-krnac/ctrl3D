@@ -878,5 +878,13 @@
  "Inside radius of the bend:": "Innenradius der Biegung:",
  "Bend deduction at 90°:": "Biegeverkürzung bei 90°:",
  "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "Die Biegeverkürzung ist der Betrag, um den das abgewickelte Blech kürzer ist als die Summe der beiden Außenmaße eines um 90° gebogenen Teils.",
- "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Diese Biegeverkürzung ergibt für diese Dicke und diesen Radius einen K-Faktor außerhalb von 0 bis 1: Werte prüfen."
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Diese Biegeverkürzung ergibt für diese Dicke und diesen Radius einen K-Faktor außerhalb von 0 bis 1: Werte prüfen.",
+ "Forming tool": "Umformwerkzeug",
+ "Own outline: draw it on the face": "Eigener Umriss: auf die Fläche zeichnen",
+ "Round dimple": "Runde Prägung",
+ "Oblong bead": "Längliche Sicke",
+ "Tool:": "Werkzeug:",
+ "Width or diameter:": "Breite oder Durchmesser:",
+ "Turned by (°):": "Gedreht um (°):",
+ "The length of the tool must be more than its width.": "Die Länge des Werkzeugs muss größer sein als seine Breite."
 }

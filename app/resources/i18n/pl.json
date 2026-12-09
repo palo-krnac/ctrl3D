@@ -878,5 +878,13 @@
  "Inside radius of the bend:": "Promień wewnętrzny gięcia:",
  "Bend deduction at 90°:": "Potrącenie na gięcie przy 90°:",
  "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "Potrącenie na gięcie to wartość, o którą rozwinięta blacha jest krótsza od sumy dwóch długości zewnętrznych elementu zagiętego pod kątem 90°.",
- "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "To potrącenie daje dla tej grubości i promienia współczynnik K poza zakresem 0 do 1: sprawdź wartości."
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "To potrącenie daje dla tej grubości i promienia współczynnik K poza zakresem 0 do 1: sprawdź wartości.",
+ "Forming tool": "Narzędzie formujące",
+ "Own outline: draw it on the face": "Własny obrys: narysuj na powierzchni",
+ "Round dimple": "Okrągłe przetłoczenie",
+ "Oblong bead": "Podłużne przetłoczenie",
+ "Tool:": "Narzędzie:",
+ "Width or diameter:": "Szerokość lub średnica:",
+ "Turned by (°):": "Obrót (°):",
+ "The length of the tool must be more than its width.": "Długość narzędzia musi być większa od jego szerokości."
 }

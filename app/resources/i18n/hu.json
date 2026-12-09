@@ -878,5 +878,13 @@
  "Inside radius of the bend:": "A hajlítás belső sugara:",
  "Bend deduction at 90°:": "Hajlítási levonás 90°-nál:",
  "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "A hajlítási levonás az, amennyivel a kiterített lemez rövidebb a 90°-ban hajlított darab két külső hosszának összegénél.",
- "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Ez a hajlítási levonás ennél a vastagságnál és sugárnál 0 és 1 közötti tartományon kívüli K-tényezőt ad: ellenőrizd az értékeket."
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Ez a hajlítási levonás ennél a vastagságnál és sugárnál 0 és 1 közötti tartományon kívüli K-tényezőt ad: ellenőrizd az értékeket.",
+ "Forming tool": "Alakító szerszám",
+ "Own outline: draw it on the face": "Saját körvonal: rajzold a lapra",
+ "Round dimple": "Kerek benyomás",
+ "Oblong bead": "Hosszúkás borda",
+ "Tool:": "Szerszám:",
+ "Width or diameter:": "Szélesség vagy átmérő:",
+ "Turned by (°):": "Elforgatás (°):",
+ "The length of the tool must be more than its width.": "A szerszám hosszának nagyobbnak kell lennie a szélességénél."
 }

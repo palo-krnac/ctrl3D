@@ -209,7 +209,13 @@ MainWindow::MainWindow(QWidget* parent)
             QTimer::singleShot(0, this, [this, hem] { addEdgeFlange(hem); });
             return;
         }
-        if (!isAssembly() && m_sheetPick >= 3 && m_sheetPick <= 5 && m_viewport->selectedFacePlane()) {
+        if (!isAssembly() && m_sheetPick == 5 && m_viewport->selectedFacePlane()) {
+            // The face a form goes on: the form's own dialog offers a ready tool or an own outline.
+            endSheetGuide();
+            QTimer::singleShot(0, this, [this] { addForm(); });
+            return;
+        }
+        if (!isAssembly() && m_sheetPick >= 3 && m_sheetPick <= 4 && m_viewport->selectedFacePlane()) {
             // The face the bend line or the form goes on: a sketch on it, ready to be drawn in.
             const int after = m_sheetPick == 5 ? 3 : m_sheetPick == 4 ? 2 : 1;
             endSheetGuide();
@@ -7526,6 +7532,11 @@ void MainWindow::addForm() {
     if (base != nullptr && !closed && m_activeSketch == 0) {
         // No outline to press yet: led to it. On the face that is chosen, or on the one clicked next.
         if (m_viewport->selectedFacePlane()) {
+            // A ready tool set down where the face was clicked, or an outline of one's own.
+            const int placed = placeFormingTool(paramOr(*base, ctrl3d::geom::kParamThickness, 2.0));
+            if (placed != 1) {
+                return;  // set down, or given up
+            }
             toggleSketch();
             if (m_activeSketch != 0) {
                 m_bendAfterSketch = 3;
@@ -7599,6 +7610,136 @@ void MainWindow::addForm() {
     const FeatureId featureId = added->featureId();
     refreshAll(true);
     selectFeature(featureId, false);
+}
+
+// The forming tools kept ready: a round dimple, a louver, an oblong bead. Asked for with their
+// sizes and set down on the chosen face where it was clicked. 0 when given up, 1 when an
+// outline of one's own is to be drawn instead, 2 when a tool was set down.
+int MainWindow::placeFormingTool(double sheet) {
+    const auto face = m_viewport->selectedFacePlane();
+    if (!face) {
+        return 1;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Forming tool"));
+    auto* form = new QFormLayout(&dialog);
+    auto* tool = new QComboBox(&dialog);
+    tool->addItem(tr("Own outline: draw it on the face"), 0);
+    tool->addItem(tr("Round dimple"), 1);
+    tool->addItem(tr("Louver"), 2);
+    tool->addItem(tr("Oblong bead"), 3);
+    tool->setCurrentIndex(std::max(0, tool->findData(QSettings().value(QStringLiteral("sheet/formTool"), 0).toInt())));
+    form->addRow(tr("Tool:"), tool);
+    const auto spin = [&](const char* key, double fallback) {
+        auto* box = new LengthSpin(&dialog);
+        box->setRange(0.1, 10000.0);
+        box->setValue(QSettings().value(QString::fromLatin1(key), fallback).toDouble());
+        return box;
+    };
+    auto* length = spin("sheet/formToolLength", 30.0);
+    auto* width = spin("sheet/formToolWidth", 10.0);
+    auto* depth = spin("sheet/formDepth", 2.0 * sheet);
+    auto* turned = new QDoubleSpinBox(&dialog);
+    turned->setRange(-360.0, 360.0);
+    turned->setDecimals(1);
+    form->addRow(tr("Length:"), length);
+    form->addRow(tr("Width or diameter:"), width);
+    form->addRow(tr("Depth:"), depth);
+    form->addRow(tr("Turned by (°):"), turned);
+    auto* towards = new QCheckBox(tr("Towards the sketched face"), &dialog);
+    form->addRow(towards);
+    const auto shown = [&] {
+        const int which = tool->currentData().toInt();
+        form->setRowVisible(length, which >= 2);
+        form->setRowVisible(width, which >= 1);
+        form->setRowVisible(depth, which >= 1);
+        form->setRowVisible(turned, which >= 2);
+        form->setRowVisible(towards, which >= 1);
+        dialog.adjustSize();
+    };
+    shown();
+    connect(tool, &QComboBox::currentIndexChanged, &dialog, shown);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return 0;
+    }
+    const int which = tool->currentData().toInt();
+    QSettings().setValue(QStringLiteral("sheet/formTool"), which);
+    if (which == 0) {
+        return 1;
+    }
+    QSettings().setValue(QStringLiteral("sheet/formToolLength"), length->value());
+    QSettings().setValue(QStringLiteral("sheet/formToolWidth"), width->value());
+    QSettings().setValue(QStringLiteral("sheet/formDepth"), depth->value());
+    if (which >= 2 && length->value() <= width->value() + 1e-6) {
+        statusBar()->showMessage(tr("The length of the tool must be more than its width."), 8000);
+        return 0;
+    }
+    // Its outline, drawn on the face about the point that was clicked.
+    Sketch outline = *face;
+    outline.supportFace = m_viewport->selectedFace();
+    const ctrl3d::core::SketchFrame frame = ctrl3d::core::frameOf(outline);
+    const QVector3D clicked = m_viewport->pickedPoint();
+    const ctrl3d::core::Point2 centre = frame.project({clicked.x(), clicked.y(), clicked.z()});
+    const double angle = turned->value() * std::acos(-1.0) / 180.0;
+    const auto at = [&](double along, double across) {
+        return ctrl3d::core::Point2{centre.x + along * std::cos(angle) - across * std::sin(angle),
+                                    centre.y + along * std::sin(angle) + across * std::cos(angle)};
+    };
+    const double half = length->value() / 2.0, side = width->value() / 2.0;
+    const auto line = [&](const ctrl3d::core::Point2& a, const ctrl3d::core::Point2& b) {
+        ctrl3d::core::SketchLine made;
+        made.a = a;
+        made.b = b;
+        outline.lines.push_back(made);
+    };
+    if (which == 1) {
+        outline.circles.push_back({centre, side});
+    } else if (which == 2) {
+        line(at(-half, -side), at(half, -side));
+        line(at(half, -side), at(half, side));
+        line(at(half, side), at(-half, side));
+        line(at(-half, side), at(-half, -side));
+    } else {
+        // Two straight sides and a half circle at each end.
+        const double straight = half - side;
+        line(at(-straight, -side), at(straight, -side));
+        outline.arcs.push_back({at(straight, 0.0), at(straight, -side), at(straight, side)});
+        line(at(straight, side), at(-straight, side));
+        outline.arcs.push_back({at(-straight, 0.0), at(-straight, side), at(-straight, -side)});
+    }
+    auto drawn = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Sketch, "",
+                                                                   std::map<std::string, double>{}, outline);
+    ctrl3d::core::AddFeatureCommand* sketch = drawn.get();
+    if (!m_history.execute(m_document, std::move(drawn))) {
+        return 0;
+    }
+    std::map<std::string, double> params = {{ctrl3d::geom::kParamDepth, depth->value()},
+                                            {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0},
+                                            {ctrl3d::geom::kParamLouver, which == 2 ? 1.0 : 0.0}};
+    if (which != 2) {
+        // A dimple and a bead are rounded where bottom and walls meet, as a tool leaves them.
+        params[ctrl3d::geom::kParamRadius] = std::min({depth->value() * 0.45, side * 0.6, 2.0 * sheet});
+    }
+    std::string name;
+    if (which == 2) {
+        int count = 0;
+        for (const Feature& feature : m_document.features()) {
+            count += feature.name.rfind("Louver", 0) == 0 ? 1 : 0;
+        }
+        name = "Louver" + std::to_string(count + 1);
+    }
+    auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
+    command->setSketches({sketch->featureId()});
+    ctrl3d::core::AddFeatureCommand* added = command.get();
+    m_history.execute(m_document, std::move(command));
+    const FeatureId featureId = added->featureId();
+    refreshAll(true);
+    selectFeature(featureId, false);
+    return 2;
 }
 
 // Flat pattern: the sheet rolled out, and back.
