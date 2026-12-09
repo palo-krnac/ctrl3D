@@ -478,6 +478,12 @@ struct BendWork {
     core::SketchFrame section;      // where the bend's own section is drawn
     core::Loop outline;
     double from = 0.0, to = 0.0;    // how far along the line the bend runs
+    // A side of the plate that crosses the bend at a slant: how much further along the line the
+    // bend ends for each unit across it, at 'from' and at 'to' (which are where the line itself
+    // meets the sides).
+    double fromSlope = 0.0, toSlope = 0.0;
+    double radius = 0.0, thickness = 0.0, angle = 0.0;
+    std::array<double, 3> centre{}, axis{}, start{};  // the bend's axis, and from where it turns
 };
 
 // Works out a bend along the line of 'sketch' on a plate, records it, moves
@@ -517,12 +523,13 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     // the line, so that the bend is a plain strip.
     std::optional<std::size_t> which;
     double low = 0.0, high = 0.0, areaTowards = 0.0, areaAway = 0.0;
+    double lowSlope = 0.0, highSlope = 0.0;  // of the two sides: along the line for each unit across it
     for (std::size_t i = 0; i < flange.plate.size() && !which; ++i) {
         const core::Loop& outer = flange.plate[i].outer;
         if (outer.isCircle) {
             continue;
         }
-        std::vector<double> crossings;
+        std::vector<double> crossings, slopes;
         bool clean = true;
         const std::size_t count = outer.points.size();
         for (std::size_t k = 0; k < count; ++k) {
@@ -534,17 +541,26 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
                 continue;  // clear of the bend
             }
             const bool arc = k < outer.edges.size() && outer.edges[k].isArc;
-            const double slant = std::abs((q.x - p.x) * run.x + (q.y - p.y) * run.y);
-            if (arc || slant > 1e-6 || std::min(dp, dq) > -bend.half + 1e-9 || std::max(dp, dq) < bend.half - 1e-9) {
+            if (arc || std::min(dp, dq) > -bend.half + 1e-9 || std::max(dp, dq) < bend.half - 1e-9) {
                 clean = false;
                 break;
             }
-            crossings.push_back((p.x - bend.at.x) * run.x + (p.y - bend.at.y) * run.y);
+            // Where the side meets the line, and how it slants across the bend.
+            const double rp = (p.x - bend.at.x) * run.x + (p.y - bend.at.y) * run.y;
+            const double rq = (q.x - bend.at.x) * run.x + (q.y - bend.at.y) * run.y;
+            crossings.push_back(rp + (rq - rp) * dp / (dp - dq));
+            slopes.push_back((rq - rp) / (dq - dp));
         }
         if (clean && crossings.size() == 2) {
             which = i;
             low = std::min(crossings[0], crossings[1]);
             high = std::max(crossings[0], crossings[1]);
+            lowSlope = crossings[0] <= crossings[1] ? slopes[0] : slopes[1];
+            highSlope = crossings[0] <= crossings[1] ? slopes[1] : slopes[0];
+            // The two sides must not meet inside the bend.
+            if (high - low - std::abs(highSlope - lowSlope) * bend.half < 1e-6) {
+                return refuse("the plate is too narrow where the line crosses it");
+            }
             // How much of the plate lies to either side: the outline cut off at the line.
             const std::vector<core::Point2> polygon = core::outline(outer);
             std::vector<core::Point2> beyond;
@@ -576,7 +592,7 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
             areaAway = std::abs(whole) - areaTowards;
         } else if (!clean || !crossings.empty()) {
             return refuse("the line must cross the whole plate, and where it does the plate's sides must be "
-                          "straight and square to it");
+                          "straight");
         }
     }
     if (!which) {
@@ -606,6 +622,7 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
         std::swap(low, high);
         low = -low;
         high = -high;
+        std::swap(lowSlope, highSlope);  // along and across both turn round: the slants stay as they are
     }
     for (const auto& [wallId, end] : flange.ends) {
         (void)wallId;
@@ -654,6 +671,17 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     const double sense = (axis[0] * in3(along)[0] + axis[1] * in3(along)[1] + axis[2] * in3(along)[2]) > 0.0 ? 1.0 : -1.0;
     work.from = std::min(low * sense, high * sense);
     work.to = std::max(low * sense, high * sense);
+    work.fromSlope = (low * sense <= high * sense ? lowSlope : highSlope) * sense;
+    work.toSlope = (low * sense <= high * sense ? highSlope : lowSlope) * sense;
+    if ((std::abs(work.fromSlope) > 1e-9 || std::abs(work.toSlope) > 1e-9) && radius < 0.01) {
+        return refuse("a bend across slanted sides needs a radius");
+    }
+    work.radius = radius;
+    work.thickness = t;
+    work.angle = angle;
+    work.centre = centre;
+    work.axis = section->normal;
+    work.start = {-rise[0], -rise[1], -rise[2]};
     const double turned = -pi / 2.0 + angle;
     const core::Point2 out{std::cos(turned), std::sin(turned)};
     work.outline.points = {{0.0, -t},
@@ -2564,7 +2592,33 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             const Shape moving = notMoving.isNull() ? Shape{} : kernel.cut(result.shape, notMoving);
             core::Profile profile;
             profile.outer = work->outline;
-            Shape bend = kernel.extrude({profile}, work->section, work->from, work->to);
+            // Sides that cross the bend at a slant end it in helicoids: the bend is made longer
+            // and cut off at them.
+            const double allowance = 2.0 * work->half;
+            const bool slanted = std::abs(work->fromSlope) > 1e-9 || std::abs(work->toSlope) > 1e-9;
+            const double longer = slanted ? (std::abs(work->fromSlope) + std::abs(work->toSlope)) * allowance + 1.0 : 0.0;
+            Shape bend = kernel.extrude({profile}, work->section, work->from - longer, work->to + longer);
+            if (slanted && !bend.isNull()) {
+                const double reach = (work->radius + work->thickness) * 1.5 + 1.0;
+                for (const bool atFrom : {true, false}) {
+                    const double slope = atFrom ? work->fromSlope : work->toSlope;
+                    const double at = atFrom ? work->from : work->to;
+                    if (std::abs(slope) > 1e-9) {
+                        bend = bend.isNull() ? bend
+                                             : kernel.cutAtHelicoid(bend, work->centre, work->axis, work->start, work->radius / 2.0, reach,
+                                                                    work->angle, at - slope * work->half,
+                                                                    at + slope * work->half, atFrom);
+                    } else if (!bend.isNull()) {
+                        // A square end: cut off flat.
+                        core::Profile over;
+                        const double wide = reach * 4.0;
+                        over.outer.points = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
+                        const Shape off = kernel.extrude({over}, work->section, atFrom ? at - longer - 1.0 : at,
+                                                         atFrom ? at : at + longer + 1.0);
+                        bend = off.isNull() ? off : kernel.cut(bend, off);
+                    }
+                }
+            }
             if (!bend.isNull()) {
                 bend = kernel.transformed(bend, work->before);
             }
