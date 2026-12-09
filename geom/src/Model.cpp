@@ -249,6 +249,16 @@ struct Flange {
     // What cuts and holes made since have taken out of the plate, in its sketch: a bend along
     // a line goes round them like round the openings of the outline itself.
     std::vector<core::Loop> cutOpenings;
+    // The same on request, for a wall that looks for a round opening to stand on: what the cuts
+    // and holes before a given feature took out. Lent by whoever lays the walls out.
+    std::function<std::vector<core::Loop>(core::FeatureId)> openingsBefore;
+    // Round openings made by cuts that a collar was since drawn up from: flat, the opening is
+    // smaller by what the collar is made of.
+    struct Collar {
+        core::Point2 centre;
+        double radius = 0.0, flat = 0.0;
+    };
+    std::vector<Collar> collars;
     int walls = 0;
     // An edge a wall can stand on, in the part and in the flat sheet.
     struct Edge {
@@ -469,6 +479,9 @@ void plateHeights(const core::Feature& feature, const core::Sketch& sketch, Flan
     const double outward = sketch.flipped ? -1.0 : 1.0;
     const bool flip = param(feature, kParamFlip, 0.0) != 0.0;
     made.from = (flip ? -outward : outward) > 0.0 ? 0.0 : -thickness;
+    if (param(feature, kParamSymmetric, 0.0) != 0.0) {
+        made.from = -thickness / 2.0;  // half to either side of the sketch, like a plate extruded so
+    }
     made.to = made.from + thickness;
 }
 
@@ -1070,6 +1083,7 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
         double radius = 0.0;
         bool counterClockwise = true, convex = true;
         int hole = -1;  // which opening of the plate; -1 its outline
+        bool cut = false;  // an opening that a cut or a hole made, not one of the outline
     };
     std::optional<Found> found;
     // Of the outline, or of an opening in it ('hole' is then which): the plate lies outside an
@@ -1108,13 +1122,31 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
             look(k, flange.plate[k].holes[h], static_cast<int>(h));
         }
     }
-    if (!found) {
-        return std::nullopt;
-    }
     const auto refuse = [&](const char* why) {
         reason = why;
         return std::optional<Wall>{};
     };
+    if (!found && flange.bends.empty()) {
+        // A round opening that a cut or a hole made in the plate.
+        for (const Flange::Collar& collar : flange.collars) {
+            if (std::abs(std::hypot(a.x - collar.centre.x, a.y - collar.centre.y) - collar.radius) < 1e-6 &&
+                std::abs(std::hypot(b.x - collar.centre.x, b.y - collar.centre.y) - collar.radius) < 1e-6) {
+                return refuse("another wall already stands on this edge");
+            }
+        }
+        if (flange.openingsBefore) {
+            for (const core::Loop& loop : flange.openingsBefore(edge.id)) {
+                if (loop.isCircle && std::abs(std::hypot(a.x - loop.center.x, a.y - loop.center.y) - loop.radius) < 1e-6 &&
+                    std::abs(std::hypot(b.x - loop.center.x, b.y - loop.center.y) - loop.radius) < 1e-6) {
+                    found = Found{0, 0, true, loop.center, a, a, loop.radius, true, false, 0, true};
+                    break;
+                }
+            }
+        }
+    }
+    if (!found) {
+        return std::nullopt;
+    }
     if (!flange.bends.empty()) {
         return refuse("a round edge of a plate that is bent along a line cannot carry a wall");
     }
@@ -1142,15 +1174,21 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
         return refuse("the round edge is too tight for this wall: it would meet itself in the middle");
     }
     // Laid flat: the edge moved out by the wall's developed width.
-    if (found->profile >= flange.flat.size() ||
+    core::Loop none;
+    if (found->cut) {
+        flange.collars.push_back({found->centre, found->radius, found->radius - width});
+    } else if (found->profile >= flange.flat.size() ||
         (found->hole >= 0 && static_cast<std::size_t>(found->hole) >= flange.flat[found->profile].holes.size())) {
         return refuse("the plate has no flat outline to add the wall to");
     }
-    core::Loop& flat = found->hole < 0 ? flange.flat[found->profile].outer
-                                       : flange.flat[found->profile].holes[static_cast<std::size_t>(found->hole)];
+    core::Loop& flat = found->cut ? none
+                       : found->hole < 0 ? flange.flat[found->profile].outer
+                                         : flange.flat[found->profile].holes[static_cast<std::size_t>(found->hole)];
     const double wider = found->radius + out * width;
     double swept = 2.0 * pi;  // signed, about the plate's normal: counter-clockwise positive
-    if (found->circle) {
+    if (found->cut) {
+        // Its opening is laid flat with the cuts, smaller by the collar noted above.
+    } else if (found->circle) {
         if (!flat.isCircle || std::abs(flat.radius - found->radius) > 1e-6) {
             return refuse("another wall already stands on this edge");
         }
@@ -2075,6 +2113,17 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
         layOut(feature, nullptr);
 
     }
+    if (!forms) {
+        // An opening a collar was drawn up from is that much smaller in the flat sheet.
+        for (core::Loop& loop : flat) {
+            for (const Flange::Collar& collar : flange.collars) {
+                if (loop.isCircle && std::abs(loop.radius - collar.radius) < 1e-6 &&
+                    std::hypot(loop.center.x - collar.centre.x, loop.center.y - collar.centre.y) < 1e-6) {
+                    loop.radius = collar.flat;
+                }
+            }
+        }
+    }
     return flat;
 }
 
@@ -2896,7 +2945,12 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 continue;
             }
             std::string reason;
+            flange->openingsBefore = [&, flange](core::FeatureId before) {
+                int unplaced = 0;
+                return cutsOnFlat(document, *flange, before, sketchOf, unplaced);
+            };
             const auto wall = addWall(*flange, feature, reason, nullptr);
+            flange->openingsBefore = nullptr;
             if (!wall) {
                 fail(reason);
                 continue;
@@ -4660,6 +4714,11 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
         } else if (feature.type == core::FeatureType::EdgeFlange && made.feature != nullptr &&
                    (!made.plate.empty() || made.section)) {
             std::string reason;
+            made.openingsBefore = [&](core::FeatureId before) {
+                int unplaced = 0;
+                return cutsOnFlat(document, made, before,
+                                  [](const core::Feature& owner) -> const core::Sketch& { return *owner.sketch; }, unplaced);
+            };
             if (!addWall(made, feature, reason, nullptr)) {
                 continue;
             }
@@ -4735,6 +4794,19 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                 loops.push_back({&made.plate[k].holes[h], &made.flat[k].holes[h]});
             }
         }
+        // And the round openings that cuts and holes made, but for those with a collar already.
+        int unplaced = 0;
+        const std::vector<core::Loop> cutOut = cutsOnFlat(
+            document, made, 0, [](const core::Feature& owner) -> const core::Sketch& { return *owner.sketch; }, unplaced);
+        for (const core::Loop& loop : cutOut) {
+            bool collared = false;
+            for (const Flange::Collar& collar : made.collars) {
+                collared = collared || std::hypot(loop.center.x - collar.centre.x, loop.center.y - collar.centre.y) < 1e-6;
+            }
+            if (loop.isCircle && !collared) {
+                loops.push_back({&loop, &loop});
+            }
+        }
         for (const auto& [drawn, laid] : loops) {
             const core::Loop& outer = *drawn;
             const core::Loop& flat = *laid;
@@ -4759,6 +4831,9 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                     listed(at, at, outer.center, outer.radius);
                 }
                 continue;
+            }
+            if (drawn == laid) {
+                continue;  // a round opening made by a cut, listed whole above
             }
             for (std::size_t i = 0; i < outer.edges.size() && i < outer.points.size(); ++i) {
                 if (!outer.edges[i].isArc) {
@@ -4883,6 +4958,10 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
                 }
                 std::string reason;
                 if (edge.type == core::FeatureType::EdgeFlange) {
+                    made.openingsBefore = [&](core::FeatureId before) {
+                        int unplaced = 0;
+                        return cutsOnFlat(document, made, before, asDrawn, unplaced);
+                    };
                     addWall(made, edge, reason, &drawing);
                 } else if (edge.type == core::FeatureType::SketchedBend) {
                     const std::vector<core::FeatureId> lines = sketchesOf(edge);
@@ -4982,6 +5061,10 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
                 continue;
             }
             std::string unused;
+            made.openingsBefore = [&](core::FeatureId before) {
+                int unplaced = 0;
+                return cutsOnFlat(document, made, before, asDrawn, unplaced);
+            };
             addWall(made, edge, unused, &drawing);
         }
         if (!made.flat.empty() && !drawing.outlines.empty()) {
