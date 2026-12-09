@@ -3041,6 +3041,10 @@ void MainWindow::updateProperties() {
             }
             flagRow(tr("Close corners to neighbouring walls"), ctrl3d::geom::kParamCloseCorners);
             note(tr("A negative gap makes it longer than its edge."));
+            if (paramOr(*feature, ctrl3d::geom::kParamCornerStart, 0.0) != 0.0 ||
+                paramOr(*feature, ctrl3d::geom::kParamCornerEnd, 0.0) != 0.0) {
+                note(tr("In an inner corner of the plate the gap is never less than the bend takes up."));
+            }
             break;
         case FeatureType::Form:
             numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 5.0);
@@ -7011,6 +7015,11 @@ void MainWindow::addEdgeFlange(bool hem) {
         if (!hem && lip->value() > 1e-9) {
             // Its lip; mitred at the ends where another chosen side of the plate meets this one square.
             double slantStart = 0.0, slantEnd = 0.0;
+            double lipGapStart = 0.0, lipGapEnd = 0.0;
+            const int wallPosition = flush && plateSheet ? position->currentData().toInt() : 0;
+            const double setIn = wallPosition == 1   ? radius->value() + one.edge.thickness
+                                 : wallPosition == 2 ? radius->value()
+                                                     : 0.0;
             if (one.edge.parent == 0 && one.edge.chainEnd == 0) {
                 const auto wayOf = [](const ctrl3d::geom::SheetEdge& edge) {
                     return ctrl3d::core::Point2{edge.b2.x - edge.a2.x, edge.b2.y - edge.a2.y};
@@ -7025,21 +7034,32 @@ void MainWindow::addEdgeFlange(bool hem) {
                     const auto near = [](const ctrl3d::core::Point2& p, const ctrl3d::core::Point2& q) {
                         return std::hypot(p.x - q.x, p.y - q.y) < 1e-6;
                     };
+                    // Walls set into the plate do not all reach the corner: the wall made later
+                    // starts where the earlier one's bend ends. The earlier one's lip, which does
+                    // reach the corner, ends as much sooner: then the two mitres meet on the
+                    // diagonal of the corner.
+                    const bool earlier = &one < &other;
                     if (square && near(one.edge.a2, other.edge.b2) && std::abs(before) < 1e-9) {
                         slantStart = 45.0;
+                        lipGapStart = earlier ? setIn : 0.0;
                     }
                     if (square && near(one.edge.b2, other.edge.a2) && std::abs(after) < 1e-9) {
                         slantEnd = 45.0;
+                        lipGapEnd = earlier ? setIn : 0.0;
                     }
                 }
             }
+            // A lip that meets another in a corner stands on the end of its wall, bend outside:
+            // set into the wall it would run into the wall round the corner.
+            const bool meets = slantStart > 0.0 || slantEnd > 0.0;
             std::map<std::string, double> lipParams = {
                 {ctrl3d::geom::kParamParent, static_cast<double>(lastId)},
                 {ctrl3d::geom::kParamHeight, lip->value()},
                 {ctrl3d::geom::kParamAngle, 90.0},
                 {ctrl3d::geom::kParamRadius, radius->value()},
-                {ctrl3d::geom::kParamPosition,
-                 flush && plateSheet ? static_cast<double>(position->currentData().toInt()) : 0.0},
+                {ctrl3d::geom::kParamPosition, meets ? 0.0 : static_cast<double>(wallPosition)},
+                {ctrl3d::geom::kParamStart, lipGapStart},
+                {ctrl3d::geom::kParamEnd, lipGapEnd},
                 {ctrl3d::geom::kParamMitreStart, slantStart},
                 {ctrl3d::geom::kParamMitreEnd, slantEnd}};
             auto lipCommand =

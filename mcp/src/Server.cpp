@@ -90,6 +90,8 @@ struct Server::Impl {
     Document document;
     core::History history;
     std::unique_ptr<geom::Kernel> kernel = geom::createKernel();
+    // What the last build made, feature by feature: a change rebuilds only from where it is.
+    geom::BuildCache buildCache;
     geom::Shape shape;
     geom::AssemblyBuilder assemblyBuilder{
         *kernel, [](const std::string& path, Document& out, std::string& error) {
@@ -306,7 +308,7 @@ struct Server::Impl {
             }
             return result;
         }
-        const geom::BuildResult built = geom::buildModel(*kernel, document);
+        const geom::BuildResult built = geom::buildModel(*kernel, document, 0, &buildCache);
         shape = built.shape;
         json result = {{"hasBody", !shape.isNull()},
                        {"exactKernel", kernel->isExact()},
@@ -388,6 +390,12 @@ struct Server::Impl {
                     case FeatureType::Loft:
                     case FeatureType::Form:
                         break;
+                    case FeatureType::BaseFlange:
+                    case FeatureType::EdgeFlange:
+                    case FeatureType::SketchedBend:
+                        throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: walls and bends of a "
+                                        "sheet are not repeated one by one. For a part with two like halves, mirror "
+                                        "the whole body (mirror without 'features'); its flat pattern follows");
                     default:
                         throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: only "
                                         "extrudes, cuts, revolves, forms and patterns can");
@@ -1228,8 +1236,14 @@ struct Server::Impl {
             "'gussets' presses that many stiffening ribs across the bend, spread evenly along the wall, each "
             "'gusset_width' wide (4 by default) and reaching 'gusset_depth' (10 by default) from the inside "
             "corner of the bend along the plate and up the wall; the flat pattern marks them on the FORM layer. "
+            "Lips on walls set into the plate ('material_inside', 'material_outside'): the wall made earlier "
+            "reaches the corner and the later one starts where its bend ends, so give the earlier wall's lip a gap "
+            "at that corner (radius + thickness for 'material_inside', radius for 'material_outside') and both "
+            "lips a 45 degree mitre; then they meet on the diagonal. "
             "'mitre_start' and 'mitre_end' (degrees from square, 0 to 85) cut the wall's ends at a slant "
             "beyond the bend: 45 lets two lips returned from neighbouring walls meet in a corner. "
+            "On a plate bent along a sketched line, a side the bend crosses is two pieces: give the wall "
+            "'start' or 'end' so that it stands on one of them (the whole side is still named by 'a' and 'b'). "
             "In an inner corner of the plate two square walls need the same piece of sheet: a wall added "
             "next to one already there gets, like that one, a gap at the corner and a 45 degree mitre, unless "
             "that end has a gap or mitre already or 'mitre_inner_corners' is false; 'mitredWith' names the wall changed. "
@@ -1351,7 +1365,8 @@ struct Server::Impl {
         add("sketched_bend",
             "Sheet metal. Bends a flat plate (a base flange from a closed outline) along the one "
             "straight line of 'sketch', drawn on a face of the plate and crossing the whole plate "
-            "square to its sides there. 'angle' in degrees (90 by default) and inside 'radius' "
+            "from one straight side to another (the sides may be slanted to the line; then the "
+            "radius must be above zero). 'angle' in degrees (90 by default) and inside 'radius' "
             "(the thickness by default). The smaller side moves, 'flip' moves the other; the "
             "plate bends towards the face the line is on, 'reverse' the other way. In the flat "
             "pattern the plate keeps its outline and the line is the bend line. Walls and cuts "

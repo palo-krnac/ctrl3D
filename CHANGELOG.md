@@ -5,6 +5,14 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: šikmý ohyb podľa čiary.** Čiara ohybu už nemusí byť kolmá na strany platne, ktoré pretína: dá sa ohnúť lichobežníková platňa aj obdĺžnik šikmou čiarou. Konce ohybu sú presné skrutkové plochy, takže teleso rozvinuté späť dá pôvodný obrys.
+- **Plechy: stena na strane, ktorú pretína ohyb.** Po ohybe podľa čiary sa dá stena postaviť aj na kusy bočných strán po oboch stranách ohybu; doteraz program takú hranu odmietol.
+- **Plechy: medzera vo vnútornom rohu sleduje ohyb.** Keď sa po pridaní stien zmení hrúbka plechu alebo polomer, medzera vo vnútornom rohu sa prispôsobí; doteraz ostala pôvodná a steny sa mohli znova prekryť.
+- **Plechy: súmerné lemy v rohu zapustených stien.** Návratové lemy na stenách „materiál dnu/von“ sa v rohu stretnú úkosmi po uhlopriečke; po predošlej oprave medzi nimi ostávala medzera.
+- **Rýchlosť: pole prelisov a žalúzií.** Mriežka 40 žalúzií: 13,8 s → 1,0 s. Inštancie sa robia dvoma spoločnými operáciami namiesto štyroch za každú žalúziu.
+- **Rýchlosť: MCP.** Server si pamätá postavený model po prvkoch ako okno programu; `get_model` na diele s mriežkou 15 s → 0,1 s, každý ďalší krok prestavia len to, čo sa zmenilo.
+- **Plechy: návratový lem na zapustených stenách.** Krabica so stenami „materiál dnu/von“ a návratovým lemom hlásila kolíziu lemov v rohoch. Lemy teraz dostanú v rohoch medzeru a stoja na konci steny s ohybom von.
+- **Plechy: pole z poľa prelisov.** Značky v rozvine má každá inštancia aj pri poli z poľa; doteraz boli len z prvého poľa.
 - **Plechy: pole prelisov a žalúzií.** Prelis a žalúzia sa dajú opakovať poľom a zrkadlením (vetracia mriežka zo žalúzií); doteraz to program odmietol. V rozvine je vyznačená každá inštancia.
 - **Plechy: vnútorný roh pre všetky steny.** Medzeru a úkos vo vnútornom rohu platne dostanú aj lemy, šikmé steny a steny v polohe „materiál dnu/von“, nielen kolmé steny s ohybom von.
 - **Plechy: lemy dookola.** Lemy na susedných stranách platne dostanú v rohu úkos 45°; doteraz program hlásil, že lem vchádza do plechu.

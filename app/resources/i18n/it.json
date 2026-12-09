@@ -862,5 +862,6 @@
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Fare prima clic su un bordo esterno rettilineo della piastra, poi su %1. Con Maiusc si possono scegliere più bordi insieme.",
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Una parte del corpo non è lamiera di questo spessore e non è nello sviluppo.",
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Nell’angolo interno della piastra entrambe le pareti hanno ricevuto un gioco e uno smusso a 45° per poter essere tagliate da un’unica lamiera.",
- "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Dove due orli si incontrano in un angolo, entrambi hanno ricevuto uno smusso a 45° per non sovrapporsi."
+ "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Dove due orli si incontrano in un angolo, entrambi hanno ricevuto uno smusso a 45° per non sovrapporsi.",
+ "In an inner corner of the plate the gap is never less than the bend takes up.": "In un angolo interno della piastra il gioco non è mai inferiore a quanto occupa la piega."
 }

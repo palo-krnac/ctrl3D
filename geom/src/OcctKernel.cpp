@@ -27,6 +27,9 @@
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepLib.hxx>
+#include <BRepFill.hxx>
+#include <GCE2d_MakeSegment.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom2d_Line.hxx>
 #include <gp_Pnt2d.hxx>
@@ -839,6 +842,61 @@ public:
         return blend(shape, edges, distance, true);
     }
 
+    Shape cutAtHelicoid(const Shape& body, const std::array<double, 3>& centre, const std::array<double, 3>& axis,
+                        const std::array<double, 3>& start, double within, double reach, double turn, double z0,
+                        double z1, bool keepAbove) override {
+        if (body.isNull() || within <= 0.0 || reach <= within || turn <= 1e-9 || std::abs(z1 - z0) < 1e-9) {
+            return {};
+        }
+        try {
+            // A little more of it than the bend turns, so that it cuts right through.
+            const double more = std::min(0.3, (2.0 * M_PI - 0.2 - turn) / 2.0);
+            if (more <= 0.0) {
+                return {};
+            }
+            const double slope = (z1 - z0) / turn;
+            const double low = z0 - slope * more, high = z1 + slope * more;
+            const gp_Pnt origin(centre[0], centre[1], centre[2]);
+            const gp_Dir along(axis[0], axis[1], axis[2]);
+            gp_Vec first(start[0], start[1], start[2]);
+            first.Rotate(gp_Ax1(origin, along), -more);
+            const gp_Ax3 system(origin, along, gp_Dir(first));
+            // Between two helices that rise alike. (Not from the axis itself: pulled along the
+            // axis, that edge would make no face.)
+            const Handle(Geom2d_TrimmedCurve) rising =
+                GCE2d_MakeSegment(gp_Pnt2d(0.0, low), gp_Pnt2d(turn + 2.0 * more, high)).Value();
+            const auto helixAt = [&](double radius) {
+                const Handle(Geom_CylindricalSurface) cylinder = new Geom_CylindricalSurface(system, radius);
+                TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(rising, cylinder).Edge();
+                BRepLib::BuildCurves3d(edge);
+                return edge;
+            };
+            const TopoDS_Face helicoid = BRepFill::Face(helixAt(within), helixAt(reach));
+            if (helicoid.IsNull()) {
+                return {};
+            }
+            const double far = 2.0e3 + std::abs(low) + std::abs(high);
+            BRepPrimAPI_MakePrism away(helicoid, gp_Vec(along) * (keepAbove ? -far : far));
+            if (!away.IsDone()) {
+                return {};
+            }
+            // Pulled against the way the face looks, the solid comes out inside out.
+            TopoDS_Shape tool = away.Shape();
+            GProp_GProps mass;
+            BRepGProp::VolumeProperties(tool, mass);
+            if (mass.Mass() < 0.0) {
+                tool.Reverse();
+            }
+            BRepAlgoAPI_Cut cut(unwrap(body), tool);
+            if (!cut.IsDone() || cut.Shape().IsNull()) {
+                return {};
+            }
+            return wrap(cut.Shape());
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
     Shape cupOf(const Shape& solid, const std::array<double, 3>& point, const std::array<double, 3>& normal,
                 double thickness) override {
         if (solid.isNull() || thickness <= 0.0) {
@@ -1347,9 +1405,49 @@ public:
                         pieces.push_back(strip);
                     }
                 }
+                // The bend line runs down the middle of the strip, as far as the strip reaches there:
+                // where the sheet's sides cross the bend at a slant that is not as far as the bend
+                // face reaches along its axis.
+                gp_Pnt l0 = p0, l1 = p1;
+                {
+                    const auto placeOf = [&](const gp_Pnt& x) {
+                        const double at = gp_Vec(from, x).Dot(gp_Vec(along));
+                        const gp_Vec arm(footOn(bend.axis, x), x);
+                        double angle = 0.0;
+                        if (arm.Magnitude() > 1e-12) {
+                            angle = -sign * std::atan2(spoke.Crossed(arm).Dot(gp_Vec(bend.axis.Direction())), spoke.Dot(arm));
+                        }
+                        if (angle < 0.0) {
+                            angle = angle < -1e-6 ? angle + 2.0 * M_PI : 0.0;
+                        }
+                        return std::pair<double, double>{at, std::min(angle, bend.turn) / bend.turn};
+                    };
+                    double least = high, most = low;
+                    bool crossed = false;
+                    for (TopExp_Explorer edges(BRepTools::OuterWire(bend.face), TopAbs_EDGE); edges.More(); edges.Next()) {
+                        BRepAdaptor_Curve curve(TopoDS::Edge(edges.Current()));
+                        const double first = curve.FirstParameter(), last = curve.LastParameter();
+                        std::pair<double, double> before = placeOf(curve.Value(first));
+                        for (int step = 1; step <= 32; ++step) {
+                            const std::pair<double, double> now = placeOf(curve.Value(first + (last - first) * step / 32));
+                            if ((before.second - 0.5) * (now.second - 0.5) <= 0.0 && std::abs(now.second - before.second) > 1e-12) {
+                                const double part = (0.5 - before.second) / (now.second - before.second);
+                                const double at = before.first + (now.first - before.first) * part;
+                                least = std::min(least, at);
+                                most = std::max(most, at);
+                                crossed = true;
+                            }
+                            before = now;
+                        }
+                    }
+                    if (crossed && most - least > 1e-9) {
+                        l0 = from.Translated(gp_Vec(along) * least);
+                        l1 = from.Translated(gp_Vec(along) * most);
+                    }
+                }
                 // One bend cut in two by a slot is still one bend: its pieces share a line.
-                const BendLine line{p0.Translated(out * (length / 2.0)).Transformed(here),
-                                    p1.Translated(out * (length / 2.0)).Transformed(here)};
+                const BendLine line{l0.Translated(out * (length / 2.0)).Transformed(here),
+                                    l1.Translated(out * (length / 2.0)).Transformed(here)};
                 const core::FlatDrawing::Bend note{std::round(bend.turn * 180.0 / M_PI * 1e6) / 1e6,
                                                    std::round(std::max(inner, 0.0) * 1e9) / 1e9, !bend.convex};
                 core::FlatDrawing::Bend listed = note;
