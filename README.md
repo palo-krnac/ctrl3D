@@ -148,6 +148,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Lemy dookola.** Dva lemy zahnuté na tú istú stranu by v rohu platne ležali na sebe. Lem pridaný vedľa lemu dostane spolu s ním úkos 45°, takže sa v rohu stretnú po uhlopriečke.
 
+**Pole a zrkadlenie stien.** Prírubu na hrane (aj lem) vyber v strome a klikni na **Lineárne pole**, **Kruhové pole** alebo **Zrkadlenie**. Každá kópia je skutočná stena na tej hrane platne, kam dopadne: má ohyb, je v rozvine aj v DXF. Takto sa spraví rad jazýčkov pozdĺž jednej hrany (úzka stena s medzerami a lineárne pole v smere hrany), steny dookola štvorcovej platne (kruhové pole okolo osi kolmej na plech) alebo rovnaká stena na protiľahlej strane (zrkadlenie). Stena s vráteným okrajom sa opakuje spolu s ním: vyber obe. Kópia, ktorá nedopadne na rovnú vonkajšiu hranu platne, sa nespraví a program to povie; ostatné kópie ostanú. Ohyb podľa čiary sa jednotlivo neopakuje.
+
 **Pole prelisov a žalúzií.** Prelis aj žalúzia sa dajú opakovať lineárnym a kruhovým poľom a zrkadlením, aj spolu s otvormi. V rozvine a DXF je každá inštancia vyznačená na vrstve FORM.
 
 **Stena na ohnutej platni.** Keď platňu ohneš podľa čiary, jej bočné strany ostanú rozdelené ohybom na dva kusy. Stena sa dá postaviť na každý z nich: klikni na hranu kusu a medzera od ohybu sa vyplní sama.
