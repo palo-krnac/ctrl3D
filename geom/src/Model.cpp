@@ -1044,7 +1044,180 @@ struct Wall {
     double gussetInset = 0.0;
     std::vector<double> gussetsAt;
     double gussetWidth = 0.0;
+    // On a round edge: its section is turned about the middle of the edge's arc instead of
+    // pulled along: the axis in the section's frame (it runs along y), and from what angle to what.
+    struct Turn {
+        core::Point2 axisPoint;
+        double from = 0.0, to = 0.0;
+    };
+    std::optional<Turn> turn;
 };
+
+// A wall on a round edge of the plate: a side of its outline that is an arc, or the whole of
+// a round plate. The section of a straight wall turned about the arc's middle; laid flat as
+// a ring that much wider (the sheet stretches or gathers in such a wall, as in any flange
+// formed round a curve). Nothing with no 'reason' when the edge is not a round one.
+std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const core::EdgeFlangeParams& params,
+                              const core::EdgeFlangeSection& section, std::string& reason, core::FlatDrawing* drawing) {
+    const double pi = std::acos(-1.0);
+    const core::Point2 a{param(edge, kParamEdgeAx, 0.0), param(edge, kParamEdgeAy, 0.0)};
+    const core::Point2 b{param(edge, kParamEdgeBx, 0.0), param(edge, kParamEdgeBy, 0.0)};
+    const auto near = [](const core::Point2& p, const core::Point2& q) { return std::hypot(p.x - q.x, p.y - q.y) < 1e-6; };
+    struct Found {
+        std::size_t profile = 0, index = 0;
+        bool circle = false;
+        core::Point2 centre, from, to;
+        double radius = 0.0;
+        bool counterClockwise = true, convex = true;
+    };
+    std::optional<Found> found;
+    for (std::size_t k = 0; k < flange.plate.size() && !found; ++k) {
+        const core::Loop& outer = flange.plate[k].outer;
+        if (outer.isCircle) {
+            if (std::abs(std::hypot(a.x - outer.center.x, a.y - outer.center.y) - outer.radius) < 1e-6 &&
+                std::abs(std::hypot(b.x - outer.center.x, b.y - outer.center.y) - outer.radius) < 1e-6) {
+                found = Found{k, 0, true, outer.center, a, a, outer.radius, true, true};
+            }
+            continue;
+        }
+        double twice = 0.0;
+        for (std::size_t i = 0; i < outer.points.size(); ++i) {
+            const core::Point2& p = outer.points[i];
+            const core::Point2& q = outer.points[(i + 1) % outer.points.size()];
+            twice += p.x * q.y - q.x * p.y;
+        }
+        for (std::size_t i = 0; i < outer.edges.size() && i < outer.points.size(); ++i) {
+            const core::Point2& p = outer.points[i];
+            const core::Point2& q = outer.points[(i + 1) % outer.points.size()];
+            if (!outer.edges[i].isArc || !((near(a, p) && near(b, q)) || (near(a, q) && near(b, p)))) {
+                continue;
+            }
+            const core::Point2 centre = outer.edges[i].center;
+            // The outline taken counter-clockwise, an arc that turns the same way bulges out of the plate.
+            const bool convex = outer.edges[i].counterClockwise == (twice > 0.0);
+            found = Found{k, i, false, centre, p, q, std::hypot(p.x - centre.x, p.y - centre.y),
+                          outer.edges[i].counterClockwise, convex};
+            break;
+        }
+    }
+    if (!found) {
+        return std::nullopt;
+    }
+    const auto refuse = [&](const char* why) {
+        reason = why;
+        return std::optional<Wall>{};
+    };
+    if (!flange.bends.empty()) {
+        return refuse("a round edge of a plate that is bent along a line cannot carry a wall");
+    }
+    for (const char* key : {kParamStart, kParamEnd, kParamMitreStart, kParamMitreEnd, kParamPosition, kParamRelief,
+                            kParamGussets, kParamCornerStart, kParamCornerEnd}) {
+        if (std::abs(param(edge, key, 0.0)) > 1e-9) {
+            return refuse("a wall on a round edge takes the whole edge as it is: no gaps, mitres, reliefs or "
+                          "gussets, and it is not set into the plate");
+        }
+    }
+    const double t = params.thickness;
+    const double side = param(edge, kParamSide, flange.to) - flange.from;
+    bool up = std::abs(side - t) <= std::abs(side);
+    if (param(edge, kParamReverse, 0.0) != 0.0) {
+        up = !up;
+    }
+    const double out = found->convex ? 1.0 : -1.0;
+    const double width = section.allowance + section.flat;
+    double reach = 0.0;  // how far out of the edge the bent wall comes
+    for (const core::Point2& p : section.outline.points) {
+        reach = std::max(reach, p.x);
+    }
+    reach = std::max(reach, params.radius + t);
+    if (!found->convex && (found->radius < reach + 0.1 || found->radius < width + 0.5)) {
+        return refuse("the round edge is too tight for this wall: it would meet itself in the middle");
+    }
+    // Laid flat: the edge moved out by the wall's developed width.
+    if (found->profile >= flange.flat.size()) {
+        return refuse("the plate has no flat outline to add the wall to");
+    }
+    core::Loop& flat = flange.flat[found->profile].outer;
+    const double wider = found->radius + out * width;
+    double swept = 2.0 * pi;  // signed, about the plate's normal: counter-clockwise positive
+    if (found->circle) {
+        if (!flat.isCircle || std::abs(flat.radius - found->radius) > 1e-6) {
+            return refuse("another wall already stands on this edge");
+        }
+        flat.radius = wider;
+    } else {
+        std::optional<std::size_t> at;
+        for (std::size_t i = 0; i < flat.edges.size() && i < flat.points.size(); ++i) {
+            if (flat.edges[i].isArc && near(flat.points[i], found->from) &&
+                near(flat.points[(i + 1) % flat.points.size()], found->to) && near(flat.edges[i].center, found->centre)) {
+                at = i;
+            }
+        }
+        if (!at) {
+            return refuse("another wall already stands on this edge");
+        }
+        const auto moved = [&](const core::Point2& p) {
+            return core::Point2{found->centre.x + (p.x - found->centre.x) * wider / found->radius,
+                                found->centre.y + (p.y - found->centre.y) * wider / found->radius};
+        };
+        const core::LoopEdge arc = flat.edges[*at];
+        flat.edges[*at] = core::LoopEdge{};
+        flat.edges.insert(flat.edges.begin() + static_cast<std::ptrdiff_t>(*at) + 1, {arc, core::LoopEdge{}});
+        flat.points.insert(flat.points.begin() + static_cast<std::ptrdiff_t>(*at) + 1, {moved(found->from), moved(found->to)});
+        const double from = std::atan2(found->from.y - found->centre.y, found->from.x - found->centre.x);
+        const double to = std::atan2(found->to.y - found->centre.y, found->to.x - found->centre.x);
+        swept = to - from;
+        if (found->counterClockwise) {
+            while (swept <= 1e-9) {
+                swept += 2.0 * pi;
+            }
+        } else {
+            while (swept >= -1e-9) {
+                swept -= 2.0 * pi;
+            }
+        }
+    }
+    if (drawing != nullptr) {
+        // The bend's line is an arc: drawn in short straight pieces, all of the one bend.
+        const double middle = found->radius + out * section.allowance / 2.0;
+        const double from = std::atan2(found->from.y - found->centre.y, found->from.x - found->centre.x);
+        const int pieces = std::max(2, static_cast<int>(std::ceil(std::abs(swept) / (pi / 36.0))));
+        drawing->bends.resize(drawing->bendLines.size());
+        for (int i = 0; i < pieces; ++i) {
+            const double one = from + swept * i / pieces, other = from + swept * (i + 1) / pieces;
+            drawing->bendLines.push_back({core::Point2{found->centre.x + middle * std::cos(one), found->centre.y + middle * std::sin(one)},
+                                          core::Point2{found->centre.x + middle * std::cos(other), found->centre.y + middle * std::sin(other)}});
+            core::FlatDrawing::Bend bend{std::min(params.angle, 180.0), params.radius, up};
+            bend.part = i > 0;
+            drawing->bends.push_back(bend);
+        }
+    }
+    // The section stands at the arc's first end, looking along the edge, and turns about the
+    // line through the arc's middle square to the plate.
+    const Vec3 normal = flange.frame.normal;
+    const Vec3 rise = up ? normal : Vec3{-normal[0], -normal[1], -normal[2]};
+    const core::Point2 radial{(found->from.x - found->centre.x) / found->radius * out,
+                              (found->from.y - found->centre.y) / found->radius * out};
+    const Vec3 outward = {flange.frame.x[0] * radial.x + flange.frame.y[0] * radial.y,
+                          flange.frame.x[1] * radial.x + flange.frame.y[1] * radial.y,
+                          flange.frame.x[2] * radial.x + flange.frame.y[2] * radial.y};
+    const auto frame = core::makeFrame(flange.frame.point(found->from, flange.from + (up ? t : 0.0)), outward, rise);
+    if (!frame) {
+        return refuse("the edge has no direction");
+    }
+    ++flange.walls;
+    Wall wall;
+    wall.frame = *frame;
+    wall.outline = section.outline;
+    wall.length = std::abs(swept) * found->radius;
+    Wall::Turn turn;
+    turn.axisPoint = {-out * found->radius, 0.0};
+    const double about = up ? swept : -swept;  // about the way the wall rises
+    turn.from = std::min(0.0, about);
+    turn.to = std::max(0.0, about);
+    wall.turn = turn;
+    return wall;
+}
 
 // Works out the wall of an edge flange on the plate or on the end of an
 // earlier wall, lays it back onto the flat sheet and remembers its free end
@@ -1087,6 +1260,12 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
                                        {param(edge, kParamEdgeBx, 0.0), param(edge, kParamEdgeBy, 0.0)},
                                        param(edge, kParamStart, 0.0), param(edge, kParamEnd, 0.0));
         if (!found) {
+            if (auto round = roundWall(flange, edge, params, *section, reason, drawing)) {
+                return round;
+            }
+            if (!reason.empty()) {
+                return std::nullopt;
+            }
             reason = flange.bends.empty()
                          ? "the edge it stood on is no longer a straight outer edge of the plate"
                          : "the edge it stood on is no longer a straight outer edge of the plate, or a bend "
@@ -2714,7 +2893,9 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             core::Profile profile;
             profile.outer = wall->outline;
-            Shape solid = kernel.extrude({profile}, wall->frame, 0.0, wall->length);
+            Shape solid = wall->turn ? kernel.revolve({profile}, wall->frame, wall->turn->axisPoint, {0.0, 1.0},
+                                                      wall->turn->from, wall->turn->to)
+                                     : kernel.extrude({profile}, wall->frame, 0.0, wall->length);
             for (const auto& [seen, cut] : wall->trims) {
                 core::Profile corner;
                 corner.outer = cut;
@@ -4531,6 +4712,52 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                     edge.lowerSide = made.from;
                     edge.upperSide = made.to;
                     all.push_back(edge);
+                }
+            }
+        }
+    }
+    // Its round sides, while no wall stands on them (and no bend of the plate is in the way).
+    if (made.feature != nullptr && !made.section && made.bends.empty()) {
+        for (std::size_t k = 0; k < made.plate.size() && k < made.flat.size(); ++k) {
+            const core::Loop& outer = made.plate[k].outer;
+            const core::Loop& flat = made.flat[k].outer;
+            const auto listed = [&](const core::Point2& a, const core::Point2& b, const core::Point2& centre, double radius) {
+                SheetEdge edge;
+                edge.a2 = a;
+                edge.b2 = b;
+                edge.a = made.frame.point(a, made.from);
+                edge.b = made.frame.point(b, made.from);
+                edge.up = made.frame.normal;
+                edge.thickness = made.to - made.from;
+                edge.lowerSide = made.from;
+                edge.upperSide = made.to;
+                edge.round = true;
+                edge.centre = made.frame.point(centre, made.from);
+                edge.radius = radius;
+                all.push_back(edge);
+            };
+            if (outer.isCircle) {
+                if (flat.isCircle && std::abs(flat.radius - outer.radius) < 1e-6) {
+                    const core::Point2 at{outer.center.x + outer.radius, outer.center.y};
+                    listed(at, at, outer.center, outer.radius);
+                }
+                continue;
+            }
+            for (std::size_t i = 0; i < outer.edges.size() && i < outer.points.size(); ++i) {
+                if (!outer.edges[i].isArc) {
+                    continue;
+                }
+                const core::Point2 a = outer.points[i];
+                const core::Point2 b = outer.points[(i + 1) % outer.points.size()];
+                bool free = false;
+                for (std::size_t f = 0; f < flat.edges.size() && f < flat.points.size(); ++f) {
+                    const core::Point2& p = flat.points[f];
+                    const core::Point2& q = flat.points[(f + 1) % flat.points.size()];
+                    free = free || (flat.edges[f].isArc && std::hypot(p.x - a.x, p.y - a.y) < 1e-6 &&
+                                    std::hypot(q.x - b.x, q.y - b.y) < 1e-6);
+                }
+                if (free) {
+                    listed(a, b, outer.edges[i].center, std::hypot(a.x - outer.edges[i].center.x, a.y - outer.edges[i].center.y));
                 }
             }
         }
