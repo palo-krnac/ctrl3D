@@ -878,5 +878,13 @@
  "Inside radius of the bend:": "Rayon intérieur du pli :",
  "Bend deduction at 90°:": "Perte au pli à 90° :",
  "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "La perte au pli est ce dont la tôle dépliée est plus courte que la somme des deux longueurs extérieures d'une pièce pliée à 90°.",
- "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Cette perte au pli donne un facteur K hors de 0 à 1 pour cette épaisseur et ce rayon : vérifie les valeurs."
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Cette perte au pli donne un facteur K hors de 0 à 1 pour cette épaisseur et ce rayon : vérifie les valeurs.",
+ "Forming tool": "Outil de formage",
+ "Own outline: draw it on the face": "Contour libre : le tracer sur la face",
+ "Round dimple": "Embouti rond",
+ "Oblong bead": "Nervure oblongue",
+ "Tool:": "Outil :",
+ "Width or diameter:": "Largeur ou diamètre :",
+ "Turned by (°):": "Tourné de (°) :",
+ "The length of the tool must be more than its width.": "La longueur de l'outil doit être supérieure à sa largeur."
 }

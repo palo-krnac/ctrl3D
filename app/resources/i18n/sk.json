@@ -878,5 +878,13 @@
  "Inside radius of the bend:": "Vnútorný polomer ohybu:",
  "Bend deduction at 90°:": "Skrátenie na ohyb pri 90°:",
  "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "Skrátenie na ohyb je to, o koľko je rozvinutý plech kratší ako súčet dvoch vonkajších dĺžok kusa ohnutého na 90°.",
- "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Toto skrátenie dáva pre túto hrúbku a polomer K-faktor mimo 0 až 1: skontroluj hodnoty."
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Toto skrátenie dáva pre túto hrúbku a polomer K-faktor mimo 0 až 1: skontroluj hodnoty.",
+ "Forming tool": "Tvarovací nástroj",
+ "Own outline: draw it on the face": "Vlastný obrys: nakresliť na plochu",
+ "Round dimple": "Okrúhly prelis",
+ "Oblong bead": "Pozdĺžny prelis",
+ "Tool:": "Nástroj:",
+ "Width or diameter:": "Šírka alebo priemer:",
+ "Turned by (°):": "Otočenie (°):",
+ "The length of the tool must be more than its width.": "Dĺžka nástroja musí byť väčšia ako jeho šírka."
 }

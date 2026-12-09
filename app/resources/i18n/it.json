@@ -878,5 +878,13 @@
  "Inside radius of the bend:": "Raggio interno della piega:",
  "Bend deduction at 90°:": "Deduzione di piega a 90°:",
  "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "La deduzione di piega è di quanto la lamiera sviluppata è più corta della somma delle due lunghezze esterne di un pezzo piegato a 90°.",
- "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Questa deduzione di piega dà un fattore K fuori da 0 a 1 per questo spessore e raggio: controlla i valori."
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Questa deduzione di piega dà un fattore K fuori da 0 a 1 per questo spessore e raggio: controlla i valori.",
+ "Forming tool": "Utensile di formatura",
+ "Own outline: draw it on the face": "Contorno proprio: disegnarlo sulla faccia",
+ "Round dimple": "Imbutitura tonda",
+ "Oblong bead": "Nervatura oblunga",
+ "Tool:": "Utensile:",
+ "Width or diameter:": "Larghezza o diametro:",
+ "Turned by (°):": "Ruotato di (°):",
+ "The length of the tool must be more than its width.": "La lunghezza dell'utensile deve essere maggiore della sua larghezza."
 }
