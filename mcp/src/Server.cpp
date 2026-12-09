@@ -390,11 +390,11 @@ struct Server::Impl {
                     case FeatureType::Loft:
                     case FeatureType::Form:
                     case FeatureType::EdgeFlange:
+                    case FeatureType::SketchedBend:
                         break;
                     case FeatureType::BaseFlange:
-                    case FeatureType::SketchedBend:
-                        throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: the plate and its "
-                                        "bends along a line are not repeated one by one (walls are). For a part with "
+                        throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: the plate of a "
+                                        "sheet is not repeated (its walls and bends are). For a part with "
                                         "two like halves, mirror the whole body (mirror without 'features'); its "
                                         "flat pattern follows");
                     default:
@@ -1008,7 +1008,8 @@ struct Server::Impl {
             "direction ('direction2', 'count2', 'spacing2') makes a grid. An edge flange of a sheet can be repeated too (also by "
             "circular_pattern and mirror): each copy is a wall of its own on the plate edge where it "
             "lands, with its bend in the flat pattern; a wall on a wall goes along when both are "
-            "listed. Undoable.",
+            "listed. So can a sketched bend: its line is drawn again where the copy lands, on the "
+            "same face, and the plate is bent along it like along a line drawn there. Undoable.",
             objectSchema({{"features", idList},
                           {"direction", vector3},
                           {"count", {{"type", "integer"}}},

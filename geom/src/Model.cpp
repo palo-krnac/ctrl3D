@@ -739,6 +739,9 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
 // The bends a sketched bend makes along its line: one, or for a jog two, the
 // second back the other way so that the far side ends parallel to the plate
 // and 'jog' above it. Empty, with 'reason', when it cannot be.
+// Marks the copy of a wall or a bend that a pattern made and that has no place on the plate.
+constexpr const char* kParamRepeatMiss = "repeatMiss";
+
 std::vector<BendWork> addPlateBend(Flange& flange, const core::Feature& feature, const core::Sketch& sketch,
                                    std::string& reason, core::FlatDrawing* drawing) {
     const double pi = std::acos(-1.0);
@@ -746,6 +749,9 @@ std::vector<BendWork> addPlateBend(Flange& flange, const core::Feature& feature,
         reason = why;
         return std::vector<BendWork>{};
     };
+    if (param(feature, kParamRepeatMiss, 0.0) != 0.0) {
+        return refuse("a copy of the bend line does not stay on the face it was drawn on");
+    }
     if (flange.section || flange.plate.empty()) {
         return refuse("only a flat plate can be bent along a line; a sheet drawn from its edge gets its bends "
                       "from its sketch");
@@ -894,9 +900,6 @@ struct Wall {
     std::vector<double> gussetsAt;
     double gussetWidth = 0.0;
 };
-
-// Marks the copy of a wall that a pattern made and that found no edge to stand on.
-constexpr const char* kParamRepeatMiss = "repeatMiss";
 
 // Works out the wall of an edge flange on the plate or on the end of an
 // earlier wall, lays it back onto the flat sheet and remembers its free end
@@ -1421,6 +1424,7 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                                                           source->type == core::FeatureType::Mirror);
                 only = only && source != nullptr &&
                        (source->type == core::FeatureType::Form || source->type == core::FeatureType::EdgeFlange ||
+                        source->type == core::FeatureType::SketchedBend ||
                         (nested && pressedOnly(*source, deep + 1)));
             }
             return only;
@@ -1808,7 +1812,8 @@ std::optional<core::Document> withRepeatedWalls(const core::Document& document) 
         }
         for (const core::FeatureId sourceId : feature.sources) {
             const core::Feature* source = document.find(sourceId);
-            if (source != nullptr && source->type == core::FeatureType::EdgeFlange) {
+            if (source != nullptr && (source->type == core::FeatureType::EdgeFlange ||
+                                      source->type == core::FeatureType::SketchedBend)) {
                 bool done = false;  // written out already
                 for (std::size_t k = 0; k < feature.sources.size() && !done; ++k) {
                     done = document.find(repeatedWallId(feature.id, 0, k)) != nullptr;
@@ -1850,6 +1855,48 @@ std::optional<core::Document> withRepeatedWalls(const core::Document& document) 
             const bool mirrored = pattern.type == core::FeatureType::Mirror;
             for (std::size_t k = 0; k < pattern.sources.size(); ++k) {
                 const core::Feature* source = whole.find(pattern.sources[k]);
+                if (source != nullptr && source->type == core::FeatureType::SketchedBend && whole.isActive(source->id)) {
+                    // A bend along a line: the line drawn again where the copy is, on the same
+                    // face, and a bend along it like one drawn there.
+                    const std::vector<core::FeatureId> lines = sketchesOf(*source);
+                    const core::Feature* drawn = lines.empty() ? nullptr : whole.find(lines.front());
+                    core::Feature bend = *source;
+                    bend.id = repeatedWallId(patternId, instance, k);
+                    bend.name = pattern.name;
+                    if (drawn == nullptr || !drawn->sketch) {
+                        bend.params[kParamRepeatMiss] = 1.0;
+                        copies.push_back(std::move(bend));
+                        continue;
+                    }
+                    core::Feature line = *drawn;
+                    line.id = bend.id | (core::FeatureId{1} << 31);
+                    const core::SketchFrame on = core::frameOf(*line.sketch);
+                    bool stays = true;
+                    const auto moved = [&](const core::Point2& p) {
+                        const std::array<double, 3> to = placement.apply(on.point(p));
+                        stays = stays && std::abs(on.height(to)) < 1e-6;
+                        return on.project(to);
+                    };
+                    for (core::SketchLine& each : line.sketch->lines) {
+                        each.a = moved(each.a);
+                        each.b = moved(each.b);
+                    }
+                    line.sketch->circles.clear();
+                    line.sketch->arcs.clear();
+                    line.sketch->constraints.clear();
+                    const std::array<double, 3> zero = placement.apply({0.0, 0.0, 0.0});
+                    const std::array<double, 3> tip = placement.apply(on.normal);
+                    stays = stays && (tip[0] - zero[0]) * on.normal[0] + (tip[1] - zero[1]) * on.normal[1] +
+                                             (tip[2] - zero[2]) * on.normal[2] > 1.0 - 1e-9;
+                    if (!stays) {
+                        bend.params[kParamRepeatMiss] = 1.0;
+                    }
+                    bend.sketches = {line.id};
+                    bend.params.erase(kParamSketch);
+                    copies.push_back(std::move(line));
+                    copies.push_back(std::move(bend));
+                    continue;
+                }
                 if (source == nullptr || source->type != core::FeatureType::EdgeFlange || !whole.isActive(source->id)) {
                     continue;
                 }
@@ -3406,7 +3453,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 if (source == nullptr) {
                     fail("a feature it repeats no longer exists");
                     complete = false;
-                } else if (source->type == core::FeatureType::EdgeFlange) {
+                } else if (source->type == core::FeatureType::EdgeFlange ||
+                           source->type == core::FeatureType::SketchedBend) {
                     // Its copies are walls of their own, made right after this feature.
                 } else if (source->type == core::FeatureType::Form && !document.isActive(sourceId)) {
                     // A pressed shape that is switched off is not repeated either: so is the
