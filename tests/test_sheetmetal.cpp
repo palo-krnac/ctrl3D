@@ -2726,3 +2726,87 @@ TEST_CASE("A wall stands on one piece of a side that a bend of the plate crosses
     // Three bend lines; the two walls' lie in one line of the flat sheet.
     CHECK(body->drawing.bendLines.size() == 3);
 }
+
+TEST_CASE("Walls are repeated by a pattern and a mirror as walls of their own", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto plateOf = [](Document& doc) {
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}};
+        doc.addFeature(plate);
+    };
+    const auto wallOf = [](Document& doc, Point2 a, Point2 b, double start, double end, double mitreStart, double mitreEnd) {
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = {{"ax", a.x}, {"ay", a.y}, {"bx", b.x}, {"by", b.y}, {"height", 20.0}, {"radius", 2.0},
+                       {"start", start}, {"end", end}, {"mitreStart", mitreStart}, {"mitreEnd", mitreEnd}};
+        return doc.addFeature(wall);
+    };
+    // A wall on the right side, lopsided so that a wrong way round would show, mirrored to the left
+    // side: the same part as with the second wall written out by hand.
+    Document mirrored;
+    plateOf(mirrored);
+    const FeatureId right = wallOf(mirrored, {100, 0}, {100, 60}, 5.0, 15.0, 30.0, 0.0);
+    Feature mirror;
+    mirror.type = FeatureType::Mirror;
+    mirror.sources = {right};
+    mirror.params = {{"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}, {"pointX", 50.0}, {"pointY", 0.0}, {"pointZ", 0.0}};
+    mirrored.addFeature(mirror);
+    Document byHand;
+    plateOf(byHand);
+    wallOf(byHand, {100, 0}, {100, 60}, 5.0, 15.0, 30.0, 0.0);
+    wallOf(byHand, {0, 60}, {0, 0}, 15.0, 5.0, 0.0, 30.0);
+    const auto one = ctrl3d::geom::buildModel(*kernel, mirrored);
+    const auto other = ctrl3d::geom::buildModel(*kernel, byHand);
+    CHECK((one.errors.empty() || !kernel->isExact()));
+    CHECK((other.errors.empty() || !kernel->isExact()));
+    // The edges a new wall could stand on know of the copy: the left side is taken.
+    CHECK(ctrl3d::geom::sheetEdgesOf(mirrored).size() == ctrl3d::geom::sheetEdgesOf(byHand).size());
+    if (kernel->isExact()) {
+        CHECK(kernel->volume(one.shape) == Approx(kernel->volume(other.shape)).epsilon(1e-9));
+        CHECK(span(*kernel, one.shape, 0) == Approx(span(*kernel, other.shape, 0)).epsilon(1e-9));
+        const auto flat = ctrl3d::geom::flatSheetOf(*kernel, mirrored);
+        const auto flatByHand = ctrl3d::geom::flatSheetOf(*kernel, byHand);
+        const auto fromBody = ctrl3d::geom::flatSheetOf(*kernel, mirrored, nullptr, true);
+        REQUIRE(flat);
+        REQUIRE(flatByHand);
+        REQUIRE(fromBody);
+        CHECK(flat->drawing.bendLines.size() == 2);
+        CHECK(sheetArea(flat->drawing) == Approx(sheetArea(flatByHand->drawing)).epsilon(1e-9));
+        CHECK(sheetArea(fromBody->drawing) == Approx(sheetArea(flat->drawing)).margin(0.5));  // the mitre is slanted a hair more
+    }
+
+    // Tabs along one side: a narrow wall repeated along it.
+    Document tabs;
+    plateOf(tabs);
+    const FeatureId tab = wallOf(tabs, {0, 0}, {100, 0}, 5.0, 80.0, 0.0, 0.0);
+    Feature row;
+    row.type = FeatureType::LinearPattern;
+    row.sources = {tab};
+    row.params = {{"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}, {"count", 4.0}, {"spacing", 25.0}};
+    const FeatureId rowId = tabs.addFeature(row);
+    const auto four = ctrl3d::geom::buildModel(*kernel, tabs);
+    CHECK((four.errors.empty() || !kernel->isExact()));
+    if (kernel->isExact()) {
+        Document single;
+        plateOf(single);
+        wallOf(single, {0, 0}, {100, 0}, 5.0, 80.0, 0.0, 0.0);
+        const double plate = 100.0 * 60.0 * 2.0;
+        const double oneTab = kernel->volume(ctrl3d::geom::buildModel(*kernel, single).shape) - plate;
+        CHECK(kernel->volume(four.shape) - plate == Approx(4.0 * oneTab).epsilon(1e-9));
+        const auto flat = ctrl3d::geom::flatSheetOf(*kernel, tabs);
+        REQUIRE(flat);
+        CHECK(flat->drawing.bendLines.size() == 4);
+    }
+    // A copy that runs off the side is said so, under the pattern's name, and the rest is made.
+    auto wide = row.params;
+    wide["spacing"] = 30.0;
+    tabs.setParams(rowId, wide);
+    const auto off = ctrl3d::geom::buildModel(*kernel, tabs);
+    if (kernel->isExact()) {
+        REQUIRE(off.errors.size() == 1);
+        CHECK(off.errors[0].find("does not land") != std::string::npos);
+    }
+}

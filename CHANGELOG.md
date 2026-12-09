@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: pole a zrkadlenie stien.** Príruba na hrane (aj lem a stena s vráteným okrajom) sa dá vybrať do Lineárneho poľa, Kruhového poľa a Zrkadlenia. Každá kópia je skutočná stena na hrane platne, kam dopadne: ohne sa, je v rozvine aj v DXF s čiarou ohybu. Rad jazýčkov pozdĺž hrany, steny dookola štvorcovej platne, stena zrkadlená na druhú stranu.
 - **Plechy: šikmý ohyb podľa čiary.** Čiara ohybu už nemusí byť kolmá na strany platne, ktoré pretína: dá sa ohnúť lichobežníková platňa aj obdĺžnik šikmou čiarou. Konce ohybu sú presné skrutkové plochy, takže teleso rozvinuté späť dá pôvodný obrys.
 - **Plechy: stena na strane, ktorú pretína ohyb.** Po ohybe podľa čiary sa dá stena postaviť aj na kusy bočných strán po oboch stranách ohybu; doteraz program takú hranu odmietol.
 - **Plechy: medzera vo vnútornom rohu sleduje ohyb.** Keď sa po pridaní stien zmení hrúbka plechu alebo polomer, medzera vo vnútornom rohu sa prispôsobí; doteraz ostala pôvodná a steny sa mohli znova prekryť.
