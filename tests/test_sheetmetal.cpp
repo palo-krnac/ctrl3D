@@ -3524,3 +3524,53 @@ TEST_CASE("A pattern of walls is mirrored with its copies", "[sheetmetal]") {
     REQUIRE(flat);
     CHECK(flat->drawing.bendCount() == 6);
 }
+
+TEST_CASE("A tab is bent up from the edge of a window in the plate", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    Feature outline = sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true);
+    // A window 40 x 20 in the middle of the plate.
+    const std::vector<Point2> window = {{30, 20}, {70, 20}, {70, 40}, {30, 40}};
+    for (std::size_t i = 0; i < window.size(); ++i) {
+        outline.sketch->lines.push_back({window[i], window[(i + 1) % window.size()]});
+    }
+    const FeatureId outlineId = doc.addFeature(outline);
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    // The four sides of the outline and the four of the window can each carry a wall.
+    const auto edges = ctrl3d::geom::sheetEdgesOf(doc);
+    REQUIRE(edges.size() == 8);
+    int ofWindow = 0;
+    for (const auto& edge : edges) {
+        ofWindow += edge.opening ? 1 : 0;
+    }
+    CHECK(ofWindow == 4);
+    Feature tab;
+    tab.type = FeatureType::EdgeFlange;
+    tab.params = {{"ax", 30.0}, {"ay", 20.0}, {"bx", 70.0}, {"by", 20.0}, {"height", 10.0}, {"radius", 2.0}};
+    doc.addFeature(tab);
+    CHECK(ctrl3d::geom::sheetEdgesOf(doc).size() == 11);  // and the tab's free end and its two sides
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(built.errors.empty());
+    // The tab stands in the window: the part is no wider or longer than the plate, and 10 high.
+    CHECK(span(*kernel, built.shape, 0) == Approx(100.0).epsilon(1e-6));
+    CHECK(span(*kernel, built.shape, 1) == Approx(60.0).epsilon(1e-6));
+    CHECK(span(*kernel, built.shape, 2) == Approx(10.0).epsilon(1e-6));
+    // Flat, the tab lies in the window, which is that much smaller; unfolded from the body the same.
+    const auto flat = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    const auto fromBody = ctrl3d::geom::flatSheetOf(*kernel, doc, nullptr, true);
+    REQUIRE(flat);
+    REQUIRE(fromBody);
+    REQUIRE(flat->drawing.outlines.size() == 2);
+    const double pi = std::acos(-1.0);
+    const double developed = (pi / 2.0) * (2.0 + 0.44 * 2.0) + (10.0 - 4.0);
+    CHECK(sheetArea(flat->drawing) == Approx(6000.0 - 800.0 + 40.0 * developed).epsilon(1e-9));
+    CHECK(sheetArea(fromBody->drawing) == Approx(sheetArea(flat->drawing)).epsilon(1e-6));
+    CHECK(flat->drawing.bendCount() == 1);
+}

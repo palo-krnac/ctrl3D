@@ -6978,7 +6978,7 @@ void MainWindow::addEdgeFlange(bool hem) {
         // Nothing chosen: walls all round the plate, a box in one step.
         std::vector<Picked> around;
         for (const ctrl3d::geom::SheetEdge& candidate : candidates) {
-            if (candidate.parent == 0 && candidate.chainEnd == 0 && !candidate.round) {
+            if (candidate.parent == 0 && candidate.chainEnd == 0 && !candidate.round && !candidate.opening) {
                 around.push_back({candidate, candidate.upperSide});
             }
         }
