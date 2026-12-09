@@ -143,6 +143,18 @@ public:
     // 'angle' radians as they rise from it through the body (outwards when
     // negative). 'faces' are the ids to tilt; when empty, every flat face
     // that stands square on the neutral one. Null shape on failure.
+    // A piece of flat sheet rolled round a bend, as one solid: the sheet lies between 'radius'
+    // and 'radius' + 'thickness' from the line through 'centre' along 'axis'. Its outline is
+    // given rolled out: each point by how far round the axis it lies from the direction 'start'
+    // (radians) and how far along the axis. The first loop is the outline, counter-clockwise;
+    // the others are openings in it, clockwise. Straight sides become helicoids. Null when it
+    // cannot be made.
+    virtual Shape rolledSheet(const std::array<double, 3>& /*centre*/, const std::array<double, 3>& /*axis*/,
+                              const std::array<double, 3>& /*start*/, double /*radius*/, double /*thickness*/,
+                              const std::vector<std::vector<std::array<double, 2>>>& /*loops*/) {
+        return {};
+    }
+
     // Cuts a body off at a helicoid: the surface a straight edge of a flat sheet becomes when the
     // sheet is rolled round a bend it crosses at a slant. The helicoid turns about the line
     // through 'centre' along 'axis', from the direction 'start' (square to the axis) by 'turn'

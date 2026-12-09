@@ -12549,5 +12549,930 @@
 }
 ]
 ]
+},
+{
+"name": "bh_round_hole",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+],
+"circles": [
+[
+30,
+30,
+8
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_slot",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+],
+[
+20,
+20,
+45,
+20
+],
+[
+45,
+20,
+45,
+40
+],
+[
+45,
+40,
+20,
+40
+],
+[
+20,
+40,
+20,
+20
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_round_plate",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+0,
+0,
+40
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+-20,
+-50,
+-20,
+50
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 60,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_two_arms",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+20
+],
+[
+100,
+20,
+40,
+20
+],
+[
+40,
+20,
+40,
+40
+],
+[
+40,
+40,
+100,
+40
+],
+[
+100,
+40,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+75,
+0,
+75,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "bh_notch",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+26,
+0
+],
+[
+26,
+0,
+30,
+6
+],
+[
+30,
+6,
+34,
+0
+],
+[
+34,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_hole_skew",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+],
+"circles": [
+[
+35,
+30,
+6
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+25,
+0,
+45,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 45,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_cut_then_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+8
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 90,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_cut_notch_then_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+24,
+-5,
+36,
+-5
+],
+[
+36,
+-5,
+36,
+12
+],
+[
+36,
+12,
+24,
+12
+],
+[
+24,
+12,
+24,
+-5
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 90,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_cut_over_hole_then_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+],
+"circles": [
+[
+30,
+20,
+6
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+27,
+6
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 90,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_small_hole_in_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+],
+"circles": [
+[
+30,
+30,
+2
+],
+[
+31,
+45,
+1.5
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "bh_hole_then_wall",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+],
+"circles": [
+[
+30,
+30,
+8
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 3
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 15,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+60
+],
+"b": [
+0,
+0
+],
+"height": 10,
+"radius": 2
+}
+]
+]
 }
 ]
