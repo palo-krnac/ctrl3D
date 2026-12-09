@@ -405,8 +405,11 @@ Vec3 add3(const Vec3& a, const Vec3& b, double scale = 1.0) {
     return {a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale};
 }
 
-// The edge of the plate that 'a'-'b' names.
-std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2& a, const core::Point2& b) {
+// The edge of the plate that 'a'-'b' names. On a plate bent along a line that crosses this side,
+// 'start' and 'end' (how much of the side is left free at its two ends) say which piece of it is
+// meant: the edge is then the whole side as that piece of the plate carries it.
+std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2& a, const core::Point2& b,
+                                        double start = 0.0, double end = 0.0) {
     for (std::size_t i = 0; i < flange.plate.size(); ++i) {
         const core::Loop& outer = flange.plate[i].outer;
         const auto index = core::plateEdge(outer, a, b);
@@ -429,8 +432,17 @@ std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2
         edge.fq = q;
         edge.fout = out;
         // On a bent plate the side has gone where its part of the plate went.
-        const auto atP = carriedBy(flange, p, flange.bends.size());
-        const auto atQ = carriedBy(flange, q, flange.bends.size());
+        const double length = std::hypot(q.x - p.x, q.y - p.y);
+        const double from = std::max(start, 0.0), to = length - std::max(end, 0.0);
+        if (length < 1e-9 || to - from < 1e-6) {
+            return std::nullopt;
+        }
+        const auto on = [&](double along) {
+            return core::Point2{p.x + (q.x - p.x) * along / length, p.y + (q.y - p.y) * along / length};
+        };
+        const double inside = std::min(1e-6, (to - from) / 4.0);
+        const auto atP = carriedBy(flange, on(from + inside), flange.bends.size());
+        const auto atQ = carriedBy(flange, on(to - inside), flange.bends.size());
         if (!atP || !atQ || !alike(*atP, *atQ)) {
             return std::nullopt;  // a bend crosses it
         }
@@ -883,9 +895,13 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         side = param(edge, kParamSide, t);
     } else if (parentId == 0) {
         const auto found = plateEdgeOf(flange, {param(edge, kParamEdgeAx, 0.0), param(edge, kParamEdgeAy, 0.0)},
-                                       {param(edge, kParamEdgeBx, 0.0), param(edge, kParamEdgeBy, 0.0)});
+                                       {param(edge, kParamEdgeBx, 0.0), param(edge, kParamEdgeBy, 0.0)},
+                                       param(edge, kParamStart, 0.0), param(edge, kParamEnd, 0.0));
         if (!found) {
-            reason = "the edge it stood on is no longer a straight outer edge of the plate";
+            reason = flange.bends.empty()
+                         ? "the edge it stood on is no longer a straight outer edge of the plate"
+                         : "the edge it stood on is no longer a straight outer edge of the plate, or a bend "
+                           "of the plate crosses it: give the wall gaps so that it stands on one side of the bend";
             return std::nullopt;
         }
         foot = *found;
@@ -3610,20 +3626,53 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                 }
                 const core::Point2 a = outer.points[i];
                 const core::Point2 b = outer.points[(i + 1) % outer.points.size()];
-                const auto found = plateEdgeOf(made, a, b);
-                if (!found || found->index != i) {
-                    continue;  // a bend crosses this side
+                // A side that bends of the plate cross is as many edges as they leave pieces of
+                // it: each is the whole side as its piece of the plate carries it, so that a
+                // wall on the piece is a wall on this side with gaps.
+                const double length = std::hypot(b.x - a.x, b.y - a.y);
+                std::vector<double> breaks = {0.0, length};
+                for (const Flange::Bend& bend : made.bends) {
+                    const double rise = ((b.x - a.x) * bend.towards.x + (b.y - a.y) * bend.towards.y) / std::max(length, 1e-12);
+                    const double at = (a.x - bend.at.x) * bend.towards.x + (a.y - bend.at.y) * bend.towards.y;
+                    for (const double edgeOfBend : {-bend.half, bend.half}) {
+                        const double along = std::abs(rise) > 1e-9 ? (edgeOfBend - at) / rise : -1.0;
+                        if (along > 1e-6 && along < length - 1e-6) {
+                            breaks.push_back(along);
+                        }
+                    }
                 }
-                SheetEdge edge;
-                edge.a2 = a;
-                edge.b2 = b;
-                edge.a = found->p;
-                edge.b = found->q;
-                edge.up = found->up;
-                edge.thickness = made.to - made.from;
-                edge.lowerSide = made.from;
-                edge.upperSide = made.to;
-                all.push_back(edge);
+                std::sort(breaks.begin(), breaks.end());
+                std::vector<Flange::Edge> pieces;
+                for (std::size_t k = 0; k + 1 < breaks.size(); ++k) {
+                    if (breaks[k + 1] - breaks[k] < 1e-6) {
+                        continue;
+                    }
+                    const auto found = plateEdgeOf(made, a, b, breaks[k], length - breaks[k + 1]);
+                    if (!found || found->index != i) {
+                        continue;  // the bend itself
+                    }
+                    bool known = false;
+                    for (const Flange::Edge& piece : pieces) {
+                        known = known || (std::abs(piece.p[0] - found->p[0]) + std::abs(piece.p[1] - found->p[1]) +
+                                          std::abs(piece.p[2] - found->p[2]) + std::abs(piece.q[0] - found->q[0]) +
+                                          std::abs(piece.q[1] - found->q[1]) + std::abs(piece.q[2] - found->q[2]) < 1e-7);
+                    }
+                    if (!known) {
+                        pieces.push_back(*found);
+                    }
+                }
+                for (const Flange::Edge& found : pieces) {
+                    SheetEdge edge;
+                    edge.a2 = a;
+                    edge.b2 = b;
+                    edge.a = found.p;
+                    edge.b = found.q;
+                    edge.up = found.up;
+                    edge.thickness = made.to - made.from;
+                    edge.lowerSide = made.from;
+                    edge.upperSide = made.to;
+                    all.push_back(edge);
+                }
             }
         }
     }

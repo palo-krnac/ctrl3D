@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: stena na strane, ktorú pretína ohyb.** Po ohybe podľa čiary sa dá stena postaviť aj na kusy bočných strán po oboch stranách ohybu; doteraz program takú hranu odmietol.
 - **Plechy: medzera vo vnútornom rohu sleduje ohyb.** Keď sa po pridaní stien zmení hrúbka plechu alebo polomer, medzera vo vnútornom rohu sa prispôsobí; doteraz ostala pôvodná a steny sa mohli znova prekryť.
 - **Plechy: súmerné lemy v rohu zapustených stien.** Návratové lemy na stenách „materiál dnu/von“ sa v rohu stretnú úkosmi po uhlopriečke; po predošlej oprave medzi nimi ostávala medzera.
 - **Rýchlosť: pole prelisov a žalúzií.** Mriežka 40 žalúzií: 13,8 s → 1,0 s. Inštancie sa robia dvoma spoločnými operáciami namiesto štyroch za každú žalúziu.
