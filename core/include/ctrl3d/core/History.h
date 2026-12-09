@@ -298,6 +298,26 @@ private:
     std::map<std::string, double> m_oldParams;
 };
 
+// Makes a feature one of another kind in its place: an extruded plate becomes a base flange.
+class ConvertFeatureCommand final : public Command {
+public:
+    ConvertFeatureCommand(FeatureId id, FeatureType type, std::map<std::string, double> params)
+        : m_id(id), m_type(type), m_params(std::move(params)) {}
+
+    std::string name() const override { return "Convert feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    FeatureId m_id;
+    FeatureType m_type;
+    std::map<std::string, double> m_params;
+    std::string m_name;  // the name it got, kept for a redo
+    FeatureType m_oldType = FeatureType::Extrude;
+    std::map<std::string, double> m_oldParams;
+    std::string m_oldName;
+};
+
 // Replaces the geometry of a sketch, for example after drawing a line.
 class SetSketchCommand final : public Command {
 public:

@@ -104,6 +104,7 @@ TEST_CASE("The flat drawing marks every bend", "[sheetmetal]") {
 }
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/io/Dxf.h"
 
@@ -3187,4 +3188,44 @@ TEST_CASE("A collar is drawn up round an opening of the plate", "[sheetmetal]") 
     CHECK(flat->drawing.outlines[1].isCircle);
     CHECK(flat->drawing.outlines[1].radius == Approx(15.0 - (pi / 2.0) * (1.5 + 0.44 * 1.5) - straight).epsilon(1e-9));
     CHECK(flat->drawing.bendCount() == 1);
+}
+
+TEST_CASE("An extruded plate is turned into a sheet in its place", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    Document doc;
+    ctrl3d::core::History history;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature solid;
+    solid.type = FeatureType::Extrude;
+    solid.sketches = {outlineId};
+    solid.params = {{"depth", 2.0}};
+    const FeatureId plateId = doc.addFeature(solid);
+    const double before = kernel->volume(ctrl3d::geom::buildModel(*kernel, doc).shape);
+    // A wall has nothing to stand on yet: the part is a plain solid.
+    CHECK(ctrl3d::geom::sheetEdgesOf(doc).empty());
+
+    REQUIRE(history.execute(doc, std::make_unique<ctrl3d::core::ConvertFeatureCommand>(
+                                     plateId, FeatureType::BaseFlange,
+                                     std::map<std::string, double>{{"thickness", 2.0}, {"flip", 0.0}})));
+    // The same feature, in the same place, now a base flange with a name of its kind.
+    REQUIRE(doc.find(plateId) != nullptr);
+    CHECK(doc.find(plateId)->type == FeatureType::BaseFlange);
+    CHECK(doc.find(plateId)->name == "BaseFlange1");
+    CHECK(doc.find(plateId)->sketches == std::vector<FeatureId>{outlineId});
+    const auto sheet = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK((sheet.errors.empty() || !kernel->isExact()));
+    CHECK(ctrl3d::geom::sheetEdgesOf(doc).size() == 4);
+    if (kernel->isExact()) {
+        // The very same plate.
+        CHECK(kernel->volume(sheet.shape) == Approx(before).epsilon(1e-9));
+        CHECK(span(*kernel, sheet.shape, 2) == Approx(2.0));
+    }
+    // Undone it is the extrude it was; redone, the same base flange again.
+    history.undo(doc);
+    CHECK(doc.find(plateId)->type == FeatureType::Extrude);
+    CHECK(doc.find(plateId)->name == "Extrude1");
+    CHECK(doc.find(plateId)->params.at("depth") == Approx(2.0));
+    history.redo(doc);
+    CHECK(doc.find(plateId)->type == FeatureType::BaseFlange);
+    CHECK(doc.find(plateId)->name == "BaseFlange1");
 }
