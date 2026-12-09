@@ -246,6 +246,9 @@ struct Flange {
     // that edge flanges bent up from it laid back flat.
     std::vector<core::Profile> plate;
     std::vector<core::Profile> flat;
+    // What cuts and holes made since have taken out of the plate, in its sketch: a bend along
+    // a line goes round them like round the openings of the outline itself.
+    std::vector<core::Loop> cutOpenings;
     int walls = 0;
     // An edge a wall can stand on, in the part and in the flat sheet.
     struct Edge {
@@ -484,6 +487,15 @@ struct BendWork {
     double fromSlope = 0.0, toSlope = 0.0;
     double radius = 0.0, thickness = 0.0, angle = 0.0;
     std::array<double, 3> centre{}, axis{}, start{};  // the bend's axis, and from where it turns
+    // A plate that is not one plain strip through the bend (an opening in the bend, a round or
+    // notched side, two arms crossed by one line): the pieces of the strip, each between two
+    // places across the line and, along it, between two straight sides. Empty for a plain strip.
+    struct Piece {
+        double u0 = 0.0, u1 = 0.0;      // across the line, within -half..half
+        double from0 = 0.0, from1 = 0.0;  // along the line at u0 and at u1: where it begins
+        double to0 = 0.0, to1 = 0.0;      // ... and where it ends
+    };
+    std::vector<Piece> pieces;
 };
 
 // Works out a bend along the line of 'sketch' on a plate, records it, moves
@@ -524,87 +536,213 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     std::optional<std::size_t> which;
     double low = 0.0, high = 0.0, areaTowards = 0.0, areaAway = 0.0;
     double lowSlope = 0.0, highSlope = 0.0;  // of the two sides: along the line for each unit across it
+    // The strip of the plate the bend takes up, in pieces: across the line (u) between the
+    // corners of the outline and of its openings, each piece between two straight sides.
+    struct Strip {
+        double u0, u1, low0, low1, high0, high1;
+    };
+    std::vector<Strip> strips;
     for (std::size_t i = 0; i < flange.plate.size() && !which; ++i) {
-        const core::Loop& outer = flange.plate[i].outer;
-        if (outer.isCircle) {
+        std::vector<std::vector<core::Point2>> rings;  // in (across, along)
+        const auto ring = [&](const core::Loop& loop) {
+            std::vector<core::Point2> points;
+            // Round sides in chords that leave them by a hundredth of a millimetre at most.
+            double largest = loop.isCircle ? loop.radius : 0.0;
+            for (std::size_t e = 0; e < loop.edges.size() && e < loop.points.size(); ++e) {
+                if (loop.edges[e].isArc) {
+                    largest = std::max(largest, std::hypot(loop.points[e].x - loop.edges[e].center.x,
+                                                           loop.points[e].y - loop.edges[e].center.y));
+                }
+            }
+            const double chord = largest > 0.02 ? std::clamp(2.0 * std::acos(1.0 - 0.01 / largest), 0.03, 0.3) : 0.3;
+            for (const core::Point2& p : core::outline(loop, chord)) {
+                points.push_back({(p.x - bend.at.x) * bend.towards.x + (p.y - bend.at.y) * bend.towards.y,
+                                  (p.x - bend.at.x) * run.x + (p.y - bend.at.y) * run.y});
+            }
+            rings.push_back(std::move(points));
+        };
+        ring(flange.plate[i].outer);
+        for (const core::Loop& hole : flange.plate[i].holes) {
+            ring(hole);
+        }
+        const std::size_t ofOutline = rings.size();  // the rest are what cuts took out
+        for (const core::Loop& hole : flange.cutOpenings) {
+            ring(hole);
+        }
+        std::vector<double> stops = {-bend.half, bend.half};
+        // Where sides of different rings cross each other within the bend, too.
+        for (std::size_t one = ofOutline; one < rings.size(); ++one) {
+            for (std::size_t other = 0; other < one; ++other) {
+                for (std::size_t e = 0; e < rings[one].size(); ++e) {
+                    const core::Point2& p = rings[one][e];
+                    const core::Point2& q = rings[one][(e + 1) % rings[one].size()];
+                    if (std::max(p.x, q.x) < -bend.half || std::min(p.x, q.x) > bend.half) {
+                        continue;
+                    }
+                    for (std::size_t f = 0; f < rings[other].size(); ++f) {
+                        const core::Point2& r = rings[other][f];
+                        const core::Point2& w = rings[other][(f + 1) % rings[other].size()];
+                        const double cross = (q.x - p.x) * (w.y - r.y) - (q.y - p.y) * (w.x - r.x);
+                        if (std::abs(cross) < 1e-12) {
+                            continue;
+                        }
+                        const double along = ((r.x - p.x) * (w.y - r.y) - (r.y - p.y) * (w.x - r.x)) / cross;
+                        const double on = ((r.x - p.x) * (q.y - p.y) - (r.y - p.y) * (q.x - p.x)) / cross;
+                        if (along > 0.0 && along < 1.0 && on > 0.0 && on < 1.0) {
+                            const double at = p.x + (q.x - p.x) * along;
+                            if (at > -bend.half + 1e-9 && at < bend.half - 1e-9) {
+                                stops.push_back(at);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (const auto& points : rings) {
+            for (const core::Point2& p : points) {
+                if (p.x > -bend.half + 1e-9 && p.x < bend.half - 1e-9) {
+                    stops.push_back(p.x);
+                }
+            }
+        }
+        std::sort(stops.begin(), stops.end());
+        std::vector<Strip> found;
+        std::vector<Strip> open;  // those of the last interval, which the next may carry on
+        for (std::size_t k = 0; k + 1 < stops.size(); ++k) {
+            const double u0 = stops[k], u1 = stops[k + 1];
+            if (u1 - u0 < 1e-9) {
+                continue;
+            }
+            const double um = (u0 + u1) / 2.0;
+            struct Side {
+                double at0, at1, mid;
+                std::size_t ring;
+            };
+            std::vector<Side> sides;
+            for (std::size_t r = 0; r < rings.size(); ++r) {
+                const auto& points = rings[r];
+                for (std::size_t e = 0; e < points.size(); ++e) {
+                    const core::Point2& p = points[e];
+                    const core::Point2& q = points[(e + 1) % points.size()];
+                    if ((p.x < um) == (q.x < um)) {
+                        continue;
+                    }
+                    const auto at = [&](double u) { return p.y + (q.y - p.y) * (u - p.x) / (q.x - p.x); };
+                    sides.push_back({at(u0), at(u1), at(um), r});
+                }
+            }
+            std::sort(sides.begin(), sides.end(), [](const Side& a, const Side& b) { return a.mid < b.mid; });
+            std::vector<Strip> now;
+            // Sheet is what lies in the outline (and not in an opening of it) and in nothing a cut took out.
+            bool inOutline = false;
+            std::vector<bool> inCut(rings.size(), false);
+            int cuts = 0;
+            for (std::size_t e = 0; e + 1 < sides.size(); ++e) {
+                const std::size_t r = sides[e].ring;
+                if (r < ofOutline) {
+                    inOutline = !inOutline;
+                } else {
+                    inCut[r] = !inCut[r];
+                    cuts += inCut[r] ? 1 : -1;
+                }
+                if (!inOutline || cuts > 0 || sides[e + 1].mid - sides[e].mid < 1e-9) {
+                    continue;
+                }
+                // Carried on from the last one when only a side that changes nothing lay between.
+                if (!now.empty() && std::abs(now.back().high0 - sides[e].at0) < 1e-9 &&
+                    std::abs(now.back().high1 - sides[e].at1) < 1e-9) {
+                    now.back().high0 = sides[e + 1].at0;
+                    now.back().high1 = sides[e + 1].at1;
+                } else {
+                    now.push_back({u0, u1, sides[e].at0, sides[e].at1, sides[e + 1].at0, sides[e + 1].at1});
+                }
+            }
+            // One that goes on where one of the last interval stopped, between the same two
+            // straight sides, is the same piece.
+            std::vector<Strip> next;
+            for (Strip strip : now) {
+                for (std::size_t o = 0; o < open.size(); ++o) {
+                    const Strip& last = open[o];
+                    const double width = last.u1 - last.u0, more = strip.u1 - strip.u0;
+                    const bool joins = std::abs(last.u1 - strip.u0) < 1e-9 && std::abs(last.low1 - strip.low0) < 1e-7 &&
+                                       std::abs(last.high1 - strip.high0) < 1e-7 &&
+                                       std::abs((last.low1 - last.low0) / width - (strip.low1 - strip.low0) / more) < 1e-7 &&
+                                       std::abs((last.high1 - last.high0) / width - (strip.high1 - strip.high0) / more) < 1e-7;
+                    if (joins) {
+                        strip.u0 = last.u0;
+                        strip.low0 = last.low0;
+                        strip.high0 = last.high0;
+                        open.erase(open.begin() + static_cast<std::ptrdiff_t>(o));
+                        break;
+                    }
+                }
+                next.push_back(strip);
+            }
+            found.insert(found.end(), open.begin(), open.end());
+            open = std::move(next);
+        }
+        found.insert(found.end(), open.begin(), open.end());
+        // Where the line itself lies on the plate.
+        bool crossed = false;
+        for (const Strip& strip : found) {
+            if (strip.u0 < 1e-9 && strip.u1 > -1e-9) {
+                const double part = (0.0 - strip.u0) / (strip.u1 - strip.u0);
+                const double lowAt = strip.low0 + (strip.low1 - strip.low0) * part;
+                const double highAt = strip.high0 + (strip.high1 - strip.high0) * part;
+                low = crossed ? std::min(low, lowAt) : lowAt;
+                high = crossed ? std::max(high, highAt) : highAt;
+                crossed = true;
+            }
+        }
+        if (!crossed) {
             continue;
         }
-        std::vector<double> crossings, slopes;
-        bool clean = true;
-        const std::size_t count = outer.points.size();
-        for (std::size_t k = 0; k < count; ++k) {
-            const core::Point2& p = outer.points[k];
-            const core::Point2& q = outer.points[(k + 1) % count];
+        which = i;
+        strips = std::move(found);
+        if (strips.size() == 1 && strips[0].u0 < -bend.half + 1e-9 && strips[0].u1 > bend.half - 1e-9) {
+            // A plain strip: between two straight sides all the way through the bend.
+            lowSlope = (strips[0].low1 - strips[0].low0) / (2.0 * bend.half);
+            highSlope = (strips[0].high1 - strips[0].high0) / (2.0 * bend.half);
+            strips.clear();
+        }
+        // How much of the plate lies to either side: the outline cut off at the line.
+        const std::vector<core::Point2> polygon = core::outline(flange.plate[i].outer);
+        std::vector<core::Point2> beyond;
+        for (std::size_t k = 0; k < polygon.size(); ++k) {
+            const core::Point2& p = polygon[k];
+            const core::Point2& q = polygon[(k + 1) % polygon.size()];
             const double dp = (p.x - bend.at.x) * bend.towards.x + (p.y - bend.at.y) * bend.towards.y;
             const double dq = (q.x - bend.at.x) * bend.towards.x + (q.y - bend.at.y) * bend.towards.y;
-            if (std::max(dp, dq) <= -bend.half || std::min(dp, dq) >= bend.half) {
-                continue;  // clear of the bend
+            if (dp >= 0.0) {
+                beyond.push_back(p);
             }
-            const bool arc = k < outer.edges.size() && outer.edges[k].isArc;
-            if (arc || std::min(dp, dq) > -bend.half + 1e-9 || std::max(dp, dq) < bend.half - 1e-9) {
-                clean = false;
-                break;
+            if ((dp >= 0.0) != (dq >= 0.0)) {
+                const double part = dp / (dp - dq);
+                beyond.push_back({p.x + (q.x - p.x) * part, p.y + (q.y - p.y) * part});
             }
-            // Where the side meets the line, and how it slants across the bend.
-            const double rp = (p.x - bend.at.x) * run.x + (p.y - bend.at.y) * run.y;
-            const double rq = (q.x - bend.at.x) * run.x + (q.y - bend.at.y) * run.y;
-            crossings.push_back(rp + (rq - rp) * dp / (dp - dq));
-            slopes.push_back((rq - rp) / (dq - dp));
         }
-        if (clean && crossings.size() == 2) {
-            which = i;
-            low = std::min(crossings[0], crossings[1]);
-            high = std::max(crossings[0], crossings[1]);
-            lowSlope = crossings[0] <= crossings[1] ? slopes[0] : slopes[1];
-            highSlope = crossings[0] <= crossings[1] ? slopes[1] : slopes[0];
-            // The two sides must not meet inside the bend.
-            if (high - low - std::abs(highSlope - lowSlope) * bend.half < 1e-6) {
-                return refuse("the plate is too narrow where the line crosses it");
-            }
-            // How much of the plate lies to either side: the outline cut off at the line.
-            const std::vector<core::Point2> polygon = core::outline(outer);
-            std::vector<core::Point2> beyond;
-            for (std::size_t k = 0; k < polygon.size(); ++k) {
-                const core::Point2& p = polygon[k];
-                const core::Point2& q = polygon[(k + 1) % polygon.size()];
-                const double dp = (p.x - bend.at.x) * bend.towards.x + (p.y - bend.at.y) * bend.towards.y;
-                const double dq = (q.x - bend.at.x) * bend.towards.x + (q.y - bend.at.y) * bend.towards.y;
-                if (dp >= 0.0) {
-                    beyond.push_back(p);
-                }
-                if ((dp >= 0.0) != (dq >= 0.0)) {
-                    const double part = dp / (dp - dq);
-                    beyond.push_back({p.x + (q.x - p.x) * part, p.y + (q.y - p.y) * part});
-                }
-            }
-            double whole = 0.0;
-            for (std::size_t k = 0; k < polygon.size(); ++k) {
-                const core::Point2& p = polygon[k];
-                const core::Point2& q = polygon[(k + 1) % polygon.size()];
-                whole += (p.x * q.y - q.x * p.y) / 2.0;
-            }
-            for (std::size_t k = 0; k < beyond.size(); ++k) {
-                const core::Point2& p = beyond[k];
-                const core::Point2& q = beyond[(k + 1) % beyond.size()];
-                areaTowards += (p.x * q.y - q.x * p.y) / 2.0;
-            }
-            areaTowards = std::abs(areaTowards);
-            areaAway = std::abs(whole) - areaTowards;
-        } else if (!clean || !crossings.empty()) {
-            return refuse("the line must cross the whole plate, and where it does the plate's sides must be "
-                          "straight");
+        double whole = 0.0;
+        for (std::size_t k = 0; k < polygon.size(); ++k) {
+            const core::Point2& p = polygon[k];
+            const core::Point2& q = polygon[(k + 1) % polygon.size()];
+            whole += (p.x * q.y - q.x * p.y) / 2.0;
         }
+        for (std::size_t k = 0; k < beyond.size(); ++k) {
+            const core::Point2& p = beyond[k];
+            const core::Point2& q = beyond[(k + 1) % beyond.size()];
+            areaTowards += (p.x * q.y - q.x * p.y) / 2.0;
+        }
+        areaTowards = std::abs(areaTowards);
+        areaAway = std::abs(whole) - areaTowards;
     }
     if (!which) {
         return refuse("the line does not cross the plate");
     }
-    for (const core::Loop& hole : flange.plate[*which].holes) {
-        for (const core::Point2& p : core::outline(hole)) {
-            const double across = (p.x - bend.at.x) * bend.towards.x + (p.y - bend.at.y) * bend.towards.y;
-            if (std::abs(across) < bend.half + 1e-9) {
-                return refuse("an opening of the plate lies in the bend");
-            }
-        }
+    if (!strips.empty() && radius < 0.01) {
+        return refuse("a bend through an opening or across a side that is not straight needs a radius");
+    }
+    if (strips.size() > 600) {
+        return refuse("the plate's outline is too finely shaped where the bend crosses it");
     }
     // The smaller side moves, unless the other one is asked for. (The shares
     // of the outline's area fall to the two sides by where its sides lie.)
@@ -623,6 +761,9 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
         low = -low;
         high = -high;
         std::swap(lowSlope, highSlope);  // along and across both turn round: the slants stay as they are
+        for (Strip& strip : strips) {
+            strip = {-strip.u1, -strip.u0, -strip.high1, -strip.high0, -strip.low1, -strip.low0};
+        }
     }
     for (const auto& [wallId, end] : flange.ends) {
         (void)wallId;
@@ -675,6 +816,10 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     work.toSlope = (low * sense <= high * sense ? highSlope : lowSlope) * sense;
     if ((std::abs(work.fromSlope) > 1e-9 || std::abs(work.toSlope) > 1e-9) && radius < 0.01) {
         return refuse("a bend across slanted sides needs a radius");
+    }
+    for (const Strip& strip : strips) {
+        const double a0 = strip.low0 * sense, a1 = strip.low1 * sense, b0 = strip.high0 * sense, b1 = strip.high1 * sense;
+        work.pieces.push_back({strip.u0, strip.u1, std::min(a0, b0), std::min(a1, b1), std::max(a0, b0), std::max(a1, b1)});
     }
     work.radius = radius;
     work.thickness = t;
@@ -2989,7 +3134,12 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 continue;
             }
             std::string reason;
+            {
+                int unplaced = 0;
+                flange->cutOpenings = cutsOnFlat(document, *flange, feature.id, sketchOf, unplaced);
+            }
             const std::vector<BendWork> works = addPlateBend(*flange, feature, sketchOf(*sketchFeature), reason, nullptr);
+            flange->cutOpenings.clear();
             if (works.empty()) {
                 fail(reason);
                 continue;
@@ -3017,8 +3167,237 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             const double allowance = 2.0 * work->half;
             const bool slanted = std::abs(work->fromSlope) > 1e-9 || std::abs(work->toSlope) > 1e-9;
             const double longer = slanted ? (std::abs(work->fromSlope) + std::abs(work->toSlope)) * allowance + 1.0 : 0.0;
-            Shape bend = kernel.extrude({profile}, work->section, work->from - longer, work->to + longer);
-            if (slanted && !bend.isNull()) {
+            Shape bend = work->pieces.empty()
+                             ? kernel.extrude({profile}, work->section, work->from - longer, work->to + longer)
+                             : Shape{};
+            if (!work->pieces.empty()) {
+                // In one go: the outline of the pieces together, rolled round the bend.
+                struct Edge {
+                    core::Point2 a, b;
+                    bool used = false;
+                };
+                std::vector<Edge> rim;
+                std::vector<double> stops;
+                for (const BendWork::Piece& piece : work->pieces) {
+                    rim.push_back({{piece.u0, piece.from0}, {piece.u1, piece.from1}});
+                    rim.push_back({{piece.u0, piece.to0}, {piece.u1, piece.to1}});
+                    stops.push_back(piece.u0);
+                    stops.push_back(piece.u1);
+                }
+                std::sort(stops.begin(), stops.end());
+                for (std::size_t k = 0; k < stops.size(); ++k) {
+                    if (k > 0 && stops[k] - stops[k - 1] < 1e-9) {
+                        continue;
+                    }
+                    // Across the bend at this place: the sheet's edge runs where a piece ends on
+                    // one side and none carries on on the other.
+                    const double u = stops[k];
+                    std::vector<std::array<double, 2>> before, after;
+                    std::vector<double> marks;
+                    for (const BendWork::Piece& piece : work->pieces) {
+                        if (std::abs(piece.u1 - u) < 1e-9) {
+                            before.push_back({piece.from1, piece.to1});
+                            marks.push_back(piece.from1);
+                            marks.push_back(piece.to1);
+                        }
+                        if (std::abs(piece.u0 - u) < 1e-9) {
+                            after.push_back({piece.from0, piece.to0});
+                            marks.push_back(piece.from0);
+                            marks.push_back(piece.to0);
+                        }
+                    }
+                    std::sort(marks.begin(), marks.end());
+                    const auto in = [](const std::vector<std::array<double, 2>>& spans, double z) {
+                        for (const auto& span : spans) {
+                            if (z > span[0] && z < span[1]) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    for (std::size_t m = 0; m + 1 < marks.size(); ++m) {
+                        if (marks[m + 1] - marks[m] < 1e-8) {
+                            continue;
+                        }
+                        const double mid = (marks[m] + marks[m + 1]) / 2.0;
+                        if (in(before, mid) != in(after, mid)) {
+                            rim.push_back({{u, marks[m]}, {u, marks[m + 1]}});
+                        }
+                    }
+                }
+                std::vector<std::vector<core::Point2>> rings;
+                bool closed = true;
+                const auto same = [](const core::Point2& p, const core::Point2& q) {
+                    return std::abs(p.x - q.x) < 1e-7 && std::abs(p.y - q.y) < 1e-7;
+                };
+                for (std::size_t first = 0; first < rim.size() && closed; ++first) {
+                    if (rim[first].used || same(rim[first].a, rim[first].b)) {
+                        continue;
+                    }
+                    std::vector<core::Point2> ring = {rim[first].a};
+                    core::Point2 at = rim[first].b;
+                    rim[first].used = true;
+                    while (!same(at, ring.front()) && closed) {
+                        ring.push_back(at);
+                        bool on = false;
+                        for (Edge& edge : rim) {
+                            if (edge.used || same(edge.a, edge.b)) {
+                                continue;
+                            }
+                            if (same(edge.a, at) || same(edge.b, at)) {
+                                at = same(edge.a, at) ? edge.b : edge.a;
+                                edge.used = true;
+                                on = true;
+                                break;
+                            }
+                        }
+                        closed = on && ring.size() < 4096;
+                    }
+                    // Points along one straight run are not corners.
+                    for (std::size_t k = 0; ring.size() > 3 && k < ring.size();) {
+                        const core::Point2& p = ring[(k + ring.size() - 1) % ring.size()];
+                        const core::Point2& q = ring[k];
+                        const core::Point2& r = ring[(k + 1) % ring.size()];
+                        const double bent = (q.x - p.x) * (r.y - q.y) - (q.y - p.y) * (r.x - q.x);
+                        const double along = (q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y);
+                        if (std::abs(bent) < 1e-9 * (1.0 + std::abs(along)) && along > 0.0) {
+                            ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(k));
+                        } else {
+                            ++k;
+                        }
+                    }
+                    rings.push_back(std::move(ring));
+                }
+                const auto twice = [](const std::vector<core::Point2>& ring) {
+                    double sum = 0.0;
+                    for (std::size_t k = 0; k < ring.size(); ++k) {
+                        const core::Point2& p = ring[k];
+                        const core::Point2& q = ring[(k + 1) % ring.size()];
+                        sum += p.x * q.y - q.x * p.y;
+                    }
+                    return sum;
+                };
+                const auto inside = [](const std::vector<core::Point2>& ring, const core::Point2& p) {
+                    bool in = false;
+                    for (std::size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+                        const core::Point2& a = ring[i];
+                        const core::Point2& b = ring[j];
+                        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
+                            in = !in;
+                        }
+                    }
+                    return in;
+                };
+                if (closed && !rings.empty()) {
+                    // Each outline with the openings in it; an opening is a ring that lies in another.
+                    const double perUnit = work->angle / allowance;
+                    std::vector<int> holder(rings.size(), -1);
+                    for (std::size_t r = 0; r < rings.size(); ++r) {
+                        const core::Point2 probe{(rings[r][0].x + rings[r][1].x) / 2.0, (rings[r][0].y + rings[r][1].y) / 2.0};
+                        for (std::size_t o = 0; o < rings.size(); ++o) {
+                            if (o != r && std::abs(twice(rings[o])) > std::abs(twice(rings[r])) && inside(rings[o], probe)) {
+                                holder[r] = static_cast<int>(o);
+                            }
+                        }
+                    }
+                    std::vector<Shape> rolled;
+                    double flatArea = 0.0;
+                    bool all = true;
+                    for (std::size_t o = 0; o < rings.size() && all; ++o) {
+                        if (holder[o] >= 0) {
+                            continue;
+                        }
+                        std::vector<std::vector<std::array<double, 2>>> loops;
+                        const auto add = [&](std::vector<core::Point2> ring, bool counterClockwise) {
+                            if ((twice(ring) > 0.0) != counterClockwise) {
+                                std::reverse(ring.begin(), ring.end());
+                            }
+                            std::vector<std::array<double, 2>> loop;
+                            for (const core::Point2& p : ring) {
+                                loop.push_back({(p.x + work->half) * perUnit, p.y});
+                            }
+                            loops.push_back(std::move(loop));
+                        };
+                        add(rings[o], true);
+                        flatArea += std::abs(twice(rings[o])) / 2.0;
+                        for (std::size_t r = 0; r < rings.size(); ++r) {
+                            if (holder[r] == static_cast<int>(o)) {
+                                add(rings[r], false);
+                                flatArea -= std::abs(twice(rings[r])) / 2.0;
+                            }
+                        }
+                        const Shape one = kernel.rolledSheet(work->centre, work->axis, work->start, work->radius,
+                                                             work->thickness, loops);
+                        all = !one.isNull();
+                        rolled.push_back(one);
+                    }
+                    if (all && !rolled.empty()) {
+                        Shape together = rolled.front();
+                        for (std::size_t k = 1; k < rolled.size() && !together.isNull(); ++k) {
+                            together = kernel.fuse(together, rolled[k]);
+                        }
+                        // All of it, and no more: the sheet's area there, as thick, on the bend's middle radius.
+                        const double expected = flatArea * perUnit * work->thickness * (work->radius + work->thickness / 2.0);
+                        if (!together.isNull() && std::abs(kernel.volume(together) - expected) < 1e-6 * expected + 1e-6) {
+                            bend = together;
+                        }
+                    }
+                }
+            }
+            if (!work->pieces.empty() && bend.isNull() && work->pieces.size() <= 60) {
+                // Piece by piece: each a part of the turn, between two sides that end it square
+                // or in helicoids.
+                const double pi = std::acos(-1.0);
+                const double reach = (work->radius + work->thickness) * 1.5 + 1.0;
+                std::vector<Shape> made;
+                bool all = true;
+                for (const BendWork::Piece& piece : work->pieces) {
+                    const double turn0 = (piece.u0 + work->half) / allowance * work->angle;
+                    const double turn1 = (piece.u1 + work->half) / allowance * work->angle;
+                    const auto at = [&](double turn, double distance) {
+                        return core::Point2{std::cos(turn - pi / 2.0) * distance,
+                                            work->radius + std::sin(turn - pi / 2.0) * distance};
+                    };
+                    core::Profile sector;
+                    const double outer = work->radius + work->thickness;
+                    sector.outer.points = {at(turn0, outer), at(turn1, outer), at(turn1, work->radius), at(turn0, work->radius)};
+                    sector.outer.edges.assign(4, core::LoopEdge{});
+                    sector.outer.edges[0].isArc = true;
+                    sector.outer.edges[0].center = {0.0, work->radius};
+                    sector.outer.edges[2].isArc = true;
+                    sector.outer.edges[2].center = {0.0, work->radius};
+                    sector.outer.edges[2].counterClockwise = false;
+                    const double fromSlope = (piece.from1 - piece.from0) / (piece.u1 - piece.u0);
+                    const double toSlope = (piece.to1 - piece.to0) / (piece.u1 - piece.u0);
+                    const bool fromSquare = std::abs(fromSlope) < 1e-9, toSquare = std::abs(toSlope) < 1e-9;
+                    const double begin = fromSquare ? piece.from0 : std::min(piece.from0, piece.from1) - 1.0;
+                    const double end = toSquare ? piece.to0 : std::max(piece.to0, piece.to1) + 1.0;
+                    Shape part = kernel.extrude({sector}, work->section, begin, end);
+                    for (const bool atFrom : {true, false}) {
+                        if (part.isNull() || (atFrom ? fromSquare : toSquare)) {
+                            continue;
+                        }
+                        const double slope = atFrom ? fromSlope : toSlope;
+                        const double first = atFrom ? piece.from0 : piece.to0;
+                        // The side's line carried on across the whole bend.
+                        part = kernel.cutAtHelicoid(part, work->centre, work->axis, work->start, work->radius / 2.0, reach,
+                                                    work->angle, first + slope * (-work->half - piece.u0),
+                                                    first + slope * (work->half - piece.u0), atFrom);
+                    }
+                    all = all && !part.isNull();
+                    if (!part.isNull()) {
+                        made.push_back(part);
+                    }
+                }
+                if (all && !made.empty()) {
+                    bend = made.front();
+                    if (made.size() > 1) {
+                        const std::vector<Shape> rest(made.begin() + 1, made.end());
+                        bend = kernel.fuseAll(bend, rest);
+                    }
+                }
+            }
+            if (work->pieces.empty() && slanted && !bend.isNull()) {
                 const double reach = (work->radius + work->thickness) * 1.5 + 1.0;
                 for (const bool atFrom : {true, false}) {
                     const double slope = atFrom ? work->fromSlope : work->toSlope;
@@ -4393,7 +4772,7 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
         return flatSheetOf(kernel, *whole, error, fromBody);
     }
     std::optional<FlatSheet> sheet = sheetAsBent(kernel, document, error, fromBody);
-    if (sheet && !sheet->fromBody) {
+    if (sheet) {
         core::clipBendLines(sheet->drawing);
     }
     if (!sheet || !kernel.isExact()) {
