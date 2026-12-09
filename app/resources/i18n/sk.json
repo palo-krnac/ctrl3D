@@ -871,5 +871,6 @@
  "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Nakresli jednu rovnú čiaru cez plech tam, kde sa má ohnúť, a potvrď zelenou fajkou.",
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Nakresli obrys plechu (uzavretý tvar) alebo plech pri pohľade z hrany ako reťaz čiar a potvrď zelenou fajkou.",
  "Click the flat face of the sheet where the form is to be pressed.": "Klikni na rovnú plochu plechu, kde sa má vylisovať prelis.",
- "Draw the closed outline of the form, then confirm with the green tick.": "Nakresli uzavretý obrys prelisu a potvrď zelenou fajkou."
+ "Draw the closed outline of the form, then confirm with the green tick.": "Nakresli uzavretý obrys prelisu a potvrď zelenou fajkou.",
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Tento diel je obyčajné teleso, ešte nie plech. Spraviť plech z jeho telesa, ako je teraz (hrúbka %1 %2), aby sa dal ohýbať a rozvinúť? Prvky, ktoré ho vytvorili, sa vypnú a ostanú v strome."
 }

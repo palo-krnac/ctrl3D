@@ -119,7 +119,7 @@ Pohľady (spredu, zozadu, zľava…) sú tlačidlá priamo v pravom hornom rohu 
 
 Karta **Plechy** robí diely z plechu, ktoré sa dajú rozvinúť a vyrezať.
 
-**Najrýchlejšia cesta, keď už máš platňu:** platňa môže byť vymodelovaná aj obyčajným **Vysunutím**. Pri prvom príkaze z karty Plechy sa program opýta, či z nej má spraviť plech, a odpoveď Áno ju zmení na Základnú prírubu rovnakej hrúbky. Potom:
+**Najrýchlejšia cesta, keď už máš platňu:** platňa môže byť vymodelovaná aj obyčajným **Vysunutím**. Pri prvom príkaze z karty Plechy sa program opýta, či z nej má spraviť plech, a odpoveď Áno ju zmení na Základnú prírubu rovnakej hrúbky. Platí to aj pre platňu zloženú z viacerých prvkov (druhé Vysunutie, výrezy do obrysu, zaoblené rohy) a pre platňu importovanú zo STEP: vtedy program zoberie obrys a hrúbku z telesa, ako práve vyzerá, pôvodné prvky vypne (ostanú v strome) a nahradí ich skicou obrysu a Základnou prírubou. Steny potom môžu stáť na každej hrane, aj na tej, ktorú vytvoril výrez. Potom:
 
 - **Stena na hrane:** klikni na **Príruba na hrane**. Nad modelom sa napíše, kam kliknúť; klikni na hranu platne, zadaj výšku a potvrď. (Ide to aj v opačnom poradí: najprv hrana, potom príkaz.)
 - **Ohyb uprostred platne:** klikni na **Ohyb podľa čiary**, potom na plochu platne. Otvorí sa skica; nakresli jednu rovnú čiaru cez platňu a potvrď zelenou fajkou. Dialóg ohybu sa otvorí sám.

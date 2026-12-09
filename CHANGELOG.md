@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: plech z ľubovoľnej platne.** Platňa zložená z viacerých prvkov (druhé Vysunutie, výrezy do obrysu, zaoblené rohy) alebo importovaná zo súboru STEP sa dá premeniť na plech tak, ako práve vyzerá: program z jej telesa zoberie obrys s otvormi a hrúbku, prvky, ktoré ju vytvorili, vypne (ostanú v strome) a namiesto nich dá skicu obrysu a Základnú prírubu. Steny potom môžu stáť na každej hrane, aj na tej, ktorú vytvoril výrez alebo pridaný jazýček. Cez MCP nástroj `sheet_from_body`.
 - **Plechy: navádzanie aj pre Základnú prírubu a Prelis.** Základná príruba v prázdnom diele sama otvorí skicu, nad modelom napíše, čo nakresliť, a po potvrdení zelenou fajkou otvorí svoj dialóg. Keď je v diele vysunutá platňa, ponúkne z nej spraviť plech. Prelis bez pripraveného obrysu povedie krok za krokom: klik na plochu, nakresliť uzavretý obrys, zelená fajka, dialóg.
 - **Plechy: golier aj na otvore z Odobratia a Diery.** Na okraj kruhového otvoru, ktorý vznikol Odobratím alebo Dierou, sa dá kliknúť a postaviť golier rovnako ako na otvor nakreslený v obryse platne. Dialóg pri oblej hrane ukazuje len to, čo sa jej týka (výška, uhol, polomer, strana).
 - **Plechy: platňa vysunutá symetricky.** Aj platňa vysunutá na obe strany skice sa dá premeniť na plech; ostane na svojom mieste.

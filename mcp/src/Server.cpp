@@ -1576,6 +1576,30 @@ struct Server::Impl {
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
 
+        add("sheet_from_body",
+            "Makes a sheet of a part whose body is a flat plate of even thickness, however it was made "
+            "(several extrudes, cuts into its outline, rounded corners, an imported STEP plate): the "
+            "features that made the body are suppressed and a sketch of the plate's outline with its "
+            "openings and a base flange of its thickness take their place. Edge flanges, sketched "
+            "bends, forms and the flat pattern then work on it, on every straight or round edge the "
+            "plate has. Fails when the part has a base flange already or its body is bent or not of "
+            "even thickness. Undoable.",
+            objectSchema({}),
+            [this](const json&) {
+                std::string reason;
+                auto plate = geom::plateOfBody(*kernel, document, &reason);
+                if (!plate) {
+                    throw ToolError("No sheet can be made of this part: " + reason);
+                }
+                auto command = std::make_unique<core::SheetFromBodyCommand>(plate->made, plate->outline,
+                                                                            plate->thickness, plate->flip);
+                core::SheetFromBodyCommand* made = command.get();
+                if (!history.execute(document, std::move(command))) {
+                    throw ToolError("The sheet could not be made");
+                }
+                return json{{"feature", featureJson(requireFeature(made->flangeId()))}, {"model", modelJson()}};
+            });
+
         add("export_flat_pattern",
             "Writes the flat sheet of the base flange as a DXF file in millimetres for cutting: "
             "the outline and the holes on the layer CUT, the bend lines on the layer BEND, and by "
