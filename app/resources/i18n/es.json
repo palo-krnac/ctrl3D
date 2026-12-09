@@ -878,5 +878,13 @@
  "Inside radius of the bend:": "Radio interior del pliegue:",
  "Bend deduction at 90°:": "Deducción de plegado a 90°:",
  "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "La deducción de plegado es cuánto más corta es la chapa desplegada que la suma de las dos longitudes exteriores de una pieza plegada a 90°.",
- "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Esta deducción de plegado da un factor K fuera de 0 a 1 para este espesor y radio: revisa los valores."
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Esta deducción de plegado da un factor K fuera de 0 a 1 para este espesor y radio: revisa los valores.",
+ "Forming tool": "Herramienta de conformado",
+ "Own outline: draw it on the face": "Contorno propio: dibujarlo en la cara",
+ "Round dimple": "Embutido redondo",
+ "Oblong bead": "Nervio alargado",
+ "Tool:": "Herramienta:",
+ "Width or diameter:": "Anchura o diámetro:",
+ "Turned by (°):": "Girado (°):",
+ "The length of the tool must be more than its width.": "La longitud de la herramienta debe ser mayor que su anchura."
 }

@@ -123,7 +123,7 @@ Karta **Plechy** robí diely z plechu, ktoré sa dajú rozvinúť a vyrezať.
 
 - **Stena na hrane:** klikni na **Príruba na hrane**. Nad modelom sa napíše, kam kliknúť; klikni na hranu platne, zadaj výšku a potvrď. (Ide to aj v opačnom poradí: najprv hrana, potom príkaz.)
 - **Ohyb uprostred platne:** klikni na **Ohyb podľa čiary**, potom na plochu platne. Otvorí sa skica; nakresli jednu rovnú čiaru cez platňu a potvrď zelenou fajkou. Dialóg ohybu sa otvorí sám.
-- **Prelis:** klikni na **Prelis**, potom na plochu plechu, nakresli uzavretý obrys (napríklad kruh) a potvrď zelenou fajkou.
+- **Prelis:** klikni na **Prelis** a potom na plochu plechu v mieste, kde má byť. Vyber hotový nástroj (okrúhly prelis, žalúzia, pozdĺžny prelis), zadaj rozmery a potvrď; nástroj sa položí tam, kde si klikol. Alebo zvoľ vlastný obrys, nakresli ho a potvrď zelenou fajkou.
 - **Nový plech od nuly:** v prázdnom diele klikni na **Základná príruba**. Otvorí sa skica; nakresli obrys platne a potvrď zelenou fajkou.
 
 1. Nakresli skicu plechu **pri pohľade z hrany**: otvorenú reťaz čiar, napríklad tvar L, U alebo Z. Ostré rohy ohne program zadaným polomerom. Oblúk v reťazi je plech zvalcovaný na ten polomer: takto sa kreslí žľab, polrúra alebo rúra so škárou (uzavretý kruh nejde, plech musí mať začiatok a koniec).
@@ -199,7 +199,7 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Rozvin** ukazuje na rozvinutom plechu čiary ohybov a v paneli Parametre rozmer rozvinu, počet ohybov a otvorov a počet výrezov, ktoré sa rozvinúť nedali.
 
-Čo plechy zatiaľ nevedia: stenu na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary cez stranu, na ktorej už stojí stena (platňu treba ohnúť najprv a stenu pridať potom); steny a výrezy na zvalcovanej časti plechu; tvarovacie nástroje z knižnice (prelis, žalúzia a mostík sa kreslia vlastným obrysom). Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví.
+Čo plechy zatiaľ nevedia: stenu na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary cez stranu, na ktorej už stojí stena (platňu treba ohnúť najprv a stenu pridať potom); steny a výrezy na zvalcovanej časti plechu. Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 
