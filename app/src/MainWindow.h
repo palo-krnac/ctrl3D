@@ -156,6 +156,7 @@ private:
     bool sheetFromSolid();
     // A line of guidance over the model while a sheet metal command waits for a click:
     // what to click next. Empty text takes it away.
+    int placeFormingTool(double sheet);
     void showSheetHint(const QString& text);
     void endSheetGuide();
     void addForm();
