@@ -6789,8 +6789,7 @@ bool MainWindow::sheetFromSolid() {
     const std::vector<FeatureId> drawn = ctrl3d::geom::sketchesOf(*solid);
     const Feature* outline = drawn.size() == 1 ? m_document.find(drawn.front()) : nullptr;
     const double depth = valueOf(ctrl3d::geom::kParamDepth);
-    if (outline == nullptr || !outline->sketch || ctrl3d::core::findProfiles(*outline->sketch).empty() || depth <= 0.0 ||
-        valueOf(ctrl3d::geom::kParamSymmetric) != 0.0) {
+    if (outline == nullptr || !outline->sketch || ctrl3d::core::findProfiles(*outline->sketch).empty() || depth <= 0.0) {
         return false;
     }
     if (QMessageBox::question(this, tr("Sheet Metal"),
@@ -6802,6 +6801,9 @@ bool MainWindow::sheetFromSolid() {
     }
     std::map<std::string, double> params = {{ctrl3d::geom::kParamThickness, depth},
                                             {ctrl3d::geom::kParamFlip, valueOf(ctrl3d::geom::kParamFlip)}};
+    if (valueOf(ctrl3d::geom::kParamSymmetric) != 0.0) {
+        params[ctrl3d::geom::kParamSymmetric] = 1.0;
+    }
     if (solid->params.count(ctrl3d::geom::kParamSketch) != 0) {
         params[ctrl3d::geom::kParamSketch] = valueOf(ctrl3d::geom::kParamSketch);
     }
@@ -7070,6 +7072,19 @@ void MainWindow::addEdgeFlange(bool hem) {
                             &dialog);
     hint->setWordWrap(true);
     form->addRow(hint);
+    // A round side takes the wall whole and plain: what does not apply there is not asked.
+    bool allRound = !picked.empty();
+    for (const Picked& one : picked) {
+        allRound = allRound && one.edge.round;
+    }
+    if (allRound) {
+        for (QWidget* row : std::initializer_list<QWidget*>{closeCorners, position, relief, gapStart, gapEnd, mitreStart,
+                                                            mitreEnd, lip, hint}) {
+            if (form->indexOf(row) >= 0) {
+                form->setRowVisible(row, false);
+            }
+        }
+    }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

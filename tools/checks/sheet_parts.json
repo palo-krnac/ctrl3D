@@ -13973,5 +13973,490 @@
 }
 ]
 ]
+},
+{
+"name": "cc_collar_on_cut",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+50,
+30,
+15
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+65,
+30
+],
+"b": [
+65,
+30
+],
+"height": 8,
+"radius": 1.5
+}
+]
+]
+},
+{
+"name": "cc_collar_on_cut_twice",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+50,
+30,
+15
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+65,
+30
+],
+"b": [
+65,
+30
+],
+"height": 8,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+65,
+30
+],
+"b": [
+65,
+30
+],
+"height": 8,
+"radius": 1.5
+}
+]
+]
+},
+{
+"name": "cc_collar_on_cut_and_walls",
+"t": 1.5,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+12
+],
+[
+70,
+30,
+6
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 15,
+"radius": 1.5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+42,
+30
+],
+"b": [
+42,
+30
+],
+"height": 7,
+"radius": 1.5,
+"down": true
+}
+]
+]
+},
+{
+"name": "sy_plate_walls",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+],
+"circles": [
+[
+50,
+30,
+6
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2,
+"symmetric": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 15,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+60
+],
+"b": [
+0,
+0
+],
+"height": 10,
+"radius": 2,
+"down": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 45,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "sy_plate_cut_form",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2,
+"symmetric": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+8
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 7,
+"depth": 10,
+"through": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+38,
+30
+],
+"b": [
+38,
+30
+],
+"height": 6,
+"radius": 1.5
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+70,
+30,
+8
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 10,
+"depth": 4
+}
+]
+]
 }
 ]

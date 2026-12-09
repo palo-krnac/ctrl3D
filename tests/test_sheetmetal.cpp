@@ -3229,3 +3229,82 @@ TEST_CASE("An extruded plate is turned into a sheet in its place", "[sheetmetal]
     CHECK(doc.find(plateId)->type == FeatureType::BaseFlange);
     CHECK(doc.find(plateId)->name == "BaseFlange1");
 }
+
+TEST_CASE("A collar is drawn up from a round hole that a cut made", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto partWith = [](bool holeDrawn, bool symmetric) {
+        Document doc;
+        Feature outline = sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true);
+        if (holeDrawn) {
+            outline.sketch->circles.push_back({{50.0, 30.0}, 15.0});
+        }
+        const FeatureId outlineId = doc.addFeature(outline);
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 1.5}, {"symmetric", symmetric ? 1.0 : 0.0}};
+        doc.addFeature(plate);
+        if (!holeDrawn) {
+            Feature round;
+            round.type = FeatureType::Sketch;
+            round.sketch = Sketch{};
+            round.sketch->circles.push_back({{50.0, 30.0}, 15.0});
+            const FeatureId roundId = doc.addFeature(round);
+            Feature through;
+            through.type = FeatureType::Cut;
+            through.sketches = {roundId};
+            through.params = {{"depth", 10.0}, {"through", 1.0}};
+            doc.addFeature(through);
+        }
+        return doc;
+    };
+    const auto collarOn = [](Document& doc) {
+        Feature collar;
+        collar.type = FeatureType::EdgeFlange;
+        collar.params = {{"ax", 65.0}, {"ay", 30.0}, {"bx", 65.0}, {"by", 30.0}, {"height", 8.0}, {"radius", 1.5}};
+        return doc.addFeature(collar);
+    };
+    const auto roundOnes = [](const Document& doc) {
+        int count = 0;
+        for (const auto& edge : ctrl3d::geom::sheetEdgesOf(doc)) {
+            count += edge.round ? 1 : 0;
+        }
+        return count;
+    };
+    Document cut = partWith(false, false);
+    // The hole's edge is one a wall can stand on; with the collar on it, taken.
+    CHECK(roundOnes(cut) == 1);
+    collarOn(cut);
+    CHECK(roundOnes(cut) == 0);
+    Document drawn = partWith(true, false);
+    collarOn(drawn);
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto one = ctrl3d::geom::buildModel(*kernel, cut);
+    const auto other = ctrl3d::geom::buildModel(*kernel, drawn);
+    REQUIRE(one.errors.empty());
+    REQUIRE(other.errors.empty());
+    // The same part as with the hole drawn in the plate's outline, bent and flat.
+    CHECK(kernel->volume(one.shape) == Approx(kernel->volume(other.shape)).epsilon(1e-6));
+    const auto flat = ctrl3d::geom::flatSheetOf(*kernel, cut);
+    const auto flatDrawn = ctrl3d::geom::flatSheetOf(*kernel, drawn);
+    REQUIRE(flat);
+    REQUIRE(flatDrawn);
+    CHECK(sheetArea(flat->drawing) == Approx(sheetArea(flatDrawn->drawing)).epsilon(1e-9));
+    CHECK(flat->drawing.bendCount() == 1);
+    // A second collar on the same hole has nowhere to stand.
+    collarOn(cut);
+    const auto twice = ctrl3d::geom::buildModel(*kernel, cut);
+    REQUIRE(twice.errors.size() == 1);
+    CHECK(twice.errors[0].find("already stands") != std::string::npos);
+
+    // A plate half to either side of its sketch (as one extruded symmetrically) carries it as well:
+    // as much sheet, lying half a thickness lower.
+    Document middle = partWith(false, true);
+    collarOn(middle);
+    const auto centred = ctrl3d::geom::buildModel(*kernel, middle);
+    REQUIRE(centred.errors.empty());
+    CHECK(kernel->volume(centred.shape) == Approx(kernel->volume(one.shape)).epsilon(1e-6));
+    CHECK(span(*kernel, centred.shape, 2) == Approx(8.0).epsilon(1e-6));
+}
