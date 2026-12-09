@@ -868,5 +868,8 @@
  "Click the edge of the sheet that is to be folded back.": "Clique sur l'arête de la tôle à replier.",
  "Click the edge of the sheet where the wall is to stand.": "Clique sur l'arête de la tôle où le bord doit se dresser.",
  "Click the flat face of the sheet where it is to bend.": "Clique sur la face plane de la tôle où elle doit être pliée.",
- "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Trace une ligne droite en travers de la tôle là où elle doit être pliée, puis confirme avec la coche verte."
+ "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Trace une ligne droite en travers de la tôle là où elle doit être pliée, puis confirme avec la coche verte.",
+ "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Trace le contour de la tôle (une forme fermée) ou la tôle vue de chant comme une chaîne de lignes, puis confirme avec la coche verte.",
+ "Click the flat face of the sheet where the form is to be pressed.": "Clique sur la face plane de la tôle où l'embouti doit être formé.",
+ "Draw the closed outline of the form, then confirm with the green tick.": "Trace le contour fermé de l'embouti, puis confirme avec la coche verte."
 }

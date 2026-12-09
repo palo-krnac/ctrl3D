@@ -209,16 +209,17 @@ MainWindow::MainWindow(QWidget* parent)
             QTimer::singleShot(0, this, [this, hem] { addEdgeFlange(hem); });
             return;
         }
-        if (!isAssembly() && (m_sheetPick == 3 || m_sheetPick == 4) && m_viewport->selectedFacePlane()) {
-            // The face the bend line goes on: a sketch on it, ready for the line.
-            const int after = m_sheetPick == 4 ? 2 : 1;
+        if (!isAssembly() && m_sheetPick >= 3 && m_sheetPick <= 5 && m_viewport->selectedFacePlane()) {
+            // The face the bend line or the form goes on: a sketch on it, ready to be drawn in.
+            const int after = m_sheetPick == 5 ? 3 : m_sheetPick == 4 ? 2 : 1;
             endSheetGuide();
             QTimer::singleShot(0, this, [this, after] {
                 toggleSketch();
                 if (m_activeSketch != 0) {
                     m_bendAfterSketch = after;
-                    showSheetHint(tr("Draw one straight line across the sheet where it is to bend, then confirm "
-                                     "with the green tick."));
+                    showSheetHint(after == 3 ? tr("Draw the closed outline of the form, then confirm with the green tick.")
+                                             : tr("Draw one straight line across the sheet where it is to bend, then "
+                                                  "confirm with the green tick."));
                 }
             });
             return;
@@ -5569,10 +5570,16 @@ void MainWindow::finishSketch() {
     const bool closed = feature != nullptr && feature->sketch &&
                         !ctrl3d::core::findProfiles(*feature->sketch).empty();
     // Drawn for a sketched bend or a jog that is waiting for it: that goes on once the sketch is put away.
-    const int bendNext = feature != nullptr && feature->sketch && !feature->sketch->lines.empty() ? m_bendAfterSketch : 0;
+    const bool drawn = feature != nullptr && feature->sketch &&
+                       (!feature->sketch->lines.empty() || !feature->sketch->circles.empty() || !feature->sketch->arcs.empty());
+    const int bendNext = drawn ? m_bendAfterSketch : 0;
     m_bendAfterSketch = 0;
     showSheetHint(QString());
-    if (bendNext != 0) {
+    if (bendNext == 3 && closed) {
+        QTimer::singleShot(0, this, [this] { addForm(); });  // the outline of a form
+    } else if (bendNext == 4) {
+        QTimer::singleShot(0, this, [this] { addBaseFlange(); });  // the outline of the sheet itself
+    } else if ((bendNext == 1 || bendNext == 2) && !feature->sketch->lines.empty()) {
         QTimer::singleShot(0, this, [this, bendNext] { addSketchedBend(bendNext == 2); });
     }
     m_activeSketch = 0;
@@ -6725,6 +6732,26 @@ void MainWindow::addBaseFlange() {
     }
     const Feature* sketch = m_document.find(sketchId);
     if (sketch == nullptr || !sketch->sketch) {
+        // Nothing drawn to make it from. A plate that is there as a plain solid is offered to be
+        // made the sheet; else a sketch is opened to draw the sheet in.
+        endSheetGuide();
+        bool solid = false, sheet = false;
+        for (const Feature& feature : m_document.features()) {
+            solid = solid || (feature.type == FeatureType::Extrude && m_document.isActive(feature.id));
+            sheet = sheet || (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id));
+        }
+        if (!sheet && solid && sheetFromSolid()) {
+            return;
+        }
+        if (!sheet && !solid) {
+            toggleSketch();
+            if (m_activeSketch != 0) {
+                m_bendAfterSketch = 4;
+                showSheetHint(tr("Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as "
+                                 "a chain of lines, then confirm with the green tick."));
+                return;
+            }
+        }
         statusBar()->showMessage(
             tr("A base flange needs a sketch: draw the sheet from its edge as a chain of lines, "
                "or the outline of a flat plate."), 9000);
@@ -7430,6 +7457,20 @@ void MainWindow::addForm() {
     }
     const Feature* sketch = m_document.find(sketchId);
     const bool closed = sketch != nullptr && sketch->sketch && !ctrl3d::core::findProfiles(*sketch->sketch).empty();
+    if (base != nullptr && !closed && m_activeSketch == 0) {
+        // No outline to press yet: led to it. On the face that is chosen, or on the one clicked next.
+        if (m_viewport->selectedFacePlane()) {
+            toggleSketch();
+            if (m_activeSketch != 0) {
+                m_bendAfterSketch = 3;
+                showSheetHint(tr("Draw the closed outline of the form, then confirm with the green tick."));
+            }
+        } else {
+            m_sheetPick = 5;
+            showSheetHint(tr("Click the flat face of the sheet where the form is to be pressed."));
+        }
+        return;
+    }
     if (base == nullptr || !closed) {
         statusBar()->showMessage(tr("A form needs a sheet made with Base Flange and a sketch on a flat face of it "
                                     "with a closed outline: click the face, Sketch, draw the outline, then Form."),

@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: navádzanie aj pre Základnú prírubu a Prelis.** Základná príruba v prázdnom diele sama otvorí skicu, nad modelom napíše, čo nakresliť, a po potvrdení zelenou fajkou otvorí svoj dialóg. Keď je v diele vysunutá platňa, ponúkne z nej spraviť plech. Prelis bez pripraveného obrysu povedie krok za krokom: klik na plochu, nakresliť uzavretý obrys, zelená fajka, dialóg.
 - **Plechy: golier aj na otvore z Odobratia a Diery.** Na okraj kruhového otvoru, ktorý vznikol Odobratím alebo Dierou, sa dá kliknúť a postaviť golier rovnako ako na otvor nakreslený v obryse platne. Dialóg pri oblej hrane ukazuje len to, čo sa jej týka (výška, uhol, polomer, strana).
 - **Plechy: platňa vysunutá symetricky.** Aj platňa vysunutá na obe strany skice sa dá premeniť na plech; ostane na svojom mieste.
 - **Plechy: ohyb aj na platni z Vysunutia, s navádzaním.** Keď je platňa vymodelovaná Vysunutím, príkazy z karty Plechy ponúknu, že z nej spravia plech (Základnú prírubu rovnakej hrúbky, na tom istom mieste v strome). Príruba na hrane a Lem bez vybranej hrany už nič nehlásia v stavovom riadku, ale nad modelom napíšu, kam kliknúť, a po kliknutí na hranu otvoria dialóg. Ohyb podľa čiary a Presadenie povedú krok za krokom: klik na plochu, nakresliť čiaru, zelená fajka, dialóg ohybu.

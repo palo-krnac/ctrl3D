@@ -298,10 +298,10 @@ private:
     };
     PendingJoint m_pendingJoint;
     // A sheet metal command waiting for a click on the model: 1 an edge for an edge flange,
-    // 2 for a hem; 3 a face to draw the line of a sketched bend on, 4 of a jog.
+    // 2 for a hem; 3 a face to draw the line of a sketched bend on, 4 of a jog, 5 the outline of a form.
     int m_sheetPick = 0;
-    // The sketch being drawn is the line of a sketched bend (1) or a jog (2): the command goes
-    // on by itself when the sketch is confirmed.
+    // The sketch being drawn is the line of a sketched bend (1) or a jog (2), the outline of a
+    // form (3) or of the sheet itself (4): the command goes on by itself when the sketch is confirmed.
     int m_bendAfterSketch = 0;
     QLabel* m_sheetHint = nullptr;
     std::vector<ctrl3d::core::Component> m_jointShown;  // where a joint preview has the components
