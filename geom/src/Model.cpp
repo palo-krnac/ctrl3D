@@ -1069,35 +1069,43 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
         core::Point2 centre, from, to;
         double radius = 0.0;
         bool counterClockwise = true, convex = true;
+        int hole = -1;  // which opening of the plate; -1 its outline
     };
     std::optional<Found> found;
-    for (std::size_t k = 0; k < flange.plate.size() && !found; ++k) {
-        const core::Loop& outer = flange.plate[k].outer;
-        if (outer.isCircle) {
-            if (std::abs(std::hypot(a.x - outer.center.x, a.y - outer.center.y) - outer.radius) < 1e-6 &&
-                std::abs(std::hypot(b.x - outer.center.x, b.y - outer.center.y) - outer.radius) < 1e-6) {
-                found = Found{k, 0, true, outer.center, a, a, outer.radius, true, true};
+    // Of the outline, or of an opening in it ('hole' is then which): the plate lies outside an
+    // opening, so that what bulges out of the plate there is what bulges into the opening.
+    const auto look = [&](std::size_t k, const core::Loop& loop, int hole) {
+        if (loop.isCircle) {
+            if (std::abs(std::hypot(a.x - loop.center.x, a.y - loop.center.y) - loop.radius) < 1e-6 &&
+                std::abs(std::hypot(b.x - loop.center.x, b.y - loop.center.y) - loop.radius) < 1e-6) {
+                found = Found{k, 0, true, loop.center, a, a, loop.radius, true, hole < 0, hole};
             }
-            continue;
+            return;
         }
         double twice = 0.0;
-        for (std::size_t i = 0; i < outer.points.size(); ++i) {
-            const core::Point2& p = outer.points[i];
-            const core::Point2& q = outer.points[(i + 1) % outer.points.size()];
+        for (std::size_t i = 0; i < loop.points.size(); ++i) {
+            const core::Point2& p = loop.points[i];
+            const core::Point2& q = loop.points[(i + 1) % loop.points.size()];
             twice += p.x * q.y - q.x * p.y;
         }
-        for (std::size_t i = 0; i < outer.edges.size() && i < outer.points.size(); ++i) {
-            const core::Point2& p = outer.points[i];
-            const core::Point2& q = outer.points[(i + 1) % outer.points.size()];
-            if (!outer.edges[i].isArc || !((near(a, p) && near(b, q)) || (near(a, q) && near(b, p)))) {
+        for (std::size_t i = 0; i < loop.edges.size() && i < loop.points.size(); ++i) {
+            const core::Point2& p = loop.points[i];
+            const core::Point2& q = loop.points[(i + 1) % loop.points.size()];
+            if (!loop.edges[i].isArc || !((near(a, p) && near(b, q)) || (near(a, q) && near(b, p)))) {
                 continue;
             }
-            const core::Point2 centre = outer.edges[i].center;
-            // The outline taken counter-clockwise, an arc that turns the same way bulges out of the plate.
-            const bool convex = outer.edges[i].counterClockwise == (twice > 0.0);
+            const core::Point2 centre = loop.edges[i].center;
+            // An arc that turns the way its loop does bulges out of what the loop encloses.
+            const bool outOfLoop = loop.edges[i].counterClockwise == (twice > 0.0);
             found = Found{k, i, false, centre, p, q, std::hypot(p.x - centre.x, p.y - centre.y),
-                          outer.edges[i].counterClockwise, convex};
-            break;
+                          loop.edges[i].counterClockwise, outOfLoop == (hole < 0), hole};
+            return;
+        }
+    };
+    for (std::size_t k = 0; k < flange.plate.size() && !found; ++k) {
+        look(k, flange.plate[k].outer, -1);
+        for (std::size_t h = 0; h < flange.plate[k].holes.size() && !found; ++h) {
+            look(k, flange.plate[k].holes[h], static_cast<int>(h));
         }
     }
     if (!found) {
@@ -1134,10 +1142,12 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
         return refuse("the round edge is too tight for this wall: it would meet itself in the middle");
     }
     // Laid flat: the edge moved out by the wall's developed width.
-    if (found->profile >= flange.flat.size()) {
+    if (found->profile >= flange.flat.size() ||
+        (found->hole >= 0 && static_cast<std::size_t>(found->hole) >= flange.flat[found->profile].holes.size())) {
         return refuse("the plate has no flat outline to add the wall to");
     }
-    core::Loop& flat = flange.flat[found->profile].outer;
+    core::Loop& flat = found->hole < 0 ? flange.flat[found->profile].outer
+                                       : flange.flat[found->profile].holes[static_cast<std::size_t>(found->hole)];
     const double wider = found->radius + out * width;
     double swept = 2.0 * pi;  // signed, about the plate's normal: counter-clockwise positive
     if (found->circle) {
@@ -4718,9 +4728,16 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
     }
     // Its round sides, while no wall stands on them (and no bend of the plate is in the way).
     if (made.feature != nullptr && !made.section && made.bends.empty()) {
+        std::vector<std::pair<const core::Loop*, const core::Loop*>> loops;  // as drawn, and as laid flat so far
         for (std::size_t k = 0; k < made.plate.size() && k < made.flat.size(); ++k) {
-            const core::Loop& outer = made.plate[k].outer;
-            const core::Loop& flat = made.flat[k].outer;
+            loops.push_back({&made.plate[k].outer, &made.flat[k].outer});
+            for (std::size_t h = 0; h < made.plate[k].holes.size() && h < made.flat[k].holes.size(); ++h) {
+                loops.push_back({&made.plate[k].holes[h], &made.flat[k].holes[h]});
+            }
+        }
+        for (const auto& [drawn, laid] : loops) {
+            const core::Loop& outer = *drawn;
+            const core::Loop& flat = *laid;
             const auto listed = [&](const core::Point2& a, const core::Point2& b, const core::Point2& centre, double radius) {
                 SheetEdge edge;
                 edge.a2 = a;

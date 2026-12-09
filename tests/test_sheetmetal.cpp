@@ -3141,3 +3141,50 @@ TEST_CASE("A wall stands on a round side of a plate", "[sheetmetal]") {
     REQUIRE(refused.errors.size() == 1);
     CHECK(refused.errors[0].find("round edge") != std::string::npos);
 }
+
+TEST_CASE("A collar is drawn up round an opening of the plate", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const double pi = std::acos(-1.0);
+    Document doc;
+    Feature outline = sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true);
+    outline.sketch->circles.push_back({{50.0, 30.0}, 15.0});
+    const FeatureId outlineId = doc.addFeature(outline);
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 1.5}};
+    doc.addFeature(plate);
+    const auto roundOnes = [](const std::vector<ctrl3d::geom::SheetEdge>& edges) {
+        int count = 0;
+        for (const auto& edge : edges) {
+            count += edge.round ? 1 : 0;
+        }
+        return count;
+    };
+    CHECK(roundOnes(ctrl3d::geom::sheetEdgesOf(doc)) == 1);
+    Feature collar;
+    collar.type = FeatureType::EdgeFlange;
+    collar.params = {{"ax", 65.0}, {"ay", 30.0}, {"bx", 65.0}, {"by", 30.0}, {"height", 8.0}, {"radius", 1.5}};
+    doc.addFeature(collar);
+    CHECK(roundOnes(ctrl3d::geom::sheetEdgesOf(doc)) == 0);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(built.errors.empty());
+    // The plate less its opening, the bend turned round inside the opening (by Pappus) and the
+    // straight of the collar, a tube inside the opening.
+    const double bend = (pi / 4.0) * (3.0 * 3.0 - 1.5 * 1.5);
+    const double bendAt = 15.0 - (4.0 / (3.0 * pi)) * (27.0 - 3.375) / (9.0 - 2.25);
+    const double straight = 8.0 - 3.0;
+    const double expected = (6000.0 - pi * 225.0) * 1.5 + 2.0 * pi * bendAt * bend + pi * (13.5 * 13.5 - 12.0 * 12.0) * straight;
+    CHECK(kernel->volume(built.shape) == Approx(expected).epsilon(1e-4));
+    CHECK(span(*kernel, built.shape, 2) == Approx(8.0).epsilon(1e-6));
+    // Flat, the opening is smaller by what the collar is made of.
+    const auto flat = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(flat);
+    REQUIRE(flat->drawing.outlines.size() == 2);
+    CHECK(flat->drawing.outlines[1].isCircle);
+    CHECK(flat->drawing.outlines[1].radius == Approx(15.0 - (pi / 2.0) * (1.5 + 0.44 * 1.5) - straight).epsilon(1e-9));
+    CHECK(flat->drawing.bendCount() == 1);
+}
