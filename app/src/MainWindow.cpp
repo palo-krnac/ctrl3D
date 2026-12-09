@@ -6795,6 +6795,7 @@ void MainWindow::addBaseFlange() {
 // sheet of: the same plate as a base flange, as thick as it was extruded deep.
 bool MainWindow::sheetFromSolid() {
     const Feature* solid = nullptr;
+    int others = 0;  // what else shapes the body
     for (const Feature& feature : m_document.features()) {
         if (!m_document.isActive(feature.id)) {
             continue;
@@ -6804,10 +6805,31 @@ bool MainWindow::sheetFromSolid() {
         }
         if (solid == nullptr && feature.type == FeatureType::Extrude) {
             solid = &feature;
+        } else if (feature.type != FeatureType::Origin && feature.type != FeatureType::Plane &&
+                   feature.type != FeatureType::Sketch) {
+            ++others;
         }
     }
-    if (solid == nullptr) {
-        return false;
+    if (solid == nullptr || others > 0) {
+        // Not one plain extrude: a plate put together of more (a second extrude, cuts into its
+        // outline, rounded corners) or brought in from a file is taken as it stands.
+        auto plate = ctrl3d::geom::plateOfBody(*m_kernel, m_document);
+        if (!plate) {
+            return false;
+        }
+        if (QMessageBox::question(this, tr("Sheet Metal"),
+                                  tr("This part is a plain solid, not a sheet yet. Make a sheet of its body as it "
+                                     "is now (%1 %2 thick), so that it can be bent and unfolded? The features that "
+                                     "made it are switched off and stay in the tree.")
+                                      .arg(Units::format(plate->thickness), Units::suffix())) != QMessageBox::Yes) {
+            return false;
+        }
+        if (!m_history.execute(m_document, std::make_unique<ctrl3d::core::SheetFromBodyCommand>(
+                                               plate->made, plate->outline, plate->thickness, plate->flip))) {
+            return false;
+        }
+        refreshAll(true);
+        return true;
     }
     const auto valueOf = [&](const char* key) {
         const auto it = solid->params.find(key);

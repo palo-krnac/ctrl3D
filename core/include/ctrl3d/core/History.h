@@ -318,6 +318,27 @@ private:
     std::string m_oldName;
 };
 
+// Makes a sheet of a body as it stands: the features that made the body are switched off, and
+// in their place come a sketch of its outline and a base flange of its thickness.
+class SheetFromBodyCommand final : public Command {
+public:
+    SheetFromBodyCommand(std::vector<FeatureId> made, Sketch outline, double thickness, bool flip)
+        : m_made(std::move(made)), m_outline(std::move(outline)), m_thickness(thickness), m_flip(flip) {}
+
+    std::string name() const override { return "Sheet from body"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+    FeatureId flangeId() const { return m_flange.id; }
+
+private:
+    std::vector<FeatureId> m_made;
+    Sketch m_outline;
+    double m_thickness;
+    bool m_flip;
+    Feature m_sketch, m_flange;  // as the document made them, to put the same ones back on a redo
+    std::size_t m_index = 0;
+};
+
 // Replaces the geometry of a sketch, for example after drawing a line.
 class SetSketchCommand final : public Command {
 public:

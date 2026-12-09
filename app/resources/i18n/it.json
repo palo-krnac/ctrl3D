@@ -871,5 +871,6 @@
  "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Disegna una linea retta attraverso la lamiera dove deve piegarsi, poi conferma con il segno di spunta verde.",
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Disegna il contorno della lamiera (una forma chiusa) o la lamiera vista di taglio come una catena di linee, poi conferma con il segno di spunta verde.",
  "Click the flat face of the sheet where the form is to be pressed.": "Fai clic sulla faccia piana della lamiera dove va impressa la forma.",
- "Draw the closed outline of the form, then confirm with the green tick.": "Disegna il contorno chiuso della forma, poi conferma con il segno di spunta verde."
+ "Draw the closed outline of the form, then confirm with the green tick.": "Disegna il contorno chiuso della forma, poi conferma con il segno di spunta verde.",
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Questo pezzo è un solido semplice, non ancora una lamiera. Fare una lamiera del suo corpo com'è ora (spessore %1 %2), per poterla piegare e sviluppare? Le lavorazioni che lo hanno creato vengono disattivate e restano nell'albero."
 }

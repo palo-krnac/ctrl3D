@@ -291,6 +291,19 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document,
                                                std::string* error = nullptr);
 
+// A part whose body is a flat plate of even thickness, however it was made (several extrudes,
+// cuts into its outline, rounded corners, an imported file), as what a sheet of it needs: the
+// plate's outline with its openings as a sketch on its face, its thickness, and the features
+// that made the body, which the sheet replaces. Nothing, with 'reason', when the part has a
+// base flange already or its body is not such a plate.
+struct PlateOfBody {
+    core::Sketch outline;
+    double thickness = 0.0;
+    bool flip = false;  // the plate lies on the far side of the sketch
+    std::vector<core::FeatureId> made;
+};
+std::optional<PlateOfBody> plateOfBody(Kernel& kernel, const core::Document& document, std::string* reason = nullptr);
+
 // The profile a StructuralMember feature is made of.
 core::MemberProfile memberProfileOf(const core::Feature& feature);
 

@@ -871,5 +871,6 @@
  "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Narysuj jedną prostą linię w poprzek blachy tam, gdzie ma zostać zagięta, i potwierdź zielonym znacznikiem.",
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Narysuj obrys blachy (zamknięty kształt) albo blachę widzianą od krawędzi jako łańcuch linii i potwierdź zielonym znacznikiem.",
  "Click the flat face of the sheet where the form is to be pressed.": "Kliknij płaską powierzchnię blachy, w której ma zostać wytłoczone przetłoczenie.",
- "Draw the closed outline of the form, then confirm with the green tick.": "Narysuj zamknięty obrys przetłoczenia i potwierdź zielonym znacznikiem."
+ "Draw the closed outline of the form, then confirm with the green tick.": "Narysuj zamknięty obrys przetłoczenia i potwierdź zielonym znacznikiem.",
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Ta część jest zwykłą bryłą, jeszcze nie blachą. Zrobić blachę z jej bryły w obecnym kształcie (grubość %1 %2), aby można ją było zaginać i rozwinąć? Operacje, które ją utworzyły, zostaną wyłączone i pozostaną w drzewie."
 }
