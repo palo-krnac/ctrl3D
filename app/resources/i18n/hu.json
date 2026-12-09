@@ -868,5 +868,8 @@
  "Click the edge of the sheet that is to be folded back.": "Kattints a lemez arra az élére, amelyet vissza kell hajtani.",
  "Click the edge of the sheet where the wall is to stand.": "Kattints a lemez arra az élére, ahol a falnak állnia kell.",
  "Click the flat face of the sheet where it is to bend.": "Kattints a lemez sík lapjára, ahol hajlítani kell.",
- "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Rajzolj egy egyenes vonalat a lemezen keresztül ott, ahol hajlítani kell, majd erősítsd meg a zöld pipával."
+ "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Rajzolj egy egyenes vonalat a lemezen keresztül ott, ahol hajlítani kell, majd erősítsd meg a zöld pipával.",
+ "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Rajzold meg a lemez körvonalát (zárt alakzat) vagy a lemezt az éle felől nézve vonalláncként, majd erősítsd meg a zöld pipával.",
+ "Click the flat face of the sheet where the form is to be pressed.": "Kattints a lemez sík lapjára, ahová a benyomást kell préselni.",
+ "Draw the closed outline of the form, then confirm with the green tick.": "Rajzold meg a benyomás zárt körvonalát, majd erősítsd meg a zöld pipával."
 }
