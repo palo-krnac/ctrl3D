@@ -863,5 +863,10 @@
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Ve vnitřním rohu desky dostaly obě stěny mezeru a úkos 45°, aby se daly vyříznout z jednoho plechu.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Kde se v rohu setkají dva lemy, oba dostaly úkos 45°, aby neležely na sobě.",
  "In an inner corner of the plate the gap is never less than the bend takes up.": "Ve vnitřním rohu desky není mezera nikdy menší, než zabere ohyb.",
- "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Z vybrané hrany nelze nic ohnout. Může to být rovná nebo oblá vnější strana desky, hrana na jednom z konců plechu kresleného z hrany nebo dlouhá hrana volného konce stěny; ne otvor ani bok stěny."
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Z vybrané hrany nelze nic ohnout. Může to být rovná nebo oblá vnější strana desky, hrana na jednom z konců plechu kresleného z hrany nebo dlouhá hrana volného konce stěny; ne otvor ani bok stěny.",
+ "This part is a plain solid, not a sheet yet. Turn %1 (%2 %3 thick) into a sheet, so that it can be bent and unfolded?": "Tento díl je obyčejné těleso, ještě ne plech. Udělat z prvku %1 (tloušťka %2 %3) plech, aby šel ohýbat a rozvinout?",
+ "Click the edge of the sheet that is to be folded back.": "Klikni na hranu plechu, která se má zahnout zpět.",
+ "Click the edge of the sheet where the wall is to stand.": "Klikni na hranu plechu, kde má stát stěna.",
+ "Click the flat face of the sheet where it is to bend.": "Klikni na rovnou plochu plechu, kde se má ohnout.",
+ "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Nakresli jednu rovnou čáru přes plech tam, kde se má ohnout, a potvrď zelenou fajfkou."
 }

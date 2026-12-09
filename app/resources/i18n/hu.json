@@ -863,5 +863,10 @@
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "A lemez belső sarkában mindkét fal hézagot és 45°-os gérvágást kapott, hogy egy lemezből kivághatók legyenek.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Ahol két visszahajtás a sarokban találkozik, mindkettő 45°-os gérvágást kapott, hogy ne feküdjenek egymáson.",
  "In an inner corner of the plate the gap is never less than the bend takes up.": "A lemez belső sarkában a hézag soha nem kisebb, mint amennyit a hajlítás elfoglal.",
- "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "A kijelölt élből semmi sem hajtható fel. Lehet egy lemez egyenes vagy íves külső oldala, az éléről rajzolt lemez valamelyik végének éle vagy egy fal szabad végének hosszú éle; furat vagy a fal oldala nem."
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "A kijelölt élből semmi sem hajtható fel. Lehet egy lemez egyenes vagy íves külső oldala, az éléről rajzolt lemez valamelyik végének éle vagy egy fal szabad végének hosszú éle; furat vagy a fal oldala nem.",
+ "This part is a plain solid, not a sheet yet. Turn %1 (%2 %3 thick) into a sheet, so that it can be bent and unfolded?": "Ez az alkatrész egyszerű test, még nem lemez. Legyen a(z) %1 (%2 %3 vastag) lemez, hogy hajlítani és kiteríteni lehessen?",
+ "Click the edge of the sheet that is to be folded back.": "Kattints a lemez arra az élére, amelyet vissza kell hajtani.",
+ "Click the edge of the sheet where the wall is to stand.": "Kattints a lemez arra az élére, ahol a falnak állnia kell.",
+ "Click the flat face of the sheet where it is to bend.": "Kattints a lemez sík lapjára, ahol hajlítani kell.",
+ "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Rajzolj egy egyenes vonalat a lemezen keresztül ott, ahol hajlítani kell, majd erősítsd meg a zöld pipával."
 }
