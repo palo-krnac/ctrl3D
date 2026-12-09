@@ -151,6 +151,13 @@ private:
     void addBaseFlange();
     void addEdgeFlange(bool hem = false);
     void addSketchedBend(bool jog = false);
+    // A plate made as a plain solid (extruded) is offered to be turned into a sheet; true
+    // when the part has a base flange in the end.
+    bool sheetFromSolid();
+    // A line of guidance over the model while a sheet metal command waits for a click:
+    // what to click next. Empty text takes it away.
+    void showSheetHint(const QString& text);
+    void endSheetGuide();
     void addForm();
     void toggleFlatPattern();
     bool sheetShownFlat() const;
@@ -290,6 +297,13 @@ private:
         std::optional<ctrl3d::core::MateAnchor> axis;  // on the base component
     };
     PendingJoint m_pendingJoint;
+    // A sheet metal command waiting for a click on the model: 1 an edge for an edge flange,
+    // 2 for a hem; 3 a face to draw the line of a sketched bend on, 4 of a jog.
+    int m_sheetPick = 0;
+    // The sketch being drawn is the line of a sketched bend (1) or a jog (2): the command goes
+    // on by itself when the sketch is confirmed.
+    int m_bendAfterSketch = 0;
+    QLabel* m_sheetHint = nullptr;
     std::vector<ctrl3d::core::Component> m_jointShown;  // where a joint preview has the components
     std::vector<ctrl3d::core::Joint> m_jointPreview;    // the values of that preview
     QTimer* m_jointTimer = nullptr;

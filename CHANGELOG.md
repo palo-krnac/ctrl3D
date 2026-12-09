@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: ohyb aj na platni z Vysunutia, s navádzaním.** Keď je platňa vymodelovaná Vysunutím, príkazy z karty Plechy ponúknu, že z nej spravia plech (Základnú prírubu rovnakej hrúbky, na tom istom mieste v strome). Príruba na hrane a Lem bez vybranej hrany už nič nehlásia v stavovom riadku, ale nad modelom napíšu, kam kliknúť, a po kliknutí na hranu otvoria dialóg. Ohyb podľa čiary a Presadenie povedú krok za krokom: klik na plochu, nakresliť čiaru, zelená fajka, dialóg ohybu.
 - **Plechy: golier na otvore.** Príruba na hrane sa dá postaviť aj na okraj kruhového otvoru platne (alebo na oblúk otvoru): vznikne vytiahnutý golier, hore alebo dole. V rozvine je otvor o rozvinutú šírku goliera menší.
 - **Plechy: stena na oblej hrane.** Príruba na hrane sa dá postaviť aj na oblú stranu platne (oblúk obrysu, vypuklý aj vydutý) a dookola kruhovej platne: vznikne lem po oblúku, pri kruhu miska. V rozvine je obrys o rozvinutú šírku steny širší a čiara ohybu ide po oblúku. Stena berie celú oblú hranu, bez medzier, úkosov a výstuh.
 - **Plechy: ohyb podľa čiary cez otvor a cez oblú stranu.** Čiara ohybu môže ísť cez otvor platne (kruhový, drážku, ľubovoľný), cez zárez, cez oblú stranu alebo naraz cez dve ramená platne. Ohyb otvor obíde a v rozvine je jeho čiara rozdelená na kusy. Dá sa tak ohnúť aj kruhová platňa.

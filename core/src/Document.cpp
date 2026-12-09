@@ -560,6 +560,18 @@ bool Document::setParams(FeatureId id, std::map<std::string, double> params) {
     return true;
 }
 
+bool Document::setType(FeatureId id, FeatureType type, std::map<std::string, double> params, std::string name) {
+    Feature* feature = findMutable(id);
+    if (feature == nullptr || feature->type == FeatureType::Sketch || type == FeatureType::Sketch) {
+        return false;
+    }
+    feature->type = type;
+    feature->params = std::move(params);
+    feature->name = name.empty() ? autoName(type) : std::move(name);
+    m_modified = true;
+    return true;
+}
+
 bool Document::setSketch(FeatureId id, Sketch sketch) {
     Feature* feature = findMutable(id);
     if (feature == nullptr || feature->type != FeatureType::Sketch) {

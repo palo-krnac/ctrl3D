@@ -202,6 +202,27 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_viewport, &Viewport::modelDragFinished, this, &MainWindow::finishComponentDrag);
     connect(m_viewport, &Viewport::selectionChanged, this, [this] {
         updateConfirm();
+        if (!isAssembly() && (m_sheetPick == 1 || m_sheetPick == 2) && !m_viewport->selectedEdges().empty()) {
+            // The edge the waiting edge flange or hem was to be told: on with it.
+            const bool hem = m_sheetPick == 2;
+            endSheetGuide();
+            QTimer::singleShot(0, this, [this, hem] { addEdgeFlange(hem); });
+            return;
+        }
+        if (!isAssembly() && (m_sheetPick == 3 || m_sheetPick == 4) && m_viewport->selectedFacePlane()) {
+            // The face the bend line goes on: a sketch on it, ready for the line.
+            const int after = m_sheetPick == 4 ? 2 : 1;
+            endSheetGuide();
+            QTimer::singleShot(0, this, [this, after] {
+                toggleSketch();
+                if (m_activeSketch != 0) {
+                    m_bendAfterSketch = after;
+                    showSheetHint(tr("Draw one straight line across the sheet where it is to bend, then confirm "
+                                     "with the green tick."));
+                }
+            });
+            return;
+        }
         if (isAssembly() && m_pendingMate.active) {
             pickForMate();
             return;
@@ -5256,6 +5277,8 @@ void MainWindow::updateConfirm() {
 
 void MainWindow::confirmAll() {
     hideContextBar();
+    m_sheetPick = 0;
+    showSheetHint(QString());
     m_pendingMate = {};
     m_pendingJoint = {};
     m_viewport->setMeasuring(false);
@@ -5545,6 +5568,13 @@ void MainWindow::finishSketch() {
     const Feature* feature = m_document.find(finished);
     const bool closed = feature != nullptr && feature->sketch &&
                         !ctrl3d::core::findProfiles(*feature->sketch).empty();
+    // Drawn for a sketched bend or a jog that is waiting for it: that goes on once the sketch is put away.
+    const int bendNext = feature != nullptr && feature->sketch && !feature->sketch->lines.empty() ? m_bendAfterSketch : 0;
+    m_bendAfterSketch = 0;
+    showSheetHint(QString());
+    if (bendNext != 0) {
+        QTimer::singleShot(0, this, [this, bendNext] { addSketchedBend(bendNext == 2); });
+    }
     m_activeSketch = 0;
     m_viewport->endSketch();
     m_viewport->setStandardView(Viewport::StandardView::Isometric);
@@ -6734,12 +6764,94 @@ void MainWindow::addBaseFlange() {
 }
 
 // Edge flange: a wall bent up from the selected edge of a plate.
+// A plate that was extruded is a plain solid to the sheet metal commands. Offered to be made a
+// sheet of: the same plate as a base flange, as thick as it was extruded deep.
+bool MainWindow::sheetFromSolid() {
+    const Feature* solid = nullptr;
+    for (const Feature& feature : m_document.features()) {
+        if (!m_document.isActive(feature.id)) {
+            continue;
+        }
+        if (feature.type == FeatureType::BaseFlange) {
+            return true;
+        }
+        if (solid == nullptr && feature.type == FeatureType::Extrude) {
+            solid = &feature;
+        }
+    }
+    if (solid == nullptr) {
+        return false;
+    }
+    const auto valueOf = [&](const char* key) {
+        const auto it = solid->params.find(key);
+        return it != solid->params.end() ? it->second : 0.0;
+    };
+    const std::vector<FeatureId> drawn = ctrl3d::geom::sketchesOf(*solid);
+    const Feature* outline = drawn.size() == 1 ? m_document.find(drawn.front()) : nullptr;
+    const double depth = valueOf(ctrl3d::geom::kParamDepth);
+    if (outline == nullptr || !outline->sketch || ctrl3d::core::findProfiles(*outline->sketch).empty() || depth <= 0.0 ||
+        valueOf(ctrl3d::geom::kParamSymmetric) != 0.0) {
+        return false;
+    }
+    if (QMessageBox::question(this, tr("Sheet Metal"),
+                              tr("This part is a plain solid, not a sheet yet. Turn %1 (%2 %3 thick) into a sheet, "
+                                 "so that it can be bent and unfolded?")
+                                  .arg(QString::fromStdString(solid->name), Units::format(depth), Units::suffix())) !=
+        QMessageBox::Yes) {
+        return false;
+    }
+    std::map<std::string, double> params = {{ctrl3d::geom::kParamThickness, depth},
+                                            {ctrl3d::geom::kParamFlip, valueOf(ctrl3d::geom::kParamFlip)}};
+    if (solid->params.count(ctrl3d::geom::kParamSketch) != 0) {
+        params[ctrl3d::geom::kParamSketch] = valueOf(ctrl3d::geom::kParamSketch);
+    }
+    const FeatureId id = solid->id;
+    if (!m_history.execute(m_document,
+                           std::make_unique<ctrl3d::core::ConvertFeatureCommand>(id, FeatureType::BaseFlange, std::move(params)))) {
+        return false;
+    }
+    refreshAll(true);
+    return true;
+}
+
+void MainWindow::showSheetHint(const QString& text) {
+    if (text.isEmpty()) {
+        if (m_sheetHint != nullptr) {
+            m_sheetHint->hide();
+        }
+        return;
+    }
+    if (m_sheetHint == nullptr) {
+        m_sheetHint = new QLabel(m_viewport);
+        m_sheetHint->setStyleSheet(QStringLiteral("QLabel { background: #202020; color: white; border-radius: 6px; "
+                                                  "padding: 8px 14px; font-weight: 600; }"));
+        m_sheetHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_sheetHint->setWordWrap(true);
+        m_sheetHint->setAlignment(Qt::AlignCenter);
+    }
+    m_sheetHint->setText(text);
+    m_sheetHint->setMaximumWidth(std::max(240, m_viewport->width() - 80));
+    m_sheetHint->adjustSize();
+    m_sheetHint->move(std::max(8, (m_viewport->width() - m_sheetHint->width()) / 2), 56);
+    m_sheetHint->show();
+    m_sheetHint->raise();
+}
+
+void MainWindow::endSheetGuide() {
+    m_sheetPick = 0;
+    showSheetHint(QString());
+}
+
 void MainWindow::addEdgeFlange(bool hem) {
     if (isAssembly() || m_activeSketch != 0) {
         return;
     }
+    // Clicked again while it waits for an edge: walls all round are asked about below.
+    const bool asked = m_sheetPick == (hem ? 2 : 1);
+    endSheetGuide();
     // The sheet: the base flange of the part.
     const Feature* base = nullptr;
+    sheetFromSolid();
     for (const Feature& feature : m_document.features()) {
         if (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id)) {
             base = &feature;
@@ -6761,6 +6873,13 @@ void MainWindow::addEdgeFlange(bool hem) {
         double gapStart = 0.0, gapEnd = 0.0;  // a picked piece of the edge: how far its ends are from the edge's
     };
     std::vector<Picked> picked;
+    if (edges.empty() && !asked) {
+        // Nothing chosen yet: it waits for the edge to be clicked, and says so over the model.
+        m_sheetPick = hem ? 2 : 1;
+        showSheetHint(hem ? tr("Click the edge of the sheet that is to be folded back.")
+                          : tr("Click the edge of the sheet where the wall is to stand."));
+        return;
+    }
     if (edges.empty()) {
         // Nothing chosen: walls all round the plate, a box in one step.
         std::vector<Picked> around;
@@ -7151,6 +7270,29 @@ void MainWindow::addSketchedBend(bool jog) {
             hasLine = hasLine || !line.construction;
         }
     }
+    if (base == nullptr && sheetFromSolid()) {
+        for (const Feature& feature : m_document.features()) {
+            if (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id)) {
+                base = &feature;
+            }
+        }
+    }
+    if (base != nullptr && !hasLine && m_activeSketch == 0) {
+        // No line to bend along yet: led to it. On the face that is chosen, or on the one clicked next.
+        endSheetGuide();
+        if (m_viewport->selectedFacePlane()) {
+            toggleSketch();
+            if (m_activeSketch != 0) {
+                m_bendAfterSketch = jog ? 2 : 1;
+                showSheetHint(tr("Draw one straight line across the sheet where it is to bend, then confirm with "
+                                 "the green tick."));
+            }
+        } else {
+            m_sheetPick = jog ? 4 : 3;
+            showSheetHint(tr("Click the flat face of the sheet where it is to bend."));
+        }
+        return;
+    }
     if (base == nullptr || !hasLine) {
         statusBar()->showMessage(tr("A sketched bend needs a plate made with Base Flange and a sketch on its face "
                                     "with one straight line across the plate: click the face, Sketch, draw the "
@@ -7240,6 +7382,8 @@ void MainWindow::addForm() {
         return;
     }
     const Feature* base = nullptr;
+    endSheetGuide();
+    sheetFromSolid();
     for (const Feature& feature : m_document.features()) {
         if (feature.type == FeatureType::BaseFlange && m_document.isActive(feature.id)) {
             base = &feature;
