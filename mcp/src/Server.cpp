@@ -389,13 +389,14 @@ struct Server::Impl {
                     case FeatureType::Sweep:
                     case FeatureType::Loft:
                     case FeatureType::Form:
+                    case FeatureType::EdgeFlange:
                         break;
                     case FeatureType::BaseFlange:
-                    case FeatureType::EdgeFlange:
                     case FeatureType::SketchedBend:
-                        throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: walls and bends of a "
-                                        "sheet are not repeated one by one. For a part with two like halves, mirror "
-                                        "the whole body (mirror without 'features'); its flat pattern follows");
+                        throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: the plate and its "
+                                        "bends along a line are not repeated one by one (walls are). For a part with "
+                                        "two like halves, mirror the whole body (mirror without 'features'); its "
+                                        "flat pattern follows");
                     default:
                         throw ToolError("Feature " + std::to_string(id) + " cannot be repeated: only "
                                         "extrudes, cuts, revolves, forms and patterns can");
@@ -1004,7 +1005,10 @@ struct Server::Impl {
             "Repeats what features added or removed (extrudes, cuts, revolves, other patterns) "
             "along a direction in model coordinates: 'count' instances including the original, "
             "'spacing' mm apart along 'direction' ([1,0,0] by default). An optional second "
-            "direction ('direction2', 'count2', 'spacing2') makes a grid. Undoable.",
+            "direction ('direction2', 'count2', 'spacing2') makes a grid. An edge flange of a sheet can be repeated too (also by "
+            "circular_pattern and mirror): each copy is a wall of its own on the plate edge where it "
+            "lands, with its bend in the flat pattern; a wall on a wall goes along when both are "
+            "listed. Undoable.",
             objectSchema({{"features", idList},
                           {"direction", vector3},
                           {"count", {{"type", "integer"}}},

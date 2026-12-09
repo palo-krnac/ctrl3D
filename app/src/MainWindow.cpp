@@ -8040,6 +8040,7 @@ void MainWindow::repeatFeatures(FeatureType type) {
             case FeatureType::Sweep:
             case FeatureType::Loft:
             case FeatureType::Form:
+            case FeatureType::EdgeFlange:
                 sources.push_back(id);
                 names << displayName(*feature);
                 break;

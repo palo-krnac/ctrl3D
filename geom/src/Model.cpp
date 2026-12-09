@@ -891,12 +891,21 @@ struct Wall {
     double gussetWidth = 0.0;
 };
 
+// Marks the copy of a wall that a pattern made and that found no edge to stand on.
+constexpr const char* kParamRepeatMiss = "repeatMiss";
+
 // Works out the wall of an edge flange on the plate or on the end of an
 // earlier wall, lays it back onto the flat sheet and remembers its free end
 // for a wall that may stand on it. Nothing, with 'reason', when it cannot be.
 std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::string& reason,
                             core::FlatDrawing* drawing) {
     const double pi = std::acos(-1.0);
+    if (param(edge, kParamRepeatMiss, 0.0) != 0.0) {
+        reason = param(edge, kParamRepeatMiss, 0.0) > 1.5
+                     ? "a copy of a wall that stands on another wall needs that wall repeated with it"
+                     : "a copy of the wall does not land on a straight outer edge of the plate";
+        return std::nullopt;
+    }
     core::EdgeFlangeParams params;
     params.thickness = flange.thickness > 0.0 ? flange.thickness : flange.to - flange.from;
     params.radius = param(edge, kParamRadius, params.thickness);
@@ -1378,7 +1387,8 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                                                           source->type == core::FeatureType::CircularPattern ||
                                                           source->type == core::FeatureType::Mirror);
                 only = only && source != nullptr &&
-                       (source->type == core::FeatureType::Form || (nested && pressedOnly(*source, deep + 1)));
+                       (source->type == core::FeatureType::Form || source->type == core::FeatureType::EdgeFlange ||
+                        (nested && pressedOnly(*source, deep + 1)));
             }
             return only;
         };
@@ -1743,11 +1753,222 @@ void BuildCache::clear() {
     steps->list.clear();
 }
 
+namespace {
+
+core::FeatureId repeatedWallId(core::FeatureId pattern, std::size_t instance, std::size_t source) {
+    return (pattern << 32) | (static_cast<core::FeatureId>(instance + 1) << 12) | static_cast<core::FeatureId>(source);
+}
+
+// Walls among what a pattern or a mirror repeats: each copy is a wall of its own, on the edge
+// of the plate where the copy lands, bent and laid flat like any other. The part with those
+// walls written out after the pattern; nothing when no pattern repeats a wall.
+std::optional<core::Document> withRepeatedWalls(const core::Document& document) {
+    const auto isPattern = [](const core::Feature& feature) {
+        return feature.type == core::FeatureType::LinearPattern || feature.type == core::FeatureType::CircularPattern ||
+               feature.type == core::FeatureType::Mirror;
+    };
+    std::vector<core::FeatureId> patterns;
+    for (const core::Feature& feature : document.features()) {
+        if (!isPattern(feature) || feature.sources.empty() || feature.sources.size() >= 4096 ||
+            !document.isActive(feature.id)) {
+            continue;
+        }
+        for (const core::FeatureId sourceId : feature.sources) {
+            const core::Feature* source = document.find(sourceId);
+            if (source != nullptr && source->type == core::FeatureType::EdgeFlange) {
+                bool done = false;  // written out already
+                for (std::size_t k = 0; k < feature.sources.size() && !done; ++k) {
+                    done = document.find(repeatedWallId(feature.id, 0, k)) != nullptr;
+                }
+                if (!done) {
+                    patterns.push_back(feature.id);
+                }
+                break;
+            }
+        }
+    }
+    if (patterns.empty()) {
+        return std::nullopt;
+    }
+    core::Document whole = document;
+    for (const core::FeatureId patternId : patterns) {
+        const core::Feature pattern = *whole.find(patternId);
+        std::string error;
+        const std::vector<core::Transform> placements = patternPlacements(pattern, error);
+        // The plate the walls stand on: the last base flange before the pattern.
+        const core::Feature* base = nullptr;
+        const core::Sketch* outline = nullptr;
+        for (const core::Feature& feature : whole.features()) {
+            if (feature.id == patternId) {
+                break;
+            }
+            if (feature.type == core::FeatureType::BaseFlange && whole.isActive(feature.id)) {
+                const std::vector<core::FeatureId> used = sketchesOf(feature);
+                const core::Feature* sketchFeature = used.empty() ? nullptr : whole.find(used.front());
+                base = &feature;
+                outline = sketchFeature != nullptr && sketchFeature->sketch ? &*sketchFeature->sketch : nullptr;
+            }
+        }
+        const std::vector<core::Profile> plate = outline != nullptr ? core::findProfiles(*outline) : std::vector<core::Profile>{};
+        const core::SketchFrame frame = outline != nullptr ? core::frameOf(*outline) : core::SketchFrame{};
+        std::vector<core::Feature> copies;
+        for (std::size_t instance = 0; instance < placements.size(); ++instance) {
+            const core::Transform& placement = placements[instance];
+            const bool mirrored = pattern.type == core::FeatureType::Mirror;
+            for (std::size_t k = 0; k < pattern.sources.size(); ++k) {
+                const core::Feature* source = whole.find(pattern.sources[k]);
+                if (source == nullptr || source->type != core::FeatureType::EdgeFlange || !whole.isActive(source->id)) {
+                    continue;
+                }
+                core::Feature copy = *source;
+                copy.id = repeatedWallId(patternId, instance, k);
+                copy.name = pattern.name;
+                const auto swapped = [&](const char* one, const char* other) {
+                    const auto a = copy.params.find(one), b = copy.params.find(other);
+                    const std::optional<double> first = a != copy.params.end() ? std::optional<double>(a->second) : std::nullopt;
+                    const std::optional<double> second = b != copy.params.end() ? std::optional<double>(b->second) : std::nullopt;
+                    copy.params.erase(one);
+                    copy.params.erase(other);
+                    if (first) {
+                        copy.params[other] = *first;
+                    }
+                    if (second) {
+                        copy.params[one] = *second;
+                    }
+                };
+                const auto turnedRound = [&] {
+                    swapped(kParamStart, kParamEnd);
+                    swapped(kParamMitreStart, kParamMitreEnd);
+                    swapped(kParamCornerStart, kParamCornerEnd);
+                };
+                const auto parentId = static_cast<core::FeatureId>(param(*source, kParamParent, 0.0));
+                if (parentId != 0) {
+                    // On a wall: it goes with that wall's copy.
+                    const auto with = std::find(pattern.sources.begin(), pattern.sources.end(), parentId);
+                    if (with == pattern.sources.end()) {
+                        copy.params[kParamRepeatMiss] = 2.0;
+                    } else {
+                        copy.params[kParamParent] = static_cast<double>(
+                            repeatedWallId(patternId, instance, static_cast<std::size_t>(with - pattern.sources.begin())));
+                        if (mirrored) {
+                            turnedRound();
+                            const int side = static_cast<int>(param(*source, kParamWallSide, 0.0));
+                            if (side == 1 || side == 2) {
+                                copy.params[kParamWallSide] = side == 1 ? 2.0 : 1.0;
+                            }
+                        }
+                    }
+                    copies.push_back(std::move(copy));
+                    continue;
+                }
+                bool landed = false;
+                const core::Point2 a{param(*source, kParamEdgeAx, 0.0), param(*source, kParamEdgeAy, 0.0)};
+                const core::Point2 b{param(*source, kParamEdgeBx, 0.0), param(*source, kParamEdgeBy, 0.0)};
+                for (const core::Profile& profile : plate) {
+                    const auto index = core::plateEdge(profile.outer, a, b);
+                    if (!index || base == nullptr) {
+                        continue;
+                    }
+                    const core::Point2 p = profile.outer.points[*index];
+                    const core::Point2 q = profile.outer.points[(*index + 1) % profile.outer.points.size()];
+                    const double length = std::hypot(q.x - p.x, q.y - p.y);
+                    if (length < 1e-9) {
+                        break;
+                    }
+                    const double start = std::max(param(*source, kParamStart, 0.0), 0.0);
+                    const double end = std::max(param(*source, kParamEnd, 0.0), 0.0);
+                    const auto moved = [&](double along, bool& flat) {
+                        const core::Point2 at{p.x + (q.x - p.x) * along / length, p.y + (q.y - p.y) * along / length};
+                        const std::array<double, 3> to = placement.apply(frame.point(at));
+                        flat = flat && std::abs(frame.height(to)) < 1e-6;
+                        return frame.project(to);
+                    };
+                    bool flat = true;
+                    const core::Point2 g0 = moved(start, flat), g1 = moved(length - end, flat);
+                    // The plate must stay the same way up, too.
+                    const std::array<double, 3> zero = placement.apply({0.0, 0.0, 0.0});
+                    const std::array<double, 3> tip = placement.apply(frame.normal);
+                    const double same = (tip[0] - zero[0]) * frame.normal[0] + (tip[1] - zero[1]) * frame.normal[1] +
+                                        (tip[2] - zero[2]) * frame.normal[2];
+                    if (!flat || same < 1.0 - 1e-9) {
+                        break;
+                    }
+                    for (const core::Profile& target : plate) {
+                        const std::vector<core::Point2>& points = target.outer.points;
+                        for (std::size_t i = 0; i < points.size() && !landed; ++i) {
+                            const core::Point2 tp = points[i], tq = points[(i + 1) % points.size()];
+                            const double tl = std::hypot(tq.x - tp.x, tq.y - tp.y);
+                            if (tl < 1e-9) {
+                                continue;
+                            }
+                            const double dx = (tq.x - tp.x) / tl, dy = (tq.y - tp.y) / tl;
+                            const auto along = [&](const core::Point2& g) { return (g.x - tp.x) * dx + (g.y - tp.y) * dy; };
+                            const auto off = [&](const core::Point2& g) { return std::abs((g.x - tp.x) * dy - (g.y - tp.y) * dx); };
+                            const double t0 = along(g0), t1 = along(g1);
+                            const double tolerance = 1e-6;
+                            if (off(g0) > tolerance || off(g1) > tolerance || std::min(t0, t1) < -tolerance ||
+                                std::max(t0, t1) > tl + tolerance) {
+                                continue;
+                            }
+                            const auto straight = core::plateEdge(target.outer, tp, tq);
+                            if (!straight || *straight != i) {
+                                continue;
+                            }
+                            // The wall must rise on the same side of the copy as of the original:
+                            // outward of the plate there as here.
+                            const core::Point2 out = core::plateEdgeOutward(profile.outer, *index);
+                            const core::Point2 outThere = core::plateEdgeOutward(target.outer, i);
+                            const std::array<double, 3> o3 = placement.apply(frame.point({out.x, out.y}));
+                            const std::array<double, 3> z3 = placement.apply(frame.point({0.0, 0.0}));
+                            const core::Point2 oo = frame.project(o3), zz = frame.project(z3);
+                            if ((oo.x - zz.x) * outThere.x + (oo.y - zz.y) * outThere.y < 1.0 - 1e-6) {
+                                continue;
+                            }
+                            copy.params[kParamEdgeAx] = tp.x;
+                            copy.params[kParamEdgeAy] = tp.y;
+                            copy.params[kParamEdgeBx] = tq.x;
+                            copy.params[kParamEdgeBy] = tq.y;
+                            if (t0 > t1) {
+                                turnedRound();
+                            }
+                            const double from = std::min(t0, t1), to = tl - std::max(t0, t1);
+                            copy.params.erase(kParamStart);
+                            copy.params.erase(kParamEnd);
+                            if (from > 1e-7) {
+                                copy.params[kParamStart] = from;
+                            }
+                            if (to > 1e-7) {
+                                copy.params[kParamEnd] = to;
+                            }
+                            landed = true;
+                        }
+                    }
+                    break;
+                }
+                if (!landed) {
+                    copy.params[kParamRepeatMiss] = 1.0;
+                }
+                copies.push_back(std::move(copy));
+            }
+        }
+        std::size_t at = *whole.indexOf(patternId) + 1;
+        for (core::Feature& copy : copies) {
+            whole.insertFeature(at++, std::move(copy), true);
+        }
+    }
+    return whole;
+}
+
+}  // namespace
+
 std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor);
 Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt);
 
 BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore,
                        BuildCache* cache) {
+    if (const auto whole = withRepeatedWalls(document)) {
+        return buildModel(kernel, *whole, stopBefore, cache);
+    }
     BuildState state;
     BuildResult& result = state.result;
     using Tool = BuildTool;
@@ -3033,6 +3254,8 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 if (source == nullptr) {
                     fail("a feature it repeats no longer exists");
                     complete = false;
+                } else if (source->type == core::FeatureType::EdgeFlange) {
+                    // Its copies are walls of their own, made right after this feature.
                 } else if (source->type == core::FeatureType::Form && !document.isActive(sourceId)) {
                     // A pressed shape that is switched off is not repeated either: so is the
                     // sheet built when it is unfolded, with nothing pressed into it.
@@ -3600,6 +3823,9 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
 }
 
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
+    if (const auto whole = withRepeatedWalls(document)) {
+        return sheetEdgesOf(*whole);
+    }
     std::vector<SheetEdge> edges;
     Flange made;
     for (const core::Feature& feature : document.features()) {
@@ -3797,6 +4023,9 @@ std::optional<core::SketchFrame> flatPatternFrame(const core::Document& document
 }
 
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, std::string* error) {
+    if (const auto whole = withRepeatedWalls(document)) {
+        return flatPatternOf(*whole, error);
+    }
     const auto refuse = [&](const std::string& reason) -> std::optional<core::FlatDrawing> {
         if (error != nullptr) {
             *error = reason;
@@ -3960,6 +4189,9 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
 }
 
 std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& document, std::string* error, bool fromBody) {
+    if (const auto whole = withRepeatedWalls(document)) {
+        return flatSheetOf(kernel, *whole, error, fromBody);
+    }
     std::optional<FlatSheet> sheet = sheetAsBent(kernel, document, error, fromBody);
     if (!sheet || !kernel.isExact()) {
         return sheet;
