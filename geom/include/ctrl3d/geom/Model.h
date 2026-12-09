@@ -252,6 +252,8 @@ struct SheetEdge {
     bool round = false;
     std::array<double, 3> centre{};
     double radius = 0.0;
+    // A side of an opening in the plate (a window), not of its outline.
+    bool opening = false;
 };
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
 

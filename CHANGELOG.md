@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: jazýček z okna.** Stena sa dá postaviť aj na rovnú hranu otvoru v platni (okna): vznikne jazýček ohnutý z okna, otvor je v rozvine o jeho rozvinutú šírku menší.
 - **Plechy: valcované plechy.** V skici plechu pri pohľade z hrany môžu byť aj oblúky: oblúk je plech zvalcovaný na ten polomer. Dá sa tak spraviť žľab, polrúra, rúra so škárou alebo tvar S; ostré rohy medzi čiarami ohne program ako doteraz. Rozvinutá dĺžka sa počíta po neutrálnej vrstve, zvalcovaná časť nemá v rozvine čiaru ohybu.
 - **Plechy: K-faktor zo skrátenia na ohyb.** V dialógu Základnej príruby je tlačidlo „Zo skrátenia na ohyb“: zadáš polomer a skrátenie pri 90°, ako ho pozná dielňa, a program dopočíta K-faktor. Cez MCP parameter `bend_deduction`.
 - **Plechy: pole z poľa stien.** Pole alebo zrkadlenie, ktoré má medzi zdrojmi iné pole stien alebo ohybov, zopakuje aj jeho kópie (rad jazýčkov zrkadlený na druhú stranu).
