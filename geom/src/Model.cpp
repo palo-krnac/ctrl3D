@@ -2742,13 +2742,113 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     }
                     return rim.empty() ? Shape{} : kernel.fillet(tool, rim, radius);
                 };
-                const Shape pocket = roundedAt(between(inner, depth), depth, rounding);
+                Shape pocket = roundedAt(between(inner, depth), depth, rounding);
+                const Shape plainPocket = pocket;
+                Shape flaredWalls;
+                // (Only where the two radii leave some of the wall straight between them.)
+                if (rounding > 1e-9 && !pocket.isNull() && 2.0 * rounding + thickness < depth - 0.05) {
+                    // Its mouth is rounded too: the sheet turns into the pocket as it would round a
+                    // bend, 'rounding' on the inside and a thickness more on the outside. A plate laid
+                    // on the mouth joins the pocket in that radius and is then taken off again.
+                    const double outside = rounding + thickness;
+                    const auto widened = [&](double by) -> std::optional<core::Profile> {
+                        core::Profile wide;
+                        if (inner.outer.isCircle) {
+                            wide.outer = inner.outer;
+                            wide.outer.radius += by;
+                            return wide;
+                        }
+                        const auto wider = core::offsetLoop(inner.outer, by);
+                        const std::vector<core::Profile> made = wider ? core::findProfiles(*wider) : std::vector<core::Profile>{};
+                        if (made.empty()) {
+                            return std::nullopt;
+                        }
+                        wide.outer = made.front().outer;
+                        return wide;
+                    };
+                    const auto lid = widened(outside + 1.0);
+                    const auto cover = widened(outside + 2.0);
+                    if (lid && cover) {
+                        const auto above = [&](const core::Profile& what, double height) {
+                            const double end = start - way * height;
+                            return kernel.extrude({what}, frame, std::min(start, end), std::max(start, end));
+                        };
+                        const Shape plate = above(*lid, 1.0);
+                        const Shape joined = plate.isNull() ? Shape{} : kernel.fuse(pocket, plate);
+                        std::vector<int> mouth;
+                        if (!joined.isNull()) {
+                            core::Profile hole;
+                            hole.outer = inner.outer;
+                            const Mesh mesh = kernel.tessellate(joined);
+                            for (std::size_t i = 0; i < mesh.edges.size(); ++i) {
+                                bool there = mesh.edges[i].size() >= 3;
+                                for (std::size_t k = 0; there && k + 2 < mesh.edges[i].size(); k += 3) {
+                                    const std::array<double, 3> at = {mesh.edges[i][k], mesh.edges[i][k + 1], mesh.edges[i][k + 2]};
+                                    there = std::abs(frame.height(at) - start) < 1e-6 &&
+                                            core::boundaryDistance(hole, frame.project(at)) < 0.02;
+                                }
+                                if (there) {
+                                    mouth.push_back(static_cast<int>(i));
+                                }
+                            }
+                        }
+                        const Shape flared = mouth.empty() ? Shape{} : kernel.fillet(joined, mouth, outside);
+                        const Shape opened = flared.isNull() ? Shape{} : kernel.cut(flared, above(*cover, 2.0));
+                        // Its walls: the pocket a thickness larger all round, joined to the far face of
+                        // the sheet in the inside radius, less the pocket itself.
+                        const auto edgesAt = [&](const Shape& shape, double height, const core::Loop& along) {
+                            core::Profile line;
+                            line.outer = along;
+                            std::vector<int> found;
+                            const Mesh mesh = kernel.tessellate(shape);
+                            for (std::size_t i = 0; i < mesh.edges.size(); ++i) {
+                                bool there = mesh.edges[i].size() >= 3;
+                                for (std::size_t k = 0; there && k + 2 < mesh.edges[i].size(); k += 3) {
+                                    const std::array<double, 3> at = {mesh.edges[i][k], mesh.edges[i][k + 1], mesh.edges[i][k + 2]};
+                                    there = std::abs(frame.height(at) - height) < 1e-6 &&
+                                            core::boundaryDistance(line, frame.project(at)) < 0.02;
+                                }
+                                if (there) {
+                                    found.push_back(static_cast<int>(i));
+                                }
+                            }
+                            return found;
+                        };
+                        const Shape larger = roundedAt(between(outer, depth + thickness), depth + thickness, rounding + thickness);
+                        const double far = start + way * thickness;
+                        const auto inSheet = [&](const core::Profile& what) {
+                            return kernel.extrude({what}, frame, std::min(start, far), std::max(start, far));
+                        };
+                        const Shape slab = inSheet(*lid);
+                        const Shape both = larger.isNull() || slab.isNull() ? Shape{} : kernel.fuse(larger, slab);
+                        const std::vector<int> corner = both.isNull() ? std::vector<int>{} : edgesAt(both, far, outer.outer);
+                        const Shape eased = corner.empty() ? Shape{} : kernel.fillet(both, corner, rounding);
+                        const Shape core = inSheet(outer);
+                        const Shape ring = core.isNull() || slab.isNull() ? Shape{} : kernel.cut(slab, core);
+                        const Shape trimmed = eased.isNull() || ring.isNull() ? Shape{} : kernel.cut(eased, ring);
+                        const Shape cupped = trimmed.isNull() || opened.isNull() ? Shape{} : kernel.cut(trimmed, opened);
+                        if (!cupped.isNull() && kernel.volume(opened) > kernel.volume(pocket)) {
+                            pocket = opened;
+                            flaredWalls = cupped;
+                        }
+                    }
+                }
                 if (rounding > 1e-9) {
                     // Its walls: one thickness outside the rounded pocket all round.
-                    const Shape walls = pocket.isNull() ? Shape{}
-                                                        : kernel.cupOf(pocket, frame.point({0.0, 0.0}, start), frame.normal, thickness);
-                    const Shape open = pocket.isNull() ? Shape{} : kernel.cut(result.shape, pocket);
-                    const Shape pressed = walls.isNull() || open.isNull() ? Shape{} : kernel.fuse(open, walls);
+                    Shape walls, pressed;
+                    for (int attempt = 0; attempt < 2 && pressed.isNull(); ++attempt) {
+                        if (attempt == 1) {
+                            pocket = plainPocket;  // the mouth could not be rounded here: left sharp
+                        }
+                        if (attempt == 0 && !flaredWalls.isNull()) {
+                            walls = flaredWalls;
+                        } else {
+                            walls = pocket.isNull() ? Shape{}
+                                                    : kernel.cupOf(pocket, frame.point({0.0, 0.0}, start), frame.normal, thickness);
+                        }
+                        const Shape open = pocket.isNull() ? Shape{} : kernel.cut(result.shape, pocket);
+                        pressed = walls.isNull() || open.isNull() ? Shape{} : kernel.fuse(open, walls);
+                    }
                     if (pressed.isNull()) {
                         done = false;
                         why = "the edge radius is too large for this outline";
@@ -4193,6 +4293,9 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
         return flatSheetOf(kernel, *whole, error, fromBody);
     }
     std::optional<FlatSheet> sheet = sheetAsBent(kernel, document, error, fromBody);
+    if (sheet && !sheet->fromBody) {
+        core::clipBendLines(sheet->drawing);
+    }
     if (!sheet || !kernel.isExact()) {
         return sheet;
     }
@@ -4239,6 +4342,7 @@ std::optional<FlatSheet> flatSheetOf(Kernel& kernel, const core::Document& docum
         }
         sheet->drawing.outlines.push_back(std::move(loop));
     }
+    core::clipBendLines(sheet->drawing);
     return sheet;
 }
 
