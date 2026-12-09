@@ -2994,3 +2994,89 @@ TEST_CASE("A bend along a line is mirrored and repeated like one drawn there", "
     REQUIRE(off.errors.size() == 1);
     CHECK(off.errors[0].find("does not stay on the face") != std::string::npos);
 }
+
+TEST_CASE("A plate is bent along a line through an opening and across a round side", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto bentAt = [](Document& doc, Point2 a, Point2 b) {
+        Feature line = sketchOf({a, b}, false);
+        line.sketch->offset = 2.0;
+        const FeatureId lineId = doc.addFeature(line);
+        Feature bend;
+        bend.type = FeatureType::SketchedBend;
+        bend.sketches = {lineId};
+        bend.params = {{"angle", 90.0}, {"radius", 3.0}};
+        doc.addFeature(bend);
+    };
+    const auto plateFrom = [](Document& doc, Feature outline) {
+        const FeatureId outlineId = doc.addFeature(std::move(outline));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}};
+        doc.addFeature(plate);
+    };
+    const double pi = std::acos(-1.0);
+    // What a 90 degree bend of inside radius 3 in sheet 2 thick adds for each unit of its length:
+    // the sheet rolled on its middle radius, less the strip it takes up by the k-factor.
+    const double perLength = 2.0 * (pi / 2.0) * ((3.0 + 1.0) - (3.0 + 0.44 * 2.0));
+
+    // A round hole on the line: the bend goes round it in two pieces.
+    Document holed;
+    Feature outline = sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true);
+    outline.sketch->circles.push_back({{30.0, 30.0}, 8.0});
+    plateFrom(holed, outline);
+    bentAt(holed, {30, 0}, {30, 60});
+    const auto built = ctrl3d::geom::buildModel(*kernel, holed);
+    REQUIRE(built.errors.empty());
+    const double flatVolume = (6000.0 - pi * 64.0) * 2.0;
+    // Nothing of the hole is filled in: only what the bend itself adds, along 60 less the hole's 16.
+    CHECK(kernel->volume(built.shape) - flatVolume == Approx(perLength * 44.0).epsilon(0.02));
+    CHECK(kernel->properties(built.shape).volume == Approx(kernel->volume(built.shape)));
+    const auto flat = ctrl3d::geom::flatSheetOf(*kernel, holed);
+    const auto fromBody = ctrl3d::geom::flatSheetOf(*kernel, holed, nullptr, true);
+    REQUIRE(flat);
+    REQUIRE(fromBody);
+    CHECK(flat->drawing.bendLines.size() == 2);
+    CHECK(flat->drawing.bendCount() == 1);
+    CHECK(fromBody->drawing.bendLines.size() == 2);
+    CHECK(sheetArea(fromBody->drawing) == Approx(sheetArea(flat->drawing)).epsilon(1e-3));
+
+    // The same hole made by a cut after the plate: the bend goes round it just the same.
+    Document cut;
+    plateFrom(cut, sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature round;
+    round.type = FeatureType::Sketch;
+    round.sketch = Sketch{};
+    round.sketch->circles.push_back({{30.0, 30.0}, 8.0});
+    const FeatureId roundId = cut.addFeature(round);
+    Feature through;
+    through.type = FeatureType::Cut;
+    through.sketches = {roundId};
+    through.params = {{"depth", 10.0}, {"through", 1.0}};
+    cut.addFeature(through);
+    bentAt(cut, {30, 0}, {30, 60});
+    const auto afterCut = ctrl3d::geom::buildModel(*kernel, cut);
+    REQUIRE(afterCut.errors.empty());
+    CHECK(kernel->volume(afterCut.shape) == Approx(kernel->volume(built.shape)).epsilon(1e-6));
+
+    // A round plate: the bend ends on the circle at both ends.
+    Document disc;
+    Feature circle;
+    circle.type = FeatureType::Sketch;
+    circle.sketch = Sketch{};
+    circle.sketch->circles.push_back({{0.0, 0.0}, 40.0});
+    plateFrom(disc, circle);
+    bentAt(disc, {-20, -50}, {-20, 50});
+    const auto rolled = ctrl3d::geom::buildModel(*kernel, disc);
+    REQUIRE(rolled.errors.empty());
+    const double chord = 2.0 * std::sqrt(40.0 * 40.0 - 20.0 * 20.0);
+    CHECK(kernel->volume(rolled.shape) - pi * 1600.0 * 2.0 == Approx(perLength * chord).epsilon(0.03));
+    const auto discFlat = ctrl3d::geom::flatSheetOf(*kernel, disc);
+    REQUIRE(discFlat);
+    REQUIRE(discFlat->drawing.bendLines.size() == 1);
+    const auto& line = discFlat->drawing.bendLines[0];
+    CHECK(std::hypot(line[1].x - line[0].x, line[1].y - line[0].y) == Approx(chord).epsilon(1e-3));
+}

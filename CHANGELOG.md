@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: ohyb podľa čiary cez otvor a cez oblú stranu.** Čiara ohybu môže ísť cez otvor platne (kruhový, drážku, ľubovoľný), cez zárez, cez oblú stranu alebo naraz cez dve ramená platne. Ohyb otvor obíde a v rozvine je jeho čiara rozdelená na kusy. Dá sa tak ohnúť aj kruhová platňa.
+- **Oprava:** otvor spravený Odobratím alebo Dierou pred ohybom podľa čiary ohyb v mieste otvoru zaplnil. Teraz ho ohyb obíde.
 - **Plechy: pole a zrkadlenie ohybov podľa čiary.** Ohyb podľa čiary sa dá vybrať do Lineárneho poľa, Kruhového poľa a Zrkadlenia: čiara sa nakreslí znova tam, kam kópia dopadne, a platňa sa pozdĺž nej ohne ako pri ohybe nakreslenom na tom mieste. Zrkadlením jedného ohybu vznikne profil U, poľom rad ohybov za sebou.
 - **Plechy: výstuha v ohybe je prelisovaný plech.** Výstuha širšia ako dve hrúbky plechu je zvonka dutá: za rebrom je priehlbina, ako keď ju vtlačí nástroj. Užšia ostáva plná.
 - **Plechy: zaoblený prelis ľubovoľného tvaru.** Prelis s polomerom hrany sa spraví aj pri obryse s vnútorným rohom (tvar L a podobné), kde to doteraz hlásilo chybu.

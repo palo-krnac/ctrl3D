@@ -28,6 +28,12 @@
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepLib.hxx>
 #include <BRepFill.hxx>
+#include <Geom_Circle.hxx>
+#include <Geom_Line.hxx>
+#include <optional>
+#include <TopoDS_Shell.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
 #include <GCE2d_MakeSegment.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
@@ -840,6 +846,139 @@ public:
 
     Shape chamfer(const Shape& shape, const std::vector<int>& edges, double distance) override {
         return blend(shape, edges, distance, true);
+    }
+
+    Shape rolledSheet(const std::array<double, 3>& centre, const std::array<double, 3>& axis,
+                      const std::array<double, 3>& start, double radius, double thickness,
+                      const std::vector<std::vector<std::array<double, 2>>>& loops) override {
+        if (loops.empty() || radius <= 1e-9 || thickness <= 1e-9) {
+            return {};
+        }
+        try {
+            const gp_Ax3 system(gp_Pnt(centre[0], centre[1], centre[2]), gp_Dir(axis[0], axis[1], axis[2]),
+                                gp_Dir(start[0], start[1], start[2]));
+            const Handle(Geom_CylindricalSurface) inner = new Geom_CylindricalSurface(system, radius);
+            const Handle(Geom_CylindricalSurface) outer = new Geom_CylindricalSurface(system, radius + thickness);
+            BRepBuilderAPI_Sewing sewing(1e-6);
+            std::vector<std::vector<TopoDS_Edge>> rims[2];
+            for (int side = 0; side < 2; ++side) {
+                const Handle(Geom_CylindricalSurface)& cylinder = side == 0 ? inner : outer;
+                std::optional<BRepBuilderAPI_MakeFace> face;
+                for (const auto& loop : loops) {
+                    if (loop.size() < 3) {
+                        return {};
+                    }
+                    BRepBuilderAPI_MakeWire wire;
+                    std::vector<TopoDS_Edge> edges;
+                    for (std::size_t i = 0; i < loop.size(); ++i) {
+                        const auto& p = loop[i];
+                        const auto& q = loop[(i + 1) % loop.size()];
+                        if (std::hypot(q[0] - p[0], q[1] - p[1]) < 1e-9) {
+                            return {};
+                        }
+                        const Handle(Geom2d_TrimmedCurve) line =
+                            GCE2d_MakeSegment(gp_Pnt2d(p[0], p[1]), gp_Pnt2d(q[0], q[1])).Value();
+                        TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(line, cylinder).Edge();
+                        // Straight along the axis it is a line, straight round it an arc of a circle:
+                        // given as such, so that whatever reads the body later knows them.
+                        const gp_Pnt from = cylinder->Value(p[0], p[1]);
+                        const gp_Pnt to = cylinder->Value(q[0], q[1]);
+                        if (std::abs(p[0] - q[0]) < 1e-12) {
+                            const Handle(Geom_Line) straight = new Geom_Line(from, gp_Dir(gp_Vec(from, to)));
+                            BRep_Builder().UpdateEdge(edge, straight, 1e-7);
+                        } else if (std::abs(p[1] - q[1]) < 1e-12) {
+                            const gp_Pnt middle = system.Location().Translated(gp_Vec(system.Direction()) * p[1]);
+                            const gp_Dir round = q[0] > p[0] ? system.Direction() : system.Direction().Reversed();
+                            const Handle(Geom_Circle) circle =
+                                new Geom_Circle(gp_Ax2(middle, round, gp_Dir(gp_Vec(middle, from))), cylinder->Radius());
+                            BRep_Builder().UpdateEdge(edge, circle, 1e-7);
+                        } else {
+                            BRepLib::BuildCurves3d(edge);
+                        }
+                        edges.push_back(edge);
+                        wire.Add(edge);
+                    }
+                    if (!wire.IsDone()) {
+                        return {};
+                    }
+                    if (!face) {
+                        face.emplace(cylinder, wire.Wire(), Standard_True);
+                    } else {
+                        face->Add(wire.Wire());
+                    }
+                    rims[side].push_back(std::move(edges));
+                }
+                if (!face || !face->IsDone()) {
+                    return {};
+                }
+                sewing.Add(face->Face());
+            }
+            for (std::size_t l = 0; l < rims[0].size(); ++l) {
+                for (std::size_t i = 0; i < rims[0][l].size(); ++i) {
+                    // A side that runs straight along the axis or straight round it is flat.
+                    const auto& p = loops[l][i];
+                    const auto& q = loops[l][(i + 1) % loops[l].size()];
+                    TopoDS_Face side;
+                    if (std::abs(p[0] - q[0]) < 1e-12 || std::abs(p[1] - q[1]) < 1e-12) {
+                        const auto ends = [](const TopoDS_Edge& edge) {
+                            return std::pair<gp_Pnt, gp_Pnt>{BRep_Tool::Pnt(TopExp::FirstVertex(edge, Standard_True)),
+                                                             BRep_Tool::Pnt(TopExp::LastVertex(edge, Standard_True))};
+                        };
+                        const auto in = ends(rims[0][l][i]);
+                        const auto out = ends(rims[1][l][i]);
+                        BRepBuilderAPI_MakeWire round;
+                        round.Add(rims[0][l][i]);
+                        round.Add(BRepBuilderAPI_MakeEdge(in.second, out.second).Edge());
+                        round.Add(rims[1][l][i]);
+                        round.Add(BRepBuilderAPI_MakeEdge(out.first, in.first).Edge());
+                        if (round.IsDone()) {
+                            BRepBuilderAPI_MakeFace flat(round.Wire(), Standard_True);
+                            if (flat.IsDone()) {
+                                side = flat.Face();
+                            }
+                        }
+                    }
+                    if (side.IsNull()) {
+                        side = BRepFill::Face(rims[0][l][i], rims[1][l][i]);
+                    }
+                    if (side.IsNull()) {
+                        return {};
+                    }
+                    sewing.Add(side);
+                }
+            }
+            sewing.Perform();
+            const TopoDS_Shape sewn = sewing.SewedShape();
+            if (sewn.IsNull()) {
+                return {};
+            }
+            BRep_Builder builder;
+            TopoDS_Compound all;
+            builder.MakeCompound(all);
+            int solids = 0;
+            TopoDS_Shape last;
+            for (TopExp_Explorer it(sewn, TopAbs_SHELL); it.More(); it.Next()) {
+                BRepBuilderAPI_MakeSolid maker(TopoDS::Shell(it.Current()));
+                if (!maker.IsDone()) {
+                    return {};
+                }
+                TopoDS_Shape solid = maker.Solid();
+                GProp_GProps mass;
+                BRepGProp::VolumeProperties(solid, mass);
+                if (mass.Mass() < 0.0) {
+                    solid.Reverse();
+                }
+                builder.Add(all, solid);
+                last = solid;
+                ++solids;
+            }
+            if (solids == 0) {
+                return {};
+            }
+            return wrap(solids == 1 ? last : TopoDS_Shape(all));
+        } catch (const Standard_Failure&) {
+            return {};
+        }
     }
 
     Shape cutAtHelicoid(const Shape& body, const std::array<double, 3>& centre, const std::array<double, 3>& axis,
