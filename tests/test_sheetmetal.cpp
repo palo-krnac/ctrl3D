@@ -2810,3 +2810,93 @@ TEST_CASE("Walls are repeated by a pattern and a mirror as walls of their own", 
         CHECK(off.errors[0].find("does not land") != std::string::npos);
     }
 }
+
+TEST_CASE("A bend line stops at an opening and at a notch of the flat sheet", "[sheetmetal]") {
+    ctrl3d::core::FlatDrawing drawing;
+    ctrl3d::core::Loop outer;
+    // A sheet 120 x 60 with a notch 10 deep at the bottom between x = 95 and 110.
+    outer.points = {{0, 0}, {95, 0}, {95, 10}, {110, 10}, {110, 0}, {120, 0}, {120, 60}, {0, 60}};
+    ctrl3d::core::Loop slot;
+    slot.points = {{95, 30}, {95, 45}, {110, 45}, {110, 30}};
+    drawing.outlines = {outer, slot};
+    drawing.bendLines = {{Point2{102, 0}, Point2{102, 60}}, {Point2{50, 0}, Point2{50, 60}}};
+    drawing.bends.resize(2);
+    drawing.bends[0].angle = 90.0;
+    drawing.bends[1].angle = 45.0;
+    ctrl3d::core::clipBendLines(drawing);
+    // The first is in two pieces, from the notch to the slot and from the slot to the edge; the
+    // second is whole. One bend each all the same.
+    REQUIRE(drawing.bendLines.size() == 3);
+    REQUIRE(drawing.bends.size() == 3);
+    CHECK(drawing.bendLines[0][0].y == Approx(10.0));
+    CHECK(drawing.bendLines[0][1].y == Approx(30.0));
+    CHECK(drawing.bendLines[1][0].y == Approx(45.0));
+    CHECK(drawing.bendLines[1][1].y == Approx(60.0));
+    CHECK(!drawing.bends[0].part);
+    CHECK(drawing.bends[1].part);
+    CHECK(drawing.bends[1].angle == Approx(90.0));
+    CHECK(drawing.bendLines[2][0].y == Approx(0.0));
+    CHECK(drawing.bendLines[2][1].y == Approx(60.0));
+    CHECK(drawing.bends[2].angle == Approx(45.0));
+    CHECK(drawing.bendCount() == 2);
+    // Again changes nothing.
+    ctrl3d::core::clipBendLines(drawing);
+    CHECK(drawing.bendLines.size() == 3);
+}
+
+TEST_CASE("A deep enough rounded form has a rounded mouth as well", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto pressed = [&](double depth) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}};
+        doc.addFeature(plate);
+        Feature drawn;
+        drawn.type = FeatureType::Sketch;
+        drawn.sketch = Sketch{};
+        drawn.sketch->circles.push_back({{50.0, 30.0}, 12.0});
+        const FeatureId shapeId = doc.addFeature(drawn);
+        Feature form;
+        form.type = FeatureType::Form;
+        form.sketches = {shapeId};
+        form.params = {{"depth", depth}, {"radius", 2.0}};
+        doc.addFeature(form);
+        return ctrl3d::geom::buildModel(*kernel, doc);
+    };
+    // Depth 8 leaves a straight wall between the two radii (2 + 4 < 8): the mouth is rounded.
+    // Just outside the form's wall the sheet is then no longer flat; with a form too shallow
+    // for that it still is.
+    const auto deep = pressed(8.0);
+    const auto shallow = pressed(5.0);
+    REQUIRE(deep.errors.empty());
+    REQUIRE(shallow.errors.empty());
+    const auto curvedByTheMouth = [&](const ctrl3d::geom::Shape& shape) {
+        const auto mesh = kernel->tessellate(shape);
+        float low = 1e9f, high = -1e9f;
+        for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3) {
+            if (std::hypot(mesh.positions[i] - 50.0f, mesh.positions[i + 1] - 30.0f) > 25.0f) {
+                low = std::min(low, mesh.positions[i + 2]);
+                high = std::max(high, mesh.positions[i + 2]);
+            }
+        }
+        int curved = 0;
+        for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3) {
+            const float away = std::hypot(mesh.positions[i] - 50.0f, mesh.positions[i + 1] - 30.0f);
+            const float z = mesh.positions[i + 2];
+            if (away > 14.3f && away < 15.7f && std::abs(z - low) > 0.01f && std::abs(z - high) > 0.01f) {
+                ++curved;
+            }
+        }
+        return curved;
+    };
+    CHECK(curvedByTheMouth(deep.shape) > 0);
+    CHECK(curvedByTheMouth(shallow.shape) == 0);
+    CHECK(kernel->properties(deep.shape).volume == Approx(kernel->volume(deep.shape)));
+    CHECK(span(*kernel, deep.shape, 0) == Approx(100.0));
+}

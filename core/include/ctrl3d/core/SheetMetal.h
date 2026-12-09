@@ -154,6 +154,10 @@ void addFlatFlange(Loop& outer, std::size_t index, double width, double allowanc
 // different sides, as when another strip already took part of the stretch.
 std::optional<std::size_t> sideHolding(const Loop& outer, const Point2& a, const Point2& b);
 
+// Leaves of each bend line only what lies on the sheet: where an opening or a notch of the
+// outline crosses a bend, its line stops there and goes on beyond it as a further piece.
+void clipBendLines(FlatDrawing& drawing);
+
 // The same for a strip that takes only a part of the side, or stands on the
 // end of a wall already unfolded: 'a' and 'b' are the ends of its foot on
 // the side 'index' and 'out' the unit direction it is laid out in.

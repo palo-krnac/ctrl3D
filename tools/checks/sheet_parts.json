@@ -11310,5 +11310,667 @@
 }
 ]
 ]
+},
+{
+"name": "bc_flat_slot_on_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"flat_pattern",
+{
+"flat": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+95,
+20,
+110,
+20
+],
+[
+110,
+20,
+110,
+40
+],
+[
+110,
+40,
+95,
+40
+],
+[
+95,
+40,
+95,
+20
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 9,
+"depth": 10,
+"through": true
+}
+]
+]
+},
+{
+"name": "bc_flat_notch_on_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"flat_pattern",
+{
+"flat": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+95,
+-5,
+110,
+-5
+],
+[
+110,
+-5,
+110,
+10
+],
+[
+110,
+10,
+95,
+10
+],
+[
+95,
+10,
+95,
+-5
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 9,
+"depth": 10,
+"through": true
+}
+]
+]
+},
+{
+"name": "fr_round",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+10
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 8,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "fr_square_flip",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+55,
+15,
+85,
+15
+],
+[
+85,
+15,
+85,
+45
+],
+[
+85,
+45,
+55,
+45
+],
+[
+55,
+45,
+55,
+15
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 7,
+"radius": 2,
+"flip": true
+}
+]
+]
+},
+{
+"name": "fr_small",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+30,
+30,
+2
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 4,
+"radius": 1
+}
+]
+],
+"t": 1
+},
+{
+"name": "fr_near_edge",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+8,
+8,
+6
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 4,
+"radius": 1
+}
+]
+],
+"t": 1
+},
+{
+"name": "fr_pattern",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+20,
+20,
+6
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 4,
+"radius": 1
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+8
+],
+"direction": [
+1,
+0,
+0
+],
+"count": 4,
+"spacing": 25,
+"direction2": [
+0,
+0,
+-1
+],
+"count2": 3,
+"spacing2": 25
+}
+]
+],
+"t": 1
+},
+{
+"name": "fr_with_wall",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 20,
+"radius": 1
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+88,
+30,
+6
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 8,
+"depth": 4,
+"radius": 1,
+"flip": true
+}
+]
+],
+"t": 1
 }
 ]

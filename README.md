@@ -154,11 +154,11 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Stena na ohnutej platni.** Keď platňu ohneš podľa čiary, jej bočné strany ostanú rozdelené ohybom na dva kusy. Stena sa dá postaviť na každý z nich: klikni na hranu kusu a medzera od ohybu sa vyplní sama.
 
-**Zaoblený prelis.** Prelis (Form) má v paneli Parametre polomer hrán: dno prechádza do stien oblúkom, zvnútra daným polomerom a zvonka o hrúbku väčším. Polomer musí byť menší ako hĺbka.
+**Zaoblený prelis.** Prelis (Form) má v paneli Parametre polomer hrán: dno prechádza do stien oblúkom, zvnútra daným polomerom a zvonka o hrúbku väčším. Polomer musí byť menší ako hĺbka. Keď je prelis dosť hlboký (hĺbka väčšia ako dva polomery a hrúbka), zaoblené je aj jeho ústie: plech prechádza do steny rovnakým polomerom ako pri ohybe.
 
 **Výstuhy cez ohyb.** Stena na hrane má v paneli Parametre počet výstuh, ich šírku a hĺbku: prelisy cez ohyb, rovnomerne rozložené po dĺžke steny. V rozvine a v DXF sú vyznačené na vrstve FORM, tvar plechu nemenia.
 
-**Výrez na rozvine.** Čo pridáš, kým je plech zobrazený rozvinutý (výrez nakreslený na rozvine, zaoblenie rohov, pole otvorov), urobí sa na rozvinutom plechu: v strome je za rozvinom, je v DXF pre laser a na ohnutom diele nie je (v strome je vtedy sivé). Steny a ohyby pridané v rozvinutom stave patria ďalej ohnutému dielu.
+**Výrez na rozvine.** Čo pridáš, kým je plech zobrazený rozvinutý (výrez nakreslený na rozvine, zaoblenie rohov, pole otvorov), urobí sa na rozvinutom plechu: v strome je za rozvinom, je v DXF pre laser a na ohnutom diele nie je (v strome je vtedy sivé). Steny a ohyby pridané v rozvinutom stave patria ďalej ohnutému dielu. Keď taký výrez pretne ohyb, čiara ohybu v rozvine aj v DXF pri ňom končí a pokračuje za ním.
 
 **Výrez cez ohyb.** Výrez, ktorý zasahuje z platne cez ohyb do steny (drážka, okno v rohu), sa v rozvine rozvinie spolu s ohybom: je taký dlhý, koľko plechu naozaj zobral, nie koľko meria nakreslený. Program vtedy rozvíja hotové ohnuté telo, takže to platí pre vlastné aj importované diely.
 

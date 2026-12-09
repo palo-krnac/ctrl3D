@@ -431,4 +431,99 @@ void addFlatStrip(Loop& outer, std::size_t index, Point2 a, Point2 b, const Poin
     }
 }
 
+void clipBendLines(FlatDrawing& drawing) {
+    if (drawing.outlines.empty() || drawing.bendLines.empty()) {
+        return;
+    }
+    std::vector<std::vector<Point2>> polygons;
+    for (const Loop& loop : drawing.outlines) {
+        polygons.push_back(outline(loop, 0.02));
+    }
+    const auto within = [](const std::vector<Point2>& polygon, const Point2& p) {
+        bool in = false;
+        for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+            const Point2& a = polygon[i];
+            const Point2& b = polygon[j];
+            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
+                in = !in;
+            }
+        }
+        return in;
+    };
+    const auto sheetAt = [&](const Point2& p) {
+        if (!within(polygons.front(), p)) {
+            return false;
+        }
+        for (std::size_t i = 1; i < polygons.size(); ++i) {
+            if (within(polygons[i], p)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    std::vector<std::array<Point2, 2>> lines;
+    std::vector<FlatDrawing::Bend> bends;
+    const bool listed = drawing.bends.size() == drawing.bendLines.size();
+    for (std::size_t n = 0; n < drawing.bendLines.size(); ++n) {
+        const Point2 a = drawing.bendLines[n][0], b = drawing.bendLines[n][1];
+        const double dx = b.x - a.x, dy = b.y - a.y;
+        const double length = std::hypot(dx, dy);
+        std::vector<double> stops = {0.0, 1.0};
+        if (length > 1e-9) {
+            for (const std::vector<Point2>& polygon : polygons) {
+                for (std::size_t i = 0; i < polygon.size(); ++i) {
+                    const Point2& p = polygon[i];
+                    const Point2& q = polygon[(i + 1) % polygon.size()];
+                    const double ex = q.x - p.x, ey = q.y - p.y;
+                    const double cross = dx * ey - dy * ex;
+                    if (std::abs(cross) < 1e-12) {
+                        continue;
+                    }
+                    const double t = ((p.x - a.x) * ey - (p.y - a.y) * ex) / cross;
+                    const double u = ((p.x - a.x) * dy - (p.y - a.y) * dx) / cross;
+                    if (t > 0.0 && t < 1.0 && u >= 0.0 && u <= 1.0) {
+                        stops.push_back(t);
+                    }
+                }
+            }
+        }
+        std::sort(stops.begin(), stops.end());
+        std::vector<std::array<double, 2>> kept;
+        for (std::size_t i = 0; i + 1 < stops.size(); ++i) {
+            const double from = stops[i], to = stops[i + 1];
+            if ((to - from) * length < 1e-4) {
+                continue;
+            }
+            const double mid = (from + to) / 2.0;
+            const Point2 m{a.x + dx * mid, a.y + dy * mid};
+            // A line that runs along an edge counts as on the sheet when the sheet is on either side of it.
+            const double nx = -dy / length * 1e-4, ny = dx / length * 1e-4;
+            if (!sheetAt(m) && !sheetAt({m.x + nx, m.y + ny}) && !sheetAt({m.x - nx, m.y - ny})) {
+                continue;
+            }
+            if (!kept.empty() && from - kept.back()[1] < 1e-9) {
+                kept.back()[1] = to;
+            } else {
+                kept.push_back({from, to});
+            }
+        }
+        if (kept.empty()) {
+            kept.push_back({0.0, 1.0});  // nothing of it is on the sheet as drawn: left as it was
+        }
+        for (std::size_t i = 0; i < kept.size(); ++i) {
+            lines.push_back({Point2{a.x + dx * kept[i][0], a.y + dy * kept[i][0]},
+                             Point2{a.x + dx * kept[i][1], a.y + dy * kept[i][1]}});
+            if (listed) {
+                FlatDrawing::Bend bend = drawing.bends[n];
+                bend.part = bend.part || i > 0;
+                bends.push_back(bend);
+            }
+        }
+    }
+    drawing.bendLines = std::move(lines);
+    if (listed) {
+        drawing.bends = std::move(bends);
+    }
+}
+
 }  // namespace ctrl3d::core
