@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: zaoblený okraj prelisu.** Prelis s polomerom hrany má zaoblené aj ústie: plech prechádza do steny prelisu polomerom ako pri ohybe (zadaný polomer vnútri, o hrúbku väčší zvonka). Platí, keď medzi oboma zaobleniami ostane rovná časť steny (hĺbka väčšia ako dva polomery a hrúbka); inak ostáva ústie ostré ako doteraz.
+- **Plechy: čiara ohybu končí na výreze.** Keď výrez nakreslený na rozvine (otvor alebo zárez do obrysu) pretne ohyb, čiara ohybu v rozvine aj v DXF sa pri ňom skončí a pokračuje za ním; ohyb sa v zozname počíta stále raz.
 - **Plechy: pole a zrkadlenie stien.** Príruba na hrane (aj lem a stena s vráteným okrajom) sa dá vybrať do Lineárneho poľa, Kruhového poľa a Zrkadlenia. Každá kópia je skutočná stena na hrane platne, kam dopadne: ohne sa, je v rozvine aj v DXF s čiarou ohybu. Rad jazýčkov pozdĺž hrany, steny dookola štvorcovej platne, stena zrkadlená na druhú stranu.
 - **Plechy: šikmý ohyb podľa čiary.** Čiara ohybu už nemusí byť kolmá na strany platne, ktoré pretína: dá sa ohnúť lichobežníková platňa aj obdĺžnik šikmou čiarou. Konce ohybu sú presné skrutkové plochy, takže teleso rozvinuté späť dá pôvodný obrys.
 - **Plechy: stena na strane, ktorú pretína ohyb.** Po ohybe podľa čiary sa dá stena postaviť aj na kusy bočných strán po oboch stranách ohybu; doteraz program takú hranu odmietol.
