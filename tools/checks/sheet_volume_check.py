@@ -99,7 +99,8 @@ def dxf_shape(path):
     far=lambda x,y: math.hypot(x-ox,y-oy)
     return {'area':oa,'perimeter':per,
             'holes':sorted((round(far(h[0],h[1]),2),round(h[2],1)) for h in holes),
-            'bends':sorted((round(math.hypot(b[1][0]-b[0][0],b[1][1]-b[0][1]),2),round(far((b[0][0]+b[1][0])/2,(b[0][1]+b[1][1])/2),2)) for b in bends)}
+            # sorted by a rounded length first: two pieces as long to a hair keep the order of their places
+            'bends':sorted(((round(math.hypot(b[1][0]-b[0][0],b[1][1]-b[0][1]),2),round(far((b[0][0]+b[1][0])/2,(b[0][1]+b[1][1])/2),2)) for b in bends),key=lambda p:(round(p[0],1),p[1]))}
 def same_shape(a,b):
     if a is None or b is None: return 'no outline'
     why=[]
