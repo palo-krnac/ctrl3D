@@ -340,6 +340,25 @@ void SetParamsCommand::undo(Document& document) {
     document.setParams(m_id, m_oldParams);
 }
 
+bool ConvertFeatureCommand::redo(Document& document) {
+    const Feature* feature = document.find(m_id);
+    if (feature == nullptr) {
+        return false;
+    }
+    m_oldType = feature->type;
+    m_oldParams = feature->params;
+    m_oldName = feature->name;
+    if (!document.setType(m_id, m_type, m_params, m_name)) {
+        return false;
+    }
+    m_name = document.find(m_id)->name;
+    return true;
+}
+
+void ConvertFeatureCommand::undo(Document& document) {
+    document.setType(m_id, m_oldType, m_oldParams, m_oldName);
+}
+
 bool SetSketchCommand::redo(Document& document) {
     const Feature* feature = document.find(m_id);
     if (feature == nullptr || feature->type != FeatureType::Sketch) {

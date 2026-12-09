@@ -45,6 +45,10 @@ public:
     bool rename(FeatureId id, std::string name);
     bool setSuppressed(FeatureId id, bool suppressed);
     bool setParams(FeatureId id, std::map<std::string, double> params);
+    // Makes a feature one of another kind, with the parameters of that kind, in its place in
+    // the tree and under the same id: a plate that was extruded becomes a base flange. An empty
+    // name gives it the next one of its new kind.
+    bool setType(FeatureId id, FeatureType type, std::map<std::string, double> params, std::string name = {});
     // Replaces the geometry of a Sketch feature.
     bool setSketch(FeatureId id, Sketch sketch);
 
