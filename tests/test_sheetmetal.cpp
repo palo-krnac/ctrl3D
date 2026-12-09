@@ -2932,3 +2932,65 @@ TEST_CASE("A gusset wide enough is pressed sheet, hollow from outside", "[sheetm
     CHECK(narrow > 0.0);
     CHECK(wide < narrow * 8.0 / 3.0 * 0.8);
 }
+
+TEST_CASE("A bend along a line is mirrored and repeated like one drawn there", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto bentAt = [](Document& doc, double x) {
+        Feature line = sketchOf({{x, 0}, {x, 60}}, false);
+        line.sketch->offset = 2.0;
+        const FeatureId lineId = doc.addFeature(line);
+        Feature bend;
+        bend.type = FeatureType::SketchedBend;
+        bend.sketches = {lineId};
+        bend.params = {{"angle", 90.0}, {"radius", 2.0}};
+        return doc.addFeature(bend);
+    };
+    const auto plateOf = [](Document& doc) {
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 2.0}};
+        doc.addFeature(plate);
+    };
+    // One bend 20 from the left end, mirrored about the middle: the channel that two bends
+    // drawn by hand make.
+    Document mirrored;
+    plateOf(mirrored);
+    const FeatureId first = bentAt(mirrored, 20.0);
+    Feature mirror;
+    mirror.type = FeatureType::Mirror;
+    mirror.sources = {first};
+    mirror.params = {{"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}, {"pointX", 50.0}, {"pointY", 0.0}, {"pointZ", 0.0}};
+    const FeatureId mirrorId = mirrored.addFeature(mirror);
+    Document byHand;
+    plateOf(byHand);
+    bentAt(byHand, 20.0);
+    bentAt(byHand, 80.0);
+    const auto one = ctrl3d::geom::buildModel(*kernel, mirrored);
+    const auto other = ctrl3d::geom::buildModel(*kernel, byHand);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(one.errors.empty());
+    REQUIRE(other.errors.empty());
+    CHECK(kernel->volume(one.shape) == Approx(kernel->volume(other.shape)).epsilon(1e-9));
+    for (const int axis : {0, 1, 2}) {
+        CHECK(span(*kernel, one.shape, axis) == Approx(span(*kernel, other.shape, axis)).epsilon(1e-9));
+    }
+    const auto flat = ctrl3d::geom::flatSheetOf(*kernel, mirrored);
+    const auto fromBody = ctrl3d::geom::flatSheetOf(*kernel, mirrored, nullptr, true);
+    REQUIRE(flat);
+    REQUIRE(fromBody);
+    CHECK(flat->drawing.bendLines.size() == 2);
+    CHECK(sheetArea(flat->drawing) == Approx(6000.0).epsilon(1e-9));
+    CHECK(sheetArea(fromBody->drawing) == Approx(6000.0).epsilon(1e-5));
+    // A copy turned out of the face it was drawn on is said so, under the mirror's name.
+    auto tilted = mirror.params;
+    tilted["dirX"] = 0.0;
+    tilted["dirZ"] = 1.0;
+    mirrored.setParams(mirrorId, tilted);
+    const auto off = ctrl3d::geom::buildModel(*kernel, mirrored);
+    REQUIRE(off.errors.size() == 1);
+    CHECK(off.errors[0].find("does not stay on the face") != std::string::npos);
+}

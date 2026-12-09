@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: pole a zrkadlenie ohybov podľa čiary.** Ohyb podľa čiary sa dá vybrať do Lineárneho poľa, Kruhového poľa a Zrkadlenia: čiara sa nakreslí znova tam, kam kópia dopadne, a platňa sa pozdĺž nej ohne ako pri ohybe nakreslenom na tom mieste. Zrkadlením jedného ohybu vznikne profil U, poľom rad ohybov za sebou.
 - **Plechy: výstuha v ohybe je prelisovaný plech.** Výstuha širšia ako dve hrúbky plechu je zvonka dutá: za rebrom je priehlbina, ako keď ju vtlačí nástroj. Užšia ostáva plná.
 - **Plechy: zaoblený prelis ľubovoľného tvaru.** Prelis s polomerom hrany sa spraví aj pri obryse s vnútorným rohom (tvar L a podobné), kde to doteraz hlásilo chybu.
 - **Plechy: zaoblený okraj prelisu.** Prelis s polomerom hrany má zaoblené aj ústie: plech prechádza do steny prelisu polomerom ako pri ohybe (zadaný polomer vnútri, o hrúbku väčší zvonka). Platí, keď medzi oboma zaobleniami ostane rovná časť steny (hĺbka väčšia ako dva polomery a hrúbka); inak ostáva ústie ostré ako doteraz.
