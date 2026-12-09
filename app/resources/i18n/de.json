@@ -872,5 +872,11 @@
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Zeichne den Umriss des Blechs (eine geschlossene Form) oder das Blech von der Kante gesehen als Linienzug und bestätige mit dem grünen Haken.",
  "Click the flat face of the sheet where the form is to be pressed.": "Klicke auf die ebene Fläche des Blechs, in die die Sicke geprägt werden soll.",
  "Draw the closed outline of the form, then confirm with the green tick.": "Zeichne den geschlossenen Umriss der Prägung und bestätige mit dem grünen Haken.",
- "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Dieses Teil ist ein einfacher Körper, noch kein Blech. Aus seinem Körper, wie er jetzt ist (%1 %2 dick), ein Blech machen, damit es gebogen und abgewickelt werden kann? Die Elemente, die ihn erzeugt haben, werden unterdrückt und bleiben im Baum."
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Dieses Teil ist ein einfacher Körper, noch kein Blech. Aus seinem Körper, wie er jetzt ist (%1 %2 dick), ein Blech machen, damit es gebogen und abgewickelt werden kann? Die Elemente, die ihn erzeugt haben, werden unterdrückt und bleiben im Baum.",
+ "From bend deduction...": "Aus Biegeverkürzung...",
+ "K-factor from bend deduction": "K-Faktor aus Biegeverkürzung",
+ "Inside radius of the bend:": "Innenradius der Biegung:",
+ "Bend deduction at 90°:": "Biegeverkürzung bei 90°:",
+ "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "Die Biegeverkürzung ist der Betrag, um den das abgewickelte Blech kürzer ist als die Summe der beiden Außenmaße eines um 90° gebogenen Teils.",
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Diese Biegeverkürzung ergibt für diese Dicke und diesen Radius einen K-Faktor außerhalb von 0 bis 1: Werte prüfen."
 }

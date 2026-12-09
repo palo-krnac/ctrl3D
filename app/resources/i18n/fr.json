@@ -872,5 +872,11 @@
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Trace le contour de la tôle (une forme fermée) ou la tôle vue de chant comme une chaîne de lignes, puis confirme avec la coche verte.",
  "Click the flat face of the sheet where the form is to be pressed.": "Clique sur la face plane de la tôle où l'embouti doit être formé.",
  "Draw the closed outline of the form, then confirm with the green tick.": "Trace le contour fermé de l'embouti, puis confirme avec la coche verte.",
- "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Cette pièce est un solide ordinaire, pas encore une tôle. Faire une tôle de son corps tel qu'il est maintenant (épaisseur %1 %2) pour pouvoir la plier et la déplier ? Les fonctions qui l'ont créé sont désactivées et restent dans l'arbre."
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Cette pièce est un solide ordinaire, pas encore une tôle. Faire une tôle de son corps tel qu'il est maintenant (épaisseur %1 %2) pour pouvoir la plier et la déplier ? Les fonctions qui l'ont créé sont désactivées et restent dans l'arbre.",
+ "From bend deduction...": "Depuis la perte au pli...",
+ "K-factor from bend deduction": "Facteur K depuis la perte au pli",
+ "Inside radius of the bend:": "Rayon intérieur du pli :",
+ "Bend deduction at 90°:": "Perte au pli à 90° :",
+ "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "La perte au pli est ce dont la tôle dépliée est plus courte que la somme des deux longueurs extérieures d'une pièce pliée à 90°.",
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Cette perte au pli donne un facteur K hors de 0 à 1 pour cette épaisseur et ce rayon : vérifie les valeurs."
 }

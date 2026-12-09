@@ -126,8 +126,8 @@ Karta **Plechy** robí diely z plechu, ktoré sa dajú rozvinúť a vyrezať.
 - **Prelis:** klikni na **Prelis**, potom na plochu plechu, nakresli uzavretý obrys (napríklad kruh) a potvrď zelenou fajkou.
 - **Nový plech od nuly:** v prázdnom diele klikni na **Základná príruba**. Otvorí sa skica; nakresli obrys platne a potvrď zelenou fajkou.
 
-1. Nakresli skicu plechu **pri pohľade z hrany**: otvorenú reťaz rovných čiar s ostrými rohmi, napríklad tvar L, U alebo Z. Oblúky nekresli, ohyby spraví program.
-2. Klikni na **Základná príruba** a zadaj hrúbku plechu, vnútorný polomer ohybu, hĺbku (šírku plechu naprieč ohybmi) a K-faktor. Nakreslená čiara je jedna strana plechu; hrúbka ide naľavo od nej v smere kreslenia, voľba **Materiál na druhej strane** ju prehodí.
+1. Nakresli skicu plechu **pri pohľade z hrany**: otvorenú reťaz čiar, napríklad tvar L, U alebo Z. Ostré rohy ohne program zadaným polomerom. Oblúk v reťazi je plech zvalcovaný na ten polomer: takto sa kreslí žľab, polrúra alebo rúra so škárou (uzavretý kruh nejde, plech musí mať začiatok a koniec).
+2. Klikni na **Základná príruba** a zadaj hrúbku plechu, vnútorný polomer ohybu, hĺbku (šírku plechu naprieč ohybmi) a K-faktor. Ak poznáš z dielne skrátenie na ohyb, tlačidlo **Zo skrátenia na ohyb** z neho K-faktor dopočíta. Nakreslená čiara je jedna strana plechu; hrúbka ide naľavo od nej v smere kreslenia, voľba **Materiál na druhej strane** ju prehodí.
 3. **Rozvin** ukáže plech rozvinutý do roviny. Ďalším kliknutím sa plech znova ohne (prvok Rozvin v strome sa potlačí). Rozvinutá dĺžka a počet ohybov sú v paneli Parametre pri základnej prírube.
 4. **Export DXF** (aj Súbor > Export DXF) uloží rozvin v milimetroch: obrys vo vrstve `CUT`, čiary ohybov vo vrstve `BEND`.
 
@@ -197,7 +197,7 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Rozvin** ukazuje na rozvinutom plechu čiary ohybov a v paneli Parametre rozmer rozvinu, počet ohybov a otvorov a počet výrezov, ktoré sa rozvinúť nedali.
 
-Čo plechy zatiaľ nevedia: stenu na rovnej hrane otvoru a na bočnej (tvarovej) hrane plechu kresleného z hrany; tvarovacie nástroje z knižnice (prelis sa kreslí vlastným obrysom). Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví.
+Čo plechy zatiaľ nevedia: stenu na rovnej hrane otvoru (jazýček ohnutý z okna) a na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary cez stranu, na ktorej už stojí stena (platňu treba ohnúť najprv a stenu pridať potom); steny a výrezy na zvalcovanej časti plechu; tvarovacie nástroje z knižnice (prelis, žalúzia a mostík sa kreslia vlastným obrysom). Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 

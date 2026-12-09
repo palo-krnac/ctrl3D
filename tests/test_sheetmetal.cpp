@@ -3385,3 +3385,142 @@ TEST_CASE("A plate put together of several features is made a sheet as it stands
     CHECK(doc.find(flangeId)->type == FeatureType::BaseFlange);
     CHECK(doc.find(notchId)->suppressed);
 }
+
+TEST_CASE("An arc in the sheet's edge view is sheet rolled to that arc", "[sheetmetal]") {
+    const double pi = std::acos(-1.0);
+    // A trough: down 40, round a half circle of radius 30, up 40. Drawn on the outside of the
+    // roll, with the thickness inwards.
+    Sketch sketch;
+    sketch.lines.push_back({{-30.0, 40.0}, {-30.0, 0.0}});
+    sketch.arcs.push_back({{0.0, 0.0}, {-30.0, 0.0}, {30.0, 0.0}});
+    sketch.lines.push_back({{30.0, 0.0}, {30.0, 40.0}});
+    const auto path = ctrl3d::core::findPath(sketch, {-30.0, 40.0});
+    REQUIRE(path);
+    ctrl3d::core::SheetParams params;
+    params.thickness = 2.0;
+    params.radius = 2.0;
+    std::string error;
+    const auto section = ctrl3d::core::sheetSection(*path, params, &error);
+    INFO(error);
+    REQUIRE(section);
+    // The roll is as long as its neutral layer: inside radius 28, a k-factor of the thickness further out.
+    CHECK(section->flatLength == Approx(40.0 + pi * (28.0 + 0.44 * 2.0) + 40.0).epsilon(1e-9));
+    // Rolled, not bent in a press brake: no bend lines in the flat drawing.
+    const auto drawing = ctrl3d::core::flatDrawing(*section, 80.0);
+    CHECK(drawing.bendLines.empty());
+    REQUIRE(drawing.outlines.size() == 1);
+    CHECK(std::abs(ctrl3d::core::area(drawing.outlines[0])) == Approx(section->flatLength * 80.0).epsilon(1e-9));
+    // The section's area is the sheet's: two straight legs and half a ring.
+    CHECK(std::abs(ctrl3d::core::area(section->outline)) ==
+          Approx(2.0 * 40.0 * 2.0 + pi / 2.0 * (30.0 * 30.0 - 28.0 * 28.0)).epsilon(1e-6));
+    // With the material on the other side the drawn arc is the inside of the roll.
+    params.flip = true;
+    const auto outside = ctrl3d::core::sheetSection(*path, params, &error);
+    REQUIRE(outside);
+    CHECK(outside->flatLength == Approx(80.0 + pi * (30.0 + 0.44 * 2.0)).epsilon(1e-9));
+
+    // A sharp corner next to an arc is still bent by the feature, with its own line.
+    Sketch mixed;
+    mixed.lines.push_back({{-60.0, 40.0}, {-30.0, 40.0}});
+    mixed.lines.push_back({{-30.0, 40.0}, {-30.0, 0.0}});
+    mixed.arcs.push_back({{0.0, 0.0}, {-30.0, 0.0}, {30.0, 0.0}});
+    const auto mixedPath = ctrl3d::core::findPath(mixed, {-60.0, 40.0});
+    REQUIRE(mixedPath);
+    params.flip = false;
+    const auto both = ctrl3d::core::sheetSection(*mixedPath, params, &error);
+    INFO(error);
+    REQUIRE(both);
+    CHECK(ctrl3d::core::flatDrawing(*both, 80.0).bendLines.size() == 1);
+
+    // Built: as much sheet as its section pulled out.
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (kernel->isExact()) {
+        Document doc;
+        Feature drawn;
+        drawn.type = FeatureType::Sketch;
+        drawn.sketch = sketch;
+        const FeatureId sketchId = doc.addFeature(drawn);
+        Feature flange;
+        flange.type = FeatureType::BaseFlange;
+        flange.sketches = {sketchId};
+        flange.params = {{"thickness", 2.0}, {"radius", 2.0}, {"depth", 80.0}};
+        doc.addFeature(flange);
+        const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(built.errors.empty());
+        CHECK(kernel->volume(built.shape) == Approx(std::abs(ctrl3d::core::area(section->outline)) * 80.0).epsilon(1e-6));
+        const auto flat = ctrl3d::geom::flatSheetOf(*kernel, doc);
+        REQUIRE(flat);
+        CHECK(sheetArea(flat->drawing) == Approx(section->flatLength * 80.0).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("The K-factor is worked out from a workshop's bend deduction", "[sheetmetal]") {
+    const double pi = std::acos(-1.0);
+    // Sheet 2 thick bent at inside radius 2: a K-factor of 0.44 takes 3.48 off the two outside lengths.
+    const double deduction = ctrl3d::core::deductionFromKFactor(2.0, 2.0, 0.44);
+    CHECK(deduction == Approx(2.0 * 4.0 - (pi / 2.0) * (2.0 + 0.88)).epsilon(1e-12));
+    const auto k = ctrl3d::core::kFactorFromDeduction(2.0, 2.0, deduction);
+    REQUIRE(k);
+    CHECK(*k == Approx(0.44).epsilon(1e-9));
+    // Checked the long way: two legs of 50 outside, flat 100 less the deduction.
+    ctrl3d::core::SheetParams params;
+    params.thickness = 2.0;
+    params.radius = 2.0;
+    params.kFactor = *k;
+    params.flip = true;  // the sketched line is the outside of the bend
+    Sketch sketch;
+    sketch.lines.push_back({{0.0, 0.0}, {50.0, 0.0}});
+    sketch.lines.push_back({{50.0, 0.0}, {50.0, 50.0}});
+    const auto path = ctrl3d::core::findPath(sketch, {0.0, 0.0});
+    REQUIRE(path);
+    const auto section = ctrl3d::core::sheetSection(*path, params);
+    REQUIRE(section);
+    const auto other = [&] {
+        ctrl3d::core::SheetParams turned = params;
+        turned.flip = false;
+        return ctrl3d::core::sheetSection(*path, turned);
+    }();
+    REQUIRE(other);
+    // One of the two has the sketched line outside the bend: that one is 100 less the deduction.
+    CHECK(std::min(section->flatLength, other->flatLength) == Approx(100.0 - deduction).epsilon(1e-9));
+    // A deduction no neutral layer inside the sheet can give is refused.
+    CHECK(!ctrl3d::core::kFactorFromDeduction(2.0, 2.0, 8.0));
+    CHECK(!ctrl3d::core::kFactorFromDeduction(2.0, 2.0, 0.5));
+}
+
+TEST_CASE("A pattern of walls is mirrored with its copies", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    Feature tab;
+    tab.type = FeatureType::EdgeFlange;
+    tab.params = {{"ax", 0.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 0.0}, {"height", 12.0}, {"radius", 2.0},
+                  {"start", 5.0}, {"end", 80.0}};
+    const FeatureId tabId = doc.addFeature(tab);
+    const double one = kernel->volume(ctrl3d::geom::buildModel(*kernel, doc).shape) - 12000.0;
+    Feature row;
+    row.type = FeatureType::LinearPattern;
+    row.sources = {tabId};
+    row.params = {{"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}, {"count", 3.0}, {"spacing", 30.0}};
+    const FeatureId rowId = doc.addFeature(row);
+    Feature mirror;
+    mirror.type = FeatureType::Mirror;
+    mirror.sources = {tabId, rowId};
+    mirror.params = {{"dirX", 0.0}, {"dirY", 1.0}, {"dirZ", 0.0}, {"pointX", 0.0}, {"pointY", 30.0}, {"pointZ", 0.0}};
+    doc.addFeature(mirror);
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(built.errors.empty());
+    // Three tabs on the near side, and the three of them again on the far side.
+    CHECK(kernel->volume(built.shape) - 12000.0 == Approx(6.0 * one).epsilon(1e-9));
+    const auto flat = ctrl3d::geom::flatSheetOf(*kernel, doc);
+    REQUIRE(flat);
+    CHECK(flat->drawing.bendCount() == 6);
+}
