@@ -868,5 +868,8 @@
  "Click the edge of the sheet that is to be folded back.": "Klikni na hranu plechu, která se má zahnout zpět.",
  "Click the edge of the sheet where the wall is to stand.": "Klikni na hranu plechu, kde má stát stěna.",
  "Click the flat face of the sheet where it is to bend.": "Klikni na rovnou plochu plechu, kde se má ohnout.",
- "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Nakresli jednu rovnou čáru přes plech tam, kde se má ohnout, a potvrď zelenou fajfkou."
+ "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Nakresli jednu rovnou čáru přes plech tam, kde se má ohnout, a potvrď zelenou fajfkou.",
+ "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Nakresli obrys plechu (uzavřený tvar) nebo plech při pohledu z hrany jako řetěz čar a potvrď zelenou fajfkou.",
+ "Click the flat face of the sheet where the form is to be pressed.": "Klikni na rovnou plochu plechu, kde se má vylisovat prolis.",
+ "Draw the closed outline of the form, then confirm with the green tick.": "Nakresli uzavřený obrys prolisu a potvrď zelenou fajfkou."
 }

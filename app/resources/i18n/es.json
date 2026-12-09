@@ -868,5 +868,8 @@
  "Click the edge of the sheet that is to be folded back.": "Haz clic en la arista de la chapa que se va a replegar.",
  "Click the edge of the sheet where the wall is to stand.": "Haz clic en la arista de la chapa donde debe levantarse la pared.",
  "Click the flat face of the sheet where it is to bend.": "Haz clic en la cara plana de la chapa donde debe doblarse.",
- "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Dibuja una línea recta a través de la chapa por donde debe doblarse y confirma con la marca verde."
+ "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Dibuja una línea recta a través de la chapa por donde debe doblarse y confirma con la marca verde.",
+ "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Dibuja el contorno de la chapa (una forma cerrada) o la chapa vista de canto como una cadena de líneas y confirma con la marca verde.",
+ "Click the flat face of the sheet where the form is to be pressed.": "Haz clic en la cara plana de la chapa donde se va a estampar la forma.",
+ "Draw the closed outline of the form, then confirm with the green tick.": "Dibuja el contorno cerrado de la forma y confirma con la marca verde."
 }
