@@ -806,7 +806,6 @@
  "Bends: %1, openings: %2": "Ohyby: %1, otvory: %2",
  "Cuts that could not be laid out flat: %1": "Výrezy, ktoré sa nedali rozvinúť: %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Toto potrebuje plech: najprv ho spravte Základnou prírubou, z uzavretého obrysu platne alebo z reťaze čiar, plechu pri pohľade z hrany.",
- "Nothing can be bent up from the chosen edge. It can be a straight outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a round edge, a hole or the side of a wall.": "Z vybranej hrany sa nedá nič ohnúť. Môže to byť rovná vonkajšia strana platne, hrana na jednom z koncov plechu kresleného z hrany alebo dlhá hrana voľného konca steny; nie oblá hrana, otvor ani bok steny.",
  "Gap between the layers:": "Medzera medzi vrstvami:",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "Dĺžka sa meria od zaobleného okraja prehnutia po jeho koniec. Medzera na konci spraví prehnutie kratšie než jeho hrana, záporná dlhšie.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "Výška sa meria zvonka, od vzdialenejšej plochy toho, na čom stena stojí, po jej koniec. Medzera na konci spraví stenu užšiu než jej hrana; záporná medzera ju predĺži, aby sa dal zavrieť roh.",
@@ -863,5 +862,6 @@
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Časť telesa nie je plech tejto hrúbky a v rozvine nie je.",
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Vo vnútornom rohu platne dostali obe steny medzeru a úkos 45°, aby sa dali vyrezať z jedného plechu.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Kde sa v rohu stretnú dva lemy, oba dostali úkos 45°, aby neležali na sebe.",
- "In an inner corner of the plate the gap is never less than the bend takes up.": "Vo vnútornom rohu platne nie je medzera nikdy menšia, ako zaberie ohyb."
+ "In an inner corner of the plate the gap is never less than the bend takes up.": "Vo vnútornom rohu platne nie je medzera nikdy menšia, ako zaberie ohyb.",
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Z vybranej hrany sa nedá nič ohnúť. Môže to byť rovná alebo oblá vonkajšia strana platne, hrana na jednom z koncov plechu kresleného z hrany alebo dlhá hrana voľného konca steny; nie otvor ani bok steny."
 }

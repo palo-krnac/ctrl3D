@@ -244,6 +244,11 @@ struct SheetEdge {
     double thickness = 0.0;
     core::Point2 a2, b2;             // the plate: the ends in its sketch plane
     double lowerSide = 0.0, upperSide = 0.0;  // what "side" is for the lower and the upper face
+    // A round side of the plate (an arc of its outline, or the whole of a round plate, where
+    // a and b are one point): the middle of its arc on the lower face, and its radius.
+    bool round = false;
+    std::array<double, 3> centre{};
+    double radius = 0.0;
 };
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
 

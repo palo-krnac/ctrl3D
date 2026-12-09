@@ -6765,7 +6765,7 @@ void MainWindow::addEdgeFlange(bool hem) {
         // Nothing chosen: walls all round the plate, a box in one step.
         std::vector<Picked> around;
         for (const ctrl3d::geom::SheetEdge& candidate : candidates) {
-            if (candidate.parent == 0 && candidate.chainEnd == 0) {
+            if (candidate.parent == 0 && candidate.chainEnd == 0 && !candidate.round) {
                 around.push_back({candidate, candidate.upperSide});
             }
         }
@@ -6795,7 +6795,26 @@ void MainWindow::addEdgeFlange(bool hem) {
             const QVector3D b(static_cast<float>(candidate.b[0]), static_cast<float>(candidate.b[1]),
                               static_cast<float>(candidate.b[2]));
             bool taken = false;
-            for (int face = 0; face < 2 && !taken; ++face) {
+            for (int face = 0; candidate.round && face < 2 && !taken; ++face) {
+                // A round side: the picked edge is that arc, end to end, on one of the two faces.
+                const QVector3D lift = up * static_cast<float>(face == 0 ? 0.0 : candidate.thickness);
+                const QVector3D middle(static_cast<float>(candidate.centre[0]), static_cast<float>(candidate.centre[1]),
+                                       static_cast<float>(candidate.centre[2]));
+                bool on = true;
+                for (std::size_t k = 0; on && k + 2 < line.size(); k += 3) {
+                    const QVector3D at = QVector3D(line[k], line[k + 1], line[k + 2]) - middle - lift;
+                    on = std::abs(QVector3D::dotProduct(at, up)) < 0.02f &&
+                         std::abs(at.length() - static_cast<float>(candidate.radius)) < 0.02f;
+                }
+                const bool ends = ((p - a - lift).length() < 0.05f && (q - b - lift).length() < 0.05f) ||
+                                  ((p - b - lift).length() < 0.05f && (q - a - lift).length() < 0.05f) ||
+                                  ((a - b).length() < 1e-6f && (p - q).length() < 0.05f);
+                if (on && ends) {
+                    picked.push_back({candidate, face == 0 ? candidate.lowerSide : candidate.upperSide});
+                    taken = true;
+                }
+            }
+            for (int face = 0; !candidate.round && face < 2 && !taken; ++face) {
                 // The picked edge lies on the candidate: all of it, or a piece
                 // left of it by a wall or a cut; then the wall goes on that piece.
                 const QVector3D lift = up * static_cast<float>(face == 0 ? 0.0 : candidate.thickness);
@@ -6822,10 +6841,9 @@ void MainWindow::addEdgeFlange(bool hem) {
         }
     }
     if (picked.empty()) {
-        statusBar()->showMessage(tr("Nothing can be bent up from the chosen edge. It can be a straight outer side of "
-                                    "a plate, the edge at either end of a sheet drawn from its edge, or the long "
-                                    "edge at the free end of a wall; not a round edge, a hole or the side of a "
-                                    "wall."), 12000);
+        statusBar()->showMessage(tr("Nothing can be bent up from the chosen edge. It can be a straight or round outer "
+                                    "side of a plate, the edge at either end of a sheet drawn from its edge, or the "
+                                    "long edge at the free end of a wall; not a hole or the side of a wall."), 12000);
         return;
     }
     const double thickness = paramOr(*base, ctrl3d::geom::kParamThickness, 2.0);
@@ -6966,7 +6984,7 @@ void MainWindow::addEdgeFlange(bool hem) {
                              std::abs(before) < 1e-9 && std::abs(after) < 1e-9;
         const bool flush = !hem && ((one.edge.parent == 0 && one.edge.chainEnd == 0) || wallEnd) &&
                            std::abs(angle->value() - 90.0) < 1e-6;
-        if (before + after >= length - 1e-6) {
+        if (!one.edge.round && before + after >= length - 1e-6) {
             statusBar()->showMessage(tr("The gaps are as long as the edge (%1 %2): nothing of the wall is left. "
                                         "Make them smaller.").arg(Units::format(length), Units::suffix()), 10000);
             continue;
@@ -6992,9 +7010,18 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamCloseCorners,
                                                  !hem && closeCorners->isChecked() ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
+        if (one.edge.round) {
+            // A round side takes the wall whole and plain.
+            for (const char* key : {ctrl3d::geom::kParamStart, ctrl3d::geom::kParamEnd, ctrl3d::geom::kParamPosition,
+                                    ctrl3d::geom::kParamRelief, ctrl3d::geom::kParamMitreStart,
+                                    ctrl3d::geom::kParamMitreEnd, ctrl3d::geom::kParamCloseCorners}) {
+                params[key] = 0.0;
+            }
+        }
         // In an inner corner of the plate this wall and the one on the next side give way to each other.
         // And two hems in an outer corner, which would lie on each other.
-        for (ctrl3d::geom::CornerMitre& fix : ctrl3d::geom::mitreInnerCorners(m_document, params)) {
+        for (ctrl3d::geom::CornerMitre& fix :
+             one.edge.round ? std::vector<ctrl3d::geom::CornerMitre>{} : ctrl3d::geom::mitreInnerCorners(m_document, params)) {
             m_history.execute(m_document,
                               std::make_unique<ctrl3d::core::SetParamsCommand>(fix.wall, std::move(fix.params)));
             ++mitredCorners;
@@ -7012,7 +7039,7 @@ void MainWindow::addEdgeFlange(bool hem) {
         ctrl3d::core::AddFeatureCommand* added = command.get();
         m_history.execute(m_document, std::move(command));
         lastId = added->featureId();
-        if (!hem && lip->value() > 1e-9) {
+        if (!hem && !one.edge.round && lip->value() > 1e-9) {
             // Its lip; mitred at the ends where another chosen side of the plate meets this one square.
             double slantStart = 0.0, slantEnd = 0.0;
             double lipGapStart = 0.0, lipGapEnd = 0.0;

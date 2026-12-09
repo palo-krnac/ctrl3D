@@ -3080,3 +3080,64 @@ TEST_CASE("A plate is bent along a line through an opening and across a round si
     const auto& line = discFlat->drawing.bendLines[0];
     CHECK(std::hypot(line[1].x - line[0].x, line[1].y - line[0].y) == Approx(chord).epsilon(1e-3));
 }
+
+TEST_CASE("A wall stands on a round side of a plate", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const double pi = std::acos(-1.0);
+    // A round plate, radius 40, with a wall 12 high all round it: a shallow dish.
+    Document dish;
+    Feature circle;
+    circle.type = FeatureType::Sketch;
+    circle.sketch = Sketch{};
+    circle.sketch->circles.push_back({{0.0, 0.0}, 40.0});
+    const FeatureId circleId = dish.addFeature(circle);
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {circleId};
+    plate.params = {{"thickness", 1.5}};
+    dish.addFeature(plate);
+    // Before the wall the round side is one a wall can stand on; after it, taken.
+    const auto before = ctrl3d::geom::sheetEdgesOf(dish);
+    REQUIRE(before.size() == 1);
+    CHECK(before[0].round);
+    CHECK(before[0].radius == Approx(40.0));
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = {{"ax", 40.0}, {"ay", 0.0}, {"bx", 40.0}, {"by", 0.0}, {"height", 12.0}, {"radius", 2.0}};
+    const FeatureId wallId = dish.addFeature(wall);
+    CHECK(ctrl3d::geom::sheetEdgesOf(dish).empty());
+    const auto built = ctrl3d::geom::buildModel(*kernel, dish);
+    if (!kernel->isExact()) {
+        return;
+    }
+    REQUIRE(built.errors.empty());
+    // As wide as the plate and twice the bend and the thickness; as high as the wall.
+    // (Measured on the drawn body, whose round faces are in flat pieces.)
+    CHECK(span(*kernel, built.shape, 0) == Approx(80.0 + 2.0 * 3.5).epsilon(3e-3));
+    CHECK(span(*kernel, built.shape, 1) == Approx(80.0 + 2.0 * 3.5).epsilon(3e-3));
+    CHECK(span(*kernel, built.shape, 2) == Approx(12.0).epsilon(1e-6));
+    // The plate, the bend (a quarter of a ring of sheet turned round the plate, by Pappus) and
+    // the straight wall (a tube).
+    const double bend = (pi / 4.0) * (3.5 * 3.5 - 2.0 * 2.0);
+    const double bendAt = 40.0 + (4.0 / (3.0 * pi)) * (3.5 * 3.5 * 3.5 - 2.0 * 2.0 * 2.0) / (3.5 * 3.5 - 2.0 * 2.0);
+    const double straight = 12.0 - 3.5;
+    const double expected = pi * 1600.0 * 1.5 + 2.0 * pi * bendAt * bend + pi * (43.5 * 43.5 - 42.0 * 42.0) * straight;
+    CHECK(kernel->volume(built.shape) == Approx(expected).epsilon(1e-4));
+    // Flat it is a round sheet, wider by what the bend takes up and by the straight of the wall.
+    const auto flat = ctrl3d::geom::flatSheetOf(*kernel, dish);
+    REQUIRE(flat);
+    REQUIRE(flat->drawing.outlines.size() == 1);
+    CHECK(flat->drawing.outlines[0].isCircle);
+    const double allowance = (pi / 2.0) * (2.0 + 0.44 * 1.5);
+    CHECK(flat->drawing.outlines[0].radius == Approx(40.0 + allowance + straight).epsilon(1e-9));
+    CHECK(flat->drawing.bendCount() == 1);
+    CHECK(flat->drawing.bendLines.size() > 8);
+
+    // Gaps and mitres have no meaning there and are said so.
+    auto gapped = wall.params;
+    gapped["start"] = 5.0;
+    dish.setParams(wallId, gapped);
+    const auto refused = ctrl3d::geom::buildModel(*kernel, dish);
+    REQUIRE(refused.errors.size() == 1);
+    CHECK(refused.errors[0].find("round edge") != std::string::npos);
+}

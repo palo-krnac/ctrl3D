@@ -806,7 +806,6 @@
  "Bends: %1, openings: %2": "Gięcia: %1, otwory: %2",
  "Cuts that could not be laid out flat: %1": "Wycięcia, których nie dało się rozwinąć: %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Do tego potrzebna jest blacha: najpierw utwórz ją Kołnierzem bazowym, z zamkniętego obrysu płyty albo z łańcucha linii, blachy widzianej od krawędzi.",
- "Nothing can be bent up from the chosen edge. It can be a straight outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a round edge, a hole or the side of a wall.": "Od wybranej krawędzi nic nie da się zagiąć. Może to być prosty zewnętrzny bok płyty, krawędź na jednym z końców blachy rysowanej od krawędzi albo długa krawędź wolnego końca ścianki; nie krawędź zaokrąglona, otwór ani bok ścianki.",
  "Gap between the layers:": "Odstęp między warstwami:",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "Długość mierzy się od zaokrąglonego brzegu zawinięcia do jego końca. Odstęp na końcu czyni zawinięcie krótszym niż krawędź, ujemny dłuższym.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "Wysokość mierzy się na zewnątrz, od dalszej powierzchni tego, na czym stoi ścianka, do jej końca. Odstęp na końcu czyni ściankę węższą niż jej krawędź; ujemny odstęp ją wydłuża, aby zamknąć naroże.",
@@ -863,5 +862,6 @@
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Część bryły nie jest blachą tej grubości i nie ma jej w rozwinięciu.",
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "W wewnętrznym narożniku płyty obie ścianki otrzymały odstęp i ukos 45°, aby dało się je wyciąć z jednego arkusza.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Tam, gdzie dwa zawinięcia spotykają się w narożniku, oba otrzymały ukos 45°, aby nie leżały na sobie.",
- "In an inner corner of the plate the gap is never less than the bend takes up.": "W wewnętrznym narożniku płyty odstęp nigdy nie jest mniejszy niż miejsce zajmowane przez gięcie."
+ "In an inner corner of the plate the gap is never less than the bend takes up.": "W wewnętrznym narożniku płyty odstęp nigdy nie jest mniejszy niż miejsce zajmowane przez gięcie.",
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Od wybranej krawędzi nic nie da się zagiąć. Może to być prosty lub zaokrąglony zewnętrzny bok płyty, krawędź na jednym z końców blachy rysowanej od krawędzi albo długa krawędź wolnego końca ścianki; nie otwór ani bok ścianki."
 }
