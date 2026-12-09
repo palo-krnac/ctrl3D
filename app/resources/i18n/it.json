@@ -868,5 +868,8 @@
  "Click the edge of the sheet that is to be folded back.": "Fai clic sul bordo della lamiera da ripiegare.",
  "Click the edge of the sheet where the wall is to stand.": "Fai clic sul bordo della lamiera dove deve alzarsi la parete.",
  "Click the flat face of the sheet where it is to bend.": "Fai clic sulla faccia piana della lamiera dove deve piegarsi.",
- "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Disegna una linea retta attraverso la lamiera dove deve piegarsi, poi conferma con il segno di spunta verde."
+ "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Disegna una linea retta attraverso la lamiera dove deve piegarsi, poi conferma con il segno di spunta verde.",
+ "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Disegna il contorno della lamiera (una forma chiusa) o la lamiera vista di taglio come una catena di linee, poi conferma con il segno di spunta verde.",
+ "Click the flat face of the sheet where the form is to be pressed.": "Fai clic sulla faccia piana della lamiera dove va impressa la forma.",
+ "Draw the closed outline of the form, then confirm with the green tick.": "Disegna il contorno chiuso della forma, poi conferma con il segno di spunta verde."
 }

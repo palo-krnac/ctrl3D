@@ -123,6 +123,8 @@ Karta **Plechy** robí diely z plechu, ktoré sa dajú rozvinúť a vyrezať.
 
 - **Stena na hrane:** klikni na **Príruba na hrane**. Nad modelom sa napíše, kam kliknúť; klikni na hranu platne, zadaj výšku a potvrď. (Ide to aj v opačnom poradí: najprv hrana, potom príkaz.)
 - **Ohyb uprostred platne:** klikni na **Ohyb podľa čiary**, potom na plochu platne. Otvorí sa skica; nakresli jednu rovnú čiaru cez platňu a potvrď zelenou fajkou. Dialóg ohybu sa otvorí sám.
+- **Prelis:** klikni na **Prelis**, potom na plochu plechu, nakresli uzavretý obrys (napríklad kruh) a potvrď zelenou fajkou.
+- **Nový plech od nuly:** v prázdnom diele klikni na **Základná príruba**. Otvorí sa skica; nakresli obrys platne a potvrď zelenou fajkou.
 
 1. Nakresli skicu plechu **pri pohľade z hrany**: otvorenú reťaz rovných čiar s ostrými rohmi, napríklad tvar L, U alebo Z. Oblúky nekresli, ohyby spraví program.
 2. Klikni na **Základná príruba** a zadaj hrúbku plechu, vnútorný polomer ohybu, hĺbku (šírku plechu naprieč ohybmi) a K-faktor. Nakreslená čiara je jedna strana plechu; hrúbka ide naľavo od nej v smere kreslenia, voľba **Materiál na druhej strane** ju prehodí.
