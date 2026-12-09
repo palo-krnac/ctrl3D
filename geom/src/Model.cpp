@@ -887,6 +887,10 @@ struct Wall {
     // It comes right up to an inner corner of the plate where the next side has a wall too.
     bool crowded = false;
     core::Loop gusset;
+    // What pressing it takes out of the bend behind it, a thickness inside its width: the
+    // gusset is sheet pushed in, hollow from outside. Empty for one too narrow for that.
+    core::Loop gussetDent;
+    double gussetInset = 0.0;
     std::vector<double> gussetsAt;
     double gussetWidth = 0.0;
 };
@@ -1172,6 +1176,35 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         }
         wall.gusset.points.push_back({top.x + intoWall.x * t / 2.0, top.y + intoWall.y * t / 2.0});
         wall.gusset.points.push_back(top);
+        wall.gussetInset = t;
+        if (width > 2.0 * t + 0.2) {
+            // Behind its sloping face, a thickness away: all of the sheet from there outwards.
+            const core::Point2 foot = wall.gusset.points.front();
+            const double sx = top.x - foot.x, sy = top.y - foot.y;
+            const double slope = std::hypot(sx, sy);
+            core::Point2 away{sy / slope, -sx / slope};  // square to the slope
+            // ... on the side of the bend, where the middle of the bend is.
+            const core::Point2 bendAt{mid * std::sin(bent / 2.0), params.radius - mid * std::cos(bent / 2.0)};
+            if ((bendAt.x - foot.x) * away.x + (bendAt.y - foot.y) * away.y < 0.0) {
+                away = {-away.x, -away.y};
+            }
+            const double reach = 4.0 * (slope + params.radius + t);
+            const core::Point2 a{foot.x + away.x * t - sx / slope * reach, foot.y + away.y * t - sy / slope * reach};
+            const core::Point2 b{top.x + away.x * t + sx / slope * reach, top.y + away.y * t + sy / slope * reach};
+            wall.gussetDent.points = {a, b, {b.x + away.x * reach, b.y + away.y * reach}, {a.x + away.x * reach, a.y + away.y * reach}};
+            const auto turns = [](const core::Loop& loop) {
+                double twice = 0.0;
+                for (std::size_t i = 0; i < loop.points.size(); ++i) {
+                    const core::Point2& p = loop.points[i];
+                    const core::Point2& q = loop.points[(i + 1) % loop.points.size()];
+                    twice += p.x * q.y - q.x * p.y;
+                }
+                return twice;
+            };
+            if ((turns(wall.gussetDent) > 0.0) != (turns(wall.gusset) > 0.0)) {
+                std::reverse(wall.gussetDent.points.begin(), wall.gussetDent.points.end());
+            }
+        }
         wall.gussetWidth = width;
         for (int i = 0; i < gussets; ++i) {
             wall.gussetsAt.push_back(wall.length * (i + 0.5) / gussets - width / 2.0);
@@ -2537,6 +2570,18 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     break;
                 }
                 result.shape = with;
+                if (!wall->gussetDent.points.empty()) {
+                    core::Profile dent;
+                    dent.outer = wall->gussetDent;
+                    const double inset = wall->gussetInset;
+                    const Shape behind = kernel.extrude({dent}, wall->frame, at + inset, at + wall->gussetWidth - inset);
+                    const Shape hollow = behind.isNull() ? Shape{} : kernel.cut(result.shape, behind);
+                    // Left solid where it cannot be hollowed, or where that would part the sheet.
+                    if (!hollow.isNull() && kernel.volume(hollow) > 1e-9 &&
+                        std::abs(kernel.properties(hollow).volume - kernel.volume(hollow)) < 1e-6) {
+                        result.shape = hollow;
+                    }
+                }
             }
             continue;
         }
@@ -2845,6 +2890,13 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                         } else {
                             walls = pocket.isNull() ? Shape{}
                                                     : kernel.cupOf(pocket, frame.point({0.0, 0.0}, start), frame.normal, thickness);
+                            if (walls.isNull() && !pocket.isNull()) {
+                                // Where the kernel cannot thicken the pocket: the pocket a thickness
+                                // larger all round, less the pocket.
+                                const Shape larger = roundedAt(between(outer, depth + thickness), depth + thickness,
+                                                               rounding + thickness);
+                                walls = larger.isNull() ? Shape{} : kernel.cut(larger, pocket);
+                            }
                         }
                         const Shape open = pocket.isNull() ? Shape{} : kernel.cut(result.shape, pocket);
                         pressed = walls.isNull() || open.isNull() ? Shape{} : kernel.fuse(open, walls);

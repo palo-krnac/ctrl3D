@@ -2900,3 +2900,35 @@ TEST_CASE("A deep enough rounded form has a rounded mouth as well", "[sheetmetal
     CHECK(kernel->properties(deep.shape).volume == Approx(kernel->volume(deep.shape)));
     CHECK(span(*kernel, deep.shape, 0) == Approx(100.0));
 }
+
+TEST_CASE("A gusset wide enough is pressed sheet, hollow from outside", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    const auto volumeWith = [&](double gussets, double width) {
+        Document doc;
+        const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
+        Feature plate;
+        plate.type = FeatureType::BaseFlange;
+        plate.sketches = {outlineId};
+        plate.params = {{"thickness", 1.5}};
+        doc.addFeature(plate);
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = {{"ax", 100.0}, {"ay", 0.0}, {"bx", 100.0}, {"by", 60.0}, {"height", 30.0}, {"radius", 2.0},
+                       {"gussets", gussets}, {"gussetWidth", width}, {"gussetDepth", 12.0}};
+        doc.addFeature(wall);
+        const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+        REQUIRE(built.errors.empty());
+        CHECK(kernel->properties(built.shape).volume == Approx(kernel->volume(built.shape)));
+        return kernel->volume(built.shape);
+    };
+    const double bare = volumeWith(0.0, 8.0);
+    // Three wide is too narrow to be hollow (twice the thickness): a solid rib, whose volume
+    // goes with its width. Eight wide is hollow behind: far less than a solid one would add.
+    const double narrow = volumeWith(1.0, 3.0) - bare;
+    const double wide = volumeWith(1.0, 8.0) - bare;
+    CHECK(narrow > 0.0);
+    CHECK(wide < narrow * 8.0 / 3.0 * 0.8);
+}

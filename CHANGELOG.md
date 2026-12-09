@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: výstuha v ohybe je prelisovaný plech.** Výstuha širšia ako dve hrúbky plechu je zvonka dutá: za rebrom je priehlbina, ako keď ju vtlačí nástroj. Užšia ostáva plná.
+- **Plechy: zaoblený prelis ľubovoľného tvaru.** Prelis s polomerom hrany sa spraví aj pri obryse s vnútorným rohom (tvar L a podobné), kde to doteraz hlásilo chybu.
 - **Plechy: zaoblený okraj prelisu.** Prelis s polomerom hrany má zaoblené aj ústie: plech prechádza do steny prelisu polomerom ako pri ohybe (zadaný polomer vnútri, o hrúbku väčší zvonka). Platí, keď medzi oboma zaobleniami ostane rovná časť steny (hĺbka väčšia ako dva polomery a hrúbka); inak ostáva ústie ostré ako doteraz.
 - **Plechy: čiara ohybu končí na výreze.** Keď výrez nakreslený na rozvine (otvor alebo zárez do obrysu) pretne ohyb, čiara ohybu v rozvine aj v DXF sa pri ňom skončí a pokračuje za ním; ohyb sa v zozname počíta stále raz.
 - **Plechy: pole a zrkadlenie stien.** Príruba na hrane (aj lem a stena s vráteným okrajom) sa dá vybrať do Lineárneho poľa, Kruhového poľa a Zrkadlenia. Každá kópia je skutočná stena na hrane platne, kam dopadne: ohne sa, je v rozvine aj v DXF s čiarou ohybu. Rad jazýčkov pozdĺž hrany, steny dookola štvorcovej platne, stena zrkadlená na druhú stranu.
