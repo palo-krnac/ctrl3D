@@ -1365,7 +1365,8 @@ struct Server::Impl {
         add("sketched_bend",
             "Sheet metal. Bends a flat plate (a base flange from a closed outline) along the one "
             "straight line of 'sketch', drawn on a face of the plate and crossing the whole plate "
-            "square to its sides there. 'angle' in degrees (90 by default) and inside 'radius' "
+            "from one straight side to another (the sides may be slanted to the line; then the "
+            "radius must be above zero). 'angle' in degrees (90 by default) and inside 'radius' "
             "(the thickness by default). The smaller side moves, 'flip' moves the other; the "
             "plate bends towards the face the line is on, 'reverse' the other way. In the flat "
             "pattern the plate keeps its outline and the line is the bend line. Walls and cuts "

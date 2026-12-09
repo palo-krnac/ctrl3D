@@ -1286,72 +1286,6 @@
 ]
 },
 {
-"name": "skew_bend",
-"steps": [
-[
-"add_sketch",
-{
-"plane": "Top",
-"lines": [
-[
-0,
-0,
-120,
-0
-],
-[
-120,
-0,
-120,
-80
-],
-[
-120,
-80,
-0,
-80
-],
-[
-0,
-80,
-0,
-0
-]
-]
-}
-],
-[
-"base_flange",
-{
-"sketch": 5,
-"thickness": 2
-}
-],
-[
-"add_sketch",
-{
-"plane": "Top",
-"lines": [
-[
-30,
-0,
-60,
-80
-]
-]
-}
-],
-[
-"sketched_bend",
-{
-"sketch": 7,
-"angle": 45,
-"radius": 3
-}
-]
-]
-},
-{
 "name": "forms",
 "steps": [
 [
@@ -10256,6 +10190,742 @@
 ],
 "height": 15,
 "radius": 2
+}
+]
+]
+},
+{
+"name": "skew_line_45deg",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+60,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 45,
+"radius": 3
+}
+]
+]
+},
+{
+"name": "skew_line_90",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+60,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "skew_line_flip",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+60,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 120,
+"radius": 2,
+"flip": true,
+"reverse": true
+}
+]
+]
+},
+{
+"name": "trapezoid_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+20
+],
+[
+120,
+20,
+120,
+60
+],
+[
+120,
+60,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+50,
+0,
+50,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "trapezoid_bend_wall",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+20
+],
+[
+120,
+20,
+120,
+60
+],
+[
+120,
+60,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+50,
+0,
+50,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+20
+],
+"b": [
+120,
+60
+],
+"height": 15,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+80
+],
+"b": [
+0,
+0
+],
+"height": 10,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "skew_jog",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+70,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2,
+"jog": 8
+}
+]
+]
+},
+{
+"name": "skew_two",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+0,
+50,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 60,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+100,
+0,
+80,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 60,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "u_wall_then_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"start": 45
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"end": 85
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 90,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "u_bend_wall_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"start": 45,
+"end": 30
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+95,
+0,
+95,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 10,
+"angle": 60,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"start": 100
 }
 ]
 ]

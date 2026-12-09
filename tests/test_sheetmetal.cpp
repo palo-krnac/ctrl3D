@@ -860,8 +860,8 @@ TEST_CASE("A plate is bent along a line drawn on it", "[sheetmetal]") {
     CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
     CHECK(span(*kernel, result.shape, 2) == Approx(2.0).epsilon(1e-6));
 
-    // A line that stops short of the plate's far side cannot be bent along... it is taken as
-    // running on; one that is not square to the plate's sides is refused.
+    // A line that stops short of the plate's far side is taken as running on; one that is not
+    // square to the plate's sides bends it all the same, the bend ending at a slant.
     Document wrong;
     const FeatureId sketchId = wrong.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
     plate.sketches = {sketchId};
@@ -871,7 +871,28 @@ TEST_CASE("A plate is bent along a line drawn on it", "[sheetmetal]") {
     const FeatureId slantedId = wrong.addFeature(slanted);
     bend.sketches = {slantedId};
     wrong.addFeature(bend);
-    CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 1);
+    {
+        const auto skew = ctrl3d::geom::buildModel(*kernel, wrong);
+        CHECK(skew.errors.empty());
+        // No more and no less sheet than before: the plate, and what the bend stretches of it.
+        const double gained = kernel->volume(skew.shape) - 100.0 * 60.0 * 2.0;
+        CHECK(gained > 0.0);
+        CHECK(gained < 0.02 * 100.0 * 60.0 * 2.0);
+        // Unfolded by the kernel it is the rectangle it was, with the bend line where it was drawn.
+        const auto own = ctrl3d::geom::flatSheetOf(*kernel, wrong);
+        const auto body = ctrl3d::geom::flatSheetOf(*kernel, wrong, nullptr, true);
+        REQUIRE(own);
+        REQUIRE(body);
+        CHECK(body->fromBody);
+        CHECK(std::abs(ctrl3d::core::area(body->drawing.outlines[0])) == Approx(6000.0).epsilon(1e-6));
+        REQUIRE(own->drawing.bendLines.size() == 1);
+        REQUIRE(body->drawing.bendLines.size() == 1);
+        const auto lengthOf = [](const std::array<ctrl3d::core::Point2, 2>& line) {
+            return std::hypot(line[1].x - line[0].x, line[1].y - line[0].y);
+        };
+        CHECK(lengthOf(own->drawing.bendLines[0]) == Approx(std::hypot(20.0, 60.0)).epsilon(1e-9));
+        CHECK(lengthOf(body->drawing.bendLines[0]) == Approx(std::hypot(20.0, 60.0)).epsilon(1e-4));
+    }
     CHECK(featureTypeFromString("SketchedBend") == FeatureType::SketchedBend);
     (void)bendId;
 }
