@@ -1242,6 +1242,8 @@ struct Server::Impl {
             "lips a 45 degree mitre; then they meet on the diagonal. "
             "'mitre_start' and 'mitre_end' (degrees from square, 0 to 85) cut the wall's ends at a slant "
             "beyond the bend: 45 lets two lips returned from neighbouring walls meet in a corner. "
+            "On a plate bent along a sketched line, a side the bend crosses is two pieces: give the wall "
+            "'start' or 'end' so that it stands on one of them (the whole side is still named by 'a' and 'b'). "
             "In an inner corner of the plate two square walls need the same piece of sheet: a wall added "
             "next to one already there gets, like that one, a gap at the corner and a 45 degree mitre, unless "
             "that end has a gap or mitre already or 'mitre_inner_corners' is false; 'mitredWith' names the wall changed. "

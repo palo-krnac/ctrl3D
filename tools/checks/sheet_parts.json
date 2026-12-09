@@ -9776,5 +9776,488 @@
 }
 ]
 ]
+},
+{
+"name": "v_wall_fixed_piece",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"start": 45
+}
+]
+]
+},
+{
+"name": "v_wall_moved_piece",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"end": 85
+}
+]
+]
+},
+{
+"name": "v_wall_both_pieces",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"start": 45
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"end": 85
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 15,
+"radius": 2,
+"end": 45,
+"down": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+80
+],
+"b": [
+0,
+80
+],
+"height": 15,
+"radius": 2,
+"start": 85
+}
+]
+]
+},
+{
+"name": "v_wall_across_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"start": 20
+}
+]
+]
+},
+{
+"name": "v_wall_then_more",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+0,
+40,
+80
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+120,
+0
+],
+"height": 15,
+"radius": 2,
+"start": 45,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"parent": 9,
+"height": 8,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 15,
+"radius": 2
+}
+]
+]
 }
 ]
