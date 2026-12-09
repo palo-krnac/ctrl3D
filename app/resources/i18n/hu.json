@@ -806,7 +806,6 @@
  "Bends: %1, openings: %2": "Hajlítások: %1, nyílások: %2",
  "Cuts that could not be laid out flat: %1": "Nem teríthető kivágások: %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Ehhez lemez kell: előbb készítse el az Alapperemmel, egy lemez zárt körvonalából vagy vonalláncból, az éléről nézett lemezből.",
- "Nothing can be bent up from the chosen edge. It can be a straight outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a round edge, a hole or the side of a wall.": "A kijelölt élből semmi sem hajtható fel. Lehet egy lemez egyenes külső oldala, az éléről rajzolt lemez valamelyik végének éle vagy egy fal szabad végének hosszú éle; íves él, furat vagy a fal oldala nem.",
  "Gap between the layers:": "Hézag a rétegek között:",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "A hossz a visszahajtás lekerekített szélétől a végéig mérendő. A végen lévő hézag a visszahajtást az élénél rövidebbé teszi, a negatív hosszabbá.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "A magasság kívül mérendő, annak távolabbi lapjától, amin a fal áll, a fal végéig. A végen lévő hézag a falat az élénél keskenyebbé teszi; a negatív hézag meghosszabbítja, hogy a sarok zárható legyen.",
@@ -863,5 +862,6 @@
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "A test egy része nem ilyen vastagságú lemez, és nincs benne a kiterítésben.",
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "A lemez belső sarkában mindkét fal hézagot és 45°-os gérvágást kapott, hogy egy lemezből kivághatók legyenek.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Ahol két visszahajtás a sarokban találkozik, mindkettő 45°-os gérvágást kapott, hogy ne feküdjenek egymáson.",
- "In an inner corner of the plate the gap is never less than the bend takes up.": "A lemez belső sarkában a hézag soha nem kisebb, mint amennyit a hajlítás elfoglal."
+ "In an inner corner of the plate the gap is never less than the bend takes up.": "A lemez belső sarkában a hézag soha nem kisebb, mint amennyit a hajlítás elfoglal.",
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "A kijelölt élből semmi sem hajtható fel. Lehet egy lemez egyenes vagy íves külső oldala, az éléről rajzolt lemez valamelyik végének éle vagy egy fal szabad végének hosszú éle; furat vagy a fal oldala nem."
 }

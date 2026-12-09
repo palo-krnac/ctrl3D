@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: stena na oblej hrane.** Príruba na hrane sa dá postaviť aj na oblú stranu platne (oblúk obrysu, vypuklý aj vydutý) a dookola kruhovej platne: vznikne lem po oblúku, pri kruhu miska. V rozvine je obrys o rozvinutú šírku steny širší a čiara ohybu ide po oblúku. Stena berie celú oblú hranu, bez medzier, úkosov a výstuh.
 - **Plechy: ohyb podľa čiary cez otvor a cez oblú stranu.** Čiara ohybu môže ísť cez otvor platne (kruhový, drážku, ľubovoľný), cez zárez, cez oblú stranu alebo naraz cez dve ramená platne. Ohyb otvor obíde a v rozvine je jeho čiara rozdelená na kusy. Dá sa tak ohnúť aj kruhová platňa.
 - **Oprava:** otvor spravený Odobratím alebo Dierou pred ohybom podľa čiary ohyb v mieste otvoru zaplnil. Teraz ho ohyb obíde.
 - **Plechy: pole a zrkadlenie ohybov podľa čiary.** Ohyb podľa čiary sa dá vybrať do Lineárneho poľa, Kruhového poľa a Zrkadlenia: čiara sa nakreslí znova tam, kam kópia dopadne, a platňa sa pozdĺž nej ohne ako pri ohybe nakreslenom na tom mieste. Zrkadlením jedného ohybu vznikne profil U, poľom rad ohybov za sebou.
