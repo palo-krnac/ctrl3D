@@ -1425,13 +1425,18 @@ struct Server::Impl {
             "Sheet metal. A sketch with one open chain of straight lines is the sheet seen from "
             "its edge: every corner becomes a bend with the inside 'radius' and the section is "
             "pulled out by 'depth'. A sketch with a closed outline becomes a flat plate. "
-            "'thickness' of the sheet; 'k_factor' (0.44 by default) sets the flat length; 'flip' "
+            "'thickness' of the sheet; 'k_factor' (0.44 by default) sets the flat length; instead of "
+            "it 'bend_deduction' gives what a workshop measured for a 90 degree bend of inside radius "
+            "'deduction_radius' (the sheet's 'radius' by default), from which the K-factor is worked "
+            "out. An arc in the chain is sheet rolled to that arc (a pipe with a gap, a trough). 'flip' "
             "puts the thickness on the other side of the sketched line. Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
                           {"thickness", {{"type", "number"}}},
                           {"radius", {{"type", "number"}}},
                           {"depth", {{"type", "number"}}},
                           {"k_factor", {{"type", "number"}}},
+                          {"bend_deduction", {{"type", "number"}}},
+                          {"deduction_radius", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}},
                           {"symmetric", {{"type", "boolean"}}}},
                          {"sketch", "thickness"}),
@@ -1454,6 +1459,17 @@ struct Server::Impl {
                 number("radius", geom::kParamRadius);
                 number("depth", geom::kParamDepth);
                 number("k_factor", geom::kParamKFactor);
+                if (args.contains("bend_deduction") && args["bend_deduction"].is_number()) {
+                    const double radius = args.contains("deduction_radius") && args["deduction_radius"].is_number()
+                                              ? args["deduction_radius"].get<double>()
+                                              : (params.count(geom::kParamRadius) != 0 ? params[geom::kParamRadius] : 2.0);
+                    const auto k = core::kFactorFromDeduction(params[geom::kParamThickness], radius,
+                                                              args["bend_deduction"].get<double>());
+                    if (!k) {
+                        throw ParamError("'bend_deduction' gives a K-factor outside 0 to 1 for this thickness and radius");
+                    }
+                    params[geom::kParamKFactor] = *k;
+                }
                 for (const auto& [name, key] : {std::pair<const char*, const char*>{"flip", geom::kParamFlip},
                                                 {"symmetric", geom::kParamSymmetric}}) {
                     if (args.contains(name) && args[name].is_boolean() && args[name].get<bool>()) {

@@ -872,5 +872,11 @@
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Rajzold meg a lemez körvonalát (zárt alakzat) vagy a lemezt az éle felől nézve vonalláncként, majd erősítsd meg a zöld pipával.",
  "Click the flat face of the sheet where the form is to be pressed.": "Kattints a lemez sík lapjára, ahová a benyomást kell préselni.",
  "Draw the closed outline of the form, then confirm with the green tick.": "Rajzold meg a benyomás zárt körvonalát, majd erősítsd meg a zöld pipával.",
- "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Ez az alkatrész egyszerű test, még nem lemez. Készüljön lemez a testéből, ahogy most van (%1 %2 vastag), hogy hajlítani és kiteríteni lehessen? Az azt létrehozó elemek kikapcsolnak, és a fában maradnak."
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Ez az alkatrész egyszerű test, még nem lemez. Készüljön lemez a testéből, ahogy most van (%1 %2 vastag), hogy hajlítani és kiteríteni lehessen? Az azt létrehozó elemek kikapcsolnak, és a fában maradnak.",
+ "From bend deduction...": "Hajlítási levonásból...",
+ "K-factor from bend deduction": "K-tényező hajlítási levonásból",
+ "Inside radius of the bend:": "A hajlítás belső sugara:",
+ "Bend deduction at 90°:": "Hajlítási levonás 90°-nál:",
+ "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "A hajlítási levonás az, amennyivel a kiterített lemez rövidebb a 90°-ban hajlított darab két külső hosszának összegénél.",
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Ez a hajlítási levonás ennél a vastagságnál és sugárnál 0 és 1 közötti tartományon kívüli K-tényezőt ad: ellenőrizd az értékeket."
 }

@@ -33,21 +33,77 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
     if (path.closed || path.points.size() < 2) {
         return refuse("the sketch must hold one open chain of lines: the sheet seen from its edge");
     }
-    for (const LoopEdge& edge : path.edges) {
-        if (edge.isArc) {
-            return refuse("the bends are made by the feature: draw the sheet with straight lines "
-                          "and sharp corners only");
-        }
-    }
     if (params.thickness <= 0.0 || params.radius < 0.0) {
         return refuse("the thickness must be positive and the bend radius not negative");
     }
 
     // With the thickness to the right, walk the line the other way: then it
     // is to the left again.
-    std::vector<Point2> points = path.points;
+    std::vector<Point2> drawn = path.points;
+    std::vector<LoopEdge> drawnEdges = path.edges;
     if (params.flip) {
-        points = {path.points.rbegin(), path.points.rend()};
+        drawn = {path.points.rbegin(), path.points.rend()};
+        drawnEdges = {path.edges.rbegin(), path.edges.rend()};
+        for (LoopEdge& edge : drawnEdges) {
+            edge.counterClockwise = !edge.counterClockwise;
+        }
+    }
+    // A drawn arc is sheet rolled to that radius: taken as bends of that radius on the sketched
+    // face, round the corners where the arc's tangents meet (an arc of more than a third of a
+    // turn in several). 'rolled' is the radius at each point that is such a corner, 0 at a
+    // sharp one, which the feature rounds with its own radius.
+    std::vector<Point2> points = {drawn.front()};
+    std::vector<double> rolled = {0.0};
+    const auto put = [&](const Point2& point, double radius) {
+        // A point that only carries the last piece straight on takes that piece's end over.
+        if (points.size() >= 2 && rolled.back() == 0.0) {
+            const Point2 a = sub(points.back(), points[points.size() - 2]);
+            const Point2 b = sub(point, points.back());
+            if (length(a) > 1e-9 && length(b) > 1e-9 &&
+                std::abs(a.x * b.y - a.y * b.x) < 1e-9 * length(a) * length(b) && a.x * b.x + a.y * b.y > 0.0) {
+                points.back() = point;
+                rolled.back() = radius;
+                return;
+            }
+        }
+        points.push_back(point);
+        rolled.push_back(radius);
+    };
+    for (std::size_t i = 0; i + 1 < drawn.size() && i < drawnEdges.size(); ++i) {
+        const LoopEdge& edge = drawnEdges[i];
+        if (!edge.isArc) {
+            put(drawn[i + 1], 0.0);
+            continue;
+        }
+        const double radius = length(sub(drawn[i], edge.center));
+        const double from = std::atan2(drawn[i].y - edge.center.y, drawn[i].x - edge.center.x);
+        double swept = std::atan2(drawn[i + 1].y - edge.center.y, drawn[i + 1].x - edge.center.x) - from;
+        if (edge.counterClockwise) {
+            while (swept <= 1e-12) {
+                swept += 2.0 * kPi;
+            }
+        } else {
+            while (swept >= -1e-12) {
+                swept -= 2.0 * kPi;
+            }
+        }
+        if (radius < 1e-6) {
+            return refuse("an arc of the sketched line has no radius");
+        }
+        const int parts = std::max(1, static_cast<int>(std::ceil(std::abs(swept) / (2.0 * kPi / 3.0) - 1e-9)));
+        const double each = swept / parts;
+        for (int k = 0; k < parts; ++k) {
+            // Where the tangents at the two ends of this part of the arc meet.
+            const double middle = from + each * (k + 0.5);
+            const double out = radius / std::cos(each / 2.0);
+            put({edge.center.x + out * std::cos(middle), edge.center.y + out * std::sin(middle)}, radius);
+            const double end = from + each * (k + 1);
+            put(k + 1 == parts ? drawn[i + 1] : Point2{edge.center.x + radius * std::cos(end), edge.center.y + radius * std::sin(end)},
+                0.0);
+        }
+    }
+    if (points.size() < 2) {
+        return refuse("the sketch must hold one open chain of lines: the sheet seen from its edge");
     }
     const std::size_t pieces = points.size() - 1;
     std::vector<Point2> direction(pieces);
@@ -68,6 +124,8 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
         double setback = 0.0;  // from the corner to where the bend starts, on the sketched side
         Point2 centre;
         double sketchRadius = 0.0;  // of the bend on the sketched side
+        double inside = 0.0;        // its inside radius
+        bool rolled = false;        // a drawn arc, not a corner the feature rounds
     };
     std::vector<Corner> corners(pieces - 1);
     const double t = params.thickness, r = params.radius;
@@ -86,6 +144,17 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
         // other face, so the sketched face is the outside of the bend.
         const bool left = corner.turn > 0.0;
         corner.sketchRadius = left ? r + t : r;
+        corner.inside = r;
+        if (rolled[i + 1] > 0.0) {
+            corner.rolled = true;
+            corner.sketchRadius = rolled[i + 1];
+            corner.inside = left ? rolled[i + 1] - t : rolled[i + 1];
+            if (corner.inside < -1e-9) {
+                return refuse("an arc of the sketched line is tighter than the sheet is thick: draw the arc on "
+                              "the outside of the roll, or put the material on the other side");
+            }
+            corner.inside = std::max(corner.inside, 0.0);
+        }
         corner.setback = corner.sketchRadius * std::tan(std::abs(corner.turn) / 2.0);
         const Point2 inward = mul(leftOf(a), left ? 1.0 : -1.0);
         corner.centre = add(sub(points[i + 1], mul(a, corner.setback)), mul(inward, corner.sketchRadius));
@@ -103,29 +172,38 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
     // The sketched face, start to end.
     std::vector<Point2> face;   // points along the sketched face
     std::vector<LoopEdge> faceEdges;  // edge from face[i] to face[i + 1]
+    std::vector<std::size_t> pieceOf;  // which straight piece each point of the face lies on
+    const auto same = [](const Point2& a, const Point2& b) { return length(sub(a, b)) < 1e-9; };
     face.push_back(points.front());
+    pieceOf.push_back(0);
     for (std::size_t i = 0; i + 1 < pieces; ++i) {
         const Corner& corner = corners[i];
         const Point2 from = sub(points[i + 1], mul(direction[i], corner.setback));
         const Point2 to = add(points[i + 1], mul(direction[i + 1], corner.setback));
-        face.push_back(from);
-        faceEdges.push_back({});
+        // Nothing straight is left before this bend where the one before it (or the start) ends on it.
+        if (!same(face.back(), from)) {
+            face.push_back(from);
+            pieceOf.push_back(i);
+            faceEdges.push_back({});
+        }
         LoopEdge bend;
         bend.isArc = true;
         bend.center = corner.centre;
         bend.counterClockwise = corner.turn > 0.0;
         face.push_back(to);
+        pieceOf.push_back(i + 1);
         faceEdges.push_back(bend);
     }
-    face.push_back(points.back());
-    faceEdges.push_back({});
+    if (!same(face.back(), points.back())) {
+        face.push_back(points.back());
+        pieceOf.push_back(pieces - 1);
+        faceEdges.push_back({});
+    }
 
     // The other face is the same line one thickness to the left; the bends
     // keep their centres.
     const auto across = [&](std::size_t index) {
-        // Which piece the point lies on decides which way "left" is.
-        const std::size_t piece = std::min(index / 2, pieces - 1);
-        return add(face[index], mul(leftOf(direction[piece]), t));
+        return add(face[index], mul(leftOf(direction[pieceOf[index]]), t));
     };
     // Counter-clockwise: along the sketched face, across the end, back along
     // the other face, across the start.
@@ -153,14 +231,16 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
         SheetPiece piece;
         piece.direction = direction[i];
         piece.from = add(points[i], mul(direction[i], i > 0 ? corners[i - 1].setback : 0.0));
-        piece.length = size[i] - taken;
+        piece.length = std::max(size[i] - taken, 0.0);
         piece.flatStart = along;
         section.pieces.push_back(piece);
-        along += size[i] - taken;
+        along += piece.length;
         if (i + 1 < pieces) {
             SheetBend bend;
             bend.angle = corners[i].turn * 180.0 / kPi;
-            bend.allowance = std::abs(corners[i].turn) * (r + params.kFactor * t);
+            bend.radius = corners[i].inside;
+            bend.rolled = corners[i].rolled;
+            bend.allowance = std::abs(corners[i].turn) * (corners[i].inside + params.kFactor * t);
             bend.position = along + bend.allowance / 2.0;
             section.bends.push_back(bend);
             along += bend.allowance;
@@ -174,15 +254,36 @@ std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& pa
     return section;
 }
 
+std::optional<double> kFactorFromDeduction(double thickness, double radius, double deduction) {
+    if (thickness <= 0.0 || radius < 0.0) {
+        return std::nullopt;
+    }
+    // Two outside lengths reach to the corner, radius and thickness beyond where the bend
+    // starts: flat = A + B - deduction, and flat = (A - r - t) + (B - r - t) + allowance.
+    const double allowance = 2.0 * (radius + thickness) - deduction;
+    const double k = (allowance / (kPi / 2.0) - radius) / thickness;
+    if (k < -1e-9 || k > 1.0 + 1e-9) {
+        return std::nullopt;
+    }
+    return std::clamp(k, 0.0, 1.0);
+}
+
+double deductionFromKFactor(double thickness, double radius, double kFactor) {
+    return 2.0 * (radius + thickness) - (kPi / 2.0) * (radius + kFactor * thickness);
+}
+
 FlatDrawing flatDrawing(const SheetSection& section, double width) {
     FlatDrawing drawing;
     Loop outline;
     outline.points = {{0, 0}, {section.flatLength, 0}, {section.flatLength, width}, {0, width}};
     drawing.outlines.push_back(outline);
     for (const SheetBend& bend : section.bends) {
+        if (bend.rolled) {
+            continue;  // rolled to a drawn radius, not bent along a line in a press brake
+        }
         drawing.bendLines.push_back({Point2{bend.position, 0.0}, Point2{bend.position, width}});
         // The drawing is seen from the side of the thickness: a turn to the left bends towards it.
-        drawing.bends.push_back({std::abs(bend.angle), section.radius, bend.angle > 0.0});
+        drawing.bends.push_back({std::abs(bend.angle), bend.radius, bend.angle > 0.0});
     }
     return drawing;
 }

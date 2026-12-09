@@ -5,6 +5,10 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: valcované plechy.** V skici plechu pri pohľade z hrany môžu byť aj oblúky: oblúk je plech zvalcovaný na ten polomer. Dá sa tak spraviť žľab, polrúra, rúra so škárou alebo tvar S; ostré rohy medzi čiarami ohne program ako doteraz. Rozvinutá dĺžka sa počíta po neutrálnej vrstve, zvalcovaná časť nemá v rozvine čiaru ohybu.
+- **Plechy: K-faktor zo skrátenia na ohyb.** V dialógu Základnej príruby je tlačidlo „Zo skrátenia na ohyb“: zadáš polomer a skrátenie pri 90°, ako ho pozná dielňa, a program dopočíta K-faktor. Cez MCP parameter `bend_deduction`.
+- **Plechy: pole z poľa stien.** Pole alebo zrkadlenie, ktoré má medzi zdrojmi iné pole stien alebo ohybov, zopakuje aj jeho kópie (rad jazýčkov zrkadlený na druhú stranu).
+- **Plechy:** panel Parametre pri stene na oblej hrane ukazuje len to, čo sa jej týka.
 - **Plechy: plech z ľubovoľnej platne.** Platňa zložená z viacerých prvkov (druhé Vysunutie, výrezy do obrysu, zaoblené rohy) alebo importovaná zo súboru STEP sa dá premeniť na plech tak, ako práve vyzerá: program z jej telesa zoberie obrys s otvormi a hrúbku, prvky, ktoré ju vytvorili, vypne (ostanú v strome) a namiesto nich dá skicu obrysu a Základnú prírubu. Steny potom môžu stáť na každej hrane, aj na tej, ktorú vytvoril výrez alebo pridaný jazýček. Cez MCP nástroj `sheet_from_body`.
 - **Plechy: navádzanie aj pre Základnú prírubu a Prelis.** Základná príruba v prázdnom diele sama otvorí skicu, nad modelom napíše, čo nakresliť, a po potvrdení zelenou fajkou otvorí svoj dialóg. Keď je v diele vysunutá platňa, ponúkne z nej spraviť plech. Prelis bez pripraveného obrysu povedie krok za krokom: klik na plochu, nakresliť uzavretý obrys, zelená fajka, dialóg.
 - **Plechy: golier aj na otvore z Odobratia a Diery.** Na okraj kruhového otvoru, ktorý vznikol Odobratím alebo Dierou, sa dá kliknúť a postaviť golier rovnako ako na otvor nakreslený v obryse platne. Dialóg pri oblej hrane ukazuje len to, čo sa jej týka (výška, uhol, polomer, strana).

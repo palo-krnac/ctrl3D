@@ -3013,6 +3013,14 @@ void MainWindow::updateProperties() {
                 numberRow(tr("Bend radius:"), ctrl3d::geom::kParamRadius, 2.0);
             }
             flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
+            if (paramOr(*feature, ctrl3d::geom::kParamEdgeRound, 0.0) != 0.0 ||
+                (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
+                 paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0 &&
+                 feature->params.count(ctrl3d::geom::kParamEdgeAx) != 0 &&
+                 std::abs(paramOr(*feature, ctrl3d::geom::kParamEdgeAx, 0.0) - paramOr(*feature, ctrl3d::geom::kParamEdgeBx, 1.0)) < 1e-9 &&
+                 std::abs(paramOr(*feature, ctrl3d::geom::kParamEdgeAy, 0.0) - paramOr(*feature, ctrl3d::geom::kParamEdgeBy, 1.0)) < 1e-9)) {
+                break;  // on a round edge: whole and plain, nothing more to set
+            }
             if (((paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
                   paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0) ||
                  (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) != 0.0 &&
@@ -6673,6 +6681,41 @@ bool MainWindow::askFlange(std::map<std::string, double>& params, bool bent) {
         kFactor->setToolTip(tr("Where through the thickness the sheet keeps its length in a bend: "
                                "0 inside, 1 outside. About 0.44 for steel."));
         form->addRow(tr("K-factor:"), kFactor);
+        // A workshop knows its bend deduction, not a K-factor: worked out from that.
+        auto* fromDeduction = new QPushButton(tr("From bend deduction..."), &dialog);
+        fromDeduction->setAutoDefault(false);
+        form->addRow(QString(), fromDeduction);
+        connect(fromDeduction, &QPushButton::clicked, &dialog, [this, &dialog, thickness, &radius, kFactor] {
+            QDialog ask(&dialog);
+            ask.setWindowTitle(tr("K-factor from bend deduction"));
+            auto* rows = new QFormLayout(&ask);
+            auto* inside = new LengthSpin(&ask);
+            inside->setRange(0.0, 10000.0);
+            inside->setValue(radius != nullptr ? radius->value() : thickness->value());
+            rows->addRow(tr("Inside radius of the bend:"), inside);
+            auto* deduction = new LengthSpin(&ask);
+            deduction->setRange(-1000.0, 10000.0);
+            deduction->setValue(ctrl3d::core::deductionFromKFactor(thickness->value(), inside->value(), kFactor->value()));
+            rows->addRow(tr("Bend deduction at 90°:"), deduction);
+            auto* note = new QLabel(tr("The bend deduction is by how much the flat sheet is shorter than the two "
+                                       "outside lengths of a piece bent at 90° added together."), &ask);
+            note->setWordWrap(true);
+            rows->addRow(note);
+            auto* choice = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &ask);
+            connect(choice, &QDialogButtonBox::accepted, &ask, &QDialog::accept);
+            connect(choice, &QDialogButtonBox::rejected, &ask, &QDialog::reject);
+            rows->addRow(choice);
+            if (ask.exec() != QDialog::Accepted) {
+                return;
+            }
+            if (const auto k = ctrl3d::core::kFactorFromDeduction(thickness->value(), inside->value(), deduction->value())) {
+                kFactor->setValue(*k);
+            } else {
+                QMessageBox::information(&dialog, tr("K-factor from bend deduction"),
+                                         tr("This bend deduction gives a K-factor outside 0 to 1 for this thickness "
+                                            "and radius: check the values."));
+            }
+        });
     }
     if (bent) {
         symmetric = new QCheckBox(tr("Mid plane"), &dialog);
@@ -7194,6 +7237,7 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                  !hem && closeCorners->isChecked() ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
         if (one.edge.round) {
+            params[ctrl3d::geom::kParamEdgeRound] = 1.0;
             // A round side takes the wall whole and plain.
             for (const char* key : {ctrl3d::geom::kParamStart, ctrl3d::geom::kParamEnd, ctrl3d::geom::kParamPosition,
                                     ctrl3d::geom::kParamRelief, ctrl3d::geom::kParamMitreStart,
