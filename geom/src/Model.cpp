@@ -421,10 +421,40 @@ Vec3 add3(const Vec3& a, const Vec3& b, double scale = 1.0) {
 // The edge of the plate that 'a'-'b' names. On a plate bent along a line that crosses this side,
 // 'start' and 'end' (how much of the side is left free at its two ends) say which piece of it is
 // meant: the edge is then the whole side as that piece of the plate carries it.
+// A straight side of the plate is one of its outline or of an opening in it (a window, from
+// whose edge a tab is bent). Which loop a side is on is kept as one number: the outline of
+// plate n is n, its opening h is n + 1000 * (h + 1).
+constexpr std::size_t kOpeningStep = 1000;
+template <typename Profiles>
+auto loopAt(Profiles& profiles, std::size_t key) -> decltype(&profiles[0].outer) {
+    const std::size_t plate = key % kOpeningStep, opening = key / kOpeningStep;
+    if (plate >= profiles.size()) {
+        return nullptr;
+    }
+    if (opening == 0) {
+        return &profiles[plate].outer;
+    }
+    return opening - 1 < profiles[plate].holes.size() ? &profiles[plate].holes[opening - 1] : nullptr;
+}
+
 std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2& a, const core::Point2& b,
                                         double start = 0.0, double end = 0.0) {
-    for (std::size_t i = 0; i < flange.plate.size(); ++i) {
-        const core::Loop& outer = flange.plate[i].outer;
+    std::vector<std::size_t> keys;
+    for (std::size_t n = 0; n < flange.plate.size() && n < kOpeningStep; ++n) {
+        keys.push_back(n);
+    }
+    for (std::size_t n = 0; n < flange.plate.size() && n < kOpeningStep; ++n) {
+        for (std::size_t h = 0; h < flange.plate[n].holes.size(); ++h) {
+            keys.push_back(n + kOpeningStep * (h + 1));
+        }
+    }
+    for (const std::size_t i : keys) {
+        const core::Loop& outer = *loopAt(flange.plate, i);
+        if (outer.isCircle) {
+            continue;
+        }
+        // Of an opening only a side that is one of its own: the nearest side of some opening is
+        // not what a wall given by the ends of an outline's side stands on.
         const auto index = core::plateEdge(outer, a, b);
         if (!index) {
             continue;
@@ -432,7 +462,17 @@ std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2
         Flange::Edge edge;
         const core::Point2 p = outer.points[*index];
         const core::Point2 q = outer.points[(*index + 1) % outer.points.size()];
-        const core::Point2 out = core::plateEdgeOutward(outer, *index);
+        if (i >= kOpeningStep) {
+            const auto near = [](const core::Point2& u, const core::Point2& v) { return std::hypot(u.x - v.x, u.y - v.y) < 1e-6; };
+            if (!((near(a, p) && near(b, q)) || (near(a, q) && near(b, p)))) {
+                continue;
+            }
+        }
+        // Out of the plate: out of its outline, into an opening.
+        core::Point2 out = core::plateEdgeOutward(outer, *index);
+        if (i >= kOpeningStep) {
+            out = {-out.x, -out.y};
+        }
         edge.p = flange.frame.point(p, flange.from);
         edge.q = flange.frame.point(q, flange.from);
         edge.out = {flange.frame.x[0] * out.x + flange.frame.y[0] * out.y,
@@ -1393,8 +1433,8 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         }
     }
     bool crowded = false;
-    if (onPlate && foot.profile < flange.plate.size()) {
-        const core::Loop& outer = flange.plate[foot.profile].outer;
+    if (onPlate && loopAt(flange.plate, foot.profile) != nullptr) {
+        const core::Loop& outer = *loopAt(flange.plate, foot.profile);
         const std::size_t sides = outer.points.size();
         const core::Point2 along{(foot.fq.x - foot.fp.x), (foot.fq.y - foot.fp.y)};
         const double length = std::hypot(along.x, along.y);
@@ -1675,8 +1715,8 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         free.fp = {free.fp.x + flatDir.x * mitreStart, free.fp.y + flatDir.y * mitreStart};
         free.fq = {free.fq.x - flatDir.x * mitreEnd, free.fq.y - flatDir.y * mitreEnd};
     }
-    if (foot.profile < flange.flat.size()) {
-        core::Loop& outer = flange.flat[foot.profile].outer;
+    if (loopAt(flange.flat, foot.profile) != nullptr) {
+        core::Loop& outer = *loopAt(flange.flat, foot.profile);
         const auto index = core::sideHolding(outer, start < 0.0 ? foot.fp : a, end < 0.0 ? foot.fq : b);
         if (!index) {
             reason = "another wall already stands on this part of the edge";
@@ -2175,6 +2215,27 @@ void BuildCache::clear() {
 
 namespace {
 
+// Whether a pattern repeats nothing but walls and bends of a sheet (or patterns of those): it
+// then has no shape of its own to be repeated, its copies are features of their own.
+bool wallsOnly(const core::Document& document, const core::Feature& feature, int deep) {
+    if (feature.type != core::FeatureType::LinearPattern && feature.type != core::FeatureType::CircularPattern &&
+        feature.type != core::FeatureType::Mirror) {
+        return false;
+    }
+    if (feature.sources.empty() || deep > 5) {
+        return false;
+    }
+    for (const core::FeatureId id : feature.sources) {
+        const core::Feature* source = document.find(id);
+        if (source == nullptr || (source->type != core::FeatureType::EdgeFlange &&
+                                  source->type != core::FeatureType::SketchedBend &&
+                                  !wallsOnly(document, *source, deep + 1))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 core::FeatureId repeatedWallId(core::FeatureId pattern, std::size_t instance, std::size_t source) {
     return (pattern << 32) | (static_cast<core::FeatureId>(instance + 1) << 12) | static_cast<core::FeatureId>(source);
 }
@@ -2195,11 +2256,13 @@ std::optional<core::Document> withRepeatedWalls(const core::Document& document) 
         }
         for (const core::FeatureId sourceId : feature.sources) {
             const core::Feature* source = document.find(sourceId);
-            if (source != nullptr && (source->type == core::FeatureType::EdgeFlange ||
-                                      source->type == core::FeatureType::SketchedBend)) {
+            // Walls and bends, or a pattern of them (whose copies are then repeated in turn).
+            if (source != nullptr &&
+                (source->type == core::FeatureType::EdgeFlange || source->type == core::FeatureType::SketchedBend ||
+                 std::find(patterns.begin(), patterns.end(), sourceId) != patterns.end())) {
                 bool done = false;  // written out already
-                for (std::size_t k = 0; k < feature.sources.size() && !done; ++k) {
-                    done = document.find(repeatedWallId(feature.id, 0, k)) != nullptr;
+                for (const core::Feature& other : document.features()) {
+                    done = done || (other.id >> 32) == feature.id;
                 }
                 if (!done) {
                     patterns.push_back(feature.id);
@@ -2212,8 +2275,25 @@ std::optional<core::Document> withRepeatedWalls(const core::Document& document) 
         return std::nullopt;
     }
     core::Document whole = document;
+    std::map<core::FeatureId, std::vector<core::FeatureId>> written;  // the copies each pattern made
     for (const core::FeatureId patternId : patterns) {
-        const core::Feature pattern = *whole.find(patternId);
+        core::Feature pattern = *whole.find(patternId);
+        // A pattern among what it repeats stands for the copies that pattern made.
+        {
+            std::vector<core::FeatureId> sources;
+            for (const core::FeatureId id : pattern.sources) {
+                const auto made = written.find(id);
+                if (made != written.end()) {
+                    sources.insert(sources.end(), made->second.begin(), made->second.end());
+                } else {
+                    sources.push_back(id);
+                }
+            }
+            if (sources.size() >= 4096) {
+                continue;
+            }
+            pattern.sources = std::move(sources);
+        }
         std::string error;
         const std::vector<core::Transform> placements = patternPlacements(pattern, error);
         // The plate the walls stand on: the last base flange before the pattern.
@@ -2416,6 +2496,9 @@ std::optional<core::Document> withRepeatedWalls(const core::Document& document) 
         }
         std::size_t at = *whole.indexOf(patternId) + 1;
         for (core::Feature& copy : copies) {
+            if (copy.type != core::FeatureType::Sketch) {
+                written[patternId].push_back(copy.id);
+            }
             whole.insertFeature(at++, std::move(copy), true);
         }
     }
@@ -4078,7 +4161,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     fail("a feature it repeats no longer exists");
                     complete = false;
                 } else if (source->type == core::FeatureType::EdgeFlange ||
-                           source->type == core::FeatureType::SketchedBend) {
+                           source->type == core::FeatureType::SketchedBend || wallsOnly(document, *source, 0)) {
                     // Its copies are walls of their own, made right after this feature.
                 } else if (source->type == core::FeatureType::Form && !document.isActive(sourceId)) {
                     // A pressed shape that is switched off is not repeated either: so is the
@@ -4727,8 +4810,15 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
     // The sides of a plate, where the bends have left them, then the free ends of the walls.
     std::vector<SheetEdge> all;
     if (made.feature != nullptr && !made.section) {
-        for (const core::Profile& profile : made.plate) {
-            const core::Loop& outer = profile.outer;
+        std::vector<std::size_t> keys;
+        for (std::size_t n = 0; n < made.plate.size() && n < kOpeningStep; ++n) {
+            keys.push_back(n);
+            for (std::size_t h = 0; h < made.plate[n].holes.size(); ++h) {
+                keys.push_back(n + kOpeningStep * (h + 1));
+            }
+        }
+        for (const std::size_t key : keys) {
+            const core::Loop& outer = *loopAt(made.plate, key);
             for (std::size_t i = 0; !outer.isCircle && i < outer.points.size(); ++i) {
                 if (i < outer.edges.size() && outer.edges[i].isArc) {
                     continue;
@@ -4757,7 +4847,7 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                         continue;
                     }
                     const auto found = plateEdgeOf(made, a, b, breaks[k], length - breaks[k + 1]);
-                    if (!found || found->index != i) {
+                    if (!found || found->index != i || found->profile != key) {
                         continue;  // the bend itself
                     }
                     bool known = false;
@@ -4780,6 +4870,7 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                     edge.thickness = made.to - made.from;
                     edge.lowerSide = made.from;
                     edge.upperSide = made.to;
+                    edge.opening = key >= kOpeningStep;
                     all.push_back(edge);
                 }
             }
@@ -5239,10 +5330,11 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
         sheet.ownSheet = true;
         if ((sheet.drawing.missed > 0 || fromBody) && kernel.isExact()) {
             // Cuts its own unfolding cannot follow (they cross a bend): the bent body unfolded instead.
-            double kFactor = 0.44;
+            double kFactor = 0.44, ownThickness = 0.0;
             for (const core::Feature& feature : document.features()) {
                 if (feature.type == core::FeatureType::BaseFlange && document.isActive(feature.id)) {
                     kFactor = param(feature, kParamKFactor, 0.44);
+                    ownThickness = param(feature, kParamThickness, 0.0);
                     break;
                 }
             }
@@ -5255,6 +5347,9 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
             // not where two pieces of the sheet touch and became one in the body (two mitred lips
             // meeting in a corner): then the body is not to be trusted, and the cuts stay missed.
             bool trusted = unfolded.has_value();
+            // A sheet rolled round (a half pipe, say) looks to the kernel like a thick plate seen
+            // from its end: that is not this sheet unfolded.
+            trusted = trusted && (ownThickness <= 0.0 || std::abs(unfolded->thickness - ownThickness) < 1e-3);
             if (trusted && unfolded->drawing.bendLines.size() == sheet.drawing.bendLines.size()) {
                 const std::vector<double> own = bendSpacing(sheet.drawing), other = bendSpacing(unfolded->drawing);
                 for (std::size_t i = 0; i < own.size() && trusted; ++i) {

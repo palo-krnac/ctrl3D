@@ -27,6 +27,10 @@ struct SheetBend {
     double angle = 0.0;     // degrees the sheet turns by, positive to the left
     double position = 0.0;  // of the middle of the bend, mm from the start of the flat sheet
     double allowance = 0.0; // length of sheet the bend takes up, mm
+    double radius = 0.0;    // inside, mm
+    // A part of an arc drawn in the sketch: sheet rolled to that radius, which has no bend
+    // line of its own in the flat drawing.
+    bool rolled = false;
 };
 
 // One straight piece of a bent sheet, between its bends.
@@ -53,11 +57,19 @@ struct SheetSection {
     double radius = 0.0;  // inside every bend
 };
 
-// The section of a sheet whose one face follows 'path'. Nothing, with 'error'
-// set, when the path is closed, has an arc, or a piece is too short for the
-// bends at its ends.
+// The section of a sheet whose one face follows 'path'. Its sharp corners are bent with the
+// radius of 'params'; an arc drawn in it is sheet rolled to that arc. Nothing, with 'error'
+// set, when the path is closed or a piece is too short for the bends at its ends.
 std::optional<SheetSection> sheetSection(const Path& path, const SheetParams& params,
                                          std::string* error = nullptr);
+
+// The K-factor that gives a 90 degree bend of inside radius 'radius' in sheet 'thickness'
+// thick the bend deduction a workshop measured: by how much the flat sheet is shorter than
+// the two outside lengths of the bent piece added together. Nothing when the numbers give a
+// neutral layer outside the sheet (a K-factor below 0 or above 1).
+std::optional<double> kFactorFromDeduction(double thickness, double radius, double deduction);
+// And back: the bend deduction at 90 degrees that a K-factor gives.
+double deductionFromKFactor(double thickness, double radius, double kFactor);
 
 // A flat drawing for cutting: closed outlines and the lines to bend along.
 struct FlatDrawing {

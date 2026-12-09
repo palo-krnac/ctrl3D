@@ -872,5 +872,11 @@
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Nakresli obrys plechu (uzavretý tvar) alebo plech pri pohľade z hrany ako reťaz čiar a potvrď zelenou fajkou.",
  "Click the flat face of the sheet where the form is to be pressed.": "Klikni na rovnú plochu plechu, kde sa má vylisovať prelis.",
  "Draw the closed outline of the form, then confirm with the green tick.": "Nakresli uzavretý obrys prelisu a potvrď zelenou fajkou.",
- "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Tento diel je obyčajné teleso, ešte nie plech. Spraviť plech z jeho telesa, ako je teraz (hrúbka %1 %2), aby sa dal ohýbať a rozvinúť? Prvky, ktoré ho vytvorili, sa vypnú a ostanú v strome."
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Tento diel je obyčajné teleso, ešte nie plech. Spraviť plech z jeho telesa, ako je teraz (hrúbka %1 %2), aby sa dal ohýbať a rozvinúť? Prvky, ktoré ho vytvorili, sa vypnú a ostanú v strome.",
+ "From bend deduction...": "Zo skrátenia na ohyb...",
+ "K-factor from bend deduction": "K-faktor zo skrátenia na ohyb",
+ "Inside radius of the bend:": "Vnútorný polomer ohybu:",
+ "Bend deduction at 90°:": "Skrátenie na ohyb pri 90°:",
+ "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "Skrátenie na ohyb je to, o koľko je rozvinutý plech kratší ako súčet dvoch vonkajších dĺžok kusa ohnutého na 90°.",
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Toto skrátenie dáva pre túto hrúbku a polomer K-faktor mimo 0 až 1: skontroluj hodnoty."
 }
