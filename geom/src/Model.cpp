@@ -405,8 +405,11 @@ Vec3 add3(const Vec3& a, const Vec3& b, double scale = 1.0) {
     return {a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale};
 }
 
-// The edge of the plate that 'a'-'b' names.
-std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2& a, const core::Point2& b) {
+// The edge of the plate that 'a'-'b' names. On a plate bent along a line that crosses this side,
+// 'start' and 'end' (how much of the side is left free at its two ends) say which piece of it is
+// meant: the edge is then the whole side as that piece of the plate carries it.
+std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2& a, const core::Point2& b,
+                                        double start = 0.0, double end = 0.0) {
     for (std::size_t i = 0; i < flange.plate.size(); ++i) {
         const core::Loop& outer = flange.plate[i].outer;
         const auto index = core::plateEdge(outer, a, b);
@@ -429,8 +432,17 @@ std::optional<Flange::Edge> plateEdgeOf(const Flange& flange, const core::Point2
         edge.fq = q;
         edge.fout = out;
         // On a bent plate the side has gone where its part of the plate went.
-        const auto atP = carriedBy(flange, p, flange.bends.size());
-        const auto atQ = carriedBy(flange, q, flange.bends.size());
+        const double length = std::hypot(q.x - p.x, q.y - p.y);
+        const double from = std::max(start, 0.0), to = length - std::max(end, 0.0);
+        if (length < 1e-9 || to - from < 1e-6) {
+            return std::nullopt;
+        }
+        const auto on = [&](double along) {
+            return core::Point2{p.x + (q.x - p.x) * along / length, p.y + (q.y - p.y) * along / length};
+        };
+        const double inside = std::min(1e-6, (to - from) / 4.0);
+        const auto atP = carriedBy(flange, on(from + inside), flange.bends.size());
+        const auto atQ = carriedBy(flange, on(to - inside), flange.bends.size());
         if (!atP || !atQ || !alike(*atP, *atQ)) {
             return std::nullopt;  // a bend crosses it
         }
@@ -466,6 +478,12 @@ struct BendWork {
     core::SketchFrame section;      // where the bend's own section is drawn
     core::Loop outline;
     double from = 0.0, to = 0.0;    // how far along the line the bend runs
+    // A side of the plate that crosses the bend at a slant: how much further along the line the
+    // bend ends for each unit across it, at 'from' and at 'to' (which are where the line itself
+    // meets the sides).
+    double fromSlope = 0.0, toSlope = 0.0;
+    double radius = 0.0, thickness = 0.0, angle = 0.0;
+    std::array<double, 3> centre{}, axis{}, start{};  // the bend's axis, and from where it turns
 };
 
 // Works out a bend along the line of 'sketch' on a plate, records it, moves
@@ -505,12 +523,13 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     // the line, so that the bend is a plain strip.
     std::optional<std::size_t> which;
     double low = 0.0, high = 0.0, areaTowards = 0.0, areaAway = 0.0;
+    double lowSlope = 0.0, highSlope = 0.0;  // of the two sides: along the line for each unit across it
     for (std::size_t i = 0; i < flange.plate.size() && !which; ++i) {
         const core::Loop& outer = flange.plate[i].outer;
         if (outer.isCircle) {
             continue;
         }
-        std::vector<double> crossings;
+        std::vector<double> crossings, slopes;
         bool clean = true;
         const std::size_t count = outer.points.size();
         for (std::size_t k = 0; k < count; ++k) {
@@ -522,17 +541,26 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
                 continue;  // clear of the bend
             }
             const bool arc = k < outer.edges.size() && outer.edges[k].isArc;
-            const double slant = std::abs((q.x - p.x) * run.x + (q.y - p.y) * run.y);
-            if (arc || slant > 1e-6 || std::min(dp, dq) > -bend.half + 1e-9 || std::max(dp, dq) < bend.half - 1e-9) {
+            if (arc || std::min(dp, dq) > -bend.half + 1e-9 || std::max(dp, dq) < bend.half - 1e-9) {
                 clean = false;
                 break;
             }
-            crossings.push_back((p.x - bend.at.x) * run.x + (p.y - bend.at.y) * run.y);
+            // Where the side meets the line, and how it slants across the bend.
+            const double rp = (p.x - bend.at.x) * run.x + (p.y - bend.at.y) * run.y;
+            const double rq = (q.x - bend.at.x) * run.x + (q.y - bend.at.y) * run.y;
+            crossings.push_back(rp + (rq - rp) * dp / (dp - dq));
+            slopes.push_back((rq - rp) / (dq - dp));
         }
         if (clean && crossings.size() == 2) {
             which = i;
             low = std::min(crossings[0], crossings[1]);
             high = std::max(crossings[0], crossings[1]);
+            lowSlope = crossings[0] <= crossings[1] ? slopes[0] : slopes[1];
+            highSlope = crossings[0] <= crossings[1] ? slopes[1] : slopes[0];
+            // The two sides must not meet inside the bend.
+            if (high - low - std::abs(highSlope - lowSlope) * bend.half < 1e-6) {
+                return refuse("the plate is too narrow where the line crosses it");
+            }
             // How much of the plate lies to either side: the outline cut off at the line.
             const std::vector<core::Point2> polygon = core::outline(outer);
             std::vector<core::Point2> beyond;
@@ -564,7 +592,7 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
             areaAway = std::abs(whole) - areaTowards;
         } else if (!clean || !crossings.empty()) {
             return refuse("the line must cross the whole plate, and where it does the plate's sides must be "
-                          "straight and square to it");
+                          "straight");
         }
     }
     if (!which) {
@@ -594,6 +622,7 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
         std::swap(low, high);
         low = -low;
         high = -high;
+        std::swap(lowSlope, highSlope);  // along and across both turn round: the slants stay as they are
     }
     for (const auto& [wallId, end] : flange.ends) {
         (void)wallId;
@@ -642,6 +671,17 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     const double sense = (axis[0] * in3(along)[0] + axis[1] * in3(along)[1] + axis[2] * in3(along)[2]) > 0.0 ? 1.0 : -1.0;
     work.from = std::min(low * sense, high * sense);
     work.to = std::max(low * sense, high * sense);
+    work.fromSlope = (low * sense <= high * sense ? lowSlope : highSlope) * sense;
+    work.toSlope = (low * sense <= high * sense ? highSlope : lowSlope) * sense;
+    if ((std::abs(work.fromSlope) > 1e-9 || std::abs(work.toSlope) > 1e-9) && radius < 0.01) {
+        return refuse("a bend across slanted sides needs a radius");
+    }
+    work.radius = radius;
+    work.thickness = t;
+    work.angle = angle;
+    work.centre = centre;
+    work.axis = section->normal;
+    work.start = {-rise[0], -rise[1], -rise[2]};
     const double turned = -pi / 2.0 + angle;
     const core::Point2 out{std::cos(turned), std::sin(turned)};
     work.outline.points = {{0.0, -t},
@@ -883,9 +923,13 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
         side = param(edge, kParamSide, t);
     } else if (parentId == 0) {
         const auto found = plateEdgeOf(flange, {param(edge, kParamEdgeAx, 0.0), param(edge, kParamEdgeAy, 0.0)},
-                                       {param(edge, kParamEdgeBx, 0.0), param(edge, kParamEdgeBy, 0.0)});
+                                       {param(edge, kParamEdgeBx, 0.0), param(edge, kParamEdgeBy, 0.0)},
+                                       param(edge, kParamStart, 0.0), param(edge, kParamEnd, 0.0));
         if (!found) {
-            reason = "the edge it stood on is no longer a straight outer edge of the plate";
+            reason = flange.bends.empty()
+                         ? "the edge it stood on is no longer a straight outer edge of the plate"
+                         : "the edge it stood on is no longer a straight outer edge of the plate, or a bend "
+                           "of the plate crosses it: give the wall gaps so that it stands on one side of the bend";
             return std::nullopt;
         }
         foot = *found;
@@ -919,6 +963,15 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     // Gaps at the ends; a negative gap makes the wall longer than its edge.
     double start = param(edge, kParamStart, 0.0);
     double end = param(edge, kParamEnd, 0.0);
+    // In an inner corner of the plate shared with another wall the gap follows the bend: a
+    // thicker sheet or a larger radius set later does not bring the two walls into each other.
+    const double clearOfCorner = std::max(section->allowance, params.radius + t) + std::max(0.2, t / 2.0);
+    if (param(edge, kParamCornerStart, 0.0) != 0.0) {
+        start = std::max(start, clearOfCorner);
+    }
+    if (param(edge, kParamCornerEnd, 0.0) != 0.0) {
+        end = std::max(end, clearOfCorner);
+    }
     // Set into the plate, so that its outer or its inner face is flush with the side.
     const int position = static_cast<int>(param(edge, kParamPosition, 0.0));
     double inset = 0.0;
@@ -1317,11 +1370,19 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
         // pattern of holes, rounded corners, a boss): the flat sheet drawn from it would
         // silently lack it, so it counts as not laid out and the body itself is unfolded.
         // A pattern of nothing but pressed shapes leaves the flat sheet as it is.
-        bool onlyPressed = !feature.sources.empty();
-        for (const core::FeatureId sourceId : feature.sources) {
-            const core::Feature* source = document.find(sourceId);
-            onlyPressed = onlyPressed && source != nullptr && source->type == core::FeatureType::Form;
-        }
+        const std::function<bool(const core::Feature&, int)> pressedOnly = [&](const core::Feature& pattern, int deep) {
+            bool only = !pattern.sources.empty() && deep < 5;
+            for (const core::FeatureId sourceId : pattern.sources) {
+                const core::Feature* source = document.find(sourceId);
+                const bool nested = source != nullptr && (source->type == core::FeatureType::LinearPattern ||
+                                                          source->type == core::FeatureType::CircularPattern ||
+                                                          source->type == core::FeatureType::Mirror);
+                only = only && source != nullptr &&
+                       (source->type == core::FeatureType::Form || (nested && pressedOnly(*source, deep + 1)));
+            }
+            return only;
+        };
+        const bool onlyPressed = pressedOnly(feature, 0);
         if (!forms && after && document.isActive(feature.id) && !onlyPressed) {
             switch (feature.type) {
                 case core::FeatureType::Extrude:
@@ -1595,17 +1656,34 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
         };
         if (forms && repeats) {
             if (after && document.isActive(feature.id)) {
-                std::string unused;
-                const std::vector<core::Transform> placements = patternPlacements(feature, unused);
-                for (const core::FeatureId sourceId : feature.sources) {
-                    const core::Feature* source = document.find(sourceId);
-                    if (source == nullptr || source->type != core::FeatureType::Form || !document.isActive(sourceId)) {
-                        continue;
-                    }
-                    for (const core::Transform& placement : placements) {
-                        layOut(*source, &placement);
-                    }
-                }
+                // A pattern repeats what its sources made: a shape itself, or the instances an
+                // earlier pattern made of one, each moved on again.
+                const std::function<void(const core::Feature&, const core::Transform*, int)> repeat =
+                    [&](const core::Feature& pattern, const core::Transform* outer, int deep) {
+                        std::string unused;
+                        const std::vector<core::Transform> placements = patternPlacements(pattern, unused);
+                        for (const core::FeatureId sourceId : pattern.sources) {
+                            const core::Feature* source = document.find(sourceId);
+                            if (source == nullptr || !document.isActive(sourceId)) {
+                                continue;
+                            }
+                            const bool nested = source->type == core::FeatureType::LinearPattern ||
+                                                source->type == core::FeatureType::CircularPattern ||
+                                                source->type == core::FeatureType::Mirror;
+                            if (source->type != core::FeatureType::Form && (!nested || deep >= 4)) {
+                                continue;
+                            }
+                            for (const core::Transform& placement : placements) {
+                                const core::Transform whole = outer != nullptr ? *outer * placement : placement;
+                                if (nested) {
+                                    repeat(*source, &whole, deep + 1);
+                                } else {
+                                    layOut(*source, &whole);
+                                }
+                            }
+                        }
+                    };
+                repeat(feature, nullptr, 0);
             }
             continue;
         }
@@ -2371,9 +2449,17 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                         whole = whole.isNull() || part->isNull() ? Shape{} : kernel.fuse(whole, *part);
                     }
                     if (!whole.isNull()) {
+                        // For a pattern: the opening, and the louver as one piece (fewer pieces
+                        // to unite when there are many of them).
                         tools[feature.id].push_back({hole, true});
-                        for (const Shape* part : {&ramp, &near, &far}) {
-                            tools[feature.id].push_back({*part, false});
+                        const Shape ends = kernel.fuse(near, far);
+                        const Shape louver = ends.isNull() ? Shape{} : kernel.fuse(ramp, ends);
+                        if (louver.isNull()) {
+                            for (const Shape* part : {&ramp, &near, &far}) {
+                                tools[feature.id].push_back({*part, false});
+                            }
+                        } else {
+                            tools[feature.id].push_back({louver, false});
                         }
                     }
                     if (whole.isNull()) {
@@ -2506,7 +2592,33 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             const Shape moving = notMoving.isNull() ? Shape{} : kernel.cut(result.shape, notMoving);
             core::Profile profile;
             profile.outer = work->outline;
-            Shape bend = kernel.extrude({profile}, work->section, work->from, work->to);
+            // Sides that cross the bend at a slant end it in helicoids: the bend is made longer
+            // and cut off at them.
+            const double allowance = 2.0 * work->half;
+            const bool slanted = std::abs(work->fromSlope) > 1e-9 || std::abs(work->toSlope) > 1e-9;
+            const double longer = slanted ? (std::abs(work->fromSlope) + std::abs(work->toSlope)) * allowance + 1.0 : 0.0;
+            Shape bend = kernel.extrude({profile}, work->section, work->from - longer, work->to + longer);
+            if (slanted && !bend.isNull()) {
+                const double reach = (work->radius + work->thickness) * 1.5 + 1.0;
+                for (const bool atFrom : {true, false}) {
+                    const double slope = atFrom ? work->fromSlope : work->toSlope;
+                    const double at = atFrom ? work->from : work->to;
+                    if (std::abs(slope) > 1e-9) {
+                        bend = bend.isNull() ? bend
+                                             : kernel.cutAtHelicoid(bend, work->centre, work->axis, work->start, work->radius / 2.0, reach,
+                                                                    work->angle, at - slope * work->half,
+                                                                    at + slope * work->half, atFrom);
+                    } else if (!bend.isNull()) {
+                        // A square end: cut off flat.
+                        core::Profile over;
+                        const double wide = reach * 4.0;
+                        over.outer.points = {{-wide, -wide}, {wide, -wide}, {wide, wide}, {-wide, wide}};
+                        const Shape off = kernel.extrude({over}, work->section, atFrom ? at - longer - 1.0 : at,
+                                                         atFrom ? at : at + longer + 1.0);
+                        bend = off.isNull() ? off : kernel.cut(bend, off);
+                    }
+                }
+            }
             if (!bend.isNull()) {
                 bend = kernel.transformed(bend, work->before);
             }
@@ -2960,6 +3072,41 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     result.shape = combined;
                     for (const Shape& instance : instances) {
                         tools[feature.id].push_back({instance, allRemove});
+                    }
+                    continue;
+                }
+            }
+            // What takes away first and then adds (a shape pressed into sheet: its opening, then
+            // its walls), or adds first and then takes away (a boss with a hole): all that comes
+            // first in one operation, then all that comes second. Instances that lie in each
+            // other are not what a pattern is for, and are not told apart here.
+            std::size_t turns = 0;
+            for (std::size_t i = 1; i < repeated.size(); ++i) {
+                turns += repeated[i].removes != repeated[i - 1].removes ? 1 : 0;
+            }
+            if (turns == 1 && placements.size() * repeated.size() >= 8) {
+                std::vector<Shape> first, second;
+                bool moved = true;
+                for (const core::Transform& placement : placements) {
+                    for (const Tool& tool : repeated) {
+                        const Shape instance = kernel.transformed(tool.shape, placement);
+                        moved = moved && !instance.isNull();
+                        (tool.removes == repeated.front().removes ? first : second).push_back(instance);
+                    }
+                }
+                const bool removesFirst = repeated.front().removes;
+                const Shape half = !moved ? Shape()
+                                   : removesFirst ? kernel.cutAll(result.shape, first) : kernel.fuseAll(result.shape, first);
+                const Shape combined = half.isNull() ? Shape()
+                                       : removesFirst ? kernel.fuseAll(half, second) : kernel.cutAll(half, second);
+                if (!combined.isNull()) {
+                    result.shape = combined;
+                    // Remembered in the order a pattern of this pattern must apply them.
+                    for (const Shape& instance : first) {
+                        tools[feature.id].push_back({instance, removesFirst});
+                    }
+                    for (const Shape& instance : second) {
+                        tools[feature.id].push_back({instance, !removesFirst});
                     }
                     continue;
                 }
@@ -3424,6 +3571,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                     std::ceil((std::max(takenUp(params), takenUp(other.params)) + apart) * 100.0 - 1e-6) / 100.0;
                 if (!hem) {
                     params[mine] = gap;
+                    params[atStart ? kParamCornerStart : kParamCornerEnd] = 1.0;
                 }
                 params[mySlant] = 45.0;
                 CornerMitre fix;
@@ -3437,6 +3585,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                 }
                 if (!hem) {
                     fix.params[its] = gap;
+                    fix.params[cornerAtItsStart ? kParamCornerStart : kParamCornerEnd] = 1.0;
                 }
                 fix.params[itsSlant] = 45.0;
                 changed.erase(std::remove_if(changed.begin(), changed.end(),
@@ -3531,20 +3680,53 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                 }
                 const core::Point2 a = outer.points[i];
                 const core::Point2 b = outer.points[(i + 1) % outer.points.size()];
-                const auto found = plateEdgeOf(made, a, b);
-                if (!found || found->index != i) {
-                    continue;  // a bend crosses this side
+                // A side that bends of the plate cross is as many edges as they leave pieces of
+                // it: each is the whole side as its piece of the plate carries it, so that a
+                // wall on the piece is a wall on this side with gaps.
+                const double length = std::hypot(b.x - a.x, b.y - a.y);
+                std::vector<double> breaks = {0.0, length};
+                for (const Flange::Bend& bend : made.bends) {
+                    const double rise = ((b.x - a.x) * bend.towards.x + (b.y - a.y) * bend.towards.y) / std::max(length, 1e-12);
+                    const double at = (a.x - bend.at.x) * bend.towards.x + (a.y - bend.at.y) * bend.towards.y;
+                    for (const double edgeOfBend : {-bend.half, bend.half}) {
+                        const double along = std::abs(rise) > 1e-9 ? (edgeOfBend - at) / rise : -1.0;
+                        if (along > 1e-6 && along < length - 1e-6) {
+                            breaks.push_back(along);
+                        }
+                    }
                 }
-                SheetEdge edge;
-                edge.a2 = a;
-                edge.b2 = b;
-                edge.a = found->p;
-                edge.b = found->q;
-                edge.up = found->up;
-                edge.thickness = made.to - made.from;
-                edge.lowerSide = made.from;
-                edge.upperSide = made.to;
-                all.push_back(edge);
+                std::sort(breaks.begin(), breaks.end());
+                std::vector<Flange::Edge> pieces;
+                for (std::size_t k = 0; k + 1 < breaks.size(); ++k) {
+                    if (breaks[k + 1] - breaks[k] < 1e-6) {
+                        continue;
+                    }
+                    const auto found = plateEdgeOf(made, a, b, breaks[k], length - breaks[k + 1]);
+                    if (!found || found->index != i) {
+                        continue;  // the bend itself
+                    }
+                    bool known = false;
+                    for (const Flange::Edge& piece : pieces) {
+                        known = known || (std::abs(piece.p[0] - found->p[0]) + std::abs(piece.p[1] - found->p[1]) +
+                                          std::abs(piece.p[2] - found->p[2]) + std::abs(piece.q[0] - found->q[0]) +
+                                          std::abs(piece.q[1] - found->q[1]) + std::abs(piece.q[2] - found->q[2]) < 1e-7);
+                    }
+                    if (!known) {
+                        pieces.push_back(*found);
+                    }
+                }
+                for (const Flange::Edge& found : pieces) {
+                    SheetEdge edge;
+                    edge.a2 = a;
+                    edge.b2 = b;
+                    edge.a = found.p;
+                    edge.b = found.q;
+                    edge.up = found.up;
+                    edge.thickness = made.to - made.from;
+                    edge.lowerSide = made.from;
+                    edge.upperSide = made.to;
+                    all.push_back(edge);
+                }
             }
         }
     }

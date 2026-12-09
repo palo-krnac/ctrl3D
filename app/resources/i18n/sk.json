@@ -862,5 +862,6 @@
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najprv kliknite na rovnú vonkajšiu hranu platne, potom na %1. So Shiftom sa dá vybrať viac hrán naraz.",
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Časť telesa nie je plech tejto hrúbky a v rozvine nie je.",
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Vo vnútornom rohu platne dostali obe steny medzeru a úkos 45°, aby sa dali vyrezať z jedného plechu.",
- "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Kde sa v rohu stretnú dva lemy, oba dostali úkos 45°, aby neležali na sebe."
+ "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Kde sa v rohu stretnú dva lemy, oba dostali úkos 45°, aby neležali na sebe.",
+ "In an inner corner of the plate the gap is never less than the bend takes up.": "Vo vnútornom rohu platne nie je medzera nikdy menšia, ako zaberie ohyb."
 }

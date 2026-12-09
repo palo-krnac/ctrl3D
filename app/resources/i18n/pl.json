@@ -862,5 +862,6 @@
  "Click a straight outer edge of the plate first, then %1. With Shift several edges can be chosen at once.": "Najpierw kliknij prostą zewnętrzną krawędź płyty, potem %1. Z Shiftem można wybrać kilka krawędzi naraz.",
  "A part of the body is not sheet of this thickness and is not in the flat sheet.": "Część bryły nie jest blachą tej grubości i nie ma jej w rozwinięciu.",
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "W wewnętrznym narożniku płyty obie ścianki otrzymały odstęp i ukos 45°, aby dało się je wyciąć z jednego arkusza.",
- "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Tam, gdzie dwa zawinięcia spotykają się w narożniku, oba otrzymały ukos 45°, aby nie leżały na sobie."
+ "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Tam, gdzie dwa zawinięcia spotykają się w narożniku, oba otrzymały ukos 45°, aby nie leżały na sobie.",
+ "In an inner corner of the plate the gap is never less than the bend takes up.": "W wewnętrznym narożniku płyty odstęp nigdy nie jest mniejszy niż miejsce zajmowane przez gięcie."
 }

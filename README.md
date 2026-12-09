@@ -136,7 +136,7 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Lem** prehne okraj plechu o 180° naspäť na seba: klikni na rovnú hranu, potom na **Lem** a zadaj dĺžku prehnutia a medzeru medzi vrstvami (najmenej 0,1 mm). Lem spevní okraj a skryje ostrú hranu; v rozvine je ako pás s čiarou ohybu.
 
-**Ohyb podľa čiary** ohne platňu pozdĺž čiary: klikni na plochu platne, **Skica**, nakresli jednu rovnú čiaru naprieč celou platňou a klikni na **Ohyb podľa čiary**. Zadáš uhol a vnútorný polomer. Pohne sa menšia strana platne a ohne sa k ploche, na ktorej je čiara; voľby **Ohnúť druhú stranu čiary** a **Ohnúť opačným smerom** to otočia. V rozvine má platňa svoj pôvodný obrys a čiara je čiarou ohybu. Steny, lemy a otvory pridané po ohybe idú tam, kam sa platňa ohla, a v rozvine sú na správnom mieste; dá sa ohýbať aj viackrát za sebou.
+**Ohyb podľa čiary** ohne platňu pozdĺž čiary: klikni na plochu platne, **Skica**, nakresli jednu rovnú čiaru naprieč celou platňou a klikni na **Ohyb podľa čiary**. Čiara nemusí ísť kolmo na strany platne: ohne sa aj lichobežníková platňa alebo obdĺžnik šikmou čiarou (šikmý ohyb potrebuje polomer väčší ako nula). Zadáš uhol a vnútorný polomer. Pohne sa menšia strana platne a ohne sa k ploche, na ktorej je čiara; voľby **Ohnúť druhú stranu čiary** a **Ohnúť opačným smerom** to otočia. V rozvine má platňa svoj pôvodný obrys a čiara je čiarou ohybu. Steny, lemy a otvory pridané po ohybe idú tam, kam sa platňa ohla, a v rozvine sú na správnom mieste; dá sa ohýbať aj viackrát za sebou.
 
 **Presadenie** urobí na platni schod: dva ohyby za sebou, tam a naspäť, takže vzdialená strana ostane rovnobežná s platňou a skončí vyššie alebo nižšie. Postup je ako pri Ohybe podľa čiary (plocha platne, **Skica**, jedna rovná čiara naprieč platňou), potom **Presadenie** a zadáš presadenie, uhol a polomer. Presadenie sa meria medzi rovnakými plochami pred schodom a za ním; najmenšie možné je (2 × polomer + hrúbka) × (1 − cos uhla) a program ho povie, keď zadáš menej. V rozvine sú dve čiary ohybu, jedna nahor a jedna nadol.
 
@@ -149,6 +149,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 **Lemy dookola.** Dva lemy zahnuté na tú istú stranu by v rohu platne ležali na sebe. Lem pridaný vedľa lemu dostane spolu s ním úkos 45°, takže sa v rohu stretnú po uhlopriečke.
 
 **Pole prelisov a žalúzií.** Prelis aj žalúzia sa dajú opakovať lineárnym a kruhovým poľom a zrkadlením, aj spolu s otvormi. V rozvine a DXF je každá inštancia vyznačená na vrstve FORM.
+
+**Stena na ohnutej platni.** Keď platňu ohneš podľa čiary, jej bočné strany ostanú rozdelené ohybom na dva kusy. Stena sa dá postaviť na každý z nich: klikni na hranu kusu a medzera od ohybu sa vyplní sama.
 
 **Zaoblený prelis.** Prelis (Form) má v paneli Parametre polomer hrán: dno prechádza do stien oblúkom, zvnútra daným polomerom a zvonka o hrúbku väčším. Polomer musí byť menší ako hĺbka.
 
@@ -184,7 +186,7 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Rozvin** ukazuje na rozvinutom plechu čiary ohybov a v paneli Parametre rozmer rozvinu, počet ohybov a otvorov a počet výrezov, ktoré sa rozvinúť nedali.
 
-Čo plechy zatiaľ nevedia: stenu na oblej hrane, na otvore, na bočnej hrane steny a na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary, ktorá nejde kolmo cez rovné strany platne alebo cez ktorú ide otvor; zrezanie rohov pod 45° a odľahčenia; presadenie, prelisy a tvarovacie nástroje; rozvin importovaného telesa. Program nekontroluje, či ohnutá stena nenarazí do iného miesta plechu, ani či sa pásy v rozvine neprekrývajú.
+Čo plechy zatiaľ nevedia: stenu na oblej hrane, na otvore, na bočnej hrane steny a na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary, ktorá pretína oblú stranu platne alebo cez ktorú ide otvor; zrezanie rohov pod 45° a odľahčenia; presadenie, prelisy a tvarovacie nástroje; rozvin importovaného telesa. Program nekontroluje, či ohnutá stena nenarazí do iného miesta plechu, ani či sa pásy v rozvine neprekrývajú.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 

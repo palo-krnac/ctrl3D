@@ -143,6 +143,19 @@ public:
     // 'angle' radians as they rise from it through the body (outwards when
     // negative). 'faces' are the ids to tilt; when empty, every flat face
     // that stands square on the neutral one. Null shape on failure.
+    // Cuts a body off at a helicoid: the surface a straight edge of a flat sheet becomes when the
+    // sheet is rolled round a bend it crosses at a slant. The helicoid turns about the line
+    // through 'centre' along 'axis', from the direction 'start' (square to the axis) by 'turn'
+    // radians, rising along the axis from 'z0' to 'z1' as it turns, and lies between 'within' and
+    // 'reach' from the axis: the body must lie between those too. What lies below it along the axis
+    // is taken away when 'keepAbove', else what lies above. Null when it cannot be done.
+    virtual Shape cutAtHelicoid(const Shape& /*body*/, const std::array<double, 3>& /*centre*/,
+                                const std::array<double, 3>& /*axis*/, const std::array<double, 3>& /*start*/,
+                                double /*within*/, double /*reach*/, double /*turn*/, double /*z0*/, double /*z1*/,
+                                bool /*keepAbove*/) {
+        return {};
+    }
+
     // A solid made into a cup: its flat faces lying in the plane through 'point' with the normal
     // 'normal' are opened, and a wall of 'thickness' is put outside all the others. Null when
     // it cannot be done.

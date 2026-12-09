@@ -798,8 +798,18 @@ TEST_CASE("A plate is bent along a line drawn on it", "[sheetmetal]") {
 
     // The side beyond the line, the smaller one, now stands up: its far edge is where a wall can stand.
     std::vector<ctrl3d::geom::SheetEdge> edges = ctrl3d::geom::sheetEdgesOf(doc);
-    REQUIRE(edges.size() == 2);  // the two sides the bend crosses are out
-    const ctrl3d::geom::SheetEdge& far = edges[0].a2.x > 50.0 ? edges[0] : edges[1];
+    // The two sides the bend does not cross, and each of the two it does as its two pieces.
+    REQUIRE(edges.size() == 6);
+    std::size_t farAt = edges.size(), pieces = 0;
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+        if (edges[i].a2.x > 99.0 && edges[i].b2.x > 99.0) {
+            farAt = i;
+        }
+        pieces += std::abs(edges[i].a2.y - edges[i].b2.y) < 1e-9 ? 1 : 0;
+    }
+    REQUIRE(farAt < edges.size());
+    CHECK(pieces == 4);
+    const ctrl3d::geom::SheetEdge& far = edges[farAt];
     const double bendLength = kPi / 2.0 * 4.0;
     CHECK(far.a[0] == Approx(70.0 - bendLength / 2.0 + 5.0));
     CHECK(far.a[2] == Approx(5.0 + 30.0 - bendLength / 2.0));
@@ -850,8 +860,8 @@ TEST_CASE("A plate is bent along a line drawn on it", "[sheetmetal]") {
     CHECK(kernel->volume(result.shape) == Approx(volume).epsilon(1e-6));
     CHECK(span(*kernel, result.shape, 2) == Approx(2.0).epsilon(1e-6));
 
-    // A line that stops short of the plate's far side cannot be bent along... it is taken as
-    // running on; one that is not square to the plate's sides is refused.
+    // A line that stops short of the plate's far side is taken as running on; one that is not
+    // square to the plate's sides bends it all the same, the bend ending at a slant.
     Document wrong;
     const FeatureId sketchId = wrong.addFeature(sketchOf({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, true));
     plate.sketches = {sketchId};
@@ -861,7 +871,28 @@ TEST_CASE("A plate is bent along a line drawn on it", "[sheetmetal]") {
     const FeatureId slantedId = wrong.addFeature(slanted);
     bend.sketches = {slantedId};
     wrong.addFeature(bend);
-    CHECK(ctrl3d::geom::buildModel(*kernel, wrong).errors.size() == 1);
+    {
+        const auto skew = ctrl3d::geom::buildModel(*kernel, wrong);
+        CHECK(skew.errors.empty());
+        // No more and no less sheet than before: the plate, and what the bend stretches of it.
+        const double gained = kernel->volume(skew.shape) - 100.0 * 60.0 * 2.0;
+        CHECK(gained > 0.0);
+        CHECK(gained < 0.02 * 100.0 * 60.0 * 2.0);
+        // Unfolded by the kernel it is the rectangle it was, with the bend line where it was drawn.
+        const auto own = ctrl3d::geom::flatSheetOf(*kernel, wrong);
+        const auto body = ctrl3d::geom::flatSheetOf(*kernel, wrong, nullptr, true);
+        REQUIRE(own);
+        REQUIRE(body);
+        CHECK(body->fromBody);
+        CHECK(std::abs(ctrl3d::core::area(body->drawing.outlines[0])) == Approx(6000.0).epsilon(1e-6));
+        REQUIRE(own->drawing.bendLines.size() == 1);
+        REQUIRE(body->drawing.bendLines.size() == 1);
+        const auto lengthOf = [](const std::array<ctrl3d::core::Point2, 2>& line) {
+            return std::hypot(line[1].x - line[0].x, line[1].y - line[0].y);
+        };
+        CHECK(lengthOf(own->drawing.bendLines[0]) == Approx(std::hypot(20.0, 60.0)).epsilon(1e-9));
+        CHECK(lengthOf(body->drawing.bendLines[0]) == Approx(std::hypot(20.0, 60.0)).epsilon(1e-4));
+    }
     CHECK(featureTypeFromString("SketchedBend") == FeatureType::SketchedBend);
     (void)bendId;
 }
@@ -2551,4 +2582,147 @@ TEST_CASE("A pattern of pressed shapes repeats them in the body and marks them i
     CHECK(sheet->drawing.forms.size() == 4);
     CHECK(sheet->drawing.missed == 0);
     CHECK_FALSE(sheet->drawing.partial);
+}
+
+TEST_CASE("A pattern of a pattern of pressed shapes marks every one of them", "[sheetmetal]") {
+    Document doc = plateWithWall();
+    const FeatureId dimple = withFeature(doc, FeatureType::Form, {{10, 8}, {18, 8}, {18, 16}, {10, 16}}, {{"depth", 3.0}});
+    Feature row;
+    row.type = FeatureType::LinearPattern;
+    row.sources = {dimple};
+    row.params = {{"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}, {"count", 3.0}, {"spacing", 15.0}};
+    const FeatureId rowId = doc.addFeature(row);
+    Feature rows;
+    rows.type = FeatureType::LinearPattern;
+    rows.sources = {rowId};
+    rows.params = {{"dirX", 0.0}, {"dirY", 1.0}, {"dirZ", 0.0}, {"count", 2.0}, {"spacing", 20.0}};
+    doc.addFeature(rows);
+    // The shape, the two more of the row, and the two the second pattern makes of those.
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK(drawing->forms.size() == 5);
+    CHECK(drawing->missed == 0);
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document single = plateWithWall();
+    withFeature(single, FeatureType::Form, {{10, 8}, {18, 8}, {18, 16}, {10, 16}}, {{"depth", 3.0}});
+    const double plain = kernel->volume(ctrl3d::geom::buildModel(*kernel, plateWithWall()).shape);
+    const double each = kernel->volume(ctrl3d::geom::buildModel(*kernel, single).shape) - plain;
+    const auto built = ctrl3d::geom::buildModel(*kernel, doc);
+    CHECK(built.errors.empty());
+    // As many in the body as are marked.
+    CHECK(kernel->volume(built.shape) - plain == Approx(5.0 * each).epsilon(1e-6));
+}
+
+TEST_CASE("The gap in an inner corner follows the bend when the sheet is made thicker", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 40}, {60, 40}, {60, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 1.0}};
+    const FeatureId plateId = doc.addFeature(plate);
+    Feature first;
+    first.type = FeatureType::EdgeFlange;
+    first.params = {{"ax", 120.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 40.0}, {"height", 15.0}, {"radius", 1.0}};
+    const FeatureId firstId = doc.addFeature(first);
+    std::map<std::string, double> second = {{"ax", 60.0}, {"ay", 40.0}, {"bx", 60.0}, {"by", 80.0}, {"height", 15.0}, {"radius", 1.0}};
+    const auto fixes = ctrl3d::geom::mitreInnerCorners(doc, second);
+    REQUIRE(fixes.size() == 1);
+    CHECK(second.at("cornerStart") == Approx(1.0));
+    CHECK(fixes[0].params.at("cornerEnd") == Approx(1.0));
+    doc.setParams(firstId, fixes[0].params);
+    Feature wall;
+    wall.type = FeatureType::EdgeFlange;
+    wall.params = second;
+    const FeatureId secondId = doc.addFeature(wall);
+    const double asSet = second.at("start");
+
+    // Three times as thick, and a bend three times as wide: the gaps as they were set are too short now.
+    doc.setParams(plateId, {{"thickness", 3.0}});
+    for (const FeatureId id : {firstId, secondId}) {
+        auto params = doc.find(id)->params;
+        params["radius"] = 3.0;
+        doc.setParams(id, params);
+    }
+    CHECK(doc.find(secondId)->params.at("start") == Approx(asSet));
+    const auto drawing = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(drawing);
+    CHECK_FALSE(drawing->overlapping);
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (kernel->isExact()) {
+        CHECK(ctrl3d::geom::buildModel(*kernel, doc).errors.empty());
+    }
+    // Without the marks the same change brings the two walls into each other.
+    for (const FeatureId id : {firstId, secondId}) {
+        auto params = doc.find(id)->params;
+        params.erase("cornerStart");
+        params.erase("cornerEnd");
+        doc.setParams(id, params);
+    }
+    const auto stale = ctrl3d::geom::flatPatternOf(doc);
+    REQUIRE(stale);
+    CHECK(stale->overlapping);
+}
+
+TEST_CASE("A wall stands on one piece of a side that a bend of the plate crosses", "[sheetmetal]") {
+    Document doc;
+    const FeatureId outlineId = doc.addFeature(sketchOf({{0, 0}, {120, 0}, {120, 80}, {0, 80}}, true));
+    Feature plate;
+    plate.type = FeatureType::BaseFlange;
+    plate.sketches = {outlineId};
+    plate.params = {{"thickness", 2.0}};
+    doc.addFeature(plate);
+    Feature line;
+    line.type = FeatureType::Sketch;
+    line.sketch = Sketch{};
+    line.sketch->lines.push_back({{40.0, 0.0}, {40.0, 80.0}});
+    const FeatureId lineId = doc.addFeature(line);
+    Feature bend;
+    bend.type = FeatureType::SketchedBend;
+    bend.sketches = {lineId};
+    bend.params = {{"angle", 90.0}, {"radius", 2.0}};
+    doc.addFeature(bend);
+    const auto wallOn = [&](double start, double end) {
+        Feature wall;
+        wall.type = FeatureType::EdgeFlange;
+        wall.params = {{"ax", 0.0}, {"ay", 0.0}, {"bx", 120.0}, {"by", 0.0}, {"height", 15.0}, {"radius", 2.0},
+                       {"start", start}, {"end", end}};
+        return wall;
+    };
+    const auto kernel = ctrl3d::geom::createKernel();
+    // Across the bend it cannot stand; on either side of it, it can.
+    Document across = doc;
+    across.addFeature(wallOn(20.0, 0.0));
+    CHECK(ctrl3d::geom::flatPatternOf(across)->bendCount() == 1);
+    Document both = doc;
+    both.addFeature(wallOn(45.0, 0.0));
+    both.addFeature(wallOn(0.0, 85.0));
+    const auto drawing = ctrl3d::geom::flatPatternOf(both);
+    REQUIRE(drawing);
+    CHECK(drawing->bendCount() == 3);
+    CHECK_FALSE(drawing->overlapping);
+    // In the flat sheet both stand on the same side, y = 0, 75 and 35 long.
+    const double plain = std::abs(ctrl3d::core::area(ctrl3d::geom::flatPatternOf(doc)->outlines[0]));
+    const double strip = std::abs(ctrl3d::core::area(drawing->outlines[0])) - plain;
+    CHECK(strip > (75.0 + 35.0) * 15.0);
+    CHECK(strip < (75.0 + 35.0) * 22.0);
+    if (!kernel->isExact()) {
+        return;
+    }
+    CHECK(ctrl3d::geom::buildModel(*kernel, across).errors.size() == 1);
+    const auto built = ctrl3d::geom::buildModel(*kernel, both);
+    CHECK(built.errors.empty());
+    // Unfolded by the kernel from the body it is the same sheet.
+    const auto own = ctrl3d::geom::flatSheetOf(*kernel, both);
+    const auto body = ctrl3d::geom::flatSheetOf(*kernel, both, nullptr, true);
+    REQUIRE(own);
+    REQUIRE(body);
+    CHECK(body->fromBody);
+    CHECK(sheetArea(body->drawing) == Approx(sheetArea(own->drawing)).epsilon(1e-6));
+    // Three bend lines; the two walls' lie in one line of the flat sheet.
+    CHECK(body->drawing.bendLines.size() == 3);
 }
