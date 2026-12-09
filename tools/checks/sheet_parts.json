@@ -14458,5 +14458,560 @@
 }
 ]
 ]
+},
+{
+"name": "ro_half_pipe",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Front",
+"arcs": [
+[
+0,
+0,
+30,
+0,
+-30,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2,
+"depth": 80
+}
+]
+]
+},
+{
+"name": "ro_trough",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Front",
+"lines": [
+[
+-30,
+40,
+-30,
+0
+],
+[
+30,
+0,
+30,
+40
+]
+],
+"arcs": [
+[
+0,
+0,
+-30,
+0,
+30,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2,
+"depth": 80
+}
+]
+]
+},
+{
+"name": "ro_tube_open",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Front",
+"arcs": [
+[
+0,
+0,
+29.9,
+2,
+29.9,
+-2
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1.5,
+"depth": 60
+}
+]
+],
+"t": 1.5
+},
+{
+"name": "ro_s_curve",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Front",
+"lines": [
+[
+-60,
+20,
+-40,
+20
+],
+[
+20,
+0,
+20,
+30
+]
+],
+"arcs": [
+[
+-40,
+0,
+-20,
+0,
+-40,
+20
+],
+[
+0,
+0,
+-20,
+0,
+20,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2,
+"depth": 50,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "ro_trough_cut_wall",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Front",
+"lines": [
+[
+-30,
+40,
+-30,
+0
+],
+[
+30,
+0,
+30,
+40
+]
+],
+"arcs": [
+[
+0,
+0,
+-30,
+0,
+30,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2,
+"depth": 80
+}
+],
+[
+"edge_flange",
+{
+"sheet_end": 2,
+"height": 12,
+"radius": 2
+}
+]
+]
+},
+{
+"name": "ro_s_curve_flip",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Front",
+"lines": [
+[
+-60,
+20,
+-40,
+20
+],
+[
+20,
+0,
+20,
+30
+]
+],
+"arcs": [
+[
+-40,
+0,
+-20,
+0,
+-40,
+20
+],
+[
+0,
+0,
+-20,
+0,
+20,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2,
+"depth": 50,
+"radius": 2,
+"flip": true
+}
+]
+]
+},
+{
+"name": "pp_pattern_then_mirror",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+100,
+0
+],
+"height": 12,
+"radius": 2,
+"start": 5,
+"end": 80
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+7
+],
+"direction": [
+1,
+0,
+0
+],
+"count": 3,
+"spacing": 30
+}
+],
+[
+"mirror",
+{
+"features": [
+7,
+8
+],
+"plane_point": [
+0,
+0,
+-30
+],
+"plane_normal": [
+0,
+0,
+1
+]
+}
+]
+]
+},
+{
+"name": "wn_window_tab",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+],
+[
+30,
+20,
+70,
+20
+],
+[
+70,
+20,
+70,
+40
+],
+[
+70,
+40,
+30,
+40
+],
+[
+30,
+40,
+30,
+20
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+30,
+20
+],
+"b": [
+70,
+20
+],
+"height": 10,
+"radius": 2,
+"position": "bend_outside"
+}
+]
+]
+},
+{
+"name": "wn_window_two_tabs_wall",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+],
+[
+30,
+15,
+70,
+15
+],
+[
+70,
+15,
+70,
+45
+],
+[
+70,
+45,
+30,
+45
+],
+[
+30,
+45,
+30,
+15
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+30,
+15
+],
+"b": [
+70,
+15
+],
+"height": 10,
+"radius": 2,
+"start": 5,
+"end": 5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+70,
+45
+],
+"b": [
+30,
+45
+],
+"height": 10,
+"radius": 2,
+"down": true,
+"start": 5,
+"end": 5
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 15,
+"radius": 2
+}
+]
+]
 }
 ]

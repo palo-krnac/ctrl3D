@@ -84,6 +84,9 @@ inline constexpr const char* kParamKFactor = "kFactor";
 // sends it the other way; "height" of the wall measured outside, "angle" in
 // degrees (90 by default), "radius" inside the bend.
 inline constexpr const char* kParamEdgeAx = "ax";
+// Says the edge is a round one (an arc or a whole circle): a note for whoever shows the wall's
+// settings, which need no gaps or mitres then. The wall itself finds its edge by a and b.
+inline constexpr const char* kParamEdgeRound = "edgeRound";
 inline constexpr const char* kParamEdgeAy = "ay";
 inline constexpr const char* kParamEdgeBx = "bx";
 inline constexpr const char* kParamEdgeBy = "by";
@@ -249,6 +252,8 @@ struct SheetEdge {
     bool round = false;
     std::array<double, 3> centre{};
     double radius = 0.0;
+    // A side of an opening in the plate (a window), not of its outline.
+    bool opening = false;
 };
 std::vector<SheetEdge> sheetEdgesOf(const core::Document& document);
 

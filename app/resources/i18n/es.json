@@ -872,5 +872,11 @@
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Dibuja el contorno de la chapa (una forma cerrada) o la chapa vista de canto como una cadena de líneas y confirma con la marca verde.",
  "Click the flat face of the sheet where the form is to be pressed.": "Haz clic en la cara plana de la chapa donde se va a estampar la forma.",
  "Draw the closed outline of the form, then confirm with the green tick.": "Dibuja el contorno cerrado de la forma y confirma con la marca verde.",
- "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Esta pieza es un sólido corriente, todavía no una chapa. ¿Hacer una chapa de su cuerpo tal como está ahora (%1 %2 de espesor) para poder doblarla y desplegarla? Las operaciones que lo crearon se desactivan y permanecen en el árbol."
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Esta pieza es un sólido corriente, todavía no una chapa. ¿Hacer una chapa de su cuerpo tal como está ahora (%1 %2 de espesor) para poder doblarla y desplegarla? Las operaciones que lo crearon se desactivan y permanecen en el árbol.",
+ "From bend deduction...": "Desde la deducción de plegado...",
+ "K-factor from bend deduction": "Factor K desde la deducción de plegado",
+ "Inside radius of the bend:": "Radio interior del pliegue:",
+ "Bend deduction at 90°:": "Deducción de plegado a 90°:",
+ "The bend deduction is by how much the flat sheet is shorter than the two outside lengths of a piece bent at 90° added together.": "La deducción de plegado es cuánto más corta es la chapa desplegada que la suma de las dos longitudes exteriores de una pieza plegada a 90°.",
+ "This bend deduction gives a K-factor outside 0 to 1 for this thickness and radius: check the values.": "Esta deducción de plegado da un factor K fuera de 0 a 1 para este espesor y radio: revisa los valores."
 }
