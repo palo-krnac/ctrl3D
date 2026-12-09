@@ -3308,3 +3308,80 @@ TEST_CASE("A collar is drawn up from a round hole that a cut made", "[sheetmetal
     CHECK(kernel->volume(centred.shape) == Approx(kernel->volume(one.shape)).epsilon(1e-6));
     CHECK(span(*kernel, centred.shape, 2) == Approx(8.0).epsilon(1e-6));
 }
+
+TEST_CASE("A plate put together of several features is made a sheet as it stands", "[sheetmetal]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        return;
+    }
+    Document doc;
+    ctrl3d::core::History history;
+    const auto extruded = [&](std::vector<Point2> corners, FeatureType type) {
+        const FeatureId sketchId = doc.addFeature(sketchOf(std::move(corners), true));
+        Feature feature;
+        feature.type = type;
+        feature.sketches = {sketchId};
+        feature.params = {{"depth", type == FeatureType::Cut ? 10.0 : 2.0}, {"through", type == FeatureType::Cut ? 1.0 : 0.0}};
+        return doc.addFeature(feature);
+    };
+    // A plate, a tab added to its right side, and a notch cut into its near side.
+    const FeatureId plateId = extruded({{0, 0}, {100, 0}, {100, 60}, {0, 60}}, FeatureType::Extrude);
+    const FeatureId tabId = extruded({{100, 20}, {130, 20}, {130, 40}, {100, 40}}, FeatureType::Extrude);
+    const FeatureId notchId = extruded({{40, -5}, {60, -5}, {60, 10}, {40, 10}}, FeatureType::Cut);
+    const auto boundsOf = [&](const ctrl3d::geom::Shape& shape) {
+        const auto mesh = kernel->tessellate(shape);
+        std::array<float, 6> box = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f};
+        for (std::size_t i = 0; i + 2 < mesh.positions.size(); i += 3) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                box[k] = std::min(box[k], mesh.positions[i + k]);
+                box[k + 3] = std::max(box[k + 3], mesh.positions[i + k]);
+            }
+        }
+        return box;
+    };
+    const auto solid = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(solid.errors.empty());
+    const double volume = kernel->volume(solid.shape);
+    CHECK(volume == Approx((6000.0 + 600.0 - 200.0) * 2.0).epsilon(1e-9));
+    const auto box = boundsOf(solid.shape);
+
+    std::string reason;
+    const auto plate = ctrl3d::geom::plateOfBody(*kernel, doc, &reason);
+    REQUIRE(plate);
+    CHECK(plate->thickness == Approx(2.0));
+    CHECK(plate->made == std::vector<FeatureId>{plateId, tabId, notchId});
+    // Its outline: the rectangle with the tab's three sides added and the notch's three taken in.
+    CHECK(plate->outline.lines.size() == 12);
+    REQUIRE(history.execute(doc, std::make_unique<ctrl3d::core::SheetFromBodyCommand>(plate->made, plate->outline,
+                                                                                    plate->thickness, plate->flip)));
+    const auto sheet = ctrl3d::geom::buildModel(*kernel, doc);
+    REQUIRE(sheet.errors.empty());
+    // The very same body, where it was.
+    CHECK(kernel->volume(sheet.shape) == Approx(volume).epsilon(1e-9));
+    const auto after = boundsOf(sheet.shape);
+    for (std::size_t k = 0; k < 6; ++k) {
+        CHECK(after[k] == Approx(box[k]).margin(1e-4));
+    }
+    CHECK(doc.find(plateId)->suppressed);
+    // Every side of it can carry a wall now, those the tab and the notch made too.
+    CHECK(ctrl3d::geom::sheetEdgesOf(doc).size() == 12);
+    // A sheet already: not to be made one twice.
+    CHECK(!ctrl3d::geom::plateOfBody(*kernel, doc, &reason));
+    CHECK(reason.find("sheet already") != std::string::npos);
+
+    // Undone, the part is as it was; redone, the same sheet with the same features.
+    FeatureId flangeId = 0;
+    for (const Feature& feature : doc.features()) {
+        if (feature.type == FeatureType::BaseFlange) {
+            flangeId = feature.id;
+        }
+    }
+    history.undo(doc);
+    CHECK(doc.find(flangeId) == nullptr);
+    CHECK(!doc.find(plateId)->suppressed);
+    CHECK(kernel->volume(ctrl3d::geom::buildModel(*kernel, doc).shape) == Approx(volume).epsilon(1e-9));
+    history.redo(doc);
+    REQUIRE(doc.find(flangeId) != nullptr);
+    CHECK(doc.find(flangeId)->type == FeatureType::BaseFlange);
+    CHECK(doc.find(notchId)->suppressed);
+}

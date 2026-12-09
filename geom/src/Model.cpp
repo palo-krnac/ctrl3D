@@ -5371,3 +5371,75 @@ bool sameSolid(Kernel& kernel, const core::Document& part, const std::string& br
 }
 
 }  // namespace ctrl3d::geom
+
+namespace ctrl3d::geom {
+
+std::optional<PlateOfBody> plateOfBody(Kernel& kernel, const core::Document& document, std::string* reason) {
+    const auto refuse = [&](const char* why) {
+        if (reason != nullptr) {
+            *reason = why;
+        }
+        return std::optional<PlateOfBody>{};
+    };
+    PlateOfBody plate;
+    for (const core::Feature& feature : document.features()) {
+        if (!document.isActive(feature.id)) {
+            continue;
+        }
+        switch (feature.type) {
+            case core::FeatureType::BaseFlange:
+            case core::FeatureType::EdgeFlange:
+            case core::FeatureType::SketchedBend:
+            case core::FeatureType::Form:
+            case core::FeatureType::FlatPattern:
+                return refuse("the part is a sheet already");
+            case core::FeatureType::Origin:
+            case core::FeatureType::Plane:
+            case core::FeatureType::Sketch:
+                break;
+            default:
+                plate.made.push_back(feature.id);
+                break;
+        }
+    }
+    const BuildResult built = buildModel(kernel, document);
+    if (built.shape.isNull() || plate.made.empty()) {
+        return refuse("the part has no body");
+    }
+    std::string why;
+    const auto unfolded = kernel.unfoldSheet(built.shape, 0.44, why, true);
+    if (!unfolded || unfolded->drawing.outlines.empty()) {
+        return refuse("the body is not a flat plate of even thickness");
+    }
+    if (!unfolded->drawing.bendLines.empty()) {
+        return refuse("the body is bent already: only a flat plate can be made a sheet of");
+    }
+    plate.thickness = unfolded->thickness;
+    plate.flip = true;  // the sheet lies below the face its outline is drawn on
+    plate.outline.frame = unfolded->frame;
+    for (const core::Loop& loop : unfolded->drawing.outlines) {
+        if (loop.isCircle) {
+            plate.outline.circles.push_back({loop.center, loop.radius});
+            continue;
+        }
+        for (std::size_t i = 0; i < loop.points.size(); ++i) {
+            const core::Point2& p = loop.points[i];
+            const core::Point2& q = loop.points[(i + 1) % loop.points.size()];
+            if (i < loop.edges.size() && loop.edges[i].isArc) {
+                const bool round = loop.edges[i].counterClockwise;
+                plate.outline.arcs.push_back({loop.edges[i].center, round ? p : q, round ? q : p});
+            } else {
+                core::SketchLine line;
+                line.a = p;
+                line.b = q;
+                plate.outline.lines.push_back(line);
+            }
+        }
+    }
+    if (core::findProfiles(plate.outline).empty()) {
+        return refuse("the outline of the body could not be drawn as a sketch");
+    }
+    return plate;
+}
+
+}  // namespace ctrl3d::geom

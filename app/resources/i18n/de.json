@@ -871,5 +871,6 @@
  "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Zeichne eine gerade Linie quer über das Blech, wo es gebogen werden soll, und bestätige mit dem grünen Haken.",
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Zeichne den Umriss des Blechs (eine geschlossene Form) oder das Blech von der Kante gesehen als Linienzug und bestätige mit dem grünen Haken.",
  "Click the flat face of the sheet where the form is to be pressed.": "Klicke auf die ebene Fläche des Blechs, in die die Sicke geprägt werden soll.",
- "Draw the closed outline of the form, then confirm with the green tick.": "Zeichne den geschlossenen Umriss der Prägung und bestätige mit dem grünen Haken."
+ "Draw the closed outline of the form, then confirm with the green tick.": "Zeichne den geschlossenen Umriss der Prägung und bestätige mit dem grünen Haken.",
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Dieses Teil ist ein einfacher Körper, noch kein Blech. Aus seinem Körper, wie er jetzt ist (%1 %2 dick), ein Blech machen, damit es gebogen und abgewickelt werden kann? Die Elemente, die ihn erzeugt haben, werden unterdrückt und bleiben im Baum."
 }

@@ -359,6 +359,36 @@ void ConvertFeatureCommand::undo(Document& document) {
     document.setType(m_id, m_oldType, m_oldParams, m_oldName);
 }
 
+bool SheetFromBodyCommand::redo(Document& document) {
+    for (const FeatureId id : m_made) {
+        document.setSuppressed(id, true);
+    }
+    if (m_sketch.id == 0) {
+        Feature sketch;
+        sketch.type = FeatureType::Sketch;
+        sketch.sketch = m_outline;
+        const FeatureId sketchId = document.addFeature(sketch);
+        Feature flange;
+        flange.type = FeatureType::BaseFlange;
+        flange.sketches = {sketchId};
+        flange.params = {{"thickness", m_thickness}, {"flip", m_flip ? 1.0 : 0.0}};
+        const FeatureId flangeId = document.addFeature(flange);
+        m_sketch = *document.find(sketchId);
+        m_flange = *document.find(flangeId);
+        m_index = *document.indexOf(sketchId);
+        return true;
+    }
+    return document.insertFeature(m_index, m_sketch, true) && document.insertFeature(m_index + 1, m_flange, true);
+}
+
+void SheetFromBodyCommand::undo(Document& document) {
+    document.removeFeature(m_flange.id);
+    document.removeFeature(m_sketch.id);
+    for (const FeatureId id : m_made) {
+        document.setSuppressed(id, false);
+    }
+}
+
 bool SetSketchCommand::redo(Document& document) {
     const Feature* feature = document.find(m_id);
     if (feature == nullptr || feature->type != FeatureType::Sketch) {
