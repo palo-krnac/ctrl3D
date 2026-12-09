@@ -871,5 +871,6 @@
  "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Dibuja una línea recta a través de la chapa por donde debe doblarse y confirma con la marca verde.",
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Dibuja el contorno de la chapa (una forma cerrada) o la chapa vista de canto como una cadena de líneas y confirma con la marca verde.",
  "Click the flat face of the sheet where the form is to be pressed.": "Haz clic en la cara plana de la chapa donde se va a estampar la forma.",
- "Draw the closed outline of the form, then confirm with the green tick.": "Dibuja el contorno cerrado de la forma y confirma con la marca verde."
+ "Draw the closed outline of the form, then confirm with the green tick.": "Dibuja el contorno cerrado de la forma y confirma con la marca verde.",
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Esta pieza es un sólido corriente, todavía no una chapa. ¿Hacer una chapa de su cuerpo tal como está ahora (%1 %2 de espesor) para poder doblarla y desplegarla? Las operaciones que lo crearon se desactivan y permanecen en el árbol."
 }

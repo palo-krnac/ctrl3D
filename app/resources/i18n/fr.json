@@ -871,5 +871,6 @@
  "Draw one straight line across the sheet where it is to bend, then confirm with the green tick.": "Trace une ligne droite en travers de la tôle là où elle doit être pliée, puis confirme avec la coche verte.",
  "Draw the outline of the sheet (a closed shape), or the sheet seen from its edge as a chain of lines, then confirm with the green tick.": "Trace le contour de la tôle (une forme fermée) ou la tôle vue de chant comme une chaîne de lignes, puis confirme avec la coche verte.",
  "Click the flat face of the sheet where the form is to be pressed.": "Clique sur la face plane de la tôle où l'embouti doit être formé.",
- "Draw the closed outline of the form, then confirm with the green tick.": "Trace le contour fermé de l'embouti, puis confirme avec la coche verte."
+ "Draw the closed outline of the form, then confirm with the green tick.": "Trace le contour fermé de l'embouti, puis confirme avec la coche verte.",
+ "This part is a plain solid, not a sheet yet. Make a sheet of its body as it is now (%1 %2 thick), so that it can be bent and unfolded? The features that made it are switched off and stay in the tree.": "Cette pièce est un solide ordinaire, pas encore une tôle. Faire une tôle de son corps tel qu'il est maintenant (épaisseur %1 %2) pour pouvoir la plier et la déplier ? Les fonctions qui l'ont créé sont désactivées et restent dans l'arbre."
 }
