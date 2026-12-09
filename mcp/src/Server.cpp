@@ -1227,7 +1227,10 @@ struct Server::Impl {
         add("edge_flange",
             "Sheet metal. Bends a wall up from a straight outer edge of the flat plate a base "
             "flange made, with a real bend of inside 'radius' (the sheet thickness by default). "
-            "'a' and 'b' are the ends of the edge as [x, y] in the plate's sketch plane. Instead "
+            "'a' and 'b' are the ends of the edge as [x, y] in the plate's sketch plane. The edge "
+            "may be a round one too (an arc of the outline by its two ends, or a round plate by "
+            "any point of its circle given as both): the wall then runs round it, whole and "
+            "plain, without gaps, mitres or gussets. Instead "
             "of them 'parent' (the feature id of an earlier edge flange) stands the wall on the "
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
             "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
