@@ -8041,6 +8041,7 @@ void MainWindow::repeatFeatures(FeatureType type) {
             case FeatureType::Loft:
             case FeatureType::Form:
             case FeatureType::EdgeFlange:
+            case FeatureType::SketchedBend:
                 sources.push_back(id);
                 names << displayName(*feature);
                 break;

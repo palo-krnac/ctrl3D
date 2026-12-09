@@ -12229,5 +12229,325 @@
 }
 ]
 ]
+},
+{
+"name": "bp_mirror_bend",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+20,
+0,
+20,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"mirror",
+{
+"features": [
+8
+],
+"plane_point": [
+50,
+0,
+0
+]
+}
+]
+]
+},
+{
+"name": "bp_linear_bends",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+15,
+0,
+15,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 30,
+"radius": 4
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+8
+],
+"direction": [
+1,
+0,
+0
+],
+"count": 3,
+"spacing": 15
+}
+]
+]
+},
+{
+"name": "bp_mirror_skew",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+15,
+0,
+30,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 60,
+"radius": 2
+}
+],
+[
+"mirror",
+{
+"features": [
+8
+],
+"plane_point": [
+50,
+0,
+0
+]
+}
+]
+]
+},
+{
+"name": "bp_miss",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+20,
+0,
+20,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+8
+],
+"direction": [
+0,
+1,
+0
+],
+"count": 2,
+"spacing": 15
+}
+]
+]
 }
 ]
