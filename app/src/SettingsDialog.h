@@ -81,6 +81,7 @@ private:
     QCheckBox* m_contextBar = nullptr;
     QCheckBox* m_hidePlanes = nullptr;
     QComboBox* m_cubeCorner = nullptr;
+    QComboBox* m_viewBar = nullptr;
     QCheckBox* m_fitFirstDimension = nullptr;
 
     BindingRow m_rotate, m_pan, m_zoom;

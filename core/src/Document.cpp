@@ -374,6 +374,13 @@ bool Document::setJoints(std::vector<Joint> joints) {
     return true;
 }
 
+void Document::setFaceColors(std::map<int, std::uint32_t> colors) {
+    if (colors != m_faceColors) {
+        m_faceColors = std::move(colors);
+        m_modified = true;
+    }
+}
+
 void Document::setAppearance(Appearance appearance) {
     if (!(appearance == m_appearance)) {
         m_appearance = std::move(appearance);

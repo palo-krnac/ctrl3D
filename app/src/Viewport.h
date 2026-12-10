@@ -95,7 +95,13 @@ public:
     // In which corner of the view the view cube stands (see Settings::cubeCorner).
     void setCubeCorner(int corner) {
         m_cubeCorner = corner;
+        placeOverlay();
         update();
+    }
+    // The bar of view buttons: 0 at the top, 1 at the bottom, 2 not shown.
+    void setViewBar(int where) {
+        m_viewBar = where;
+        placeOverlay();
     }
     int selectedFace() const { return m_selectedFace; }  // -1 for none; of several, the last one picked
     // Every selected face: Shift or Ctrl with a click adds one, or takes it out again.
@@ -442,6 +448,7 @@ private:
     std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
     int m_cubeCorner = 0;  // where the view cube stands: 0 bottom left, 1 bottom right, 2 top left, 3 top right, 4 nowhere
+    int m_viewBar = 0;
     int m_cubeHover = -1;  // the side of the view cube under the cursor (0-5), or 6 + its corner
     int m_selectedFace = -1;
     std::vector<int> m_moreFaces;  // the faces selected before it, with Shift or Ctrl

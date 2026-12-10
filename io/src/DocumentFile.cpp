@@ -486,6 +486,13 @@ std::string toJson(const Document& document) {
         }
         root["appearance"] = std::move(look);
     }
+    if (!document.faceColors().empty()) {
+        json colors = json::array();
+        for (const auto& [face, color] : document.faceColors()) {
+            colors.push_back({face, color & 0xFFFFFFu});
+        }
+        root["faceColors"] = std::move(colors);
+    }
     return root.dump(2) + "\n";
 }
 
@@ -633,6 +640,15 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 appearance.color = 0xFF000000u | (look.at("color").get<std::uint32_t>() & 0xFFFFFFu);
             }
             loaded.setAppearance(std::move(appearance));
+        }
+        if (root.contains("faceColors") && root.at("faceColors").is_array()) {
+            std::map<int, std::uint32_t> colors;
+            for (const json& entry : root.at("faceColors")) {
+                if (entry.is_array() && entry.size() == 2 && entry[0].is_number_integer() && entry[1].is_number_integer()) {
+                    colors[entry[0].get<int>()] = 0xFF000000u | (entry[1].get<std::uint32_t>() & 0xFFFFFFu);
+                }
+            }
+            loaded.setFaceColors(std::move(colors));
         }
         loaded.markSaved();
         document = std::move(loaded);

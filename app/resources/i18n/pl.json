@@ -898,5 +898,14 @@
  "Bottom right": "Prawy dolny róg",
  "Top left": "Lewy górny róg",
  "Top right": "Prawy górny róg",
- "Hidden": "Ukryta"
+ "Hidden": "Ukryta",
+ "Faces selected: %1. What should get a colour?": "Wybrane ściany: %1. Co pokolorować?",
+ "The selected faces...": "Wybrane ściany...",
+ "Take their colour away": "Usuń ich kolor",
+ "The whole part...": "Całą część...",
+ "Colour of the selected faces": "Kolor wybranych ścian",
+ "Bar of view buttons:": "Pasek widoków:",
+ "At the top": "Na górze",
+ "At the bottom": "Na dole",
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Gdy jest ukryty, widoki pozostają pod Ctrl+1 do Ctrl+7 i na kostce widoków."
 }

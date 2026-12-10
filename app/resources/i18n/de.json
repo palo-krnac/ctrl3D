@@ -898,5 +898,14 @@
  "Bottom right": "Unten rechts",
  "Top left": "Oben links",
  "Top right": "Oben rechts",
- "Hidden": "Ausgeblendet"
+ "Hidden": "Ausgeblendet",
+ "Faces selected: %1. What should get a colour?": "Ausgewählte Flächen: %1. Was soll eine Farbe bekommen?",
+ "The selected faces...": "Die ausgewählten Flächen...",
+ "Take their colour away": "Ihre Farbe entfernen",
+ "The whole part...": "Das ganze Teil...",
+ "Colour of the selected faces": "Farbe der ausgewählten Flächen",
+ "Bar of view buttons:": "Leiste der Ansichten:",
+ "At the top": "Oben",
+ "At the bottom": "Unten",
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Ausgeblendet bleiben die Ansichten auf Strg+1 bis Strg+7 und am Ansichtswürfel."
 }

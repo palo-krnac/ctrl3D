@@ -196,10 +196,13 @@ void Viewport::buildOverlay() {
 
 void Viewport::placeOverlay() {
     if (m_overlay != nullptr) {
-        m_overlay->move((width() - m_overlay->width()) / 2, 8);
+        // Hidden, it stands outside the picture: its buttons keep their shortcuts that way.
+        const int y = m_viewBar == 2 ? -200 : m_viewBar == 1 ? height() - m_overlay->height() - 8 : 8;
+        m_overlay->move((width() - m_overlay->width()) / 2, y);
     }
     if (m_confirm != nullptr) {
-        m_confirm->move(width() - m_confirm->width() - 10, 8);
+        // With the view cube in the top right corner the tick stands beside it.
+        m_confirm->move(width() - m_confirm->width() - (m_cubeCorner == 3 ? 150 : 10), 8);
     }
 }
 
@@ -3132,7 +3135,7 @@ const float kCubeHalf = 24.0f;
 QPointF Viewport::cubeBase() const {
     const bool right = m_cubeCorner == 1 || m_cubeCorner == 3;
     const bool top = m_cubeCorner == 2 || m_cubeCorner == 3;
-    return QPointF(right ? width() - 70 : 64, top ? (right ? 130 : 70) : height() - 66);
+    return QPointF(right ? width() - 70 : 64, top ? 72 : height() - 66);
 }
 
 // The outline of one side of the view cube on the screen; empty when it faces away.
