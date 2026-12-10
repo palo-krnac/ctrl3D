@@ -1317,7 +1317,42 @@ public:
                     const gp_Pnt foot = line.Location().Translated(
                         gp_Vec(line.Direction()) * gp_Vec(line.Location(), at).Dot(gp_Vec(line.Direction())));
                     info.convex = gp_Vec(foot, at).Dot(out) > 0.0;
-                } else if (surface.GetType() == GeomAbs_Cone) {
+                    // How far round it goes, from its two straight edges rather than from its
+                    // parameters: those of a face that came through a file are only near enough,
+                    // and a wall carried round by a turn that is a hair off no longer lies flat
+                    // with the rest.
+                    {
+                        std::vector<gp_Dir> spokes;
+                        for (TopExp_Explorer edges(info.face, TopAbs_EDGE); edges.More(); edges.Next()) {
+                            BRepAdaptor_Curve curve(TopoDS::Edge(edges.Current()));
+                            if (curve.GetType() != GeomAbs_Line ||
+                                std::abs(curve.Line().Direction().Dot(info.axis.Direction())) < 1.0 - 1e-9) {
+                                continue;
+                            }
+                            const gp_Pnt on = curve.Value(curve.FirstParameter());
+                            const gp_Pnt axisFoot = line.Location().Translated(
+                                gp_Vec(line.Direction()) * gp_Vec(line.Location(), on).Dot(gp_Vec(line.Direction())));
+                            if (axisFoot.Distance(on) < 1e-9) {
+                                continue;
+                            }
+                            const gp_Dir spoke(gp_Vec(axisFoot, on));
+                            bool known = false;
+                            for (const gp_Dir& other : spokes) {
+                                known = known || other.Angle(spoke) < 1e-7;
+                            }
+                            if (!known) {
+                                spokes.push_back(spoke);
+                            }
+                        }
+                        if (spokes.size() == 2) {
+                            const double between = spokes[0].Angle(spokes[1]);
+                            for (const double exact : {between, 2.0 * M_PI - between}) {
+                                if (std::abs(exact - info.turn) < 1e-3) {
+                                    info.turn = exact;
+                                }
+                            }
+                        }
+                    }                } else if (surface.GetType() == GeomAbs_Cone) {
                     const gp_Cone cone = surface.Cone();
                     info.conical = true;
                     info.axis = cone.Axis();
@@ -1460,7 +1495,17 @@ public:
                     one.SetRotation(bend.axis, probeTurn);
                     other.SetRotation(bend.axis, -probeTurn);
                     const gp_Lin onto(from, along);
-                    sign = onto.Distance(probe.Transformed(one)) <= onto.Distance(probe.Transformed(other)) ? 1.0 : -1.0;
+                    const double oneWay = onto.Distance(probe.Transformed(one));
+                    const double otherWay = onto.Distance(probe.Transformed(other));
+                    sign = oneWay <= otherWay ? 1.0 : -1.0;
+                    if (std::abs(oneWay - otherWay) < 1e-6 * (1.0 + bend.radius)) {
+                        // A hem: half a turn either way brings the far edge to the same place. The
+                        // bend's own middle tells the two ways apart.
+                        one.SetRotation(bend.axis, bend.turn / 2.0);
+                        other.SetRotation(bend.axis, -bend.turn / 2.0);
+                        sign = onto.Distance(bend.point.Transformed(one)) <= onto.Distance(bend.point.Transformed(other))
+                                   ? 1.0 : -1.0;
+                    }
                 }
                 gp_Vec out = gp_Vec(bend.axis.Direction()).Crossed(spoke) * -sign;
                 out.Normalize();
@@ -1962,6 +2007,9 @@ public:
             }
             ShapeUpgrade_UnifySameDomain unify(whole, true, true, true);
             unify.SetLinearTolerance(1e-5);
+            // The faces of a body that came through a file are flat to a hair only: carried round
+            // their bends they lie in one plane within the same hair.
+            unify.SetAngularTolerance(1e-5);
             unify.Build();
             whole = unify.Shape();
             TopTools_IndexedMapOfShape sheets;
@@ -2073,7 +2121,14 @@ public:
             unfolded.drawing.outlines.push_back(turned(loopOf(outer), true));
             for (TopExp_Explorer wires(sheet, TopAbs_WIRE); wires.More(); wires.Next()) {
                 if (!wires.Current().IsSame(outer)) {
-                    unfolded.drawing.outlines.push_back(turned(loopOf(TopoDS::Wire(wires.Current())), false));
+                    // An edge left inside the face where two pieces were joined (between two
+                    // openings on a bend, say) is a wire too, but it is no opening: it encloses
+                    // nothing, and drawn it would be a slit to cut.
+                    const core::Loop loop = turned(loopOf(TopoDS::Wire(wires.Current())), false);
+                    if (!loop.isCircle && std::abs(core::area(loop)) < 1e-6) {
+                        continue;
+                    }
+                    unfolded.drawing.outlines.push_back(loop);
                 }
             }
             if (unfolded.drawing.outlines.front().points.size() < 3) {

@@ -112,6 +112,9 @@ struct FlatDrawing {
     // Cuts of the bent part that could not be laid out flat: they cross a
     // bend or are not cut square through a flat face.
     int missed = 0;
+    // Cuts that run into each other: one opening, drawn as the loops that were cut unless the
+    // body itself can be unfolded, which shows its one outline.
+    int joined = 0;
 };
 
 // The unfolded sheet of a section 'width' wide: a rectangle, the flat length

@@ -15013,5 +15013,674 @@
 }
 ]
 ]
+},
+{
+"name": "sw_cut_plate_and_leaning_wall",
+"t": 1,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+120,
+0
+],
+[
+120,
+0,
+120,
+80
+],
+[
+120,
+80,
+0,
+80
+],
+[
+0,
+80,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1
+}
+],
+[
+"edge_flange",
+{
+"a": [
+120,
+0
+],
+"b": [
+120,
+80
+],
+"height": 32,
+"radius": 1,
+"angle": 120
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+97,
+30,
+109,
+30
+],
+[
+109,
+30,
+109,
+40
+],
+[
+109,
+40,
+97,
+40
+],
+[
+97,
+40,
+97,
+30
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 2,
+"through": true
+}
+]
+]
+},
+{
+"name": "sw_hole_both_legs",
+"t": 2,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+160,
+0
+],
+[
+160,
+0,
+160,
+60
+],
+[
+160,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+50,
+0,
+50,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 7,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+110,
+0,
+110,
+60
+]
+]
+}
+],
+[
+"sketched_bend",
+{
+"sketch": 9,
+"angle": 90,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Right",
+"circles": [
+[
+30,
+-25,
+5
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 11,
+"depth": 10,
+"through": true
+}
+]
+]
+},
+{
+"name": "sw_pattern_beside_slit",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 20,
+"radius": 2,
+"position": "material_inside",
+"start": 15
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"circles": [
+[
+20,
+30,
+4
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 3,
+"through": true
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+9
+],
+"direction": [
+1,
+0,
+0
+],
+"count": 4,
+"spacing": 15
+}
+]
+]
+},
+{
+"name": "sw_cuts_touching",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+100,
+0
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+20,
+40,
+20
+],
+[
+40,
+20,
+40,
+28
+],
+[
+40,
+28,
+30,
+28
+],
+[
+30,
+28,
+30,
+20
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 3,
+"through": true
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+20,
+50,
+20
+],
+[
+50,
+20,
+50,
+28
+],
+[
+50,
+28,
+40,
+28
+],
+[
+40,
+28,
+40,
+20
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 10,
+"depth": 3,
+"through": true
+}
+]
+]
+},
+{
+"name": "sw_pattern_overlapping",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+100,
+0
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+20,
+25,
+32,
+25
+],
+[
+32,
+25,
+32,
+29
+],
+[
+32,
+29,
+20,
+29
+],
+[
+20,
+29,
+20,
+25
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 8,
+"depth": 3,
+"through": true
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+9
+],
+"direction": [
+1,
+0,
+0
+],
+"count": 4,
+"spacing": 8
+}
+]
+]
+},
+{
+"name": "sw_cut_over_lip_end",
+"t": 3,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 3
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+60
+],
+"b": [
+0,
+60
+],
+"height": 48,
+"radius": 6
+}
+],
+[
+"edge_flange",
+{
+"parent": 7,
+"height": 23,
+"radius": 6
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+40,
+45.5,
+60,
+45.5
+],
+[
+60,
+45.5,
+60,
+49.5
+],
+[
+60,
+49.5,
+40,
+49.5
+],
+[
+40,
+49.5,
+40,
+45.5
+]
+]
+}
+],
+[
+"cut",
+{
+"sketch": 9,
+"depth": 4,
+"through": true
+}
+]
+]
 }
 ]
