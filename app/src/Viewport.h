@@ -92,7 +92,15 @@ public:
     // Which mouse buttons and keys turn, move and zoom the view, and how fast.
     void setNavigation(const Settings& settings);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
-    int selectedFace() const { return m_selectedFace; }  // -1 for none
+    int selectedFace() const { return m_selectedFace; }  // -1 for none; of several, the last one picked
+    // Every selected face: Shift or Ctrl with a click adds one, or takes it out again.
+    std::vector<int> selectedFaces() const {
+        std::vector<int> all = m_moreFaces;
+        if (m_selectedFace >= 0) {
+            all.push_back(m_selectedFace);
+        }
+        return all;
+    }
     // The point of the model that the last click on a face hit, and the
     // direction from the model towards the eye.
     QVector3D pickedPoint() const { return m_pickedPoint; }
@@ -340,6 +348,7 @@ private:
     struct Uploaded {
         quint64 meshVersion = 0;
         int selectedFace = -2;
+        std::vector<int> moreFaces;
         std::vector<int> markedFaces;
         quint32 markColor = 0;
         bool dark = false;
@@ -423,6 +432,7 @@ private:
     std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
     int m_selectedFace = -1;
+    std::vector<int> m_moreFaces;  // the faces selected before it, with Shift or Ctrl
     std::vector<int> m_selectedEdges;
 
     bool m_planesVisible = true;
