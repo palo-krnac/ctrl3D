@@ -192,7 +192,6 @@
  "The document has unsaved changes. Save them?": "Das Dokument hat nicht gespeicherte Änderungen. Speichern?",
  "Open": "Öffnen",
  "The file %1 could not be opened:\n%2": "Die Datei %1 konnte nicht geöffnet werden:\n%2",
- "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm)": "ctrl3D Teile und Baugruppen (*.ctrl3d *.ctrl3dasm);;ctrl3D Teil (*.ctrl3d);;ctrl3D Baugruppe (*.ctrl3dasm)",
  "Opened: %1": "Geöffnet: %1",
  "Save": "Speichern",
  "The file could not be saved:\n%1": "Die Datei konnte nicht gespeichert werden:\n%1",
@@ -886,5 +885,6 @@
  "Tool:": "Werkzeug:",
  "Width or diameter:": "Breite oder Durchmesser:",
  "Turned by (°):": "Gedreht um (°):",
- "The length of the tool must be more than its width.": "Die Länge des Werkzeugs muss größer sein als seine Breite."
+ "The length of the tool must be more than its width.": "Die Länge des Werkzeugs muss größer sein als seine Breite.",
+ "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D Teile und Baugruppen (*.ctrl3d *.ctrl3dasm);;ctrl3D Teil (*.ctrl3d);;ctrl3D Baugruppe (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)"
 }

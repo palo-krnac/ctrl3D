@@ -993,8 +993,9 @@ std::vector<BendWork> addPlateBend(Flange& flange, const core::Feature& feature,
     }
     const double angle = degrees * pi / 180.0;
     const double straight = (jog - (2.0 * radius + t) * (1.0 - std::cos(angle))) / std::sin(angle);
-    if (straight < -1e-9) {
-        return refuse("the offset is too small for this radius and angle: the two bends alone lift the sheet more");
+    if (straight < 0.01) {
+        // Without a straight piece between them the two bends would run into each other.
+        return refuse("the offset is too small for this radius and angle: the two bends alone lift the sheet as much or more");
     }
     const double allowance = angle * (radius + param(*flange.feature, kParamKFactor, 0.44) * t);
     const Flange before = flange;
@@ -1834,9 +1835,12 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                 const bool nested = source != nullptr && (source->type == core::FeatureType::LinearPattern ||
                                                           source->type == core::FeatureType::CircularPattern ||
                                                           source->type == core::FeatureType::Mirror);
+                // Cuts and holes are laid out again where each instance lies, like pressed shapes.
                 only = only && source != nullptr &&
                        (source->type == core::FeatureType::Form || source->type == core::FeatureType::EdgeFlange ||
                         source->type == core::FeatureType::SketchedBend ||
+                        ((source->type == core::FeatureType::Cut || source->type == core::FeatureType::Hole) &&
+                         param(*source, core::kParamOnFlat, 0.0) == 0.0) ||
                         (nested && pressedOnly(*source, deep + 1)));
             }
             return only;
@@ -1865,13 +1869,14 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                     break;
             }
         }
-        const bool hole = !forms && feature.type == core::FeatureType::Hole;
-        // A pattern or mirror of shapes pressed into the sheet: each of them again where an
-        // instance lies. (Of cuts it is the body that shows them: counted as missed above.)
+        // A pattern or mirror of cuts, holes or shapes pressed into the sheet: each of them again
+        // where an instance lies.
         const bool repeats = feature.type == core::FeatureType::LinearPattern ||
                              feature.type == core::FeatureType::CircularPattern ||
                              feature.type == core::FeatureType::Mirror;
+        const core::Feature& when = feature;  // a copy is made when its pattern is
         const auto layOut = [&](const core::Feature& feature, const core::Transform* copy) {
+        const bool hole = !forms && feature.type == core::FeatureType::Hole;
         // What is pressed into the sheet lies on its face: it reaches no deeper than the sheet.
         const bool through = !forms && param(feature, kParamThrough, 0.0) != 0.0;
         const double depth = forms ? thickness : param(feature, kParamDepth, 0.0);
@@ -1929,6 +1934,7 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                 return moved;
             };
             std::vector<bool> placed(loops.size(), false);
+            std::vector<bool> crossesWall(loops.size(), false);
             if (!flange.section) {
                 // A plate: only a cut square to it goes through it. On a
                 // bent plate that is the flat part the cut was made on: its
@@ -1974,7 +1980,10 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                         if (around.empty()) {
                             continue;
                         }
-                        for (std::size_t mask = 0; mask < (std::size_t{1} << bendsSoFar) && !placed[i]; ++mask) {
+                        // A cut of a given depth is laid out on the first part of the plate it is
+                        // square to; one through everything on every such part (both legs of a U).
+                        for (std::size_t mask = 0; mask < (std::size_t{1} << bendsSoFar) && (through || !placed[i]);
+                             ++mask) {
                             core::Transform where;
                             for (std::size_t k = 0; k < bendsSoFar; ++k) {
                                 if ((mask >> k) & 1U) {
@@ -1984,22 +1993,58 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                             const std::array<double, 3> zero = where.apply({0.0, 0.0, 0.0});
                             const std::array<double, 3> tip = where.apply(up);
                             const std::array<double, 3> across = {tip[0] - zero[0], tip[1] - zero[1], tip[2] - zero[2]};
-                            if (std::abs(std::abs(dot3(cut.normal, across)) - 1.0) > 1e-6) {
-                                continue;  // not square to this part of the plate
-                            }
                             const core::Transform back = where.inverse();
+                            // Whether a point of the flat plate is sheet of this part of it.
+                            const auto onPart = [&](const core::Point2& p) {
+                                bool on = false;
+                                for (const core::Profile& plate : flange.plate) {
+                                    on = on || (core::insideProfile(plate, p) && core::boundaryDistance(plate, p) > 1e-6);
+                                }
+                                for (std::size_t k = 0; k < bendsSoFar && on; ++k) {
+                                    on = sideOf(flange.bends[k], p) == (((mask >> k) & 1U) != 0 ? 1 : -1);
+                                }
+                                return on;
+                            };
+                            if (std::abs(std::abs(dot3(cut.normal, across)) - 1.0) > 1e-6) {
+                                // Not square to this part of the plate. A cut through everything that
+                                // passes it takes a slanted piece out of it: only the body shows that.
+                                if (through && std::abs(dot3(cut.normal, across)) > 1e-6) {
+                                    for (std::size_t k = 0; k < around.size() && !crossesWall[i]; ++k) {
+                                        const core::Point2& a = around[k];
+                                        const core::Point2& b = around[(k + 1) % around.size()];
+                                        for (int step = 0; step < 12 && !crossesWall[i]; ++step) {
+                                            const core::Point2 at{a.x + (b.x - a.x) * step / 12.0, a.y + (b.y - a.y) * step / 12.0};
+                                            const std::array<double, 3> from = back.apply(cut.point(at));
+                                            const std::array<double, 3> ahead = back.apply(add3(cut.point(at), cut.normal, 1.0));
+                                            const std::array<double, 3> way = {ahead[0] - from[0], ahead[1] - from[1],
+                                                                               ahead[2] - from[2]};
+                                            const double climb = dot3(way, up);
+                                            for (const double level : {flange.from, flange.to}) {
+                                                const std::array<double, 3> hit =
+                                                    add3(from, way, (level - flange.frame.height(from)) / climb);
+                                                crossesWall[i] = crossesWall[i] || onPart(flange.frame.project(hit));
+                                            }
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
                             const auto place = [&](const std::array<double, 3>& p) {
                                 return flange.frame.project(back.apply(p));
                             };
                             bool fits = true;
+                            bool some = false;
                             for (const core::Point2& p : core::outline(carried(loops[i], place))) {
                                 for (std::size_t k = 0; k < bendsSoFar && fits; ++k) {
                                     fits = sideOf(flange.bends[k], p) == (((mask >> k) & 1U) != 0 ? 1 : -1);
                                 }
+                                some = some || onPart(p);
                             }
                             if (fits) {
                                 flat.push_back(carried(loops[i], place));
                                 placed[i] = true;
+                            } else if (through && some) {
+                                crossesWall[i] = true;  // partly on this part: it runs into a bend
                             }
                         }
                     }
@@ -2047,11 +2092,85 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
             // it. A cut of a given depth goes into the body from its
             // sketch plane, as when the part is built; if it meets
             // nothing that way, the material is on the other side.
+            // A wall made after the cut is not cut by it.
+            const auto madeLater = [&](core::FeatureId wallId) {
+                bool seen = false;
+                for (const core::Feature& other : document.features()) {
+                    if (other.id == when.id) {
+                        seen = true;
+                    } else if (other.id == wallId) {
+                        return seen;
+                    }
+                }
+                return false;
+            };
             const auto throughWalls = [&](double low, double high) {
                 int count = 0;
                 for (const auto& [wallId, end] : flange.ends) {
-                    (void)wallId;
+                    if (madeLater(wallId)) {
+                        continue;
+                    }
                     if (std::abs(std::abs(dot3(cut.normal, end.up)) - 1.0) > 1e-6) {
+                        // A wall the cut is not square to (one that leans over the plate, say): where
+                        // the cut passes through it, what it takes is not its loop laid flat.
+                        if (low > -1e299 || end.flat < 1e-9) {
+                            continue;
+                        }
+                        const auto seen = [&](const std::array<double, 3>& p) { return cut.project(p); };
+                        core::Loop wall;
+                        for (const double lift : {0.0, thickness}) {
+                            const std::array<double, 3> p = add3(end.p, end.up, lift);
+                            const std::array<double, 3> q = add3(end.q, end.up, lift);
+                            for (const std::array<double, 3>& corner :
+                                 {p, q, add3(q, end.out, -end.flat), add3(p, end.out, -end.flat)}) {
+                                wall.points.push_back(seen(corner));
+                            }
+                        }
+                        // The wall seen along the cut is the hull of its eight corners: two faces, and
+                        // the four sides between them.
+                        const std::array<std::array<int, 4>, 6> faces = {{{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 5, 4},
+                                                                         {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}}};
+                        for (std::size_t i = 0; i < loops.size(); ++i) {
+                            core::Profile hole;
+                            hole.outer = loops[i];
+                            // Points all along an outline, so that two shapes crossing like a plus sign
+                            // are found too.
+                            const auto dense = [](const std::vector<core::Point2>& corners) {
+                                std::vector<core::Point2> all;
+                                for (std::size_t k = 0; k < corners.size(); ++k) {
+                                    const core::Point2& a = corners[k];
+                                    const core::Point2& b = corners[(k + 1) % corners.size()];
+                                    for (int step = 0; step < 12; ++step) {
+                                        all.push_back({a.x + (b.x - a.x) * step / 12.0, a.y + (b.y - a.y) * step / 12.0});
+                                    }
+                                }
+                                return all;
+                            };
+                            const std::vector<core::Point2> around = dense(core::outline(loops[i]));
+                            for (const std::array<int, 4>& face : faces) {
+                                core::Profile side;
+                                for (const int corner : face) {
+                                    side.outer.points.push_back(wall.points[static_cast<std::size_t>(corner)]);
+                                }
+                                double area = 0.0;
+                                for (std::size_t k = 0; k < 4; ++k) {
+                                    const core::Point2& a = side.outer.points[k];
+                                    const core::Point2& b = side.outer.points[(k + 1) % 4];
+                                    area += a.x * b.y - b.x * a.y;
+                                }
+                                if (std::abs(area) < 1e-9) {
+                                    continue;  // seen from its edge
+                                }
+                                bool meets = false;
+                                for (const core::Point2& p : around) {
+                                    meets = meets || (core::insideProfile(side, p) && core::boundaryDistance(side, p) > 1e-6);
+                                }
+                                for (const core::Point2& p : dense(side.outer.points)) {
+                                    meets = meets || (core::insideProfile(hole, p) && core::boundaryDistance(hole, p) > 1e-6);
+                                }
+                                crossesWall[i] = crossesWall[i] || meets;
+                            }
+                        }
                         continue;
                     }
                     const std::array<double, 3> edge = {end.q[0] - end.p[0], end.q[1] - end.p[1],
@@ -2081,6 +2200,21 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                                      p.y >= -end.flat - 1e-6;
                         }
                         if (!inside) {
+                            // Partly on the wall (over its end, a side or its bend): what it takes
+                            // there changes the outline, which the body itself shows.
+                            core::Profile hole;
+                            hole.outer = carried(loops[i], onWall);
+                            bool meets = false;
+                            for (const core::Point2& p : core::outline(hole.outer)) {
+                                meets = meets || (p.x > 1e-6 && p.x < length - 1e-6 && p.y < -1e-6 && p.y > -end.flat + 1e-6);
+                            }
+                            for (int step = 0; step <= 24 && !meets; ++step) {
+                                for (const double back : {0.0, end.flat / 2.0, end.flat}) {
+                                    const core::Point2 at{length * step / 24.0, -back};
+                                    meets = meets || (core::insideProfile(hole, at) && core::boundaryDistance(hole, at) > 1e-6);
+                                }
+                            }
+                            crossesWall[i] = crossesWall[i] || meets;
                             continue;
                         }
                         flat.push_back(carried(loops[i], [&](const std::array<double, 3>& p) {
@@ -2110,11 +2244,13 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                     throughWalls(low + depth, low + 2.0 * depth);
                 }
             }
-            missed += static_cast<int>(std::count(placed.begin(), placed.end(), false));
+            for (std::size_t i = 0; i < loops.size(); ++i) {
+                missed += !placed[i] || crossesWall[i] ? 1 : 0;
+            }
         }
         };
-        if (forms && repeats) {
-            if (after && document.isActive(feature.id)) {
+        if (repeats) {
+            if (after && document.isActive(feature.id) && onlyPressed) {
                 // A pattern repeats what its sources made: a shape itself, or the instances an
                 // earlier pattern made of one, each moved on again.
                 const std::function<void(const core::Feature&, const core::Transform*, int)> repeat =
@@ -2129,7 +2265,11 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                             const bool nested = source->type == core::FeatureType::LinearPattern ||
                                                 source->type == core::FeatureType::CircularPattern ||
                                                 source->type == core::FeatureType::Mirror;
-                            if (source->type != core::FeatureType::Form && (!nested || deep >= 4)) {
+                            const bool wanted = forms ? source->type == core::FeatureType::Form
+                                                      : (source->type == core::FeatureType::Cut ||
+                                                         source->type == core::FeatureType::Hole) &&
+                                                            param(*source, core::kParamOnFlat, 0.0) == 0.0;
+                            if (!wanted && (!nested || deep >= 4)) {
                                 continue;
                             }
                             for (const core::Transform& placement : placements) {
@@ -2147,7 +2287,8 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
             continue;
         }
         if (!after || !document.isActive(feature.id) ||
-            (forms ? feature.type != core::FeatureType::Form : feature.type != core::FeatureType::Cut && !hole)) {
+            (forms ? feature.type != core::FeatureType::Form
+                   : feature.type != core::FeatureType::Cut && feature.type != core::FeatureType::Hole)) {
             continue;
         }
         layOut(feature, nullptr);
@@ -2507,7 +2648,7 @@ std::optional<core::Document> withRepeatedWalls(const core::Document& document) 
 
 }  // namespace
 
-std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor);
+std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor, bool& partial);
 Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt);
 
 BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore,
@@ -3926,9 +4067,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 }
                 if (missed > 0) {
                     // Cuts the plate's own unfolding cannot follow: unfold the bent body instead.
+                    bool partial = false;
                     if (const auto whole = flatOfBody(kernel, bentForUnfolding(kernel, document, feature.id, result.shape),
-                                                      param(*flange->feature, kParamKFactor, 0.44))) {
+                                                      param(*flange->feature, kParamKFactor, 0.44), partial)) {
                         result.shape = *whole;
+                        if (partial) {
+                            fail("a part of the body is not in the flat pattern: it is not sheet of this thickness, or it "
+                             "could not be laid out flat");
+                        }
                         continue;
                     }
                 }
@@ -3992,9 +4138,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 }
             }
             if (missed > 0) {
+                bool partial = false;
                 if (const auto whole = flatOfBody(kernel, bentForUnfolding(kernel, document, feature.id, result.shape),
-                                                  param(*flange->feature, kParamKFactor, 0.44))) {
+                                                  param(*flange->feature, kParamKFactor, 0.44), partial)) {
                     result.shape = *whole;
+                    if (partial) {
+                        fail("a part of the body is not in the flat pattern: it is not sheet of this thickness, or it "
+                         "could not be laid out flat");
+                    }
                     continue;
                 }
             }
@@ -4499,6 +4650,20 @@ bool crossesItself(const core::Loop& loop) {
                 ((t3 > eps && t4 < -eps) || (t3 < -eps && t4 > eps))) {
                 return true;
             }
+            // Two sides on one line, running the same way and sharing a piece of it: the sheet
+            // lies on the same side of both, so it lies there twice. (Running opposite ways they
+            // are two pieces that only touch, as walls closed on each other do.)
+            const double along = (b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y);
+            if (std::abs(t1) <= eps && std::abs(t2) <= eps && along > 0.0) {
+                const double length = std::hypot(b.x - a.x, b.y - a.y);
+                if (length > 1e-9) {
+                    const double from = ((c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)) / length;
+                    const double to = ((d.x - a.x) * (b.x - a.x) + (d.y - a.y) * (b.y - a.y)) / length;
+                    if (std::min(length, to) - std::max(0.0, from) > 1e-6) {
+                        return true;
+                    }
+                }
+            }
         }
     }
     return false;
@@ -4556,8 +4721,40 @@ Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::Fea
     return pressed ? buildModel(kernel, bent).shape : asBuilt;
 }
 
-std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor) {
+// Whether a sheet the kernel unfolded from a body holds what the body does. The flat sheet has
+// the bent one's material but for what the bends take: along each bend line the bent sheet has
+// angle x (radius + t/2) of length where the flat one has angle x (radius + K t). A body
+// unfolded wrongly shows in that sum: with more than the body holds (a piece laid out twice) it
+// is not to be used at all; with less ('less': a boss beside the sheet, a piece the kernel
+// could not lay out) it is the sheet without that part.
+bool unfoldingHolds(Kernel& kernel, const Shape& bent, const core::FlatDrawing& drawing, double thickness,
+                    double kFactor, bool* less = nullptr) {
+    if (!kernel.isExact() || drawing.outlines.empty()) {
+        return true;
+    }
+    double inBends = 0.0;
+    for (std::size_t i = 0; i < drawing.bendLines.size() && i < drawing.bends.size(); ++i) {
+        const double length = std::hypot(drawing.bendLines[i][1].x - drawing.bendLines[i][0].x,
+                                         drawing.bendLines[i][1].y - drawing.bendLines[i][0].y);
+        inBends += drawing.bends[i].angle * 3.14159265358979323846 / 180.0 * length * thickness * thickness *
+                   (0.5 - kFactor);
+    }
+    double flat = std::abs(core::area(drawing.outlines.front()));
+    for (std::size_t i = 1; i < drawing.outlines.size(); ++i) {
+        flat -= std::abs(core::area(drawing.outlines[i]));
+    }
+    flat *= thickness;
+    const double whole = kernel.volume(bent);
+    const double slack = 0.01 * whole + 0.5 * std::abs(inBends) + 1e-3;
+    if (less != nullptr) {
+        *less = flat < whole - inBends - slack;
+    }
+    return flat < whole - inBends + slack;
+}
+
+std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor, bool& partial) {
     std::string reason;
+    partial = false;
     const auto unfolded = kernel.unfoldSheet(bent, kFactor, reason);
     if (!unfolded || unfolded->drawing.overlapping || unfolded->drawing.outlines.empty()) {
         return std::nullopt;
@@ -4566,7 +4763,13 @@ std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFacto
     profile.outer = unfolded->drawing.outlines.front();
     profile.holes.assign(unfolded->drawing.outlines.begin() + 1, unfolded->drawing.outlines.end());
     const Shape flat = kernel.extrude({profile}, unfolded->frame, -unfolded->thickness, 0.0);
-    return flat.isNull() ? std::nullopt : std::optional<Shape>(flat);
+    if (flat.isNull()) {
+        return std::nullopt;
+    }
+    if (!unfoldingHolds(kernel, bent, unfolded->drawing, unfolded->thickness, kFactor, &partial)) {
+        return std::nullopt;
+    }
+    return flat;
 }
 
 std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::map<std::string, double>& params) {
@@ -5069,6 +5272,7 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
                 }
                 drawing.outlines.insert(drawing.outlines.end(), profile.holes.begin(), profile.holes.end());
             }
+            std::vector<core::Loop> cutsDrawn;
             for (const core::Loop& cut : cutsOnFlat(document, made, 0, asDrawn, drawing.missed)) {
                 // A hole lies in the sheet. A cut that misses the sheet is nothing to cut; one that
                 // runs over its edge changes the outline, which only the body itself shows.
@@ -5114,12 +5318,63 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
                 if (within < round.size()) {
                     ++drawing.missed;
                 }
+                // Two cuts that run into each other are one opening: the body shows its outline.
+                bool meetsEarlier = false;
+                core::Profile now;
+                now.outer = cut;
+                std::vector<core::Loop> openings = cutsDrawn;
+                for (const core::Profile& profile : made.flat) {
+                    openings.insert(openings.end(), profile.holes.begin(), profile.holes.end());
+                }
+                // Points all along both outlines: loops that overlap, or only touch, are one opening.
+                const auto along = [](const core::Loop& loop) {
+                    const std::vector<core::Point2> corners = core::outline(loop);
+                    std::vector<core::Point2> all;
+                    for (std::size_t k = 0; k < corners.size(); ++k) {
+                        const core::Point2& a = corners[k];
+                        const core::Point2& b = corners[(k + 1) % corners.size()];
+                        for (int step = 0; step < 12; ++step) {
+                            all.push_back({a.x + (b.x - a.x) * step / 12.0, a.y + (b.y - a.y) * step / 12.0});
+                        }
+                    }
+                    return all;
+                };
+                const std::vector<core::Point2> mine = along(cut);
+                for (const core::Loop& earlier : openings) {
+                    core::Profile then;
+                    then.outer = earlier;
+                    for (const core::Point2& p : mine) {
+                        meetsEarlier = meetsEarlier || core::insideProfile(then, p) || core::boundaryDistance(then, p) < 1e-6;
+                    }
+                    for (const core::Point2& p : along(earlier)) {
+                        meetsEarlier = meetsEarlier || core::insideProfile(now, p) || core::boundaryDistance(now, p) < 1e-6;
+                    }
+                }
+                drawing.joined += meetsEarlier ? 1 : 0;
+                cutsDrawn.push_back(cut);
                 drawing.outlines.push_back(cut);
             }
             int unplaced = 0;
             drawing.forms = cutsOnFlat(document, made, 0, asDrawn, unplaced, true);
             drawing.forms.insert(drawing.forms.end(), made.pressed.begin(), made.pressed.end());
-            drawing.overlapping = !drawing.outlines.empty() && crossesItself(drawing.outlines.front());
+            // The outline, and each opening: tabs bent out of a window that are longer than the
+            // window has room for lie over each other in its outline.
+            drawing.overlapping = false;
+            for (const core::Loop& loop : drawing.outlines) {
+                drawing.overlapping = drawing.overlapping || (!loop.isCircle && crossesItself(loop));
+            }
+            // Tabs that fill their window from both sides and more turn its outline inside out:
+            // what is left of the opening then runs the other way round.
+            for (std::size_t n = 0; n < profiles.size() && n < made.flat.size(); ++n) {
+                for (std::size_t h = 0; h < profiles[n].holes.size() && h < made.flat[n].holes.size(); ++h) {
+                    if (profiles[n].holes.size() != made.flat[n].holes.size()) {
+                        break;
+                    }
+                    const double before = core::area(profiles[n].holes[h]);
+                    const double after = core::area(made.flat[n].holes[h]);
+                    drawing.overlapping = drawing.overlapping || (before * after < 0.0 && std::abs(after) > 1e-9);
+                }
+            }
             return drawing;
         }
         core::SheetParams sheet;
@@ -5328,7 +5583,7 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
         sheet.drawing = std::move(*drawing);
         sheet.frame = frame ? *frame : core::SketchFrame{};
         sheet.ownSheet = true;
-        if ((sheet.drawing.missed > 0 || fromBody) && kernel.isExact()) {
+        if ((sheet.drawing.missed > 0 || sheet.drawing.joined > 0 || fromBody) && kernel.isExact()) {
             // Cuts its own unfolding cannot follow (they cross a bend): the bent body unfolded instead.
             double kFactor = 0.44, ownThickness = 0.0;
             for (const core::Feature& feature : document.features()) {
@@ -5350,6 +5605,12 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
             // A sheet rolled round (a half pipe, say) looks to the kernel like a thick plate seen
             // from its end: that is not this sheet unfolded.
             trusted = trusted && (ownThickness <= 0.0 || std::abs(unfolded->thickness - ownThickness) < 1e-3);
+            trusted = trusted && unfoldingHolds(kernel, bent, unfolded->drawing, unfolded->thickness, kFactor);
+            // Asked only to draw cuts that run into each other as one opening: not at the price
+            // of a part of the sheet.
+            if (trusted && sheet.drawing.missed == 0 && !fromBody) {
+                trusted = allUnfolded(kernel, bent, *unfolded, kFactor);
+            }
             if (trusted && unfolded->drawing.bendLines.size() == sheet.drawing.bendLines.size()) {
                 const std::vector<double> own = bendSpacing(sheet.drawing), other = bendSpacing(unfolded->drawing);
                 for (std::size_t i = 0; i < own.size() && trusted; ++i) {
@@ -5366,7 +5627,7 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
                     trusted = false;
                 }
             }
-            if (!trusted && sheet.drawing.missed == 0) {
+            if (!trusted && sheet.drawing.missed == 0 && fromBody) {
                 sheet.drawing.missed = 1;  // asked for the body's unfolding, which cannot be had
             }
             if (trusted && !unfolded->drawing.overlapping) {

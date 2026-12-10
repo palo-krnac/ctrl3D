@@ -192,7 +192,6 @@
  "The document has unsaved changes. Save them?": "A dokumentumban nem mentett módosítások vannak. Menti őket?",
  "Open": "Megnyitás",
  "The file %1 could not be opened:\n%2": "A(z) %1 fájl nem nyitható meg:\n%2",
- "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm)": "ctrl3D alkatrészek és összeállítások (*.ctrl3d *.ctrl3dasm);;ctrl3D alkatrész (*.ctrl3d);;ctrl3D összeállítás (*.ctrl3dasm)",
  "Opened: %1": "Megnyitva: %1",
  "Save": "Mentés",
  "The file could not be saved:\n%1": "A fájl nem menthető:\n%1",
@@ -886,5 +885,6 @@
  "Tool:": "Szerszám:",
  "Width or diameter:": "Szélesség vagy átmérő:",
  "Turned by (°):": "Elforgatás (°):",
- "The length of the tool must be more than its width.": "A szerszám hosszának nagyobbnak kell lennie a szélességénél."
+ "The length of the tool must be more than its width.": "A szerszám hosszának nagyobbnak kell lennie a szélességénél.",
+ "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D alkatrészek és összeállítások (*.ctrl3d *.ctrl3dasm);;ctrl3D alkatrész (*.ctrl3d);;ctrl3D összeállítás (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)"
 }
