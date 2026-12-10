@@ -201,7 +201,7 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 Čo plechy zatiaľ nevedia: stenu na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary cez stranu, na ktorej už stojí stena (platňu treba ohnúť najprv a stenu pridať potom); steny a výrezy na zvalcovanej časti plechu. Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví. Prekrytie oznámi aj pri jazýčkoch z okna, ktoré sú dlhšie, než má okno miesta.
 
-**Kontrola plechov** (pre vývoj): `python3 tools/checks/sheet_volume_check.py tools/checks/sheet_parts.json` prejde 170 pripravených dielov, `python3 tools/checks/sheet_sweep.py [semienko] [počet]` vygeneruje stovky ďalších (každý parameter steny zvlášť a náhodné kombinácie) a každý overí viacerými nezávislými spôsobmi: objem rozvinu proti ploche DXF, rozvin z prvkov proti rozvinu telesa, vzorec, objem ohybov, uloženie a otvorenie, späť a znova, potlačenie prvkov, zmena hrúbky a cesta cez STEP.
+**Kontrola plechov** (pre vývoj): `python3 tools/checks/sheet_volume_check.py tools/checks/sheet_parts.json` prejde 173 pripravených dielov, `python3 tools/checks/sheet_sweep.py [semienko] [počet]` vygeneruje stovky ďalších (každý parameter steny zvlášť a náhodné kombinácie) a každý overí viacerými nezávislými spôsobmi: objem rozvinu proti ploche DXF, rozvin z prvkov proti rozvinu telesa, vzorec, objem ohybov, uloženie a otvorenie, späť a znova, potlačenie prvkov, zmena hrúbky a cesta cez STEP.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 

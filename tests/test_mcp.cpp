@@ -904,3 +904,55 @@ TEST_CASE("sheet metal through the server: tabs too long for their window are re
         CHECK(written["overlapping"].get<bool>() == (height > 15.0));
     }
 }
+
+TEST_CASE("sheet metal through the server: touching corners and mitred hems survive a STEP file") {
+    // Walls that meet in a corner touch along a sharp edge, which is no bend; hems mitred into a
+    // corner stand a hair apart so that they stay two pieces.
+    for (const bool hems : {false, true}) {
+        Server server;
+        const json plate = plateOf(server, hems ? 1.0 : 3.0);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const std::vector<std::pair<json, json>> sides = {
+            {{0, 0}, {100, 0}}, {{100, 0}, {100, 60}}, {{100, 60}, {0, 60}}, {{0, 60}, {0, 0}}};
+        for (std::size_t i = 0; i < (hems ? 4u : 3u); ++i) {
+            json wall = {{"a", sides[i].first}, {"b", sides[i].second}};
+            if (hems) {
+                wall.update({{"height", 10.0}, {"radius", 0.5}, {"angle", 180.0}});
+            } else {
+                wall.update({{"height", 24.0}, {"radius", 3.0}, {"position", "material_outside"}});
+            }
+            REQUIRE(call(server, "edge_flange", wall)["model"]["errors"].empty());
+        }
+        const double own = flatVolume(server);
+        const std::string step = tempFile(hems ? "ctrl3d_hems_test.step" : "ctrl3d_box_test.step");
+        const std::string path = tempFile("ctrl3d_step2_test.dxf");
+        call(server, "export_step", {{"path", step}});
+        call(server, "new_document");
+        call(server, "import_step", {{"path", step}});
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CAPTURE(hems);
+        CHECK_FALSE(written["partial"].get<bool>());
+        CHECK_FALSE(written["overlapping"].get<bool>());
+        CHECK(written["bends"] == (hems ? 4 : 3));
+        CHECK(flatVolume(server) == Catch::Approx(own).epsilon(1e-4));
+        std::filesystem::remove(step);
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_CASE("sheet metal through the server: a flush wall beside one that stands outside is made") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 20.0}, {"radius", 2.0}});
+    const json flush = call(server, "edge_flange", {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 20.0}, {"radius", 2.0},
+                                                    {"position", "material_inside"}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    REQUIRE(flush["model"]["errors"].empty());
+    // It starts a sheet's thickness from the corner: its bend is 58 long, the other's 100.
+    const double bent = flush["model"]["volume"].get<double>();
+    CHECK(bent - flatVolume(server) == Catch::Approx(3.14159265358979 / 2.0 * 158.0 * 4.0 * 0.06).margin(0.05));
+}

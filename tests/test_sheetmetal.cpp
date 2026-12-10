@@ -1209,10 +1209,21 @@ TEST_CASE("Walls set flush with the sides keep the part as long as the plate", "
             CHECK(kernel->volume(result.shape) == Approx(area(drawing->outlines[0]) * 2.0).epsilon(1e-3));
         }
     }
-    // A flush wall next to one that stands outside up to the corner would cut the plate from under it.
-    if (kernel->isExact()) {
-        CHECK(ctrl3d::geom::buildModel(*kernel, with(0.0, 1.0)).errors.size() == 1);
-        CHECK(ctrl3d::geom::buildModel(*kernel, with(1.0, 0.0)).errors.empty());
+    // A flush wall next to one that stands outside up to the corner would cut the plate from under
+    // it: it starts a sheet's thickness from the corner instead, and that strip carries the other.
+    {
+        const Document mixed = with(0.0, 1.0);
+        const auto drawing = ctrl3d::geom::flatPatternOf(mixed);
+        REQUIRE(drawing);
+        CHECK_FALSE(drawing->overlapping);
+        CHECK(drawing->rips.size() == 1);
+        if (kernel->isExact()) {
+            const auto result = ctrl3d::geom::buildModel(*kernel, mixed);
+            CHECK(result.errors.empty());
+            // At a K-factor of a half the bent part has exactly what the flat sheet has.
+            CHECK(kernel->volume(result.shape) == Approx(area(drawing->outlines[0]) * 2.0).epsilon(1e-4));
+            CHECK(ctrl3d::geom::buildModel(*kernel, with(1.0, 0.0)).errors.empty());
+        }
     }
 }
 
@@ -2442,9 +2453,14 @@ TEST_CASE("Hems that meet in an outer corner are mitred so that they do not lie 
             CHECK(fix.hem);
             doc.setParams(fix.wall, fix.params);
         }
-        // Mitres only: a hem needs no gap at the corner.
-        CHECK(params.count("start") == 0);
-        CHECK(params.count("end") == 0);
+        // Mitres, and a hair of a gap where it meets an earlier hem: lying edge to edge the two
+        // would be one piece in the body.
+        for (const char* key : {"start", "end"}) {
+            if (params.count(key) != 0) {
+                CHECK(params.at(key) == Approx(0.1));
+            }
+        }
+        CHECK(params.count("start") + params.count("end") == fixes.size());
         Feature hem;
         hem.type = FeatureType::EdgeFlange;
         hem.params = params;

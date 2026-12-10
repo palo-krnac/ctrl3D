@@ -15682,5 +15682,297 @@
 }
 ]
 ]
+},
+{
+"name": "mc_flush_beside_outside",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+100,
+0
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 20,
+"radius": 2,
+"position": "material_inside"
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+60
+],
+"b": [
+0,
+60
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+60
+],
+"b": [
+0,
+0
+],
+"height": 20,
+"radius": 2,
+"position": "material_outside"
+}
+]
+]
+},
+{
+"name": "mc_flush_beside_outside_down",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+100,
+0
+],
+"height": 20,
+"radius": 2,
+"down": true
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 20,
+"radius": 2,
+"position": "material_inside",
+"relief": 2
+}
+]
+]
+},
+{
+"name": "mc_four_hems_mitred",
+"t": 1,
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 1
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+100,
+0
+],
+"height": 10,
+"radius": 0.5,
+"angle": 180
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+0
+],
+"b": [
+100,
+60
+],
+"height": 10,
+"radius": 0.5,
+"angle": 180
+}
+],
+[
+"edge_flange",
+{
+"a": [
+100,
+60
+],
+"b": [
+0,
+60
+],
+"height": 10,
+"radius": 0.5,
+"angle": 180
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+60
+],
+"b": [
+0,
+0
+],
+"height": 10,
+"radius": 0.5,
+"angle": 180
+}
+]
+]
 }
 ]
