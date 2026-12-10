@@ -295,6 +295,10 @@ private:
     void drawPreview(QPainter& painter);
     void drawSelectedEdges(QPainter& painter) const;
     void drawTriad(QPainter& painter) const;
+    QPolygonF cubeSide(int side) const;
+    int cubeSideAt(const QPointF& pos) const;
+    std::optional<QPointF> cubeCorner(int corner) const;
+    int cubeCornerAt(const QPointF& pos) const;
 
     ctrl3d::geom::Mesh m_mesh;
     ctrl3d::view::Frame m_frame;
@@ -431,6 +435,7 @@ private:
     Drag m_drag;
     std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
+    int m_cubeHover = -1;  // the side of the view cube under the cursor (0-5), or 6 + its corner
     int m_selectedFace = -1;
     std::vector<int> m_moreFaces;  // the faces selected before it, with Shift or Ctrl
     std::vector<int> m_selectedEdges;
