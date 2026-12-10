@@ -3111,22 +3111,124 @@ void Viewport::drawSelectedEdges(QPainter& painter) const {
     }
 }
 
+// The view cube in the corner: a small cube that turns with the model, each side named for
+// the view it gives. A click on a side shows that view. The axes start at its far corner.
+namespace {
+struct CubeSide {
+    QVector3D normal;
+    const char* label;
+    Viewport::StandardView view;
+};
+const CubeSide kCubeSides[] = {{{0, 0, 1}, QT_TRANSLATE_NOOP("Viewport", "Front"), Viewport::StandardView::Front},
+                               {{0, 0, -1}, QT_TRANSLATE_NOOP("Viewport", "Back"), Viewport::StandardView::Back},
+                               {{-1, 0, 0}, QT_TRANSLATE_NOOP("Viewport", "Left"), Viewport::StandardView::Left},
+                               {{1, 0, 0}, QT_TRANSLATE_NOOP("Viewport", "Right"), Viewport::StandardView::Right},
+                               {{0, 1, 0}, QT_TRANSLATE_NOOP("Viewport", "Top"), Viewport::StandardView::Top},
+                               {{0, -1, 0}, QT_TRANSLATE_NOOP("Viewport", "Bottom"), Viewport::StandardView::Bottom}};
+const float kCubeHalf = 24.0f;
+}  // namespace
+
+// The outline of one side of the view cube on the screen; empty when it faces away.
+QPolygonF Viewport::cubeSide(int side) const {
+    const QPointF base(64, height() - 66);
+    const QVector3D n = kCubeSides[side].normal;
+    if (m_rotation.rotatedVector(n).z() <= 0.02f) {
+        return {};
+    }
+    // Two directions in the side, square to its normal.
+    const QVector3D u = std::abs(n.y()) > 0.5f ? QVector3D(1, 0, 0) : QVector3D(0, 1, 0);
+    const QVector3D w = QVector3D::crossProduct(n, u);
+    QPolygonF outline;
+    for (const auto& [a, b] : {std::pair{-1.0f, -1.0f}, std::pair{1.0f, -1.0f}, std::pair{1.0f, 1.0f}, std::pair{-1.0f, 1.0f}}) {
+        const QVector3D v = m_rotation.rotatedVector((n + u * a + w * b) * kCubeHalf);
+        outline << base + QPointF(v.x(), -v.y());
+    }
+    return outline;
+}
+
+// Which side of the view cube is under a point: its index, or -1.
+int Viewport::cubeSideAt(const QPointF& pos) const {
+    for (int side = 0; side < 6; ++side) {
+        const QPolygonF outline = cubeSide(side);
+        if (!outline.isEmpty() && outline.containsPoint(pos, Qt::OddEvenFill)) {
+            return side;
+        }
+    }
+    return -1;
+}
+
+// A corner of the view cube (0-7: bit 0 is +X, bit 1 +Y, bit 2 +Z) on the screen, when it can be seen.
+std::optional<QPointF> Viewport::cubeCorner(int corner) const {
+    const QVector3D at((corner & 1) != 0 ? 1.0f : -1.0f, (corner & 2) != 0 ? 1.0f : -1.0f, (corner & 4) != 0 ? 1.0f : -1.0f);
+    // Seen when one of the three sides that meet in it is.
+    bool seen = false;
+    for (const QVector3D& normal : {QVector3D(at.x(), 0, 0), QVector3D(0, at.y(), 0), QVector3D(0, 0, at.z())}) {
+        seen = seen || m_rotation.rotatedVector(normal).z() > 0.02f;
+    }
+    if (!seen) {
+        return std::nullopt;
+    }
+    const QVector3D v = m_rotation.rotatedVector(at * kCubeHalf);
+    return QPointF(64, height() - 66) + QPointF(v.x(), -v.y());
+}
+
+int Viewport::cubeCornerAt(const QPointF& pos) const {
+    for (int corner = 0; corner < 8; ++corner) {
+        const auto at = cubeCorner(corner);
+        if (at && std::hypot(at->x() - pos.x(), at->y() - pos.y()) < 7.0) {
+            return corner;
+        }
+    }
+    return -1;
+}
+
 void Viewport::drawTriad(QPainter& painter) const {
-    const QPointF base(48, height() - 48);
-    const float length = 30.0f;
+    const QPointF base(64, height() - 66);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    // The axes, from the corner where all three are least: drawn first, the cube covers their start.
     const struct {
         QVector3D axis;
         const char* label;
     } axes[] = {{{1, 0, 0}, "X"}, {{0, 1, 0}, "Y"}, {{0, 0, 1}, "Z"}};
-
+    const QVector3D corner = m_rotation.rotatedVector(QVector3D(-1, -1, -1) * kCubeHalf);
+    const QPointF from = base + QPointF(corner.x(), -corner.y());
     painter.setPen(QPen(Theme::foreground(), 1.5));
     for (const auto& item : axes) {
         const QVector3D v = m_rotation.rotatedVector(item.axis);
-        const QPointF tip = base + QPointF(v.x() * length, -v.y() * length);
-        painter.drawLine(base, tip);
-        painter.drawText(tip + QPointF(v.x() * 8 - 4, -v.y() * 8 + 4),
-                         QString::fromLatin1(item.label));
+        const float length = 2.0f * kCubeHalf + 14.0f;
+        const QPointF tip = from + QPointF(v.x() * length, -v.y() * length);
+        painter.drawLine(from, tip);
+        painter.drawText(tip + QPointF(v.x() * 8 - 4, -v.y() * 8 + 4), QString::fromLatin1(item.label));
     }
+    QFont font = painter.font();
+    font.setPointSizeF(7.5);
+    painter.setFont(font);
+    for (int side = 0; side < 6; ++side) {
+        const QPolygonF outline = cubeSide(side);
+        if (outline.isEmpty()) {
+            continue;
+        }
+        QColor fill = side == m_cubeHover ? kSelectionColor : Theme::panel();
+        fill.setAlpha(side == m_cubeHover ? 200 : 235);
+        painter.setPen(QPen(Theme::foreground(), 1.0));
+        painter.setBrush(fill);
+        painter.drawPolygon(outline);
+        // Its name, where the side is turned towards the viewer enough to read it.
+        if (m_rotation.rotatedVector(kCubeSides[side].normal).z() > 0.45f) {
+            const QRectF box = outline.boundingRect();
+            painter.drawText(box, Qt::AlignCenter, tr(kCubeSides[side].label));
+        }
+    }
+    // Its corners: a click on one looks at the model from that corner.
+    for (int corner = 0; corner < 8; ++corner) {
+        if (const auto at = cubeCorner(corner)) {
+            painter.setPen(QPen(Theme::foreground(), 1.0));
+            painter.setBrush(corner + 6 == m_cubeHover ? QColor(kSelectionColor) : Theme::panel());
+            painter.drawEllipse(*at, 3.5, 3.5);
+        }
+    }
+    painter.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -3225,6 +3327,24 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     emit pressed();
     if (event->button() == Qt::LeftButton) {
         m_pressPosition = event->position();
+        // A side of the view cube: that view.
+        const int corner = cubeCornerAt(event->position());
+        if (corner >= 0) {
+            // From that corner, upright: turned about the vertical towards it, then tipped.
+            const float sx = (corner & 1) != 0 ? 1.0f : -1.0f, sy = (corner & 2) != 0 ? 1.0f : -1.0f;
+            const float sz = (corner & 4) != 0 ? 1.0f : -1.0f;
+            const float yaw = -std::atan2(sx, sz) * 180.0f / 3.14159265f;
+            m_rotation = QQuaternion::fromAxisAndAngle(1, 0, 0, 35.264f * sy) * QQuaternion::fromAxisAndAngle(0, 1, 0, yaw);
+            zoomToFit();
+            invalidate();
+            return;
+        }
+        const int side = cubeSideAt(event->position());
+        if (side >= 0) {
+            setStandardView(kCubeSides[side].view);
+            zoomToFit();
+            return;
+        }
     }
 
     if (event->button() == Qt::LeftButton) {
@@ -3264,6 +3384,14 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
     const QPointF delta = event->position() - m_lastMouse;
     m_lastMouse = event->position();
+    if (event->buttons() == Qt::NoButton) {
+        const int corner = cubeCornerAt(event->position());
+        const int side = corner >= 0 ? corner + 6 : cubeSideAt(event->position());
+        if (side != m_cubeHover) {
+            m_cubeHover = side;
+            invalidate();
+        }
+    }
 
     if (m_modelDrag && !m_inSketch && event->buttons().testFlag(Qt::LeftButton)) {
         const QPointF moved = event->position() - m_modelDragStart;
