@@ -888,5 +888,7 @@
  "The length of the tool must be more than its width.": "Długość narzędzia musi być większa od jego szerokości.",
  "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D części i złożenia (*.ctrl3d *.ctrl3dasm);;ctrl3D część (*.ctrl3d);;ctrl3D złożenie (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)",
  "Bridge": "Mostek",
- "Bridge: a strip raised between two cuts along the long sides": "Mostek: pasek uniesiony między dwoma cięciami wzdłuż długich boków"
+ "Bridge: a strip raised between two cuts along the long sides": "Mostek: pasek uniesiony między dwoma cięciami wzdłuż długich boków",
+ "Across the sketch (to the right as it was drawn)": "Wzdłuż szkicu poziomo (w prawo, jak narysowano)",
+ "Up the sketch (upwards as it was drawn)": "Wzdłuż szkicu pionowo (w górę, jak narysowano)"
 }

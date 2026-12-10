@@ -888,5 +888,7 @@
  "The length of the tool must be more than its width.": "Délka nástroje musí být větší než jeho šířka.",
  "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D díly a sestavy (*.ctrl3d *.ctrl3dasm);;ctrl3D díl (*.ctrl3d);;ctrl3D sestava (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)",
  "Bridge": "Můstek",
- "Bridge: a strip raised between two cuts along the long sides": "Můstek: pásek zvednutý mezi dvěma řezy podél dlouhých stran"
+ "Bridge: a strip raised between two cuts along the long sides": "Můstek: pásek zvednutý mezi dvěma řezy podél dlouhých stran",
+ "Across the sketch (to the right as it was drawn)": "Po skice vodorovně (doprava, jak byla nakreslena)",
+ "Up the sketch (upwards as it was drawn)": "Po skice svisle (nahoru, jak byla nakreslena)"
 }
