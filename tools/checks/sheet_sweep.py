@@ -338,11 +338,8 @@ def check(part):
             if bool(em.get("errors"))!=bool(fm.get("errors")) or (not fm.get("errors") and abs(em.get("volume",0)-fm.get("volume",0))>1e-6*max(V,1)):
                 out["bad"].append("edit thickness %g: edited %.3f %s, built fresh %.3f %s"%(t2,em.get("volume",0),str(em.get("errors"))[:60],fm.get("volume",0),str(fm.get("errors"))[:60]))
         # The bent body through a STEP file, unfolded as a foreign part: the same sheet.
-        # (Not where two hems meet on a mitre or a wall is run on to its neighbour: touching
-        # pieces are one face in the file, and nobody can tell them apart again.)
-        touching=sum(1 for tool,a in steps if tool=="edge_flange" and a.get("angle")==180)>1 or any(a.get("close_corners") for tool,a in steps)
         f5="/tmp/sweep_%s.step"%name
-        if ex2.get("fromBody") and not ex2.get("partial") and not ex.get("overlapping") and not out.get("joinedLoops") and not ex.get("forms") and part.get("kind") not in("rolled","k") and ex.get("bends") and not touching:
+        if ex2.get("fromBody") and not ex2.get("partial") and not ex.get("overlapping") and not out.get("joinedLoops") and not ex.get("forms") and part.get("kind") not in("rolled","k") and ex.get("bends"):
             call("export_step",{"path":f5}); p3,call3=session(); call3("import_step",{"path":f5})
             f6="/tmp/sweep_%s_step.dxf"%name; ex6=call3("export_flat_pattern",{"path":f6}); p3.kill()
             if "text" in ex6: out["bad"].append("step: "+ex6["text"][:100])
