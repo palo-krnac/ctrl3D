@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- A wall that digs into the sheet even by a few hundredths of a cubic millimetre is told ("the wall runs into the sheet"); before, so small a collision passed unnoticed on a large part.
 - A cut drawn on the flat sheet is made in the bent part wherever it lies: across the bends of walls and across bends made along a line, on a sheet drawn from its edge, over the edges of the sheet (a notch), on walls with mitred ends, and with islands left standing in it. Before, such a cut stayed in the flat pattern only.
 - A jog steeper than upright (and any bend made next to one that folds the sheet back over it) no longer tears the part in two: the bend takes what hangs on its side instead of slicing straight through everything above and below its line.
 - A wall set into the plate takes its bend out of the plate: what is drawn there on the flat sheet is now cut in the bend, not beside it.
