@@ -1007,14 +1007,28 @@ TEST_CASE("sheet metal through the server: cuts drawn on the flat sheet stay whe
     const json written = call(server, "export_flat_pattern", {{"path", path}});
     std::filesystem::remove(path);
     CHECK(written["outlines"] == 7);
-    // One drawn across a bend cannot be carried over, and says so.
+    // One drawn across a bend is cut in the plate, round the bend and in the wall.
     call(server, "flat_pattern", {{"flat", true}});
-    const json across = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{70, -3, 3}}}});
+    const double flatBefore = call(server, "get_model")["volume"].get<double>();
+    const json across = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(64, -12, 12, 20)}});
     call(server, "cut", {{"sketch", across["id"]}, {"depth", 5.0}, {"through", true}});
+    const double flatTaken = flatBefore - call(server, "get_model")["volume"].get<double>();
+    CHECK(flatTaken == Catch::Approx(12.0 * 20.0 * 2.0).epsilon(1e-6));
+    call(server, "flat_pattern", {{"flat", false}});
+    const json carried = call(server, "get_model");
+    CHECK(carried["errors"].empty());
+    // The bent part loses what the flat one does, and a little more where the cut lies in the
+    // bend: its middle line is longer than its neutral line by a factor of 3 / 2.88.
+    const double inBend = 12.0 * (pi / 2.0 * 2.88) * 2.0;
+    CHECK((bent - taken) - carried["volume"].get<double>() == Catch::Approx(flatTaken + inBend * (3.0 / 2.88 - 1.0)).epsilon(2e-3));
+    // One drawn beside the sheet has nowhere to go, and says so.
+    call(server, "flat_pattern", {{"flat", true}});
+    const json beside = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50, -32.6, 3}}}});
+    rpc(server, "tools/call", {{"name", "cut"}, {"arguments", {{"sketch", beside["id"]}, {"depth", 5.0}, {"through", true}}}});
     call(server, "flat_pattern", {{"flat", false}});
     const json told = call(server, "get_model");
     REQUIRE(told["errors"].size() == 1);
-    CHECK(told["errors"][0].get<std::string>().find("across a bend") != std::string::npos);
+    CHECK(told["errors"][0].get<std::string>().find("off the sheet") != std::string::npos);
 }
 
 TEST_CASE("the tree can be reordered: a feature moves with its sketch, and not before what it needs") {
