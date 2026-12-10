@@ -5368,6 +5368,46 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 }
                 return there;
             };
+            // A wall drawn up from a round edge is stretched sheet: what is drawn on it flat has
+            // no one place in the bent part.
+            bool onRing = false;
+            for (const Flange::Ring& ring : flange.rings) {
+                const auto within = [&](const core::Point2& p) {
+                    const double far = std::hypot(p.x - ring.centre.x, p.y - ring.centre.y);
+                    if (far < ring.inner + 1e-6 || far > ring.outer - 1e-6) {
+                        return false;
+                    }
+                    if (std::abs(ring.swept) > 2.0 * 3.14159265358979323846 - 1e-6) {
+                        return true;
+                    }
+                    double turned = std::atan2(p.y - ring.centre.y, p.x - ring.centre.x) - ring.from;
+                    const double whole = 2.0 * 3.14159265358979323846;
+                    turned = ring.swept > 0.0 ? std::fmod(std::fmod(turned, whole) + whole, whole)
+                                              : -std::fmod(std::fmod(-turned, whole) + whole, whole);
+                    return std::abs(turned) < std::abs(ring.swept);
+                };
+                // A point of the outline on the ring, or a point of the ring in the outline.
+                for (std::size_t k = 0; k < around.size() && !onRing; ++k) {
+                    const core::Point2& a = around[k];
+                    const core::Point2& b = around[(k + 1) % around.size()];
+                    const int steps = std::max(1, static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) / 0.5));
+                    for (int step = 0; step < steps && !onRing; ++step) {
+                        onRing = within({a.x + (b.x - a.x) * step / steps, a.y + (b.y - a.y) * step / steps});
+                    }
+                }
+                core::Profile drawnFlat;
+                drawnFlat.outer.points = around;
+                for (int k = 0; k < 360 && !onRing; ++k) {
+                    const double a = ring.from + ring.swept * (k + 0.5) / 360.0;
+                    const double middle = (ring.inner + ring.outer) / 2.0;
+                    const core::Point2 p{ring.centre.x + middle * std::cos(a), ring.centre.y + middle * std::sin(a)};
+                    onRing = core::insideProfile(drawnFlat, p);
+                }
+            }
+            if (onRing) {
+                ++lost;
+                continue;
+            }
             Shape tool;
             // On a part of the plate: between the same bend lines, carried by the same bends.
             const std::size_t bends = flange.bends.size();
@@ -5527,48 +5567,6 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 highY = std::max(highY, p.y);
             }
             const Polygon box = {{lowX - 1.0, lowY - 1.0}, {highX + 1.0, lowY - 1.0}, {highX + 1.0, highY + 1.0}, {lowX - 1.0, highY + 1.0}};
-            // A wall drawn up from a round edge is stretched sheet: what is drawn on it flat has
-            // no one place in the bent part.
-            bool onRing = false;
-            for (const Flange::Ring& ring : flange.rings) {
-                const auto within = [&](const core::Point2& p) {
-                    const double far = std::hypot(p.x - ring.centre.x, p.y - ring.centre.y);
-                    if (far < ring.inner + 1e-6 || far > ring.outer - 1e-6) {
-                        return false;
-                    }
-                    if (std::abs(ring.swept) > 2.0 * 3.14159265358979323846 - 1e-6) {
-                        return true;
-                    }
-                    double turned = std::atan2(p.y - ring.centre.y, p.x - ring.centre.x) - ring.from;
-                    const double whole = 2.0 * 3.14159265358979323846;
-                    turned = ring.swept > 0.0 ? std::fmod(std::fmod(turned, whole) + whole, whole)
-                                              : -std::fmod(std::fmod(-turned, whole) + whole, whole);
-                    return std::abs(turned) < std::abs(ring.swept);
-                };
-                // A point of the outline on the ring, or a point of the ring in the outline.
-                for (const Polygon& ring2 : rings) {
-                    for (std::size_t k = 0; k < ring2.size() && !onRing; ++k) {
-                        const core::Point2& a = ring2[k];
-                        const core::Point2& b = ring2[(k + 1) % ring2.size()];
-                        const int steps = std::max(1, static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) / 0.5));
-                        for (int step = 0; step < steps && !onRing; ++step) {
-                            onRing = within({a.x + (b.x - a.x) * step / steps, a.y + (b.y - a.y) * step / steps});
-                        }
-                    }
-                }
-                core::Profile drawnFlat;
-                drawnFlat.outer.points = rings.front();
-                for (int k = 0; k < 360 && !onRing; ++k) {
-                    const double a = ring.from + ring.swept * (k + 0.5) / 360.0;
-                    const double middle = (ring.inner + ring.outer) / 2.0;
-                    const core::Point2 p{ring.centre.x + middle * std::cos(a), ring.centre.y + middle * std::sin(a)};
-                    onRing = core::insideProfile(drawnFlat, p);
-                }
-            }
-            if (onRing) {
-                ++lost;
-                continue;
-            }
             const auto areaIn = [&](const Polygon& within) {
                 double area = 0.0;
                 if (within.size() >= 3) {
