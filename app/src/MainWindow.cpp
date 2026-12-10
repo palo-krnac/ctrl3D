@@ -46,6 +46,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSlider>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QTimer>
 #include <QStandardPaths>
@@ -760,6 +761,7 @@ QWidget* MainWindow::buildRibbon() {
 
 QWidget* MainWindow::buildLeftPanel() {
     auto* splitter = new QSplitter(Qt::Vertical, this);
+    m_leftSplitter = splitter;
 
     m_tree = new QTreeWidget(splitter);
     m_tree->setHeaderHidden(true);
@@ -784,11 +786,20 @@ QWidget* MainWindow::buildLeftPanel() {
     bold.setBold(true);
     title->setFont(bold);
     panelLayout->addWidget(title);
+    // The rows sit in a scroll area, and a long label goes above its field: a feature with many
+    // or long parameters must not push the panel wider and the model aside.
     auto* form = new QWidget(panel);
     m_properties = new QFormLayout(form);
     m_properties->setContentsMargins(0, 4, 0, 0);
-    panelLayout->addWidget(form);
-    panelLayout->addStretch(1);
+    m_properties->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    auto* rows = new QScrollArea(panel);
+    rows->setFrameShape(QFrame::NoFrame);
+    rows->setWidgetResizable(true);
+    rows->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    rows->setWidget(form);
+    rows->viewport()->setAutoFillBackground(false);
+    form->setAutoFillBackground(false);
+    panelLayout->addWidget(rows, 1);
     splitter->addWidget(panel);
 
     splitter->setStretchFactor(0, 3);
@@ -2776,6 +2787,21 @@ void MainWindow::selectFeature(FeatureId id, bool add) {
 // Properties panel
 
 void MainWindow::updateProperties() {
+    // Once the rows are in: the panel is as tall as they need, up to two thirds of the column.
+    QTimer::singleShot(0, this, [this] {
+        if (m_leftSplitter == nullptr || m_properties == nullptr || m_properties->parentWidget() == nullptr) {
+            return;
+        }
+        const QList<int> sizes = m_leftSplitter->sizes();
+        if (sizes.size() != 2) {
+            return;
+        }
+        const int total = sizes[0] + sizes[1];
+        // A row is a label above its field in this narrow column: some thirty-six pixels each on average.
+        const int wanted = 56 + m_properties->rowCount() * 36;
+        const int panel = std::clamp(wanted, 110, std::max(110, total * 2 / 3));
+        m_leftSplitter->setSizes({total - panel, panel});
+    });
     // Old rows go away after the current event: one of them may be the
     // widget whose signal led here.
     while (QLayoutItem* item = m_properties->takeAt(0)) {
@@ -3154,6 +3180,8 @@ void MainWindow::updateProperties() {
                   paramOr(*feature, ctrl3d::geom::kParamWallSide, 0.0) == 0.0)) &&
                 paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) < 179.5) {
                 auto* where = new QComboBox(parent);
+                where->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                where->setMinimumContentsLength(12);
                 where->addItem(tr("Material inside: outer face flush with the edge"), 1);
                 where->addItem(tr("Material outside: inner face flush with the edge"), 2);
                 where->addItem(tr("Bend outside: the bend starts at the edge"), 0);

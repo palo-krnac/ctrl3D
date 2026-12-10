@@ -660,6 +660,33 @@ bool Document::moveFeature(FeatureId id, FeatureId before, std::string* why) {
             }
         }
     }
+    // What works on the body (a cut, a wall, a fillet, a pattern) cannot come before the first
+    // feature that makes one, if it did not before.
+    const auto firstWorker = [&](const std::vector<FeatureId>& ids, const Feature*& maker) {
+        const Feature* worker = nullptr;
+        maker = nullptr;
+        for (const FeatureId each : ids) {
+            const Feature* feature = find(each);
+            const bool makes = feature->type == FeatureType::Extrude || feature->type == FeatureType::Revolve ||
+                               feature->type == FeatureType::Sweep || feature->type == FeatureType::Loft ||
+                               feature->type == FeatureType::BaseFlange || feature->type == FeatureType::Import ||
+                               feature->type == FeatureType::StructuralMember;
+            if (makes) {
+                maker = feature;
+                break;
+            }
+            if (feature->type != FeatureType::Sketch && feature->type != FeatureType::Plane && worker == nullptr) {
+                worker = feature;
+            }
+        }
+        return maker != nullptr ? worker : nullptr;
+    };
+    const Feature* makerBefore = nullptr;
+    const Feature* makerNow = nullptr;
+    const Feature* early = firstWorker(now, makerNow);
+    if (early != nullptr && firstWorker(was, makerBefore) == nullptr) {
+        return refuse(early->name + " needs a body to work on: it cannot come before " + makerNow->name);
+    }
     return setOrder(now);
 }
 
