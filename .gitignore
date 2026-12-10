@@ -9,3 +9,4 @@ CMakeUserPresets.json
 *.user
 .DS_Store
 .vcpkg/
+__pycache__/

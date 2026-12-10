@@ -129,7 +129,13 @@ def run(name,steps,t,forms=False):
     except Exception as e: out['dxf']=str(e)
     # The same sheet unfolded a second way, from the built body: outline, holes and bend lines must agree.
     if ex2.get('fromBody') and not ex2.get('partial') and not ex.get('overlapping'):
-        try: out['twoWays']=same_shape(dxf_shape('/tmp/sheet_check_%s.dxf'%name),dxf_shape('/tmp/sheet_check_%s_body.dxf'%name)) or 'same'
+        try:
+            one,two=dxf_shape('/tmp/sheet_check_%s.dxf'%name),dxf_shape('/tmp/sheet_check_%s_body.dxf'%name)
+            # Sheet rolled to an arc has no bend line of its own; the body's unfolding draws one in the roll.
+            if one and two and steps[0][1].get('arcs') and len(two['bends'])>len(one['bends']):
+                extra=[b for b in two['bends'] if b not in one['bends']]
+                if len(extra)==len(two['bends'])-len(one['bends']): two['bends']=one['bends']
+            out['twoWays']=same_shape(one,two) or 'same'
         except Exception as e: out['twoWays']='failed: '+str(e)
     else: out['twoWays']='not unfolded from the body' + (': '+ex2.get('text','')[:80] if 'text' in ex2 else '')
     flag='OK ' if not errs and out.get('flatV',0)>0 and abs(out.get('diff%',99))<0.3 and not out['flatErr'] and out['twoWays'] in('same','not unfolded from the body') else '!! '

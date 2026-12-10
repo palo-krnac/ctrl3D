@@ -1755,24 +1755,26 @@ TEST_CASE("A pattern of holes is in the flat sheet, every one of them", "[sheetm
     pattern.params = {{"count", 4.0}, {"spacing", 20.0}, {"dirX", 1.0}, {"dirY", 0.0}, {"dirZ", 0.0}};
     doc.addFeature(pattern);
 
-    // The sheet's own unfolding knows only the first hole, and says that something is missing.
+    // The sheet's own unfolding lays every instance out itself: nothing is missing, and it
+    // does not need the kernel for it.
     const auto own = ctrl3d::geom::flatPatternOf(doc);
     REQUIRE(own);
-    CHECK(own->missed >= 1);
+    CHECK(own->missed == 0);
+    REQUIRE(own->outlines.size() == 5);
+    for (std::size_t i = 1; i < own->outlines.size(); ++i) {
+        CHECK(own->outlines[i].isCircle);
+        CHECK(own->outlines[i].radius == Approx(4.0));
+        CHECK(own->outlines[i].center.x == Approx(20.0 + 20.0 * static_cast<double>(i - 1)));
+    }
     if (!kernel->isExact()) {
         return;
     }
     const auto bent = ctrl3d::geom::buildModel(*kernel, doc);
     REQUIRE(bent.errors.empty());
-    // Unfolded from the body, all four are there, as circles.
     const auto sheet = ctrl3d::geom::flatSheetOf(*kernel, doc);
     REQUIRE(sheet);
-    CHECK(sheet->fromBody);
+    CHECK_FALSE(sheet->fromBody);
     REQUIRE(sheet->drawing.outlines.size() == 5);
-    for (std::size_t i = 1; i < sheet->drawing.outlines.size(); ++i) {
-        CHECK(sheet->drawing.outlines[i].isCircle);
-        CHECK(sheet->drawing.outlines[i].radius == Approx(4.0));
-    }
     // And the flat pattern in the tree shows them, without an error.
     Feature flat;
     flat.type = FeatureType::FlatPattern;
