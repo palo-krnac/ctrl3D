@@ -33,6 +33,7 @@ class QTabBar;
 class QTabWidget;
 class QToolBar;
 class QTreeWidget;
+class QSplitter;
 class QTreeWidgetItem;
 
 // Main window with the layout common in mechanical CAD programs:
@@ -365,6 +366,7 @@ private:
     QTabWidget* m_ribbon = nullptr;
     QTreeWidget* m_tree = nullptr;
     QFormLayout* m_properties = nullptr;
+    QSplitter* m_leftSplitter = nullptr;  // the tree above the parameters
     Viewport* m_viewport = nullptr;
     std::map<ctrl3d::core::FeatureId, QTreeWidgetItem*> m_items;
     std::vector<ctrl3d::core::FeatureId> m_shownSketches;  // order given to the viewport

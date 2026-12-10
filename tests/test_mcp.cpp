@@ -1050,8 +1050,9 @@ TEST_CASE("the tree can be reordered: a feature moves with its sketch, and not b
         CHECK(after["errors"].empty());
         CHECK(after["volume"].get<double>() == Catch::Approx(volume));
     }
-    // The pattern cannot come before the cut it repeats.
+    // The pattern cannot come before the cut it repeats, nor a cut before the plate it cuts.
     callExpectingToolError(server, "move_feature", {{"id", row["feature"]["id"]}, {"before", one["feature"]["id"]}});
+    callExpectingToolError(server, "move_feature", {{"id", one["feature"]["id"]}, {"before", plate["feature"]["id"]}});
     // Undone, the tree is as it was.
     call(server, "undo");
     CHECK(ids() == was);
