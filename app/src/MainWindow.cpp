@@ -1568,6 +1568,7 @@ void MainWindow::applySettings() {
     Theme::apply(*qApp, m_settings.scheme);
     m_viewport->setOptions(m_settings.smoothing, m_settings.gridSnap);
     m_viewport->setNavigation(m_settings);
+    m_viewport->setCubeCorner(m_settings.cubeCorner);
     Units::set(m_settings.imperial ? Units::System::Imperial : Units::System::Metric);
     if (m_unitLabel != nullptr) {
         m_unitLabel->setText(Units::suffix());

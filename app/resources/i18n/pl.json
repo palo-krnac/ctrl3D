@@ -892,5 +892,11 @@
  "Across the sketch (to the right as it was drawn)": "Wzdłuż szkicu poziomo (w prawo, jak narysowano)",
  "Up the sketch (upwards as it was drawn)": "Wzdłuż szkicu pionowo (w górę, jak narysowano)",
  "Total area of %1 faces: %2 mm²": "Łączna powierzchnia %1 ścian: %2 mm²",
- "It cannot be moved there: %1.": "Nie można tam przenieść: %1."
+ "It cannot be moved there: %1.": "Nie można tam przenieść: %1.",
+ "View cube:": "Kostka widoków:",
+ "Bottom left": "Lewy dolny róg",
+ "Bottom right": "Prawy dolny róg",
+ "Top left": "Lewy górny róg",
+ "Top right": "Prawy górny róg",
+ "Hidden": "Ukryta"
 }

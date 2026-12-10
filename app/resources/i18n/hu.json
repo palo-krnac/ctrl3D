@@ -892,5 +892,11 @@
  "Across the sketch (to the right as it was drawn)": "A vázlat mentén vízszintesen (jobbra, ahogy rajzolták)",
  "Up the sketch (upwards as it was drawn)": "A vázlat mentén függőlegesen (felfelé, ahogy rajzolták)",
  "Total area of %1 faces: %2 mm²": "%1 lap összterülete: %2 mm²",
- "It cannot be moved there: %1.": "Ide nem helyezhető át: %1."
+ "It cannot be moved there: %1.": "Ide nem helyezhető át: %1.",
+ "View cube:": "Nézetkocka:",
+ "Bottom left": "Bal alul",
+ "Bottom right": "Jobb alul",
+ "Top left": "Bal felül",
+ "Top right": "Jobb felül",
+ "Hidden": "Rejtve"
 }
