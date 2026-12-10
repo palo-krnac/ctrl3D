@@ -1421,6 +1421,11 @@ public:
             std::vector<int> sharpFrom(infos.size(), 0);
             std::vector<gp_Vec> sharpOut(infos.size());
             std::vector<double> sharpShift(infos.size(), 0.0);
+            // Sharp corners are gone over only when the bends with a radius do not reach the whole
+            // sheet: two walls that merely touch in a corner of a box meet in a sharp edge too,
+            // and that is no bend.
+            bool sharpToo = false;
+            bool sharpWaiting = false;
             // Over a bend: lays the bend out beside the straight edge it leaves a flat face by
             // (from - to, where that face's normal is 'faceNormal' and 'here' lays it flat),
             // and places the flat face beyond it.
@@ -1677,6 +1682,10 @@ public:
                         const Info& bend = infos[static_cast<std::size_t>(bendIndex)];
                         if (bend.flat) {
                             // A sharp bend: two flat faces of the skin meet in a corner, without a radius.
+                            if (!sharpToo) {
+                                sharpWaiting = true;
+                                continue;
+                            }
                             const std::size_t wallAt = static_cast<std::size_t>(bendIndex);
                             const gp_Vec edgeWay(from, to);
                             const auto stripBeside = [&](const gp_Vec& out, double shift) {
@@ -1776,6 +1785,27 @@ public:
             };
             if (base != 0 && thickness > 0.0) {
                 walk();
+                if (sharpWaiting) {
+                    double laid = 0.0;
+                    for (const TopoDS_Shape& piece : pieces) {
+                        GProp_GProps measure;
+                        BRepGProp::SurfaceProperties(piece, measure);
+                        laid += measure.Mass();
+                    }
+                    GProp_GProps whole;
+                    BRepGProp::VolumeProperties(occ, whole);
+                    if (laid * thickness < 0.97 * whole.Mass()) {
+                        // A good part of the sheet was not reached: it has sharp bends. Again, over them too.
+                        sharpToo = true;
+                        seen.assign(infos.size(), false);
+                        seen[static_cast<std::size_t>(base)] = true;
+                        order.assign(1, base);
+                        pieces.clear();
+                        bendLines.clear();
+                        unfolded.drawing.bends.clear();
+                        walk();
+                    }
+                }
             }
             if (bendLines.empty() && !(flatToo && base != 0 && thickness > 0.0)) {
                 // No flat face to start from, or no bends from it: a rolled sheet. Start from its

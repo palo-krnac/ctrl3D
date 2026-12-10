@@ -1451,10 +1451,17 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             const double turn = (out.x * along.x + out.y * along.y) / length;
             const bool before = other.index == (foot.index + sides - 1) % sides && other.end <= 1e-9 && turn < -1.0 + 1e-6;
             const bool after = other.index == (foot.index + 1) % sides && other.start <= 1e-9 && turn > 1.0 - 1e-6;
-            if (((before && start <= 1e-9) || (after && end <= 1e-9)) && inset > 0.0 && other.inset <= 1e-9) {
-                reason = "the wall on the next side comes right up to the corner and the plate would be cut away "
-                         "under it: give that wall or this one a gap at the corner, or set that wall flush too";
-                return std::nullopt;
+            // This wall set into the plate beside one that is not: cut back right up to the
+            // corner the plate would be gone from under that wall's last piece. This wall
+            // starts a sheet's thickness from the corner instead, and that strip of the plate
+            // stays to carry the other wall.
+            if (inset > 0.0 && other.inset <= 1e-9) {
+                if (before && start > -1e-9 && start < t) {
+                    start = t;
+                }
+                if (after && end > -1e-9 && end < t) {
+                    end = t;
+                }
             }
             if (before && other.inset > 0.0) {
                 start = std::max(start, other.inset);
@@ -4905,6 +4912,11 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                 if (!hem) {
                     params[mine] = gap;
                     params[atStart ? kParamCornerStart : kParamCornerEnd] = 1.0;
+                } else {
+                    // Two hems mitred into one corner would lie edge to edge and be one piece in the
+                    // body (and in a STEP file of it, where nobody can tell them apart again): this
+                    // one starts a hair from the corner, less than any cut is wide.
+                    params[mine] = 0.1;
                 }
                 params[mySlant] = 45.0;
                 CornerMitre fix;
