@@ -3338,6 +3338,28 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     why = "its sketch must lie on a flat face of the sheet";
                     break;
                 }
+                // The whole outline has to lie on the sheet: a tool pressed over the edge would
+                // tear the edge and leave a shape nobody drew.
+                bool over = false;
+                for (std::size_t i = 0; i < around.size() && !over; ++i) {
+                    const core::Point2& p = around[i];
+                    const core::Point2& next = around[(i + 1) % around.size()];
+                    for (const core::Point2& at : {p, core::Point2{(p.x + next.x) / 2.0, (p.y + next.y) / 2.0}}) {
+                        // Just inside the outline, so an outline that ends exactly on the edge passes.
+                        const double away = std::hypot(inside->x - at.x, inside->y - at.y);
+                        const double step = away > 1e-9 ? std::min(0.01, away / 2.0) / away : 0.0;
+                        const core::Point2 nudged{at.x + (inside->x - at.x) * step, at.y + (inside->y - at.y) * step};
+                        if (kernel.pieceAt(result.shape, frame.point(nudged, side * thickness / 2.0)).isNull()) {
+                            over = true;
+                            break;
+                        }
+                    }
+                }
+                if (over) {
+                    done = false;
+                    why = "its outline runs over the edge of the sheet or over a hole: draw it wholly on the sheet";
+                    break;
+                }
                 if (param(feature, kParamLouver, 0.0) != 0.0) {
                     // A louver: the rectangle tilted about one long side.
                     const std::vector<core::Point2>& q = inner.outer.points;

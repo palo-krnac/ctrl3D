@@ -1091,8 +1091,39 @@ TEST_CASE("faces can be given a colour of their own, and it is kept in the file"
     REQUIRE(opened["faceColors"].size() == 2);
     CHECK(opened["faceColors"][0]["color"] == "#2F80ED");
     CHECK(opened["faceColors"][1]["color"] == "#FF0000");
+    // In a STEP file the coloured faces carry their colours.
+    if (call(server, "get_model")["exactKernel"].get<bool>()) {
+        const std::string step = tempFile("ctrl3d_face_colour_test.step");
+        call(server, "export_step", {{"path", step}});
+        std::ifstream written(step);
+        const std::string text((std::istreambuf_iterator<char>(written)), std::istreambuf_iterator<char>());
+        written.close();
+        std::filesystem::remove(step);
+        CHECK(text.find("COLOUR_RGB") != std::string::npos);
+        CHECK(text.find("0.18") != std::string::npos);  // the red of #2F80ED: 47 / 255
+    }
     // Taken away again, and undone.
     CHECK(call(server, "set_face_color", {{"faces", {0, 3}}})["faceColors"].empty());
     call(server, "undo");
     CHECK(call(server, "get_document")["faceColors"].size() == 2);
+}
+
+TEST_CASE("sheet metal through the server: a form that runs over the edge of the sheet is refused with a reason") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json over = call(server, "add_sketch",
+                           {{"plane", "Top"}, {"lines", {{90, 20, 110, 20}, {110, 20, 110, 40}, {110, 40, 90, 40}, {90, 40, 90, 20}}}});
+    const json refused = call(server, "form", {{"sketch", over["id"]}, {"depth", 3.0}});
+    REQUIRE(refused["model"]["errors"].size() == 1);
+    CHECK(refused["model"]["errors"][0].get<std::string>().find("over the edge of the sheet") != std::string::npos);
+    CHECK(refused["model"]["volume"].get<double>() == Catch::Approx(12000.0).epsilon(1e-6));
+    call(server, "undo");
+    call(server, "undo");
+    // Up to the edge is fine.
+    const json upTo = call(server, "add_sketch",
+                           {{"plane", "Top"}, {"lines", {{80, 20, 100, 20}, {100, 20, 100, 40}, {100, 40, 80, 40}, {80, 40, 80, 20}}}});
+    CHECK(call(server, "form", {{"sketch", upTo["id"]}, {"depth", 3.0}})["model"]["errors"].empty());
 }

@@ -5,6 +5,9 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Colours of single faces are written into STEP files, so another program opens the part coloured.
+- A coloured face keeps its colour when a later change of the model renumbers the faces.
+- A form drawn over the edge of the sheet or over a hole is refused with a message instead of tearing the edge.
 - **Plechy: výrez z rozvinu aj cez ohyb.** Obrys nakreslený na rozvine cez ohyb steny sa na ohnutom diele vyreže celý: v platni, okolo ohybu aj v stene. Predtým ostal len v rozvine.
 - **Panel Parametre už neodtláča model.** Pri prvku s dlhými parametrami (stena plechu) sa ľavý stĺpec rozšíril takmer na dvojnásobok. Teraz ostáva rovnako široký: dlhé popisy idú nad svoje pole, panel si vezme výšku podľa počtu riadkov a pri nedostatku miesta sa posúva.
 - **Strom:** prvok, ktorý pracuje na telese (výrez, stena, zaoblenie), sa nedá presunúť pred prvok, ktorý teleso vytvára.

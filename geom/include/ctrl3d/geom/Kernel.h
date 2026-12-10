@@ -4,6 +4,7 @@
 #include "ctrl3d/core/SheetMetal.h"
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -216,6 +217,13 @@ public:
     // imported assemblies light.
     virtual Mesh tessellate(const Shape& shape, const MeshQuality& quality = {}) = 0;
     virtual bool exportStep(const Shape& shape, const std::string& path) = 0;
+    // The same with colours (0xFFRRGGBB): 'body' for the whole part (0: none), and faces with a
+    // colour of their own, by the number tessellate() gives them. A kernel that cannot write
+    // colours writes the shape without them.
+    virtual bool exportStep(const Shape& shape, const std::string& path, std::uint32_t /*body*/,
+                            const std::map<int, std::uint32_t>& /*faces*/) {
+        return exportStep(shape, path);
+    }
     // Reads a STEP file (UTF-8 path). Null shape when it cannot be read.
     virtual Shape importStep(const std::string& path) = 0;
     // Reads a B-rep file (.brep, .brp), the kernel's own exchange format;
