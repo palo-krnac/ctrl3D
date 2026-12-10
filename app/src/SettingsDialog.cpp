@@ -123,6 +123,10 @@ QWidget* SettingsDialog::displayPage() {
     m_hidePlanes->setChecked(m_settings.hidePlanes);
     form->addRow(QString(), m_hidePlanes);
     form->addRow(QString(), hint(tr("A plane shows again while it is selected in the tree."), page));
+    m_cubeCorner = new QComboBox(page);
+    m_cubeCorner->addItems({tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right"), tr("Hidden")});
+    m_cubeCorner->setCurrentIndex(std::clamp(m_settings.cubeCorner, 0, 4));
+    form->addRow(tr("View cube:"), m_cubeCorner);
     return page;
 }
 
@@ -445,6 +449,7 @@ Settings SettingsDialog::result() const {
     settings.standard = m_standard->currentIndex() == 1 ? 1 : 0;
     settings.contextBar = m_contextBar->isChecked();
     settings.hidePlanes = m_hidePlanes->isChecked();
+    settings.cubeCorner = m_cubeCorner->currentIndex();
     settings.fitFirstDimension = m_fitFirstDimension->isChecked();
     settings.rotate = bindingOf(m_rotate);
     settings.pan = bindingOf(m_pan);

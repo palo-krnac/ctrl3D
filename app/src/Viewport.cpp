@@ -3128,9 +3128,19 @@ const CubeSide kCubeSides[] = {{{0, 0, 1}, QT_TRANSLATE_NOOP("Viewport", "Front"
 const float kCubeHalf = 24.0f;
 }  // namespace
 
+// The middle of the view cube: in the corner chosen in the settings, clear of the bars there.
+QPointF Viewport::cubeBase() const {
+    const bool right = m_cubeCorner == 1 || m_cubeCorner == 3;
+    const bool top = m_cubeCorner == 2 || m_cubeCorner == 3;
+    return QPointF(right ? width() - 70 : 64, top ? (right ? 130 : 70) : height() - 66);
+}
+
 // The outline of one side of the view cube on the screen; empty when it faces away.
 QPolygonF Viewport::cubeSide(int side) const {
-    const QPointF base(64, height() - 66);
+    if (m_cubeCorner == 4) {
+        return {};
+    }
+    const QPointF base = cubeBase();
     const QVector3D n = kCubeSides[side].normal;
     if (m_rotation.rotatedVector(n).z() <= 0.02f) {
         return {};
@@ -3159,6 +3169,9 @@ int Viewport::cubeSideAt(const QPointF& pos) const {
 
 // A corner of the view cube (0-7: bit 0 is +X, bit 1 +Y, bit 2 +Z) on the screen, when it can be seen.
 std::optional<QPointF> Viewport::cubeCorner(int corner) const {
+    if (m_cubeCorner == 4) {
+        return std::nullopt;
+    }
     const QVector3D at((corner & 1) != 0 ? 1.0f : -1.0f, (corner & 2) != 0 ? 1.0f : -1.0f, (corner & 4) != 0 ? 1.0f : -1.0f);
     // Seen when one of the three sides that meet in it is.
     bool seen = false;
@@ -3169,7 +3182,7 @@ std::optional<QPointF> Viewport::cubeCorner(int corner) const {
         return std::nullopt;
     }
     const QVector3D v = m_rotation.rotatedVector(at * kCubeHalf);
-    return QPointF(64, height() - 66) + QPointF(v.x(), -v.y());
+    return cubeBase() + QPointF(v.x(), -v.y());
 }
 
 int Viewport::cubeCornerAt(const QPointF& pos) const {
@@ -3183,7 +3196,10 @@ int Viewport::cubeCornerAt(const QPointF& pos) const {
 }
 
 void Viewport::drawTriad(QPainter& painter) const {
-    const QPointF base(64, height() - 66);
+    if (m_cubeCorner == 4) {
+        return;
+    }
+    const QPointF base = cubeBase();
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
     // The axes, from the corner where all three are least: drawn first, the cube covers their start.

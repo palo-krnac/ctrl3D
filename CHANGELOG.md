@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Kocka pohľadov: roh v nastaveniach.** V Nastaveniach → Zobrazenie sa dá zvoliť, v ktorom rohu kocka stojí (vľavo dole, vpravo dole, vľavo hore, vpravo hore), alebo ju skryť.
 - **Strom: prvky sa dajú presúvať myšou.** Prvok chytíš v strome a pustíš nad iný alebo pod neho; presunie sa aj so svojou skicou. Poradie v strome je poradie, v akom sa diel stavia. Presun, pri ktorom by prvok skončil pred tým, z čoho vznikol (pole pred svojím výrezom), program odmietne s dôvodom. Dá sa vrátiť späť. Cez MCP `move_feature`.
 - **Kocka pohľadov.** Vľavo dole je namiesto samotných osí kocka, ktorá sa otáča s modelom. Klik na stranu ukáže ten pohľad (Spredu, Zhora, Sprava…), klik na roh pohľad z toho rohu.
 - **Výber viacerých plôch.** Shift alebo Ctrl s klikom pridá ďalšiu plochu k vybraným (druhý klik ju odoberie); hrana pridaná so Shiftom už vybrané plochy nezruší. Meranie ukáže súčet plôch.
