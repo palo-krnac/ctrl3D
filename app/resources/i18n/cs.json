@@ -898,5 +898,14 @@
  "Bottom right": "Vpravo dole",
  "Top left": "Vlevo nahoře",
  "Top right": "Vpravo nahoře",
- "Hidden": "Skrytá"
+ "Hidden": "Skrytá",
+ "Faces selected: %1. What should get a colour?": "Vybrané plochy: %1. Co se má obarvit?",
+ "The selected faces...": "Vybrané plochy...",
+ "Take their colour away": "Zrušit jejich barvu",
+ "The whole part...": "Celý díl...",
+ "Colour of the selected faces": "Barva vybraných ploch",
+ "Bar of view buttons:": "Lišta pohledů:",
+ "At the top": "Nahoře",
+ "At the bottom": "Dole",
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Když je skrytá, pohledy zůstávají na Ctrl+1 až Ctrl+7 a na kostce pohledů."
 }

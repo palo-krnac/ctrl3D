@@ -340,6 +340,30 @@ void SetParamsCommand::undo(Document& document) {
     document.setParams(m_id, m_oldParams);
 }
 
+bool SetFaceColorCommand::redo(Document& document) {
+    m_old = document.faceColors();
+    std::map<int, std::uint32_t> colors = m_old;
+    for (const int face : m_faces) {
+        if (face < 0) {
+            continue;
+        }
+        if (m_color == 0) {
+            colors.erase(face);
+        } else {
+            colors[face] = 0xFF000000u | (m_color & 0xFFFFFFu);
+        }
+    }
+    if (colors == m_old) {
+        return false;
+    }
+    document.setFaceColors(std::move(colors));
+    return true;
+}
+
+void SetFaceColorCommand::undo(Document& document) {
+    document.setFaceColors(m_old);
+}
+
 bool MoveFeatureCommand::redo(Document& document) {
     m_old = document.order();
     return document.moveFeature(m_id, m_before, &m_why);

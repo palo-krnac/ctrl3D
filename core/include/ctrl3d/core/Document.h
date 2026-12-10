@@ -108,6 +108,9 @@ public:
     // Material and colour of the part.
     const Appearance& appearance() const { return m_appearance; }
     void setAppearance(Appearance appearance);
+    // Faces given a colour of their own (0xFFRRGGBB), by the number of the face in the body.
+    const std::map<int, std::uint32_t>& faceColors() const { return m_faceColors; }
+    void setFaceColors(std::map<int, std::uint32_t> colors);
 
     bool modified() const { return m_modified; }
     void markSaved() { m_modified = false; }
@@ -122,6 +125,7 @@ private:
     DocumentType m_type;
     std::string m_name;
     Appearance m_appearance;
+    std::map<int, std::uint32_t> m_faceColors;
     std::vector<Component> m_components;
     ComponentId m_nextComponentId = 1;
     std::vector<Mate> m_mates;

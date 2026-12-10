@@ -1056,3 +1056,28 @@ TEST_CASE("the tree can be reordered: a feature moves with its sketch, and not b
     call(server, "undo");
     CHECK(ids() == was);
 }
+
+TEST_CASE("faces can be given a colour of their own, and it is kept in the file") {
+    Server server;
+    plateOf(server, 2.0);
+    const json coloured = call(server, "set_face_color", {{"faces", {0, 3}}, {"color", "#2F80ED"}});
+    REQUIRE(coloured["faceColors"].size() == 2);
+    CHECK(coloured["faceColors"][0]["face"] == 0);
+    CHECK(coloured["faceColors"][1]["color"] == "#2F80ED");
+    // Another colour for one of them; the other keeps its own.
+    call(server, "set_face_color", {{"faces", {3}}, {"color", "#ff0000"}});
+    const std::string path = tempFile("ctrl3d_face_colour_test.ctrl3d");
+    call(server, "save_document", {{"path", path}});
+    call(server, "new_document");
+    CHECK(call(server, "get_document")["faceColors"].empty());
+    call(server, "open_document", {{"path", path}});
+    std::filesystem::remove(path);
+    const json opened = call(server, "get_document");
+    REQUIRE(opened["faceColors"].size() == 2);
+    CHECK(opened["faceColors"][0]["color"] == "#2F80ED");
+    CHECK(opened["faceColors"][1]["color"] == "#FF0000");
+    // Taken away again, and undone.
+    CHECK(call(server, "set_face_color", {{"faces", {0, 3}}})["faceColors"].empty());
+    call(server, "undo");
+    CHECK(call(server, "get_document")["faceColors"].size() == 2);
+}

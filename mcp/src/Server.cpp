@@ -494,6 +494,15 @@ struct Server::Impl {
                 {"type", type},
                 {"units", "mm"},
                 {"material", document.appearance().material},
+                {"faceColors", [this] {
+                     json list = json::array();
+                     for (const auto& [face, color] : document.faceColors()) {
+                         char text[8];
+                         std::snprintf(text, sizeof text, "#%06X", static_cast<unsigned>(color & 0xFFFFFFu));
+                         list.push_back({{"face", face}, {"color", text}});
+                     }
+                     return list;
+                 }()},
                 {"mates", [this] {
                      json list = json::array();
                      for (const core::Mate& mate : document.mates()) {
@@ -653,6 +662,36 @@ struct Server::Impl {
                 requireFeature(id);
                 if (!history.execute(document, std::make_unique<core::RemoveFeatureCommand>(id))) {
                     throw ToolError("Base features (origin and base planes) cannot be deleted");
+                }
+                return documentJson();
+            });
+
+        add("set_face_color",
+            "Gives faces of the body a colour of their own, over the colour of the part. 'faces' are face numbers "
+            "(as get_mesh and the picking tools give them); 'color' is \"#RRGGBB\", or leave it out to take the "
+            "faces' own colour away again. A face number belongs to the body as it is now: after a change that "
+            "renumbers the faces the colours may sit on other faces. Undoable.",
+            objectSchema({{"faces", {{"type", "array"}, {"items", {{"type", "integer"}}}}}, {"color", {{"type", "string"}}}},
+                         {"faces"}),
+            [this](const json& args) {
+                std::vector<int> faces;
+                for (const json& face : args.at("faces")) {
+                    if (!face.is_number_integer() || face.get<int>() < 0) {
+                        throw ParamError("'faces' are whole numbers from 0");
+                    }
+                    faces.push_back(face.get<int>());
+                }
+                std::uint32_t color = 0;
+                if (args.contains("color") && args["color"].is_string()) {
+                    const std::string text = args["color"].get<std::string>();
+                    if (text.size() != 7 || text[0] != '#' ||
+                        text.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos) {
+                        throw ParamError("'color' is written #RRGGBB");
+                    }
+                    color = 0xFF000000u | static_cast<std::uint32_t>(std::stoul(text.substr(1), nullptr, 16));
+                }
+                if (!history.execute(document, std::make_unique<core::SetFaceColorCommand>(faces, color))) {
+                    throw ToolError("Nothing to change: the faces have that colour already");
                 }
                 return documentJson();
             });

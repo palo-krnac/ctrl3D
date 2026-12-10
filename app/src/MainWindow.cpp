@@ -1569,6 +1569,7 @@ void MainWindow::applySettings() {
     m_viewport->setOptions(m_settings.smoothing, m_settings.gridSnap);
     m_viewport->setNavigation(m_settings);
     m_viewport->setCubeCorner(m_settings.cubeCorner);
+    m_viewport->setViewBar(m_settings.viewBar);
     Units::set(m_settings.imperial ? Units::System::Imperial : Units::System::Metric);
     if (m_unitLabel != nullptr) {
         m_unitLabel->setText(Units::suffix());
@@ -1594,6 +1595,52 @@ void MainWindow::showMaterial() {
         statusBar()->showMessage(
             tr("The material is set in the part. Open the component and set it there."), 6000);
         return;
+    }
+    // With faces selected (Shift adds more) it is those that are coloured.
+    const std::vector<int> faces = m_viewport->selectedFaces();
+    if (!faces.empty()) {
+        QDialog ask(this);
+        ask.setWindowTitle(tr("Material and Colour"));
+        auto* column = new QVBoxLayout(&ask);
+        column->addWidget(new QLabel(tr("Faces selected: %1. What should get a colour?").arg(faces.size()), &ask));
+        auto* theFaces = new QPushButton(tr("The selected faces..."), &ask);
+        auto* clear = new QPushButton(tr("Take their colour away"), &ask);
+        auto* whole = new QPushButton(tr("The whole part..."), &ask);
+        auto* cancel = new QPushButton(tr("Cancel"), &ask);
+        bool coloured = false;
+        for (const int face : faces) {
+            coloured = coloured || m_document.faceColors().count(face) != 0;
+        }
+        clear->setEnabled(coloured);
+        QPushButton* clicked = nullptr;
+        for (QPushButton* button : {theFaces, clear, whole, cancel}) {
+            column->addWidget(button);
+            connect(button, &QPushButton::clicked, &ask, [&ask, &clicked, button] {
+                clicked = button;
+                ask.accept();
+            });
+        }
+        theFaces->setDefault(true);
+        ask.exec();
+        if (clicked == theFaces) {
+            const auto first = m_document.faceColors().find(faces.back());
+            const QColor picked = QColorDialog::getColor(
+                first != m_document.faceColors().end() ? QColor::fromRgb(first->second) : QColor(0x2F, 0x80, 0xED), this,
+                tr("Colour of the selected faces"));
+            if (picked.isValid()) {
+                execute(std::make_unique<ctrl3d::core::SetFaceColorCommand>(faces, 0xFF000000u | (picked.rgb() & 0xFFFFFFu)));
+                m_viewport->clearSelection();  // so that the colour shows, not the selection over it
+            }
+            return;
+        }
+        if (clicked == clear) {
+            execute(std::make_unique<ctrl3d::core::SetFaceColorCommand>(faces, 0));
+            m_viewport->clearSelection();
+            return;
+        }
+        if (clicked != whole) {
+            return;
+        }
     }
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Material and Colour"));
@@ -2151,6 +2198,16 @@ void MainWindow::rebuildModel(bool fit) {
                                                : m_kernel->tessellate(m_shape, m_settings.meshQuality());
     // The part's material or colour, on every face that has no colour of its
     // own (imported parts keep theirs).
+    // Faces coloured one by one keep their colour over the part's.
+    for (const auto& [face, color] : m_document.faceColors()) {
+        if (face >= 0 && !mesh.triangleFace.empty() &&
+            face <= static_cast<int>(*std::max_element(mesh.triangleFace.begin(), mesh.triangleFace.end()))) {
+            if (mesh.faceColor.size() <= static_cast<std::size_t>(face)) {
+                mesh.faceColor.resize(static_cast<std::size_t>(face) + 1, 0);
+            }
+            mesh.faceColor[static_cast<std::size_t>(face)] = color;
+        }
+    }
     const std::uint32_t partColor = ctrl3d::core::displayColor(m_document.appearance());
     if (partColor != 0 && !mesh.triangleFace.empty()) {
         const std::size_t faces =
