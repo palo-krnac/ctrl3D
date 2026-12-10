@@ -3332,7 +3332,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     }
                     if (!square) {
                         done = false;
-                        why = "a louver needs a rectangle";
+                        why = param(feature, kParamLouver, 0.0) == 2.0 ? "a bridge needs a rectangle" : "a louver needs a rectangle";
                         break;
                     }
                     // The hinge is a long side: side 0-1 or 1-2, or the one opposite with 'reverse'.
@@ -3357,6 +3357,44 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     const double way = towards ? -side : side;
                     const std::array<double, 3> push = {frame.normal[0] * way, frame.normal[1] * way, frame.normal[2] * way};
                     const std::array<double, 3> run = inPlane(frame, alongHinge);
+                    if (param(feature, kParamLouver, 0.0) == 2.0) {
+                        // A bridge: the strip between the two long sides, cut free along both and
+                        // raised; at each end it climbs to its height at 45 degrees.
+                        if (length < 2.0 * depth + 2.0 * thickness + 1e-6) {
+                            done = false;
+                            why = "the bridge is too short for its height: its ends climb as far as it is raised";
+                            break;
+                        }
+                        // Seen across the strip: x along it, y out of the sheet.
+                        const auto across3 = inPlane(frame, across);
+                        const auto beside = core::makeFrame(frame.point(hinge0, start), run, push);
+                        if (!beside) {
+                            done = false;
+                            why = "the kernel could not place the bridge";
+                            break;
+                        }
+                        const double over = dot3(beside->normal, across3) >= 0.0 ? 1.0 : -1.0;
+                        const auto strip = [&](const std::vector<core::Point2>& outline) {
+                            core::Profile section;
+                            section.outer.points = outline;
+                            return kernel.extrude({section}, *beside, std::min(0.0, over * width), std::max(0.0, over * width));
+                        };
+                        const Shape hole = strip({{0.0, 0.0}, {length, 0.0}, {length, thickness}, {0.0, thickness}});
+                        const Shape bridge = strip({{0.0, 0.0}, {depth, depth}, {length - depth, depth}, {length, 0.0},
+                                                    {length, thickness}, {length - depth, depth + thickness},
+                                                    {depth, depth + thickness}, {0.0, thickness}});
+                        Shape whole = hole.isNull() ? Shape{} : kernel.cut(result.shape, hole);
+                        whole = whole.isNull() || bridge.isNull() ? Shape{} : kernel.fuse(whole, bridge);
+                        if (whole.isNull()) {
+                            done = false;
+                            why = "the kernel could not press the bridge into the sheet";
+                            break;
+                        }
+                        tools[feature.id].push_back({hole, true});
+                        tools[feature.id].push_back({bridge, false});
+                        result.shape = whole;
+                        continue;
+                    }
                     // Seen along the hinge: x across the louver, y out of the sheet.
                     const auto seen = core::makeFrame(frame.point(hinge0, start), inPlane(frame, across), push);
                     if (!seen) {

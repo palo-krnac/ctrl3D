@@ -956,3 +956,23 @@ TEST_CASE("sheet metal through the server: a flush wall beside one that stands o
     const double bent = flush["model"]["volume"].get<double>();
     CHECK(bent - flatVolume(server) == Catch::Approx(3.14159265358979 / 2.0 * 158.0 * 4.0 * 0.06).margin(0.05));
 }
+
+TEST_CASE("sheet metal through the server: a bridge is a strip raised between two cuts") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    const json outline = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(30, 25, 30, 8)}});
+    const json bridge = call(server, "form", {{"sketch", outline["id"]}, {"depth", 4.0}, {"shape", "bridge"}});
+    CHECK(bridge["feature"]["name"] == "Bridge1");
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    REQUIRE(bridge["model"]["errors"].empty());
+    // The strip only moves: the part holds what the plate held, and the flat sheet is whole.
+    CHECK(bridge["model"]["volume"].get<double>() == Catch::Approx(12000.0).epsilon(1e-6));
+    CHECK(flatVolume(server) == Catch::Approx(12000.0).epsilon(1e-6));
+    // Too short for its height: the ends climb as far as it is raised.
+    const json small = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(70, 40, 10, 4)}});
+    const json refused = rpc(server, "tools/call",
+                             {{"name", "form"}, {"arguments", {{"sketch", small["id"]}, {"depth", 4.0}, {"shape", "bridge"}}}});
+    CHECK(refused.dump().find("too short for its height") != std::string::npos);
+}

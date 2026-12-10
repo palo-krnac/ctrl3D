@@ -2485,6 +2485,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"SketchedBend", tr("Sketched Bend")},
                      {"Form", tr("Form")},
                      {"Louver", tr("Louver")},
+                     {"Bridge", tr("Bridge")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
                      {"Thread", tr("Thread")},
@@ -3085,9 +3086,9 @@ void MainWindow::updateProperties() {
         case FeatureType::Form:
             numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 5.0);
             flagRow(tr("Towards the sketched face"), ctrl3d::geom::kParamFlip);
-            if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) != 0.0) {
+            if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) == 1.0) {
                 flagRow(tr("Open the other long side"), ctrl3d::geom::kParamReverse);
-            } else {
+            } else if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) == 0.0) {
                 gapRow(tr("Edge radius:"), ctrl3d::geom::kParamRadius);
             }
             break;
@@ -7581,6 +7582,7 @@ void MainWindow::addForm() {
     auto* shape = new QComboBox(&dialog);
     shape->addItem(tr("Pocket: the outline pressed in, walls all round"), 0);
     shape->addItem(tr("Louver: a rectangle tilted open along one long side"), 1);
+    shape->addItem(tr("Bridge: a strip raised between two cuts along the long sides"), 2);
     form->addRow(tr("Shape:"), shape);
     form->addRow(tr("Depth:"), depth);
     auto* towards = new QCheckBox(tr("Towards the sketched face"), &dialog);
@@ -7608,9 +7610,10 @@ void MainWindow::addForm() {
         m_viewport->setStandardView(Viewport::StandardView::Isometric);
     }
     const bool louver = shape->currentData().toInt() == 1;
+    const bool bridge = shape->currentData().toInt() == 2;
     std::map<std::string, double> params = {{ctrl3d::geom::kParamDepth, depth->value()},
                                             {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0},
-                                            {ctrl3d::geom::kParamLouver, louver ? 1.0 : 0.0},
+                                            {ctrl3d::geom::kParamLouver, bridge ? 2.0 : louver ? 1.0 : 0.0},
                                             {ctrl3d::geom::kParamReverse, louver && otherSide->isChecked() ? 1.0 : 0.0}};
     std::string name;
     if (louver) {
@@ -7619,6 +7622,13 @@ void MainWindow::addForm() {
             count += feature.name.rfind("Louver", 0) == 0 ? 1 : 0;
         }
         name = "Louver" + std::to_string(count + 1);
+    }
+    if (bridge) {
+        int count = 0;
+        for (const Feature& feature : m_document.features()) {
+            count += feature.name.rfind("Bridge", 0) == 0 ? 1 : 0;
+        }
+        name = "Bridge" + std::to_string(count + 1);
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
     command->setSketches({sketchId});
@@ -7645,6 +7655,7 @@ int MainWindow::placeFormingTool(double sheet) {
     tool->addItem(tr("Round dimple"), 1);
     tool->addItem(tr("Louver"), 2);
     tool->addItem(tr("Oblong bead"), 3);
+    tool->addItem(tr("Bridge"), 4);
     tool->setCurrentIndex(std::max(0, tool->findData(QSettings().value(QStringLiteral("sheet/formTool"), 0).toInt())));
     form->addRow(tr("Tool:"), tool);
     const auto spin = [&](const char* key, double fallback) {
@@ -7715,7 +7726,7 @@ int MainWindow::placeFormingTool(double sheet) {
     };
     if (which == 1) {
         outline.circles.push_back({centre, side});
-    } else if (which == 2) {
+    } else if (which == 2 || which == 4) {
         line(at(-half, -side), at(half, -side));
         line(at(half, -side), at(half, side));
         line(at(half, side), at(-half, side));
@@ -7736,8 +7747,8 @@ int MainWindow::placeFormingTool(double sheet) {
     }
     std::map<std::string, double> params = {{ctrl3d::geom::kParamDepth, depth->value()},
                                             {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0},
-                                            {ctrl3d::geom::kParamLouver, which == 2 ? 1.0 : 0.0}};
-    if (which != 2) {
+                                            {ctrl3d::geom::kParamLouver, which == 2 ? 1.0 : which == 4 ? 2.0 : 0.0}};
+    if (which != 2 && which != 4) {
         // A dimple and a bead are rounded where bottom and walls meet, as a tool leaves them.
         params[ctrl3d::geom::kParamRadius] = std::min({depth->value() * 0.45, side * 0.6, 2.0 * sheet});
     }
@@ -7748,6 +7759,13 @@ int MainWindow::placeFormingTool(double sheet) {
             count += feature.name.rfind("Louver", 0) == 0 ? 1 : 0;
         }
         name = "Louver" + std::to_string(count + 1);
+    }
+    if (which == 4) {
+        int count = 0;
+        for (const Feature& feature : m_document.features()) {
+            count += feature.name.rfind("Bridge", 0) == 0 ? 1 : 0;
+        }
+        name = "Bridge" + std::to_string(count + 1);
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
     command->setSketches({sketch->featureId()});

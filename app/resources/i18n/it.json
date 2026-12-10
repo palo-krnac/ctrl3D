@@ -886,5 +886,7 @@
  "Width or diameter:": "Larghezza o diametro:",
  "Turned by (°):": "Ruotato di (°):",
  "The length of the tool must be more than its width.": "La lunghezza dell'utensile deve essere maggiore della sua larghezza.",
- "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D parti e assiemi (*.ctrl3d *.ctrl3dasm);;ctrl3D parte (*.ctrl3d);;ctrl3D assieme (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)"
+ "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D parti e assiemi (*.ctrl3d *.ctrl3dasm);;ctrl3D parte (*.ctrl3d);;ctrl3D assieme (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)",
+ "Bridge": "Ponte",
+ "Bridge: a strip raised between two cuts along the long sides": "Ponte: una striscia sollevata tra due tagli lungo i lati lunghi"
 }
