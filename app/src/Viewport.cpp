@@ -225,6 +225,7 @@ void Viewport::setMesh(ctrl3d::geom::Mesh mesh, bool fit) {
     m_mesh = std::move(mesh);
     ++m_meshVersion;
     m_selectedFace = -1;
+    m_moreFaces.clear();
     m_selectedEdges.clear();
     // What was measured belonged to the old body.
     m_measureFirst.reset();
@@ -1777,9 +1778,34 @@ void Viewport::pick(const QPointF& pos, bool add) {
         } else {
             m_selectedEdges.erase(it);
         }
-        m_selectedFace = -1;
+        // An edge added with Shift leaves the faces selected so far as they are.
+        if (!add) {
+            m_selectedFace = -1;
+            m_moreFaces.clear();
+        }
     } else {
+        const int before = m_selectedFace;
         m_selectedFace = ctrl3d::view::pickFace(*view.frame, static_cast<int>(fx), static_cast<int>(fy));
+        // With Shift or Ctrl a face joins those already selected; clicked again it leaves them.
+        if (!add) {
+            m_moreFaces.clear();
+        } else if (m_selectedFace >= 0) {
+            const auto among = std::find(m_moreFaces.begin(), m_moreFaces.end(), m_selectedFace);
+            if (m_selectedFace == before) {
+                m_selectedFace = -1;
+                if (!m_moreFaces.empty()) {
+                    m_selectedFace = m_moreFaces.back();
+                    m_moreFaces.pop_back();
+                }
+            } else if (among != m_moreFaces.end()) {
+                m_moreFaces.erase(among);
+                m_selectedFace = before;
+            } else if (before >= 0) {
+                m_moreFaces.push_back(before);
+            }
+        } else {
+            m_selectedFace = before;  // a click beside the model with Shift keeps what is selected
+        }
         const int px = static_cast<int>(fx), py = static_cast<int>(fy);
         if (m_selectedFace >= 0 && px >= 0 && py >= 0 && px < view.frame->width && py < view.frame->height) {
             // Back from the pixel and its depth to the model.
@@ -1803,8 +1829,9 @@ void Viewport::pick(const QPointF& pos, bool add) {
 }
 
 void Viewport::clearSelection() {
-    if (m_selectedFace >= 0 || !m_selectedEdges.empty()) {
+    if (m_selectedFace >= 0 || !m_selectedEdges.empty() || !m_moreFaces.empty()) {
         m_selectedFace = -1;
+        m_moreFaces.clear();
         m_selectedEdges.clear();
         emit selectionChanged();
         invalidate();
@@ -1913,7 +1940,9 @@ void Viewport::renderFrame() {
     if (m_markColor != 0) {
         style.markedFace = m_markColor;
     }
-    ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame, m_markedFaces);
+    std::vector<int> tinted = m_markedFaces;
+    tinted.insert(tinted.end(), m_moreFaces.begin(), m_moreFaces.end());
+    ctrl3d::view::renderMesh(m_mesh, cam, style, m_selectedFace, m_frame, tinted);
     if (m_gpu) {
         m_edgeLines.clear();
         m_image = QImage();
@@ -2057,6 +2086,7 @@ void Viewport::uploadMesh() {
     const bool dark = Theme::mode() == Theme::Mode::Dark;
     const bool sameBody = m_uploaded.meshVersion == m_meshVersion && m_uploaded.dark == dark;
     if (sameBody && m_movedRanges.empty() && m_uploaded.selectedFace == m_selectedFace &&
+        m_uploaded.moreFaces == m_moreFaces &&
         m_uploaded.markedFaces == m_markedFaces && m_uploaded.markColor == m_markColor) {
         return;
     }
@@ -2073,7 +2103,8 @@ void Viewport::uploadMesh() {
         }
     }
     const auto tintOf = [&](std::size_t face) {
-        if (static_cast<int>(face) == m_selectedFace) {
+        if (static_cast<int>(face) == m_selectedFace ||
+            std::find(m_moreFaces.begin(), m_moreFaces.end(), static_cast<int>(face)) != m_moreFaces.end()) {
             return 0.65f;
         }
         return face < marked.size() && marked[face] ? 0.4f : 0.0f;
@@ -2093,7 +2124,7 @@ void Viewport::uploadMesh() {
         if (tint > 0.0f) {
             // The picked face keeps the selection colour; marked ones may have their own.
             const std::uint32_t with =
-                m_markColor != 0 && static_cast<int>(face) != m_selectedFace ? m_markColor : selection;
+                m_markColor != 0 && tint < 0.6f ? m_markColor : selection;
             const float share = with == selection ? tint : 0.6f;
             darkColor = mixColor(darkColor, with, share);
             lightColor = mixColor(lightColor, with, share);
@@ -2278,7 +2309,7 @@ void Viewport::uploadMesh() {
 
     // The selected face and the marked ones, tinted.
     std::vector<FaceVertex> tinted;
-    if (m_selectedFace >= 0 || !marked.empty()) {
+    if (m_selectedFace >= 0 || !marked.empty() || !m_moreFaces.empty()) {
         for (std::size_t t = 0; t < triangles; ++t) {
             const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
             const float tint = tintOf(face);
@@ -2294,6 +2325,7 @@ void Viewport::uploadMesh() {
 
     m_uploaded.meshVersion = m_meshVersion;
     m_uploaded.selectedFace = m_selectedFace;
+    m_uploaded.moreFaces = m_moreFaces;
     m_uploaded.markedFaces = m_markedFaces;
     m_uploaded.markColor = m_markColor;
     m_uploaded.dark = dark;

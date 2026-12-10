@@ -6206,7 +6206,15 @@ void MainWindow::measureSelection() {
     } else if (measured.edges > 1) {
         lines << tr("Total length of %1 edges: %2 mm").arg(measured.edges).arg(number(measured.edgeLength));
     }
-    if (measured.hasFace) {
+    const std::vector<int> faces = m_viewport->selectedFaces();
+    if (faces.size() > 1) {
+        // Several faces, selected with Shift: their areas added up.
+        double total = 0.0;
+        for (const int face : faces) {
+            total += ctrl3d::geom::measure(m_viewport->mesh(), face, {}).faceArea;
+        }
+        lines << tr("Total area of %1 faces: %2 mm²").arg(faces.size()).arg(number(total, 2, 2));
+    } else if (measured.hasFace) {
         lines << tr("Area: %1 mm²").arg(number(measured.faceArea, 2, 2));
     }
     if (measured.distance) {
