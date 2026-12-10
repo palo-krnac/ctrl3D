@@ -976,3 +976,43 @@ TEST_CASE("sheet metal through the server: a bridge is a strip raised between tw
                              {{"name", "form"}, {"arguments", {{"sketch", small["id"]}, {"depth", 4.0}, {"shape", "bridge"}}}});
     CHECK(refused.dump().find("too short for its height") != std::string::npos);
 }
+
+TEST_CASE("sheet metal through the server: cuts drawn on the flat sheet stay when it is bent again") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 30.0}, {"radius", 2.0}});
+    call(server, "edge_flange", {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 30.0}, {"radius", 2.0}, {"down", true}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const double bent = call(server, "get_model")["volume"].get<double>();
+    call(server, "flat_pattern", {{"flat", true}});
+    const double flat = call(server, "get_model")["volume"].get<double>();
+    // One hole in the plate, one in each wall where it lies unfolded, and a row of them along the first wall.
+    const json holes = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{30, 30, 5}, {30, -15, 4}, {115, 30, 4}}}});
+    const json cut = call(server, "cut", {{"sketch", holes["id"]}, {"depth", 5.0}, {"through", true}});
+    REQUIRE(cut["model"]["errors"].empty());
+    const json one = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50, -20, 2}}}});
+    const json small = call(server, "cut", {{"sketch", one["id"]}, {"depth", 5.0}, {"through", true}});
+    call(server, "linear_pattern", {{"features", {small["feature"]["id"]}}, {"direction", {1, 0, 0}}, {"count", 3}, {"spacing", 10.0}});
+    const double pi = 3.14159265358979323846;
+    const double taken = (pi * 25.0 + 2.0 * pi * 16.0 + 3.0 * pi * 4.0) * 2.0;
+    CHECK(call(server, "get_model")["volume"].get<double>() == Catch::Approx(flat - taken).epsilon(1e-5));
+    // Bent again, every one of them is still there.
+    call(server, "flat_pattern", {{"flat", false}});
+    const json again = call(server, "get_model");
+    CHECK(again["errors"].empty());
+    CHECK(again["volume"].get<double>() == Catch::Approx(bent - taken).epsilon(1e-5));
+    const std::string path = tempFile("ctrl3d_flatcut_test.dxf");
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    std::filesystem::remove(path);
+    CHECK(written["outlines"] == 7);
+    // One drawn across a bend cannot be carried over, and says so.
+    call(server, "flat_pattern", {{"flat", true}});
+    const json across = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{70, -3, 3}}}});
+    call(server, "cut", {{"sketch", across["id"]}, {"depth", 5.0}, {"through", true}});
+    call(server, "flat_pattern", {{"flat", false}});
+    const json told = call(server, "get_model");
+    REQUIRE(told["errors"].size() == 1);
+    CHECK(told["errors"][0].get<std::string>().find("across a bend") != std::string::npos);
+}
