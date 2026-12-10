@@ -92,7 +92,15 @@ public:
     // Which mouse buttons and keys turn, move and zoom the view, and how fast.
     void setNavigation(const Settings& settings);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
-    int selectedFace() const { return m_selectedFace; }  // -1 for none
+    int selectedFace() const { return m_selectedFace; }  // -1 for none; of several, the last one picked
+    // Every selected face: Shift or Ctrl with a click adds one, or takes it out again.
+    std::vector<int> selectedFaces() const {
+        std::vector<int> all = m_moreFaces;
+        if (m_selectedFace >= 0) {
+            all.push_back(m_selectedFace);
+        }
+        return all;
+    }
     // The point of the model that the last click on a face hit, and the
     // direction from the model towards the eye.
     QVector3D pickedPoint() const { return m_pickedPoint; }
@@ -287,6 +295,10 @@ private:
     void drawPreview(QPainter& painter);
     void drawSelectedEdges(QPainter& painter) const;
     void drawTriad(QPainter& painter) const;
+    QPolygonF cubeSide(int side) const;
+    int cubeSideAt(const QPointF& pos) const;
+    std::optional<QPointF> cubeCorner(int corner) const;
+    int cubeCornerAt(const QPointF& pos) const;
 
     ctrl3d::geom::Mesh m_mesh;
     ctrl3d::view::Frame m_frame;
@@ -340,6 +352,7 @@ private:
     struct Uploaded {
         quint64 meshVersion = 0;
         int selectedFace = -2;
+        std::vector<int> moreFaces;
         std::vector<int> markedFaces;
         quint32 markColor = 0;
         bool dark = false;
@@ -422,7 +435,9 @@ private:
     Drag m_drag;
     std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
+    int m_cubeHover = -1;  // the side of the view cube under the cursor (0-5), or 6 + its corner
     int m_selectedFace = -1;
+    std::vector<int> m_moreFaces;  // the faces selected before it, with Shift or Ctrl
     std::vector<int> m_selectedEdges;
 
     bool m_planesVisible = true;

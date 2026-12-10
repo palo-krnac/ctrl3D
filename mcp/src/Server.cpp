@@ -657,6 +657,27 @@ struct Server::Impl {
                 return documentJson();
             });
 
+        add("move_feature",
+            "Moves a feature in the tree, with the sketches only it was made from, to stand just before the feature "
+            "'before' (leave 'before' out: to the end). The order of the tree is the order the part is built in. "
+            "Refused when something would then come before what it was made from or stands on. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}, {"before", {{"type", "integer"}}}}, {"id"}),
+            [this](const json& args) {
+                const FeatureId id = requireId(args);
+                requireFeature(id);
+                FeatureId before = 0;
+                if (args.contains("before") && args["before"].is_number_integer()) {
+                    before = static_cast<FeatureId>(args["before"].get<long long>());
+                }
+                Document probe = document;
+                std::string why;
+                if (!probe.moveFeature(id, before, &why)) {
+                    throw ToolError("The feature cannot be moved there: " + why);
+                }
+                history.execute(document, std::make_unique<core::MoveFeatureCommand>(id, before));
+                return json{{"document", documentJson()}, {"model", modelJson()}};
+            });
+
         add("list_materials", "Lists the built-in materials with their density and colour.",
             objectSchema({}, {}),
             [](const json&) {
@@ -1498,7 +1519,7 @@ struct Server::Impl {
             objectSchema({{"sketch", {{"type", "integer"}}},
                           {"depth", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}},
-                          {"shape", {{"type", "string"}, {"enum", {"pocket", "louver"}}}},
+                          {"shape", {{"type", "string"}, {"enum", {"pocket", "louver", "bridge"}}}},
                           {"radius", {{"type", "number"}}},
                           {"reverse", {{"type", "boolean"}}},
                           {"thickness", {{"type", "number"}}}},
@@ -1515,8 +1536,17 @@ struct Server::Impl {
                 std::string name;
                 if (args.contains("shape") && args["shape"].is_string()) {
                     const std::string shape = args["shape"].get<std::string>();
-                    if (shape != "pocket" && shape != "louver") {
-                        throw ParamError("'shape' is pocket or louver");
+                    if (shape != "pocket" && shape != "louver" && shape != "bridge") {
+                        throw ParamError("'shape' is pocket, louver or bridge");
+                    }
+                    if (shape == "bridge") {
+                        // A strip cut free along both long sides of the rectangle and raised.
+                        params[geom::kParamLouver] = 2.0;
+                        int count = 0;
+                        for (const Feature& feature : document.features()) {
+                            count += feature.name.rfind("Bridge", 0) == 0 ? 1 : 0;
+                        }
+                        name = "Bridge" + std::to_string(count + 1);
                     }
                     if (shape == "louver") {
                         params[geom::kParamLouver] = 1.0;
@@ -1538,7 +1568,7 @@ struct Server::Impl {
                 }
                 if (args.contains("radius") && args["radius"].is_number() && args["radius"].get<double>() > 0.0) {
                     if (params.count(geom::kParamLouver) != 0) {
-                        throw ParamError("'radius' rounds a pocket, not a louver");
+                        throw ParamError("'radius' rounds a pocket, not a louver or a bridge");
                     }
                     params[geom::kParamRadius] = args["radius"].get<double>();
                 }

@@ -2656,6 +2656,8 @@ std::optional<core::Document> withRepeatedWalls(const core::Document& document) 
 }  // namespace
 
 std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor, bool& partial);
+Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Feature& feature, const Flange& flange,
+                  const Shape& body, int& lost, const core::Transform* copy = nullptr);
 Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt);
 
 BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore,
@@ -2739,7 +2741,27 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
         if (feature.type == core::FeatureType::FlatPattern) {
             state.flatShown = true;
         } else if (!state.flatShown && param(feature, core::kParamOnFlat, 0.0) != 0.0) {
-            // Made on the flat sheet: not there while the sheet is bent.
+            // A cut made on the flat sheet is made in the bent part too, where its place in the
+            // sheet stands once bent.
+            const bool repeatsCuts = feature.type == core::FeatureType::LinearPattern ||
+                                     feature.type == core::FeatureType::CircularPattern ||
+                                     feature.type == core::FeatureType::Mirror;
+            if ((feature.type == core::FeatureType::Cut || repeatsCuts) && state.flange && kernel.isExact() &&
+                !result.shape.isNull()) {
+                int lost = 0;
+                const Shape less = cutMadeFlat(kernel, document, feature, *state.flange, result.shape, lost);
+                if (less.isNull()) {
+                    fail("the kernel could not make this cut of the flat sheet in the bent part");
+                } else {
+                    result.shape = less;
+                    if (lost > 0) {
+                        fail(std::to_string(lost) + " outline(s) drawn on the flat sheet lie across a bend or off the "
+                             "sheet: they are cut in the flat pattern only");
+                    }
+                }
+                continue;
+            }
+            // Anything else made on the flat sheet: not there while the sheet is bent.
             if (!hasFlatPattern && feature.type != core::FeatureType::Sketch) {
                 fail("it was made on the flat sheet, and the flat pattern is no longer in the tree");
             }
@@ -3332,7 +3354,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     }
                     if (!square) {
                         done = false;
-                        why = "a louver needs a rectangle";
+                        why = param(feature, kParamLouver, 0.0) == 2.0 ? "a bridge needs a rectangle" : "a louver needs a rectangle";
                         break;
                     }
                     // The hinge is a long side: side 0-1 or 1-2, or the one opposite with 'reverse'.
@@ -3357,6 +3379,44 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     const double way = towards ? -side : side;
                     const std::array<double, 3> push = {frame.normal[0] * way, frame.normal[1] * way, frame.normal[2] * way};
                     const std::array<double, 3> run = inPlane(frame, alongHinge);
+                    if (param(feature, kParamLouver, 0.0) == 2.0) {
+                        // A bridge: the strip between the two long sides, cut free along both and
+                        // raised; at each end it climbs to its height at 45 degrees.
+                        if (length < 2.0 * depth + 2.0 * thickness + 1e-6) {
+                            done = false;
+                            why = "the bridge is too short for its height: its ends climb as far as it is raised";
+                            break;
+                        }
+                        // Seen across the strip: x along it, y out of the sheet.
+                        const auto across3 = inPlane(frame, across);
+                        const auto beside = core::makeFrame(frame.point(hinge0, start), run, push);
+                        if (!beside) {
+                            done = false;
+                            why = "the kernel could not place the bridge";
+                            break;
+                        }
+                        const double over = dot3(beside->normal, across3) >= 0.0 ? 1.0 : -1.0;
+                        const auto strip = [&](const std::vector<core::Point2>& outline) {
+                            core::Profile section;
+                            section.outer.points = outline;
+                            return kernel.extrude({section}, *beside, std::min(0.0, over * width), std::max(0.0, over * width));
+                        };
+                        const Shape hole = strip({{0.0, 0.0}, {length, 0.0}, {length, thickness}, {0.0, thickness}});
+                        const Shape bridge = strip({{0.0, 0.0}, {depth, depth}, {length - depth, depth}, {length, 0.0},
+                                                    {length, thickness}, {length - depth, depth + thickness},
+                                                    {depth, depth + thickness}, {0.0, thickness}});
+                        Shape whole = hole.isNull() ? Shape{} : kernel.cut(result.shape, hole);
+                        whole = whole.isNull() || bridge.isNull() ? Shape{} : kernel.fuse(whole, bridge);
+                        if (whole.isNull()) {
+                            done = false;
+                            why = "the kernel could not press the bridge into the sheet";
+                            break;
+                        }
+                        tools[feature.id].push_back({hole, true});
+                        tools[feature.id].push_back({bridge, false});
+                        result.shape = whole;
+                        continue;
+                    }
                     // Seen along the hinge: x across the louver, y out of the sheet.
                     const auto seen = core::makeFrame(frame.point(hinge0, start), inPlane(frame, across), push);
                     if (!seen) {
@@ -4343,6 +4403,15 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 allRemove = allRemove && tool.removes;
                 allAdd = allAdd && !tool.removes;
             }
+            // Copies of a cut that all land beside the body change nothing, and nothing shows why.
+            const double bodyBefore = kernel.isExact() && allRemove && feature.type == core::FeatureType::LinearPattern
+                                          ? kernel.volume(result.shape) : -1.0;
+            const auto told = [&] {
+                if (bodyBefore > 0.0 && std::abs(kernel.volume(result.shape) - bodyBefore) < 1e-9 * bodyBefore) {
+                    fail("the copies change nothing: they lie off the body. Try the other way (a negative spacing) "
+                         "or another direction");
+                }
+            };
             if ((allRemove || allAdd) && placements.size() * repeated.size() >= 8) {
                 std::vector<Shape> instances;
                 bool moved = true;
@@ -4361,6 +4430,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     for (const Shape& instance : instances) {
                         tools[feature.id].push_back({instance, allRemove});
                     }
+                    told();
                     continue;
                 }
             }
@@ -4416,6 +4486,9 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 if (!complete) {
                     break;
                 }
+            }
+            if (complete) {
+                told();
             }
             continue;
         }
@@ -4777,6 +4850,184 @@ std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFacto
         return std::nullopt;
     }
     return flat;
+}
+
+// A cut drawn on the flat sheet, made in the bent part: each of its outlines lies on a flat piece
+// of the sheet (a part of the plate, or the straight part of a wall), and is cut through the
+// sheet where that piece stands once bent. One that lies across a bend, or off the sheet, is
+// counted in 'lost'. Returns the body with the cuts, or a null shape when the kernel fails.
+Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Feature& feature, const Flange& flange,
+                  const Shape& body, int& lost, const core::Transform* copy) {
+    Shape result = body;
+    // A pattern or mirror made on the flat sheet: each of its cuts again where an instance lies there.
+    if (feature.type == core::FeatureType::LinearPattern || feature.type == core::FeatureType::CircularPattern ||
+        feature.type == core::FeatureType::Mirror) {
+        std::string unused;
+        const std::vector<core::Transform> placements = patternPlacements(feature, unused);
+        for (const core::FeatureId sourceId : feature.sources) {
+            const core::Feature* source = document.find(sourceId);
+            if (source == nullptr || !document.isActive(sourceId) || param(*source, core::kParamOnFlat, 0.0) == 0.0) {
+                continue;
+            }
+            for (const core::Transform& placement : placements) {
+                const core::Transform whole = copy != nullptr ? *copy * placement : placement;
+                result = cutMadeFlat(kernel, document, *source, flange, result, lost, &whole);
+                if (result.isNull()) {
+                    return result;
+                }
+            }
+        }
+        return result;
+    }
+    if (feature.type != core::FeatureType::Cut) {
+        return result;
+    }
+    const double t = flange.thickness;
+    const std::array<double, 3> up = flange.frame.normal;
+    for (const core::FeatureId sketchId : sketchesOf(feature)) {
+        const core::Feature* drawn = document.find(sketchId);
+        if (drawn == nullptr || !drawn->sketch) {
+            continue;
+        }
+        const core::Sketch& sketch = *drawn->sketch;
+        core::SketchFrame cut = core::frameOf(sketch);
+        if (copy != nullptr) {
+            const std::array<double, 3> origin = copy->apply(cut.origin);
+            const std::array<double, 3> alongX = copy->apply(add3(cut.origin, cut.x, 1.0));
+            const std::array<double, 3> alongY = copy->apply(add3(cut.origin, cut.y, 1.0));
+            const auto moved = core::makeFrame(origin, {alongX[0] - origin[0], alongX[1] - origin[1], alongX[2] - origin[2]},
+                                               {alongY[0] - origin[0], alongY[1] - origin[1], alongY[2] - origin[2]});
+            if (!moved) {
+                continue;
+            }
+            cut = *moved;
+        }
+        if (std::abs(std::abs(dot3(cut.normal, up)) - 1.0) > 1e-6) {
+            lost += static_cast<int>(core::findProfiles(sketch).size());
+            continue;
+        }
+        for (const core::Profile& profile : core::findProfiles(sketch)) {
+            // The outline where it lies in the flat sheet.
+            const auto flatOf = [&](const core::Point2& p) { return flange.frame.project(cut.point(p)); };
+            std::vector<core::Point2> around;
+            for (const core::Point2& p : core::outline(profile.outer)) {
+                around.push_back(flatOf(p));
+            }
+            if (profile.outer.isCircle) {
+                around.clear();
+                for (int k = 0; k < 24; ++k) {
+                    const double a = 2.0 * 3.14159265358979323846 * k / 24.0;
+                    around.push_back(flatOf({profile.outer.center.x + profile.outer.radius * std::cos(a),
+                                             profile.outer.center.y + profile.outer.radius * std::sin(a)}));
+                }
+            }
+            // Carried by a movement of the plane: 'place' says where a point of the flat sheet lands
+            // in the frame the cut is made in.
+            const auto carried = [&](const auto& place) {
+                const auto moved = [&](core::Loop loop, bool mirrored) {
+                    loop.center = place(flatOf(loop.center));
+                    for (core::Point2& p : loop.points) {
+                        p = place(flatOf(p));
+                    }
+                    for (core::LoopEdge& edge : loop.edges) {
+                        if (edge.isArc) {
+                            edge.center = place(flatOf(edge.center));
+                            edge.counterClockwise = edge.counterClockwise != mirrored;
+                        }
+                    }
+                    return loop;
+                };
+                const core::Point2 o = place(flatOf({0.0, 0.0}));
+                const core::Point2 ex = place(flatOf({1.0, 0.0}));
+                const core::Point2 ey = place(flatOf({0.0, 1.0}));
+                const bool mirrored = (ex.x - o.x) * (ey.y - o.y) - (ex.y - o.y) * (ey.x - o.x) < 0.0;
+                core::Profile there;
+                there.outer = moved(profile.outer, mirrored);
+                for (const core::Loop& island : profile.holes) {
+                    there.holes.push_back(moved(island, mirrored));
+                }
+                return there;
+            };
+            Shape tool;
+            // On a part of the plate: between the same bend lines, carried by the same bends.
+            const std::size_t bends = flange.bends.size();
+            for (std::size_t mask = 0; mask < (std::size_t{1} << bends) && tool.isNull() && !flange.section; ++mask) {
+                bool on = true;
+                for (const core::Point2& p : around) {
+                    bool inPlate = false;
+                    for (const core::Profile& plate : flange.plate) {
+                        inPlate = inPlate || core::insideProfile(plate, p);
+                    }
+                    on = on && inPlate;
+                    for (std::size_t k = 0; k < bends && on; ++k) {
+                        on = sideOf(flange.bends[k], p) == (((mask >> k) & 1U) != 0 ? 1 : -1);
+                    }
+                    if (!on) {
+                        break;
+                    }
+                }
+                if (!on) {
+                    continue;
+                }
+                core::Transform where;
+                for (std::size_t k = 0; k < bends; ++k) {
+                    if ((mask >> k) & 1U) {
+                        where = flange.bends[k].motion * where;
+                    }
+                }
+                const Shape prism = kernel.extrude({carried([](const core::Point2& p) { return p; })}, flange.frame,
+                                                   std::min(flange.from, flange.to) - 1e-3,
+                                                   std::max(flange.from, flange.to) + 1e-3);
+                tool = prism.isNull() || bends == 0 ? prism : kernel.transformed(prism, where);
+            }
+            // On the straight part of a wall: as far along its end and back from it as in the flat sheet.
+            for (auto wall = flange.ends.begin(); wall != flange.ends.end() && tool.isNull(); ++wall) {
+                const Flange::Edge& end = wall->second;
+                const double length = std::hypot(end.fq.x - end.fp.x, end.fq.y - end.fp.y);
+                if (length < 1e-9 || end.flat < 1e-9) {
+                    continue;
+                }
+                const core::Point2 along{(end.fq.x - end.fp.x) / length, (end.fq.y - end.fp.y) / length};
+                bool on = true;
+                for (const core::Point2& p : around) {
+                    const double x = (p.x - end.fp.x) * along.x + (p.y - end.fp.y) * along.y;
+                    const double y = (p.x - end.fp.x) * end.fout.x + (p.y - end.fp.y) * end.fout.y;
+                    on = on && x > 1e-6 && x < length - 1e-6 && y < -1e-6 && y > -end.flat + 1e-6;
+                }
+                if (!on) {
+                    continue;
+                }
+                const std::array<double, 3> reach = {end.q[0] - end.p[0], end.q[1] - end.p[1], end.q[2] - end.p[2]};
+                const double span = std::sqrt(dot3(reach, reach));
+                if (span < 1e-9) {
+                    continue;
+                }
+                const std::array<double, 3> run = {(end.q[0] - end.p[0]) / span, (end.q[1] - end.p[1]) / span,
+                                                   (end.q[2] - end.p[2]) / span};
+                const auto face = core::makeFrame(end.p, run, end.out);
+                if (!face) {
+                    continue;
+                }
+                const double rise = dot3(face->normal, end.up) >= 0.0 ? 1.0 : -1.0;
+                const core::Profile there = carried([&](const core::Point2& p) {
+                    const double x = (p.x - end.fp.x) * along.x + (p.y - end.fp.y) * along.y;
+                    const double y = (p.x - end.fp.x) * end.fout.x + (p.y - end.fp.y) * end.fout.y;
+                    return face->project(add3(add3(end.p, run, x), end.out, y));
+                });
+                tool = kernel.extrude({there}, *face, std::min(0.0, rise * t) - 1e-3, std::max(0.0, rise * t) + 1e-3);
+            }
+            if (tool.isNull()) {
+                ++lost;
+                continue;
+            }
+            const Shape less = kernel.cut(result, tool);
+            if (less.isNull()) {
+                return Shape{};
+            }
+            result = less;
+        }
+    }
+    return result;
 }
 
 std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::map<std::string, double>& params) {

@@ -886,5 +886,11 @@
  "Width or diameter:": "Largeur ou diamètre :",
  "Turned by (°):": "Tourné de (°) :",
  "The length of the tool must be more than its width.": "La longueur de l'outil doit être supérieure à sa largeur.",
- "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D pièces et assemblages (*.ctrl3d *.ctrl3dasm);;ctrl3D pièce (*.ctrl3d);;ctrl3D assemblage (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)"
+ "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D pièces et assemblages (*.ctrl3d *.ctrl3dasm);;ctrl3D pièce (*.ctrl3d);;ctrl3D assemblage (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)",
+ "Bridge": "Pont",
+ "Bridge: a strip raised between two cuts along the long sides": "Pont : une bande soulevée entre deux coupes le long des grands côtés",
+ "Across the sketch (to the right as it was drawn)": "En travers de l'esquisse (vers la droite, comme dessinée)",
+ "Up the sketch (upwards as it was drawn)": "Vers le haut de l'esquisse (comme dessinée)",
+ "Total area of %1 faces: %2 mm²": "Aire totale de %1 faces : %2 mm²",
+ "It cannot be moved there: %1.": "Impossible de le déplacer là : %1."
 }

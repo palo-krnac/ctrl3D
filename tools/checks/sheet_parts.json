@@ -15974,5 +15974,204 @@
 }
 ]
 ]
+},
+{
+"name": "fm_bridge",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"edge_flange",
+{
+"a": [
+0,
+0
+],
+"b": [
+100,
+0
+],
+"height": 20,
+"radius": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+25,
+60,
+25
+],
+[
+60,
+25,
+60,
+33
+],
+[
+60,
+33,
+30,
+33
+],
+[
+30,
+33,
+30,
+25
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 8,
+"depth": 4,
+"shape": "bridge"
+}
+],
+[
+"linear_pattern",
+{
+"features": [
+9
+],
+"direction": [
+0,
+0,
+-1
+],
+"count": 2,
+"spacing": 14
+}
+]
+]
+},
+{
+"name": "fm_bridge_towards",
+"steps": [
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+0,
+0,
+100,
+0
+],
+[
+100,
+0,
+100,
+60
+],
+[
+100,
+60,
+0,
+60
+],
+[
+0,
+60,
+0,
+0
+]
+]
+}
+],
+[
+"base_flange",
+{
+"sketch": 5,
+"thickness": 2
+}
+],
+[
+"add_sketch",
+{
+"plane": "Top",
+"lines": [
+[
+30,
+25,
+38,
+25
+],
+[
+38,
+25,
+38,
+55
+],
+[
+38,
+55,
+30,
+55
+],
+[
+30,
+55,
+30,
+25
+]
+]
+}
+],
+[
+"form",
+{
+"sketch": 7,
+"depth": 3,
+"shape": "bridge",
+"flip": true
+}
+]
+]
 }
 ]

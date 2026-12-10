@@ -5,6 +5,12 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Strom: prvky sa dajú presúvať myšou.** Prvok chytíš v strome a pustíš nad iný alebo pod neho; presunie sa aj so svojou skicou. Poradie v strome je poradie, v akom sa diel stavia. Presun, pri ktorom by prvok skončil pred tým, z čoho vznikol (pole pred svojím výrezom), program odmietne s dôvodom. Dá sa vrátiť späť. Cez MCP `move_feature`.
+- **Kocka pohľadov.** Vľavo dole je namiesto samotných osí kocka, ktorá sa otáča s modelom. Klik na stranu ukáže ten pohľad (Spredu, Zhora, Sprava…), klik na roh pohľad z toho rohu.
+- **Výber viacerých plôch.** Shift alebo Ctrl s klikom pridá ďalšiu plochu k vybraným (druhý klik ju odoberie); hrana pridaná so Shiftom už vybrané plochy nezruší. Meranie ukáže súčet plôch.
+- **Lineárne pole: smery podľa skice.** V dialógu sú ako prvé smery „po skici vodorovne" a „po skici zvislo", takže kópie padnú na diel bez ohľadu na to, ako stojí v priestore (na plechu z hornej roviny išlo dovtedy len X). Keď všetky kópie výrezu minú teleso, program to oznámi a poradí opačný smer.
+- **Plechy: výrezy nakreslené na rozvine ostanú po ohnutí.** Výrez (aj jeho pole či zrkadlenie) spravený na rozvinutom plechu po vypnutí rozvinu zmizol. Teraz sa vyreže aj na ohnutom diele, na platni aj na stenách. Obrys cez ohyb ostane len v rozvine a program to oznámi.
+- **Plechy: mostík.** Nový tvar prelisu a hotový tvarovací nástroj: pásik medzi dlhými stranami obdĺžnika sa po oboch stranách odreže a zdvihne, na koncoch stúpa pod 45°. Je vo Forme (tvar Mostík), v hotových nástrojoch aj cez MCP (`shape: bridge`); dá sa opakovať poľom.
 - **Plechy: stena zarovno vedľa steny von sa už neodmieta.** Stena zapustená do platne (materiál dnu/von) vedľa steny, ktorá stojí von až po roh, začne o hrúbku plechu od rohu a pásik platne nesie susednú stenu. Predtým to program odmietol s radou.
 - **Plechy: diely zo STEP so stenami v rohoch a s lemami.** Steny, ktoré sa v rohu len dotýkajú, sa pri rozvinutí cudzieho telesa už neberú ako ostrý ohyb (rozvin bol zlý bez hlášky); ostré ohyby sa použijú len vtedy, keď ohyby s polomerom nepokryjú celý plech. Dva lemy zrezané do rohu stoja o 0,1 mm od seba, takže v telese aj v STEP ostanú dvoma kusmi a rozvinú sa správne.
 - **Otvoriť berie aj STEP.** Súbor STEP vybraný cez Súbor → Otvoriť (alebo pustený do okna) sa načíta ako nový diel; predtým program hlásil poškodený súbor. Na plochú platňu zo STEP potom karta Plechy ponúkne prevod na plech.

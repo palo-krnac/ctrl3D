@@ -123,7 +123,7 @@ Karta **Plechy** robí diely z plechu, ktoré sa dajú rozvinúť a vyrezať.
 
 - **Stena na hrane:** klikni na **Príruba na hrane**. Nad modelom sa napíše, kam kliknúť; klikni na hranu platne, zadaj výšku a potvrď. (Ide to aj v opačnom poradí: najprv hrana, potom príkaz.)
 - **Ohyb uprostred platne:** klikni na **Ohyb podľa čiary**, potom na plochu platne. Otvorí sa skica; nakresli jednu rovnú čiaru cez platňu a potvrď zelenou fajkou. Dialóg ohybu sa otvorí sám.
-- **Prelis:** klikni na **Prelis** a potom na plochu plechu v mieste, kde má byť. Vyber hotový nástroj (okrúhly prelis, žalúzia, pozdĺžny prelis), zadaj rozmery a potvrď; nástroj sa položí tam, kde si klikol. Alebo zvoľ vlastný obrys, nakresli ho a potvrď zelenou fajkou.
+- **Prelis:** klikni na **Prelis** a potom na plochu plechu v mieste, kde má byť. Vyber hotový nástroj (okrúhly prelis, žalúzia, pozdĺžny prelis, mostík), zadaj rozmery a potvrď; nástroj sa položí tam, kde si klikol. Alebo zvoľ vlastný obrys, nakresli ho a potvrď zelenou fajkou.
 - **Nový plech od nuly:** v prázdnom diele klikni na **Základná príruba**. Otvorí sa skica; nakresli obrys platne a potvrď zelenou fajkou.
 
 1. Nakresli skicu plechu **pri pohľade z hrany**: otvorenú reťaz čiar, napríklad tvar L, U alebo Z. Ostré rohy ohne program zadaným polomerom. Oblúk v reťazi je plech zvalcovaný na ten polomer: takto sa kreslí žľab, polrúra alebo rúra so škárou (uzavretý kruh nejde, plech musí mať začiatok a koniec).
@@ -169,7 +169,7 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Výstuhy cez ohyb.** Stena na hrane má v paneli Parametre počet výstuh, ich šírku a hĺbku: prelisy cez ohyb, rovnomerne rozložené po dĺžke steny. V rozvine a v DXF sú vyznačené na vrstve FORM, tvar plechu nemenia. Výstuha širšia ako dve hrúbky plechu je zvonka dutá (za rebrom je priehlbina, ako po nástroji); užšia je plné rebro.
 
-**Výrez na rozvine.** Čo pridáš, kým je plech zobrazený rozvinutý (výrez nakreslený na rozvine, zaoblenie rohov, pole otvorov), urobí sa na rozvinutom plechu: v strome je za rozvinom, je v DXF pre laser a na ohnutom diele nie je (v strome je vtedy sivé). Steny a ohyby pridané v rozvinutom stave patria ďalej ohnutému dielu. Keď taký výrez pretne ohyb, čiara ohybu v rozvine aj v DXF pri ňom končí a pokračuje za ním.
+**Výrez na rozvine.** Čo pridáš, kým je plech zobrazený rozvinutý (výrez nakreslený na rozvine, zaoblenie rohov, pole otvorov), urobí sa na rozvinutom plechu: v strome je za rozvinom a je v DXF pre laser. Výrez a pole či zrkadlenie výrezov ostanú aj po opätovnom ohnutí: každý obrys sa vyreže tam, kde jeho miesto v plechu stojí po ohnutí (na platni alebo na rovnej časti steny). Obrys nakreslený cez ohyb sa preniesť nedá; ostane len v rozvine a program to oznámi. Ostatné prvky z rozvinutého stavu (zaoblenie rohov) na ohnutom diele nie sú a v strome sú vtedy sivé. Steny a ohyby pridané v rozvinutom stave patria ďalej ohnutému dielu. Keď výrez pretne ohyb, čiara ohybu v rozvine aj v DXF pri ňom končí a pokračuje za ním.
 
 **Výrez cez ohyb.** Výrez, ktorý zasahuje z platne cez ohyb do steny (drážka, okno v rohu), sa v rozvine rozvinie spolu s ohybom: je taký dlhý, koľko plechu naozaj zobral, nie koľko meria nakreslený. Program vtedy rozvíja hotové ohnuté telo, takže to platí pre vlastné aj importované diely.
 
@@ -187,6 +187,8 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Žalúzia** je druhý tvar Prelisu (pole **Tvar** v dialógu): nakresli obdĺžnik a program ho pozdĺž jednej dlhej strany odreže a vyklopí okolo druhej o zadanú hĺbku, s bočnicou na každom krátkom konci. Voľba **Otvoriť druhú dlhú stranu** otočí, ktorá strana sa otvára.
 
+**Mostík** je tretí tvar: pásik medzi dlhými stranami obdĺžnika sa po oboch stranách odreže a zdvihne o zadanú hĺbku, na krátkych koncoch stúpa pod 45°. Obdĺžnik musí byť dlhší než dvojnásobok hĺbky plus dve hrúbky plechu.
+
 **Zatvorenie rohu.** Príruba na hrane má voľbu **Zavrieť rohy k susedným stenám** (predvolene zapnutú): kde susedná strana platne už má stenu ohnutú tým istým smerom, nová stena pokračuje až po jej vonkajšiu plochu a v rohu neostane medzera. Ručne sa to isté dá spraviť zápornou medzerou na konci, ktorá stenu predĺži za jej hranu.
 
 **Stena na boku steny.** Príruba na hrane sa dá postaviť aj na bočnú hranu steny (tú, čo ide od ohybu po jej koniec): vznikne záložka za roh, napríklad na zvarenie alebo znitovanie rohu krabice. Postup je rovnaký, len klikneš na bočnú hranu.
@@ -201,7 +203,7 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 Čo plechy zatiaľ nevedia: stenu na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary cez stranu, na ktorej už stojí stena (platňu treba ohnúť najprv a stenu pridať potom); steny a výrezy na zvalcovanej časti plechu. Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví. Prekrytie oznámi aj pri jazýčkoch z okna, ktoré sú dlhšie, než má okno miesta.
 
-**Kontrola plechov** (pre vývoj): `python3 tools/checks/sheet_volume_check.py tools/checks/sheet_parts.json` prejde 173 pripravených dielov, `python3 tools/checks/sheet_sweep.py [semienko] [počet]` vygeneruje stovky ďalších (každý parameter steny zvlášť a náhodné kombinácie) a každý overí viacerými nezávislými spôsobmi: objem rozvinu proti ploche DXF, rozvin z prvkov proti rozvinu telesa, vzorec, objem ohybov, uloženie a otvorenie, späť a znova, potlačenie prvkov, zmena hrúbky a cesta cez STEP.
+**Kontrola plechov** (pre vývoj): `python3 tools/checks/sheet_volume_check.py tools/checks/sheet_parts.json` prejde 175 pripravených dielov, `python3 tools/checks/sheet_sweep.py [semienko] [počet]` vygeneruje stovky ďalších (každý parameter steny zvlášť a náhodné kombinácie) a každý overí viacerými nezávislými spôsobmi: objem rozvinu proti ploche DXF, rozvin z prvkov proti rozvinu telesa, vzorec, objem ohybov, uloženie a otvorenie, späť a znova, potlačenie prvkov, zmena hrúbky a cesta cez STEP.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 
