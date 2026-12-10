@@ -3371,7 +3371,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             // Sheet that takes up less room together than apart lies in itself somewhere.
             const double apart = kernel.volume(result.shape) + kernel.volume(solid);
-            if (kernel.isExact() && kernel.volume(united) < apart - std::max(apart * 1e-6, 1e-3)) {
+            if (kernel.isExact() && kernel.volume(united) < apart - std::max(apart * 1e-8, 1e-3)) {
                 fail(wall->crowded
                          ? "the wall meets the wall on the next side in an inner corner of the plate: it is made, but "
                            "the part cannot be cut from one sheet like this. Give one of the two a gap at that "
@@ -4153,7 +4153,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 break;
             }
             const double apart = kernel.volume(staying) + kernel.volume(bend) + kernel.volume(moved);
-            if (kernel.isExact() && kernel.volume(whole) < apart - std::max(apart * 1e-6, 1e-3)) {
+            if (kernel.isExact() && kernel.volume(whole) < apart - std::max(apart * 1e-8, 1e-3)) {
                 clear = false;
             }
             result.shape = whole;
