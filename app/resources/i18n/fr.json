@@ -892,5 +892,11 @@
  "Across the sketch (to the right as it was drawn)": "En travers de l'esquisse (vers la droite, comme dessinée)",
  "Up the sketch (upwards as it was drawn)": "Vers le haut de l'esquisse (comme dessinée)",
  "Total area of %1 faces: %2 mm²": "Aire totale de %1 faces : %2 mm²",
- "It cannot be moved there: %1.": "Impossible de le déplacer là : %1."
+ "It cannot be moved there: %1.": "Impossible de le déplacer là : %1.",
+ "View cube:": "Cube de vues :",
+ "Bottom left": "En bas à gauche",
+ "Bottom right": "En bas à droite",
+ "Top left": "En haut à gauche",
+ "Top right": "En haut à droite",
+ "Hidden": "Masqué"
 }

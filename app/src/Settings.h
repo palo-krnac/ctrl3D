@@ -29,6 +29,7 @@ struct Settings {
     // The three base planes leave the picture once the part has a sketch or a
     // body; they come back while one of them is chosen in the tree.
     bool hidePlanes = true;
+    int cubeCorner = 0;  // the view cube: 0 bottom left, 1 bottom right, 2 top left, 3 top right, 4 hidden
     // The first dimension of a new part brings the whole sketch to its size
     // and fits it to the view.
     bool fitFirstDimension = true;
