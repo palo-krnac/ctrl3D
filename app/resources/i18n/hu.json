@@ -886,5 +886,11 @@
  "Width or diameter:": "Szélesség vagy átmérő:",
  "Turned by (°):": "Elforgatás (°):",
  "The length of the tool must be more than its width.": "A szerszám hosszának nagyobbnak kell lennie a szélességénél.",
- "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D alkatrészek és összeállítások (*.ctrl3d *.ctrl3dasm);;ctrl3D alkatrész (*.ctrl3d);;ctrl3D összeállítás (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)"
+ "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D alkatrészek és összeállítások (*.ctrl3d *.ctrl3dasm);;ctrl3D alkatrész (*.ctrl3d);;ctrl3D összeállítás (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)",
+ "Bridge": "Híd",
+ "Bridge: a strip raised between two cuts along the long sides": "Híd: a hosszú oldalak menti két vágás között megemelt sáv",
+ "Across the sketch (to the right as it was drawn)": "A vázlat mentén vízszintesen (jobbra, ahogy rajzolták)",
+ "Up the sketch (upwards as it was drawn)": "A vázlat mentén függőlegesen (felfelé, ahogy rajzolták)",
+ "Total area of %1 faces: %2 mm²": "%1 lap összterülete: %2 mm²",
+ "It cannot be moved there: %1.": "Ide nem helyezhető át: %1."
 }

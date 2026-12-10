@@ -52,6 +52,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void buildMenus();
@@ -142,7 +143,8 @@ private:
     bool askRevolve(const ctrl3d::core::Sketch& sketch, std::map<std::string, double>& params,
                     bool editing);
     bool askRepeat(ctrl3d::core::FeatureType type, const QString& what,
-                   std::map<std::string, double>& params, bool editing);
+                   std::map<std::string, double>& params, bool editing,
+                   const ctrl3d::core::SketchFrame* drawn = nullptr);
     void addReferencePlane();
     void addShell();
     void addHole();

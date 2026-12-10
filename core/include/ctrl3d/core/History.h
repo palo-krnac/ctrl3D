@@ -298,6 +298,23 @@ private:
     std::map<std::string, double> m_oldParams;
 };
 
+// Moves a feature in the tree, to stand just before another (0: to the end).
+class MoveFeatureCommand final : public Command {
+public:
+    MoveFeatureCommand(FeatureId id, FeatureId before) : m_id(id), m_before(before) {}
+
+    std::string name() const override { return "Move feature"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+    const std::string& why() const { return m_why; }
+
+private:
+    FeatureId m_id;
+    FeatureId m_before;
+    std::vector<FeatureId> m_old;
+    std::string m_why;
+};
+
 // Makes a feature one of another kind in its place: an extruded plate becomes a base flange.
 class ConvertFeatureCommand final : public Command {
 public:

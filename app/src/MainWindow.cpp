@@ -765,6 +765,13 @@ QWidget* MainWindow::buildLeftPanel() {
     m_tree->setHeaderHidden(true);
     m_tree->setIconSize(QSize(18, 18));
     m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Features are dragged up and down the tree with the mouse: the order of the tree is the
+    // order the part is built in. The drop is handled here (eventFilter), not by the widget.
+    m_tree->setDragEnabled(true);
+    m_tree->setAcceptDrops(true);
+    m_tree->setDropIndicatorShown(true);
+    m_tree->setDragDropMode(QAbstractItemView::InternalMove);
+    m_tree->viewport()->installEventFilter(this);
     splitter->addWidget(m_tree);
 
     // Properties of whatever is selected: a feature in the tree, or a line,
@@ -1826,6 +1833,58 @@ void MainWindow::showSettings() {
 // ---------------------------------------------------------------------------
 // Refreshing
 
+// A feature dropped in the tree: moved to stand before the one it was dropped on (onto its
+// upper half) or after it (onto its lower half, or below the last one).
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (m_tree == nullptr || watched != m_tree->viewport() || event->type() != QEvent::Drop) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    auto* drop = static_cast<QDropEvent*>(event);
+    drop->setDropAction(Qt::IgnoreAction);
+    drop->accept();
+    const auto topOf = [](QTreeWidgetItem* item) {
+        while (item != nullptr && item->parent() != nullptr && item->parent()->parent() != nullptr) {
+            item = item->parent();
+        }
+        return item;
+    };
+    const auto idOf = [](QTreeWidgetItem* item) {
+        return item != nullptr ? static_cast<FeatureId>(item->data(0, Qt::UserRole).toULongLong()) : FeatureId{0};
+    };
+    QTreeWidgetItem* dragged = topOf(m_tree->currentItem());
+    const QPoint where = drop->position().toPoint();
+    QTreeWidgetItem* target = topOf(m_tree->itemAt(where));
+    const FeatureId id = idOf(dragged);
+    if (isAssembly() || id == 0 || m_document.find(id) == nullptr || dragged == target) {
+        return true;
+    }
+    FeatureId before = 0;
+    if (target != nullptr) {
+        const bool lower = where.y() > m_tree->visualItemRect(target).center().y();
+        if (!lower) {
+            before = idOf(target);
+        } else if (target->parent() != nullptr) {
+            const int next = target->parent()->indexOfChild(target) + 1;
+            before = next < target->parent()->childCount() ? idOf(target->parent()->child(next)) : FeatureId{0};
+        }
+        if (before == id) {
+            return true;
+        }
+    }
+    // Tried on a copy first: a refusal has a reason to show.
+    Document probe = m_document;
+    std::string why;
+    if (!probe.moveFeature(id, before, &why)) {
+        statusBar()->showMessage(tr("It cannot be moved there: %1.").arg(QString::fromStdString(why)), 8000);
+        return true;
+    }
+    if (m_history.execute(m_document, std::make_unique<ctrl3d::core::MoveFeatureCommand>(id, before))) {
+        refreshAll();
+        selectFeature(id, false);
+    }
+    return true;
+}
+
 bool MainWindow::execute(std::unique_ptr<ctrl3d::core::Command> command) {
     if (!m_history.execute(m_document, std::move(command))) {
         return false;
@@ -2485,6 +2544,7 @@ QString MainWindow::displayName(const Feature& feature) const {
                      {"SketchedBend", tr("Sketched Bend")},
                      {"Form", tr("Form")},
                      {"Louver", tr("Louver")},
+                     {"Bridge", tr("Bridge")},
                      {"FlatPattern", tr("Flat Pattern")},
                      {"StructuralMember", tr("Structural Member")},
                      {"Thread", tr("Thread")},
@@ -2564,7 +2624,10 @@ void MainWindow::refreshTree() {
             font.setStrikeOut(feature.suppressed);
             item->setFont(0, font);
             item->setForeground(0, Theme::disabled());
-        } else if (feature.params.count(ctrl3d::core::kParamOnFlat) != 0) {
+        } else if (feature.params.count(ctrl3d::core::kParamOnFlat) != 0 && feature.type != FeatureType::Cut &&
+                   feature.type != FeatureType::LinearPattern && feature.type != FeatureType::CircularPattern &&
+                   feature.type != FeatureType::Mirror) {
+            // (A cut made on the flat sheet is made in the bent part too.)
             item->setToolTip(0, tr("Made on the flat sheet: it is there only while the sheet is shown flat."));
             if (!flatNow) {
                 item->setForeground(0, Theme::disabled());
@@ -3085,9 +3148,9 @@ void MainWindow::updateProperties() {
         case FeatureType::Form:
             numberRow(tr("Depth:"), ctrl3d::geom::kParamDepth, 5.0);
             flagRow(tr("Towards the sketched face"), ctrl3d::geom::kParamFlip);
-            if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) != 0.0) {
+            if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) == 1.0) {
                 flagRow(tr("Open the other long side"), ctrl3d::geom::kParamReverse);
-            } else {
+            } else if (paramOr(*feature, ctrl3d::geom::kParamLouver, 0.0) == 0.0) {
                 gapRow(tr("Edge radius:"), ctrl3d::geom::kParamRadius);
             }
             break;
@@ -6202,7 +6265,15 @@ void MainWindow::measureSelection() {
     } else if (measured.edges > 1) {
         lines << tr("Total length of %1 edges: %2 mm").arg(measured.edges).arg(number(measured.edgeLength));
     }
-    if (measured.hasFace) {
+    const std::vector<int> faces = m_viewport->selectedFaces();
+    if (faces.size() > 1) {
+        // Several faces, selected with Shift: their areas added up.
+        double total = 0.0;
+        for (const int face : faces) {
+            total += ctrl3d::geom::measure(m_viewport->mesh(), face, {}).faceArea;
+        }
+        lines << tr("Total area of %1 faces: %2 mm²").arg(faces.size()).arg(number(total, 2, 2));
+    } else if (measured.hasFace) {
         lines << tr("Area: %1 mm²").arg(number(measured.faceArea, 2, 2));
     }
     if (measured.distance) {
@@ -7581,6 +7652,7 @@ void MainWindow::addForm() {
     auto* shape = new QComboBox(&dialog);
     shape->addItem(tr("Pocket: the outline pressed in, walls all round"), 0);
     shape->addItem(tr("Louver: a rectangle tilted open along one long side"), 1);
+    shape->addItem(tr("Bridge: a strip raised between two cuts along the long sides"), 2);
     form->addRow(tr("Shape:"), shape);
     form->addRow(tr("Depth:"), depth);
     auto* towards = new QCheckBox(tr("Towards the sketched face"), &dialog);
@@ -7608,9 +7680,10 @@ void MainWindow::addForm() {
         m_viewport->setStandardView(Viewport::StandardView::Isometric);
     }
     const bool louver = shape->currentData().toInt() == 1;
+    const bool bridge = shape->currentData().toInt() == 2;
     std::map<std::string, double> params = {{ctrl3d::geom::kParamDepth, depth->value()},
                                             {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0},
-                                            {ctrl3d::geom::kParamLouver, louver ? 1.0 : 0.0},
+                                            {ctrl3d::geom::kParamLouver, bridge ? 2.0 : louver ? 1.0 : 0.0},
                                             {ctrl3d::geom::kParamReverse, louver && otherSide->isChecked() ? 1.0 : 0.0}};
     std::string name;
     if (louver) {
@@ -7619,6 +7692,13 @@ void MainWindow::addForm() {
             count += feature.name.rfind("Louver", 0) == 0 ? 1 : 0;
         }
         name = "Louver" + std::to_string(count + 1);
+    }
+    if (bridge) {
+        int count = 0;
+        for (const Feature& feature : m_document.features()) {
+            count += feature.name.rfind("Bridge", 0) == 0 ? 1 : 0;
+        }
+        name = "Bridge" + std::to_string(count + 1);
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
     command->setSketches({sketchId});
@@ -7645,6 +7725,7 @@ int MainWindow::placeFormingTool(double sheet) {
     tool->addItem(tr("Round dimple"), 1);
     tool->addItem(tr("Louver"), 2);
     tool->addItem(tr("Oblong bead"), 3);
+    tool->addItem(tr("Bridge"), 4);
     tool->setCurrentIndex(std::max(0, tool->findData(QSettings().value(QStringLiteral("sheet/formTool"), 0).toInt())));
     form->addRow(tr("Tool:"), tool);
     const auto spin = [&](const char* key, double fallback) {
@@ -7715,7 +7796,7 @@ int MainWindow::placeFormingTool(double sheet) {
     };
     if (which == 1) {
         outline.circles.push_back({centre, side});
-    } else if (which == 2) {
+    } else if (which == 2 || which == 4) {
         line(at(-half, -side), at(half, -side));
         line(at(half, -side), at(half, side));
         line(at(half, side), at(-half, side));
@@ -7736,8 +7817,8 @@ int MainWindow::placeFormingTool(double sheet) {
     }
     std::map<std::string, double> params = {{ctrl3d::geom::kParamDepth, depth->value()},
                                             {ctrl3d::geom::kParamFlip, towards->isChecked() ? 1.0 : 0.0},
-                                            {ctrl3d::geom::kParamLouver, which == 2 ? 1.0 : 0.0}};
-    if (which != 2) {
+                                            {ctrl3d::geom::kParamLouver, which == 2 ? 1.0 : which == 4 ? 2.0 : 0.0}};
+    if (which != 2 && which != 4) {
         // A dimple and a bead are rounded where bottom and walls meet, as a tool leaves them.
         params[ctrl3d::geom::kParamRadius] = std::min({depth->value() * 0.45, side * 0.6, 2.0 * sheet});
     }
@@ -7748,6 +7829,13 @@ int MainWindow::placeFormingTool(double sheet) {
             count += feature.name.rfind("Louver", 0) == 0 ? 1 : 0;
         }
         name = "Louver" + std::to_string(count + 1);
+    }
+    if (which == 4) {
+        int count = 0;
+        for (const Feature& feature : m_document.features()) {
+            count += feature.name.rfind("Bridge", 0) == 0 ? 1 : 0;
+        }
+        name = "Bridge" + std::to_string(count + 1);
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(FeatureType::Form, name, std::move(params));
     command->setSketches({sketch->featureId()});
@@ -8292,7 +8380,8 @@ void MainWindow::revolve() {
 // receives the chosen ones; when 'editing', the direction, axis or plane can
 // be left as it is. 'what' names the features being repeated.
 bool MainWindow::askRepeat(FeatureType type, const QString& what,
-                           std::map<std::string, double>& params, bool editing) {
+                           std::map<std::string, double>& params, bool editing,
+                           const ctrl3d::core::SketchFrame* drawn) {
     const auto value = [&](const char* key, double fallback) {
         const auto found = params.find(key);
         return found != params.end() ? found->second : fallback;
@@ -8332,6 +8421,12 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         if (editing) {
             direction->addItem(tr("Keep the present direction"));
         }
+        // The directions of the sketch the feature was drawn in come first: they lie in its face,
+        // so the copies land on the part whatever way it stands in the model.
+        if (drawn != nullptr) {
+            direction->addItem(tr("Across the sketch (to the right as it was drawn)"), 10);
+            direction->addItem(tr("Up the sketch (upwards as it was drawn)"), 11);
+        }
         direction->addItems(axes);
         if (flatFace) {
             direction->addItem(tr("Perpendicular to the selected face"));
@@ -8352,6 +8447,10 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         if (hasSecond) {
             second->addItem(tr("Keep the present one"));
             second->setCurrentIndex(1);
+        }
+        if (drawn != nullptr) {
+            second->addItem(tr("Across the sketch (to the right as it was drawn)"), 10);
+            second->addItem(tr("Up the sketch (upwards as it was drawn)"), 11);
         }
         second->addItems(axes);
         form->addRow(tr("Second direction:"), second);
@@ -8416,8 +8515,12 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         vector[static_cast<std::size_t>(index)] = 1.0;
         return vector;
     };
-    const int choice = direction->currentIndex() - keep;
-    if (choice >= 3 && faceOffered && anchor) {
+    const int sketchWays = linear && drawn != nullptr ? 2 : 0;
+    const int byData = direction->currentData().isValid() ? direction->currentData().toInt() : 0;
+    const int choice = byData >= 10 ? -2 : direction->currentIndex() - keep - sketchWays;
+    if (byData >= 10 && drawn != nullptr) {
+        setVector("dir", byData == 10 ? drawn->x : drawn->y);
+    } else if (choice >= 3 && faceOffered && anchor) {
         setVector("dir", anchor->direction);
         if (!linear) {
             setVector("point", anchor->point);
@@ -8431,7 +8534,7 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
     if (linear) {
         params[ctrl3d::geom::kParamCount] = count->value();
         params[ctrl3d::geom::kParamSpacing] = spacing->value();
-        const bool hadSecond = second->count() == 5;  // with "keep the present one"
+        const bool hadSecond = second->count() == 5 + sketchWays;  // with "keep the present one"
         const int picked = second->currentIndex();
         if (picked == 0) {
             for (const char* key : {"dir2X", "dir2Y", "dir2Z", ctrl3d::geom::kParamCount2,
@@ -8439,8 +8542,11 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
                 params.erase(key);
             }
         } else {
-            const int axisIndex = picked - (hadSecond ? 2 : 1);
-            if (axisIndex >= 0) {
+            const int data2 = second->currentData().isValid() ? second->currentData().toInt() : 0;
+            const int axisIndex = picked - (hadSecond ? 2 : 1) - sketchWays;
+            if (data2 >= 10 && drawn != nullptr) {
+                setVector("dir2", data2 == 10 ? drawn->x : drawn->y);
+            } else if (axisIndex >= 0) {
                 setVector("dir2", axisVector(axisIndex));
             }
             params[ctrl3d::geom::kParamCount2] = count2->value();
@@ -8508,8 +8614,22 @@ void MainWindow::repeatFeatures(FeatureType type) {
         return;
     }
     std::map<std::string, double> params;
+    // The sketch the first of them was drawn in: its directions are offered for a linear pattern.
+    std::optional<ctrl3d::core::SketchFrame> drawn;
+    for (const FeatureId id : sources) {
+        const Feature* source = m_document.find(id);
+        const std::vector<FeatureId> its = source != nullptr ? ctrl3d::geom::sketchesOf(*source) : std::vector<FeatureId>{};
+        if (its.empty()) {
+            continue;
+        }
+        const Feature* sketch = m_document.find(its.front());
+        if (sketch != nullptr && sketch->sketch) {
+            drawn = ctrl3d::core::frameOf(*sketch->sketch);
+            break;
+        }
+    }
     if (!askRepeat(type, sources.empty() ? tr("whole body") : names.join(QStringLiteral(", ")),
-                   params, false)) {
+                   params, false, drawn ? &*drawn : nullptr)) {
         return;
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(type, "", std::move(params));

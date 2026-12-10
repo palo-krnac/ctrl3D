@@ -956,3 +956,103 @@ TEST_CASE("sheet metal through the server: a flush wall beside one that stands o
     const double bent = flush["model"]["volume"].get<double>();
     CHECK(bent - flatVolume(server) == Catch::Approx(3.14159265358979 / 2.0 * 158.0 * 4.0 * 0.06).margin(0.05));
 }
+
+TEST_CASE("sheet metal through the server: a bridge is a strip raised between two cuts") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    const json outline = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(30, 25, 30, 8)}});
+    const json bridge = call(server, "form", {{"sketch", outline["id"]}, {"depth", 4.0}, {"shape", "bridge"}});
+    CHECK(bridge["feature"]["name"] == "Bridge1");
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    REQUIRE(bridge["model"]["errors"].empty());
+    // The strip only moves: the part holds what the plate held, and the flat sheet is whole.
+    CHECK(bridge["model"]["volume"].get<double>() == Catch::Approx(12000.0).epsilon(1e-6));
+    CHECK(flatVolume(server) == Catch::Approx(12000.0).epsilon(1e-6));
+    // Too short for its height: the ends climb as far as it is raised.
+    const json small = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(70, 40, 10, 4)}});
+    const json refused = rpc(server, "tools/call",
+                             {{"name", "form"}, {"arguments", {{"sketch", small["id"]}, {"depth", 4.0}, {"shape", "bridge"}}}});
+    CHECK(refused.dump().find("too short for its height") != std::string::npos);
+}
+
+TEST_CASE("sheet metal through the server: cuts drawn on the flat sheet stay when it is bent again") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 30.0}, {"radius", 2.0}});
+    call(server, "edge_flange", {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 30.0}, {"radius", 2.0}, {"down", true}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const double bent = call(server, "get_model")["volume"].get<double>();
+    call(server, "flat_pattern", {{"flat", true}});
+    const double flat = call(server, "get_model")["volume"].get<double>();
+    // One hole in the plate, one in each wall where it lies unfolded, and a row of them along the first wall.
+    const json holes = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{30, 30, 5}, {30, -15, 4}, {115, 30, 4}}}});
+    const json cut = call(server, "cut", {{"sketch", holes["id"]}, {"depth", 5.0}, {"through", true}});
+    REQUIRE(cut["model"]["errors"].empty());
+    const json one = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50, -20, 2}}}});
+    const json small = call(server, "cut", {{"sketch", one["id"]}, {"depth", 5.0}, {"through", true}});
+    call(server, "linear_pattern", {{"features", {small["feature"]["id"]}}, {"direction", {1, 0, 0}}, {"count", 3}, {"spacing", 10.0}});
+    const double pi = 3.14159265358979323846;
+    const double taken = (pi * 25.0 + 2.0 * pi * 16.0 + 3.0 * pi * 4.0) * 2.0;
+    CHECK(call(server, "get_model")["volume"].get<double>() == Catch::Approx(flat - taken).epsilon(1e-5));
+    // Bent again, every one of them is still there.
+    call(server, "flat_pattern", {{"flat", false}});
+    const json again = call(server, "get_model");
+    CHECK(again["errors"].empty());
+    CHECK(again["volume"].get<double>() == Catch::Approx(bent - taken).epsilon(1e-5));
+    const std::string path = tempFile("ctrl3d_flatcut_test.dxf");
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    std::filesystem::remove(path);
+    CHECK(written["outlines"] == 7);
+    // One drawn across a bend cannot be carried over, and says so.
+    call(server, "flat_pattern", {{"flat", true}});
+    const json across = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{70, -3, 3}}}});
+    call(server, "cut", {{"sketch", across["id"]}, {"depth", 5.0}, {"through", true}});
+    call(server, "flat_pattern", {{"flat", false}});
+    const json told = call(server, "get_model");
+    REQUIRE(told["errors"].size() == 1);
+    CHECK(told["errors"][0].get<std::string>().find("across a bend") != std::string::npos);
+}
+
+TEST_CASE("the tree can be reordered: a feature moves with its sketch, and not before what it needs") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    const json first = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{20, 30, 4}}}});
+    const json one = call(server, "cut", {{"sketch", first["id"]}, {"depth", 3.0}, {"through", true}});
+    const json second = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{60, 30, 6}}}});
+    const json two = call(server, "cut", {{"sketch", second["id"]}, {"depth", 3.0}, {"through", true}});
+    const json row = call(server, "linear_pattern", {{"features", {one["feature"]["id"]}}, {"direction", {1, 0, 0}}, {"count", 2}, {"spacing", 12.0}});
+    const bool exact = plate["model"]["exactKernel"].get<bool>();
+    const double volume = exact ? call(server, "get_model")["volume"].get<double>() : 0.0;
+    const auto ids = [&] {
+        std::vector<long long> order;
+        const json document = call(server, "get_document");
+        for (const json& feature : document["features"]) {
+            order.push_back(feature["id"].get<long long>());
+        }
+        return order;
+    };
+    const std::vector<long long> was = ids();
+    // The second cut before the first: its sketch goes with it.
+    call(server, "move_feature", {{"id", two["feature"]["id"]}, {"before", one["feature"]["id"]}});
+    const std::vector<long long> now = ids();
+    const auto at = [&](const json& id) {
+        return std::find(now.begin(), now.end(), id.get<long long>()) - now.begin();
+    };
+    CHECK(at(second["id"]) + 1 == at(two["feature"]["id"]));
+    CHECK(at(two["feature"]["id"]) < at(first["id"]));
+    CHECK(at(first["id"]) + 1 == at(one["feature"]["id"]));
+    const json after = call(server, "get_model");
+    if (exact) {
+        CHECK(after["errors"].empty());
+        CHECK(after["volume"].get<double>() == Catch::Approx(volume));
+    }
+    // The pattern cannot come before the cut it repeats.
+    callExpectingToolError(server, "move_feature", {{"id", row["feature"]["id"]}, {"before", one["feature"]["id"]}});
+    // Undone, the tree is as it was.
+    call(server, "undo");
+    CHECK(ids() == was);
+}

@@ -340,6 +340,15 @@ void SetParamsCommand::undo(Document& document) {
     document.setParams(m_id, m_oldParams);
 }
 
+bool MoveFeatureCommand::redo(Document& document) {
+    m_old = document.order();
+    return document.moveFeature(m_id, m_before, &m_why);
+}
+
+void MoveFeatureCommand::undo(Document& document) {
+    document.setOrder(m_old);
+}
+
 bool ConvertFeatureCommand::redo(Document& document) {
     const Feature* feature = document.find(m_id);
     if (feature == nullptr) {

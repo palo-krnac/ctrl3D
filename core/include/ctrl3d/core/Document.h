@@ -57,6 +57,14 @@ public:
     // nothing when an id is zero, repeated or taken by a base feature.
     bool restore(std::vector<Feature> features);
 
+    // Moves a feature, with the sketches only it was made from, to stand just before another
+    // (0: to the end of the tree). Refused, with the reason in 'why', when something would then
+    // come before what it was made from or stands on.
+    bool moveFeature(FeatureId id, FeatureId before, std::string* why = nullptr);
+    // The features after the base ones, in tree order; and the same ones put in another order.
+    std::vector<FeatureId> order() const;
+    bool setOrder(const std::vector<FeatureId>& ids);
+
     // Rollback bar: features [0, rollback) are built, the rest are skipped.
     std::size_t rollback() const { return m_rollback; }
     void setRollback(std::size_t position);
