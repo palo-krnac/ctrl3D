@@ -1016,3 +1016,43 @@ TEST_CASE("sheet metal through the server: cuts drawn on the flat sheet stay whe
     REQUIRE(told["errors"].size() == 1);
     CHECK(told["errors"][0].get<std::string>().find("across a bend") != std::string::npos);
 }
+
+TEST_CASE("the tree can be reordered: a feature moves with its sketch, and not before what it needs") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    const json first = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{20, 30, 4}}}});
+    const json one = call(server, "cut", {{"sketch", first["id"]}, {"depth", 3.0}, {"through", true}});
+    const json second = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{60, 30, 6}}}});
+    const json two = call(server, "cut", {{"sketch", second["id"]}, {"depth", 3.0}, {"through", true}});
+    const json row = call(server, "linear_pattern", {{"features", {one["feature"]["id"]}}, {"direction", {1, 0, 0}}, {"count", 2}, {"spacing", 12.0}});
+    const bool exact = plate["model"]["exactKernel"].get<bool>();
+    const double volume = exact ? call(server, "get_model")["volume"].get<double>() : 0.0;
+    const auto ids = [&] {
+        std::vector<long long> order;
+        const json document = call(server, "get_document");
+        for (const json& feature : document["features"]) {
+            order.push_back(feature["id"].get<long long>());
+        }
+        return order;
+    };
+    const std::vector<long long> was = ids();
+    // The second cut before the first: its sketch goes with it.
+    call(server, "move_feature", {{"id", two["feature"]["id"]}, {"before", one["feature"]["id"]}});
+    const std::vector<long long> now = ids();
+    const auto at = [&](const json& id) {
+        return std::find(now.begin(), now.end(), id.get<long long>()) - now.begin();
+    };
+    CHECK(at(second["id"]) + 1 == at(two["feature"]["id"]));
+    CHECK(at(two["feature"]["id"]) < at(first["id"]));
+    CHECK(at(first["id"]) + 1 == at(one["feature"]["id"]));
+    const json after = call(server, "get_model");
+    if (exact) {
+        CHECK(after["errors"].empty());
+        CHECK(after["volume"].get<double>() == Catch::Approx(volume));
+    }
+    // The pattern cannot come before the cut it repeats.
+    callExpectingToolError(server, "move_feature", {{"id", row["feature"]["id"]}, {"before", one["feature"]["id"]}});
+    // Undone, the tree is as it was.
+    call(server, "undo");
+    CHECK(ids() == was);
+}

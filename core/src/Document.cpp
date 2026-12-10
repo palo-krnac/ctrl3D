@@ -540,6 +540,122 @@ bool Document::rename(FeatureId id, std::string name) {
     return true;
 }
 
+std::vector<FeatureId> Document::order() const {
+    std::vector<FeatureId> ids;
+    for (std::size_t i = m_baseCount; i < m_features.size(); ++i) {
+        ids.push_back(m_features[i].id);
+    }
+    return ids;
+}
+
+bool Document::setOrder(const std::vector<FeatureId>& ids) {
+    if (ids.size() != m_features.size() - m_baseCount) {
+        return false;
+    }
+    std::vector<Feature> sorted;
+    for (const FeatureId id : ids) {
+        const auto found = std::find_if(m_features.begin() + static_cast<std::ptrdiff_t>(m_baseCount), m_features.end(),
+                                        [&](const Feature& f) { return f.id == id; });
+        if (found == m_features.end() ||
+            std::any_of(sorted.begin(), sorted.end(), [&](const Feature& f) { return f.id == id; })) {
+            return false;
+        }
+        sorted.push_back(*found);
+    }
+    std::copy(sorted.begin(), sorted.end(), m_features.begin() + static_cast<std::ptrdiff_t>(m_baseCount));
+    m_modified = true;
+    return true;
+}
+
+bool Document::moveFeature(FeatureId id, FeatureId before, std::string* why) {
+    const auto refuse = [&](const std::string& reason) {
+        if (why != nullptr) {
+            *why = reason;
+        }
+        return false;
+    };
+    // What a feature was made from or stands on: its sketches, the features it repeats, the wall
+    // it stands on.
+    const auto needs = [](const Feature& feature) {
+        std::vector<FeatureId> ids = feature.sketches;
+        ids.insert(ids.end(), feature.sources.begin(), feature.sources.end());
+        for (const char* key : {"sketch", "parent"}) {
+            const auto found = feature.params.find(key);
+            if (found != feature.params.end() && found->second > 0.0) {
+                ids.push_back(static_cast<FeatureId>(found->second));
+            }
+        }
+        return ids;
+    };
+    const std::vector<FeatureId> was = order();
+    if (std::find(was.begin(), was.end(), id) == was.end() || id == before ||
+        (before != 0 && std::find(was.begin(), was.end(), before) == was.end())) {
+        return refuse("there is no such feature to move");
+    }
+    // The feature and the sketches that are its alone go together, as do those of the one it is
+    // put before.
+    const auto with = [&](FeatureId which) {
+        std::vector<FeatureId> block;
+        const Feature* feature = find(which);
+        for (const FeatureId drawn : feature != nullptr ? needs(*feature) : std::vector<FeatureId>{}) {
+            const Feature* sketch = find(drawn);
+            if (sketch == nullptr || sketch->type != FeatureType::Sketch) {
+                continue;
+            }
+            bool shared = false;
+            for (std::size_t i = m_baseCount; i < m_features.size(); ++i) {
+                const std::vector<FeatureId> others = needs(m_features[i]);
+                shared = shared || (m_features[i].id != which &&
+                                    std::find(others.begin(), others.end(), drawn) != others.end());
+            }
+            if (!shared) {
+                block.push_back(drawn);
+            }
+        }
+        block.push_back(which);
+        return block;
+    };
+    const std::vector<FeatureId> moved = with(id);
+    std::vector<FeatureId> rest;
+    for (const FeatureId each : was) {
+        if (std::find(moved.begin(), moved.end(), each) == moved.end()) {
+            rest.push_back(each);
+        }
+    }
+    std::size_t at = rest.size();
+    if (before != 0) {
+        for (const FeatureId each : with(before)) {
+            const auto found = std::find(rest.begin(), rest.end(), each);
+            if (found != rest.end()) {
+                at = std::min(at, static_cast<std::size_t>(found - rest.begin()));
+            }
+        }
+    }
+    std::vector<FeatureId> now(rest.begin(), rest.begin() + static_cast<std::ptrdiff_t>(at));
+    for (const FeatureId each : was) {  // the block in the order it had
+        if (std::find(moved.begin(), moved.end(), each) != moved.end()) {
+            now.push_back(each);
+        }
+    }
+    now.insert(now.end(), rest.begin() + static_cast<std::ptrdiff_t>(at), rest.end());
+    if (now == was) {
+        return refuse("it is there already");
+    }
+    // Nothing may come before what it needs.
+    for (std::size_t i = 0; i < now.size(); ++i) {
+        const Feature* feature = find(now[i]);
+        for (const FeatureId needed : needs(*feature)) {
+            const auto where = std::find(now.begin(), now.end(), needed);
+            if (where != now.end() && static_cast<std::size_t>(where - now.begin()) > i) {
+                const Feature* other = find(needed);
+                return refuse(feature->name + " is made from " + (other != nullptr ? other->name : "a feature") +
+                              ", which would come after it");
+            }
+        }
+    }
+    return setOrder(now);
+}
+
 bool Document::setSuppressed(FeatureId id, bool suppressed) {
     Feature* feature = findMutable(id);
     if (feature == nullptr) {

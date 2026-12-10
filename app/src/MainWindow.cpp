@@ -765,6 +765,13 @@ QWidget* MainWindow::buildLeftPanel() {
     m_tree->setHeaderHidden(true);
     m_tree->setIconSize(QSize(18, 18));
     m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Features are dragged up and down the tree with the mouse: the order of the tree is the
+    // order the part is built in. The drop is handled here (eventFilter), not by the widget.
+    m_tree->setDragEnabled(true);
+    m_tree->setAcceptDrops(true);
+    m_tree->setDropIndicatorShown(true);
+    m_tree->setDragDropMode(QAbstractItemView::InternalMove);
+    m_tree->viewport()->installEventFilter(this);
     splitter->addWidget(m_tree);
 
     // Properties of whatever is selected: a feature in the tree, or a line,
@@ -1825,6 +1832,58 @@ void MainWindow::showSettings() {
 
 // ---------------------------------------------------------------------------
 // Refreshing
+
+// A feature dropped in the tree: moved to stand before the one it was dropped on (onto its
+// upper half) or after it (onto its lower half, or below the last one).
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (m_tree == nullptr || watched != m_tree->viewport() || event->type() != QEvent::Drop) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    auto* drop = static_cast<QDropEvent*>(event);
+    drop->setDropAction(Qt::IgnoreAction);
+    drop->accept();
+    const auto topOf = [](QTreeWidgetItem* item) {
+        while (item != nullptr && item->parent() != nullptr && item->parent()->parent() != nullptr) {
+            item = item->parent();
+        }
+        return item;
+    };
+    const auto idOf = [](QTreeWidgetItem* item) {
+        return item != nullptr ? static_cast<FeatureId>(item->data(0, Qt::UserRole).toULongLong()) : FeatureId{0};
+    };
+    QTreeWidgetItem* dragged = topOf(m_tree->currentItem());
+    const QPoint where = drop->position().toPoint();
+    QTreeWidgetItem* target = topOf(m_tree->itemAt(where));
+    const FeatureId id = idOf(dragged);
+    if (isAssembly() || id == 0 || m_document.find(id) == nullptr || dragged == target) {
+        return true;
+    }
+    FeatureId before = 0;
+    if (target != nullptr) {
+        const bool lower = where.y() > m_tree->visualItemRect(target).center().y();
+        if (!lower) {
+            before = idOf(target);
+        } else if (target->parent() != nullptr) {
+            const int next = target->parent()->indexOfChild(target) + 1;
+            before = next < target->parent()->childCount() ? idOf(target->parent()->child(next)) : FeatureId{0};
+        }
+        if (before == id) {
+            return true;
+        }
+    }
+    // Tried on a copy first: a refusal has a reason to show.
+    Document probe = m_document;
+    std::string why;
+    if (!probe.moveFeature(id, before, &why)) {
+        statusBar()->showMessage(tr("It cannot be moved there: %1.").arg(QString::fromStdString(why)), 8000);
+        return true;
+    }
+    if (m_history.execute(m_document, std::make_unique<ctrl3d::core::MoveFeatureCommand>(id, before))) {
+        refreshAll();
+        selectFeature(id, false);
+    }
+    return true;
+}
 
 bool MainWindow::execute(std::unique_ptr<ctrl3d::core::Command> command) {
     if (!m_history.execute(m_document, std::move(command))) {

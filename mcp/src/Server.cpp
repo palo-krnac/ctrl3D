@@ -657,6 +657,27 @@ struct Server::Impl {
                 return documentJson();
             });
 
+        add("move_feature",
+            "Moves a feature in the tree, with the sketches only it was made from, to stand just before the feature "
+            "'before' (leave 'before' out: to the end). The order of the tree is the order the part is built in. "
+            "Refused when something would then come before what it was made from or stands on. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}, {"before", {{"type", "integer"}}}}, {"id"}),
+            [this](const json& args) {
+                const FeatureId id = requireId(args);
+                requireFeature(id);
+                FeatureId before = 0;
+                if (args.contains("before") && args["before"].is_number_integer()) {
+                    before = static_cast<FeatureId>(args["before"].get<long long>());
+                }
+                Document probe = document;
+                std::string why;
+                if (!probe.moveFeature(id, before, &why)) {
+                    throw ToolError("The feature cannot be moved there: " + why);
+                }
+                history.execute(document, std::make_unique<core::MoveFeatureCommand>(id, before));
+                return json{{"document", documentJson()}, {"model", modelJson()}};
+            });
+
         add("list_materials", "Lists the built-in materials with their density and colour.",
             objectSchema({}, {}),
             [](const json&) {

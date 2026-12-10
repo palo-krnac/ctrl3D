@@ -891,5 +891,6 @@
  "Bridge: a strip raised between two cuts along the long sides": "Mostek: pasek uniesiony między dwoma cięciami wzdłuż długich boków",
  "Across the sketch (to the right as it was drawn)": "Wzdłuż szkicu poziomo (w prawo, jak narysowano)",
  "Up the sketch (upwards as it was drawn)": "Wzdłuż szkicu pionowo (w górę, jak narysowano)",
- "Total area of %1 faces: %2 mm²": "Łączna powierzchnia %1 ścian: %2 mm²"
+ "Total area of %1 faces: %2 mm²": "Łączna powierzchnia %1 ścian: %2 mm²",
+ "It cannot be moved there: %1.": "Nie można tam przenieść: %1."
 }

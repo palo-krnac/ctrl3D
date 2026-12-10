@@ -891,5 +891,6 @@
  "Bridge: a strip raised between two cuts along the long sides": "Mostík: pásik zdvihnutý medzi dvoma rezmi pozdĺž dlhých strán",
  "Across the sketch (to the right as it was drawn)": "Po skici vodorovne (doprava, ako bola nakreslená)",
  "Up the sketch (upwards as it was drawn)": "Po skici zvislo (nahor, ako bola nakreslená)",
- "Total area of %1 faces: %2 mm²": "Spolu plocha %1 plôch: %2 mm²"
+ "Total area of %1 faces: %2 mm²": "Spolu plocha %1 plôch: %2 mm²",
+ "It cannot be moved there: %1.": "Sem sa to presunúť nedá: %1."
 }
