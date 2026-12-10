@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: výrezy nakreslené na rozvine ostanú po ohnutí.** Výrez (aj jeho pole či zrkadlenie) spravený na rozvinutom plechu po vypnutí rozvinu zmizol. Teraz sa vyreže aj na ohnutom diele, na platni aj na stenách. Obrys cez ohyb ostane len v rozvine a program to oznámi.
 - **Plechy: mostík.** Nový tvar prelisu a hotový tvarovací nástroj: pásik medzi dlhými stranami obdĺžnika sa po oboch stranách odreže a zdvihne, na koncoch stúpa pod 45°. Je vo Forme (tvar Mostík), v hotových nástrojoch aj cez MCP (`shape: bridge`); dá sa opakovať poľom.
 - **Plechy: stena zarovno vedľa steny von sa už neodmieta.** Stena zapustená do platne (materiál dnu/von) vedľa steny, ktorá stojí von až po roh, začne o hrúbku plechu od rohu a pásik platne nesie susednú stenu. Predtým to program odmietol s radou.
 - **Plechy: diely zo STEP so stenami v rohoch a s lemami.** Steny, ktoré sa v rohu len dotýkajú, sa pri rozvinutí cudzieho telesa už neberú ako ostrý ohyb (rozvin bol zlý bez hlášky); ostré ohyby sa použijú len vtedy, keď ohyby s polomerom nepokryjú celý plech. Dva lemy zrezané do rohu stoja o 0,1 mm od seba, takže v telese aj v STEP ostanú dvoma kusmi a rozvinú sa správne.

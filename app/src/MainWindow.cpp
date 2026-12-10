@@ -2565,7 +2565,10 @@ void MainWindow::refreshTree() {
             font.setStrikeOut(feature.suppressed);
             item->setFont(0, font);
             item->setForeground(0, Theme::disabled());
-        } else if (feature.params.count(ctrl3d::core::kParamOnFlat) != 0) {
+        } else if (feature.params.count(ctrl3d::core::kParamOnFlat) != 0 && feature.type != FeatureType::Cut &&
+                   feature.type != FeatureType::LinearPattern && feature.type != FeatureType::CircularPattern &&
+                   feature.type != FeatureType::Mirror) {
+            // (A cut made on the flat sheet is made in the bent part too.)
             item->setToolTip(0, tr("Made on the flat sheet: it is there only while the sheet is shown flat."));
             if (!flatNow) {
                 item->setForeground(0, Theme::disabled());

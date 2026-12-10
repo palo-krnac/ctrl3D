@@ -1936,12 +1936,13 @@ TEST_CASE("What is made on the flat sheet follows the flat pattern and stays off
     const auto whole = ctrl3d::geom::buildModel(*kernel, without);
     CHECK(kernel->volume(whole.shape) - kernel->volume(shown.shape) == Approx(pi * 16.0 * 2.0).epsilon(1e-6));
 
-    // Bent: the cut is not there, and nothing complains; the drawing still has the hole.
+    // Bent: the cut is made in the wall it lay on when flat; the drawing still has the hole.
     doc.setSuppressed(flatId, true);
     without.setSuppressed(flatId, true);
     const auto bent = ctrl3d::geom::buildModel(*kernel, doc);
     CHECK(bent.errors.empty());
-    CHECK(kernel->volume(bent.shape) == Approx(kernel->volume(ctrl3d::geom::buildModel(*kernel, without).shape)));
+    CHECK(kernel->volume(ctrl3d::geom::buildModel(*kernel, without).shape) - kernel->volume(bent.shape) ==
+          Approx(pi * 16.0 * 2.0).epsilon(1e-5));
     const auto again = ctrl3d::geom::flatSheetOf(*kernel, doc);
     REQUIRE(again);
     CHECK(again->drawing.outlines.size() == 2);
