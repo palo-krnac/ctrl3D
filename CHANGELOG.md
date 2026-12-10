@@ -5,6 +5,14 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- A cut drawn on the flat sheet is made in the bent part wherever it lies: across the bends of walls and across bends made along a line, on a sheet drawn from its edge, over the edges of the sheet (a notch), on walls with mitred ends, and with islands left standing in it. Before, such a cut stayed in the flat pattern only.
+- A jog steeper than upright (and any bend made next to one that folds the sheet back over it) no longer tears the part in two: the bend takes what hangs on its side instead of slicing straight through everything above and below its line.
+- A wall set into the plate takes its bend out of the plate: what is drawn there on the flat sheet is now cut in the bend, not beside it.
+- A ring cut drawn on a wall kept nothing of its island when bent: fixed.
+- Louvers and bridges bring their cuts into the flat pattern: the open side of a louver and the two long sides of a bridge are lines of the cutting layer in the DXF.
+- Walls that share an inner corner of the plate keep the right gap when the thickness, a radius or a height is changed afterwards: the part is the same as one built with the new values.
+- Unfolding a body (an imported STEP part too): where a piece of the sheet only rests against another (the end of a hem against a wall, a tab behind the next wall), the sheet under it is no longer left out or notched.
+- A cut drawn flat that reaches a wall drawn up from a round edge says so: the sheet is stretched there, and the cut stays in the flat pattern.
 - Colours of single faces are written into STEP files, so another program opens the part coloured.
 - A coloured face keeps its colour when a later change of the model renumbers the faces.
 - A form drawn over the edge of the sheet or over a hole is refused with a message instead of tearing the edge.

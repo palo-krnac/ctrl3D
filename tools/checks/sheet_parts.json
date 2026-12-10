@@ -2378,11 +2378,19 @@
 [
 "mirror",
 {
+"plane_point": [
+60,
+0,
+0
+],
+"plane_normal": [
+1,
+0,
+0
+],
 "features": [
 10
-],
-"plane": "Right",
-"offset": 60
+]
 }
 ]
 ]
@@ -7668,11 +7676,19 @@
 [
 "mirror",
 {
+"plane_point": [
+60,
+0,
+0
+],
+"plane_normal": [
+1,
+0,
+0
+],
 "features": [
 8
-],
-"plane": "Right",
-"offset": 60
+]
 }
 ]
 ]
@@ -8289,8 +8305,16 @@
 [
 "mirror",
 {
-"plane": "Right",
-"offset": 0
+"plane_point": [
+0,
+0,
+0
+],
+"plane_normal": [
+1,
+0,
+0
+]
 }
 ]
 ]
@@ -8356,11 +8380,19 @@
 [
 "mirror",
 {
+"plane_point": [
+60,
+0,
+0
+],
+"plane_normal": [
+1,
+0,
+0
+],
 "features": [
 7
-],
-"plane": "Right",
-"offset": 60
+]
 }
 ]
 ]

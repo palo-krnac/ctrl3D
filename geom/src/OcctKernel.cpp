@@ -12,6 +12,7 @@
 #include <gp_Cone.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
@@ -57,6 +58,7 @@
 #include <Geom_TrimmedCurve.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
@@ -1218,6 +1220,67 @@ public:
         return {};
     }
 
+    int solids(const Shape& shape) override {
+        if (shape.isNull()) {
+            return 0;
+        }
+        int count = 0;
+        try {
+            for (TopExp_Explorer each(unwrap(shape), TopAbs_SOLID); each.More(); each.Next()) {
+                ++count;
+            }
+        } catch (const Standard_Failure&) {
+        }
+        return count;
+    }
+
+    bool partAt(const Shape& shape, const std::vector<std::array<double, 3>>& points, Shape& with, Shape& rest) override {
+        with = {};
+        rest = {};
+        if (shape.isNull()) {
+            return false;
+        }
+        try {
+            BRep_Builder builder;
+            TopoDS_Compound held, others;
+            builder.MakeCompound(held);
+            builder.MakeCompound(others);
+            int heldCount = 0, otherCount = 0;
+            TopoDS_Shape oneHeld, oneOther;
+            for (TopExp_Explorer solids(unwrap(shape), TopAbs_SOLID); solids.More(); solids.Next()) {
+                bool holds = false;
+                for (const auto& point : points) {
+                    BRepClass3d_SolidClassifier classifier(solids.Current(), gp_Pnt(point[0], point[1], point[2]), 1e-6);
+                    if (classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON) {
+                        holds = true;
+                        break;
+                    }
+                }
+                if (holds) {
+                    builder.Add(held, solids.Current());
+                    oneHeld = solids.Current();
+                    ++heldCount;
+                } else {
+                    builder.Add(others, solids.Current());
+                    oneOther = solids.Current();
+                    ++otherCount;
+                }
+            }
+            if (heldCount + otherCount == 0) {
+                return false;
+            }
+            if (heldCount > 0) {
+                with = wrap(heldCount == 1 ? oneHeld : TopoDS_Shape(held), colorsOf(shape));
+            }
+            if (otherCount > 0) {
+                rest = wrap(otherCount == 1 ? oneOther : TopoDS_Shape(others), colorsOf(shape));
+            }
+            return true;
+        } catch (const Standard_Failure&) {
+            return false;
+        }
+    }
+
     double extent(const Shape& shape) override {
         if (shape.isNull()) {
             return 0.0;
@@ -1413,6 +1476,13 @@ public:
                 seen[static_cast<std::size_t>(base)] = true;
             }
             std::vector<TopoDS_Shape> pieces;
+            std::vector<bool> backed(infos.size(), false);  // the other face of a piece, already laid with it
+            // A second walk goes over the other skin of the sheet, for what the first cannot reach:
+            // a wall whose face on this side lies against another piece and is no face of the body.
+            bool second = false;
+            std::size_t walkFrom = 0;
+            int baseBack = 0;  // the other face of the piece the unfolding starts from
+            double backArea = 0.0;  // of the other faces laid: the same sheet a second time
             SheetUnfold unfolded;
             struct BendLine {
                 gp_Pnt a, b;
@@ -1572,6 +1642,7 @@ public:
                     BRepBuilderAPI_MakeFace made(polygon.Wire(), true);
                     return made.IsDone() ? TopoDS_Shape(made.Shape()) : TopoDS_Shape();
                 };
+                const std::size_t piecesBefore = pieces.size();
                 if (length > 1e-9 && high - low > 1e-9) {
                     const TopoDS_Wire rim = BRepTools::OuterWire(bend.face);
                     TopoDS_Shape strip = stripOf(rim);
@@ -1651,8 +1722,25 @@ public:
                     const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
                     listed.part = through.Distance(line.a) < 1e-6 && through.Distance(line.b) < 1e-6;
                 }
-                bendLines.push_back(line);
-                unfolded.drawing.bends.push_back(listed);
+                // On the second walk a bend the first one went over is the same bend: its strip is laid.
+                bool again = false;
+                for (std::size_t i = 0; second && i < bendLines.size() && !again; ++i) {
+                    const BendLine& other = bendLines[i];
+                    if (other.a.Distance(other.b) < 1e-9 || line.a.Distance(line.b) < 1e-9) {
+                        continue;
+                    }
+                    const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
+                    const gp_Pnt middleOfIt((line.a.XYZ() + line.b.XYZ()) / 2.0);
+                    const double along = gp_Vec(other.a, middleOfIt).Dot(gp_Vec(through.Direction()));
+                    again = through.Distance(line.a) < 1e-4 && through.Distance(line.b) < 1e-4 && along > -1e-6 &&
+                            along < other.a.Distance(other.b) + 1e-6;
+                }
+                if (again) {
+                    pieces.resize(piecesBefore);
+                } else {
+                    bendLines.push_back(line);
+                    unfolded.drawing.bends.push_back(listed);
+                }
                 if (beyond != 0 && !seen[static_cast<std::size_t>(beyond)]) {
                     gp_Trsf turned, shifted;
                     turned.SetRotation(bend.axis, sign * bend.turn);
@@ -1663,11 +1751,70 @@ public:
                 }
             };
             const auto walk = [&] {
-            for (std::size_t next = 0; next < order.size(); ++next) {
+            for (std::size_t next = walkFrom; next < order.size(); ++next) {
                 const int index = order[next];
                 const Info& flat = infos[static_cast<std::size_t>(index)];
-                const gp_Trsf& here = placed[static_cast<std::size_t>(index)];
-                pieces.push_back(BRepBuilderAPI_Transform(flat.face, here, true).Shape());
+                const gp_Trsf here = placed[static_cast<std::size_t>(index)];
+                if (!second || !backed[static_cast<std::size_t>(index)]) {
+                    pieces.push_back(BRepBuilderAPI_Transform(flat.face, here, true).Shape());
+                }
+                // The other face of the same piece of sheet, one thickness behind this one. Where
+                // something only rests against this face (the end of a hem against a wall, a wall
+                // against the plate) the body shows the face with that place taken out of it, and
+                // the other face whole: the sheet is there. Where the two differ, both are laid.
+                if (thickness > 1e-9 && !second && !sharpToo) {
+                    // Whether two faces lie over each other, one moved onto the other's plane: a point
+                    // in the middle of one lies inside the other (two that only meet along a side do not).
+                    const auto middleOf = [](const TopoDS_Face& face, gp_Pnt& middle) {
+                        GProp_GProps measured;
+                        BRepGProp::SurfaceProperties(face, measured);
+                        middle = measured.CentreOfMass();
+                        BRepClass_FaceClassifier where(face, middle, 1e-6);
+                        return where.State() == TopAbs_IN;
+                    };
+                    const auto cornersOn = [&](const TopoDS_Face& of, const TopoDS_Face& on, const gp_Vec& moved) {
+                        gp_Pnt middle;
+                        if (middleOf(of, middle)) {
+                            BRepClass_FaceClassifier where(on, middle.Translated(moved), 1e-6);
+                            return where.State() == TopAbs_IN;
+                        }
+                        // A face whose middle lies in an opening or a bay of it: by what the two share.
+                        gp_Trsf shift;
+                        shift.SetTranslation(moved);
+                        BRepAlgoAPI_Common both(BRepBuilderAPI_Transform(of, shift, true).Shape(), on);
+                        if (!both.IsDone()) {
+                            return false;
+                        }
+                        GProp_GProps shared;
+                        BRepGProp::SurfaceProperties(both.Shape(), shared);
+                        return shared.Mass() > 1e-6;
+                    };
+                    const gp_Vec back = gp_Vec(flat.normal) * (-thickness);
+                    for (std::size_t j = 1; j < infos.size(); ++j) {
+                        const Info& other = infos[j];
+                        if (!other.flat || backed[j] || seen[j] || other.normal.Dot(flat.normal) > -1.0 + 1e-9) {
+                            continue;
+                        }
+                        const double behind = gp_Vec(other.point, flat.point).Dot(gp_Vec(flat.normal));
+                        if (std::abs(behind - thickness) > 1e-6 * (1.0 + thickness)) {
+                            continue;
+                        }
+                        if (!cornersOn(flat.face, other.face, back) && !cornersOn(other.face, flat.face, -back)) {
+                            continue;
+                        }
+                        backed[j] = true;
+                        if (index == base && baseBack == 0) {
+                            baseBack = static_cast<int>(j);
+                        }
+                        if (std::abs(other.area - flat.area) < 1e-9 * (1.0 + flat.area)) {
+                            continue;  // the same on both sides, as nearly always
+                        }
+                        gp_Trsf forward;
+                        forward.SetTranslation(-back);
+                        pieces.push_back(BRepBuilderAPI_Transform(other.face, here.Multiplied(forward), true).Shape());
+                        backArea += other.area;
+                    }
+                }
                 for (TopExp_Explorer edges(flat.face, TopAbs_EDGE); edges.More(); edges.Next()) {
                     const TopoDS_Edge edge = TopoDS::Edge(edges.Current());
                     gp_Pnt from, to;
@@ -1795,7 +1942,7 @@ public:
                     }
                     GProp_GProps whole;
                     BRepGProp::VolumeProperties(occ, whole);
-                    if (laid * thickness < 0.97 * whole.Mass()) {
+                    if ((laid - backArea) * thickness < 0.97 * whole.Mass()) {
                         // A good part of the sheet was not reached: it has sharp bends. Again, over them too.
                         sharpToo = true;
                         seen.assign(infos.size(), false);
@@ -1804,7 +1951,35 @@ public:
                         pieces.clear();
                         bendLines.clear();
                         unfolded.drawing.bends.clear();
+                        backed.assign(infos.size(), false);
+                        baseBack = 0;
+                        backArea = 0.0;
                         walk();
+                    }
+                }
+                if (!sharpToo && baseBack != 0 && !seen[static_cast<std::size_t>(baseBack)]) {
+                    // Is there a flat face the first walk has not accounted for at all?
+                    bool left = false;
+                    for (std::size_t i = 1; i < infos.size() && !left; ++i) {
+                        if (!infos[i].flat || seen[i] || backed[i] || infos[i].area < thickness * thickness * 4.0) {
+                            continue;
+                        }
+                        // Not an edge of the sheet (a strip one thickness wide): wider than that.
+                        GProp_GProps round;
+                        BRepGProp::LinearProperties(infos[i].face, round);
+                        left = round.Mass() > 1e-9 && 2.0 * infos[i].area / round.Mass() > 1.5 * thickness;
+                    }
+                    if (left) {
+                        second = true;
+                        gp_Trsf lift;
+                        lift.SetTranslation(gp_Vec(startNormal) * thickness);
+                        placed[static_cast<std::size_t>(baseBack)] = lift;
+                        seen[static_cast<std::size_t>(baseBack)] = true;
+                        walkFrom = order.size();
+                        order.push_back(baseBack);
+                        walk();
+                        second = false;
+                        walkFrom = 0;
                     }
                 }
             }

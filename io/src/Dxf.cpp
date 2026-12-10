@@ -98,6 +98,9 @@ std::string dxfText(const core::FlatDrawing& drawing) {
     for (const auto& rip : drawing.rips) {
         out.line("CUT", rip[0], rip[1]);
     }
+    for (const auto& cut : drawing.formCuts) {
+        out.line("CUT", cut[0], cut[1]);
+    }
     // What is pressed into the sheet: not cut, only shown where it goes.
     for (const core::Loop& loop : drawing.forms) {
         if (loop.isCircle) {

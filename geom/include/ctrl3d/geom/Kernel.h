@@ -184,6 +184,15 @@ public:
     virtual Shape pieceAt(const Shape& /*shape*/, const std::array<double, 3>& /*point*/) {
         return {};
     }
+    // A shape made of several separate solids parted in two: 'with' gets the solids that one
+    // of 'points' lies in or on, 'rest' the others (either may come back null). False when the
+    // kernel cannot tell.
+    virtual bool partAt(const Shape& /*shape*/, const std::vector<std::array<double, 3>>& /*points*/, Shape& /*with*/,
+                        Shape& /*rest*/) {
+        return false;
+    }
+    // How many separate solids a shape is made of; 0 when the kernel cannot tell.
+    virtual int solids(const Shape& /*shape*/) { return 0; }
     // The diagonal of the box around a shape, mm; 0 for a null shape.
     virtual double extent(const Shape& /*shape*/) { return 0.0; }
 

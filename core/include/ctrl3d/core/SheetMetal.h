@@ -109,6 +109,9 @@ struct FlatDrawing {
     // Outlines of what is pressed into the sheet (Form features): the flat
     // sheet is whole there, they only say where the tool goes.
     std::vector<Loop> forms;
+    // Cuts a pressed shape needs before the tool comes: the open side of a
+    // louver, the two long sides of a bridge. Straight lines inside the sheet.
+    std::vector<std::array<Point2, 2>> formCuts;
     // Cuts of the bent part that could not be laid out flat: they cross a
     // bend or are not cut square through a flat face.
     int missed = 0;
