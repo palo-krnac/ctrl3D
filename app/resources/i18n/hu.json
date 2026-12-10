@@ -898,5 +898,14 @@
  "Bottom right": "Jobb alul",
  "Top left": "Bal felül",
  "Top right": "Jobb felül",
- "Hidden": "Rejtve"
+ "Hidden": "Rejtve",
+ "Faces selected: %1. What should get a colour?": "Kijelölt lapok: %1. Mit színezzünk?",
+ "The selected faces...": "A kijelölt lapokat...",
+ "Take their colour away": "Színük törlése",
+ "The whole part...": "Az egész alkatrészt...",
+ "Colour of the selected faces": "A kijelölt lapok színe",
+ "Bar of view buttons:": "Nézetsáv:",
+ "At the top": "Felül",
+ "At the bottom": "Alul",
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Elrejtve a nézetek a Ctrl+1–Ctrl+7 billentyűkön és a nézetkockán maradnak."
 }

@@ -298,6 +298,21 @@ private:
     std::map<std::string, double> m_oldParams;
 };
 
+// Gives faces of the body a colour of their own, or (colour 0) takes it from them again.
+class SetFaceColorCommand final : public Command {
+public:
+    SetFaceColorCommand(std::vector<int> faces, std::uint32_t color) : m_faces(std::move(faces)), m_color(color) {}
+
+    std::string name() const override { return "Colour faces"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    std::vector<int> m_faces;
+    std::uint32_t m_color;
+    std::map<int, std::uint32_t> m_old;
+};
+
 // Moves a feature in the tree, to stand just before another (0: to the end).
 class MoveFeatureCommand final : public Command {
 public:

@@ -898,5 +898,14 @@
  "Bottom right": "In basso a destra",
  "Top left": "In alto a sinistra",
  "Top right": "In alto a destra",
- "Hidden": "Nascosto"
+ "Hidden": "Nascosto",
+ "Faces selected: %1. What should get a colour?": "Facce selezionate: %1. Cosa va colorato?",
+ "The selected faces...": "Le facce selezionate...",
+ "Take their colour away": "Togli il loro colore",
+ "The whole part...": "Tutta la parte...",
+ "Colour of the selected faces": "Colore delle facce selezionate",
+ "Bar of view buttons:": "Barra delle viste:",
+ "At the top": "In alto",
+ "At the bottom": "In basso",
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Nascosta, le viste restano su Ctrl+1 – Ctrl+7 e sul cubo delle viste."
 }
