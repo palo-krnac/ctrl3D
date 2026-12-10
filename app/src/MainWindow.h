@@ -93,6 +93,7 @@ private:
     // Asks to save unsaved changes. False means the user cancelled.
     bool confirmDiscard();
     void importStep();
+    void importStepFile(const QString& path);
     void exportStep();
     void exportStl();
     void exportFlatPattern();

@@ -199,13 +199,17 @@ Skica s **uzavretým obrysom** dá rovnú platňu s hrúbkou plechu; otvory nakr
 
 **Rozvin** ukazuje na rozvinutom plechu čiary ohybov a v paneli Parametre rozmer rozvinu, počet ohybov a otvorov a počet výrezov, ktoré sa rozvinúť nedali.
 
-Čo plechy zatiaľ nevedia: stenu na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary cez stranu, na ktorej už stojí stena (platňu treba ohnúť najprv a stenu pridať potom); steny a výrezy na zvalcovanej časti plechu. Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví.
+Čo plechy zatiaľ nevedia: stenu na bočnej (tvarovej) hrane plechu kresleného z hrany; ohyb podľa čiary cez stranu, na ktorej už stojí stena (platňu treba ohnúť najprv a stenu pridať potom); steny a výrezy na zvalcovanej časti plechu. Stenu, ktorá vojde do plechu, a pásy, ktoré sa v rozvine prekrývajú, program oznámi, ale diel spraví. Prekrytie oznámi aj pri jazýčkoch z okna, ktoré sú dlhšie, než má okno miesta.
+
+**Kontrola plechov** (pre vývoj): `python3 tools/checks/sheet_volume_check.py tools/checks/sheet_parts.json` prejde 170 pripravených dielov, `python3 tools/checks/sheet_sweep.py [semienko] [počet]` vygeneruje stovky ďalších (každý parameter steny zvlášť a náhodné kombinácie) a každý overí viacerými nezávislými spôsobmi: objem rozvinu proti ploche DXF, rozvin z prvkov proti rozvinu telesa, vzorec, objem ohybov, uloženie a otvorenie, späť a znova, potlačenie prvkov, zmena hrúbky a cesta cez STEP.
 
 Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (polomer + K × hrúbka)`. K-faktor hovorí, kde v hrúbke si plech pri ohybe zachová dĺžku (0 vnútri, 1 vonku); pre oceľ ohýbanú na lise je to približne 0,44, presnú hodnotu má dodávateľ plechu alebo ohýbačka.
 
 **Otvory a výrezy**: Odobratie a Diera urobené do ohnutého plechu kolmo cez niektorú rovnú plochu sa prenesú do rozvinu aj do DXF na správne miesto. Skicu otvorov nakresli na rovinu rovnobežnú s danou plochou plechu.
 
-Obmedzenia: otvor, ktorý zasahuje do ohybu alebo nie je kolmý na rovnú plochu, sa do rozvinu neprenesie; program to oznámi počtom vynechaných výrezov. Neprenesú sa ani otvory zopakované poľom alebo zrkadlením. Ďalšie lemy na hranách sa zatiaľ pridať nedajú.
+Otvory zopakované poľom alebo zrkadlením sa prenesú tiež, každá kópia na svoje miesto. Výrez cez všetko, ktorý prejde viacerými rovnými časťami plechu (obe ramená U), je v rozvine na každej z nich. Výrezy, ktoré sa dotýkajú alebo prekrývajú, sú v rozvine jeden otvor.
+
+Obmedzenia: otvor, ktorý zasahuje do ohybu alebo prechádza plochou šikmo (aj stenou naklonenou nad platňu), program berie z rozvinutia samotného telesa; keď sa teleso rozvinúť nedá, oznámi počet vynechaných výrezov. Časť telesa, ktorá nie je plech (výstupok vedľa plechu), v rozvine nie je a program to povie. Po zmene hrúbky sa medzera stien vo vnútornom rohu sama neprepočíta. Ďalšie lemy na hranách sa zatiaľ pridať nedajú.
 
 ## Zvárance
 

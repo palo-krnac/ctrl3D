@@ -7,6 +7,8 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -595,5 +597,310 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(pin["document"]["name"] == "ISO 2338 - 6 x 30");
     if (pin["model"]["exactKernel"].get<bool>()) {
         CHECK(pin["model"]["volume"].get<double>() == Catch::Approx(3.14159265358979 * 9.0 * 30.0));
+    }
+}
+
+// --- Sheet metal, the cases a wide sweep of generated parts turned up (tools/checks/sheet_sweep.py) ---
+
+namespace {
+const json kPlate = {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}};
+
+// A 100 x 60 plate on the Top plane; returns the answer of base_flange.
+json plateOf(Server& server, double thickness, json more = json::object()) {
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", kPlate}});
+    json args = {{"sketch", sketch["id"]}, {"thickness", thickness}};
+    args.update(more);
+    return call(server, "base_flange", args);
+}
+
+// The volume of the part with its sheet laid out flat.
+double flatVolume(Server& server) {
+    call(server, "flat_pattern", {{"flat", true}});
+    const json model = call(server, "get_model");
+    call(server, "flat_pattern", {{"flat", false}});
+    CHECK(model["errors"].empty());
+    return model["volume"].get<double>();
+}
+
+json rectangle(double x, double y, double w, double h) {
+    return {{x, y, x + w, y}, {x + w, y, x + w, y + h}, {x + w, y + h, x, y + h}, {x, y + h, x, y}};
+}
+
+std::string tempFile(const char* name) {
+    return (std::filesystem::temp_directory_path() / name).string();
+}
+}  // namespace
+
+TEST_CASE("sheet metal through the server: one wall has the textbook flat length") {
+    const double pi = 3.14159265358979323846;
+    for (const auto& [t, r] : std::vector<std::pair<double, double>>{{0.5, 0.2}, {1.0, 1.0}, {2.0, 4.0}, {3.0, 1.5}, {6.0, 8.0}}) {
+        for (const char* position : {"bend_outside", "material_inside", "material_outside"}) {
+            for (const bool down : {false, true}) {
+                Server server;
+                const json plate = plateOf(server, t);
+                if (!plate["model"]["exactKernel"].get<bool>()) {
+                    return;
+                }
+                const double height = 2.0 * (r + t) + 12.0;
+                const json wall = call(server, "edge_flange",
+                                       {{"a", {0, 0}}, {"b", {100, 0}}, {"height", height}, {"radius", r},
+                                        {"position", position}, {"down", down}});
+                REQUIRE(wall["model"]["errors"].empty());
+                // The plate is cut back for a wall set flush; then the bend at the neutral
+                // line, then what of the wall is straight.
+                const std::string where = position;
+                const double back = where == "material_inside" ? r + t : where == "material_outside" ? r : 0.0;
+                const double length = 60.0 - back + pi / 2.0 * (r + 0.44 * t) + height - r - t;
+                CAPTURE(t, r, where, down);
+                CHECK(flatVolume(server) == Catch::Approx(100.0 * length * t).epsilon(1e-6));
+                // And the bent part has what the flat one has, but for the bend: its middle
+                // line is longer than its neutral line.
+                const double bent = call(server, "get_model")["volume"].get<double>();
+                CHECK(bent - 100.0 * length * t == Catch::Approx(pi / 2.0 * 100.0 * t * t * 0.06).margin(1e-3 + 1e-6 * bent));
+            }
+        }
+    }
+}
+
+TEST_CASE("sheet metal through the server: K-factor and bend deduction set the flat length") {
+    const double pi = 3.14159265358979323846;
+    for (const double k : {0.3, 0.4, 0.5}) {
+        Server server;
+        if (!plateOf(server, 2.0, {{"k_factor", k}})["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 20.0}, {"radius", 2.0}});
+        CHECK(flatVolume(server) == Catch::Approx(100.0 * (60.0 + pi / 2.0 * (2.0 + k * 2.0) + 16.0) * 2.0).epsilon(1e-6));
+    }
+    for (const double deduction : {3.0, 3.4, 3.8}) {
+        Server server;
+        plateOf(server, 2.0, {{"bend_deduction", deduction}, {"radius", 2.0}});
+        call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 20.0}, {"radius", 2.0}});
+        // Outside to outside the part is 64 by 20: the flat sheet is their sum less the deduction.
+        CHECK(flatVolume(server) == Catch::Approx(100.0 * (64.0 + 20.0 - deduction) * 2.0).epsilon(1e-6));
+    }
+}
+
+TEST_CASE("sheet metal through the server: a pattern of holes is laid out without the kernel's unfolding") {
+    // A wall set flush with a gap leaves a slit: there the body cannot be unfolded, and the
+    // holes of the pattern must come from the sheet's own lay-out.
+    Server server;
+    plateOf(server, 2.0);
+    call(server, "edge_flange", {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 20.0}, {"radius", 2.0},
+                                 {"position", "material_inside"}, {"start", 15.0}});
+    const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{20, 30, 4}}}});
+    const json cut = call(server, "cut", {{"sketch", hole["id"]}, {"depth", 3.0}, {"through", true}});
+    call(server, "linear_pattern", {{"features", {cut["feature"]["id"]}}, {"direction", {1, 0, 0}}, {"count", 4}, {"spacing", 15.0}});
+    const std::string path = tempFile("ctrl3d_pattern_test.dxf");
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    std::filesystem::remove(path);
+    CHECK(written["missedCuts"] == 0);
+    CHECK(written["outlines"] == 5);
+    CHECK(written["slits"] == 1);
+    CHECK_FALSE(written["fromBody"].get<bool>());
+    if (cut["model"]["exactKernel"].get<bool>()) {
+        const double bent = call(server, "get_model")["volume"].get<double>();
+        CHECK(bent - flatVolume(server) == Catch::Approx(3.14159265358979 / 2.0 * 45.0 * 4.0 * 0.06).margin(0.05));
+    }
+}
+
+TEST_CASE("sheet metal through the server: a hole through both legs of a U is in the flat sheet twice") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 160, 60)}});
+    call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 2.0}});
+    for (const double x : {50.0, 110.0}) {
+        const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{x, 0, x, 60}}}});
+        call(server, "sketched_bend", {{"sketch", line["id"]}, {"angle", 90.0}, {"radius", 2.0}});
+    }
+    const json hole = call(server, "add_sketch", {{"plane", "Right"}, {"circles", {{30, -25, 5}}}});
+    const json cut = call(server, "cut", {{"sketch", hole["id"]}, {"depth", 10.0}, {"through", true}});
+    if (!cut["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    REQUIRE(cut["model"]["errors"].empty());
+    const std::string path = tempFile("ctrl3d_u_test.dxf");
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    std::filesystem::remove(path);
+    CHECK(written["outlines"] == 3);
+    CHECK(written["missedCuts"] == 0);
+    CHECK(flatVolume(server) == Catch::Approx((160.0 * 60.0 - 2.0 * 3.14159265358979 * 25.0) * 2.0).epsilon(1e-4));
+}
+
+TEST_CASE("sheet metal through the server: a cut through the plate and a wall leaning over it") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 120, 80)}});
+    call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.0}});
+    call(server, "edge_flange", {{"a", {120, 0}}, {"b", {120, 80}}, {"height", 32.0}, {"radius", 1.0}, {"angle", 120.0}});
+    const json slot = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(97, 30, 12, 10)}});
+    const json cut = call(server, "cut", {{"sketch", slot["id"]}, {"depth", 2.0}, {"through", true}});
+    if (!cut["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    // The slot in the plate is 120 square; what the same cut takes out of the leaning wall is
+    // there too: the flat sheet has less than a plate with one slot.
+    const std::string path = tempFile("ctrl3d_lean_test.dxf");
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    std::filesystem::remove(path);
+    CHECK(written["outlines"] == 2);
+    CHECK_FALSE(written["partial"].get<bool>());
+    const double wall = 3.14159265358979 * 2.0 / 3.0 * 1.44 + 32.0 - 2.0 / std::tan(3.14159265358979 / 6.0);
+    CHECK(flatVolume(server) < (120.0 * 80.0 + 80.0 * wall - 120.0) - 20.0);
+    const double bent = call(server, "get_model")["volume"].get<double>();
+    CHECK(std::abs(bent - flatVolume(server)) < 0.01 * bent);
+}
+
+TEST_CASE("sheet metal through the server: cuts that touch are one opening") {
+    Server server;
+    plateOf(server, 2.0);
+    call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 20.0}, {"radius", 2.0}});
+    json last;
+    for (const double x : {30.0, 40.0}) {
+        const json slot = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(x, 20, 10, 8)}});
+        last = call(server, "cut", {{"sketch", slot["id"]}, {"depth", 3.0}, {"through", true}});
+    }
+    if (!last["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string path = tempFile("ctrl3d_joined_test.dxf");
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    std::filesystem::remove(path);
+    CHECK(written["outlines"] == 2);  // the sheet and one 20 x 8 opening
+    CHECK(written["missedCuts"] == 0);
+}
+
+TEST_CASE("sheet metal through the server: a jog at its smallest offset is refused for the offset") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 120, 80)}});
+    const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.0}});
+    const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{60, 0, 60, 80}}}});
+    const json answer = rpc(server, "tools/call",
+                            {{"name", "sketched_bend"},
+                             {"arguments", {{"sketch", line["id"]}, {"angle", 90.0}, {"radius", 1.0}, {"jog", 3.0}}}});
+    if (plate["model"]["exactKernel"].get<bool>()) {
+        CHECK(answer.dump().find("the offset is too small") != std::string::npos);
+    }
+}
+
+TEST_CASE("sheet metal through the server: a bent part comes back from a STEP file and unfolds the same") {
+    // A jog (two bends) and a hem (half a turn): both went wrong for a body read from a file.
+    for (const bool hem : {false, true}) {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 120, 80)}});
+        const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.0}});
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        if (hem) {
+            call(server, "edge_flange", {{"a", {0, 0}}, {"b", {120, 0}}, {"height", 12.0}, {"radius", 0.5}, {"angle", 180.0}});
+        } else {
+            const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{60, 0, 60, 80}}}});
+            call(server, "sketched_bend", {{"sketch", line["id"]}, {"angle", 60.0}, {"radius", 1.0}, {"jog", 3.0}});
+        }
+        const double own = flatVolume(server);
+        const std::string step = tempFile(hem ? "ctrl3d_hem_test.step" : "ctrl3d_jog_test.step");
+        const std::string path = tempFile("ctrl3d_step_test.dxf");
+        call(server, "export_step", {{"path", step}});
+        call(server, "new_document");
+        call(server, "import_step", {{"path", step}});
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CAPTURE(hem);
+        CHECK(written["fromBody"].get<bool>());
+        CHECK_FALSE(written["partial"].get<bool>());
+        CHECK_FALSE(written["overlapping"].get<bool>());
+        CHECK(written["bends"] == (hem ? 1 : 2));
+        CHECK(flatVolume(server) == Catch::Approx(own).epsilon(1e-5));
+        std::filesystem::remove(step);
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_CASE("sheet metal through the server: a plate made by extrude becomes a sheet and takes walls") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", kPlate}, {"circles", {{50, 30, 6}}}});
+    const json body = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 1.5}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const double before = body["model"]["volume"].get<double>();
+    const json sheet = call(server, "sheet_from_body");
+    CHECK(sheet.dump().find("BaseFlange") != std::string::npos);
+    CHECK(call(server, "get_model")["volume"].get<double>() == Catch::Approx(before).epsilon(1e-9));
+    // The outline is drawn on the plate's face, about the middle of it.
+    const json wall = call(server, "edge_flange", {{"a", {-50, -30}}, {"b", {50, -30}}, {"height", 15.0}, {"radius", 1.5}});
+    CHECK(wall["model"]["errors"].empty());
+    CHECK(wall["model"]["volume"].get<double>() > before + 100.0 * 10.0 * 1.5);
+    const std::string path = tempFile("ctrl3d_body_test.dxf");
+    const json written = call(server, "export_flat_pattern", {{"path", path}});
+    std::filesystem::remove(path);
+    CHECK(written["bends"] == 1);
+    CHECK(written["outlines"] == 2);
+    // A second time there is a base flange already.
+    callExpectingToolError(server, "sheet_from_body");
+    // Undone, the wall first and then the sheet, the extruded plate is back as it was.
+    call(server, "undo");
+    call(server, "undo");
+    const json back = call(server, "get_model");
+    CHECK(back["errors"].empty());
+    CHECK(back["volume"].get<double>() == Catch::Approx(before).epsilon(1e-9));
+}
+
+TEST_CASE("sheet metal through the server: what is not sheet is named when the part is laid flat") {
+    // A tab extruded under the plate hangs on it by an edge: no sheet could be bent like that.
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    call(server, "edge_flange", {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 25.0}, {"radius", 2.0}});
+    const json tab = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(40, -15, 20, 15)}});
+    call(server, "extrude", {{"sketch", tab["id"]}, {"depth", 2.0}, {"flip", true}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    call(server, "flat_pattern", {{"flat", true}});
+    const json flat = call(server, "get_model");
+    REQUIRE(flat["errors"].size() == 1);
+    CHECK(flat["errors"][0].get<std::string>().find("not in the flat pattern") != std::string::npos);
+}
+
+TEST_CASE("sheet metal through the server: suppressing a wall others stand on, and bringing it back") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    const json wall = call(server, "edge_flange", {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 25.0}, {"radius", 2.0}});
+    const json lip = call(server, "edge_flange", {{"parent", wall["feature"]["id"]}, {"height", 12.0}, {"radius", 2.0}});
+    const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{30, 30, 5}}}});
+    call(server, "cut", {{"sketch", hole["id"]}, {"depth", 3.0}, {"through", true}});
+    const json whole = call(server, "get_model");
+    call(server, "set_suppressed", {{"id", wall["feature"]["id"]}, {"suppressed", true}});
+    const json without = call(server, "get_model");
+    if (plate["model"]["exactKernel"].get<bool>()) {
+        // The lip has nothing to stand on and says so; the plate with its hole is still there.
+        CHECK(without["errors"].size() == 1);
+        CHECK(without["volume"].get<double>() == Catch::Approx((6000.0 - 3.14159265358979 * 25.0) * 2.0).epsilon(1e-6));
+    }
+    call(server, "set_suppressed", {{"id", wall["feature"]["id"]}, {"suppressed", false}});
+    const json again = call(server, "get_model");
+    if (plate["model"]["exactKernel"].get<bool>()) {
+        CHECK(again["errors"].empty());
+        CHECK(again["volume"].get<double>() == Catch::Approx(whole["volume"].get<double>()));
+    }
+    (void)lip;
+}
+
+TEST_CASE("sheet metal through the server: tabs too long for their window are reported as overlapping") {
+    for (const double height : {12.0, 19.0}) {
+        Server server;
+        json lines = rectangle(0, 0, 100, 100);
+        for (const json& side : rectangle(30, 30, 40, 40)) {
+            lines.push_back(side);
+        }
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", lines}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 2.0}});
+        call(server, "edge_flange", {{"a", {70, 30}}, {"b", {70, 70}}, {"height", height}, {"radius", 4.0}});
+        call(server, "edge_flange", {{"a", {30, 70}}, {"b", {30, 30}}, {"height", height}, {"radius", 4.0}});
+        const std::string path = tempFile("ctrl3d_window_test.dxf");
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        std::filesystem::remove(path);
+        // Laid flat each tab is its bend and its straight part long: 7.7 + 6 fits half of a
+        // window 40 wide, 7.7 + 13 does not.
+        CAPTURE(height);
+        CHECK(written["overlapping"].get<bool>() == (height > 15.0));
     }
 }
