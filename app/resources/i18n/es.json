@@ -888,5 +888,7 @@
  "The length of the tool must be more than its width.": "La longitud de la herramienta debe ser mayor que su anchura.",
  "ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)": "ctrl3D piezas y ensamblajes (*.ctrl3d *.ctrl3dasm);;ctrl3D pieza (*.ctrl3d);;ctrl3D ensamblaje (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)",
  "Bridge": "Puente",
- "Bridge: a strip raised between two cuts along the long sides": "Puente: una tira levantada entre dos cortes a lo largo de los lados largos"
+ "Bridge: a strip raised between two cuts along the long sides": "Puente: una tira levantada entre dos cortes a lo largo de los lados largos",
+ "Across the sketch (to the right as it was drawn)": "A lo ancho del croquis (a la derecha, como se dibujó)",
+ "Up the sketch (upwards as it was drawn)": "Hacia arriba del croquis (como se dibujó)"
 }

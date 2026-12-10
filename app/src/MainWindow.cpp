@@ -8313,7 +8313,8 @@ void MainWindow::revolve() {
 // receives the chosen ones; when 'editing', the direction, axis or plane can
 // be left as it is. 'what' names the features being repeated.
 bool MainWindow::askRepeat(FeatureType type, const QString& what,
-                           std::map<std::string, double>& params, bool editing) {
+                           std::map<std::string, double>& params, bool editing,
+                           const ctrl3d::core::SketchFrame* drawn) {
     const auto value = [&](const char* key, double fallback) {
         const auto found = params.find(key);
         return found != params.end() ? found->second : fallback;
@@ -8353,6 +8354,12 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         if (editing) {
             direction->addItem(tr("Keep the present direction"));
         }
+        // The directions of the sketch the feature was drawn in come first: they lie in its face,
+        // so the copies land on the part whatever way it stands in the model.
+        if (drawn != nullptr) {
+            direction->addItem(tr("Across the sketch (to the right as it was drawn)"), 10);
+            direction->addItem(tr("Up the sketch (upwards as it was drawn)"), 11);
+        }
         direction->addItems(axes);
         if (flatFace) {
             direction->addItem(tr("Perpendicular to the selected face"));
@@ -8373,6 +8380,10 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         if (hasSecond) {
             second->addItem(tr("Keep the present one"));
             second->setCurrentIndex(1);
+        }
+        if (drawn != nullptr) {
+            second->addItem(tr("Across the sketch (to the right as it was drawn)"), 10);
+            second->addItem(tr("Up the sketch (upwards as it was drawn)"), 11);
         }
         second->addItems(axes);
         form->addRow(tr("Second direction:"), second);
@@ -8437,8 +8448,12 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
         vector[static_cast<std::size_t>(index)] = 1.0;
         return vector;
     };
-    const int choice = direction->currentIndex() - keep;
-    if (choice >= 3 && faceOffered && anchor) {
+    const int sketchWays = linear && drawn != nullptr ? 2 : 0;
+    const int byData = direction->currentData().isValid() ? direction->currentData().toInt() : 0;
+    const int choice = byData >= 10 ? -2 : direction->currentIndex() - keep - sketchWays;
+    if (byData >= 10 && drawn != nullptr) {
+        setVector("dir", byData == 10 ? drawn->x : drawn->y);
+    } else if (choice >= 3 && faceOffered && anchor) {
         setVector("dir", anchor->direction);
         if (!linear) {
             setVector("point", anchor->point);
@@ -8452,7 +8467,7 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
     if (linear) {
         params[ctrl3d::geom::kParamCount] = count->value();
         params[ctrl3d::geom::kParamSpacing] = spacing->value();
-        const bool hadSecond = second->count() == 5;  // with "keep the present one"
+        const bool hadSecond = second->count() == 5 + sketchWays;  // with "keep the present one"
         const int picked = second->currentIndex();
         if (picked == 0) {
             for (const char* key : {"dir2X", "dir2Y", "dir2Z", ctrl3d::geom::kParamCount2,
@@ -8460,8 +8475,11 @@ bool MainWindow::askRepeat(FeatureType type, const QString& what,
                 params.erase(key);
             }
         } else {
-            const int axisIndex = picked - (hadSecond ? 2 : 1);
-            if (axisIndex >= 0) {
+            const int data2 = second->currentData().isValid() ? second->currentData().toInt() : 0;
+            const int axisIndex = picked - (hadSecond ? 2 : 1) - sketchWays;
+            if (data2 >= 10 && drawn != nullptr) {
+                setVector("dir2", data2 == 10 ? drawn->x : drawn->y);
+            } else if (axisIndex >= 0) {
                 setVector("dir2", axisVector(axisIndex));
             }
             params[ctrl3d::geom::kParamCount2] = count2->value();
@@ -8529,8 +8547,22 @@ void MainWindow::repeatFeatures(FeatureType type) {
         return;
     }
     std::map<std::string, double> params;
+    // The sketch the first of them was drawn in: its directions are offered for a linear pattern.
+    std::optional<ctrl3d::core::SketchFrame> drawn;
+    for (const FeatureId id : sources) {
+        const Feature* source = m_document.find(id);
+        const std::vector<FeatureId> its = source != nullptr ? ctrl3d::geom::sketchesOf(*source) : std::vector<FeatureId>{};
+        if (its.empty()) {
+            continue;
+        }
+        const Feature* sketch = m_document.find(its.front());
+        if (sketch != nullptr && sketch->sketch) {
+            drawn = ctrl3d::core::frameOf(*sketch->sketch);
+            break;
+        }
+    }
     if (!askRepeat(type, sources.empty() ? tr("whole body") : names.join(QStringLiteral(", ")),
-                   params, false)) {
+                   params, false, drawn ? &*drawn : nullptr)) {
         return;
     }
     auto command = std::make_unique<ctrl3d::core::AddFeatureCommand>(type, "", std::move(params));

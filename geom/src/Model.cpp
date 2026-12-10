@@ -4403,6 +4403,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 allRemove = allRemove && tool.removes;
                 allAdd = allAdd && !tool.removes;
             }
+            // Copies of a cut that all land beside the body change nothing, and nothing shows why.
+            const double bodyBefore = kernel.isExact() && allRemove ? kernel.volume(result.shape) : -1.0;
+            const auto told = [&] {
+                if (bodyBefore > 0.0 && std::abs(kernel.volume(result.shape) - bodyBefore) < 1e-9 * bodyBefore) {
+                    fail("the copies change nothing: they lie off the body. Try the other way (a negative spacing) "
+                         "or another direction");
+                }
+            };
             if ((allRemove || allAdd) && placements.size() * repeated.size() >= 8) {
                 std::vector<Shape> instances;
                 bool moved = true;
@@ -4421,6 +4429,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     for (const Shape& instance : instances) {
                         tools[feature.id].push_back({instance, allRemove});
                     }
+                    told();
                     continue;
                 }
             }
@@ -4476,6 +4485,9 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 if (!complete) {
                     break;
                 }
+            }
+            if (complete) {
+                told();
             }
             continue;
         }
