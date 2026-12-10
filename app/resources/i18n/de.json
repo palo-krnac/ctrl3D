@@ -892,5 +892,11 @@
  "Across the sketch (to the right as it was drawn)": "Quer zur Skizze (nach rechts, wie gezeichnet)",
  "Up the sketch (upwards as it was drawn)": "Die Skizze hinauf (nach oben, wie gezeichnet)",
  "Total area of %1 faces: %2 mm²": "Gesamtfläche von %1 Flächen: %2 mm²",
- "It cannot be moved there: %1.": "Dorthin lässt es sich nicht verschieben: %1."
+ "It cannot be moved there: %1.": "Dorthin lässt es sich nicht verschieben: %1.",
+ "View cube:": "Ansichtswürfel:",
+ "Bottom left": "Unten links",
+ "Bottom right": "Unten rechts",
+ "Top left": "Oben links",
+ "Top right": "Oben rechts",
+ "Hidden": "Ausgeblendet"
 }

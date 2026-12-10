@@ -44,6 +44,7 @@ Settings Settings::load() {
     settings.standard = store.value("toolbox/standard", 0).toInt() == 1 ? 1 : 0;
     settings.contextBar = store.value("ui/contextBar", true).toBool();
     settings.hidePlanes = store.value("display/hidePlanes", true).toBool();
+    settings.cubeCorner = store.value("display/cubeCorner", 0).toInt();
     settings.fitFirstDimension = store.value("sketch/fitFirstDimension", true).toBool();
 
     settings.rotate = loadBinding(store, "mouse/rotate", settings.rotate);
@@ -73,6 +74,7 @@ void Settings::save() const {
     store.setValue("toolbox/standard", standard);
     store.setValue("ui/contextBar", contextBar);
     store.setValue("display/hidePlanes", hidePlanes);
+    store.setValue("display/cubeCorner", cubeCorner);
     store.setValue("sketch/fitFirstDimension", fitFirstDimension);
 
     saveBinding(store, "mouse/rotate", rotate);

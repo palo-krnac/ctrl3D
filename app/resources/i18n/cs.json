@@ -892,5 +892,11 @@
  "Across the sketch (to the right as it was drawn)": "Po skice vodorovně (doprava, jak byla nakreslena)",
  "Up the sketch (upwards as it was drawn)": "Po skice svisle (nahoru, jak byla nakreslena)",
  "Total area of %1 faces: %2 mm²": "Celková plocha %1 ploch: %2 mm²",
- "It cannot be moved there: %1.": "Sem to přesunout nelze: %1."
+ "It cannot be moved there: %1.": "Sem to přesunout nelze: %1.",
+ "View cube:": "Kostka pohledů:",
+ "Bottom left": "Vlevo dole",
+ "Bottom right": "Vpravo dole",
+ "Top left": "Vlevo nahoře",
+ "Top right": "Vpravo nahoře",
+ "Hidden": "Skrytá"
 }

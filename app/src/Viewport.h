@@ -92,6 +92,11 @@ public:
     // Which mouse buttons and keys turn, move and zoom the view, and how fast.
     void setNavigation(const Settings& settings);
     const ctrl3d::geom::Mesh& mesh() const { return m_mesh; }
+    // In which corner of the view the view cube stands (see Settings::cubeCorner).
+    void setCubeCorner(int corner) {
+        m_cubeCorner = corner;
+        update();
+    }
     int selectedFace() const { return m_selectedFace; }  // -1 for none; of several, the last one picked
     // Every selected face: Shift or Ctrl with a click adds one, or takes it out again.
     std::vector<int> selectedFaces() const {
@@ -297,6 +302,7 @@ private:
     void drawTriad(QPainter& painter) const;
     QPolygonF cubeSide(int side) const;
     int cubeSideAt(const QPointF& pos) const;
+    QPointF cubeBase() const;
     std::optional<QPointF> cubeCorner(int corner) const;
     int cubeCornerAt(const QPointF& pos) const;
 
@@ -435,6 +441,7 @@ private:
     Drag m_drag;
     std::vector<QRectF> m_dimensionRects;  // text boxes of the active sketch's constraints
 
+    int m_cubeCorner = 0;  // where the view cube stands: 0 bottom left, 1 bottom right, 2 top left, 3 top right, 4 nowhere
     int m_cubeHover = -1;  // the side of the view cube under the cursor (0-5), or 6 + its corner
     int m_selectedFace = -1;
     std::vector<int> m_moreFaces;  // the faces selected before it, with Shift or Ctrl
