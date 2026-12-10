@@ -898,5 +898,14 @@
  "Bottom right": "Abajo a la derecha",
  "Top left": "Arriba a la izquierda",
  "Top right": "Arriba a la derecha",
- "Hidden": "Oculto"
+ "Hidden": "Oculto",
+ "Faces selected: %1. What should get a colour?": "Caras seleccionadas: %1. ¿Qué se debe colorear?",
+ "The selected faces...": "Las caras seleccionadas...",
+ "Take their colour away": "Quitarles el color",
+ "The whole part...": "Toda la pieza...",
+ "Colour of the selected faces": "Color de las caras seleccionadas",
+ "Bar of view buttons:": "Barra de vistas:",
+ "At the top": "Arriba",
+ "At the bottom": "Abajo",
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Oculta, las vistas siguen en Ctrl+1 a Ctrl+7 y en el cubo de vistas."
 }

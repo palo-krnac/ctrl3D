@@ -127,6 +127,11 @@ QWidget* SettingsDialog::displayPage() {
     m_cubeCorner->addItems({tr("Bottom left"), tr("Bottom right"), tr("Top left"), tr("Top right"), tr("Hidden")});
     m_cubeCorner->setCurrentIndex(std::clamp(m_settings.cubeCorner, 0, 4));
     form->addRow(tr("View cube:"), m_cubeCorner);
+    m_viewBar = new QComboBox(page);
+    m_viewBar->addItems({tr("At the top"), tr("At the bottom"), tr("Hidden")});
+    m_viewBar->setCurrentIndex(std::clamp(m_settings.viewBar, 0, 2));
+    form->addRow(tr("Bar of view buttons:"), m_viewBar);
+    form->addRow(QString(), hint(tr("Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube."), page));
     return page;
 }
 
@@ -450,6 +455,7 @@ Settings SettingsDialog::result() const {
     settings.contextBar = m_contextBar->isChecked();
     settings.hidePlanes = m_hidePlanes->isChecked();
     settings.cubeCorner = m_cubeCorner->currentIndex();
+    settings.viewBar = m_viewBar->currentIndex();
     settings.fitFirstDimension = m_fitFirstDimension->isChecked();
     settings.rotate = bindingOf(m_rotate);
     settings.pan = bindingOf(m_pan);

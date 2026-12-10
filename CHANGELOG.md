@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Farba jednotlivých plôch.** Vyber plochy (Shift pridáva ďalšie) a klikni na Materiál: program sa spýta, či zafarbiť vybrané plochy, zrušiť ich farbu, alebo nastaviť celý diel. Farby plôch sa ukladajú do súboru a dajú sa vrátiť späť. Cez MCP `set_face_color`.
+- **Lišta pohľadov v nastaveniach.** Nastavenia → Zobrazenie → Lišta pohľadov: hore, dole alebo skrytá (pohľady ostávajú na Ctrl+1 až Ctrl+7 a na kocke). Kocka pohľadov v hornom rohu stojí až celkom hore; zelená fajka sa jej vtedy uhne.
 - **Kocka pohľadov: roh v nastaveniach.** V Nastaveniach → Zobrazenie sa dá zvoliť, v ktorom rohu kocka stojí (vľavo dole, vpravo dole, vľavo hore, vpravo hore), alebo ju skryť.
 - **Strom: prvky sa dajú presúvať myšou.** Prvok chytíš v strome a pustíš nad iný alebo pod neho; presunie sa aj so svojou skicou. Poradie v strome je poradie, v akom sa diel stavia. Presun, pri ktorom by prvok skončil pred tým, z čoho vznikol (pole pred svojím výrezom), program odmietne s dôvodom. Dá sa vrátiť späť. Cez MCP `move_feature`.
 - **Kocka pohľadov.** Vľavo dole je namiesto samotných osí kocka, ktorá sa otáča s modelom. Klik na stranu ukáže ten pohľad (Spredu, Zhora, Sprava…), klik na roh pohľad z toho rohu.
