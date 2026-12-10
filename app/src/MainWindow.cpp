@@ -3340,6 +3340,19 @@ bool MainWindow::closeDocument(int index) {
 }
 
 bool MainWindow::openFile(const QString& path) {
+    // A STEP file opened like a part: a new part with the file imported into it.
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == QLatin1String("step") || suffix == QLatin1String("stp")) {
+        if (!m_kernel->isExact()) {
+            statusBar()->showMessage(tr("Importing STEP needs a build with Open CASCADE."), 5000);
+            return false;
+        }
+        if (!isPristine()) {
+            addDocument(Document(DocumentType::Part, QFileInfo(path).completeBaseName().toStdString()), QString());
+        }
+        importStepFile(path);
+        return !m_shape.isNull();
+    }
     // Already open: just show it.
     const QString wanted = QFileInfo(path).canonicalFilePath();
     for (int i = 0; i < static_cast<int>(m_open.size()); ++i) {
@@ -3377,7 +3390,7 @@ void MainWindow::openDocument() {
     const QStringList paths = QFileDialog::getOpenFileNames(
         this, tr("Open"), {},
         tr("ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D "
-           "assembly (*.ctrl3dasm)"));
+           "assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)"));
     for (const QString& path : paths) {
         if (openFile(path)) {
             statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
@@ -5040,6 +5053,10 @@ void MainWindow::importStep() {
     if (path.isEmpty()) {
         return;
     }
+    importStepFile(path);
+}
+
+void MainWindow::importStepFile(const QString& path) {
     if (isAssembly()) {
         insertComponentFiles({path});  // in an assembly a STEP file is a component
         return;
