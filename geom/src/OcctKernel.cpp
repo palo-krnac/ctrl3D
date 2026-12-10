@@ -92,6 +92,7 @@
 #ifdef CTRL3D_HAVE_XCAF
 #include <Quantity_Color.hxx>
 #include <STEPCAFControl_Reader.hxx>
+#include <STEPCAFControl_Writer.hxx>
 #include <TDF_Label.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TDocStd_Document.hxx>
@@ -2332,6 +2333,57 @@ public:
         } catch (const Standard_Failure&) {
             return false;
         }
+    }
+
+    bool exportStep(const Shape& shape, const std::string& path, std::uint32_t body,
+                    const std::map<int, std::uint32_t>& colours) override {
+#ifdef CTRL3D_HAVE_XCAF
+        if (shape.isNull()) {
+            return false;
+        }
+        if (body == 0 && colours.empty()) {
+            return exportStep(shape, path);
+        }
+        try {
+            quiet();
+            const TopoDS_Shape occ = unwrap(shape);
+            Handle(TDocStd_Document) document;
+            XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+            const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+            const Handle(XCAFDoc_ColorTool) tool = XCAFDoc_DocumentTool::ColorTool(document->Main());
+            const TDF_Label label = shapes->AddShape(occ, false);
+            const auto colourOf = [](std::uint32_t argb) {
+                return Quantity_Color(((argb >> 16) & 0xFF) / 255.0, ((argb >> 8) & 0xFF) / 255.0, (argb & 0xFF) / 255.0,
+                                      Quantity_TOC_sRGB);
+            };
+            if (body != 0) {
+                tool->SetColor(label, colourOf(body), XCAFDoc_ColorSurf);
+            }
+            // Faces are numbered as the mesh numbers them: in the order they are met in the shape.
+            TopTools_IndexedMapOfShape faces;
+            TopExp::MapShapes(occ, TopAbs_FACE, faces);
+            for (const auto& [face, colour] : colours) {
+                if (face < 0 || face >= faces.Extent()) {
+                    continue;
+                }
+                TDF_Label part;
+                if (shapes->AddSubShape(label, faces.FindKey(face + 1), part) && !part.IsNull()) {
+                    tool->SetColor(part, colourOf(colour), XCAFDoc_ColorSurf);
+                }
+            }
+            STEPCAFControl_Writer writer;
+            if (!writer.Transfer(document, STEPControl_AsIs)) {
+                return exportStep(shape, path);
+            }
+            return writer.Write(path.c_str()) == IFSelect_RetDone;
+        } catch (const Standard_Failure&) {
+            return exportStep(shape, path);
+        }
+#else
+        (void)body;
+        (void)colours;
+        return exportStep(shape, path);
+#endif
     }
 
 private:

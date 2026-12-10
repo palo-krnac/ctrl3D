@@ -2502,7 +2502,7 @@ struct Server::Impl {
                 if (shape.isNull()) {
                     throw ToolError("There is no shape to export. Call make_box first.");
                 }
-                if (!kernel->exportStep(shape, path)) {
+                if (!kernel->exportStep(shape, path, core::displayColor(document.appearance()), document.faceColors())) {
                     throw ToolError("Writing the STEP file failed: " + path);
                 }
                 return json{{"path", path}};

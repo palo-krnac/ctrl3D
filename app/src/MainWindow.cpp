@@ -2149,6 +2149,106 @@ const std::optional<ctrl3d::geom::FlatSheet>& MainWindow::flatSheet() {
     return m_flatSheet;
 }
 
+// Faces are numbered by their place in the body, and a feature added before them renumbers
+// them. A colour follows its face: where the face of that number no longer lies where the
+// coloured one lay, the face that does (the same plane and the nearest middle, or for a round
+// face the nearest middle of about the same size) takes the colour.
+void MainWindow::followFaceColours(const ctrl3d::geom::Mesh& mesh) {
+    if (m_document.faceColors().empty() || mesh.triangleFace.empty()) {
+        if (m_document.faceColors().empty()) {
+            m_faceMarks.clear();
+        }
+        return;
+    }
+    const std::size_t count =
+        static_cast<std::size_t>(*std::max_element(mesh.triangleFace.begin(), mesh.triangleFace.end())) + 1;
+    std::vector<FaceMark> now(count);
+    std::vector<std::array<double, 3>> first(count);
+    std::vector<bool> seen(count, false);
+    for (std::size_t t = 0; t < mesh.triangleFace.size() && t * 3 + 2 < mesh.indices.size(); ++t) {
+        const std::size_t face = mesh.triangleFace[t];
+        std::array<std::array<double, 3>, 3> p{};
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::size_t v = static_cast<std::size_t>(mesh.indices[t * 3 + k]) * 3;
+            p[k] = {mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]};
+        }
+        const std::array<double, 3> a = {p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]};
+        const std::array<double, 3> b = {p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]};
+        const std::array<double, 3> n = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+        const double twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        FaceMark& mark = now[face];
+        for (std::size_t k = 0; k < 3; ++k) {
+            mark.centre[k] += (p[0][k] + p[1][k] + p[2][k]) / 3.0 * twice;
+            mark.normal[k] += n[k];
+        }
+        mark.area += twice / 2.0;
+        if (!seen[face]) {
+            seen[face] = true;
+            first[face] = p[0];
+        }
+    }
+    for (FaceMark& mark : now) {
+        if (mark.area <= 0.0) {
+            continue;
+        }
+        const double length = std::sqrt(mark.normal[0] * mark.normal[0] + mark.normal[1] * mark.normal[1] +
+                                        mark.normal[2] * mark.normal[2]);
+        // Flat: its triangles all look the same way, so their normals add up to twice its area.
+        mark.flat = length > 2.0 * mark.area * (1.0 - 1e-6);
+        for (std::size_t k = 0; k < 3; ++k) {
+            mark.centre[k] /= 2.0 * mark.area;
+            mark.normal[k] = length > 0.0 ? mark.normal[k] / length : 0.0;
+        }
+    }
+    const auto apart = [](const FaceMark& a, const FaceMark& b) {
+        return std::sqrt((a.centre[0] - b.centre[0]) * (a.centre[0] - b.centre[0]) +
+                         (a.centre[1] - b.centre[1]) * (a.centre[1] - b.centre[1]) +
+                         (a.centre[2] - b.centre[2]) * (a.centre[2] - b.centre[2]));
+    };
+    // Whether a face of now can be the one marked then.
+    const auto same = [&](const FaceMark& then, const FaceMark& mark) {
+        if (mark.area <= 0.0 || then.flat != mark.flat) {
+            return false;
+        }
+        if (then.flat) {
+            const double facing = then.normal[0] * mark.normal[0] + then.normal[1] * mark.normal[1] + then.normal[2] * mark.normal[2];
+            const double off = (mark.centre[0] - then.centre[0]) * then.normal[0] + (mark.centre[1] - then.centre[1]) * then.normal[1] +
+                               (mark.centre[2] - then.centre[2]) * then.normal[2];
+            return facing > 1.0 - 1e-6 && std::abs(off) < 1e-4;
+        }
+        return std::abs(mark.area - then.area) < 0.2 * then.area;
+    };
+    std::map<int, std::uint32_t> colours;
+    bool moved = false;
+    for (const auto& [face, colour] : m_document.faceColors()) {
+        const auto then = m_faceMarks.find(face);
+        int target = face;
+        if (then != m_faceMarks.end() &&
+            !(face >= 0 && static_cast<std::size_t>(face) < count && same(then->second, now[static_cast<std::size_t>(face)]) &&
+              apart(then->second, now[static_cast<std::size_t>(face)]) < 1e-6)) {
+            double nearest = std::numeric_limits<double>::max();
+            for (std::size_t other = 0; other < count; ++other) {
+                if (same(then->second, now[other]) && apart(then->second, now[other]) < nearest) {
+                    nearest = apart(then->second, now[other]);
+                    target = static_cast<int>(other);
+                }
+            }
+        }
+        moved = moved || target != face;
+        colours.emplace(target, colour);
+    }
+    if (moved) {
+        m_document.setFaceColors(colours);
+    }
+    m_faceMarks.clear();
+    for (const auto& [face, colour] : m_document.faceColors()) {
+        (void)colour;
+        if (face >= 0 && static_cast<std::size_t>(face) < count && now[static_cast<std::size_t>(face)].area > 0.0) {
+            m_faceMarks[face] = now[static_cast<std::size_t>(face)];
+        }
+    }
+}
+
 void MainWindow::rebuildModel(bool fit) {
     m_flatSheetKnown = false;
     if (isAssembly()) {
@@ -2209,6 +2309,7 @@ void MainWindow::rebuildModel(bool fit) {
                                                : m_kernel->tessellate(m_shape, m_settings.meshQuality());
     // The part's material or colour, on every face that has no colour of its
     // own (imported parts keep theirs).
+    followFaceColours(mesh);
     // Faces coloured one by one keep their colour over the part's.
     for (const auto& [face, color] : m_document.faceColors()) {
         if (face >= 0 && !mesh.triangleFace.empty() &&
@@ -5266,7 +5367,9 @@ void MainWindow::exportStep() {
     if (path.isEmpty()) {
         return;
     }
-    const bool ok = m_kernel->exportStep(m_shape, path.toStdString());
+    // With the colour of the part and of the faces coloured one by one.
+    const bool ok = m_kernel->exportStep(m_shape, path.toStdString(), ctrl3d::core::displayColor(m_document.appearance()),
+                                         m_document.faceColors());
     statusBar()->showMessage(ok ? tr("Saved: %1").arg(path) : tr("Export failed: %1").arg(path),
                              5000);
 }
