@@ -325,6 +325,9 @@ struct Server::Impl {
                                   : *std::max_element(mesh.triangleFace.begin(),
                                                       mesh.triangleFace.end()) + 1;
             result["edges"] = mesh.edges.size();
+            if (const int pieces = kernel->solids(shape); pieces > 0) {
+                result["solids"] = pieces;
+            }
         }
         return result;
     }
@@ -1553,8 +1556,11 @@ struct Server::Impl {
             "'shape' 'louver' instead takes a rectangle, cuts it loose along one long side and tilts it "
             "about the other until that side stands 'depth' out of the sheet, with a wall at each "
             "short end ('reverse' true opens the other long side). "
+            "'shape' 'bridge' takes a rectangle too: the strip is cut free along both long sides and raised. "
+            "The outline must lie wholly on the sheet (not over its edge or an opening). "
             "The flat pattern stays whole there; export_flat_pattern draws the outline on the layer "
-            "FORM. Undoable.",
+            "FORM, and the cuts a louver or a bridge needs (its open side; both long sides) as lines on the "
+            "layer CUT, counted in 'formCuts'. Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
                           {"depth", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}},
@@ -1728,6 +1734,7 @@ struct Server::Impl {
                             {"bends", drawing->bendCount()},
                             {"slits", drawing->rips.size()},
                             {"forms", drawing->forms.size()},
+                            {"formCuts", drawing->formCuts.size()},
                             {"bendList", bendList},
                             {"overlapping", drawing->overlapping},
                             {"missedCuts", drawing->missed},

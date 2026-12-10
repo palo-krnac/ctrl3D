@@ -2417,6 +2417,9 @@ void MainWindow::updateSketchView() {
             for (const auto& rip : drawing->rips) {
                 lines.lines.push_back({rip[0], rip[1], false});  // a cut, drawn solid
             }
+            for (const auto& cut : drawing->formCuts) {
+                lines.lines.push_back({cut[0], cut[1], false});
+            }
             // Where shapes are pressed into the sheet.
             for (const ctrl3d::core::Loop& loop : drawing->forms) {
                 const std::vector<ctrl3d::core::Point2> around = ctrl3d::core::outline(loop);

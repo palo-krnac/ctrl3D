@@ -138,6 +138,11 @@ inline constexpr const char* kParamRelief = "relief";
 // there is never less than its bend takes up, whatever the thickness and radius become later.
 inline constexpr const char* kParamCornerStart = "cornerStart";
 inline constexpr const char* kParamCornerEnd = "cornerEnd";
+// The gap the corner was given when the walls were made: while the wall's gap is still that
+// one, it is worked out again from the sheet as it is now (a thickness or a radius changed
+// since); a gap the user has set since is left alone.
+inline constexpr const char* kParamCornerStartGap = "cornerStartGap";
+inline constexpr const char* kParamCornerEndGap = "cornerEndGap";
 inline constexpr const char* kParamGussets = "gussets";
 inline constexpr const char* kParamGussetWidth = "gussetWidth";
 inline constexpr const char* kParamGussetDepth = "gussetDepth";
