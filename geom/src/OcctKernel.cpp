@@ -1365,11 +1365,24 @@ public:
                     info.flat = true;
                     info.normal = gp_Dir(out);
                     // The largest; of the two faces of the same sheet, the one seen from the usual view.
-                    const auto seenFrom = [](const gp_Dir& n) { return n.X() + n.Y() + n.Z(); };
+                    // (Two faces as large to a millionth are as large: the area of a face with round
+                    // or slanted openings is measured no finer, and which of the two it is must not
+                    // hang on that, or the same body read from a file would be laid on its other face.)
+                    // A sheet that stands at 45 degrees is seen as well from either side: then the
+                    // face that looks up, to the right, to the front, in that order.
+                    const auto seenBetter = [](const gp_Dir& n, const gp_Dir& than) {
+                        for (const double more : {(n.X() + n.Y() + n.Z()) - (than.X() + than.Y() + than.Z()),
+                                                  n.Y() - than.Y(), n.X() - than.X(), n.Z() - than.Z()}) {
+                            if (std::abs(more) > 1e-9) {
+                                return more > 0.0;
+                            }
+                        }
+                        return false;
+                    };
                     const double most = base == 0 ? -1.0 : infos[static_cast<std::size_t>(base)].area;
-                    if (base == 0 || info.area > most * (1.0 + 1e-9) ||
-                        (info.area > most * (1.0 - 1e-9) &&
-                         seenFrom(info.normal) > seenFrom(infos[static_cast<std::size_t>(base)].normal))) {
+                    if (base == 0 || info.area > most * (1.0 + 1e-6) ||
+                        (info.area > most * (1.0 - 1e-6) &&
+                         seenBetter(info.normal, infos[static_cast<std::size_t>(base)].normal))) {
                         base = i;
                     }
                 } else if (surface.GetType() == GeomAbs_Cylinder) {
@@ -2397,10 +2410,25 @@ public:
                         ++i;
                         continue;
                     }
-                    if (loop.edges.size() == count) {
+                    // The straight side that follows takes its place; an arc keeps both its ends,
+                    // so beside an arc it is the other end of the piece that goes. Between two
+                    // arcs only a piece too short to matter goes.
+                    const bool edged = loop.edges.size() == count;
+                    const bool arcAfter = edged && loop.edges[next].isArc;
+                    const bool arcBefore = edged && loop.edges[(i + count - 1) % count].isArc;
+                    if (arcAfter && arcBefore && std::hypot(loop.points[next].x - loop.points[i].x,
+                                                            loop.points[next].y - loop.points[i].y) >= 1e-3) {
+                        ++i;
+                        continue;
+                    }
+                    if (edged) {
                         loop.edges.erase(loop.edges.begin() + static_cast<std::ptrdiff_t>(i));
                     }
-                    loop.points.erase(loop.points.begin() + static_cast<std::ptrdiff_t>(next == 0 ? i : next));
+                    if (arcAfter && !arcBefore) {
+                        loop.points.erase(loop.points.begin() + static_cast<std::ptrdiff_t>(i));
+                    } else {
+                        loop.points.erase(loop.points.begin() + static_cast<std::ptrdiff_t>(next == 0 ? i : next));
+                    }
                 }
             }
             if (unfolded.drawing.outlines.front().points.size() < 3) {
