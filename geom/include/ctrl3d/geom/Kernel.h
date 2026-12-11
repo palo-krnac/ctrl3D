@@ -152,9 +152,31 @@ public:
     // (radians) and how far along the axis. The first loop is the outline, counter-clockwise;
     // the others are openings in it, clockwise. Straight sides become helicoids. Null when it
     // cannot be made.
+    // 'arcs', when given, says for each side of each loop (from its corner to the next) whether
+    // it is round: the middle of its ellipse (how far round, how far along), its two half
+    // widths (round, along) and its sense (+1 counter-clockwise, -1 clockwise, 0 a straight side).
+    // A circle of the flat sheet is such an ellipse once the sheet is rolled. A sense of 2 or more
+    // marks instead a run of sides (all that follow one another with the same number) that are
+    // short pieces of one smooth line: they are made one side, drawn through their corners.
+    // 'on', when given, says the sheet is not a piece of a tube but of what a bend or a leaning
+    // wall is when it runs round an axis (a wall on a round edge):
+    // - a ring (torus): the bend. 'centre' is the middle of the ring, 'major' how far from the axis
+    //   the bend's own middle runs, 'radius' the bend's inner radius; a loop says how far round
+    //   the axis and how far round the bend (radians from straight out of the axis, towards 'axis').
+    // - a cone: a wall that leans. 'radius' is how far from the axis its first face is at 'centre',
+    //   'angle' how far it leans out (radians from the axis), 'thickness' how far its other face
+    //   lies from the first, square to it (positive: outwards and down); a loop says how far
+    //   round the axis and how far up the slope.
+    struct RolledOn {
+        enum class Kind { Tube, Ring, Cone } kind = Kind::Tube;
+        double major = 0.0;
+        double angle = 0.0;
+    };
     virtual Shape rolledSheet(const std::array<double, 3>& /*centre*/, const std::array<double, 3>& /*axis*/,
                               const std::array<double, 3>& /*start*/, double /*radius*/, double /*thickness*/,
-                              const std::vector<std::vector<std::array<double, 2>>>& /*loops*/) {
+                              const std::vector<std::vector<std::array<double, 2>>>& /*loops*/,
+                              const std::vector<std::vector<std::array<double, 5>>>* /*arcs*/ = nullptr,
+                              const RolledOn* /*on*/ = nullptr) {
         return {};
     }
 

@@ -102,6 +102,10 @@ struct FlatDrawing {
     // True when the flat sheet has less material than the body it was unfolded from: a part of
     // the body is not sheet of this thickness (a boss, a block beside the sheet) and is not in it.
     bool partial = false;
+    // How much of the flat sheet (an area) was left out where an opening goes through the sheet
+    // at a slant: there the opening is drawn as far as it reaches on both faces of the sheet, so
+    // that a beam square to the sheet clears it. The bent body has half a thickness of it more.
+    double slanted = 0.0;
     // Slits to cut in the flat sheet, each a straight line from the outline
     // inwards: where a wall set into the plate ends beside sheet that stays
     // flat or bends another way, the two must be parted before bending.

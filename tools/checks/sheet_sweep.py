@@ -451,6 +451,7 @@ if __name__=="__main__":
     ok=len(res)-len(bad)-len(refused)
     print("\n%d parts: %d passed every check, %d refused with a message, %d FAILED; %d overlap when flat, %d not unfolded from the body; slowest %.1f s"%(
         len(res),ok,len(refused),len(bad),sum(1 for r in res if r.get("overlapping")),sum(1 for r in res if "notUnfolded" in r),max(r.get("time",0) for r in res)))
+    print("slowest: "+", ".join("%s %.1f s"%(r["name"],r.get("time",0)) for r in sorted(res,key=lambda r:-r.get("time",0))[:3]))
     print("%d could not be unfolded whole after a trip through a STEP file, and said so"%sum(1 for r in res if r.get("stepPartial")))
     print("%d parts got cuts on their flat sheet (%d cuts); %d of them unfolded from the bent body to the same drawing"%(
         sum(1 for r in res if r.get("flatCuts")),sum(r.get("flatCuts",0) for r in res),sum(1 for r in res if r.get("flatCutsUnfolded"))))
