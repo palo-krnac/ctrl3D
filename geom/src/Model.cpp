@@ -1755,9 +1755,10 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             // Two lips mitred to meet in a corner would touch all along the mitre and be one piece
             // in the body: a ring of sheet with no seam, which nothing that reads the body later
             // (a STEP file of it, say) can lay flat as it was made. The body is cut a hair more
-            // slanted than the flat sheet, a few thousandths at the lip's end: they stay two.
+            // slanted than the flat sheet, a few thousandths of a millimetre at the lip's end: they
+            // stay two.
             const double asked = std::atan2(taken, section->flat);
-            const double slope = asked < 84.9 * pi / 180.0 ? std::tan(asked + 0.05 * pi / 180.0) : taken / section->flat;
+            const double slope = asked < 84.9 * pi / 180.0 ? std::tan(asked + 0.005 * pi / 180.0) : taken / section->flat;
             core::Loop cut;
             cut.points = {{0.0, 0.0},
                           {sign * slope * (section->flat + far), section->flat + far},
