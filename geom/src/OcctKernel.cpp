@@ -54,6 +54,7 @@
 #include <BRepGProp.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <Geom_TrimmedCurve.hxx>
@@ -1480,6 +1481,64 @@ public:
                 return axis.Location().Translated(gp_Vec(axis.Direction()) *
                                                   gp_Vec(axis.Location(), p).Dot(gp_Vec(axis.Direction())));
             };
+            // A point inside a face: its middle, or the middle of its largest triangle.
+            const auto insideOf = [](const TopoDS_Face& face, gp_Pnt& inside) {
+                GProp_GProps measured;
+                BRepGProp::SurfaceProperties(face, measured);
+                inside = measured.CentreOfMass();
+                BRepClass_FaceClassifier where(face, inside, 1e-7);
+                if (where.State() == TopAbs_IN) {
+                    return true;
+                }
+                BRepMesh_IncrementalMesh mesher(face, 0.05);
+                TopLoc_Location location;
+                const Handle(Poly_Triangulation) mesh = BRep_Tool::Triangulation(face, location);
+                if (mesh.IsNull()) {
+                    return false;
+                }
+                double largest = 0.0;
+                for (int t = 1; t <= mesh->NbTriangles(); ++t) {
+                    int i = 0, j = 0, k = 0;
+                    mesh->Triangle(t).Get(i, j, k);
+                    const gp_Pnt a = mesh->Node(i).Transformed(location.Transformation());
+                    const gp_Pnt b = mesh->Node(j).Transformed(location.Transformation());
+                    const gp_Pnt c = mesh->Node(k).Transformed(location.Transformation());
+                    const double size = gp_Vec(a, b).Crossed(gp_Vec(a, c)).Magnitude();
+                    if (size > largest) {
+                        largest = size;
+                        inside = gp_Pnt((a.XYZ() + b.XYZ() + c.XYZ()) / 3.0);
+                    }
+                }
+                return largest > 0.0;
+            };
+            // Whether the body is at a point.
+            const auto bodyAt = [&](const gp_Pnt& point) {
+                for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
+                    BRepClass3d_SolidClassifier classifier(solids.Current(), point, 1e-7);
+                    if (classifier.State() == TopAbs_IN) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            // What of one flat shape another does not cover, in pieces wide enough to be more than
+            // the trace of two outlines that differ in their last digits.
+            const auto leftOf = [](const TopoDS_Shape& of, const TopoDS_Shape& by) {
+                std::vector<TopoDS_Face> left;
+                BRepAlgoAPI_Cut cut(of, by);
+                if (!cut.IsDone()) {
+                    return left;
+                }
+                for (TopExp_Explorer parts(cut.Shape(), TopAbs_FACE); parts.More(); parts.Next()) {
+                    GProp_GProps size, round;
+                    BRepGProp::SurfaceProperties(parts.Current(), size);
+                    BRepGProp::LinearProperties(parts.Current(), round);
+                    if (size.Mass() > 1e-6 && round.Mass() > 1e-9 && 2.0 * size.Mass() / round.Mass() > 0.01) {
+                        left.push_back(TopoDS::Face(parts.Current()));
+                    }
+                }
+                return left;
+            };
             // Each flat face of the skin with the movement that lays it in
             // the plane of the first one; found by going over the bends.
             std::vector<bool> seen(infos.size(), false);
@@ -1490,6 +1549,64 @@ public:
                 seen[static_cast<std::size_t>(base)] = true;
             }
             std::vector<TopoDS_Shape> pieces;
+            // Places, as they lie in the flat sheet, where only one face of the sheet has sheet
+            // because the sheet's side goes through it at a slant there.
+            std::vector<TopoDS_Face> slants;
+            // Whether the side of the sheet crosses it at a slant between two points, one on each
+            // face of the sheet: one face of the body, not a skin, is met between them and reaches
+            // from one face of the sheet to the other. Not the cone of a countersink (round about
+            // the way through the sheet): there the sheet is cut square and the cone made after.
+            const auto slantBetween = [&](const gp_Pnt& one, const gp_Pnt& other) {
+                const double across = one.Distance(other);
+                if (across < 1e-9) {
+                    return false;
+                }
+                const gp_Dir through(gp_Vec(one, other));
+                const TopoDS_Edge way = BRepBuilderAPI_MakeEdge(one, other).Edge();
+                for (std::size_t i = 1; i < infos.size(); ++i) {
+                    const TopoDS_Face& side = infos[i].face;
+                    BRepAdaptor_Surface surface(side);
+                    gp_Dir axis;
+                    bool turned = true;
+                    switch (surface.GetType()) {
+                        case GeomAbs_Cone: axis = surface.Cone().Axis().Direction(); break;
+                        case GeomAbs_Cylinder: axis = surface.Cylinder().Axis().Direction(); break;
+                        case GeomAbs_Sphere: axis = through; break;
+                        case GeomAbs_Torus: axis = surface.Torus().Axis().Direction(); break;
+                        case GeomAbs_SurfaceOfRevolution: axis = surface.AxeOfRevolution().Direction(); break;
+                        default: turned = false; break;
+                    }
+                    if (turned && std::abs(axis.Dot(through)) > 1.0 - 1e-6) {
+                        continue;
+                    }
+                    BRepExtrema_DistShapeShape meets(way, side);
+                    if (!meets.IsDone() || meets.NbSolution() < 1 || meets.Value() > 1e-7) {
+                        continue;
+                    }
+                    const gp_Pnt at = meets.PointOnShape1(1);
+                    if (at.Distance(one) < 1e-3 * across || at.Distance(other) < 1e-3 * across) {
+                        continue;  // a skin, met at the end
+                    }
+                    // From one face of the sheet to the other: by its corners, and by its edges' middles.
+                    double least = across, most = 0.0;
+                    const auto reach = [&](const gp_Pnt& point) {
+                        const double deep = gp_Vec(one, point).Dot(gp_Vec(through));
+                        least = std::min(least, deep);
+                        most = std::max(most, deep);
+                    };
+                    for (TopExp_Explorer edges(side, TopAbs_EDGE); edges.More(); edges.Next()) {
+                        BRepAdaptor_Curve curve(TopoDS::Edge(edges.Current()));
+                        for (int step = 0; step <= 4; ++step) {
+                            reach(curve.Value(curve.FirstParameter() +
+                                              (curve.LastParameter() - curve.FirstParameter()) * step / 4.0));
+                        }
+                    }
+                    if (least < 0.05 * across && most > 0.95 * across) {
+                        return true;
+                    }
+                }
+                return false;
+            };
             std::vector<bool> backed(infos.size(), false);  // the other face of a piece, already laid with it
             std::vector<bool> seenFirst;  // what the first walk reached
             // A second walk goes over the other skin of the sheet, for what the first cannot reach:
@@ -1620,14 +1737,14 @@ public:
                     return from.Translated(gp_Vec(along) * at + out * (length * angle / bend.turn))
                         .Transformed(here);
                 };
-                const auto stripOf = [&](const TopoDS_Wire& wire) -> TopoDS_Shape {
+                const auto stripOf = [&](const TopoDS_Wire& wire, const TopoDS_Face& onFace) -> TopoDS_Shape {
                     std::vector<gp_Pnt> corners;
                     const auto add = [&](const gp_Pnt& p) {
                         if (corners.empty() || corners.back().Distance(p) > 1e-7) {
                             corners.push_back(p);
                         }
                     };
-                    for (BRepTools_WireExplorer walk(wire, bend.face); walk.More(); walk.Next()) {
+                    for (BRepTools_WireExplorer walk(wire, onFace); walk.More(); walk.Next()) {
                         const TopoDS_Edge piece = walk.Current();
                         BRepAdaptor_Curve curve(piece);
                         const bool back = piece.Orientation() == TopAbs_REVERSED;
@@ -1638,7 +1755,10 @@ public:
                             curve.GetType() == GeomAbs_Line ||
                             (curve.GetType() == GeomAbs_Circle &&
                              std::abs(curve.Circle().Axis().Direction().Dot(bend.axis.Direction())) > 1.0 - 1e-9);
-                        const int steps = straight ? 1 : 32;
+                        // Anything else in pieces a quarter of a millimetre long at most.
+                        const int steps =
+                            straight ? 1
+                                     : std::clamp(static_cast<int>(GCPnts_AbscissaPoint::Length(curve) / 0.25) + 1, 32, 720);
                         for (int step = 0; step < steps; ++step) {
                             add(unrolled(curve.Value(first + (last - first) * step / steps)));
                         }
@@ -1657,15 +1777,15 @@ public:
                     BRepBuilderAPI_MakeFace made(polygon.Wire(), true);
                     return made.IsDone() ? TopoDS_Shape(made.Shape()) : TopoDS_Shape();
                 };
-                const std::size_t piecesBefore = pieces.size();
-                if (length > 1e-9 && high - low > 1e-9) {
-                    const TopoDS_Wire rim = BRepTools::OuterWire(bend.face);
-                    TopoDS_Shape strip = stripOf(rim);
-                    for (TopExp_Explorer wires(bend.face, TopAbs_WIRE); wires.More() && !strip.IsNull(); wires.Next()) {
+                // A round face of the bend rolled out: its rim, less the openings in it.
+                const auto rolledOut = [&](const TopoDS_Face& round) {
+                    const TopoDS_Wire rim = BRepTools::OuterWire(round);
+                    TopoDS_Shape strip = stripOf(rim, round);
+                    for (TopExp_Explorer wires(round, TopAbs_WIRE); wires.More() && !strip.IsNull(); wires.Next()) {
                         if (wires.Current().IsSame(rim)) {
                             continue;
                         }
-                        const TopoDS_Shape hole = stripOf(TopoDS::Wire(wires.Current()));
+                        const TopoDS_Shape hole = stripOf(TopoDS::Wire(wires.Current()), round);
                         if (hole.IsNull()) {
                             continue;
                         }
@@ -1677,8 +1797,87 @@ public:
                             }
                         }
                     }
-                    if (!strip.IsNull()) {
-                        pieces.push_back(strip);
+                    return strip;
+                };
+                const std::size_t piecesBefore = pieces.size();
+                if (length > 1e-9 && high - low > 1e-9) {
+                    TopoDS_Shape strip = rolledOut(bend.face);
+                    // The other face of the bend, where something is cut out of it: an opening
+                    // that goes through the bend at a slant reaches elsewhere on that face. Where
+                    // the two differ is noted, as on the flat faces.
+                    int sides = 0, rims = 0;
+                    for (TopExp_Explorer edges(bend.face, TopAbs_EDGE); edges.More(); edges.Next()) {
+                        ++sides;
+                    }
+                    for (TopExp_Explorer wires(bend.face, TopAbs_WIRE); wires.More(); wires.Next()) {
+                        ++rims;
+                    }
+                    if (!strip.IsNull() && !second && !sharpToo && thickness > 1e-9 && (sides != 4 || rims != 1)) {
+                        const double otherRadius = bend.convex ? bend.radius - thickness : bend.radius + thickness;
+                        BRep_Builder builder;
+                        TopoDS_Compound otherSide, ownSide;
+                        builder.MakeCompound(otherSide);
+                        builder.MakeCompound(ownSide);
+                        builder.Add(ownSide, strip);
+                        std::vector<TopoDS_Shape> otherStrips;
+                        bool any = false;
+                        for (std::size_t k = 1; k < infos.size() && otherRadius > 1e-9; ++k) {
+                            const Info& other = infos[k];
+                            if (!other.round || static_cast<int>(k) == bendIndex ||
+                                std::abs(other.axis.Direction().Dot(bend.axis.Direction())) < 1.0 - 1e-9 ||
+                                gp_Lin(bend.axis).Distance(other.axis.Location()) > 1e-6) {
+                                continue;
+                            }
+                            const bool otherFace = other.convex != bend.convex &&
+                                                   std::abs(other.radius - otherRadius) < 1e-6 * (1.0 + otherRadius);
+                            const bool ownFace = other.convex == bend.convex &&
+                                                 std::abs(other.radius - bend.radius) < 1e-6 * (1.0 + bend.radius);
+                            if (!otherFace && !ownFace) {
+                                continue;
+                            }
+                            const TopoDS_Shape rolled = rolledOut(other.face);
+                            if (rolled.IsNull()) {
+                                continue;
+                            }
+                            if (ownFace) {
+                                builder.Add(ownSide, rolled);
+                            } else {
+                                builder.Add(otherSide, rolled);
+                                otherStrips.push_back(rolled);
+                                any = true;
+                            }
+                        }
+                        const double beside = std::min(0.01, thickness / 10.0);
+                        // Back onto the bend from where a point lies in the strip: at a radius.
+                        const auto onBend = [&](const gp_Pnt& laid, double radius) {
+                            const gp_Pnt lies = laid.Transformed(here.Inverted());
+                            const double at = gp_Vec(from, lies).Dot(gp_Vec(along));
+                            const double round = gp_Vec(from, lies).Dot(out) / length * bend.turn;
+                            const gp_Vec arm =
+                                spoke.Normalized().Rotated(gp_Ax1(gp_Pnt(0.0, 0.0, 0.0), bend.axis.Direction()), -sign * round);
+                            return footOn(bend.axis, from.Translated(gp_Vec(along) * at)).Translated(arm * radius);
+                        };
+                        for (const TopoDS_Face& part : any ? leftOf(strip, otherSide) : std::vector<TopoDS_Face>{}) {
+                            gp_Pnt inside;
+                            if (insideOf(part, inside) &&
+                                !bodyAt(onBend(inside, otherRadius + (bend.convex ? -beside : beside))) &&
+                                slantBetween(onBend(inside, bend.radius), onBend(inside, otherRadius))) {
+                                slants.push_back(part);
+                            }
+                        }
+                        for (const TopoDS_Shape& other : otherStrips) {
+                            for (const TopoDS_Face& part : leftOf(other, ownSide)) {
+                                gp_Pnt inside;
+                                if (insideOf(part, inside) &&
+                                    !bodyAt(onBend(inside, bend.radius + (bend.convex ? beside : -beside))) &&
+                                    slantBetween(onBend(inside, bend.radius), onBend(inside, otherRadius))) {
+                                    slants.push_back(part);
+                                }
+                            }
+                        }
+                    }
+                    for (TopExp_Explorer parts(strip, TopAbs_FACE); !strip.IsNull() && parts.More(); parts.Next()) {
+                        pieces.push_back(parts.Current());
                     }
                 }
                 // The bend line runs down the middle of the strip, as far as the strip reaches there:
@@ -1770,7 +1969,8 @@ public:
                 const int index = order[next];
                 const Info& flat = infos[static_cast<std::size_t>(index)];
                 const gp_Trsf here = placed[static_cast<std::size_t>(index)];
-                if (!second || !backed[static_cast<std::size_t>(index)]) {
+                const bool ownLaid = !second || !backed[static_cast<std::size_t>(index)];
+                if (ownLaid) {
                     pieces.push_back(BRepBuilderAPI_Transform(flat.face, here, true).Shape());
                 }
                 // The other face of the same piece of sheet, one thickness behind this one. Where
@@ -1805,6 +2005,11 @@ public:
                         return shared.Mass() > 1e-6;
                     };
                     const gp_Vec back = gp_Vec(flat.normal) * (-thickness);
+                    gp_Trsf forward;
+                    forward.SetTranslation(-back);
+                    GProp_GProps ownSize;
+                    BRepGProp::SurfaceProperties(flat.face, ownSize);
+                    std::vector<TopoDS_Shape> others;  // the other faces that differ, moved onto this one's plane
                     for (std::size_t j = 1; j < infos.size(); ++j) {
                         const Info& other = infos[j];
                         if (!other.flat || backed[j] || seen[j] || other.normal.Dot(flat.normal) > -1.0 + 1e-9) {
@@ -1822,12 +2027,63 @@ public:
                             baseBack = static_cast<int>(j);
                         }
                         if (std::abs(other.area - flat.area) < 1e-9 * (1.0 + flat.area)) {
-                            continue;  // the same on both sides, as nearly always
+                            // As large: the same on both sides, as nearly always - unless it is the
+                            // same shape a little aside (an opening cut through the sheet at a slant).
+                            GProp_GProps otherSize;
+                            BRepGProp::SurfaceProperties(other.face, otherSize);
+                            if (otherSize.CentreOfMass().Translated(-back).Distance(ownSize.CentreOfMass()) < 1e-6) {
+                                continue;
+                            }
                         }
-                        gp_Trsf forward;
-                        forward.SetTranslation(-back);
-                        pieces.push_back(BRepBuilderAPI_Transform(other.face, here.Multiplied(forward), true).Shape());
-                        backArea += other.area;
+                        others.push_back(BRepBuilderAPI_Transform(other.face, forward, true).Shape());
+                    }
+                    // Where the two faces differ, either something rests against one of them there
+                    // (the sheet is whole) or the sheet's side goes through it at a slant. Just
+                    // outside the face that has no sheet there, the first has the body and the
+                    // second has air; and the slanted side crosses the sheet there from face to
+                    // face. Those places are noted: they are no sheet in the drawing.
+                    if (!others.empty() && ownLaid) {
+                        BRep_Builder builder;
+                        TopoDS_Compound ownSide, otherSide;
+                        builder.MakeCompound(ownSide);
+                        builder.MakeCompound(otherSide);
+                        for (std::size_t j = 1; j < infos.size(); ++j) {
+                            const Info& one = infos[j];
+                            if (!one.flat) {
+                                continue;
+                            }
+                            const double behind = gp_Vec(one.point, flat.point).Dot(gp_Vec(flat.normal));
+                            if (one.normal.Dot(flat.normal) > 1.0 - 1e-9 && std::abs(behind) < 1e-6 * (1.0 + thickness)) {
+                                builder.Add(ownSide, one.face);
+                            } else if (one.normal.Dot(flat.normal) < -1.0 + 1e-9 &&
+                                       std::abs(behind - thickness) < 1e-6 * (1.0 + thickness)) {
+                                builder.Add(otherSide, BRepBuilderAPI_Transform(one.face, forward, true).Shape());
+                            }
+                        }
+                        const double beside = std::min(0.01, thickness / 10.0);
+                        for (const TopoDS_Face& part : leftOf(flat.face, otherSide)) {
+                            gp_Pnt inside;
+                            if (insideOf(part, inside) &&
+                                !bodyAt(inside.Translated(gp_Vec(flat.normal) * -(thickness + beside))) &&
+                                slantBetween(inside, inside.Translated(gp_Vec(flat.normal) * -thickness))) {
+                                slants.push_back(TopoDS::Face(BRepBuilderAPI_Transform(part, here, true).Shape()));
+                            }
+                        }
+                        for (const TopoDS_Shape& other : others) {
+                            for (const TopoDS_Face& part : leftOf(other, ownSide)) {
+                                gp_Pnt inside;
+                                if (insideOf(part, inside) && !bodyAt(inside.Translated(gp_Vec(flat.normal) * beside)) &&
+                                    slantBetween(inside, inside.Translated(gp_Vec(flat.normal) * -thickness))) {
+                                    slants.push_back(TopoDS::Face(BRepBuilderAPI_Transform(part, here, true).Shape()));
+                                }
+                            }
+                        }
+                    }
+                    for (const TopoDS_Shape& other : others) {
+                        pieces.push_back(BRepBuilderAPI_Transform(other, here, true).Shape());
+                        GProp_GProps size;
+                        BRepGProp::SurfaceProperties(other, size);
+                        backArea += size.Mass();
                     }
                 }
                 for (TopExp_Explorer edges(flat.face, TopAbs_EDGE); edges.More(); edges.Next()) {
@@ -1964,11 +2220,13 @@ public:
                         seen[static_cast<std::size_t>(base)] = true;
                         order.assign(1, base);
                         pieces.clear();
+                slants.clear();
                         bendLines.clear();
                         unfolded.drawing.bends.clear();
                         backed.assign(infos.size(), false);
                         baseBack = 0;
                         backArea = 0.0;
+                        slants.clear();
                         walk();
                     }
                 }
@@ -2211,6 +2469,7 @@ public:
                 std::fill(seen.begin(), seen.end(), false);
                 order.clear();
                 pieces.clear();
+                slants.clear();
                 bool begun = false;
                 for (TopExp_Explorer edges(rolled.face, TopAbs_EDGE); edges.More() && !begun; edges.Next()) {
                     const TopoDS_Edge edge = TopoDS::Edge(edges.Current());
@@ -2279,6 +2538,38 @@ public:
             unify.SetAngularTolerance(1e-5);
             unify.Build();
             whole = unify.Shape();
+            if (!slants.empty()) {
+                // Where the sheet's side goes through it at a slant, the opening is drawn as far as
+                // it reaches on both faces of the sheet: a beam square to the sheet clears it.
+                BRep_Builder builder;
+                TopoDS_Compound all;
+                builder.MakeCompound(all);
+                double left = 0.0;
+                for (const TopoDS_Face& part : slants) {
+                    GProp_GProps size;
+                    BRepGProp::SurfaceProperties(part, size);
+                    builder.Add(all, part);
+                    left += size.Mass();
+                }
+                if (left > 0.0) {
+                    BRepAlgoAPI_Cut cut;
+                    TopTools_ListOfShape one, other;
+                    one.Append(whole);
+                    other.Append(all);
+                    cut.SetArguments(one);
+                    cut.SetTools(other);
+                    cut.SetFuzzyValue(1e-5);
+                    cut.Build();
+                    if (cut.IsDone()) {
+                        ShapeUpgrade_UnifySameDomain again(cut.Shape(), true, true, true);
+                        again.SetLinearTolerance(1e-5);
+                        again.SetAngularTolerance(1e-5);
+                        again.Build();
+                        whole = again.Shape();
+                        unfolded.drawing.slanted = left;
+                    }
+                }
+            }
             TopTools_IndexedMapOfShape sheets;
             TopExp::MapShapes(whole, TopAbs_FACE, sheets);
             if (sheets.Extent() != 1) {

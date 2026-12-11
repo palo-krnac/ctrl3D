@@ -1087,6 +1087,49 @@ TEST_CASE("sheet metal through the server: a cut into the bend of a wall set int
     std::filesystem::remove(path);
 }
 
+TEST_CASE("sheet metal through the server: an opening cut at a slant is drawn as far as it reaches on both faces") {
+    // A plate bent up by 45 degrees along x = 50; the side x < 50 is the one that turns. A window
+    // cut straight down through the turned side goes through the sheet at 45 degrees: on each face
+    // of the sheet it is 10 / cos(45) long, and the two outlines lie a thickness apart. The flat
+    // pattern has it as long as both together, so that a beam square to the sheet clears it.
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_slant_test.dxf").string();
+    const double t = 3.0;
+    const double pi = std::acos(-1.0);
+    {
+        Server server;
+        const json plate = plateOf(server, t);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{50.0, 0, 50.0, 60}}}});
+        REQUIRE(call(server, "sketched_bend", {{"sketch", line["id"]}, {"angle", 45.0}, {"radius", 3.0}})["model"]["errors"].empty());
+        const json window = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(20, 20, 10, 20)}});
+        REQUIRE(call(server, "cut", {{"sketch", window["id"]}, {"depth", 4.0}, {"through", true}})["model"]["errors"].empty());
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CHECK(written["fromBody"] == true);
+        CHECK(written["partial"] == false);
+        // Beside the window, on either face, a strip a thickness wide (tan 45 = 1) and 20 long.
+        CHECK(written["slantedArea"].get<double>() == Catch::Approx(2.0 * t * 20.0).epsilon(1e-6));
+        const double length = 10.0 / std::cos(pi / 4.0) + t;
+        CHECK(flatVolume(server) == Catch::Approx((100.0 * 60.0 - 20.0 * length) * t).epsilon(1e-6));
+        CHECK(call(server, "get_model")["errors"].empty());
+    }
+    {
+        // A countersink is no such opening: the sheet is cut with the hole, the cone is made after.
+        Server server;
+        plateOf(server, 2.0);
+        const json at = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{30.0, 30.0, 1.0}}}});
+        REQUIRE(call(server, "hole",
+                     {{"sketch", at["id"]}, {"diameter", 4.0}, {"through", true}, {"kind", "countersink"}, {"head_diameter", 8.0}})["model"]["errors"]
+                    .empty());
+        REQUIRE(call(server, "edge_flange", {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 20.0}, {"radius", 2.0}})["model"]["errors"].empty());
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CHECK(written["slantedArea"].get<double>() == Catch::Approx(0.0).margin(1e-9));
+        CHECK(written["partial"] == false);
+    }
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("sheet metal through the server: the flat sheet unfolded from the body lies where the plate was drawn") {
     // A plate bent along a slanted line, the side with the origin turned up; then a cut made
     // straight down through the turned-up side, which the sheet's own lay-out cannot follow: the

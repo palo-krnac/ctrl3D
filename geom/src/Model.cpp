@@ -7112,6 +7112,8 @@ bool allUnfolded(Kernel& kernel, const Shape& body, const SheetUnfold& unfolded,
         const double length = std::hypot(line[1].x - line[0].x, line[1].y - line[0].y);
         expected -= (0.5 - kFactor) * t * t * (drawing.bends[i].angle * std::acos(-1.0) / 180.0) * length;
     }
+    // Where an opening goes through at a slant the sheet's side is a wedge: half of it is body.
+    expected -= 0.5 * t * drawing.slanted;
     const double flat = (2.0 * largest - total) * t;
     return expected < 1e-9 || std::abs(flat - expected) < 0.005 * expected + 1e-3;
 }
