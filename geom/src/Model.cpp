@@ -6945,7 +6945,9 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                     if (!less.isNull() && kernel.isExact()) {
                         const double room = kernel.volume(tool);
                         const double taken = before - kernel.volume(less);
-                        if (taken > room * 1.001 + before * 1e-5 + 1e-3 ||
+                        // (The body's own volume is measured to a few parts in a hundred thousand
+                        // once it has smooth curved sides: so much either way says nothing.)
+                        if (taken > room * 1.001 + before * 1e-4 + 1e-3 ||
                             (taken < 1e-6 * room && kernel.solids(less) > bodies)) {
                             less = Shape{};
                         }
