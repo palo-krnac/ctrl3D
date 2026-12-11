@@ -988,6 +988,59 @@ TEST_CASE("sheet metal through the server: flat cuts on round walls that a wide 
     }
 }
 
+TEST_CASE("sheet metal through the server: lips mitred to meet in a corner unfold the same from a STEP file") {
+    // Two lips of one height on neighbouring walls, mitred at 45 degrees, met all along the mitre
+    // and were one ring of sheet in the body: read back from a STEP file it was laid flat with
+    // one lip torn off its wall and hung on the other lip.
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    std::vector<int> walls;
+    for (const auto& side : std::vector<std::pair<json, json>>{{{100, 60}, {0, 60}}, {{100, 0}, {100, 60}}}) {
+        const json wall = call(server, "edge_flange", {{"a", side.first}, {"b", side.second}, {"height", 30.0}, {"radius", 3.0}});
+        REQUIRE(wall["model"]["errors"].empty());
+        walls.push_back(wall["feature"]["id"].get<int>());
+    }
+    for (const int wall : walls) {
+        REQUIRE(call(server, "edge_flange",
+                     {{"parent", wall}, {"height", 11.0}, {"radius", 3.0}, {"mitre_start", 45}, {"mitre_end", 45}})["model"]["errors"]
+                    .empty());
+    }
+    // How wide the drawing in a DXF file is.
+    const auto width = [](const std::string& path) {
+        std::ifstream in(path);
+        std::string code, value;
+        double low = 1e300, high = -1e300;
+        while (std::getline(in, code) && std::getline(in, value)) {
+            const auto trimmed = code.find_first_not_of(" \t\r");
+            const std::string key = trimmed == std::string::npos ? "" : code.substr(trimmed, code.find_last_not_of(" \t\r") - trimmed + 1);
+            if (key == "10" || key == "11") {
+                low = std::min(low, std::stod(value));
+                high = std::max(high, std::stod(value));
+            }
+        }
+        return high - low;
+    };
+    const std::string own = tempFile("ctrl3d_lips_own.dxf");
+    const std::string back = tempFile("ctrl3d_lips_step.dxf");
+    const std::string step = tempFile("ctrl3d_lips_test.step");
+    call(server, "export_flat_pattern", {{"path", own}});
+    call(server, "export_step", {{"path", step}});
+    call(server, "new_document");
+    call(server, "import_step", {{"path", step}});
+    const json written = call(server, "export_flat_pattern", {{"path", back}});
+    CHECK_FALSE(written["partial"].get<bool>());
+    CHECK_FALSE(written["overlapping"].get<bool>());
+    CHECK(written["bends"] == 4);
+    CHECK(width(own) > 100.0);
+    CHECK(width(back) == Catch::Approx(width(own)).margin(0.5));
+    std::filesystem::remove(own);
+    std::filesystem::remove(back);
+    std::filesystem::remove(step);
+}
+
 TEST_CASE("sheet metal through the server: rolled edges and teardrop hems") {
     const double pi = 3.14159265358979323846;
     // What a curl of the sheet holds: a part of a ring 100 long.

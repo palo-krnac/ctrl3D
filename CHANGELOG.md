@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Two lips mitred to meet in a corner are two pieces in the body (its mitres are cut a twentieth of a degree more slanted than in the flat sheet). Before, they met all along the mitre and were one ring of sheet, and such a part read back from a STEP file could be laid flat with a lip torn off its wall.
 - Hems: besides the open hem there are a teardrop hem and a rolled edge. An edge flange may bend past 180 degrees, up to 330: the sheet curls on its inside radius, and what is left of the height after the curl is the straight end of a teardrop (none for a rolled edge). The flat pattern, its DXF and a body unfolded on its own carry such an edge as one bend of that angle. An edge that would come back into the sheet is reported, and a round edge takes 180 degrees at most. The Hem window asks for the kind.
 - A hem, a rolled edge or any wall bent by 90 degrees or more can be set with its outside flush with the side (`material_inside`): the part is then no wider than the sheet was. Before, only a square wall could.
 - Hems meeting at a corner give way to each other by themselves in more cases: hems set flush with the sides (mitred, and each set back by what the other is set in), rolled edges and teardrop hems (each stops before the other), and folds turned in from the tops of the walls of a box (a gap at the corner, for walls standing any of the three ways on their sides and whichever is made first). A gap given by hand at that end is left alone.
