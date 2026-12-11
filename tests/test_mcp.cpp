@@ -944,6 +944,157 @@ TEST_CASE("sheet metal through the server: touching corners and mitred hems surv
     }
 }
 
+TEST_CASE("sheet metal through the server: rolled edges and teardrop hems") {
+    const double pi = 3.14159265358979323846;
+    // What a curl of the sheet holds: a part of a ring 100 long.
+    const auto curl = [&](double radius, double angle) {
+        return 100.0 * pi * ((radius + 1.5) * (radius + 1.5) - radius * radius) * angle / 360.0;
+    };
+    struct Case {
+        double angle, radius, height;
+        const char* position;
+        double volume;
+    };
+    const std::vector<Case> cases = {
+        {270.0, 3.0, 0.1, "bend_outside", 9000.0 + curl(3.0, 270.0)},                        // a rolled edge: no straight part
+        {300.0, 3.0, 4.5, "bend_outside", 9000.0 + curl(3.0, 300.0)},
+        {210.0, 2.0, 6.0, "bend_outside", 9000.0 + curl(2.0, 210.0) + 2.5 * 1.5 * 100.0},    // a teardrop hem
+        {270.0, 3.0, 0.1, "material_inside", 9000.0 - 4.5 * 1.5 * 100.0 + curl(3.0, 270.0)}, // set back into the sheet
+    };
+    for (const Case& one : cases) {
+        Server server;
+        const json plate = plateOf(server, 1.5);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        CAPTURE(one.angle, one.radius, one.position);
+        const json wall = call(server, "edge_flange",
+                               {{"a", {0, 0}}, {"b", {100, 0}}, {"height", one.height}, {"angle", one.angle},
+                                {"radius", one.radius}, {"position", one.position}});
+        REQUIRE(wall["model"]["errors"].empty());
+        CHECK(wall["model"]["solids"] == 1);
+        CHECK(wall["model"]["volume"].get<double>() == Catch::Approx(one.volume).epsilon(2e-3));
+        // Laid flat it is as much sheet as bent (the K-factor only moves where the neutral line lies).
+        const std::string path = tempFile("ctrl3d_curl_test.dxf");
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CHECK_FALSE(written["partial"].get<bool>());
+        CHECK_FALSE(written["overlapping"].get<bool>());
+        CHECK(written["bends"] == 1);
+        CHECK(written["bendList"][0]["angle"].get<double>() == Catch::Approx(one.angle));
+        const json fromBody = call(server, "export_flat_pattern", {{"path", path}, {"from_body", true}});
+        CHECK_FALSE(fromBody["partial"].get<bool>());
+        CHECK(fromBody["bends"] == 1);
+        std::filesystem::remove(path);
+    }
+    // What cannot be: more than 330 degrees, a curl without a radius, a curl that comes back into the sheet,
+    // and a curl on a round edge.
+    {
+        Server server;
+        const json plate = plateOf(server, 1.5);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        for (const json& more : {json{{"angle", 331.0}, {"radius", 3.0}, {"height", 0.1}},
+                                 json{{"angle", 200.0}, {"radius", 0.0}, {"height", 5.0}},
+                                 json{{"angle", 225.0}, {"radius", 3.0}, {"height", 20.0}}}) {
+            json args = {{"a", {0, 0}}, {"b", {100, 0}}};
+            args.update(more);
+            CAPTURE(more.dump());
+            CHECK_FALSE(call(server, "edge_flange", args)["model"]["errors"].empty());
+            call(server, "undo");
+        }
+    }
+    {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 40}}}});
+        const json disc = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.5}});
+        const json wall = call(server, "edge_flange",
+                               {{"a", {40, 0}}, {"b", {40, 0}}, {"height", 8.0}, {"angle", 270.0}, {"radius", 3.0}});
+        REQUIRE_FALSE(wall["model"]["errors"].empty());
+        CHECK(wall["model"]["errors"][0].get<std::string>().find("round edge") != std::string::npos);
+    }
+}
+
+TEST_CASE("sheet metal through the server: hems and rolled edges give way to each other in corners") {
+    const std::vector<std::pair<json, json>> sides = {
+        {{0, 0}, {100, 0}}, {{100, 0}, {100, 60}}, {{100, 60}, {0, 60}}, {{0, 60}, {0, 0}}};
+    // All round a plate: hems set flush with its sides, rolled edges, rolled edges set flush.
+    const std::vector<json> edges = {
+        {{"height", 8.0}, {"angle", 180.0}, {"radius", 0.3}, {"position", "material_inside"}},
+        {{"height", 8.0}, {"angle", 180.0}, {"radius", 0.3}, {"position", "material_inside"}, {"down", true}},
+        {{"height", 0.1}, {"angle", 270.0}, {"radius", 3.0}},
+        {{"height", 0.1}, {"angle", 270.0}, {"radius", 3.0}, {"position", "material_inside"}},
+        {{"height", 6.0}, {"angle", 210.0}, {"radius", 2.0}},
+    };
+    for (const json& edge : edges) {
+        Server server;
+        const json plate = plateOf(server, 1.5);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        CAPTURE(edge.dump());
+        json last;
+        for (const auto& side : sides) {
+            json args = {{"a", side.first}, {"b", side.second}};
+            args.update(edge);
+            last = call(server, "edge_flange", args);
+            REQUIRE(last["model"]["errors"].empty());
+        }
+        CHECK(last["model"]["solids"] == 1);
+        const std::string path = tempFile("ctrl3d_hems_round_test.dxf");
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CHECK_FALSE(written["partial"].get<bool>());
+        CHECK_FALSE(written["overlapping"].get<bool>());
+        CHECK(written["bends"] == 4);
+        std::filesystem::remove(path);
+    }
+    // A box whose walls carry a fold turned in from their tops: the folds stop short of each other,
+    // whichever way the walls stand on the sides and in whichever order they are made.
+    for (const char* position : {"bend_outside", "material_inside", "material_outside"}) {
+        for (const bool wallsFirst : {false, true}) {
+            for (const bool rolled : {false, true}) {
+                Server server;
+                const json plate = plateOf(server, 1.5);
+                if (!plate["model"]["exactKernel"].get<bool>()) {
+                    return;
+                }
+                CAPTURE(position, wallsFirst, rolled);
+                const json fold = rolled ? json{{"height", 0.1}, {"angle", 270.0}, {"radius", 2.0}}
+                                         : json{{"height", 5.0}, {"angle", 180.0}, {"radius", 0.3}};
+                std::vector<int> walls;
+                json last;
+                const auto foldOn = [&](int wall) {
+                    json args = fold;
+                    args["parent"] = wall;
+                    last = call(server, "edge_flange", args);
+                    REQUIRE(last["model"]["errors"].empty());
+                };
+                for (const auto& side : sides) {
+                    last = call(server, "edge_flange",
+                                {{"a", side.first}, {"b", side.second}, {"height", 15.0}, {"position", position}});
+                    REQUIRE(last["model"]["errors"].empty());
+                    walls.push_back(last["feature"]["id"].get<int>());
+                    if (!wallsFirst) {
+                        foldOn(walls.back());
+                    }
+                }
+                if (wallsFirst) {
+                    for (const int wall : walls) {
+                        foldOn(wall);
+                    }
+                }
+                CHECK(last["model"]["solids"] == 1);
+                const std::string path = tempFile("ctrl3d_box_folds_test.dxf");
+                const json written = call(server, "export_flat_pattern", {{"path", path}});
+                CHECK_FALSE(written["partial"].get<bool>());
+                CHECK_FALSE(written["overlapping"].get<bool>());
+                CHECK(written["bends"] == 8);
+                std::filesystem::remove(path);
+            }
+        }
+    }
+}
+
 TEST_CASE("sheet metal through the server: a flush wall beside one that stands outside is made") {
     Server server;
     const json plate = plateOf(server, 2.0);

@@ -3160,7 +3160,20 @@ void MainWindow::updateProperties() {
             break;
         }
         case FeatureType::EdgeFlange:
-            if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) >= 179.5) {
+            if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) > 180.0 + 1e-6) {
+                // A teardrop hem or a rolled edge: the sheet curls on round.
+                numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
+                numberRow(tr("Inside radius:"), ctrl3d::geom::kParamRadius, 2.0);
+                QDoubleSpinBox* curl = makeSpin(paramOr(*feature, ctrl3d::geom::kParamAngle, 270.0), parent, false);
+                curl->setRange(1.0, ctrl3d::core::kMostWallAngle);
+                curl->setValue(paramOr(*feature, ctrl3d::geom::kParamAngle, 270.0));
+                m_properties->addRow(tr("Angle (°):"), curl);
+                connect(curl, &QDoubleSpinBox::valueChanged, this, [this, later, id](double value) {
+                    later([this, id, value] {
+                        execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, ctrl3d::geom::kParamAngle, value));
+                    });
+                });
+            } else if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) >= 179.5) {
                 numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
                 // Kept as the radius of the fold; shown as the gap it leaves, as in the dialog.
                 QDoubleSpinBox* gap = makeSpin(2.0 * paramOr(*feature, ctrl3d::geom::kParamRadius, 0.25), parent, true);
@@ -3188,7 +3201,12 @@ void MainWindow::updateProperties() {
                   paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0) ||
                  (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) != 0.0 &&
                   paramOr(*feature, ctrl3d::geom::kParamWallSide, 0.0) == 0.0)) &&
-                paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) < 179.5) {
+                paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) >= 179.5) {
+                flagRow(tr("Outside flush with the edge"), ctrl3d::geom::kParamPosition);
+            } else if ((paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
+                  paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0) ||
+                 (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) != 0.0 &&
+                  paramOr(*feature, ctrl3d::geom::kParamWallSide, 0.0) == 0.0)) {
                 auto* where = new QComboBox(parent);
                 where->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
                 where->setMinimumContentsLength(12);
@@ -7268,11 +7286,39 @@ void MainWindow::addEdgeFlange(bool hem) {
     radius->setRange(hem ? 0.1 : 0.0, 10000.0);
     // For a hem the field is the gap between the two layers; the bend radius is half of it.
     radius->setValue(hem ? QSettings().value(QStringLiteral("sheet/hemGap"), 0.5).toDouble() : thickness);
+    // A hem folds flat on the sheet, comes back to it as a teardrop, or only curls: a rolled edge.
+    auto* hemKind = new QComboBox(&dialog);
+    hemKind->addItem(tr("Open hem: folded flat, with a gap"), 0);
+    hemKind->addItem(tr("Teardrop hem: round fold, the end comes back to the sheet"), 1);
+    hemKind->addItem(tr("Rolled edge: the edge only curls"), 2);
+    hemKind->setCurrentIndex(std::clamp(QSettings().value(QStringLiteral("sheet/hemKind"), 0).toInt(), 0, 2));
+    auto* curlRadius = new LengthSpin(&dialog);
+    curlRadius->setRange(0.05, 10000.0);
+    curlRadius->setValue(QSettings().value(QStringLiteral("sheet/curlRadius"), std::max(1.0, thickness)).toDouble());
+    auto* curlAngle = new QDoubleSpinBox(&dialog);
+    curlAngle->setDecimals(2);
+    curlAngle->setRange(181.0, ctrl3d::core::kMostWallAngle);
     if (hem) {
         angle->setValue(180.0);
         angle->hide();
+        form->insertRow(0, tr("Kind:"), hemKind);
         form->addRow(tr("Gap between the layers:"), radius);
+        form->addRow(tr("Inside radius:"), curlRadius);
+        form->addRow(tr("Angle (°):"), curlAngle);
+        const auto show = [form, hemKind, height, radius, curlRadius, curlAngle] {
+            const int kind = hemKind->currentData().toInt();
+            form->setRowVisible(height, kind != 2);
+            form->setRowVisible(radius, kind == 0);
+            form->setRowVisible(curlRadius, kind != 0);
+            form->setRowVisible(curlAngle, kind != 0);
+            curlAngle->setValue(kind == 2 ? 270.0 : 210.0);
+        };
+        connect(hemKind, &QComboBox::activated, &dialog, show);
+        show();
     } else {
+        hemKind->hide();
+        curlRadius->hide();
+        curlAngle->hide();
         form->addRow(tr("Angle (°):"), angle);
         form->addRow(tr("Bend radius:"), radius);
     }
@@ -7310,12 +7356,21 @@ void MainWindow::addEdgeFlange(bool hem) {
     relief->setValue(QSettings().value(QStringLiteral("sheet/relief"), 0.0).toDouble());
     relief->setToolTip(tr("For a wall set flush with the edge: how wide the plate is cut away beside each end of "
                           "the bend that is not at a corner. 0 leaves a slit of no width."));
+    auto* hemFlush = new QCheckBox(tr("Outside flush with the edge"), &dialog);
+    hemFlush->setChecked(QSettings().value(QStringLiteral("sheet/hemFlush"), false).toBool());
+    hemFlush->setToolTip(tr("The fold is set back into the sheet, so that the part is no wider than the sheet was. "
+                            "Otherwise the fold starts at the edge and the part is wider by it."));
     if (!hem && onPlate) {
         form->addRow(tr("Position:"), position);
         form->addRow(tr("Relief width:"), relief);
     } else {
         position->hide();
         relief->hide();
+    }
+    if (hem && onPlate) {
+        form->addRow(hemFlush);
+    } else {
+        hemFlush->hide();
     }
     const bool piece = picked.size() == 1;
     auto* gapStart = new LengthSpin(&dialog);
@@ -7349,7 +7404,8 @@ void MainWindow::addEdgeFlange(bool hem) {
         lip->hide();
     }
     auto* hint = new QLabel(hem ? tr("The length is measured from the rounded edge of the fold to its end. A gap at "
-                                     "an end makes the fold shorter than its edge, a negative one longer.")
+                                     "an end makes the fold shorter than its edge, a negative one longer. Folds "
+                                     "that meet in a corner give way to each other by themselves.")
                                 : tr("The height is measured outside, from the far face of what the wall stands "
                                      "on to its end. A gap at an end makes the wall narrower than its edge; a "
                                      "negative gap makes it longer, to close a corner."),
@@ -7362,8 +7418,8 @@ void MainWindow::addEdgeFlange(bool hem) {
         allRound = allRound && one.edge.round;
     }
     if (allRound) {
-        for (QWidget* row : std::initializer_list<QWidget*>{closeCorners, position, relief, gapStart, gapEnd, mitreStart,
-                                                            mitreEnd, lip, hint}) {
+        for (QWidget* row : std::initializer_list<QWidget*>{closeCorners, position, relief, hemFlush, gapStart, gapEnd,
+                                                            mitreStart, mitreEnd, lip, hint}) {
             if (form->indexOf(row) >= 0) {
                 form->setRowVisible(row, false);
             }
@@ -7378,8 +7434,20 @@ void MainWindow::addEdgeFlange(bool hem) {
     }
     QSettings().setValue(hem ? QStringLiteral("sheet/hemLength") : QStringLiteral("sheet/edgeFlangeHeight"),
                          height->value());
+    const int kind = hem ? hemKind->currentData().toInt() : 0;
+    if (hem && allRound && kind != 0) {
+        statusBar()->showMessage(tr("A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge."), 10000);
+        return;
+    }
     if (hem) {
         QSettings().setValue(QStringLiteral("sheet/hemGap"), radius->value());
+        QSettings().setValue(QStringLiteral("sheet/hemKind"), kind);
+        if (kind != 0) {
+            QSettings().setValue(QStringLiteral("sheet/curlRadius"), curlRadius->value());
+        }
+        if (onPlate) {
+            QSettings().setValue(QStringLiteral("sheet/hemFlush"), hemFlush->isChecked());
+        }
     } else {
         QSettings().setValue(QStringLiteral("sheet/closeCorners"), closeCorners->isChecked());
         if (onPlate) {
@@ -7402,6 +7470,10 @@ void MainWindow::addEdgeFlange(bool hem) {
                              std::abs(before) < 1e-9 && std::abs(after) < 1e-9;
         const bool flush = !hem && ((one.edge.parent == 0 && one.edge.chainEnd == 0) || wallEnd) &&
                            std::abs(angle->value() - 90.0) < 1e-6;
+        const bool flushHem = hem && hemFlush->isChecked() && !one.edge.round &&
+                              ((one.edge.parent == 0 && one.edge.chainEnd == 0) || wallEnd);
+        // A rolled edge has nothing straight after its curl.
+        const double hemHeight = kind == 2 ? curlRadius->value() + one.edge.thickness : height->value();
         if (!one.edge.round && before + after >= length - 1e-6) {
             statusBar()->showMessage(tr("The gaps are as long as the edge (%1 %2): nothing of the wall is left. "
                                         "Make them smaller.").arg(Units::format(length), Units::suffix()), 10000);
@@ -7417,14 +7489,16 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamStart, before},
                                                 {ctrl3d::geom::kParamEnd, after},
                                                 {ctrl3d::geom::kParamPosition,
-                                                 flush ? static_cast<double>(position->currentData().toInt()) : 0.0},
+                                                 flush ? static_cast<double>(position->currentData().toInt()) : flushHem ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamRelief, flush ? relief->value() : 0.0},
                                                 {ctrl3d::geom::kParamMitreStart, mitreStart->value()},
                                                 {ctrl3d::geom::kParamMitreEnd, mitreEnd->value()},
                                                 {ctrl3d::geom::kParamSide, one.side},
-                                                {ctrl3d::geom::kParamHeight, height->value()},
-                                                {ctrl3d::geom::kParamAngle, hem ? 180.0 : angle->value()},
-                                                {ctrl3d::geom::kParamRadius, hem ? radius->value() / 2.0 : radius->value()},
+                                                {ctrl3d::geom::kParamHeight, hem ? hemHeight : height->value()},
+                                                {ctrl3d::geom::kParamAngle,
+                                                 !hem ? angle->value() : kind == 0 ? 180.0 : curlAngle->value()},
+                                                {ctrl3d::geom::kParamRadius,
+                                                 !hem ? radius->value() : kind == 0 ? radius->value() / 2.0 : curlRadius->value()},
                                                 {ctrl3d::geom::kParamCloseCorners,
                                                  !hem && closeCorners->isChecked() ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};

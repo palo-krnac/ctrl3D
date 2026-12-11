@@ -806,7 +806,6 @@
  "Cuts that could not be laid out flat: %1": "Wycięcia, których nie dało się rozwinąć: %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Do tego potrzebna jest blacha: najpierw utwórz ją Kołnierzem bazowym, z zamkniętego obrysu płyty albo z łańcucha linii, blachy widzianej od krawędzi.",
  "Gap between the layers:": "Odstęp między warstwami:",
- "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "Długość mierzy się od zaokrąglonego brzegu zawinięcia do jego końca. Odstęp na końcu czyni zawinięcie krótszym niż krawędź, ujemny dłuższym.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "Wysokość mierzy się na zewnątrz, od dalszej powierzchni tego, na czym stoi ścianka, do jej końca. Odstęp na końcu czyni ściankę węższą niż jej krawędź; ujemny odstęp ją wydłuża, aby zamknąć naroże.",
  "Sketched Bend": "Gięcie wzdłuż linii",
  "Bends a plate along a line: draw one straight line across the plate on its face, then click here.": "Gnie płytę wzdłuż linii: narysuj na powierzchni płyty jedną prostą linię w poprzek płyty i kliknij tutaj.",
@@ -907,5 +906,13 @@
  "Bar of view buttons:": "Pasek widoków:",
  "At the top": "Na górze",
  "At the bottom": "Na dole",
- "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Gdy jest ukryty, widoki pozostają pod Ctrl+1 do Ctrl+7 i na kostce widoków."
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Gdy jest ukryty, widoki pozostają pod Ctrl+1 do Ctrl+7 i na kostce widoków.",
+ "Inside radius:": "Promień wewnętrzny:",
+ "Outside flush with the edge": "Zewnętrzna strona równo z krawędzią",
+ "Open hem: folded flat, with a gap": "Zawinięcie otwarte: zagięte na płasko, z odstępem",
+ "Teardrop hem: round fold, the end comes back to the sheet": "Zawinięcie łezkowe: okrągłe zagięcie, koniec wraca do blachy",
+ "Rolled edge: the edge only curls": "Krawędź zwinięta: krawędź tylko się zwija",
+ "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Zawinięcie jest cofnięte w blachę, więc część nie jest szersza, niż była blacha. W przeciwnym razie zawinięcie zaczyna się na krawędzi i część jest o nie szersza.",
+ "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Długość mierzy się od zaokrąglonego brzegu zawinięcia do jego końca. Odstęp na końcu czyni zawinięcie krótszym niż krawędź, ujemny dłuższym. Zawinięcia, które spotykają się w narożniku, same ustępują sobie miejsca.",
+ "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Okrągła krawędź przyjmuje tylko zawinięcie otwarte: zawinięcie łezkowe lub krawędź zwinięta wymaga prostej krawędzi."
 }
