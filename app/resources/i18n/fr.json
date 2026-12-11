@@ -806,7 +806,6 @@
  "Cuts that could not be laid out flat: %1": "Découpes impossibles à déplier : %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Il faut une tôle : créez-la d'abord avec Tôle de base, à partir du contour fermé d'une plaque ou d'une chaîne de lignes, la tôle vue de chant.",
  "Gap between the layers:": "Jeu entre les couches :",
- "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "La longueur se mesure du bord arrondi du repli à son extrémité. Un jeu à une extrémité rend le repli plus court que son arête, un jeu négatif plus long.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "La hauteur se mesure à l'extérieur, de la face la plus éloignée de ce sur quoi repose le bord jusqu'à son extrémité. Un jeu à une extrémité rend le bord plus étroit que son arête ; un jeu négatif l'allonge, pour fermer un coin.",
  "Sketched Bend": "Pli esquissé",
  "Bends a plate along a line: draw one straight line across the plate on its face, then click here.": "Plie une plaque le long d'une ligne : dessinez sur la face de la plaque une ligne droite qui la traverse, puis cliquez ici.",
@@ -907,5 +906,13 @@
  "Bar of view buttons:": "Barre des vues :",
  "At the top": "En haut",
  "At the bottom": "En bas",
- "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Masquée, les vues restent sur Ctrl+1 à Ctrl+7 et sur le cube de vues."
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Masquée, les vues restent sur Ctrl+1 à Ctrl+7 et sur le cube de vues.",
+ "Inside radius:": "Rayon intérieur :",
+ "Outside flush with the edge": "Extérieur au ras de l'arête",
+ "Open hem: folded flat, with a gap": "Ourlet ouvert : replié à plat, avec un jeu",
+ "Teardrop hem: round fold, the end comes back to the sheet": "Ourlet en goutte : repli rond, l'extrémité revient vers la tôle",
+ "Rolled edge: the edge only curls": "Bord roulé : le bord s'enroule seulement",
+ "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Le repli est reculé dans la tôle, de sorte que la pièce n'est pas plus large que ne l'était la tôle. Sinon le repli commence à l'arête et la pièce est plus large d'autant.",
+ "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "La longueur se mesure du bord arrondi du repli à son extrémité. Un jeu à une extrémité rend le repli plus court que son arête, un jeu négatif plus long. Les replis qui se rencontrent dans un coin se cèdent la place d'eux-mêmes.",
+ "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Une arête ronde n'accepte qu'un ourlet ouvert : un ourlet en goutte ou un bord roulé demande une arête droite."
 }

@@ -129,6 +129,9 @@ struct FlatDrawing {
 FlatDrawing flatDrawing(const SheetSection& section, double width);
 
 // A wall bent up from a straight edge of a flat plate.
+// The most a wall can be bent by, in degrees: past 180 it curls on round (a rolled edge, a teardrop).
+inline constexpr double kMostWallAngle = 330.0;
+
 struct EdgeFlangeParams {
     double thickness = 2.0;
     double radius = 2.0;   // inside radius of the bend
@@ -137,10 +140,12 @@ struct EdgeFlangeParams {
     // outside of the plate and the outside of the wall would meet in a sharp
     // corner, to the wall's free end.
     double height = 20.0;
-    // Degrees the wall is bent up by, above 0 and up to 180. At 180 it is a
-    // hem: the sheet folded back onto itself, 'radius' being half the gap
+    // Degrees the wall is bent up by, above 0 and up to kMostWallAngle. At 180
+    // it is a hem: the sheet folded back onto itself, 'radius' being half the gap
     // left between the two layers, and 'height' the length of the fold from
-    // its rounded edge to its end.
+    // its rounded edge to its end. Past 180 the sheet curls on round its bend:
+    // 'height' is measured the same way, and at radius + thickness or less
+    // nothing straight follows the bend (a rolled edge).
     double angle = 90.0;
 };
 

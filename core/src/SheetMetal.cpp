@@ -300,17 +300,26 @@ std::optional<EdgeFlangeSection> edgeFlangeSection(const EdgeFlangeParams& param
     if (t <= 0.0 || r < 0.0) {
         return refuse("the thickness must be greater than zero and the bend radius not negative");
     }
-    if (params.angle <= 0.5 || params.angle > 180.0 + 1e-9) {
-        return refuse("the angle of the wall must be above 0 and at most 180 degrees");
+    if (params.angle <= 0.5 || params.angle > kMostWallAngle + 1e-9) {
+        return refuse("the angle of the wall must be above 0 and at most 330 degrees");
     }
-    const bool hem = params.angle >= 179.5;
+    // At 180 degrees a hem; past it the sheet curls on round: a rolled edge, or with a straight
+    // end that comes back down to the sheet, a teardrop.
+    const bool hem = params.angle >= 179.5 && params.angle <= 180.0 + 1e-9;
+    const bool curled = params.angle > 180.0 + 1e-9;
     if (hem && r < 0.05) {
         return refuse("a hem needs a gap between its two layers of at least 0.1 mm");
     }
+    if (curled && r < 0.05) {
+        return refuse("a rolled edge needs an inside radius of at least 0.05 mm");
+    }
     const double angle = (hem ? 180.0 : params.angle) * pi / 180.0;
     EdgeFlangeSection section;
-    section.flat = params.height - (r + t) * (hem ? 1.0 : std::tan(angle / 2.0));
-    if (section.flat <= 1e-6) {
+    // (Folded back or curled, 'height' is measured from the fold's rounded edge; a curl may end with its bend.)
+    section.flat = params.height - (r + t) * (hem || curled ? 1.0 : std::tan(angle / 2.0));
+    if (curled && section.flat <= 1e-6) {
+        section.flat = 0.0;
+    } else if (section.flat <= 1e-6) {
         return refuse("the wall is too low: its height must be more than the bend takes (radius plus "
                       "thickness at 90 degrees)");
     }
@@ -324,6 +333,18 @@ std::optional<EdgeFlangeSection> edgeFlangeSection(const EdgeFlangeParams& param
         return Point2{centre.x + out.x * radius + up.x * along, centre.y + out.y * radius + up.y * along};
     };
     Loop& loop = section.outline;
+    if (section.flat <= 0.0) {
+        // Nothing straight after the bend: the bend's own end closes the outline.
+        loop.points = {{0.0, -t}, at(r + t, 0.0), at(r, 0.0), {0.0, 0.0}};
+        loop.edges.assign(4, LoopEdge{});
+        loop.edges[0].isArc = true;
+        loop.edges[0].center = centre;
+        loop.edges[0].counterClockwise = true;
+        loop.edges[2].isArc = true;
+        loop.edges[2].center = centre;
+        loop.edges[2].counterClockwise = false;
+        return section;
+    }
     loop.points = {{0.0, -t}, at(r + t, 0.0), at(r + t, section.flat), at(r, section.flat), at(r, 0.0), {0.0, 0.0}};
     loop.edges.assign(6, LoopEdge{});
     loop.edges[0].isArc = true;
