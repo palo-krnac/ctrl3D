@@ -3034,8 +3034,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     result.shape = less;
                     if (lost > 0) {
                         fail(std::to_string(lost) + " outline(s) drawn on the flat sheet could not be made in the bent "
-                             "part (on a wall on a round edge only what lies on its straight part can be, and only when "
-                             "the wall stands square to the plate): they are cut in the flat pattern only");
+                             "part: they are cut in the flat pattern only");
                     }
                 }
                 continue;
@@ -5657,6 +5656,8 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
             // the sheet, with islands left standing. Each flat piece of the sheet is cut with what
             // of the outline lies on it, each bend with what lies in it, rolled round as the sheet is.
             using Polygon = std::vector<core::Point2>;
+            // The circles the outline's round sides lie on, in the flat sheet: a middle and a radius.
+            std::vector<std::pair<core::Point2, double>> rounds;
             const auto ringOf = [&](const core::Loop& loop) {
                 Polygon ring;
                 if (loop.isCircle) {
@@ -5669,8 +5670,20 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                         const double a = 2.0 * pi * k / sides;
                         ring.push_back(flatOf({loop.center.x + loop.radius * std::cos(a), loop.center.y + loop.radius * std::sin(a)}));
                     }
+                    rounds.push_back({flatOf(loop.center), loop.radius});
                 } else {
-                    for (const core::Point2& p : core::outline(loop)) {
+                    // Its arcs in sides as short as keep them within five thousandths too.
+                    double largest = 0.0;
+                    for (std::size_t k = 0; k < loop.points.size() && k < loop.edges.size(); ++k) {
+                        if (loop.edges[k].isArc) {
+                            const double radius = std::hypot(loop.points[k].x - loop.edges[k].center.x,
+                                                             loop.points[k].y - loop.edges[k].center.y);
+                            largest = std::max(largest, radius);
+                            rounds.push_back({flatOf(loop.edges[k].center), radius});
+                        }
+                    }
+                    const double chord = largest > 0.005 ? std::clamp(2.0 * std::acos(1.0 - 0.005 / largest), 0.01, 0.1) : 0.1;
+                    for (const core::Point2& p : core::outline(loop, chord)) {
                         ring.push_back(flatOf(p));
                     }
                 }
@@ -5775,9 +5788,41 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 for (int k = 1; k < steps; ++k) {
                     stops.push_back(span * k / steps);
                 }
+                // The circles about the edge's middle where the wall changes: the edge itself, the
+                // end of its bend (and a quarter turn round it, where a longer bend is taken in
+                // two), the wall's end.
+                const double quarterOut =
+                    ring.bendAngle > 1e-9 ? ring.allowance * std::min(1.0, (pi / 2.0) / ring.bendAngle) : ring.allowance;
+                const std::vector<double> lines = {ring.edgeRadius, ring.edgeRadius + ring.out * quarterOut,
+                                                   ring.edgeRadius + ring.out * ring.allowance, ring.edgeRadius + ring.out * width};
                 for (std::size_t which2 = 0; which2 < rings.size(); ++which2) {
+                    if (ringRound[which2]) {
+                        // A circle as it is: where a ray from the middle only touches it, and where
+                        // it crosses those circles.
+                        const double mx = ringMiddle[which2].x - ring.centre.x, my = ringMiddle[which2].y - ring.centre.y;
+                        const double apart = std::hypot(mx, my), own = ringRadius[which2];
+                        const core::Point2 towards = apart > 1e-9 ? core::Point2{mx / apart, my / apart} : core::Point2{1.0, 0.0};
+                        const auto at = [&](double aside, double far) {
+                            const double c = std::cos(aside), s = std::sin(aside);
+                            return roundOf({ring.centre.x + far * (towards.x * c - towards.y * s),
+                                            ring.centre.y + far * (towards.x * s + towards.y * c)});
+                        };
+                        if (apart > own + 1e-9) {
+                            const double aside = std::asin(own / apart);
+                            stops.push_back(at(aside, apart));
+                            stops.push_back(at(-aside, apart));
+                        }
+                        for (const double far : lines) {
+                            if (far > 1e-9 && apart > 1e-9 && apart < far + own && apart > std::abs(far - own)) {
+                                const double aside =
+                                    std::acos(std::clamp((apart * apart + far * far - own * own) / (2.0 * apart * far), -1.0, 1.0));
+                                stops.push_back(at(aside, far));
+                                stops.push_back(at(-aside, far));
+                            }
+                        }
+                    }
                     const Polygon& outline = rings[which2];
-                    for (std::size_t k = 0; k < outline.size(); ++k) {
+                    for (std::size_t k = 0; !ringRound[which2] && k < outline.size(); ++k) {
                         const core::Point2& p = outline[k];
                         const core::Point2& q = outline[(k + 1) % outline.size()];
                         const core::Point2& before = outline[(k + outline.size() - 1) % outline.size()];
@@ -5787,7 +5832,7 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                         if (!ringRound[which2] || sweep(before, p) * sweep(p, q) <= 0.0) {
                             stops.push_back(roundOf(p));
                         }
-                        for (const double far : {ring.edgeRadius, ring.edgeRadius + ring.out * ring.allowance, ring.edgeRadius + ring.out * width}) {
+                        for (const double far : lines) {
                             // Where the side p-q is 'far' from the middle.
                             const double ex = q.x - p.x, ey = q.y - p.y, px = p.x - ring.centre.x, py = p.y - ring.centre.y;
                             const double a = ex * ex + ey * ey, b = 2.0 * (px * ex + py * ey), c = px * px + py * py - far * far;
@@ -5804,6 +5849,9 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                         }
                     }
                 }
+                // (And at each third of the way round: no piece of the wall is taken wider.)
+                stops.push_back(2.0 * pi / 3.0);
+                stops.push_back(4.0 * pi / 3.0);
                 std::sort(stops.begin(), stops.end());
                 std::vector<double> at;
                 for (const double stop : stops) {
@@ -5877,12 +5925,56 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 if (!inBend && !onWall) {
                     continue;
                 }
-                if (!ring.made || inBend || std::abs(ring.bendAngle - pi / 2.0) > 1e-9) {
+                if (!ring.made) {
                     failed = true;
                     break;
                 }
+                // The wall in pieces, each of one kind: its bend is a piece of a ring (the bend's own
+                // circle run round the edge's middle), its straight part a piece of a tube when the
+                // wall stands square to the plate and of a cone when it leans. A place of the flat
+                // sheet lies as far round the middle as it did, and as far round the bend, or up the
+                // wall, as it lay out from the edge. (A bend of more than a quarter turn is taken
+                // in two, where the ring's own map begins again.)
+                struct Zone {
+                    double from, to;  // out from the edge, in the flat sheet
+                    Kernel::RolledOn::Kind kind;
+                    double low, high;  // round the bend (radians) or up the slope, at 'from' and at 'to'
+                    bool lying = false;  // a wall folded right back over the plate: flat, a thickness and a bend above it
+                };
+                std::vector<Zone> zones;
+                const double theta = ring.bendAngle;
+                if (inBend) {
+                    if (ring.radius < 1e-6 || ring.allowance < 1e-9 || theta < 1e-6) {
+                        failed = true;
+                        break;
+                    }
+                    const double quarter = ring.allowance * std::min(1.0, (pi / 2.0) / theta);
+                    zones.push_back({0.0, quarter, Kernel::RolledOn::Kind::Ring, 1.5 * pi,
+                                     1.5 * pi + ring.out * std::min(theta, pi / 2.0)});
+                    if (theta > pi / 2.0 + 1e-9) {
+                        const double start = ring.out > 0.0 ? 0.0 : pi;
+                        zones.push_back({quarter, ring.allowance, Kernel::RolledOn::Kind::Ring, start,
+                                         start + ring.out * (theta - pi / 2.0)});
+                    }
+                }
+                const bool square = std::abs(theta - pi / 2.0) < 1e-9;
+                if (onWall) {
+                    const bool folded = std::abs(theta - pi) < 1e-9;
+                    if (!square && !folded && (theta < 0.002 || theta > pi - 0.002)) {
+                        failed = true;  // a wall all but in the plate's plane: neither a cone nor flat
+                        break;
+                    }
+                    zones.push_back({ring.allowance, width, square ? Kernel::RolledOn::Kind::Tube : Kernel::RolledOn::Kind::Cone,
+                                     0.0, width - ring.allowance, folded});
+                }
+                const std::vector<double> stopsAt = at;
+                for (const Zone& zone : zones) {
+                if (failed) {
+                    break;
+                }
+                at = stopsAt;
                 // The steps are made finer where the outline is not straight between one and the next.
-                const double from = ring.allowance, to = width;
+                const double from = zone.from, to = zone.to;
                 for (std::size_t k = 0; k + 1 < at.size() && at.size() < 3000; ++k) {
                     const double wide = at[k + 1] - at[k];
                     const double shy = std::min(1e-7, wide / 4.0);
@@ -5920,72 +6012,310 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 struct Ray {
                     double round, from, to;
                 };
-                const auto build = [&](const std::vector<Ray>& run) {
-                    if (run.size() < 2 || failed) {
+                using Path = std::vector<std::array<double, 2>>;  // places of the flat wall: how far round, how far out from the edge
+                const bool tube = zone.kind == Kernel::RolledOn::Kind::Tube;
+                const bool bend = zone.kind == Kernel::RolledOn::Kind::Ring;
+                // How long one step of the second number of the wall's own map is (round the bend it is an angle).
+                const double stride = bend ? ring.radius + t : 1.0;
+                // A place of the flat wall on the wall's own map: how far round the axis, and how
+                // high up the tube, how far round the bend or how far up the slope. What all but
+                // reaches an end of this part of the wall reaches it: the piece's side there lies
+                // in the end, not a hair's breadth off it.
+                const auto mapped = [&](const std::array<double, 2>& place) {
+                    const double along = place[1] < zone.from + 2e-4 ? zone.from : place[1] > zone.to - 2e-4 ? zone.to : place[1];
+                    return std::array<double, 2>{
+                        turn * place[0], tube ? ring.radius + (along - ring.allowance)
+                                              : zone.low + (zone.high - zone.low) * (along - zone.from) / (zone.to - zone.from)};
+                };
+                // One piece of the wall to take away: its outline and the islands left standing in
+                // it, and places inside it to see afterwards that the sheet is gone there.
+                const auto build = [&](const std::vector<Path>& region, const std::vector<Ray>& inside) {
+                    if (region.empty() || failed) {
                         return;
                     }
-                    // Up one side of the piece and back down the other; rolled out: how far round, how high.
-                    std::vector<std::array<double, 2>> rolled;
-                    const auto add = [&](double round, double along) {
-                        const std::array<double, 2> p = {turn * round, ring.radius + (along - ring.allowance)};
-                        if (rolled.empty() || std::hypot((p[0] - rolled.back()[0]) * inner, p[1] - rolled.back()[1]) > 1e-6) {
-                            rolled.push_back(p);
+                    const auto areaOfLoop = [](const Path& loop) {
+                        double twice = 0.0;
+                        for (std::size_t k = 0; k < loop.size(); ++k) {
+                            const auto& a = loop[k];
+                            const auto& b = loop[(k + 1) % loop.size()];
+                            twice += a[0] * b[1] - b[0] * a[1];
                         }
+                        return twice;
                     };
-                    for (std::size_t i = 0; i < run.size(); ++i) {
-                        add(run[i].round, run[i].from);
+                    std::vector<Path> loops;
+                    for (std::size_t which3 = 0; which3 < region.size(); ++which3) {
+                        Path rolled;
+                        for (const std::array<double, 2>& place : region[which3]) {
+                            const std::array<double, 2> p = mapped(place);
+                            if (rolled.empty() ||
+                                std::hypot((p[0] - rolled.back()[0]) * inner, (p[1] - rolled.back()[1]) * stride) > 1e-6) {
+                                rolled.push_back(p);
+                            }
+                        }
+                        while (rolled.size() > 1 && std::hypot((rolled.front()[0] - rolled.back()[0]) * inner,
+                                                               (rolled.front()[1] - rolled.back()[1]) * stride) < 1e-6) {
+                            rolled.pop_back();
+                        }
+                        // Corners in the middle of a straight side are none: one side, one face of the
+                        // tool (the kernel is the surer for it). No side more than a third of the way round.
+                        for (std::size_t k = 0; rolled.size() > 3 && k < rolled.size();) {
+                            const auto& before = rolled[(k + rolled.size() - 1) % rolled.size()];
+                            const auto& here = rolled[k];
+                            const auto& after = rolled[(k + 1) % rolled.size()];
+                            const double ax = (here[0] - before[0]) * inner, ay = (here[1] - before[1]) * stride;
+                            const double bx = (after[0] - here[0]) * inner, by = (after[1] - here[1]) * stride;
+                            if (std::abs(ax * by - ay * bx) < 1e-9 * (1.0 + std::hypot(ax, ay) * std::hypot(bx, by)) &&
+                                ax * bx + ay * by > 0.0 && std::abs(after[0] - before[0]) < 2.0) {
+                                rolled.erase(rolled.begin() + static_cast<std::ptrdiff_t>(k));
+                            } else {
+                                ++k;
+                            }
+                        }
+                        if (rolled.size() < 3 || std::abs(areaOfLoop(rolled)) * inner * stride < 1e-6) {
+                            if (which3 == 0) {
+                                return;  // nothing with any room in it
+                            }
+                            continue;  // an island of no size
+                        }
+                        loops.push_back(rolled);
                     }
-                    for (std::size_t i = run.size(); i-- > 0;) {
-                        add(run[i].round, run[i].to);
+                    // The outline counter-clockwise on the wall's map, the islands clockwise.
+                    if (areaOfLoop(loops.front()) < 0.0) {
+                        std::reverse(loops.front().begin(), loops.front().end());
                     }
-                    while (rolled.size() > 1 && std::hypot((rolled.front()[0] - rolled.back()[0]) * inner, rolled.front()[1] - rolled.back()[1]) < 1e-6) {
-                        rolled.pop_back();
+                    double twice = areaOfLoop(loops.front());
+                    for (std::size_t l = 1; l < loops.size(); ++l) {
+                        if (areaOfLoop(loops[l]) > 0.0) {
+                            std::reverse(loops[l].begin(), loops[l].end());
+                        }
+                        twice += areaOfLoop(loops[l]);
                     }
-                    double twice = 0.0;
-                    for (std::size_t k = 0; k < rolled.size(); ++k) {
-                        const auto& a = rolled[k];
-                        const auto& b = rolled[(k + 1) % rolled.size()];
-                        twice += a[0] * b[1] - b[0] * a[1];
+                    // Short sides that follow one smooth line (an outline's round or slanted side,
+                    // which is neither straight round the edge nor straight up the wall here) are
+                    // one side of the piece: the kernel has one face to cut with there, not dozens.
+                    std::vector<std::vector<std::array<double, 5>>> smooth(loops.size());
+                    bool anySmooth = false;
+                    double bulge = 0.0;  // a smooth side bulges past the short ones it was counted by: so much, at most
+                    const double spare = std::min(1e-3, ring.radius / 4.0);
+                    const double thick = t + 2.0 * spare;
+                    for (std::size_t l = 0; l < loops.size(); ++l) {
+                        const Path& rolled = loops[l];
+                        const std::size_t count = rolled.size();
+                        std::vector<std::array<double, 5>>& marks = smooth[l];
+                        marks.assign(count, {0.0, 0.0, 0.0, 0.0, 0.0});
+                        const auto sideOf = [&](std::size_t k) {
+                            const auto& a = rolled[k];
+                            const auto& b = rolled[(k + 1) % count];
+                            return std::array<double, 2>{(b[0] - a[0]) * inner, (b[1] - a[1]) * stride};
+                        };
+                        const auto slanted = [&](std::size_t k) {
+                            const auto& a = rolled[k];
+                            const auto& b = rolled[(k + 1) % count];
+                            return std::abs(a[0] - b[0]) > 1e-12 && std::abs(a[1] - b[1]) > 1e-12;
+                        };
+                        double run = 1.0;
+                        for (std::size_t k = 0; k + 1 < count; ++k) {
+                            const std::array<double, 2> one = sideOf(k), next = sideOf(k + 1);
+                            const double turned = std::atan2(one[0] * next[1] - one[1] * next[0], one[0] * next[0] + one[1] * next[1]);
+                            // (Not round the place where the piece's outline turns back round the edge.)
+                            if (slanted(k) && slanted(k + 1) && std::abs(turned) < 0.2 && one[0] * next[0] > 0.0) {
+                                if (marks[k][4] < 2.0) {
+                                    run += 1.0;
+                                    marks[k][4] = run;
+                                }
+                                marks[k + 1][4] = marks[k][4];
+                                anySmooth = true;
+                            }
+                        }
+                        for (std::size_t k = 0; k < count; ++k) {
+                            if (marks[k][4] >= 2.0) {
+                                const auto& a = rolled[k];
+                                const auto& b = rolled[(k + 1) % count];
+                                bulge += std::hypot((b[0] - a[0]) * (ring.edgeRadius + width + ring.radius + t), (b[1] - a[1]) * stride) *
+                                         0.006 * thick;
+                            }
+                        }
                     }
-                    if (rolled.size() < 3 || std::abs(twice) * inner < 1e-6) {
-                        return;  // nothing with any room in it
+                    // The piece, and how much it must hold: over its outline, the sheet's thickness
+                    // times how far from the axis its middle lies there.
+                    Shape piece;
+                    double holds = 0.0;
+                    // Where the middle of the sheet is at a place of the piece: out from the axis, and up it.
+                    std::function<std::array<double, 2>(double)> placeAt;
+                    // Round the outlines: the sum of (what 'gathered' is at a side's ends, averaged along it) x its step round.
+                    const auto roundOutline = [&](const std::function<double(double, double)>& along) {
+                        double sum = 0.0;
+                        for (const Path& rolled : loops) {
+                            for (std::size_t k = 0; k < rolled.size(); ++k) {
+                                const auto& a = rolled[k];
+                                const auto& b = rolled[(k + 1) % rolled.size()];
+                                sum += along(a[1], b[1]) * (b[0] - a[0]);
+                            }
+                        }
+                        return std::abs(sum);
+                    };
+                    const std::vector<std::vector<std::array<double, 5>>>* marked = anySmooth ? &smooth : nullptr;
+                    // Each piece goes through the sheet with a thousandth to spare on either face
+                    // (as the tools of the flat pieces do): its own faces do not lie in the sheet's.
+                    if (zone.lying) {
+                        // Folded right back, the wall lies flat over the plate: the outline there,
+                        // as far from the middle as the wall has come back, pulled through it.
+                        const auto flatLoop = [&](Path rolled, bool counterClockwise) {
+                            const auto at = [&](const std::array<double, 2>& p) {
+                                const double far = ring.edgeRadius - ring.out * p[1], angle = ring.from + way * p[0] * turn;
+                                return core::Point2{ring.centre.x + far * std::cos(angle), ring.centre.y + far * std::sin(angle)};
+                            };
+                            core::Loop loop;
+                            for (int attempt = 0; attempt < 2; ++attempt) {
+                                loop = core::Loop{};
+                                for (std::size_t k = 0; k < rolled.size(); ++k) {
+                                    const auto& a = rolled[k];
+                                    const auto& b = rolled[(k + 1) % rolled.size()];
+                                    core::LoopEdge edge;
+                                    if (std::abs(a[1] - b[1]) < 1e-12 && std::abs(a[0] - b[0]) > 1e-12) {
+                                        // As far from the middle all along: an arc about it.
+                                        edge.isArc = true;
+                                        edge.center = ring.centre;
+                                        edge.counterClockwise = way * turn * (b[0] - a[0]) > 0.0;
+                                        loop.points.push_back(at(a));
+                                        loop.edges.push_back(edge);
+                                        continue;
+                                    }
+                                    // Anything else in pieces that stay within three thousandths of it.
+                                    const double far = std::max(ring.edgeRadius + width, 1.0);
+                                    const int pieces = std::abs(a[0] - b[0]) < 1e-12
+                                                           ? 1
+                                                           : std::max(1, static_cast<int>(std::ceil(std::abs(b[0] - a[0]) / std::sqrt(0.024 / far))));
+                                    for (int piece = 0; piece < pieces; ++piece) {
+                                        const double part = static_cast<double>(piece) / pieces;
+                                        loop.points.push_back(at({a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part}));
+                                        loop.edges.push_back(edge);
+                                    }
+                                }
+                                double twiceFlat = 0.0;
+                                for (std::size_t k = 0; k < loop.points.size(); ++k) {
+                                    const core::Point2& a = loop.points[k];
+                                    const core::Point2& b = loop.points[(k + 1) % loop.points.size()];
+                                    twiceFlat += a.x * b.y - b.x * a.y;
+                                }
+                                if ((twiceFlat > 0.0) == counterClockwise) {
+                                    break;
+                                }
+                                std::reverse(rolled.begin(), rolled.end());
+                            }
+                            return loop;
+                        };
+                        core::Profile lies;
+                        lies.outer = flatLoop(loops.front(), true);
+                        for (std::size_t l = 1; l < loops.size(); ++l) {
+                            lies.holes.push_back(flatLoop(loops[l], false));
+                        }
+                        const double base = flange.from + (ring.up ? t : 0.0), rises = ring.up ? 1.0 : -1.0;
+                        const double one = base + rises * (2.0 * ring.radius - spare), other = base + rises * (2.0 * ring.radius + t + spare);
+                        piece = kernel.extrude({lies}, flange.frame, std::min(one, other), std::max(one, other));
+                        holds = piece.isNull() ? 0.0 : kernel.volume(piece);
+                        bulge = 0.0;
+                        placeAt = [&](double back) {
+                            return std::array<double, 2>{ring.edgeRadius - ring.out * back, 2.0 * ring.radius + t / 2.0};
+                        };
+                    } else if (tube) {
+                        piece = kernel.rolledSheet(middle, Y, start, inner - spare, thick, loops, marked);
+                        holds = std::abs(twice) / 2.0 * (inner + t / 2.0) * thick;
+                        placeAt = [&](double up) { return std::array<double, 2>{inner + t / 2.0, up}; };
+                    } else if (bend) {
+                        Kernel::RolledOn on;
+                        on.kind = Kernel::RolledOn::Kind::Ring;
+                        on.major = ring.edgeRadius;
+                        std::array<double, 3> ringMiddle{};
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            ringMiddle[k] = middle[k] + Y[k] * ring.radius;
+                        }
+                        piece = kernel.rolledSheet(ringMiddle, Y, start, ring.radius - spare, thick, loops, marked, &on);
+                        const double r = ring.radius - spare, R = ring.radius + t + spare;
+                        const double flatShare = ring.edgeRadius * (R * R - r * r) / 2.0, roundShare = (R * R * R - r * r * r) / 3.0;
+                        holds = roundOutline([&](double v1, double v2) {
+                            const double turned = std::abs(v2 - v1) > 1e-12 ? (std::cos(v1) - std::cos(v2)) / (v2 - v1) : std::sin(v1);
+                            return flatShare * (v1 + v2) / 2.0 + roundShare * turned;
+                        });
+                        placeAt = [&](double v) {
+                            return std::array<double, 2>{ring.edgeRadius + (ring.radius + t / 2.0) * std::cos(v),
+                                                         ring.radius + (ring.radius + t / 2.0) * std::sin(v)};
+                        };
+                    } else {
+                        Kernel::RolledOn on;
+                        on.kind = Kernel::RolledOn::Kind::Cone;
+                        on.angle = ring.out * (pi / 2.0 - theta);
+                        const double lean = on.angle, other = ring.out * thick;
+                        const double first = ring.edgeRadius + ring.out * (ring.radius - spare) * std::sin(theta);
+                        const double base = ring.radius - (ring.radius - spare) * std::cos(theta);
+                        std::array<double, 3> foot{};
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            foot[k] = middle[k] + Y[k] * base;
+                        }
+                        if (first < 1e-6) {
+                            failed = true;
+                            return;
+                        }
+                        piece = kernel.rolledSheet(foot, Y, start, first, other, loops, marked, &on);
+                        const double mean = first + other * std::cos(lean) / 2.0;
+                        holds = thick * roundOutline([&](double v1, double v2) {
+                            return mean * (v1 + v2) / 2.0 + std::sin(lean) * (v1 * v1 + v1 * v2 + v2 * v2) / 6.0;
+                        });
+                        placeAt = [&, mean, lean, other, base](double v) {
+                            return std::array<double, 2>{mean + v * std::sin(lean), base + v * std::cos(lean) - other * std::sin(lean) / 2.0};
+                        };
                     }
-                    if (twice < 0.0) {
-                        std::reverse(rolled.begin(), rolled.end());
-                    }
-                    const Shape piece = kernel.rolledSheet(middle, Y, start, inner, t, {rolled});
                     // The piece is a piece of the wall: it holds as much as its outline says.
-                    if (piece.isNull() ||
-                        std::abs(kernel.volume(piece) - std::abs(twice) / 2.0 * (inner + t / 2.0) * t) > 1e-3 * std::abs(twice) * inner * t + 1e-6) {
+                    if (piece.isNull() || std::abs(kernel.volume(piece) - holds) > 1e-3 * holds + 1e-6 + bulge) {
                         failed = true;
                         return;
                     }
                     tools.push_back(piece);
-                    // A place in the middle of the piece, to see afterwards that the sheet is gone there.
-                    const Ray& mid = run[run.size() / 2];
-                    const double angle = turn * mid.round, up = ring.radius + ((mid.from + mid.to) / 2.0 - ring.allowance);
-                    const std::array<double, 3> side = {Y[1] * start[2] - Y[2] * start[1], Y[2] * start[0] - Y[0] * start[2],
-                                                        Y[0] * start[1] - Y[1] * start[0]};
-                    std::array<double, 3> probe{};
-                    for (std::size_t k = 0; k < 3; ++k) {
-                        probe[k] = middle[k] + Y[k] * up + (start[k] * std::cos(angle) + side[k] * std::sin(angle)) * (inner + t / 2.0);
-                    }
-                    if (mid.to - mid.from > 0.05 && !kernel.pieceAt(result, probe).isNull()) {
-                        probes.push_back(probe);
+                    for (const Ray& mid : inside) {
+                        const std::array<double, 2> on = mapped({mid.round, (mid.from + mid.to) / 2.0});
+                        const std::array<double, 2> lies = placeAt(on[1]);
+                        const std::array<double, 3> side = {Y[1] * start[2] - Y[2] * start[1], Y[2] * start[0] - Y[0] * start[2],
+                                                            Y[0] * start[1] - Y[1] * start[0]};
+                        std::array<double, 3> probe{};
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            probe[k] = middle[k] + Y[k] * lies[1] + (start[k] * std::cos(on[0]) + side[k] * std::sin(on[0])) * lies[0];
+                        }
+                        if (!kernel.pieceAt(result, probe).isNull()) {
+                            probes.push_back(probe);
+                        }
                     }
                 };
-                std::vector<std::vector<Ray>> open;
+                // The outline on this part of the wall, in strips: between one place round the edge
+                // and the next, each stretch of the wall that lies in the outline. A strip goes on
+                // as long as its stretch does; where the stretches change (an island begins or
+                // ends, the outline does) strips end and others begin.
+                // No piece goes more than a third of the way round the edge: there the strips are
+                // ended, and those that follow begin a hair before (two thousandths of a
+                // millimetre), so that the two pieces do not meet in a face.
+                const double hair = 0.002 / std::max(ring.edgeRadius, 1.0);
+                const auto thirdAt = [&](double round) {
+                    return std::abs(round - 2.0 * pi / 3.0) < 1e-9 || std::abs(round - 4.0 * pi / 3.0) < 1e-9;
+                };
+                const auto within = [](double low, double high, const std::array<double, 2>& of) {
+                    return low > of[0] - 2e-4 && high < of[1] + 2e-4;
+                };
+                std::vector<std::array<double, 2>> firstLeft;
+                std::vector<std::vector<Ray>> open, strips;
                 for (std::size_t k = 0; k + 1 < at.size() && !failed; ++k) {
                     const double shy = std::min(1e-7, (at[k + 1] - at[k]) / 4.0);
                     auto left = stretches(at[k] + shy, from, to);
                     auto right = stretches(at[k + 1] - shy, from, to);
-                    if (left.size() != right.size()) {
-                        // A step too narrow to tell (the outline's corner falls in it): nothing of any size.
-                        for (const std::vector<Ray>& run : open) {
-                            build(run);
-                        }
+                    if (k == 0) {
+                        firstLeft = left;
+                    }
+                    const bool third = k > 0 && thirdAt(at[k]);
+                    if (left.size() != right.size() || third) {
+                        // (Or a step too narrow to tell, the outline's corner falling in it: nothing of any size.)
+                        strips.insert(strips.end(), open.begin(), open.end());
                         open.clear();
-                        continue;
+                        if (left.size() != right.size()) {
+                            continue;
+                        }
                     }
                     // A stretch that has all but closed is a point: the outline's corner.
                     for (auto* found : {&left, &right}) {
@@ -6011,12 +6341,7 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                             }
                         }
                         if (!joined) {
-                            next.push_back({{at[k], left[j][0], left[j][1]}, {at[k + 1], right[j][0], right[j][1]}});
-                        }
-                        // No piece goes more than a third of the way round: the next one starts where it ends.
-                        if (next.back().back().round - next.back().front().round > 2.0 * pi / 3.0) {
-                            build(next.back());
-                            next.back() = {next.back().back()};
+                            next.push_back({{at[k] - (third ? hair : 0.0), left[j][0], left[j][1]}, {at[k + 1], right[j][0], right[j][1]}});
                         }
                         // What of it lies on the wall, for the plate's share.
                         const auto on = [&](const std::array<double, 2>& one) {
@@ -6026,14 +6351,158 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                         };
                         onRings += (on(left[j]) + on(right[j])) / 2.0 * (at[k + 1] - at[k]);
                     }
-                    for (const std::vector<Ray>& run : open) {
-                        build(run);
-                    }
+                    strips.insert(strips.end(), open.begin(), open.end());
                     open = std::move(next);
                 }
-                for (const std::vector<Ray>& run : open) {
-                    build(run);
+                for (std::vector<Ray>& run : open) {
+                    // All the way round, the last piece meets the first: it too goes a hair on.
+                    for (const std::array<double, 2>& one : firstLeft) {
+                        if (span > 2.0 * pi - 1e-9 && run.back().round > span - 1e-9 && run.back().to - run.back().from > 1e-6 &&
+                            within(run.back().from, run.back().to, one)) {
+                            run.push_back({span + hair, run.back().from, run.back().to});
+                            break;
+                        }
+                    }
+                    strips.push_back(run);
                 }
+                // The strips that meet at one place round the edge are one piece there: what of
+                // their ends lies against each other is no side of it. What is left of the ends,
+                // with the strips' two long sides, closes into the outlines of the pieces (counter-
+                // clockwise as round and out are counted) and of the islands in them (clockwise).
+                {
+                    std::vector<Path> sides;
+                    std::map<double, std::vector<std::array<double, 3>>> ends;  // at a place round: from, to, +1 (up) or -1 (down)
+                    for (const std::vector<Ray>& run : strips) {
+                        if (run.size() < 2) {
+                            continue;
+                        }
+                        Path lower, upper;
+                        for (std::size_t i = 0; i < run.size(); ++i) {
+                            lower.push_back({run[i].round, run[i].from});
+                        }
+                        for (std::size_t i = run.size(); i-- > 0;) {
+                            upper.push_back({run[i].round, run[i].to});
+                        }
+                        sides.push_back(lower);
+                        sides.push_back(upper);
+                        ends[run.back().round].push_back({run.back().from, run.back().to, 1.0});
+                        ends[run.front().round].push_back({run.front().from, run.front().to, -1.0});
+                    }
+                    for (const auto& [round, found] : ends) {
+                        std::vector<double> marks;
+                        for (const std::array<double, 3>& one : found) {
+                            marks.push_back(one[0]);
+                            marks.push_back(one[1]);
+                        }
+                        std::sort(marks.begin(), marks.end());
+                        for (std::size_t k = 0; k + 1 < marks.size(); ++k) {
+                            if (marks[k + 1] - marks[k] < 2e-4) {
+                                continue;
+                            }
+                            const double middleOf = (marks[k] + marks[k + 1]) / 2.0;
+                            double way2 = 0.0;
+                            for (const std::array<double, 3>& one : found) {
+                                if (middleOf > one[0] && middleOf < one[1]) {
+                                    way2 += one[2];
+                                }
+                            }
+                            if (way2 > 0.5) {
+                                sides.push_back({{round, marks[k]}, {round, marks[k + 1]}});
+                            } else if (way2 < -0.5) {
+                                sides.push_back({{round, marks[k + 1]}, {round, marks[k]}});
+                            }
+                        }
+                    }
+                    const auto meet = [](const std::array<double, 2>& a, const std::array<double, 2>& b) {
+                        return std::abs(a[0] - b[0]) < 1e-12 && std::abs(a[1] - b[1]) < 4e-4;
+                    };
+                    std::vector<bool> used(sides.size(), false);
+                    std::vector<Path> closed;
+                    for (std::size_t first = 0; first < sides.size() && !failed; ++first) {
+                        if (used[first]) {
+                            continue;
+                        }
+                        Path loop = sides[first];
+                        used[first] = true;
+                        bool grew = true;
+                        while (grew && !meet(loop.back(), loop.front())) {
+                            grew = false;
+                            for (std::size_t other = 0; other < sides.size(); ++other) {
+                                if (!used[other] && meet(sides[other].front(), loop.back())) {
+                                    loop.insert(loop.end(), sides[other].begin() + 1, sides[other].end());
+                                    used[other] = true;
+                                    grew = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!meet(loop.back(), loop.front())) {
+                            // A side with nothing to go on to: a strip of no width (both its long
+                            // sides are one line); anything else would be an outline left open.
+                            double room = 0.0;
+                            for (const std::array<double, 2>& p : loop) {
+                                room = std::max(room, std::abs(p[1] - loop.front()[1]));
+                            }
+                            failed = failed || room > 4e-4;
+                            continue;
+                        }
+                        loop.pop_back();
+                        if (loop.size() >= 3) {
+                            closed.push_back(loop);
+                        }
+                    }
+                    const auto twiceOf = [](const Path& loop) {
+                        double twice = 0.0;
+                        for (std::size_t k = 0; k < loop.size(); ++k) {
+                            const auto& a = loop[k];
+                            const auto& b = loop[(k + 1) % loop.size()];
+                            twice += a[0] * b[1] - b[0] * a[1];
+                        }
+                        return twice;
+                    };
+                    const auto holds = [](const Path& loop, const std::array<double, 2>& p) {
+                        bool in = false;
+                        for (std::size_t i = 0, j = loop.size() - 1; i < loop.size(); j = i++) {
+                            if ((loop[i][1] > p[1]) != (loop[j][1] > p[1]) &&
+                                p[0] < (loop[j][0] - loop[i][0]) * (p[1] - loop[i][1]) / (loop[j][1] - loop[i][1]) + loop[i][0]) {
+                                in = !in;
+                            }
+                        }
+                        return in;
+                    };
+                    for (std::size_t outer = 0; outer < closed.size() && !failed; ++outer) {
+                        if (twiceOf(closed[outer]) <= 0.0) {
+                            continue;
+                        }
+                        std::vector<Path> region = {closed[outer]};
+                        for (std::size_t island = 0; island < closed.size(); ++island) {
+                            // An island lies in the piece its outline lies in: by the middle of one of its sides.
+                            if (twiceOf(closed[island]) < 0.0 &&
+                                holds(closed[outer], {(closed[island][0][0] + closed[island][1][0]) / 2.0,
+                                                      (closed[island][0][1] + closed[island][1][1]) / 2.0})) {
+                                region.push_back(closed[island]);
+                            }
+                        }
+                        // In each strip of the piece that is wide and long enough to tell, a place
+                        // in its middle. (Between its two ends when it has no more: an end lies on its side.)
+                        std::vector<Ray> inside;
+                        for (const std::vector<Ray>& run : strips) {
+                            if (run.size() < 2) {
+                                continue;
+                            }
+                            Ray mid = run[run.size() / 2];
+                            if (run.size() == 2) {
+                                mid = {(run[0].round + run[1].round) / 2.0, (run[0].from + run[1].from) / 2.0, (run[0].to + run[1].to) / 2.0};
+                            }
+                            if (mid.to - mid.from > 0.05 && (run.back().round - run.front().round) * ring.edgeRadius > 0.05 &&
+                                holds(closed[outer], {mid.round, (mid.from + mid.to) / 2.0})) {
+                                inside.push_back(mid);
+                            }
+                        }
+                        build(region, inside);
+                    }
+                }
+                }  // each zone of the wall
                 if (failed) {
                     break;
                 }
@@ -6074,6 +6543,7 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                     ringFences.push_back(fence);
                 }
             }
+            const std::size_t roundTools = tools.size();  // so many are pieces of round walls
             // The tool for one flat piece of the sheet: the outline as drawn, pulled through the
             // piece where it stands ('place' takes a point of the flat sheet into 'frame'), and
             // kept to 'region' of the flat sheet. 'fenced' keeps it off where walls begin.
@@ -6148,10 +6618,154 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                     if (std::abs(twice) < 1e-12) {
                         continue;
                     }
-                    if (twice < 0.0) {
-                        std::reverse(rolled.begin(), rolled.end());
+                    // The round sides of the outline are here in many short ones. Rolled, a circle
+                    // of the flat sheet is an ellipse on the bend: each run of short sides along
+                    // one circle is given as one round side, so that the opening has one smooth
+                    // side in the bend, and meets its round side on the flat faces without a step.
+                    std::vector<std::array<double, 5>> arcs;
+                    {
+                        const std::size_t count = part.size();
+                        const double band = 0.0056;
+                        std::vector<int> on(count, -1);
+                        for (std::size_t k = 0; k < count; ++k) {
+                            const core::Point2& a = part[k];
+                            const core::Point2& b = part[(k + 1) % count];
+                            const core::Point2 m{(a.x + b.x) / 2.0, (a.y + b.y) / 2.0};
+                            for (std::size_t c = 0; c < rounds.size() && on[k] < 0; ++c) {
+                                const auto near = [&](const core::Point2& p) {
+                                    const double far = std::hypot(p.x - rounds[c].first.x, p.y - rounds[c].first.y);
+                                    return far > rounds[c].second - band && far < rounds[c].second + 1e-6;
+                                };
+                                if (rounds[c].second > 0.05 && near(a) && near(b) && near(m) &&
+                                    std::hypot(b.x - a.x, b.y - a.y) > 1e-6) {
+                                    on[k] = static_cast<int>(c);
+                                }
+                            }
+                        }
+                        bool any = false, every = true;
+                        for (std::size_t k = 0; k < count; ++k) {
+                            any = any || on[k] >= 0;
+                            every = every && on[k] == on[0];
+                        }
+                        // Where a round side ends at a straight one (the edge of this piece of the
+                        // sheet, or a straight side of the outline): where that line meets the circle.
+                        Polygon exact = part;
+                        for (std::size_t k = 0; any && !every && k < count; ++k) {
+                            const std::size_t before = (k + count - 1) % count;
+                            const int circle = on[before] >= 0 ? on[before] : on[k];
+                            if (circle < 0 || (on[before] >= 0 && on[k] >= 0 && on[before] != on[k])) {
+                                continue;
+                            }
+                            const core::Point2& middle = rounds[static_cast<std::size_t>(circle)].first;
+                            const double far = rounds[static_cast<std::size_t>(circle)].second;
+                            const double dx = part[k].x - middle.x, dy = part[k].y - middle.y;
+                            const double out = std::hypot(dx, dy);
+                            if (std::abs(out - far) < 1e-9 || out < 1e-9) {
+                                continue;
+                            }
+                            core::Point2 moved{middle.x + dx / out * far, middle.y + dy / out * far};
+                            if (on[before] < 0 || on[k] < 0) {
+                                const core::Point2& other = on[before] < 0 ? part[before] : part[(k + 1) % count];
+                                const double ex = other.x - part[k].x, ey = other.y - part[k].y;
+                                const double a = ex * ex + ey * ey, b = 2.0 * (dx * ex + dy * ey), c = dx * dx + dy * dy - far * far;
+                                const double under = b * b - 4.0 * a * c;
+                                if (a > 1e-18 && under >= 0.0) {
+                                    const double one = (-b + std::sqrt(under)) / (2.0 * a), two = (-b - std::sqrt(under)) / (2.0 * a);
+                                    const double u = std::abs(one) < std::abs(two) ? one : two;
+                                    if (std::abs(u) * std::sqrt(a) < 0.02) {
+                                        moved = {part[k].x + ex * u, part[k].y + ey * u};
+                                    }
+                                }
+                            }
+                            exact[k] = moved;
+                        }
+                        // Each run as one round side (no more than a third of a turn in one).
+                        std::vector<std::array<double, 2>> corners;
+                        std::size_t first = 0;
+                        while (any && !every && first < count && on[first] == on[(first + count - 1) % count] && on[first] >= 0) {
+                            ++first;
+                        }
+                        bool sound = any;  // (all of it one circle: from any corner)
+                        for (std::size_t step = 0; sound && step < count;) {
+                            const std::size_t k = (first + step) % count;
+                            std::size_t run = 1;
+                            if (on[k] >= 0) {
+                                const core::Point2& middle = rounds[static_cast<std::size_t>(on[k])].first;
+                                const auto angleOf = [&](const core::Point2& p) { return std::atan2(p.y - middle.y, p.x - middle.x); };
+                                const double from = angleOf(exact[k]);
+                                while (step + run < count && on[(k + run) % count] == on[k]) {
+                                    double turned = std::abs(angleOf(exact[(k + run + 1) % count]) - from);
+                                    turned = std::min(turned, 2.0 * 3.14159265358979323846 - turned);
+                                    if (turned > 2.0) {
+                                        break;
+                                    }
+                                    ++run;
+                                }
+                            }
+                            const core::Point2& a = exact[k];
+                            const core::Point2& b = exact[(k + run) % count];
+                            const std::array<double, 2> ra = toRolled(a), rb = toRolled(b);
+                            std::array<double, 5> arc{0.0, 0.0, 0.0, 0.0, 0.0};
+                            if (on[k] >= 0) {
+                                const core::Point2& middle = rounds[static_cast<std::size_t>(on[k])].first;
+                                const double far = rounds[static_cast<std::size_t>(on[k])].second;
+                                const std::array<double, 2> rm = toRolled(middle);
+                                const std::array<double, 2> rx = toRolled({middle.x + far, middle.y});
+                                const std::array<double, 2> ry = toRolled({middle.x, middle.y + far});
+                                const std::array<double, 2> next = toRolled(exact[(k + 1) % count]);
+                                const double ux = rx[0] - rm[0], uy = rx[1] - rm[1], vx = ry[0] - rm[0], vy = ry[1] - rm[1];
+                                const double wide = std::hypot(ux, vx), high = std::hypot(uy, vy);
+                                // The rolling keeps straight lines straight and its two ways square, or no ellipse.
+                                const std::array<double, 2> half = toRolled({(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
+                                const bool even = std::abs(half[0] - (ra[0] + rb[0]) / 2.0) < 1e-9 &&
+                                                  std::abs(half[1] - (ra[1] + rb[1]) / 2.0) < 1e-9 &&
+                                                  std::abs(ux * uy + vx * vy) < 1e-9 * (1.0 + wide * high);
+                                const double sense = (ra[0] - rm[0]) / std::max(wide, 1e-300) * (next[1] - rm[1]) / std::max(high, 1e-300) -
+                                                     (ra[1] - rm[1]) / std::max(high, 1e-300) * (next[0] - rm[0]) / std::max(wide, 1e-300);
+                                if (!even || wide < 1e-9 || high < 1e-9 || std::abs(sense) < 1e-12) {
+                                    sound = false;
+                                    break;
+                                }
+                                arc = {rm[0], rm[1], wide, high, sense > 0.0 ? 1.0 : -1.0};
+                            }
+                            if (std::hypot(rb[0] - ra[0], rb[1] - ra[1]) < 1e-9) {
+                                sound = false;
+                                break;
+                            }
+                            corners.push_back(ra);
+                            arcs.push_back(arc);
+                            step += run;
+                        }
+                        if (sound && corners.size() >= 2) {
+                            rolled = corners;
+                        } else {
+                            arcs.clear();
+                        }
                     }
-                    Shape curved = kernel.rolledSheet(centre, axis, start, radius, t, {rolled});
+                    if (twice < 0.0) {
+                        // The other way round: each side from its other end, its sense turned.
+                        const std::size_t count = rolled.size();
+                        std::reverse(rolled.begin(), rolled.end());
+                        std::vector<std::array<double, 5>> back(arcs.size());
+                        for (std::size_t k = 0; k < arcs.size(); ++k) {
+                            back[k] = arcs[(2 * count - 2 - k) % count];
+                            back[k][4] = -back[k][4];
+                        }
+                        arcs = back;
+                    }
+                    const std::vector<std::vector<std::array<double, 5>>> round = {arcs};
+                    Shape curved = kernel.rolledSheet(centre, axis, start, radius, t, {rolled}, arcs.empty() ? nullptr : &round);
+                    if (curved.isNull() && !arcs.empty()) {
+                        // As before, in short sides.
+                        rolled.clear();
+                        for (const core::Point2& p : part) {
+                            rolled.push_back(toRolled(p));
+                        }
+                        if (twice < 0.0) {
+                            std::reverse(rolled.begin(), rolled.end());
+                        }
+                        curved = kernel.rolledSheet(centre, axis, start, radius, t, {rolled});
+                    }
                     if (!curved.isNull() && where != nullptr) {
                         curved = kernel.transformed(curved, *where);
                     }
@@ -6317,23 +6931,43 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 ++lost;
                 continue;
             }
-            Shape less = result;
-            for (const Shape& tool : tools) {
-                const double before = less.isNull() ? 0.0 : kernel.volume(less);
-                less = less.isNull() ? less : kernel.cut(less, tool);
-                // A tool takes no more than there is of it: anything else is the kernel gone wrong.
-                if (!less.isNull() && kernel.isExact()) {
-                    const double room = kernel.volume(tool);
-                    if (before - kernel.volume(less) > room * 1.001 + before * 1e-5 + 1e-3) {
+            // The tools one after another. Pieces of the sheet that meet along a face (the plate
+            // and the bend of a wall on its round edge) leave the kernel two faces lying in each
+            // other; it then sometimes takes nothing and leaves the piece loose in the body. That
+            // shows (nothing taken, one body more), and the tools are tried in the other order.
+            const auto made = [&](const std::vector<Shape>& inOrder) {
+                Shape less = result;
+                for (const Shape& tool : inOrder) {
+                    const double before = less.isNull() ? 0.0 : kernel.volume(less);
+                    const int bodies = less.isNull() || !kernel.isExact() ? 0 : kernel.solids(less);
+                    less = less.isNull() ? less : kernel.cut(less, tool);
+                    // A tool takes no more than there is of it: anything else is the kernel gone wrong.
+                    if (!less.isNull() && kernel.isExact()) {
+                        const double room = kernel.volume(tool);
+                        const double taken = before - kernel.volume(less);
+                        // (The body's own volume is measured to a few parts in a hundred thousand
+                        // once it has smooth curved sides: so much either way says nothing.)
+                        if (taken > room * 1.001 + before * 1e-4 + 1e-3 ||
+                            (taken < 1e-6 * room && kernel.solids(less) > bodies)) {
+                            less = Shape{};
+                        }
+                    }
+                }
+                // Where a piece of a round wall was to take the sheet away, it is gone.
+                for (std::size_t k = 0; k < probes.size() && !less.isNull(); ++k) {
+                    if (!kernel.pieceAt(less, probes[k]).isNull()) {
                         less = Shape{};
                     }
                 }
-            }
-            // Where a piece of a round wall was to take the sheet away, it is gone.
-            for (std::size_t k = 0; k < probes.size() && !less.isNull(); ++k) {
-                if (!kernel.pieceAt(less, probes[k]).isNull()) {
-                    less = Shape{};
-                }
+                return less;
+            };
+            // The flat pieces first, the pieces of round walls after them.
+            std::vector<Shape> inOrder(tools.begin() + static_cast<std::ptrdiff_t>(roundTools), tools.end());
+            inOrder.insert(inOrder.end(), tools.begin(), tools.begin() + static_cast<std::ptrdiff_t>(roundTools));
+            Shape less = made(inOrder);
+            if (less.isNull() && inOrder.size() > 1) {
+                std::reverse(inOrder.begin(), inOrder.end());
+                less = made(inOrder);
             }
             if (less.isNull()) {
                 ++lost;
@@ -7112,6 +7746,8 @@ bool allUnfolded(Kernel& kernel, const Shape& body, const SheetUnfold& unfolded,
         const double length = std::hypot(line[1].x - line[0].x, line[1].y - line[0].y);
         expected -= (0.5 - kFactor) * t * t * (drawing.bends[i].angle * std::acos(-1.0) / 180.0) * length;
     }
+    // Where an opening goes through at a slant the sheet's side is a wedge: half of it is body.
+    expected -= 0.5 * t * drawing.slanted;
     const double flat = (2.0 * largest - total) * t;
     return expected < 1e-9 || std::abs(flat - expected) < 0.005 * expected + 1e-3;
 }
