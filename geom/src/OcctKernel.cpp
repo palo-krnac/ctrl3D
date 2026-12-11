@@ -970,6 +970,9 @@ public:
                                         const auto& a = corners[static_cast<std::size_t>(k) - 1];
                                         const auto& b = corners[static_cast<std::size_t>(k)];
                                         for (const double part : {0.25, 0.5, 0.75}) {
+                                            if (fitted.IsNull()) {
+                                                break;  // already found too far from its corners
+                                            }
                                             const gp_Pnt2d on2 = fitted->Value(spaced->Value(k) + (spaced->Value(k + 1) - spaced->Value(k)) * part);
                                             const std::array<double, 2> straight = {a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part};
                                             if (!fitted.IsNull() && apart(straight, {on2.X(), on2.Y()}) > 0.012) {

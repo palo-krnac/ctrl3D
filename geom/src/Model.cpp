@@ -5467,7 +5467,14 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
             wall.straight = {wall.at(wall.x0, -end.flat), wall.at(wall.x1, -end.flat), wall.at(wall.length, 0.0), wall.at(0.0, 0.0)};
             wallPlaces.push_back(wall);
         }
-        for (const core::Profile& profile : core::findProfiles(sketch)) {
+        // Each outline, and once more where it could not be made on a wall drawn up from a round
+        // edge: then with what is too fine for the kernel in its pieces left out (see 'loose').
+        const std::vector<core::Profile> outlines = core::findProfiles(sketch);
+        bool again = false;
+        for (std::size_t at = 0; at < outlines.size(); at += again ? 0 : 1) {
+            const core::Profile& profile = outlines[at];
+            const double loose = again ? 0.03 : 0.0;
+            again = false;
             // The outline where it lies in the flat sheet.
             const auto flatOf = [&](const core::Point2& p) {
                 const std::array<double, 3> at = cut.point(p);
@@ -6075,6 +6082,24 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                             const double bx = (after[0] - here[0]) * inner, by = (after[1] - here[1]) * stride;
                             if (std::abs(ax * by - ay * bx) < 1e-9 * (1.0 + std::hypot(ax, ay) * std::hypot(bx, by)) &&
                                 ax * bx + ay * by > 0.0 && std::abs(after[0] - before[0]) < 2.0) {
+                                rolled.erase(rolled.begin() + static_cast<std::ptrdiff_t>(k));
+                            } else {
+                                ++k;
+                            }
+                        }
+                        // The second time round: a corner that stands out by a few hundredths at the
+                        // end of a side as short (an outline's corner just past the end of a bend,
+                        // say) is left out. The kernel sometimes takes the whole body with such a piece.
+                        for (std::size_t k = 0; loose > 0.0 && rolled.size() > 3 && k < rolled.size();) {
+                            const auto& before = rolled[(k + rolled.size() - 1) % rolled.size()];
+                            const auto& here = rolled[k];
+                            const auto& after = rolled[(k + 1) % rolled.size()];
+                            const double ax = (here[0] - before[0]) * inner, ay = (here[1] - before[1]) * stride;
+                            const double bx = (after[0] - here[0]) * inner, by = (after[1] - here[1]) * stride;
+                            const double cx = ax + bx, cy = ay + by;
+                            const double chord = std::hypot(cx, cy);
+                            const double off = chord < 1e-9 ? std::hypot(ax, ay) : std::abs(ax * cy - ay * cx) / chord;
+                            if (std::min(std::hypot(ax, ay), std::hypot(bx, by)) < 5.0 * loose && off < loose) {
                                 rolled.erase(rolled.begin() + static_cast<std::ptrdiff_t>(k));
                             } else {
                                 ++k;
@@ -6937,6 +6962,10 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 }
             }
             if (failed) {
+                if (onRing && loose == 0.0) {
+                    again = true;
+                    continue;
+                }
                 ++lost;
                 continue;
             }
@@ -6979,6 +7008,10 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 less = made(inOrder);
             }
             if (less.isNull()) {
+                if (onRing && loose == 0.0) {
+                    again = true;
+                    continue;
+                }
                 ++lost;
                 continue;
             }

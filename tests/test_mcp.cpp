@@ -944,6 +944,50 @@ TEST_CASE("sheet metal through the server: touching corners and mitred hems surv
     }
 }
 
+TEST_CASE("sheet metal through the server: flat cuts on round walls that a wide sweep turned up") {
+    // A window with an island over a collar round a hole: one of its smooth sides lay too far from
+    // its corners, and the program fell over the side it had just given up.
+    {
+        Server server;
+        const json sketch = call(server, "add_sketch",
+                                 {{"plane", "Top"}, {"lines", {{0, 0, 160, 0}, {160, 0, 160, 100}, {160, 100, 0, 100}, {0, 100, 0, 0}}},
+                                  {"circles", {{80.0, 50.0, 15}}}});
+        const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1}});
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        REQUIRE(call(server, "edge_flange", {{"a", {95.0, 50.0}}, {"b", {95.0, 50.0}}, {"height", 6.5}, {"radius", 0.5}})["model"]["errors"].empty());
+        call(server, "flat_pattern", {{"flat", true}});
+        const double x0 = 80.3207332953005, x1 = 92.72279671986928, y0 = 29.58982949297703, y1 = 44.699688512315106;
+        const json window = call(server, "add_sketch",
+                                 {{"plane", "Top"}, {"lines", {{x0, y0, x1, y0}, {x1, y0, x1, y1}, {x1, y1, x0, y1}, {x0, y1, x0, y0}}},
+                                  {"circles", {{86.52176500758489, 37.14475900264607, 2.4804126849137544}}}});
+        call(server, "cut", {{"sketch", window["id"]}, {"depth", 5.0}, {"through", true}});
+        const json bent = call(server, "flat_pattern", {{"flat", false}})["model"];
+        CHECK(bent["hasBody"].get<bool>());
+        CHECK(bent["volume"].get<double>() > 1000.0);
+    }
+    // A window from a dish's plate over its bend onto its wall, one corner a few hundredths past
+    // the end of the bend: the kernel took the whole body with that piece. It is made all the same.
+    {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 50}}}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1}});
+        const json dish = call(server, "edge_flange", {{"a", {50, 0}}, {"b", {50, 0}}, {"height", 9}, {"radius", 2}});
+        REQUIRE(dish["model"]["errors"].empty());
+        call(server, "flat_pattern", {{"flat", true}});
+        const double x0 = 15.848099914141944, x1 = 25.594318485114822, y0 = 40.250227343032535, y1 = 51.514361644703115;
+        const json window = call(server, "add_sketch",
+                                 {{"plane", "Top"}, {"lines", {{x0, y0, x1, y0}, {x1, y0, x1, y1}, {x1, y1, x0, y1}, {x0, y1, x0, y0}}}});
+        call(server, "cut", {{"sketch", window["id"]}, {"depth", 5.0}, {"through", true}});
+        const json bent = call(server, "flat_pattern", {{"flat", false}})["model"];
+        CHECK(bent["errors"].empty());
+        CHECK(bent["solids"] == 1);
+        // The window is 9.746 wide and 11.264 high on the flat sheet, 1 thick.
+        CHECK(dish["model"]["volume"].get<double>() - bent["volume"].get<double>() == Catch::Approx(9.746 * 11.264).epsilon(0.01));
+    }
+}
+
 TEST_CASE("sheet metal through the server: rolled edges and teardrop hems") {
     const double pi = 3.14159265358979323846;
     // What a curl of the sheet holds: a part of a ring 100 long.
