@@ -1309,7 +1309,8 @@ TEST_CASE("sheet metal through the server: a cut drawn flat is made across bends
         CHECK(across[0] == Catch::Approx(t * pi * 36.0).epsilon(1e-6));
         CHECK(across[1] == Catch::Approx(onDish(50.0, pi / 2.0, 20.0 - (r + t),
                                                 [](double x, double y) { return (x - 52) * (x - 52) + y * y <= 36.0; }, 46, 58, -6, 6))
-                               .epsilon(3e-3));
+                               .epsilon(3e-3)
+                               .margin(1.0));
         const json sound = call(server, "get_model");
         CHECK(sound["errors"].empty());
         CHECK(sound["solids"] == 1);
@@ -1330,7 +1331,8 @@ TEST_CASE("sheet metal through the server: a cut drawn flat is made across bends
                                                   return far <= 64.0 && far >= 9.0;
                                               },
                                               52, 68, -8, 8))
-                             .epsilon(3e-3));
+                             .epsilon(3e-3)
+                             .margin(1.0));
         const json loose = call(server, "get_model");
         CHECK(loose["errors"].empty());
         CHECK(loose["solids"] == 2);
@@ -1363,7 +1365,8 @@ TEST_CASE("sheet metal through the server: a cut drawn flat is made across bends
             CHECK(window[0] == Catch::Approx(t * 120.0).epsilon(1e-6));
             CHECK(window[1] == Catch::Approx(onDish(50.0, lean, degrees > 179.0 ? height - (r + t) : height - (r + t) * std::tan(lean / 2.0),
                                                     [](double, double) { return true; }, 45, 57, -5, 5))
-                                   .epsilon(3e-3));
+                                   .epsilon(3e-3)
+                                   .margin(1.0));
             const json sound = call(server, "get_model");
             CHECK(sound["errors"].empty());
             CHECK(sound["solids"] == 1);

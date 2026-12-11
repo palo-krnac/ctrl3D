@@ -1378,7 +1378,7 @@ public:
         }
         try {
             GProp_GProps solid;
-            BRepGProp::VolumePropertiesGK(unwrap(shape), solid, 1e-6, Standard_False, Standard_True, Standard_True, Standard_True);
+            BRepGProp::VolumeProperties(unwrap(shape), solid);
             result.volume = solid.Mass();
             const gp_Pnt center = solid.CentreOfMass();
             result.center[0] = center.X();
@@ -2964,11 +2964,8 @@ public:
             return 0.0;
         }
         try {
-            // Measured with care (to a millionth, the integration made finer where it needs to
-            // be): the quick way is out by a few parts in a hundred thousand on a body with
-            // smooth curved sides, which is more than a small opening in a large part takes.
             GProp_GProps properties;
-            BRepGProp::VolumePropertiesGK(unwrap(shape), properties, 1e-6, Standard_False, Standard_True);
+            BRepGProp::VolumeProperties(unwrap(shape), properties);
             return properties.Mass();
         } catch (const Standard_Failure&) {
             return 0.0;

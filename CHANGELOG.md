@@ -5,7 +5,6 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
-- The volume of a body (and its mass and centre of gravity) is measured more finely: on a body with smooth curved sides it could be out by a few parts in a hundred thousand.
 - A cut drawn on the flat sheet is made in the bent part on the whole of a wall on a round edge: in its round bend too, and on a wall that leans (out or in), not only on the straight part of a wall standing square - a wall folded right back over the plate (180 degrees) too. An outline that runs from the plate over the bend up the wall is cut in all three, and an island drawn in it is left standing. Such a cut is also made several times faster than it was on the straight part (one smooth face of the tool where there were dozens of short ones).
 - A circle or an arc drawn on the flat sheet across a bend has one smooth side in the bend (it was made of up to 360 short flat faces), and meets its side on the flat faces without a step. Arcs of other outlines are followed as closely as circles there.
 - An opening cut through the sheet at a slant (in the bent part, at an angle to the sheet, across a bend too) is drawn in the flat pattern as far as it reaches on both faces of the sheet, so that a beam square to the sheet clears it. Before, it was drawn as it lies on one face only, and which face could differ. A countersink is not such an opening: its hole is drawn, as before. `export_flat_pattern` reports the area left out as `slantedArea`.
