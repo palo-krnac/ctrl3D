@@ -914,5 +914,6 @@
  "Rolled edge: the edge only curls": "Bordo arrotolato: il bordo si arrotola soltanto",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "La piega è arretrata nella lamiera, così il pezzo non è più largo di quanto era la lamiera. Altrimenti la piega comincia dallo spigolo e il pezzo è più largo di essa.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "La lunghezza si misura dal bordo arrotondato della piega alla sua estremità. Uno spazio a un'estremità rende la piega più corta del suo bordo, uno negativo più lunga. Le pieghe che si incontrano in un angolo si cedono spazio da sole.",
- "Length by itself: the end comes back to the sheet": "Lunghezza automatica: l'estremità torna alla lamiera"
+ "Length by itself: the end comes back to the sheet": "Lunghezza automatica: l'estremità torna alla lamiera",
+ "Length by itself": "Lunghezza automatica"
 }
