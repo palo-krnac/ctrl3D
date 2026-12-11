@@ -914,5 +914,6 @@
  "Rolled edge: the edge only curls": "Borde enrollado: el borde solo se enrolla",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "El pliegue se retrae dentro de la chapa, de modo que la pieza no es más ancha de lo que era la chapa. Si no, el pliegue empieza en la arista y la pieza es más ancha por él.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "La longitud se mide desde el borde redondeado del pliegue hasta su extremo. Un hueco en un extremo hace el pliegue más corto que su arista; uno negativo, más largo. Los pliegues que se encuentran en una esquina se ceden el paso por sí solos.",
- "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Una arista redonda solo admite un dobladillo abierto: un dobladillo en lágrima o un borde enrollado necesita una arista recta."
+ "Length by itself: the end comes back to the sheet": "Longitud automática: el extremo vuelve a la chapa",
+ "Length by itself": "Longitud automática"
 }
