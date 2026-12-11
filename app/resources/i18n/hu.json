@@ -861,7 +861,6 @@
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "A lemez belső sarkában mindkét fal hézagot és 45°-os gérvágást kapott, hogy egy lemezből kivághatók legyenek.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Ahol két visszahajtás a sarokban találkozik, mindkettő 45°-os gérvágást kapott, hogy ne feküdjenek egymáson.",
  "In an inner corner of the plate the gap is never less than the bend takes up.": "A lemez belső sarkában a hézag soha nem kisebb, mint amennyit a hajlítás elfoglal.",
- "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "A kijelölt élből semmi sem hajtható fel. Lehet egy lemez egyenes vagy íves külső oldala, az éléről rajzolt lemez valamelyik végének éle vagy egy fal szabad végének hosszú éle; furat vagy a fal oldala nem.",
  "This part is a plain solid, not a sheet yet. Turn %1 (%2 %3 thick) into a sheet, so that it can be bent and unfolded?": "Ez az alkatrész egyszerű test, még nem lemez. Legyen a(z) %1 (%2 %3 vastag) lemez, hogy hajlítani és kiteríteni lehessen?",
  "Click the edge of the sheet that is to be folded back.": "Kattints a lemez arra az élére, amelyet vissza kell hajtani.",
  "Click the edge of the sheet where the wall is to stand.": "Kattints a lemez arra az élére, ahol a falnak állnia kell.",
@@ -914,5 +913,7 @@
  "Rolled edge: the edge only curls": "Peremezett él: az él csak felgöndörödik",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "A visszahajtás beljebb kerül a lemezbe, így az alkatrész nem szélesebb, mint a lemez volt. Különben a visszahajtás az élnél kezdődik, és az alkatrész ennyivel szélesebb.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "A hossz a visszahajtás lekerekített szélétől a végéig mérendő. A végen lévő hézag a visszahajtást az élénél rövidebbé teszi, a negatív hosszabbá. A sarokban találkozó visszahajtások maguktól kitérnek egymás elől.",
- "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Kerek élre csak nyitott visszahajtás kerülhet: a csepp alakú visszahajtáshoz vagy a peremezett élhez egyenes él kell."
+ "Length by itself: the end comes back to the sheet": "A hossz magától: a vége visszatér a lemezhez",
+ "Length by itself": "A hossz magától",
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end or along a straight piece of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "A kijelölt élből semmi sem hajtható fel. Lehet egy lemez egyenes vagy íves külső oldala, az éléről rajzolt lemez valamelyik végének vagy egy egyenes szakasza mentén futó éle vagy egy fal szabad végének hosszú éle; furat vagy a fal oldala nem."
 }

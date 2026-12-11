@@ -94,6 +94,13 @@ inline constexpr const char* kParamEdgeBx = "bx";
 inline constexpr const char* kParamEdgeBy = "by";
 inline constexpr const char* kParamSide = "side";
 inline constexpr const char* kParamReverse = "reverse";
+// A wall on a side of a straight piece of a sheet drawn from its edge: which piece (from 1) and
+// which of its two sides (1 where the sheet was drawn, 2 at its depth).
+inline constexpr const char* kParamChainPiece = "chainPiece";
+inline constexpr const char* kParamChainSide = "chainSide";
+// A teardrop hem (an edge flange bent past 180 degrees) whose straight end is as long as brings
+// it back to the sheet: its height is then not used.
+inline constexpr const char* kParamToSheet = "toSheet";
 // EdgeFlange on the end of another wall: "parent" is that wall's feature id
 // (0 or absent: the plate), and "side" is then 0 for the wall's outer face
 // or the sheet thickness for its inner one. "start" and "end" are gaps left
@@ -249,6 +256,9 @@ struct SheetEdge {
     core::FeatureId parent = 0;      // the wall it is the end of; 0 for the plate
     int chainEnd = 0;                // a sheet drawn from its edge: 1 its first edge, 2 its last
     int wallSide = 0;                // 0 the free end of the wall 'parent'; 1 and 2 its two sides
+    // A sheet drawn from its edge: a side of one of its straight pieces (counted from 1 along the
+    // drawn line), where the piece's own shape ends: 1 where the sheet was drawn, 2 at its depth.
+    int chainPiece = 0, chainSide = 0;
     std::array<double, 3> a{}, b{};  // its ends on the lower (for a wall: outer) face
     std::array<double, 3> up{};      // unit, across the sheet to the other face
     double thickness = 0.0;

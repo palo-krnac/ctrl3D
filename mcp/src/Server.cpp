@@ -1305,7 +1305,9 @@ struct Server::Impl {
             "plain, without gaps, mitres or gussets. Instead "
             "of them 'parent' (the feature id of an earlier edge flange) stands the wall on the "
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
-            "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
+            "last edge of a sheet drawn from its edge, 'sheet_piece' (its straight pieces counted from 1 along the "
+            "drawn line) with 'sheet_side' (1 the side where the sheet was drawn, 2 the side at its depth) on a "
+            "side of one of that sheet's straight pieces: an end plate bent up from a channel's web, a tab on a leg. 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
             "'position' says where a square wall on a side of a plate (or, without gaps, on the end of a wall) stands: 'bend_outside' (default; the bend "
             "starts at the side), 'material_inside' (the plate is cut back so that the wall's outer face is "
@@ -1334,7 +1336,10 @@ struct Server::Impl {
             "the layers (at least 0.05), 'height' the length of the fold. Past 180 and up to 330 the sheet curls "
             "on round 'radius': a rolled edge when 'height' is 'radius' plus the thickness or less (nothing straight "
             "follows the curl), a teardrop hem when a straight part follows and comes back down towards the sheet; "
-            "such an edge must not reach the sheet again, and a round edge takes 180 degrees at most. "
+            "such an edge must not reach the sheet again; 'to_sheet' true makes a teardrop's straight end as long as "
+            "brings it back to the sheet, a tenth of a millimetre short of touching ('height' is then not needed). "
+            "Hems, teardrops and rolled edges go on round edges too (a rolled rim round a disc, a curled collar). "
+            "A hem added on the end of a hem and folded in (a double hem) opens that hem's gap as far as holds it. "
             "'position' material_inside also sets a hem or a rolled edge (any wall of 90 degrees or more) with its "
             "outside flush with the side; hems or rolled edges on the sides of an outer corner, and folds on the tops "
             "of the walls of a box, give way to each other with gaps by themselves (the same switch). "
@@ -1349,8 +1354,11 @@ struct Server::Impl {
                           {"angle", {{"type", "number"}}},
                           {"radius", {{"type", "number"}}},
                           {"down", {{"type", "boolean"}}},
+                          {"to_sheet", {{"type", "boolean"}}},
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
+                          {"sheet_piece", {{"type", "integer"}}},
+                          {"sheet_side", {{"type", "integer"}}},
                           {"wall_side", {{"type", "integer"}}},
                           {"position", {{"type", "string"}, {"enum", {"bend_outside", "material_inside", "material_outside"}}}},
                           {"relief", {{"type", "number"}}},
@@ -1372,7 +1380,13 @@ struct Server::Impl {
                     }
                     return args[key].get<std::array<double, 2>>();
                 };
-                std::map<std::string, double> params = {{geom::kParamHeight, requirePositive(args, "height")}};
+                // A teardrop hem that comes back to the sheet finds its own length.
+                const bool toSheet = args.contains("to_sheet") && args["to_sheet"].is_boolean() && args["to_sheet"].get<bool>();
+                std::map<std::string, double> params = {
+                    {geom::kParamHeight, toSheet && !args.contains("height") ? 0.0 : requirePositive(args, "height")}};
+                if (toSheet) {
+                    params[geom::kParamToSheet] = 1.0;
+                }
                 if (args.contains("parent") && args["parent"].is_number_integer()) {
                     const Feature& parent = requireFeature(args["parent"].get<FeatureId>());
                     if (parent.type != FeatureType::EdgeFlange) {
@@ -1386,6 +1400,15 @@ struct Server::Impl {
                         }
                         params[geom::kParamWallSide] = static_cast<double>(which);
                     }
+                } else if (args.contains("sheet_piece") && args["sheet_piece"].is_number_integer()) {
+                    const int piece = args["sheet_piece"].get<int>();
+                    const int which = args.contains("sheet_side") && args["sheet_side"].is_number_integer() ? args["sheet_side"].get<int>() : 0;
+                    if (piece < 1 || (which != 1 && which != 2)) {
+                        throw ParamError("'sheet_piece' counts the sheet's straight pieces from 1, and 'sheet_side' is 1 "
+                                         "(the side where the sheet was drawn) or 2 (the side at its depth)");
+                    }
+                    params[geom::kParamChainPiece] = static_cast<double>(piece);
+                    params[geom::kParamChainSide] = static_cast<double>(which);
                 } else if (args.contains("sheet_end") && args["sheet_end"].is_number_integer()) {
                     const int which = args["sheet_end"].get<int>();
                     if (which != 1 && which != 2) {
