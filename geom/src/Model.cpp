@@ -1752,7 +1752,12 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             if (!seen || taken < 1e-9) {
                 return;
             }
-            const double slope = taken / section->flat;
+            // Two lips mitred to meet in a corner would touch all along the mitre and be one piece
+            // in the body: a ring of sheet with no seam, which nothing that reads the body later
+            // (a STEP file of it, say) can lay flat as it was made. The body is cut a hair more
+            // slanted than the flat sheet, a few thousandths at the lip's end: they stay two.
+            const double asked = std::atan2(taken, section->flat);
+            const double slope = asked < 84.9 * pi / 180.0 ? std::tan(asked + 0.05 * pi / 180.0) : taken / section->flat;
             core::Loop cut;
             cut.points = {{0.0, 0.0},
                           {sign * slope * (section->flat + far), section->flat + far},
@@ -5128,7 +5133,7 @@ bool crossesItself(const core::Loop& loop) {
 // The bent body as it is unfolded: without what is pressed into it, which the
 // flat sheet does not show. 'asBuilt' when nothing is.
 // Makes a part ready for its body to be unfolded: takes the gussets off its walls (they are
-// pressed in and do not unfold) and parts mitred lips that touch. Whether anything changed.
+// pressed in and do not unfold). Whether anything changed.
 bool withoutGussets(core::Document& part) {
     bool any = false;
     const std::vector<core::Feature> features = part.features();
@@ -5142,15 +5147,8 @@ bool withoutGussets(core::Document& part) {
             params.erase(kParamGussets);
             changed = true;
         }
-        // Two lips mitred to meet in a corner touch all along the mitre and are one piece in the
-        // body, which then cannot be told apart again. A hair more slant keeps them two.
-        for (const char* slant : {kParamMitreStart, kParamMitreEnd}) {
-            const double angle = param(feature, slant, 0.0);
-            if (angle > 1e-9 && angle < 84.9) {
-                params[slant] = angle + 0.05;
-                changed = true;
-            }
-        }
+        // (Lips mitred to meet in a corner are two pieces in the body as it is: see where a wall's
+        // mitres are cut.)
         if (changed) {
             part.setParams(feature.id, std::move(params));
             any = any || part.isActive(feature.id);
