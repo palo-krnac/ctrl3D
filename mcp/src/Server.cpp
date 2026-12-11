@@ -1707,7 +1707,9 @@ struct Server::Impl {
             "with a side ends beside sheet that stays flat. 'overlapping' is true when the flat sheet lies over itself. "
             "Cuts and holes made square through a flat face of the bent sheet are laid out "
             "with it; 'missedCuts' counts those that cross a bend and are left out; 'partial' true says a part "
-            "of the body is not sheet of this thickness (a boss, a block beside the sheet) and is not in the flat pattern.",
+            "of the body is not sheet of this thickness (a boss, a block beside the sheet) and is not in the flat pattern. "
+            "An opening cut through the sheet at a slant is drawn as far as it reaches on both faces of the sheet; "
+            "'slantedArea' is how much of the sheet that leaves out (mm2).",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}},
                           {"from_body",
                            {{"type", "boolean"},

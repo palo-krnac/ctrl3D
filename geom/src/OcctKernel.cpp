@@ -39,6 +39,16 @@
 #include <GCE2d_MakeSegment.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_ConicalSurface.hxx>
+#include <Geom_ToroidalSurface.hxx>
+#include <ElCLib.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom2dAPI_Interpolate.hxx>
+#include <TColgp_HArray1OfPnt2d.hxx>
+#include <TColStd_HArray1OfReal.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_Ellipse.hxx>
+#include <gp_Ax22d.hxx>
 #include <Geom2d_Line.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Dir2d.hxx>
@@ -855,22 +865,49 @@ public:
 
     Shape rolledSheet(const std::array<double, 3>& centre, const std::array<double, 3>& axis,
                       const std::array<double, 3>& start, double radius, double thickness,
-                      const std::vector<std::vector<std::array<double, 2>>>& loops) override {
-        if (loops.empty() || radius <= 1e-9 || thickness <= 1e-9) {
+                      const std::vector<std::vector<std::array<double, 2>>>& loops,
+                      const std::vector<std::vector<std::array<double, 5>>>* arcs, const RolledOn* on) override {
+        const RolledOn::Kind kind = on != nullptr ? on->kind : RolledOn::Kind::Tube;
+        if (loops.empty() || radius <= 1e-9 || std::abs(thickness) <= 1e-9 ||
+            (kind != RolledOn::Kind::Cone && thickness <= 0.0)) {
             return {};
         }
         try {
             const gp_Ax3 system(gp_Pnt(centre[0], centre[1], centre[2]), gp_Dir(axis[0], axis[1], axis[2]),
                                 gp_Dir(start[0], start[1], start[2]));
-            const Handle(Geom_CylindricalSurface) inner = new Geom_CylindricalSurface(system, radius);
-            const Handle(Geom_CylindricalSurface) outer = new Geom_CylindricalSurface(system, radius + thickness);
+            Handle(Geom_Surface) inner, outer;
+            if (kind == RolledOn::Kind::Ring) {
+                if (on->major <= 1e-9) {
+                    return {};
+                }
+                inner = new Geom_ToroidalSurface(system, on->major, radius);
+                outer = new Geom_ToroidalSurface(system, on->major, radius + thickness);
+            } else if (kind == RolledOn::Kind::Cone) {
+                const double lean = on->angle;
+                const double otherRadius = radius + thickness * std::cos(lean);
+                if (std::abs(lean) < 1e-6 || std::abs(lean) > M_PI / 2.0 - 1e-3 || otherRadius <= 1e-9) {
+                    return {};
+                }
+                gp_Ax3 other = system;
+                other.Translate(gp_Vec(system.Direction()) * (-thickness * std::sin(lean)));
+                inner = new Geom_ConicalSurface(system, lean, radius);
+                outer = new Geom_ConicalSurface(other, lean, otherRadius);
+            } else {
+                inner = new Geom_CylindricalSurface(system, radius);
+                outer = new Geom_CylindricalSurface(system, radius + thickness);
+            }
+            // How far a point lies from the axis.
+            const auto fromAxis = [&](const gp_Pnt& point) { return gp_Lin(system.Axis()).Distance(point); };
             BRepBuilderAPI_Sewing sewing(1e-6);
             std::vector<std::vector<TopoDS_Edge>> rims[2];
+            // What each side of each loop is made as (as 'arcs' asks, less the smooth runs that could not be).
+            std::vector<std::vector<double>> marks(loops.size());
             for (int side = 0; side < 2; ++side) {
-                const Handle(Geom_CylindricalSurface)& cylinder = side == 0 ? inner : outer;
+                const Handle(Geom_Surface)& cylinder = side == 0 ? inner : outer;
                 std::optional<BRepBuilderAPI_MakeFace> face;
-                for (const auto& loop : loops) {
-                    if (loop.size() < 3) {
+                for (std::size_t l = 0; l < loops.size(); ++l) {
+                    const auto& loop = loops[l];
+                    if (loop.size() < 2 || (loop.size() < 3 && arcs == nullptr)) {
                         return {};
                     }
                     BRepBuilderAPI_MakeWire wire;
@@ -881,21 +918,146 @@ public:
                         if (std::hypot(q[0] - p[0], q[1] - p[1]) < 1e-9) {
                             return {};
                         }
+                        if (marks[l].empty()) {
+                            marks[l].assign(loop.size(), 0.0);
+                            for (std::size_t k = 0; arcs != nullptr && l < arcs->size() && k < loop.size() && k < (*arcs)[l].size(); ++k) {
+                                marks[l][k] = (*arcs)[l][k][4];
+                            }
+                        }
+                        const double mark = marks[l][i];
+                        if (mark >= 2.0) {
+                            // A run of short sides that follow one smooth line: one side, drawn through their corners.
+                            std::size_t last = i;
+                            while (last + 1 < loop.size() && marks[l][last + 1] == mark) {
+                                ++last;
+                            }
+                            // (Spaced by how far apart the corners lie on the sheet, not by the
+                            // numbers of the map: an angle round the axis counts for its radius.)
+                            const double roundStep = kind == RolledOn::Kind::Ring ? on->major : radius;
+                            const double alongStep = kind == RolledOn::Kind::Ring ? radius + std::abs(thickness) / 2.0 : 1.0;
+                            const auto apart = [&](const std::array<double, 2>& a, const std::array<double, 2>& b) {
+                                return std::hypot((b[0] - a[0]) * roundStep, (b[1] - a[1]) * alongStep);
+                            };
+                            // Corners that all but lie on each other would make the line swing: of
+                            // such, one. And the line must stay by the short sides it stands for;
+                            // where it does not (it swings out between two corners), they stay.
+                            std::vector<std::array<double, 2>> corners;
+                            for (std::size_t k = i; k <= last + 1; ++k) {
+                                const auto& at = loop[k % loop.size()];
+                                if (k == i || k == last + 1 || apart(corners.back(), at) > 0.03) {
+                                    if (k == last + 1 && corners.size() > 1 && apart(corners.back(), at) < 0.03) {
+                                        corners.pop_back();
+                                    }
+                                    corners.push_back(at);
+                                }
+                            }
+                            const int count = static_cast<int>(corners.size());
+                            Handle(Geom2d_BSplineCurve) fitted;
+                            if (count >= 3) {
+                                Handle(TColgp_HArray1OfPnt2d) through = new TColgp_HArray1OfPnt2d(1, count);
+                                Handle(TColStd_HArray1OfReal) spaced = new TColStd_HArray1OfReal(1, count);
+                                double gone = 0.0;
+                                for (int k = 0; k < count; ++k) {
+                                    gone += k > 0 ? apart(corners[static_cast<std::size_t>(k) - 1], corners[static_cast<std::size_t>(k)]) : 0.0;
+                                    through->SetValue(k + 1, gp_Pnt2d(corners[static_cast<std::size_t>(k)][0], corners[static_cast<std::size_t>(k)][1]));
+                                    spaced->SetValue(k + 1, gone);
+                                }
+                                Geom2dAPI_Interpolate fit(through, spaced, Standard_False, 1e-9);
+                                fit.Perform();
+                                if (fit.IsDone()) {
+                                    fitted = fit.Curve();
+                                    for (int k = 1; k < count && !fitted.IsNull(); ++k) {
+                                        const auto& a = corners[static_cast<std::size_t>(k) - 1];
+                                        const auto& b = corners[static_cast<std::size_t>(k)];
+                                        for (const double part : {0.25, 0.5, 0.75}) {
+                                            const gp_Pnt2d on2 = fitted->Value(spaced->Value(k) + (spaced->Value(k + 1) - spaced->Value(k)) * part);
+                                            const std::array<double, 2> straight = {a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part};
+                                            if (!fitted.IsNull() && apart(straight, {on2.X(), on2.Y()}) > 0.012) {
+                                                fitted.Nullify();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (fitted.IsNull()) {
+                                // As they are, then: each short side by itself.
+                                for (std::size_t k = i; k <= last; ++k) {
+                                    marks[l][k] = 0.0;
+                                }
+                                --i;
+                                continue;
+                            }
+                            const Handle(Geom2d_Curve) line(fitted);
+                            BRepBuilderAPI_MakeEdge made(line, cylinder);
+                            if (!made.IsDone()) {
+                                return {};
+                            }
+                            TopoDS_Edge edge = made.Edge();
+                            BRepLib::BuildCurves3d(edge);
+                            edges.push_back(edge);
+                            wire.Add(edge);
+                            for (; i < last; ++i) {
+                                edges.push_back(TopoDS_Edge());  // its place in the list: part of the side before
+                            }
+                            continue;
+                        }
+                        const std::array<double, 5>* arc =
+                            mark != 0.0 && mark < 2.0 && (*arcs)[l][i][2] > 1e-9 && (*arcs)[l][i][3] > 1e-9 ? &(*arcs)[l][i] : nullptr;
+                        if (arc != nullptr) {
+                            // A round side: a piece of an ellipse on the cylinder's own map.
+                            const bool wide = (*arc)[2] >= (*arc)[3];
+                            const gp_Ax22d axes(gp_Pnt2d((*arc)[0], (*arc)[1]), wide ? gp_Dir2d(1.0, 0.0) : gp_Dir2d(0.0, 1.0),
+                                                (*arc)[4] > 0.0);
+                            const Handle(Geom2d_Ellipse) whole =
+                                new Geom2d_Ellipse(axes, std::max((*arc)[2], (*arc)[3]), std::min((*arc)[2], (*arc)[3]));
+                            const double first = ElCLib::Parameter(whole->Elips2d(), gp_Pnt2d(p[0], p[1]));
+                            double last = ElCLib::Parameter(whole->Elips2d(), gp_Pnt2d(q[0], q[1]));
+                            if (last <= first + 1e-12) {
+                                last += 2.0 * M_PI;
+                            }
+                            const Handle(Geom2d_TrimmedCurve) piece = new Geom2d_TrimmedCurve(whole, first, last);
+                            BRepBuilderAPI_MakeEdge made(piece, cylinder);
+                            if (!made.IsDone()) {
+                                return {};
+                            }
+                            TopoDS_Edge edge = made.Edge();
+                            BRepLib::BuildCurves3d(edge);
+                            edges.push_back(edge);
+                            wire.Add(edge);
+                            continue;
+                        }
+                        if (loop.size() < 3 && arcs == nullptr) {
+                            return {};
+                        }
                         const Handle(Geom2d_TrimmedCurve) line =
                             GCE2d_MakeSegment(gp_Pnt2d(p[0], p[1]), gp_Pnt2d(q[0], q[1])).Value();
                         TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(line, cylinder).Edge();
                         // Straight along the axis it is a line, straight round it an arc of a circle:
-                        // given as such, so that whatever reads the body later knows them.
+                        // given as such, so that whatever reads the body later knows them. (Round a
+                        // bend that runs round the axis, a side at one place round the axis is an
+                        // arc of the bend's own circle.)
                         const gp_Pnt from = cylinder->Value(p[0], p[1]);
                         const gp_Pnt to = cylinder->Value(q[0], q[1]);
-                        if (std::abs(p[0] - q[0]) < 1e-12) {
+                        if (std::abs(p[0] - q[0]) < 1e-12 && kind != RolledOn::Kind::Ring) {
                             const Handle(Geom_Line) straight = new Geom_Line(from, gp_Dir(gp_Vec(from, to)));
                             BRep_Builder().UpdateEdge(edge, straight, 1e-7);
-                        } else if (std::abs(p[1] - q[1]) < 1e-12) {
-                            const gp_Pnt middle = system.Location().Translated(gp_Vec(system.Direction()) * p[1]);
+                        } else if (std::abs(p[0] - q[0]) < 1e-12) {
+                            const gp_Vec out = gp_Vec(system.XDirection()) * std::cos(p[0]) + gp_Vec(system.YDirection()) * std::sin(p[0]);
+                            const gp_Pnt middle = system.Location().Translated(out * on->major);
+                            const gp_Vec turn = gp_Vec(middle, from).Crossed(gp_Vec(middle, to));
+                            if (turn.Magnitude() > 1e-9 * (1.0 + from.Distance(to))) {
+                                const Handle(Geom_Circle) circle =
+                                    new Geom_Circle(gp_Ax2(middle, gp_Dir(turn), gp_Dir(gp_Vec(middle, from))), middle.Distance(from));
+                                BRep_Builder().UpdateEdge(edge, circle, 1e-7);
+                            } else {
+                                BRepLib::BuildCurves3d(edge);
+                            }
+                        } else if (std::abs(p[1] - q[1]) < 1e-12 && fromAxis(from) > 1e-9) {
+                            const gp_Pnt middle = system.Location().Translated(
+                                gp_Vec(system.Direction()) * gp_Vec(system.Location(), from).Dot(gp_Vec(system.Direction())));
                             const gp_Dir round = q[0] > p[0] ? system.Direction() : system.Direction().Reversed();
                             const Handle(Geom_Circle) circle =
-                                new Geom_Circle(gp_Ax2(middle, round, gp_Dir(gp_Vec(middle, from))), cylinder->Radius());
+                                new Geom_Circle(gp_Ax2(middle, round, gp_Dir(gp_Vec(middle, from))), fromAxis(from));
                             BRep_Builder().UpdateEdge(edge, circle, 1e-7);
                         } else {
                             BRepLib::BuildCurves3d(edge);
@@ -921,10 +1083,17 @@ public:
             for (std::size_t l = 0; l < rims[0].size(); ++l) {
                 for (std::size_t i = 0; i < rims[0][l].size(); ++i) {
                     // A side that runs straight along the axis or straight round it is flat.
+                    if (rims[0][l][i].IsNull()) {
+                        continue;  // part of a smooth side that began before
+                    }
                     const auto& p = loops[l][i];
                     const auto& q = loops[l][(i + 1) % loops[l].size()];
+                    const double mark = l < marks.size() && i < marks[l].size() ? marks[l][i] : 0.0;
+                    const bool round = mark >= 2.0 || (mark != 0.0 && (*arcs)[l][i][2] > 1e-9 && (*arcs)[l][i][3] > 1e-9);
                     TopoDS_Face side;
-                    if (std::abs(p[0] - q[0]) < 1e-12 || std::abs(p[1] - q[1]) < 1e-12) {
+                    // (Of a tube; of a ring or a cone only a side at one place round the axis.)
+                    if (!round && (std::abs(p[0] - q[0]) < 1e-12 ||
+                                   (std::abs(p[1] - q[1]) < 1e-12 && kind == RolledOn::Kind::Tube))) {
                         const auto ends = [](const TopoDS_Edge& edge) {
                             return std::pair<gp_Pnt, gp_Pnt>{BRep_Tool::Pnt(TopExp::FirstVertex(edge, Standard_True)),
                                                              BRep_Tool::Pnt(TopExp::LastVertex(edge, Standard_True))};
@@ -940,6 +1109,24 @@ public:
                             BRepBuilderAPI_MakeFace flat(round.Wire(), Standard_True);
                             if (flat.IsDone()) {
                                 side = flat.Face();
+                            }
+                        }
+                    }
+                    if (side.IsNull() && !round && std::abs(p[1] - q[1]) < 1e-12 && kind != RolledOn::Kind::Tube) {
+                        // A side at one height of a ring or a cone: the straight line across the
+                        // sheet there, turned about the axis - a piece of a tube, a cone or a flat
+                        // ring, and known as such to what meets it (the plate's own edge, the
+                        // next piece of the wall).
+                        const gp_Pnt in = inner->Value(p[0], p[1]), out = outer->Value(p[0], p[1]);
+                        if (in.Distance(out) > 1e-9) {
+                            const gp_Ax1 about(system.Location(),
+                                               q[0] > p[0] ? system.Direction() : system.Direction().Reversed());
+                            BRepPrimAPI_MakeRevol turned(BRepBuilderAPI_MakeEdge(in, out).Edge(), about, std::abs(q[0] - p[0]));
+                            if (turned.IsDone()) {
+                                for (TopExp_Explorer faces(turned.Shape(), TopAbs_FACE); faces.More(); faces.Next()) {
+                                    side = TopoDS::Face(faces.Current());
+                                    break;
+                                }
                             }
                         }
                     }
@@ -1191,7 +1378,7 @@ public:
         }
         try {
             GProp_GProps solid;
-            BRepGProp::VolumeProperties(unwrap(shape), solid);
+            BRepGProp::VolumePropertiesGK(unwrap(shape), solid, 1e-6, Standard_False, Standard_True, Standard_True, Standard_True);
             result.volume = solid.Mass();
             const gp_Pnt center = solid.CentreOfMass();
             result.center[0] = center.X();
@@ -1812,7 +1999,45 @@ public:
                     for (TopExp_Explorer wires(bend.face, TopAbs_WIRE); wires.More(); wires.Next()) {
                         ++rims;
                     }
-                    if (!strip.IsNull() && !second && !sharpToo && thickness > 1e-9 && (sides != 4 || rims != 1)) {
+                    // (Only where a side of the sheet at this bend does not stand square to it: the
+                    // sides of an opening cut square, and of the sheet's own edges, do, and then the
+                    // two faces of the bend are alike.)
+                    bool leaning = false;
+                    for (TopExp_Explorer edges(bend.face, TopAbs_EDGE);
+                         edges.More() && !leaning && (sides != 4 || rims != 1); edges.Next()) {
+                        const TopoDS_Edge rimEdge = TopoDS::Edge(edges.Current());
+                        if (!facesOfEdge.Contains(rimEdge)) {
+                            continue;
+                        }
+                        for (const TopoDS_Shape& beside : facesOfEdge.FindFromKey(rimEdge)) {
+                            if (beside.IsSame(bend.face) || leaning) {
+                                continue;
+                            }
+                            const TopoDS_Face sideFace = TopoDS::Face(beside);
+                            double first = 0.0, last = 0.0;
+                            const Handle(Geom2d_Curve) onSide = BRep_Tool::CurveOnSurface(rimEdge, sideFace, first, last);
+                            if (onSide.IsNull()) {
+                                leaning = true;  // not to be told: looked at
+                                continue;
+                            }
+                            BRepAdaptor_Surface surface(sideFace);
+                            for (const double part : {0.25, 0.5, 0.75}) {
+                                const gp_Pnt2d uv = onSide->Value(first + (last - first) * part);
+                                gp_Pnt at;
+                                gp_Vec du, dv;
+                                surface.D1(uv.X(), uv.Y(), at, du, dv);
+                                const gp_Vec normal = du.Crossed(dv);
+                                const gp_Vec arm(footOn(bend.axis, at), at);
+                                if (normal.Magnitude() < 1e-12 || arm.Magnitude() < 1e-12) {
+                                    continue;
+                                }
+                                const double lean = std::abs(normal.Normalized().Dot(arm.Normalized()));
+                                // Square to the sheet (0) or the sheet's own face going on (1): neither leans.
+                                leaning = leaning || (lean > 1e-6 && lean < 1.0 - 1e-6);
+                            }
+                        }
+                    }
+                    if (!strip.IsNull() && !second && !sharpToo && thickness > 1e-9 && leaning) {
                         const double otherRadius = bend.convex ? bend.radius - thickness : bend.radius + thickness;
                         BRep_Builder builder;
                         TopoDS_Compound otherSide, ownSide;
@@ -2739,8 +2964,11 @@ public:
             return 0.0;
         }
         try {
+            // Measured with care (to a millionth, the integration made finer where it needs to
+            // be): the quick way is out by a few parts in a hundred thousand on a body with
+            // smooth curved sides, which is more than a small opening in a large part takes.
             GProp_GProps properties;
-            BRepGProp::VolumeProperties(unwrap(shape), properties);
+            BRepGProp::VolumePropertiesGK(unwrap(shape), properties, 1e-6, Standard_False, Standard_True);
             return properties.Mass();
         } catch (const Standard_Failure&) {
             return 0.0;
