@@ -861,7 +861,6 @@
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "W wewnętrznym narożniku płyty obie ścianki otrzymały odstęp i ukos 45°, aby dało się je wyciąć z jednego arkusza.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Tam, gdzie dwa zawinięcia spotykają się w narożniku, oba otrzymały ukos 45°, aby nie leżały na sobie.",
  "In an inner corner of the plate the gap is never less than the bend takes up.": "W wewnętrznym narożniku płyty odstęp nigdy nie jest mniejszy niż miejsce zajmowane przez gięcie.",
- "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Od wybranej krawędzi nic nie da się zagiąć. Może to być prosty lub zaokrąglony zewnętrzny bok płyty, krawędź na jednym z końców blachy rysowanej od krawędzi albo długa krawędź wolnego końca ścianki; nie otwór ani bok ścianki.",
  "This part is a plain solid, not a sheet yet. Turn %1 (%2 %3 thick) into a sheet, so that it can be bent and unfolded?": "Ta część jest zwykłą bryłą, jeszcze nie blachą. Zamienić %1 (grubość %2 %3) w blachę, aby można ją było zaginać i rozwinąć?",
  "Click the edge of the sheet that is to be folded back.": "Kliknij krawędź blachy, która ma zostać zawinięta.",
  "Click the edge of the sheet where the wall is to stand.": "Kliknij krawędź blachy, na której ma stanąć ścianka.",
@@ -915,5 +914,6 @@
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Zawinięcie jest cofnięte w blachę, więc część nie jest szersza, niż była blacha. W przeciwnym razie zawinięcie zaczyna się na krawędzi i część jest o nie szersza.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Długość mierzy się od zaokrąglonego brzegu zawinięcia do jego końca. Odstęp na końcu czyni zawinięcie krótszym niż krawędź, ujemny dłuższym. Zawinięcia, które spotykają się w narożniku, same ustępują sobie miejsca.",
  "Length by itself: the end comes back to the sheet": "Długość sama: koniec wraca do blachy",
- "Length by itself": "Długość sama"
+ "Length by itself": "Długość sama",
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end or along a straight piece of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Od wybranej krawędzi nic nie da się zagiąć. Może to być prosty lub zaokrąglony zewnętrzny bok płyty, krawędź na jednym z końców lub wzdłuż prostego odcinka blachy rysowanej od krawędzi albo długa krawędź wolnego końca ścianki; nie otwór ani bok ścianki."
 }

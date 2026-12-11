@@ -127,6 +127,22 @@ def systematic():
         parts.append({"name":"collar_curl_t%g"%t,"t":t,"kind":"round","steps":[
             ["add_sketch",{"plane":"Top","lines":[[0,0,160,0],[160,0,160,100],[160,100,0,100],[0,100,0,0]],"circles":[[80,50,22]]}],
             ["base_flange",{"sketch":5,"thickness":t}],["edge_flange",{"a":[102,50],"b":[102,50],"height":0.1,"angle":270,"radius":2*t}]]})
+    # Walls on the sides of the straight pieces of a sheet drawn from its edge: a U and an L, each side, both ways, hems too.
+    for t,r in((1,1),(2,2),(3,1.5)):
+        for name,lines,pieces in(("u",[[0,30,0,0],[0,0,60,0],[60,0,60,30]],3),("l",[[0,0,60,0],[60,0,60,40]],2)):
+            for flip in(False,True):
+                for down in(False,True):
+                    walls=[]
+                    for piece in range(1,pieces+1):
+                        for side in(1,2):
+                            a={"sheet_piece":piece,"sheet_side":side,"height":3*t+6,"radius":r}
+                            if down: a["down"]=True
+                            if piece==1 and side==2: a.update({"start":4,"end":3})
+                            if piece==pieces and side==1: a.update({"angle":180,"radius":0.4,"height":3*t+3})
+                            walls.append(["edge_flange",a])
+                    parts.append({"name":"side_%s_t%g_%d%d"%(name,t,flip,down),"t":t,"kind":"section","steps":[
+                        ["add_sketch",{"plane":"Front","lines":lines}],
+                        ["base_flange",dict({"sketch":5,"thickness":t,"radius":r,"depth":50},**({"flip":True} if flip else {}))]]+walls})
     # Sketched bends: angle, radius, both sides, both ways, jog.
     for t,r in((1,1),(2,2),(2,0.3),(3,5)):
         for angle in(10,45,90,120,150,179):

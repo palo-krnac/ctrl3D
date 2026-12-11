@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- A wall can stand on a side of a straight piece of a sheet drawn from its edge (an L, U or Z): on the side where the sheet was drawn or on the one at its depth. An end plate bent up from a channel's web, a tab or a hem on a leg; with gaps, either way, in the flat pattern and its DXF. Click the edge and Edge Flange or Hem; in `edge_flange` it is `sheet_piece` with `sheet_side`.
 - A hole drawn on the flat sheet in a rolled edge (which is all bend) is made in the bent part; it was left out without a word. A circle on a dish's plate that reaches just over the start of the bend of a wall not at 90 degrees is made too (it stayed in the flat pattern only).
 - A teardrop hem finds its own length: with `to_sheet` (in the Hem window "Length by itself", on by default) its straight end is as long as brings it back to the sheet, a tenth of a millimetre short of touching.
 - A hem on a hem folds either way. Folded in, it lies between the first hem and the sheet, and the first hem's gap is opened as far as holds it (before, it ran into the sheet unless that gap was made wide enough by hand).

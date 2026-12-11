@@ -604,9 +604,18 @@ TEST_CASE("Walls stand on the two ends of a sheet drawn from its edge", "[sheetm
         doc.addFeature(flange);
 
         std::vector<ctrl3d::geom::SheetEdge> edges = ctrl3d::geom::sheetEdgesOf(doc);
-        REQUIRE(edges.size() == 2);
+        // Its two ends first, then the two sides of each of its two straight pieces.
+        REQUIRE(edges.size() == 6);
         CHECK(edges[0].chainEnd == 1);
         CHECK(edges[1].chainEnd == 2);
+        for (std::size_t k = 2; k < 6; ++k) {
+            CHECK(edges[k].chainEnd == 0);
+            CHECK(edges[k].chainPiece == static_cast<int>(k / 2));
+            CHECK(edges[k].chainSide == static_cast<int>(k % 2) + 1);
+            // A side runs along its piece, on one height of the sheet's depth: 0 or 80.
+            CHECK(edges[k].a[2] == Approx(edges[k].b[2]));
+            CHECK(std::abs(edges[k].a[2]) == Approx(k % 2 == 0 ? 0.0 : 80.0));
+        }
         // The last edge is where the sheet ends, on the sketched face, and runs the depth of the
         // sheet. With the thickness on the other side the sheet is walked the other way round.
         CHECK(edges[1].a[0] == Approx(flip ? 0.0 : 50.0));
@@ -634,8 +643,9 @@ TEST_CASE("Walls stand on the two ends of a sheet drawn from its edge", "[sheetm
         const double flatArea = length * 80.0 + 40.0 * (10.0 + bend) + 80.0 * (7.0 + bend);
         CHECK(area(drawing->outlines[0]) == Approx(flatArea));
         edges = ctrl3d::geom::sheetEdgesOf(doc);
-        REQUIRE(edges.size() == 8);
-        CHECK(edges[2].parent == lipId);
+        // The two ends, four sides of the pieces, and the end and two sides of each of the two walls.
+        REQUIRE(edges.size() == 12);
+        CHECK(edges[6].parent == lipId);
 
         const auto result = ctrl3d::geom::buildModel(*kernel, doc);
         if (!kernel->isExact()) {

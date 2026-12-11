@@ -295,6 +295,8 @@ struct Flange {
     double thickness = 0.0;
     // A sheet drawn from its edge: the two edges its chain of lines ends at.
     std::optional<Edge> chainStart, chainEnd;
+    // And the two sides of each of its straight pieces: where the sheet was drawn, and at its depth.
+    std::vector<std::array<Edge, 2>> chainSides;
     // A plate bent along a sketched line. The line lies in the flat plate;
     // what is beyond it, on the side 'towards', has been carried by 'motion'
     // (given in the model as it stood when the bend was made).
@@ -841,7 +843,8 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     for (const auto& [wallId, end] : flange.ends) {
         (void)wallId;
         if (sideOf(bend, end.fp) != sideOf(bend, end.fq) || sideOf(bend, end.fp) == 0) {
-            return refuse("a wall stands across the line; bend the plate first and add the wall after");
+            return refuse("a wall stands across the line or in its bend, and a standing wall cannot be bent: give the wall a gap "
+                          "so that it ends before the bend, or bend the plate first and add the wall after");
         }
     }
 
@@ -1095,6 +1098,28 @@ void sectionEnds(Flange& made) {
     end.flatUp = left;
     made.chainStart = start;
     made.chainEnd = end;
+    // The sides of its straight pieces: along the flat sheet as along the piece, out of it as
+    // out of its depth.
+    made.chainSides.clear();
+    const std::array<double, 3>& n = made.frame.normal;
+    for (const core::SheetPiece& piece : section.pieces) {
+        const core::Point2 to{piece.from.x + piece.direction.x * piece.length, piece.from.y + piece.direction.y * piece.length};
+        std::array<Flange::Edge, 2> sides;
+        for (int which = 0; which < 2; ++which) {
+            Flange::Edge& e = sides[static_cast<std::size_t>(which)];
+            const double height = which == 0 ? made.from : made.to;
+            const double sign = which == 0 ? -1.0 : 1.0;
+            e.p = made.frame.point(piece.from, height);
+            e.q = made.frame.point(to, height);
+            e.out = {n[0] * sign, n[1] * sign, n[2] * sign};
+            e.up = in3(across(piece.direction));
+            e.fp = {piece.flatStart, which == 0 ? 0.0 : depth};
+            e.fq = {piece.flatStart + piece.length, which == 0 ? 0.0 : depth};
+            e.fout = {0.0, sign};
+            e.flatUp = left;
+        }
+        made.chainSides.push_back(sides);
+    }
 }
 
 // What an edge flange makes: where its section is drawn and how far it is pulled.
@@ -1383,7 +1408,17 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     Flange::Edge foot;
     bool onPlate = false;
     double side = t;  // across the sheet from its lower face: which face the wall rises from
-    if (parentId == 0 && flange.section) {
+    if (parentId == 0 && flange.section && param(edge, kParamChainPiece, 0.0) >= 0.5) {
+        const auto piece = static_cast<std::size_t>(std::lround(param(edge, kParamChainPiece, 0.0)));
+        const int which = static_cast<int>(param(edge, kParamChainSide, 0.0));
+        if (piece < 1 || piece > flange.chainSides.size() || (which != 1 && which != 2) ||
+            flange.section->pieces[piece - 1].length < 1e-6) {
+            reason = "the piece of the sheet it stood on is no longer there";
+            return std::nullopt;
+        }
+        foot = flange.chainSides[piece - 1][static_cast<std::size_t>(which - 1)];
+        side = param(edge, kParamSide, t);
+    } else if (parentId == 0 && flange.section) {
         const int which = static_cast<int>(param(edge, kParamChainEnd, 0.0));
         const std::optional<Flange::Edge>& found = which == 1 ? flange.chainStart : flange.chainEnd;
         if ((which != 1 && which != 2) || !found) {
@@ -7047,7 +7082,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
     // A wall on a side of the plate, whatever its angle and wherever it stands on the side.
     const auto onSide = [&](const std::map<std::string, double>& wall) {
         return wall.count(kParamEdgeAx) != 0 && value(wall, kParamParent, 0.0) == 0.0 &&
-               value(wall, kParamChainEnd, 0.0) == 0.0;
+               value(wall, kParamChainEnd, 0.0) == 0.0 && value(wall, kParamChainPiece, 0.0) == 0.0;
     };
     // A hem on a side of the plate, and which way it is folded.
     const auto folded = [&](const std::map<std::string, double>& wall) {
@@ -7430,6 +7465,24 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                     edge.lowerSide = 0.0;
                     edge.upperSide = made.thickness;
                     edges.push_back(edge);
+                }
+                for (std::size_t piece = 0; piece < made.chainSides.size(); ++piece) {
+                    if (made.section->pieces[piece].length < 1e-6) {
+                        continue;
+                    }
+                    for (int which = 1; which <= 2; ++which) {
+                        const Flange::Edge& side = made.chainSides[piece][static_cast<std::size_t>(which - 1)];
+                        SheetEdge edge;
+                        edge.chainPiece = static_cast<int>(piece) + 1;
+                        edge.chainSide = which;
+                        edge.a = side.p;
+                        edge.b = side.q;
+                        edge.up = side.up;
+                        edge.thickness = made.thickness;
+                        edge.lowerSide = 0.0;
+                        edge.upperSide = made.thickness;
+                        edges.push_back(edge);
+                    }
                 }
                 continue;
             }
