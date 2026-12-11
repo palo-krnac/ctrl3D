@@ -361,6 +361,8 @@ Model kreslí grafická karta cez OpenGL (vyhladené hrany, plynulé otáčanie 
 
 **Prvky → Materiál** nastaví materiál dielu z knižnice (oceľ, nerez, hliník, mosadz, plasty, drevo…) a prípadne vlastnú farbu. Materiál určuje farbu dielu a hustotu; **Vyhodnotenie → Objem a hmotnosť** potom ukáže aj hmotnosť. Importované STEP diely si svoje farby nechávajú.
 
+**Farba jednotlivých plôch.** Vyber jednu alebo viac plôch (so Shiftom) a daj **Prvky → Materiál**: program sa spýta, či chceš zafarbiť len vybrané plochy, alebo celý diel. Farba plochy má prednosť pred farbou dielu, ukladá sa do súboru, zapíše sa do STEP a ukáže sa aj v zostave. Farba drží na ploche, aj keď neskoršia zmena modelu (nový otvor, vrátenie kroku) plochy prečísluje – v okne programu aj pri úprave cez MCP server. Plocha, ktorú zmena rozdelí na dve, si farbu nechá len na jednej časti.
+
 V stavovom riadku dole je vidieť, čo model kreslí (názov grafickej karty), koľko má trojuholníkov, koľko pamäte karty zaberá a ako dlho trvá jedna snímka.
 
 ## Viac otvorených dokumentov

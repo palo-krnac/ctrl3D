@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Colours of single faces go with their faces through the server too (an agent's edits no longer leave a colour on another face), and a part's coloured faces show in assemblies.
 - A cut drawn on the flat sheet is made on a wall that stands on a round edge too (a rim round a disc, a collar round an opening, a wall along an arc): a hole, a window or a notch from the rim lands where it lies round the edge and up the wall. Only an outline that reaches into the round bend of such a wall, or lies on one that leans, still stays in the flat pattern, and says so.
 - A wall that digs into the sheet even by a few hundredths of a cubic millimetre is told ("the wall runs into the sheet"); before, so small a collision passed unnoticed on a large part.
 - A cut drawn on the flat sheet is made in the bent part wherever it lies: across the bends of walls and across bends made along a line, on a sheet drawn from its edge, over the edges of the sheet (a notch), on walls with mitred ends, and with islands left standing in it. Before, such a cut stayed in the flat pattern only.

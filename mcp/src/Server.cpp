@@ -88,6 +88,7 @@ double requirePositive(const json& args, const char* key) {
 
 struct Server::Impl {
     Document document;
+    geom::FaceColorTrack faceColours;
     core::History history;
     std::unique_ptr<geom::Kernel> kernel = geom::createKernel();
     // What the last build made, feature by feature: a change rebuilds only from where it is.
@@ -325,6 +326,11 @@ struct Server::Impl {
                                   : *std::max_element(mesh.triangleFace.begin(),
                                                       mesh.triangleFace.end()) + 1;
             result["edges"] = mesh.edges.size();
+            // Colours of single faces go with their faces when a change renumbers them.
+            std::map<int, std::uint32_t> colours = document.faceColors();
+            if (geom::followFaceColors(mesh, faceColours, colours)) {
+                document.setFaceColors(colours);
+            }
             if (const int pieces = kernel->solids(shape); pieces > 0) {
                 result["solids"] = pieces;
             }
@@ -696,6 +702,8 @@ struct Server::Impl {
                 if (!history.execute(document, std::make_unique<core::SetFaceColorCommand>(faces, color))) {
                     throw ToolError("Nothing to change: the faces have that colour already");
                 }
+                // The colours are noted on the faces as they lie now, to follow them from here on.
+                (void)modelJson();
                 return documentJson();
             });
 
@@ -2440,6 +2448,9 @@ struct Server::Impl {
                 if (!history.undo(document)) {
                     throw ToolError("Nothing to undo");
                 }
+                if (!document.faceColors().empty()) {
+                    (void)modelJson();  // colours of single faces go with their faces
+                }
                 return documentJson();
             });
 
@@ -2447,6 +2458,9 @@ struct Server::Impl {
             [this](const json&) {
                 if (!history.redo(document)) {
                     throw ToolError("Nothing to redo");
+                }
+                if (!document.faceColors().empty()) {
+                    (void)modelJson();  // colours of single faces go with their faces
                 }
                 return documentJson();
             });

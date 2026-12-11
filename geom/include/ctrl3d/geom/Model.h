@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -338,5 +340,22 @@ std::vector<core::Transform> patternPlacements(const core::Feature& feature, std
 // equal volume, surface area and centre of mass. Used to check a part
 // converted from another program against that program's own result.
 bool sameSolid(Kernel& kernel, const core::Document& part, const std::string& brepPath);
+
+// Colours given to single faces follow their faces. Faces are numbered by their place in the
+// body, and a change of the model renumbers them: 'track' remembers where each coloured face
+// lay when it was last seen, and followFaceColors moves a colour to the face that lies there
+// now (the same plane and the nearest middle, or for a round face the nearest middle of about
+// the same size). True when 'colors' changed. Colours that were set or loaded since the last
+// call are taken as they are.
+struct FaceColorTrack {
+    struct Mark {
+        std::array<double, 3> centre{}, normal{};
+        double area = 0.0;
+        bool flat = false;
+    };
+    std::map<int, Mark> marks;
+    std::map<int, std::uint32_t> seen;
+};
+bool followFaceColors(const Mesh& mesh, FaceColorTrack& track, std::map<int, std::uint32_t>& colors);
 
 }  // namespace ctrl3d::geom
