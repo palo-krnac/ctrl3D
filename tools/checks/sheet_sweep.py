@@ -396,7 +396,7 @@ def check(part):
                 dF,dV=F0-F1,V0-V1; made+=1
                 if bm.get("errors") and all("round edge" in e_ for e_ in bm["errors"]): out["flatCutRound"]=True; made=0; break
                 if bm.get("errors"): out["bad"].append("flat cut %d %s: %s"%(n_,json.dumps(sk)[:150],str(bm["errors"])[:160])); break
-                if dV<dF*(1-1e-4)-0.01 or dV>dF*1.3+1e-3: out["bad"].append("flat cut %d %s: flat lost %.3f, bent lost %.3f"%(n_,json.dumps(sk)[:150],dF,dV)); break
+                if (dV<dF*0.4 or dV>dF*2.5) if any(a_.get("a")==a_.get("b") and "a" in a_ for t_,a_ in steps) else (dV<dF*(1-1e-4)-0.01 or dV>dF*1.3+1e-3): out["bad"].append("flat cut %d %s: flat lost %.3f, bent lost %.3f"%(n_,json.dumps(sk)[:150],dF,dV)); break
                 F0,V0=F1,V1
             out["flatCuts"]=made
             if made and not out["bad"]:

@@ -1,4 +1,5 @@
 #include <array>
+#include <functional>
 #include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1129,18 +1130,76 @@ TEST_CASE("sheet metal through the server: a cut drawn flat is made across bends
         CHECK(lost[1] == Catch::Approx(t * 30.0 * (8.0 + t / 2.0) / (8.0 + 0.44 * t)).epsilon(1e-5));
     }
     {
-        // A wall drawn up from a round edge is stretched sheet: a cut that reaches it stays flat, and says so.
+        // A wall drawn up from a round edge is a piece of a tube: what is drawn on its straight part
+        // in the flat sheet is cut where it lies round the edge and up the wall. The flat ring is
+        // wider than the tube out there, so the bent part loses less than the flat sheet does:
+        // the tube's middle is 'tube' from the axis, the ring 'far' from its middle.
+        const auto onTube = [&](double tube, const std::function<bool(double, double)>& in, double x0, double x1, double y0, double y1) {
+            double sum = 0.0;
+            const int n = 600;
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const double x = x0 + (x1 - x0) * (i + 0.5) / n, y = y0 + (y1 - y0) * (j + 0.5) / n;
+                    sum += in(x, y) ? 1.0 / std::hypot(x, y) : 0.0;
+                }
+            }
+            return t * tube * sum * (x1 - x0) * (y1 - y0) / n / n;
+        };
         Server server;
         const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 50}}}});
         call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
         REQUIRE(call(server, "edge_flange", {{"a", {50, 0}}, {"b", {50, 0}}, {"height", 20.0}, {"radius", r}})["model"]["errors"].empty());
         const auto inside = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{10, 10, 5}}}});
         CHECK(inside[1] == Catch::Approx(inside[0]).epsilon(1e-6));
-        CHECK(call(server, "get_model")["errors"].empty());
+        const auto window = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(40, 40, 3, 3)}});
+        CHECK(window[0] == Catch::Approx(t * 9.0).epsilon(1e-6));
+        CHECK(window[1] == Catch::Approx(onTube(50.0 + r + t / 2.0, [](double, double) { return true; }, 40, 43, 40, 43)).epsilon(2e-3));
+        const auto hole = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{-44, 44, 3}}}});
+        CHECK(hole[1] == Catch::Approx(onTube(50.0 + r + t / 2.0,
+                                              [](double x, double y) { return (x + 44) * (x + 44) + (y - 44) * (y - 44) <= 9.0; }, -47, -41,
+                                              41, 47))
+                             .epsilon(3e-3));
+        // A notch from the rim of the wall down: what lies past the rim is no sheet.
+        const double rim = 50.0 + allowance + 20.0 - (r + t);
+        const auto notch = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(-62, -3, -20, 6)}});
+        CHECK(notch[1] == Catch::Approx(onTube(50.0 + r + t / 2.0, [&](double x, double y) { return std::hypot(x, y) <= rim; }, -82, -62, -3, 3))
+                              .epsilon(3e-3));
+        const json sound = call(server, "get_model");
+        CHECK(sound["errors"].empty());
+        CHECK(sound["solids"] == 1);
+        // Into the wall's bend the sheet is stretched two ways at once: an outline that reaches it stays flat, and says so.
         cutOnFlat(server, {{"plane", "Top"}, {"circles", {{48, 0, 5}}}});
         const json told = call(server, "get_model");
         REQUIRE(told["errors"].size() == 1);
         CHECK(told["errors"][0].get<std::string>().find("round edge") != std::string::npos);
+    }
+    {
+        // The same on a collar round an opening, where the tube is narrower than the ring: more is lost bent than flat.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(-60, -60, 120, 120)}, {"circles", {{0, 0, 30}}}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+        REQUIRE(call(server, "edge_flange", {{"a", {30, 0}}, {"b", {30, 0}}, {"height", 10.0}, {"radius", r}})["model"]["errors"].empty());
+        const auto hole = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{-16, 16, 2}}}});
+        double sum = 0.0;
+        const int n = 600;
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                const double x = -18.0 + 4.0 * (i + 0.5) / n, y = 14.0 + 4.0 * (j + 0.5) / n;
+                sum += (x + 16) * (x + 16) + (y - 16) * (y - 16) <= 4.0 ? 1.0 / std::hypot(x, y) : 0.0;
+            }
+        }
+        CHECK(hole[1] > hole[0]);
+        CHECK(hole[1] == Catch::Approx(t * (30.0 - r - t / 2.0) * sum * 16.0 / n / n).epsilon(3e-3));
+        // All the way round: the top of the collar comes off in one cut.
+        const auto top = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{0, 0, 22}}}});
+        const double lip = 30.0 - allowance - (10.0 - (r + t));  // where the collar ends in the flat sheet
+        // (less what of the hole just made lay in it)
+        const double ring = t * (30.0 - r - t / 2.0) * 2.0 * pi * (22.0 - lip);
+        CHECK(top[1] < ring * 1.002);
+        CHECK(top[1] > (ring - hole[1]) * 0.998);
+        const json sound = call(server, "get_model");
+        CHECK(sound["errors"].empty());
+        CHECK(sound["solids"] == 1);
     }
 }
 
