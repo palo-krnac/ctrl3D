@@ -861,7 +861,6 @@
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Vo vnútornom rohu platne dostali obe steny medzeru a úkos 45°, aby sa dali vyrezať z jedného plechu.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Kde sa v rohu stretnú dva lemy, oba dostali úkos 45°, aby neležali na sebe.",
  "In an inner corner of the plate the gap is never less than the bend takes up.": "Vo vnútornom rohu platne nie je medzera nikdy menšia, ako zaberie ohyb.",
- "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Z vybranej hrany sa nedá nič ohnúť. Môže to byť rovná alebo oblá vonkajšia strana platne, hrana na jednom z koncov plechu kresleného z hrany alebo dlhá hrana voľného konca steny; nie otvor ani bok steny.",
  "This part is a plain solid, not a sheet yet. Turn %1 (%2 %3 thick) into a sheet, so that it can be bent and unfolded?": "Tento diel je obyčajné teleso, ešte nie plech. Spraviť z prvku %1 (hrúbka %2 %3) plech, aby sa dal ohýbať a rozvinúť?",
  "Click the edge of the sheet that is to be folded back.": "Klikni na hranu plechu, ktorá sa má zahnúť späť.",
  "Click the edge of the sheet where the wall is to stand.": "Klikni na hranu plechu, kde má stáť stena.",
@@ -915,5 +914,6 @@
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Prehnutie je posunuté do plechu, takže diel nie je širší, než bol plech. Inak sa prehnutie začína na hrane a diel je oň širší.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Dĺžka sa meria od zaobleného okraja prehnutia po jeho koniec. Medzera na konci spraví prehnutie kratšie než jeho hrana, záporná dlhšie. Prehnutia, ktoré sa stretnú v rohu, si ustúpia samy.",
  "Length by itself: the end comes back to the sheet": "Dĺžka sama: koniec sa vráti k plechu",
- "Length by itself": "Dĺžka sama"
+ "Length by itself": "Dĺžka sama",
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end or along a straight piece of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Z vybranej hrany sa nedá nič ohnúť. Môže to byť rovná alebo oblá vonkajšia strana platne, hrana na jednom z koncov alebo pozdĺž rovnej časti plechu kresleného z hrany alebo dlhá hrana voľného konca steny; nie otvor ani bok steny."
 }
