@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- A body unfolded on its own and the same body read back from a STEP file give the same drawing: of two faces of the sheet that are as large, the one to start from no longer hangs on the last digit of their areas (it did on a sheet standing at 45 degrees, where an opening cut at a slant then came out differently).
 - A cut that reaches into the bend of a wall set into the plate (its outer or inner face flush with the side) is drawn in the flat pattern as long as it really is there, from the body unfolded. Before, it was drawn as on the plate: a little too short.
 - A flat sheet that has to be unfolded from the bent body (a cut goes through it at a slant or through a bend) lies where its plate was drawn, like every other flat sheet. Before, on a plate whose side with the origin was the one bent up, it lay in the plane of the turned side: a cut drawn on it landed elsewhere in the flat pattern than in the bent part, and was larger there.
 - The outline of a sheet unfolded from the body no longer holds sides a micrometre or so long (left where two pieces met a hair apart); a laser program read such a side as a separate open cut.
