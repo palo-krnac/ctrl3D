@@ -1334,7 +1334,10 @@ struct Server::Impl {
             "the layers (at least 0.05), 'height' the length of the fold. Past 180 and up to 330 the sheet curls "
             "on round 'radius': a rolled edge when 'height' is 'radius' plus the thickness or less (nothing straight "
             "follows the curl), a teardrop hem when a straight part follows and comes back down towards the sheet; "
-            "such an edge must not reach the sheet again, and a round edge takes 180 degrees at most. "
+            "such an edge must not reach the sheet again; 'to_sheet' true makes a teardrop's straight end as long as "
+            "brings it back to the sheet, a tenth of a millimetre short of touching ('height' is then not needed). "
+            "Hems, teardrops and rolled edges go on round edges too (a rolled rim round a disc, a curled collar). "
+            "A hem added on the end of a hem and folded in (a double hem) opens that hem's gap as far as holds it. "
             "'position' material_inside also sets a hem or a rolled edge (any wall of 90 degrees or more) with its "
             "outside flush with the side; hems or rolled edges on the sides of an outer corner, and folds on the tops "
             "of the walls of a box, give way to each other with gaps by themselves (the same switch). "
@@ -1349,6 +1352,7 @@ struct Server::Impl {
                           {"angle", {{"type", "number"}}},
                           {"radius", {{"type", "number"}}},
                           {"down", {{"type", "boolean"}}},
+                          {"to_sheet", {{"type", "boolean"}}},
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
                           {"wall_side", {{"type", "integer"}}},
@@ -1372,7 +1376,13 @@ struct Server::Impl {
                     }
                     return args[key].get<std::array<double, 2>>();
                 };
-                std::map<std::string, double> params = {{geom::kParamHeight, requirePositive(args, "height")}};
+                // A teardrop hem that comes back to the sheet finds its own length.
+                const bool toSheet = args.contains("to_sheet") && args["to_sheet"].is_boolean() && args["to_sheet"].get<bool>();
+                std::map<std::string, double> params = {
+                    {geom::kParamHeight, toSheet && !args.contains("height") ? 0.0 : requirePositive(args, "height")}};
+                if (toSheet) {
+                    params[geom::kParamToSheet] = 1.0;
+                }
                 if (args.contains("parent") && args["parent"].is_number_integer()) {
                     const Feature& parent = requireFeature(args["parent"].get<FeatureId>());
                     if (parent.type != FeatureType::EdgeFlange) {
