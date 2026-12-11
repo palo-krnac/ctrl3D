@@ -464,6 +464,15 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             loaded.mesh = m_kernel.tessellate(built.shape, quality);
             loaded.volume = m_kernel.volume(built.shape);
             loaded.massGrams = core::massGrams(part.appearance(), loaded.volume);
+            // Faces coloured one by one in the part keep their colour in the assembly.
+            if (!part.faceColors().empty()) {
+                loaded.mesh.faceColor.resize(faceCount(loaded.mesh), 0);
+                for (const auto& [face, color] : part.faceColors()) {
+                    if (face >= 0 && static_cast<std::size_t>(face) < loaded.mesh.faceColor.size()) {
+                        loaded.mesh.faceColor[static_cast<std::size_t>(face)] = color;
+                    }
+                }
+            }
             // The part's material or colour, where a face has none of its own.
             const std::uint32_t partColor = core::displayColor(part.appearance());
             if (partColor != 0) {

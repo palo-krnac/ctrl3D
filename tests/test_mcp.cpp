@@ -1447,3 +1447,31 @@ TEST_CASE("sheet metal through the server: sheet that another piece only rests a
     std::filesystem::remove(own);
     std::filesystem::remove(body);
 }
+
+TEST_CASE("through the server the colour of a face goes with the face when a cut renumbers the faces") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 100, 60)}});
+    const json box = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 20.0}});
+    if (!box["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    call(server, "set_face_color", {{"faces", {0, 1}}, {"color", "#D03030"}});
+    call(server, "set_face_color", {{"faces", {2, 3}}, {"color", "#3060D0"}});
+    const json before = call(server, "set_face_color", {{"faces", {4, 5}}, {"color", "#30B050"}})["faceColors"];
+    const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50, 30, 10}}}});
+    call(server, "cut", {{"sketch", hole["id"]}, {"depth", 30.0}, {"through", true}});
+    const json after = call(server, "get_document")["faceColors"];
+    // Six faces still, two of each colour; the body now has a seventh, the wall of the hole, with none.
+    REQUIRE(after.size() == 6);
+    std::map<std::string, int> count;
+    for (const json& one : after) {
+        ++count[one["color"].get<std::string>()];
+    }
+    CHECK(count["#D03030"] == 2);
+    CHECK(count["#3060D0"] == 2);
+    CHECK(count["#30B050"] == 2);
+    // The cut taken back, each colour is on the face it was given to.
+    call(server, "undo");
+    call(server, "undo");
+    CHECK(call(server, "get_document")["faceColors"] == before);
+}

@@ -1020,3 +1020,23 @@ TEST_CASE("coupled joints follow their driver: gears, a screw, and a chain of th
     CHECK(assembly.joints()[0].driver == 0);
     CHECK(assembly.joints()[1].driver == second);
 }
+
+TEST_CASE("a face coloured in the part keeps its colour in the assembly") {
+    TriangleKernel kernel;
+    geom::AssemblyBuilder builder(kernel, [&](const std::string&, Document& out, std::string&) {
+        out = simplePart("");
+        out.setFaceColors({{0, 0xFF2F80ED}});
+        return true;
+    });
+    Document assembly(DocumentType::Assembly, "Assembly1");
+    assembly.addComponent(componentAt("/p/plate.ctrl3d", 0, 0, 0));
+    Component red = componentAt("/p/plate.ctrl3d", 100, 0, 0);
+    red.color = 0xFFFF0000;
+    assembly.addComponent(red);
+    const geom::AssemblyResult result = builder.build(assembly);
+    CHECK(result.errors.empty());
+    REQUIRE(result.mesh.faceColor.size() == 2);
+    CHECK(result.mesh.faceColor[0] == 0xFF2F80ED);
+    // A colour set on the component itself still wins.
+    CHECK(result.mesh.faceColor[1] == 0xFFFF0000);
+}
