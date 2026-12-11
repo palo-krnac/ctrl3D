@@ -806,7 +806,6 @@
  "Cuts that could not be laid out flat: %1": "Nem teríthető kivágások: %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Ehhez lemez kell: előbb készítse el az Alapperemmel, egy lemez zárt körvonalából vagy vonalláncból, az éléről nézett lemezből.",
  "Gap between the layers:": "Hézag a rétegek között:",
- "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "A hossz a visszahajtás lekerekített szélétől a végéig mérendő. A végen lévő hézag a visszahajtást az élénél rövidebbé teszi, a negatív hosszabbá.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "A magasság kívül mérendő, annak távolabbi lapjától, amin a fal áll, a fal végéig. A végen lévő hézag a falat az élénél keskenyebbé teszi; a negatív hézag meghosszabbítja, hogy a sarok zárható legyen.",
  "Sketched Bend": "Hajlítás vonal mentén",
  "Bends a plate along a line: draw one straight line across the plate on its face, then click here.": "Vonal mentén meghajlítja a lemezt: rajzoljon a lemez lapjára egy egyenes vonalat a lemezen keresztül, majd kattintson ide.",
@@ -907,5 +906,13 @@
  "Bar of view buttons:": "Nézetsáv:",
  "At the top": "Felül",
  "At the bottom": "Alul",
- "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Elrejtve a nézetek a Ctrl+1–Ctrl+7 billentyűkön és a nézetkockán maradnak."
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Elrejtve a nézetek a Ctrl+1–Ctrl+7 billentyűkön és a nézetkockán maradnak.",
+ "Inside radius:": "Belső sugár:",
+ "Outside flush with the edge": "A külseje egy síkban az éllel",
+ "Open hem: folded flat, with a gap": "Nyitott visszahajtás: laposra hajtva, hézaggal",
+ "Teardrop hem: round fold, the end comes back to the sheet": "Csepp alakú visszahajtás: kerek hajtás, a vége visszatér a lemezhez",
+ "Rolled edge: the edge only curls": "Peremezett él: az él csak felgöndörödik",
+ "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "A visszahajtás beljebb kerül a lemezbe, így az alkatrész nem szélesebb, mint a lemez volt. Különben a visszahajtás az élnél kezdődik, és az alkatrész ennyivel szélesebb.",
+ "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "A hossz a visszahajtás lekerekített szélétől a végéig mérendő. A végen lévő hézag a visszahajtást az élénél rövidebbé teszi, a negatív hosszabbá. A sarokban találkozó visszahajtások maguktól kitérnek egymás elől.",
+ "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Kerek élre csak nyitott visszahajtás kerülhet: a csepp alakú visszahajtáshoz vagy a peremezett élhez egyenes él kell."
 }
