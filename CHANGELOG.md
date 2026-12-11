@@ -5,6 +5,9 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Plechy: výrez z rozvinu aj cez ohyb.** Obrys nakreslený na rozvine cez ohyb steny sa na ohnutom diele vyreže celý: v platni, okolo ohybu aj v stene. Predtým ostal len v rozvine.
+- **Panel Parametre už neodtláča model.** Pri prvku s dlhými parametrami (stena plechu) sa ľavý stĺpec rozšíril takmer na dvojnásobok. Teraz ostáva rovnako široký: dlhé popisy idú nad svoje pole, panel si vezme výšku podľa počtu riadkov a pri nedostatku miesta sa posúva.
+- **Strom:** prvok, ktorý pracuje na telese (výrez, stena, zaoblenie), sa nedá presunúť pred prvok, ktorý teleso vytvára.
 - **Farba jednotlivých plôch.** Vyber plochy (Shift pridáva ďalšie) a klikni na Materiál: program sa spýta, či zafarbiť vybrané plochy, zrušiť ich farbu, alebo nastaviť celý diel. Farby plôch sa ukladajú do súboru a dajú sa vrátiť späť. Cez MCP `set_face_color`.
 - **Lišta pohľadov v nastaveniach.** Nastavenia → Zobrazenie → Lišta pohľadov: hore, dole alebo skrytá (pohľady ostávajú na Ctrl+1 až Ctrl+7 a na kocke). Kocka pohľadov v hornom rohu stojí až celkom hore; zelená fajka sa jej vtedy uhne.
 - **Kocka pohľadov: roh v nastaveniach.** V Nastaveniach → Zobrazenie sa dá zvoliť, v ktorom rohu kocka stojí (vľavo dole, vpravo dole, vľavo hore, vpravo hore), alebo ju skryť.
