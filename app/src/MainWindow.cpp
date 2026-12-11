@@ -2209,6 +2209,13 @@ void MainWindow::rebuildModel(bool fit) {
                                                : m_kernel->tessellate(m_shape, m_settings.meshQuality());
     // The part's material or colour, on every face that has no colour of its
     // own (imported parts keep theirs).
+    {
+        // Colours of single faces go with their faces when a change renumbers them.
+        std::map<int, std::uint32_t> colours = m_document.faceColors();
+        if (ctrl3d::geom::followFaceColors(mesh, m_faceColours, colours)) {
+            m_document.setFaceColors(colours);
+        }
+    }
     // Faces coloured one by one keep their colour over the part's.
     for (const auto& [face, color] : m_document.faceColors()) {
         if (face >= 0 && !mesh.triangleFace.empty() &&
@@ -2315,6 +2322,9 @@ void MainWindow::updateSketchView() {
             }
             for (const auto& rip : drawing->rips) {
                 lines.lines.push_back({rip[0], rip[1], false});  // a cut, drawn solid
+            }
+            for (const auto& cut : drawing->formCuts) {
+                lines.lines.push_back({cut[0], cut[1], false});
             }
             // Where shapes are pressed into the sheet.
             for (const ctrl3d::core::Loop& loop : drawing->forms) {
@@ -5266,7 +5276,9 @@ void MainWindow::exportStep() {
     if (path.isEmpty()) {
         return;
     }
-    const bool ok = m_kernel->exportStep(m_shape, path.toStdString());
+    // With the colour of the part and of the faces coloured one by one.
+    const bool ok = m_kernel->exportStep(m_shape, path.toStdString(), ctrl3d::core::displayColor(m_document.appearance()),
+                                         m_document.faceColors());
     statusBar()->showMessage(ok ? tr("Saved: %1").arg(path) : tr("Export failed: %1").arg(path),
                              5000);
 }

@@ -1,7 +1,10 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 
 #include <cmath>
@@ -175,4 +178,45 @@ TEST_CASE("a build with a cache gives the same body as a build from nothing") {
     other.addFeature(core::FeatureType::Extrude, "", {{"sketch", static_cast<double>(block)}, {"depth", 10.0}});
     CHECK(same(other) == Catch::Approx(1000.0));
     CHECK(same(doc) == Catch::Approx(whole - 4 * pocket - 80.0 * 4.0 * 5.0));
+}
+
+TEST_CASE("the colour of a face goes with the face when the faces are renumbered") {
+    using ctrl3d::geom::FaceColorTrack;
+    using ctrl3d::geom::Mesh;
+    // Three flat faces, each a square of two triangles: two in the plane z = 0, apart; one in x = 0.
+    const auto meshOf = [](const std::array<std::uint32_t, 3>& ids) {
+        Mesh mesh;
+        const auto square = [&](std::uint32_t id, const std::array<float, 3>& o, const std::array<float, 3>& u, const std::array<float, 3>& v) {
+            const std::uint32_t base = static_cast<std::uint32_t>(mesh.positions.size() / 3);
+            for (const auto& corner : {std::array<float, 2>{0, 0}, std::array<float, 2>{1, 0}, std::array<float, 2>{1, 1}, std::array<float, 2>{0, 1}}) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    mesh.positions.push_back(o[k] + u[k] * corner[0] + v[k] * corner[1]);
+                }
+            }
+            for (const std::uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) {
+                mesh.indices.push_back(base + i);
+            }
+            mesh.triangleFace.push_back(id);
+            mesh.triangleFace.push_back(id);
+        };
+        square(ids[0], {0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        square(ids[1], {5, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        square(ids[2], {0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        return mesh;
+    };
+    FaceColorTrack track;
+    std::map<int, std::uint32_t> colours = {{0, 0xFFFF0000}, {2, 0xFF00FF00}};
+    // Seen for the first time: they are where their numbers say.
+    CHECK(!ctrl3d::geom::followFaceColors(meshOf({0, 1, 2}), track, colours));
+    // The same faces numbered another way round: the colours go with the faces.
+    CHECK(ctrl3d::geom::followFaceColors(meshOf({2, 0, 1}), track, colours));
+    REQUIRE(colours.size() == 2);
+    CHECK(colours.at(2) == 0xFFFF0000);
+    CHECK(colours.at(1) == 0xFF00FF00);
+    // Nothing moved: nothing changes.
+    CHECK(!ctrl3d::geom::followFaceColors(meshOf({2, 0, 1}), track, colours));
+    // A colour set since is taken as it is, even though the faces were renumbered with it.
+    colours[0] = 0xFF0000FF;
+    CHECK(!ctrl3d::geom::followFaceColors(meshOf({0, 1, 2}), track, colours));
+    CHECK(colours.at(0) == 0xFF0000FF);
 }

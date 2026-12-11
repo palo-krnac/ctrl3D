@@ -75,6 +75,9 @@ private:
     void refreshTree();
     void refreshIcons();
     void rebuildModel(bool fit);
+    // Where each coloured face lay when it was last seen: by that it is found again after a
+    // change of the model has renumbered the faces.
+    ctrl3d::geom::FaceColorTrack m_faceColours;
     // The part's sheet laid flat (of its base flange, or of its body
     // unfolded), worked out once after every rebuild, when first asked for.
     const std::optional<ctrl3d::geom::FlatSheet>& flatSheet();
