@@ -5,6 +5,9 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- A cut that reaches into the bend of a wall set into the plate (its outer or inner face flush with the side) is drawn in the flat pattern as long as it really is there, from the body unfolded. Before, it was drawn as on the plate: a little too short.
+- A flat sheet that has to be unfolded from the bent body (a cut goes through it at a slant or through a bend) lies where its plate was drawn, like every other flat sheet. Before, on a plate whose side with the origin was the one bent up, it lay in the plane of the turned side: a cut drawn on it landed elsewhere in the flat pattern than in the bent part, and was larger there.
+- The outline of a sheet unfolded from the body no longer holds sides a micrometre or so long (left where two pieces met a hair apart); a laser program read such a side as a separate open cut.
 - Colours of single faces go with their faces through the server too (an agent's edits no longer leave a colour on another face), and a part's coloured faces show in assemblies.
 - A cut drawn on the flat sheet is made on a wall that stands on a round edge too (a rim round a disc, a collar round an opening, a wall along an arc): a hole, a window or a notch from the rim lands where it lies round the edge and up the wall. Only an outline that reaches into the round bend of such a wall, or lies on one that leans, still stays in the flat pattern, and says so.
 - A wall that digs into the sheet even by a few hundredths of a cubic millimetre is told ("the wall runs into the sheet"); before, so small a collision passed unnoticed on a large part.

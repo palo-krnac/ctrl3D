@@ -67,6 +67,8 @@ struct SheetUnfold {
     core::FlatDrawing drawing;
     core::SketchFrame frame;
     double thickness = 0.0;
+    // How the piece of the sheet under the point asked about was moved to lie in the flat sheet.
+    std::optional<core::Transform> marked;
 };
 
 // The single interface to the geometry kernel. Nothing outside this layer
@@ -214,8 +216,11 @@ public:
     // 'kFactor' places the neutral layer. Nothing, with 'reason', when the
     // body is not such a sheet. With 'flatToo' a plate without any bend is
     // taken as it lies (its largest face, with everything cut through it).
+    // 'markAt' (a point of a flat face of the sheet and the normal out of it there) asks how
+    // that piece of the sheet was moved: 'marked' of the answer says.
     virtual std::optional<SheetUnfold> unfoldSheet(const Shape& /*shape*/, double /*kFactor*/, std::string& reason,
-                                                   bool /*flatToo*/ = false) {
+                                                   bool /*flatToo*/ = false,
+                                                   const std::array<std::array<double, 3>, 2>* /*markAt*/ = nullptr) {
         reason = "unfolding a body needs the exact geometry kernel";
         return std::nullopt;
     }

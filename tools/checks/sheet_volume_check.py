@@ -34,18 +34,20 @@ def dxf_area(path):
             cx,cy,r=float(d['10'][0]),float(d['20'][0]),float(d['40'][0]); a0,a1=float(d['50'][0]),float(d['51'][0])
             if a1<=a0: a1+=360
             k=max(2,int((a1-a0)/3)); segs.append([(cx+r*math.cos(math.radians(a0+(a1-a0)*j/k)),cy+r*math.sin(math.radians(a0+(a1-a0)*j/k))) for j in range(k+1)])
-    key=lambda p:(round(p[0],3),round(p[1],3))
+    # Ends meet when they are nearer than a micrometre and a half (the file has six decimals;
+    # rounded keys would part two ends that lie on either side of a rounding step).
+    same=lambda p,q:abs(p[0]-q[0])<1.5e-3 and abs(p[1]-q[1])<1.5e-3
     loops=[]; openc=0; used=[False]*len(segs)
     for s in range(len(segs)):
         if used[s]: continue
         used[s]=True; chain=list(segs[s]); grown=True
-        while grown and key(chain[0])!=key(chain[-1]):
+        while grown and not (len(chain)>2 and same(chain[0],chain[-1])):
             grown=False
             for j in range(len(segs)):
                 if used[j]: continue
-                if key(segs[j][0])==key(chain[-1]): chain+=segs[j][1:]; used[j]=True; grown=True; break
-                if key(segs[j][-1])==key(chain[-1]): chain+=segs[j][-2::-1]; used[j]=True; grown=True; break
-        if key(chain[0])==key(chain[-1]) and len(chain)>3:
+                if same(segs[j][0],chain[-1]): chain+=segs[j][1:]; used[j]=True; grown=True; break
+                if same(segs[j][-1],chain[-1]): chain+=segs[j][-2::-1]; used[j]=True; grown=True; break
+        if same(chain[0],chain[-1]) and len(chain)>3:
             a=0.0
             for q in range(len(chain)-1): a+=chain[q][0]*chain[q+1][1]-chain[q+1][0]*chain[q][1]
             loops.append(abs(a)/2)

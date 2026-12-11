@@ -21,6 +21,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <gp_Trsf.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
@@ -1297,8 +1298,8 @@ public:
         }
     }
 
-    std::optional<SheetUnfold> unfoldSheet(const Shape& shape, double kFactor, std::string& reason,
-                                           bool flatToo) override {
+    std::optional<SheetUnfold> unfoldSheet(const Shape& shape, double kFactor, std::string& reason, bool flatToo,
+                                           const std::array<std::array<double, 3>, 2>* markAt) override {
         const auto refuse = [&](const char* why) -> std::optional<SheetUnfold> {
             reason = why;
             return std::nullopt;
@@ -1477,6 +1478,7 @@ public:
             }
             std::vector<TopoDS_Shape> pieces;
             std::vector<bool> backed(infos.size(), false);  // the other face of a piece, already laid with it
+            std::vector<bool> seenFirst;  // what the first walk reached
             // A second walk goes over the other skin of the sheet, for what the first cannot reach:
             // a wall whose face on this side lies against another piece and is no face of the body.
             bool second = false;
@@ -1969,6 +1971,7 @@ public:
                         BRepGProp::LinearProperties(infos[i].face, round);
                         left = round.Mass() > 1e-9 && 2.0 * infos[i].area / round.Mass() > 1.5 * thickness;
                     }
+                    seenFirst = seen;
                     if (left) {
                         second = true;
                         gp_Trsf lift;
@@ -1981,6 +1984,51 @@ public:
                         second = false;
                         walkFrom = 0;
                     }
+                }
+            }
+            if (markAt != nullptr && base != 0 && thickness > 0.0) {
+                // The piece under the point asked about: its face there, or the other face of the
+                // same piece, whichever the unfolding went over, and how that was moved. (What the
+                // second walk laid was lifted into the plane besides.)
+                const gp_Vec outward((*markAt)[1][0], (*markAt)[1][1], (*markAt)[1][2]);
+                if (seenFirst.empty()) {
+                    seenFirst = seen;
+                }
+                for (int side = 0; side < 2 && outward.Magnitude() > 1e-9 && !unfolded.marked; ++side) {
+                    const gp_Vec looks = outward.Normalized() * (side == 0 ? 1.0 : -1.0);
+                    const gp_Pnt wanted =
+                        gp_Pnt((*markAt)[0][0], (*markAt)[0][1], (*markAt)[0][2])
+                            .Translated(outward.Normalized() * (side == 0 ? 0.0 : -thickness));
+                    std::size_t named = 0;
+                    double nearest = 0.0;
+                    for (std::size_t i = 1; i < infos.size(); ++i) {
+                        const Info& info = infos[i];
+                        if (!info.flat || !seen[i] || gp_Vec(info.normal).Dot(looks) < 1.0 - 1e-7 ||
+                            std::abs(gp_Vec(info.point, wanted).Dot(gp_Vec(info.normal))) > 1e-4) {
+                            continue;
+                        }
+                        BRepExtrema_DistShapeShape apart(BRepBuilderAPI_MakeVertex(wanted).Vertex(), info.face);
+                        if (apart.IsDone() && (named == 0 || apart.Value() < nearest)) {
+                            named = i;
+                            nearest = apart.Value();
+                        }
+                    }
+                    if (named == 0) {
+                        continue;
+                    }
+                    gp_Trsf moved = placed[named];
+                    if (!seenFirst[named]) {
+                        gp_Trsf drop;
+                        drop.SetTranslation(gp_Vec(startNormal) * -thickness);
+                        moved = drop * moved;
+                    }
+                    core::Transform how;
+                    for (int row = 0; row < 3; ++row) {
+                        for (int column = 0; column < 4; ++column) {
+                            how.m[static_cast<std::size_t>(row * 4 + column)] = moved.Value(row + 1, column + 1);
+                        }
+                    }
+                    unfolded.marked = how;
                 }
             }
             if (bendLines.empty() && !(flatToo && base != 0 && thickness > 0.0)) {
@@ -2335,6 +2383,24 @@ public:
                         continue;
                     }
                     unfolded.drawing.outlines.push_back(loop);
+                }
+            }
+            // A straight piece a few micrometres long (left where two laid pieces were joined a
+            // hair apart) is no side of the sheet: its ends are one point.
+            for (core::Loop& loop : unfolded.drawing.outlines) {
+                for (std::size_t i = 0; !loop.isCircle && loop.points.size() > 3 && i < loop.points.size();) {
+                    const std::size_t count = loop.points.size();
+                    const std::size_t next = (i + 1) % count;
+                    const bool straight = loop.edges.size() != count || !loop.edges[i].isArc;
+                    if (!straight || std::hypot(loop.points[next].x - loop.points[i].x,
+                                                loop.points[next].y - loop.points[i].y) >= 5e-3) {
+                        ++i;
+                        continue;
+                    }
+                    if (loop.edges.size() == count) {
+                        loop.edges.erase(loop.edges.begin() + static_cast<std::ptrdiff_t>(i));
+                    }
+                    loop.points.erase(loop.points.begin() + static_cast<std::ptrdiff_t>(next == 0 ? i : next));
                 }
             }
             if (unfolded.drawing.outlines.front().points.size() < 3) {
