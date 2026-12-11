@@ -211,7 +211,7 @@ Rozvinutá dĺžka sa počíta z rovných úsekov a z dĺžky ohybu `uhol × (po
 
 Otvory zopakované poľom alebo zrkadlením sa prenesú tiež, každá kópia na svoje miesto. Výrez cez všetko, ktorý prejde viacerými rovnými časťami plechu (obe ramená U), je v rozvine na každej z nich. Výrezy, ktoré sa dotýkajú alebo prekrývajú, sú v rozvine jeden otvor.
 
-Obmedzenia: otvor, ktorý zasahuje do ohybu alebo prechádza plochou šikmo (aj stenou naklonenou nad platňu), program berie z rozvinutia samotného telesa; keď sa teleso rozvinúť nedá, oznámi počet vynechaných výrezov. Časť telesa, ktorá nie je plech (výstupok vedľa plechu), v rozvine nie je a program to povie. Pri rozvinutí telesa (aj dielu zo STEP) sa plech, o ktorý sa iný kus len opiera (koniec lemu o stenu, jazýček za susednou stenou), berie celý. Ďalšie lemy na hranách sa zatiaľ pridať nedajú.
+Obmedzenia: otvor, ktorý zasahuje do ohybu alebo prechádza plochou šikmo (aj stenou naklonenou nad platňu), program berie z rozvinutia samotného telesa (rozvin aj vtedy leží tam, kde bola nakreslená platňa, takže výrez nakreslený na ňom je v ohnutom diele na tom istom mieste); keď sa teleso rozvinúť nedá, oznámi počet vynechaných výrezov. Časť telesa, ktorá nie je plech (výstupok vedľa plechu), v rozvine nie je a program to povie. Pri rozvinutí telesa (aj dielu zo STEP) sa plech, o ktorý sa iný kus len opiera (koniec lemu o stenu, jazýček za susednou stenou), berie celý. Ďalšie lemy na hranách sa zatiaľ pridať nedajú.
 
 ## Zvárance
 

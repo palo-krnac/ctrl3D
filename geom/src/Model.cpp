@@ -1984,6 +1984,41 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
             };
             std::vector<bool> placed(loops.size(), false);
             std::vector<bool> crossesWall(loops.size(), false);
+            // Where a wall is set into the plate, the strip of the plate along that side is the
+            // wall's bend: a cut that reaches into it is not a hole in the flat plate as drawn, and
+            // only the body shows what it takes.
+            const auto reachesSetInBend = [&](const core::Loop& onPlate) {
+                bool inBend = false;
+                const std::vector<core::Point2> corners = core::outline(onPlate);
+                for (const Flange::Taken& strip : flange.taken) {
+                    const core::Loop* side = strip.inset > 1e-9 ? loopAt(flange.plate, strip.profile) : nullptr;
+                    if (side == nullptr || side->isCircle || strip.index >= side->points.size()) {
+                        continue;
+                    }
+                    const core::Point2& from = side->points[strip.index];
+                    const core::Point2& to = side->points[(strip.index + 1) % side->points.size()];
+                    const double length = std::hypot(to.x - from.x, to.y - from.y);
+                    if (length < 1e-9) {
+                        continue;
+                    }
+                    const core::Point2 along{(to.x - from.x) / length, (to.y - from.y) / length};
+                    const core::Point2 out = core::plateEdgeOutward(*side, strip.index);
+                    for (std::size_t k = 0; k < corners.size() && !inBend; ++k) {
+                        const core::Point2& a = corners[k];
+                        const core::Point2& b = corners[(k + 1) % corners.size()];
+                        const int steps = std::clamp(
+                            static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) / (strip.inset / 2.0)) + 1, 1, 2000);
+                        for (int step = 0; step < steps && !inBend; ++step) {
+                            const core::Point2 at{a.x + (b.x - a.x) * step / steps, a.y + (b.y - a.y) * step / steps};
+                            const double run = (at.x - from.x) * along.x + (at.y - from.y) * along.y;
+                            const double deep = -((at.x - from.x) * out.x + (at.y - from.y) * out.y);
+                            inBend = run > strip.start + 1e-6 && run < length - strip.end - 1e-6 && deep > -1e-6 &&
+                                     deep < strip.inset - 1e-6;
+                        }
+                    }
+                }
+                return inBend;
+            };
             if (!flange.section) {
                 // A plate: only a cut square to it goes through it. On a
                 // bent plate that is the flat part the cut was made on: its
@@ -2016,6 +2051,10 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                                 }
                             }
                             if (overWall) {
+                                continue;
+                            }
+                            if (reachesSetInBend(moved)) {
+                                crossesWall[i] = true;
                                 continue;
                             }
                             flat.push_back(moved);
@@ -2089,7 +2128,10 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                                 }
                                 some = some || onPart(p);
                             }
-                            if (fits) {
+                            const bool inBend = fits && reachesSetInBend(carried(loops[i], place));
+                            if (fits && inBend) {
+                                crossesWall[i] = true;
+                            } else if (fits) {
                                 flat.push_back(carried(loops[i], place));
                                 placed[i] = true;
                             } else if (through && some) {
@@ -2802,9 +2844,96 @@ std::optional<core::Document> withRepeatedWallsOnly(const core::Document& docume
     return whole;
 }
 
+// A flat part of a bent plate to unfold its body from, so that the flat sheet lies where the
+// plate was drawn: a point of the plate's upper face there and the normal out of it, as the
+// bends have carried them, and how they were carried.
+struct PlateStart {
+    std::array<std::array<double, 3>, 2> at{};
+    core::Transform carried;
+};
+std::optional<PlateStart> plateStart(const Flange& flange) {
+    if (flange.section || flange.plate.empty() || flange.plate.front().outer.isCircle ||
+        flange.plate.front().outer.points.size() < 3) {
+        return std::nullopt;
+    }
+    const std::vector<core::Point2>& outline = flange.plate.front().outer.points;
+    double left = outline.front().x, right = left, low = outline.front().y, high = low;
+    for (const core::Point2& p : outline) {
+        left = std::min(left, p.x);
+        right = std::max(right, p.x);
+        low = std::min(low, p.y);
+        high = std::max(high, p.y);
+    }
+    const auto inside = [&](const core::Point2& p) {
+        bool in = false;
+        for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
+            if ((outline[i].y > p.y) != (outline[j].y > p.y) &&
+                p.x < (outline[j].x - outline[i].x) * (p.y - outline[i].y) / (outline[j].y - outline[i].y) +
+                          outline[i].x) {
+                in = !in;
+            }
+        }
+        return in;
+    };
+    // The point that lies farthest from every bend, among those of a grid over the plate.
+    std::optional<core::Point2> best;
+    double clear = 0.0;
+    const int steps = 24;
+    for (int i = 0; i < steps; ++i) {
+        for (int j = 0; j < steps; ++j) {
+            const core::Point2 p{left + (right - left) * (i + 0.5) / steps, low + (high - low) * (j + 0.5) / steps};
+            if (!inside(p)) {
+                continue;
+            }
+            double room = std::hypot(right - left, high - low);
+            for (const Flange::Bend& bend : flange.bends) {
+                const double across = (p.x - bend.at.x) * bend.towards.x + (p.y - bend.at.y) * bend.towards.y;
+                room = std::min(room, std::abs(across) - bend.half);
+            }
+            if (room > clear + 1e-9) {
+                clear = room;
+                best = p;
+            }
+        }
+    }
+    const auto carried = best ? carriedBy(flange, *best, flange.bends.size()) : std::nullopt;
+    if (!carried) {
+        return std::nullopt;
+    }
+    PlateStart start;
+    start.carried = *carried;
+    const std::array<double, 3> on = add3(flange.frame.point(*best), flange.frame.normal, flange.to);
+    const std::array<double, 3> above = add3(on, flange.frame.normal, 1.0);
+    start.at[0] = carried->apply(on);
+    const std::array<double, 3> tip = carried->apply(above);
+    start.at[1] = {tip[0] - start.at[0][0], tip[1] - start.at[0][1], tip[2] - start.at[0][2]};
+    return start;
+}
+
+// The frame of a body's unfolding, moved so that the sheet lies where its plate was drawn: the
+// piece under the mark goes back to where it lay in the flat plate, and the rest with it.
+void layWherePlateWas(SheetUnfold& unfolded, const PlateStart& start) {
+    if (!unfolded.marked) {
+        return;
+    }
+    const core::Transform back = start.carried.inverse() * unfolded.marked->inverse();
+    if (alike(back, core::Transform{})) {
+        return;
+    }
+    const core::SketchFrame& lies = unfolded.frame;
+    const std::array<double, 3> origin = back.apply(lies.origin);
+    const std::array<double, 3> alongX = back.apply(add3(lies.origin, lies.x, 1.0));
+    const std::array<double, 3> alongY = back.apply(add3(lies.origin, lies.y, 1.0));
+    if (const auto moved = core::makeFrame(origin, {alongX[0] - origin[0], alongX[1] - origin[1], alongX[2] - origin[2]},
+                                           {alongY[0] - origin[0], alongY[1] - origin[1], alongY[2] - origin[2]})) {
+        unfolded.frame = *moved;
+    }
+}
+
 }  // namespace
 
-std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor, bool& partial);
+std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor, bool& partial,
+                                const PlateStart* start = nullptr);
 Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Feature& feature, const Flange& flange,
                   const Shape& body, int& lost, const core::Transform* copy = nullptr);
 Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt);
@@ -4339,10 +4468,14 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                     }
                 }
                 if (missed > 0) {
-                    // Cuts the plate's own unfolding cannot follow: unfold the bent body instead.
+                    // Cuts the plate's own unfolding cannot follow: unfold the bent body instead,
+                    // from a flat part of the plate, and lay the sheet where the plate was drawn
+                    // (what is drawn on the flat sheet is drawn there).
                     bool partial = false;
+                    const std::optional<PlateStart> start = plateStart(*flange);
                     if (const auto whole = flatOfBody(kernel, bentForUnfolding(kernel, document, feature.id, result.shape),
-                                                      param(*flange->feature, kParamKFactor, 0.44), partial)) {
+                                                      param(*flange->feature, kParamKFactor, 0.44), partial,
+                                                      start ? &*start : nullptr)) {
                         result.shape = *whole;
                         if (partial) {
                             fail("a part of the body is not in the flat pattern: it is not sheet of this thickness, or it "
@@ -5063,10 +5196,14 @@ bool unfoldingHolds(Kernel& kernel, const Shape& bent, const core::FlatDrawing& 
     return flat < whole - inBends + slack;
 }
 
-std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor, bool& partial) {
+std::optional<Shape> flatOfBody(Kernel& kernel, const Shape& bent, double kFactor, bool& partial,
+                                const PlateStart* start) {
     std::string reason;
     partial = false;
-    const auto unfolded = kernel.unfoldSheet(bent, kFactor, reason);
+    auto unfolded = kernel.unfoldSheet(bent, kFactor, reason, false, start != nullptr ? &start->at : nullptr);
+    if (unfolded && start != nullptr) {
+        layWherePlateWas(*unfolded, *start);
+    }
     if (!unfolded || unfolded->drawing.overlapping || unfolded->drawing.outlines.empty()) {
         return std::nullopt;
     }
@@ -6657,9 +6794,21 @@ std::optional<core::SketchFrame> flatPatternFrame(const core::Document& document
     return std::nullopt;
 }
 
+namespace {
+std::optional<core::FlatDrawing> drawingOfSheet(const core::Document& document, std::string* error,
+                                                std::optional<PlateStart>* start);
+}
+
 std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, std::string* error) {
+    return drawingOfSheet(document, error, nullptr);
+}
+
+namespace {
+// The flat drawing of the sheet; 'start' receives a flat part of its plate to unfold the body from.
+std::optional<core::FlatDrawing> drawingOfSheet(const core::Document& document, std::string* error,
+                                                std::optional<PlateStart>* start) {
     if (const auto whole = withRepeatedWalls(document)) {
-        return flatPatternOf(*whole, error);
+        return drawingOfSheet(*whole, error, start);
     }
     const auto refuse = [&](const std::string& reason) -> std::optional<core::FlatDrawing> {
         if (error != nullptr) {
@@ -6818,6 +6967,9 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
                     drawing.overlapping = drawing.overlapping || (before * after < 0.0 && std::abs(after) > 1e-9);
                 }
             }
+            if (start != nullptr) {
+                *start = plateStart(made);
+            }
             return drawing;
         }
         core::SheetParams sheet;
@@ -6878,6 +7030,7 @@ std::optional<core::FlatDrawing> flatPatternOf(const core::Document& document, s
     }
     return refuse("the part has no base flange");
 }
+}  // namespace
 
 namespace {
 std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& document, std::string* error, bool fromBody);
@@ -7020,7 +7173,8 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
         withoutGussets(bent);
         return buildModel(kernel, bent).shape;
     };
-    if (auto drawing = flatPatternOf(document, &reason)) {
+    std::optional<PlateStart> start;
+    if (auto drawing = drawingOfSheet(document, &reason, &start)) {
         const auto frame = flatPatternFrame(document);
         FlatSheet sheet;
         sheet.drawing = std::move(*drawing);
@@ -7039,8 +7193,14 @@ std::optional<FlatSheet> sheetAsBent(Kernel& kernel, const core::Document& docum
             std::string why;
             const Shape bent = bentBody();
             // A plate without bends is its own flat sheet: its face, with every hole in it.
-            const auto unfolded = bent.isNull() ? std::nullopt
-                                                : kernel.unfoldSheet(bent, kFactor, why, sheet.drawing.bendLines.empty());
+            // From a flat part of the plate, and laid where the plate was drawn: what is drawn on
+            // the flat sheet, and the slits and pressed shapes of the plate, keep their place.
+            auto unfolded = bent.isNull() ? std::nullopt
+                                          : kernel.unfoldSheet(bent, kFactor, why, sheet.drawing.bendLines.empty(),
+                                                               start ? &start->at : nullptr);
+            if (unfolded && start) {
+                layWherePlateWas(*unfolded, *start);
+            }
             // The body unfolded must have its bends where the sheet's own lay-out has them. It does
             // not where two pieces of the sheet touch and became one in the body (two mitred lips
             // meeting in a corner): then the body is not to be trusted, and the cuts stay missed.

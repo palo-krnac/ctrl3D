@@ -1058,6 +1058,61 @@ json both(const json& a, const json& b) {
 }
 }  // namespace
 
+TEST_CASE("sheet metal through the server: a cut into the bend of a wall set into the plate is taken from the body") {
+    // A wall with its outer face flush with the side: the last radius + thickness of the plate
+    // are its bend. A cut that stays clear of that strip is a hole in the flat plate as drawn;
+    // one that reaches into it is longer in the flat sheet, which only the body unfolded shows.
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_setin_test.dxf").string();
+    for (const bool reaches : {false, true}) {
+        Server server;
+        const double t = 2.0, r = 2.0;
+        const json plate = plateOf(server, t);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        REQUIRE(call(server, "edge_flange",
+                     {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 20.0}, {"radius", r}, {"position", "material_inside"}})["model"]["errors"]
+                    .empty());
+        const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(reaches ? 88 : 84, 20, 10, 10)}});
+        REQUIRE(call(server, "cut", {{"sketch", hole["id"]}, {"depth", 5.0}, {"through", true}})["model"]["errors"].empty());
+        const double bent = call(server, "get_model")["volume"].get<double>();
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CHECK(written["fromBody"].get<bool>() == reaches);
+        CHECK(written["missedCuts"] == 0);
+        // The flat sheet has the volume of the bent part, less what a bend's middle is longer by.
+        const double flat = flatVolume(server);
+        CHECK(flat == Catch::Approx(bent).epsilon(0.01));
+        CHECK(call(server, "get_model")["errors"].empty());
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("sheet metal through the server: the flat sheet unfolded from the body lies where the plate was drawn") {
+    // A plate bent along a slanted line, the side with the origin turned up; then a cut made
+    // straight down through the turned-up side, which the sheet's own lay-out cannot follow: the
+    // flat sheet is the body unfolded. It lies where the plate was drawn all the same, so a cut
+    // drawn on it takes out what was drawn, flat and bent.
+    Server server;
+    const double t = 3.0;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 80, 80)}});
+    const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{43.0, 0, 53.0, 80}}}});
+    REQUIRE(call(server, "sketched_bend",
+                 {{"sketch", line["id"]}, {"angle", 45.0}, {"radius", 4.5}, {"flip", true}, {"reverse", true}})["model"]["errors"]
+                .empty());
+    const json slanted = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(34, 30, 6, 4)}});
+    REQUIRE(call(server, "cut", {{"sketch", slanted["id"]}, {"depth", 4.0}, {"through", true}})["model"]["errors"].empty());
+    for (const auto& at : {std::array<double, 2>{60.0, 60.0}, std::array<double, 2>{10.0, 12.0}}) {
+        const auto lost = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(at[0], at[1], 3, 3)}});
+        CHECK(lost[0] == Catch::Approx(t * 9.0).epsilon(1e-6));
+        CHECK(lost[1] == Catch::Approx(t * 9.0).epsilon(1e-6));
+    }
+    CHECK(call(server, "get_model")["errors"].empty());
+}
+
 TEST_CASE("sheet metal through the server: a cut drawn flat is made across bends, islands and edges alike") {
     const double pi = 3.14159265358979323846;
     const double t = 2.0, r = 2.0;
