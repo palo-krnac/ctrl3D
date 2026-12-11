@@ -4,6 +4,7 @@
 #include "ctrl3d/core/SheetMetal.h"
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -66,6 +67,8 @@ struct SheetUnfold {
     core::FlatDrawing drawing;
     core::SketchFrame frame;
     double thickness = 0.0;
+    // How the piece of the sheet under the point asked about was moved to lie in the flat sheet.
+    std::optional<core::Transform> marked;
 };
 
 // The single interface to the geometry kernel. Nothing outside this layer
@@ -183,6 +186,15 @@ public:
     virtual Shape pieceAt(const Shape& /*shape*/, const std::array<double, 3>& /*point*/) {
         return {};
     }
+    // A shape made of several separate solids parted in two: 'with' gets the solids that one
+    // of 'points' lies in or on, 'rest' the others (either may come back null). False when the
+    // kernel cannot tell.
+    virtual bool partAt(const Shape& /*shape*/, const std::vector<std::array<double, 3>>& /*points*/, Shape& /*with*/,
+                        Shape& /*rest*/) {
+        return false;
+    }
+    // How many separate solids a shape is made of; 0 when the kernel cannot tell.
+    virtual int solids(const Shape& /*shape*/) { return 0; }
     // The diagonal of the box around a shape, mm; 0 for a null shape.
     virtual double extent(const Shape& /*shape*/) { return 0.0; }
 
@@ -204,8 +216,11 @@ public:
     // 'kFactor' places the neutral layer. Nothing, with 'reason', when the
     // body is not such a sheet. With 'flatToo' a plate without any bend is
     // taken as it lies (its largest face, with everything cut through it).
+    // 'markAt' (a point of a flat face of the sheet and the normal out of it there) asks how
+    // that piece of the sheet was moved: 'marked' of the answer says.
     virtual std::optional<SheetUnfold> unfoldSheet(const Shape& /*shape*/, double /*kFactor*/, std::string& reason,
-                                                   bool /*flatToo*/ = false) {
+                                                   bool /*flatToo*/ = false,
+                                                   const std::array<std::array<double, 3>, 2>* /*markAt*/ = nullptr) {
         reason = "unfolding a body needs the exact geometry kernel";
         return std::nullopt;
     }
@@ -216,6 +231,13 @@ public:
     // imported assemblies light.
     virtual Mesh tessellate(const Shape& shape, const MeshQuality& quality = {}) = 0;
     virtual bool exportStep(const Shape& shape, const std::string& path) = 0;
+    // The same with colours (0xFFRRGGBB): 'body' for the whole part (0: none), and faces with a
+    // colour of their own, by the number tessellate() gives them. A kernel that cannot write
+    // colours writes the shape without them.
+    virtual bool exportStep(const Shape& shape, const std::string& path, std::uint32_t /*body*/,
+                            const std::map<int, std::uint32_t>& /*faces*/) {
+        return exportStep(shape, path);
+    }
     // Reads a STEP file (UTF-8 path). Null shape when it cannot be read.
     virtual Shape importStep(const std::string& path) = 0;
     // Reads a B-rep file (.brep, .brp), the kernel's own exchange format;

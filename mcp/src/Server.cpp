@@ -88,6 +88,7 @@ double requirePositive(const json& args, const char* key) {
 
 struct Server::Impl {
     Document document;
+    geom::FaceColorTrack faceColours;
     core::History history;
     std::unique_ptr<geom::Kernel> kernel = geom::createKernel();
     // What the last build made, feature by feature: a change rebuilds only from where it is.
@@ -325,6 +326,14 @@ struct Server::Impl {
                                   : *std::max_element(mesh.triangleFace.begin(),
                                                       mesh.triangleFace.end()) + 1;
             result["edges"] = mesh.edges.size();
+            // Colours of single faces go with their faces when a change renumbers them.
+            std::map<int, std::uint32_t> colours = document.faceColors();
+            if (geom::followFaceColors(mesh, faceColours, colours)) {
+                document.setFaceColors(colours);
+            }
+            if (const int pieces = kernel->solids(shape); pieces > 0) {
+                result["solids"] = pieces;
+            }
         }
         return result;
     }
@@ -693,6 +702,8 @@ struct Server::Impl {
                 if (!history.execute(document, std::make_unique<core::SetFaceColorCommand>(faces, color))) {
                     throw ToolError("Nothing to change: the faces have that colour already");
                 }
+                // The colours are noted on the faces as they lie now, to follow them from here on.
+                (void)modelJson();
                 return documentJson();
             });
 
@@ -1553,8 +1564,11 @@ struct Server::Impl {
             "'shape' 'louver' instead takes a rectangle, cuts it loose along one long side and tilts it "
             "about the other until that side stands 'depth' out of the sheet, with a wall at each "
             "short end ('reverse' true opens the other long side). "
+            "'shape' 'bridge' takes a rectangle too: the strip is cut free along both long sides and raised. "
+            "The outline must lie wholly on the sheet (not over its edge or an opening). "
             "The flat pattern stays whole there; export_flat_pattern draws the outline on the layer "
-            "FORM. Undoable.",
+            "FORM, and the cuts a louver or a bridge needs (its open side; both long sides) as lines on the "
+            "layer CUT, counted in 'formCuts'. Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
                           {"depth", {{"type", "number"}}},
                           {"flip", {{"type", "boolean"}}},
@@ -1728,6 +1742,7 @@ struct Server::Impl {
                             {"bends", drawing->bendCount()},
                             {"slits", drawing->rips.size()},
                             {"forms", drawing->forms.size()},
+                            {"formCuts", drawing->formCuts.size()},
                             {"bendList", bendList},
                             {"overlapping", drawing->overlapping},
                             {"missedCuts", drawing->missed},
@@ -2433,6 +2448,9 @@ struct Server::Impl {
                 if (!history.undo(document)) {
                     throw ToolError("Nothing to undo");
                 }
+                if (!document.faceColors().empty()) {
+                    (void)modelJson();  // colours of single faces go with their faces
+                }
                 return documentJson();
             });
 
@@ -2440,6 +2458,9 @@ struct Server::Impl {
             [this](const json&) {
                 if (!history.redo(document)) {
                     throw ToolError("Nothing to redo");
+                }
+                if (!document.faceColors().empty()) {
+                    (void)modelJson();  // colours of single faces go with their faces
                 }
                 return documentJson();
             });
@@ -2502,7 +2523,7 @@ struct Server::Impl {
                 if (shape.isNull()) {
                     throw ToolError("There is no shape to export. Call make_box first.");
                 }
-                if (!kernel->exportStep(shape, path)) {
+                if (!kernel->exportStep(shape, path, core::displayColor(document.appearance()), document.faceColors())) {
                     throw ToolError("Writing the STEP file failed: " + path);
                 }
                 return json{{"path", path}};

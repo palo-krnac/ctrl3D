@@ -12,6 +12,7 @@
 #include <gp_Cone.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
@@ -20,6 +21,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <gp_Trsf.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
@@ -57,6 +59,7 @@
 #include <Geom_TrimmedCurve.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
@@ -92,6 +95,7 @@
 #ifdef CTRL3D_HAVE_XCAF
 #include <Quantity_Color.hxx>
 #include <STEPCAFControl_Reader.hxx>
+#include <STEPCAFControl_Writer.hxx>
 #include <TDF_Label.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TDocStd_Document.hxx>
@@ -1217,6 +1221,67 @@ public:
         return {};
     }
 
+    int solids(const Shape& shape) override {
+        if (shape.isNull()) {
+            return 0;
+        }
+        int count = 0;
+        try {
+            for (TopExp_Explorer each(unwrap(shape), TopAbs_SOLID); each.More(); each.Next()) {
+                ++count;
+            }
+        } catch (const Standard_Failure&) {
+        }
+        return count;
+    }
+
+    bool partAt(const Shape& shape, const std::vector<std::array<double, 3>>& points, Shape& with, Shape& rest) override {
+        with = {};
+        rest = {};
+        if (shape.isNull()) {
+            return false;
+        }
+        try {
+            BRep_Builder builder;
+            TopoDS_Compound held, others;
+            builder.MakeCompound(held);
+            builder.MakeCompound(others);
+            int heldCount = 0, otherCount = 0;
+            TopoDS_Shape oneHeld, oneOther;
+            for (TopExp_Explorer solids(unwrap(shape), TopAbs_SOLID); solids.More(); solids.Next()) {
+                bool holds = false;
+                for (const auto& point : points) {
+                    BRepClass3d_SolidClassifier classifier(solids.Current(), gp_Pnt(point[0], point[1], point[2]), 1e-6);
+                    if (classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON) {
+                        holds = true;
+                        break;
+                    }
+                }
+                if (holds) {
+                    builder.Add(held, solids.Current());
+                    oneHeld = solids.Current();
+                    ++heldCount;
+                } else {
+                    builder.Add(others, solids.Current());
+                    oneOther = solids.Current();
+                    ++otherCount;
+                }
+            }
+            if (heldCount + otherCount == 0) {
+                return false;
+            }
+            if (heldCount > 0) {
+                with = wrap(heldCount == 1 ? oneHeld : TopoDS_Shape(held), colorsOf(shape));
+            }
+            if (otherCount > 0) {
+                rest = wrap(otherCount == 1 ? oneOther : TopoDS_Shape(others), colorsOf(shape));
+            }
+            return true;
+        } catch (const Standard_Failure&) {
+            return false;
+        }
+    }
+
     double extent(const Shape& shape) override {
         if (shape.isNull()) {
             return 0.0;
@@ -1233,8 +1298,8 @@ public:
         }
     }
 
-    std::optional<SheetUnfold> unfoldSheet(const Shape& shape, double kFactor, std::string& reason,
-                                           bool flatToo) override {
+    std::optional<SheetUnfold> unfoldSheet(const Shape& shape, double kFactor, std::string& reason, bool flatToo,
+                                           const std::array<std::array<double, 3>, 2>* markAt) override {
         const auto refuse = [&](const char* why) -> std::optional<SheetUnfold> {
             reason = why;
             return std::nullopt;
@@ -1300,11 +1365,24 @@ public:
                     info.flat = true;
                     info.normal = gp_Dir(out);
                     // The largest; of the two faces of the same sheet, the one seen from the usual view.
-                    const auto seenFrom = [](const gp_Dir& n) { return n.X() + n.Y() + n.Z(); };
+                    // (Two faces as large to a millionth are as large: the area of a face with round
+                    // or slanted openings is measured no finer, and which of the two it is must not
+                    // hang on that, or the same body read from a file would be laid on its other face.)
+                    // A sheet that stands at 45 degrees is seen as well from either side: then the
+                    // face that looks up, to the right, to the front, in that order.
+                    const auto seenBetter = [](const gp_Dir& n, const gp_Dir& than) {
+                        for (const double more : {(n.X() + n.Y() + n.Z()) - (than.X() + than.Y() + than.Z()),
+                                                  n.Y() - than.Y(), n.X() - than.X(), n.Z() - than.Z()}) {
+                            if (std::abs(more) > 1e-9) {
+                                return more > 0.0;
+                            }
+                        }
+                        return false;
+                    };
                     const double most = base == 0 ? -1.0 : infos[static_cast<std::size_t>(base)].area;
-                    if (base == 0 || info.area > most * (1.0 + 1e-9) ||
-                        (info.area > most * (1.0 - 1e-9) &&
-                         seenFrom(info.normal) > seenFrom(infos[static_cast<std::size_t>(base)].normal))) {
+                    if (base == 0 || info.area > most * (1.0 + 1e-6) ||
+                        (info.area > most * (1.0 - 1e-6) &&
+                         seenBetter(info.normal, infos[static_cast<std::size_t>(base)].normal))) {
                         base = i;
                     }
                 } else if (surface.GetType() == GeomAbs_Cylinder) {
@@ -1412,6 +1490,14 @@ public:
                 seen[static_cast<std::size_t>(base)] = true;
             }
             std::vector<TopoDS_Shape> pieces;
+            std::vector<bool> backed(infos.size(), false);  // the other face of a piece, already laid with it
+            std::vector<bool> seenFirst;  // what the first walk reached
+            // A second walk goes over the other skin of the sheet, for what the first cannot reach:
+            // a wall whose face on this side lies against another piece and is no face of the body.
+            bool second = false;
+            std::size_t walkFrom = 0;
+            int baseBack = 0;  // the other face of the piece the unfolding starts from
+            double backArea = 0.0;  // of the other faces laid: the same sheet a second time
             SheetUnfold unfolded;
             struct BendLine {
                 gp_Pnt a, b;
@@ -1571,6 +1657,7 @@ public:
                     BRepBuilderAPI_MakeFace made(polygon.Wire(), true);
                     return made.IsDone() ? TopoDS_Shape(made.Shape()) : TopoDS_Shape();
                 };
+                const std::size_t piecesBefore = pieces.size();
                 if (length > 1e-9 && high - low > 1e-9) {
                     const TopoDS_Wire rim = BRepTools::OuterWire(bend.face);
                     TopoDS_Shape strip = stripOf(rim);
@@ -1650,8 +1737,25 @@ public:
                     const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
                     listed.part = through.Distance(line.a) < 1e-6 && through.Distance(line.b) < 1e-6;
                 }
-                bendLines.push_back(line);
-                unfolded.drawing.bends.push_back(listed);
+                // On the second walk a bend the first one went over is the same bend: its strip is laid.
+                bool again = false;
+                for (std::size_t i = 0; second && i < bendLines.size() && !again; ++i) {
+                    const BendLine& other = bendLines[i];
+                    if (other.a.Distance(other.b) < 1e-9 || line.a.Distance(line.b) < 1e-9) {
+                        continue;
+                    }
+                    const gp_Lin through(other.a, gp_Dir(gp_Vec(other.a, other.b)));
+                    const gp_Pnt middleOfIt((line.a.XYZ() + line.b.XYZ()) / 2.0);
+                    const double along = gp_Vec(other.a, middleOfIt).Dot(gp_Vec(through.Direction()));
+                    again = through.Distance(line.a) < 1e-4 && through.Distance(line.b) < 1e-4 && along > -1e-6 &&
+                            along < other.a.Distance(other.b) + 1e-6;
+                }
+                if (again) {
+                    pieces.resize(piecesBefore);
+                } else {
+                    bendLines.push_back(line);
+                    unfolded.drawing.bends.push_back(listed);
+                }
                 if (beyond != 0 && !seen[static_cast<std::size_t>(beyond)]) {
                     gp_Trsf turned, shifted;
                     turned.SetRotation(bend.axis, sign * bend.turn);
@@ -1662,11 +1766,70 @@ public:
                 }
             };
             const auto walk = [&] {
-            for (std::size_t next = 0; next < order.size(); ++next) {
+            for (std::size_t next = walkFrom; next < order.size(); ++next) {
                 const int index = order[next];
                 const Info& flat = infos[static_cast<std::size_t>(index)];
-                const gp_Trsf& here = placed[static_cast<std::size_t>(index)];
-                pieces.push_back(BRepBuilderAPI_Transform(flat.face, here, true).Shape());
+                const gp_Trsf here = placed[static_cast<std::size_t>(index)];
+                if (!second || !backed[static_cast<std::size_t>(index)]) {
+                    pieces.push_back(BRepBuilderAPI_Transform(flat.face, here, true).Shape());
+                }
+                // The other face of the same piece of sheet, one thickness behind this one. Where
+                // something only rests against this face (the end of a hem against a wall, a wall
+                // against the plate) the body shows the face with that place taken out of it, and
+                // the other face whole: the sheet is there. Where the two differ, both are laid.
+                if (thickness > 1e-9 && !second && !sharpToo) {
+                    // Whether two faces lie over each other, one moved onto the other's plane: a point
+                    // in the middle of one lies inside the other (two that only meet along a side do not).
+                    const auto middleOf = [](const TopoDS_Face& face, gp_Pnt& middle) {
+                        GProp_GProps measured;
+                        BRepGProp::SurfaceProperties(face, measured);
+                        middle = measured.CentreOfMass();
+                        BRepClass_FaceClassifier where(face, middle, 1e-6);
+                        return where.State() == TopAbs_IN;
+                    };
+                    const auto cornersOn = [&](const TopoDS_Face& of, const TopoDS_Face& on, const gp_Vec& moved) {
+                        gp_Pnt middle;
+                        if (middleOf(of, middle)) {
+                            BRepClass_FaceClassifier where(on, middle.Translated(moved), 1e-6);
+                            return where.State() == TopAbs_IN;
+                        }
+                        // A face whose middle lies in an opening or a bay of it: by what the two share.
+                        gp_Trsf shift;
+                        shift.SetTranslation(moved);
+                        BRepAlgoAPI_Common both(BRepBuilderAPI_Transform(of, shift, true).Shape(), on);
+                        if (!both.IsDone()) {
+                            return false;
+                        }
+                        GProp_GProps shared;
+                        BRepGProp::SurfaceProperties(both.Shape(), shared);
+                        return shared.Mass() > 1e-6;
+                    };
+                    const gp_Vec back = gp_Vec(flat.normal) * (-thickness);
+                    for (std::size_t j = 1; j < infos.size(); ++j) {
+                        const Info& other = infos[j];
+                        if (!other.flat || backed[j] || seen[j] || other.normal.Dot(flat.normal) > -1.0 + 1e-9) {
+                            continue;
+                        }
+                        const double behind = gp_Vec(other.point, flat.point).Dot(gp_Vec(flat.normal));
+                        if (std::abs(behind - thickness) > 1e-6 * (1.0 + thickness)) {
+                            continue;
+                        }
+                        if (!cornersOn(flat.face, other.face, back) && !cornersOn(other.face, flat.face, -back)) {
+                            continue;
+                        }
+                        backed[j] = true;
+                        if (index == base && baseBack == 0) {
+                            baseBack = static_cast<int>(j);
+                        }
+                        if (std::abs(other.area - flat.area) < 1e-9 * (1.0 + flat.area)) {
+                            continue;  // the same on both sides, as nearly always
+                        }
+                        gp_Trsf forward;
+                        forward.SetTranslation(-back);
+                        pieces.push_back(BRepBuilderAPI_Transform(other.face, here.Multiplied(forward), true).Shape());
+                        backArea += other.area;
+                    }
+                }
                 for (TopExp_Explorer edges(flat.face, TopAbs_EDGE); edges.More(); edges.Next()) {
                     const TopoDS_Edge edge = TopoDS::Edge(edges.Current());
                     gp_Pnt from, to;
@@ -1794,7 +1957,7 @@ public:
                     }
                     GProp_GProps whole;
                     BRepGProp::VolumeProperties(occ, whole);
-                    if (laid * thickness < 0.97 * whole.Mass()) {
+                    if ((laid - backArea) * thickness < 0.97 * whole.Mass()) {
                         // A good part of the sheet was not reached: it has sharp bends. Again, over them too.
                         sharpToo = true;
                         seen.assign(infos.size(), false);
@@ -1803,8 +1966,82 @@ public:
                         pieces.clear();
                         bendLines.clear();
                         unfolded.drawing.bends.clear();
+                        backed.assign(infos.size(), false);
+                        baseBack = 0;
+                        backArea = 0.0;
                         walk();
                     }
+                }
+                if (!sharpToo && baseBack != 0 && !seen[static_cast<std::size_t>(baseBack)]) {
+                    // Is there a flat face the first walk has not accounted for at all?
+                    bool left = false;
+                    for (std::size_t i = 1; i < infos.size() && !left; ++i) {
+                        if (!infos[i].flat || seen[i] || backed[i] || infos[i].area < thickness * thickness * 4.0) {
+                            continue;
+                        }
+                        // Not an edge of the sheet (a strip one thickness wide): wider than that.
+                        GProp_GProps round;
+                        BRepGProp::LinearProperties(infos[i].face, round);
+                        left = round.Mass() > 1e-9 && 2.0 * infos[i].area / round.Mass() > 1.5 * thickness;
+                    }
+                    seenFirst = seen;
+                    if (left) {
+                        second = true;
+                        gp_Trsf lift;
+                        lift.SetTranslation(gp_Vec(startNormal) * thickness);
+                        placed[static_cast<std::size_t>(baseBack)] = lift;
+                        seen[static_cast<std::size_t>(baseBack)] = true;
+                        walkFrom = order.size();
+                        order.push_back(baseBack);
+                        walk();
+                        second = false;
+                        walkFrom = 0;
+                    }
+                }
+            }
+            if (markAt != nullptr && base != 0 && thickness > 0.0) {
+                // The piece under the point asked about: its face there, or the other face of the
+                // same piece, whichever the unfolding went over, and how that was moved. (What the
+                // second walk laid was lifted into the plane besides.)
+                const gp_Vec outward((*markAt)[1][0], (*markAt)[1][1], (*markAt)[1][2]);
+                if (seenFirst.empty()) {
+                    seenFirst = seen;
+                }
+                for (int side = 0; side < 2 && outward.Magnitude() > 1e-9 && !unfolded.marked; ++side) {
+                    const gp_Vec looks = outward.Normalized() * (side == 0 ? 1.0 : -1.0);
+                    const gp_Pnt wanted =
+                        gp_Pnt((*markAt)[0][0], (*markAt)[0][1], (*markAt)[0][2])
+                            .Translated(outward.Normalized() * (side == 0 ? 0.0 : -thickness));
+                    std::size_t named = 0;
+                    double nearest = 0.0;
+                    for (std::size_t i = 1; i < infos.size(); ++i) {
+                        const Info& info = infos[i];
+                        if (!info.flat || !seen[i] || gp_Vec(info.normal).Dot(looks) < 1.0 - 1e-7 ||
+                            std::abs(gp_Vec(info.point, wanted).Dot(gp_Vec(info.normal))) > 1e-4) {
+                            continue;
+                        }
+                        BRepExtrema_DistShapeShape apart(BRepBuilderAPI_MakeVertex(wanted).Vertex(), info.face);
+                        if (apart.IsDone() && (named == 0 || apart.Value() < nearest)) {
+                            named = i;
+                            nearest = apart.Value();
+                        }
+                    }
+                    if (named == 0) {
+                        continue;
+                    }
+                    gp_Trsf moved = placed[named];
+                    if (!seenFirst[named]) {
+                        gp_Trsf drop;
+                        drop.SetTranslation(gp_Vec(startNormal) * -thickness);
+                        moved = drop * moved;
+                    }
+                    core::Transform how;
+                    for (int row = 0; row < 3; ++row) {
+                        for (int column = 0; column < 4; ++column) {
+                            how.m[static_cast<std::size_t>(row * 4 + column)] = moved.Value(row + 1, column + 1);
+                        }
+                    }
+                    unfolded.marked = how;
                 }
             }
             if (bendLines.empty() && !(flatToo && base != 0 && thickness > 0.0)) {
@@ -2161,6 +2398,39 @@ public:
                     unfolded.drawing.outlines.push_back(loop);
                 }
             }
+            // A straight piece a few micrometres long (left where two laid pieces were joined a
+            // hair apart) is no side of the sheet: its ends are one point.
+            for (core::Loop& loop : unfolded.drawing.outlines) {
+                for (std::size_t i = 0; !loop.isCircle && loop.points.size() > 3 && i < loop.points.size();) {
+                    const std::size_t count = loop.points.size();
+                    const std::size_t next = (i + 1) % count;
+                    const bool straight = loop.edges.size() != count || !loop.edges[i].isArc;
+                    if (!straight || std::hypot(loop.points[next].x - loop.points[i].x,
+                                                loop.points[next].y - loop.points[i].y) >= 5e-3) {
+                        ++i;
+                        continue;
+                    }
+                    // The straight side that follows takes its place; an arc keeps both its ends,
+                    // so beside an arc it is the other end of the piece that goes. Between two
+                    // arcs only a piece too short to matter goes.
+                    const bool edged = loop.edges.size() == count;
+                    const bool arcAfter = edged && loop.edges[next].isArc;
+                    const bool arcBefore = edged && loop.edges[(i + count - 1) % count].isArc;
+                    if (arcAfter && arcBefore && std::hypot(loop.points[next].x - loop.points[i].x,
+                                                            loop.points[next].y - loop.points[i].y) >= 1e-3) {
+                        ++i;
+                        continue;
+                    }
+                    if (edged) {
+                        loop.edges.erase(loop.edges.begin() + static_cast<std::ptrdiff_t>(i));
+                    }
+                    if (arcAfter && !arcBefore) {
+                        loop.points.erase(loop.points.begin() + static_cast<std::ptrdiff_t>(i));
+                    } else {
+                        loop.points.erase(loop.points.begin() + static_cast<std::ptrdiff_t>(next == 0 ? i : next));
+                    }
+                }
+            }
             if (unfolded.drawing.outlines.front().points.size() < 3) {
                 return refuse("the unfolded sheet has no outline");
             }
@@ -2332,6 +2602,57 @@ public:
         } catch (const Standard_Failure&) {
             return false;
         }
+    }
+
+    bool exportStep(const Shape& shape, const std::string& path, std::uint32_t body,
+                    const std::map<int, std::uint32_t>& colours) override {
+#ifdef CTRL3D_HAVE_XCAF
+        if (shape.isNull()) {
+            return false;
+        }
+        if (body == 0 && colours.empty()) {
+            return exportStep(shape, path);
+        }
+        try {
+            quiet();
+            const TopoDS_Shape occ = unwrap(shape);
+            Handle(TDocStd_Document) document;
+            XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+            const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+            const Handle(XCAFDoc_ColorTool) tool = XCAFDoc_DocumentTool::ColorTool(document->Main());
+            const TDF_Label label = shapes->AddShape(occ, false);
+            const auto colourOf = [](std::uint32_t argb) {
+                return Quantity_Color(((argb >> 16) & 0xFF) / 255.0, ((argb >> 8) & 0xFF) / 255.0, (argb & 0xFF) / 255.0,
+                                      Quantity_TOC_sRGB);
+            };
+            if (body != 0) {
+                tool->SetColor(label, colourOf(body), XCAFDoc_ColorSurf);
+            }
+            // Faces are numbered as the mesh numbers them: in the order they are met in the shape.
+            TopTools_IndexedMapOfShape faces;
+            TopExp::MapShapes(occ, TopAbs_FACE, faces);
+            for (const auto& [face, colour] : colours) {
+                if (face < 0 || face >= faces.Extent()) {
+                    continue;
+                }
+                TDF_Label part;
+                if (shapes->AddSubShape(label, faces.FindKey(face + 1), part) && !part.IsNull()) {
+                    tool->SetColor(part, colourOf(colour), XCAFDoc_ColorSurf);
+                }
+            }
+            STEPCAFControl_Writer writer;
+            if (!writer.Transfer(document, STEPControl_AsIs)) {
+                return exportStep(shape, path);
+            }
+            return writer.Write(path.c_str()) == IFSelect_RetDone;
+        } catch (const Standard_Failure&) {
+            return exportStep(shape, path);
+        }
+#else
+        (void)body;
+        (void)colours;
+        return exportStep(shape, path);
+#endif
     }
 
 private:

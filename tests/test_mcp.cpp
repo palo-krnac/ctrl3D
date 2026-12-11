@@ -1,3 +1,5 @@
+#include <array>
+#include <functional>
 #include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1021,14 +1023,239 @@ TEST_CASE("sheet metal through the server: cuts drawn on the flat sheet stay whe
     // bend: its middle line is longer than its neutral line by a factor of 3 / 2.88.
     const double inBend = 12.0 * (pi / 2.0 * 2.88) * 2.0;
     CHECK((bent - taken) - carried["volume"].get<double>() == Catch::Approx(flatTaken + inBend * (3.0 / 2.88 - 1.0)).epsilon(2e-3));
-    // One drawn beside the sheet has nowhere to go, and says so.
+    // One drawn half beside the sheet takes what of it lies on the sheet, bent as flat.
     call(server, "flat_pattern", {{"flat", true}});
+    const double wholeFlat = call(server, "get_model")["volume"].get<double>();
     const json beside = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50, -32.6, 3}}}});
-    rpc(server, "tools/call", {{"name", "cut"}, {"arguments", {{"sketch", beside["id"]}, {"depth", 5.0}, {"through", true}}}});
+    call(server, "cut", {{"sketch", beside["id"]}, {"depth", 5.0}, {"through", true}});
+    const double notched = wholeFlat - call(server, "get_model")["volume"].get<double>();
+    CHECK(notched > 1.0);
+    CHECK(notched < 3.14159 * 9.0);
     call(server, "flat_pattern", {{"flat", false}});
     const json told = call(server, "get_model");
-    REQUIRE(told["errors"].size() == 1);
-    CHECK(told["errors"][0].get<std::string>().find("off the sheet") != std::string::npos);
+    CHECK(told["errors"].empty());
+    CHECK(carried["volume"].get<double>() - told["volume"].get<double>() == Catch::Approx(notched).epsilon(1e-5));
+}
+
+namespace {
+// A cut drawn on the flat sheet of the part as it stands: what the flat sheet loses by it, and
+// what the bent part does.
+std::array<double, 2> cutOnFlat(Server& server, const json& sketch) {
+    const double bent = call(server, "get_model")["volume"].get<double>();
+    call(server, "flat_pattern", {{"flat", true}});
+    const double flat = call(server, "get_model")["volume"].get<double>();
+    const json drawn = call(server, "add_sketch", sketch);
+    call(server, "cut", {{"sketch", drawn["id"]}, {"depth", 5.0}, {"through", true}});
+    const double flatAfter = call(server, "get_model")["volume"].get<double>();
+    call(server, "flat_pattern", {{"flat", false}});
+    return {flat - flatAfter, bent - call(server, "get_model")["volume"].get<double>()};
+}
+
+json both(const json& a, const json& b) {
+    json all = a;
+    all.insert(all.end(), b.begin(), b.end());
+    return all;
+}
+}  // namespace
+
+TEST_CASE("sheet metal through the server: a cut into the bend of a wall set into the plate is taken from the body") {
+    // A wall with its outer face flush with the side: the last radius + thickness of the plate
+    // are its bend. A cut that stays clear of that strip is a hole in the flat plate as drawn;
+    // one that reaches into it is longer in the flat sheet, which only the body unfolded shows.
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_setin_test.dxf").string();
+    for (const bool reaches : {false, true}) {
+        Server server;
+        const double t = 2.0, r = 2.0;
+        const json plate = plateOf(server, t);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        REQUIRE(call(server, "edge_flange",
+                     {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 20.0}, {"radius", r}, {"position", "material_inside"}})["model"]["errors"]
+                    .empty());
+        const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(reaches ? 88 : 84, 20, 10, 10)}});
+        REQUIRE(call(server, "cut", {{"sketch", hole["id"]}, {"depth", 5.0}, {"through", true}})["model"]["errors"].empty());
+        const double bent = call(server, "get_model")["volume"].get<double>();
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CHECK(written["fromBody"].get<bool>() == reaches);
+        CHECK(written["missedCuts"] == 0);
+        // The flat sheet has the volume of the bent part, less what a bend's middle is longer by.
+        const double flat = flatVolume(server);
+        CHECK(flat == Catch::Approx(bent).epsilon(0.01));
+        CHECK(call(server, "get_model")["errors"].empty());
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("sheet metal through the server: the flat sheet unfolded from the body lies where the plate was drawn") {
+    // A plate bent along a slanted line, the side with the origin turned up; then a cut made
+    // straight down through the turned-up side, which the sheet's own lay-out cannot follow: the
+    // flat sheet is the body unfolded. It lies where the plate was drawn all the same, so a cut
+    // drawn on it takes out what was drawn, flat and bent.
+    Server server;
+    const double t = 3.0;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 80, 80)}});
+    const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{43.0, 0, 53.0, 80}}}});
+    REQUIRE(call(server, "sketched_bend",
+                 {{"sketch", line["id"]}, {"angle", 45.0}, {"radius", 4.5}, {"flip", true}, {"reverse", true}})["model"]["errors"]
+                .empty());
+    const json slanted = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(34, 30, 6, 4)}});
+    REQUIRE(call(server, "cut", {{"sketch", slanted["id"]}, {"depth", 4.0}, {"through", true}})["model"]["errors"].empty());
+    for (const auto& at : {std::array<double, 2>{60.0, 60.0}, std::array<double, 2>{10.0, 12.0}}) {
+        const auto lost = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(at[0], at[1], 3, 3)}});
+        CHECK(lost[0] == Catch::Approx(t * 9.0).epsilon(1e-6));
+        CHECK(lost[1] == Catch::Approx(t * 9.0).epsilon(1e-6));
+    }
+    CHECK(call(server, "get_model")["errors"].empty());
+}
+
+TEST_CASE("sheet metal through the server: a cut drawn flat is made across bends, islands and edges alike") {
+    const double pi = 3.14159265358979323846;
+    const double t = 2.0, r = 2.0;
+    const double allowance = pi / 2.0 * (r + 0.44 * t);
+    // The middle of the sheet is longer in a bend than the layer that keeps its length.
+    const double more = (r + t / 2.0) / (r + 0.44 * t) - 1.0;
+    {
+        // A ring (an outline with an island left standing) across the bend of a wall.
+        Server server;
+        const json plate = plateOf(server, t);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 30.0}, {"radius", r}});
+        const double height = allowance + 12.0;
+        const auto lost = cutOnFlat(server, {{"plane", "Top"},
+                                             {"lines", both(rectangle(40, -allowance - 6.0, 20, height),
+                                                            rectangle(46, -allowance - 3.0, 8, height - 6.0))}});
+        const double area = 20.0 * height - 8.0 * (height - 6.0);
+        CHECK(lost[0] == Catch::Approx(t * area).epsilon(1e-6));
+        CHECK(lost[1] == Catch::Approx(t * (area + 12.0 * allowance * more)).epsilon(1e-5));
+        // A ring on the wall alone, seen there from the other side.
+        const auto onWall = cutOnFlat(server, {{"plane", "Top"}, {"lines", both(rectangle(70, -24, 20, 10), rectangle(74, -22, 12, 6))}});
+        CHECK(onWall[0] == Catch::Approx(t * (200.0 - 72.0)).epsilon(1e-6));
+        CHECK(onWall[1] == Catch::Approx(onWall[0]).epsilon(1e-6));
+        // A notch over the edge of the plate where no wall stands.
+        const auto notch = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(40, 55, 10, 10)}});
+        CHECK(notch[0] == Catch::Approx(t * 50.0).epsilon(1e-6));
+        CHECK(notch[1] == Catch::Approx(notch[0]).epsilon(1e-6));
+        CHECK(call(server, "get_model")["errors"].empty());
+    }
+    {
+        // Across a bend made along a line, and across two of them.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 120, 80)}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+        for (const double at : {40.0, 80.0}) {
+            const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{at, 0, at, 80}}}});
+            REQUIRE(call(server, "sketched_bend", {{"sketch", line["id"]}, {"angle", 90.0}, {"radius", r}})["model"]["errors"].empty());
+        }
+        const auto lost = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(20, 20, 80, 20)}});
+        CHECK(lost[0] == Catch::Approx(t * 1600.0).epsilon(1e-6));
+        CHECK(lost[1] == Catch::Approx(t * (1600.0 + 2.0 * 20.0 * allowance * more)).epsilon(1e-5));
+        CHECK(call(server, "get_model")["errors"].empty());
+    }
+    {
+        // On a sheet drawn from its edge: the flat strip stands along its first piece. Drawn as
+        // an L, the strip starts at the top of the upright (30 high, 26 of it straight).
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{-40, 0, 0, 0}, {0, 0, 0, 30}}}});
+        REQUIRE(call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}, {"radius", r}, {"depth", 50.0}})["model"]["errors"]
+                    .empty());
+        const auto down = [](double along) { return 30.0 - along; };
+        const auto hole = cutOnFlat(server, {{"plane", "Right"}, {"circles", {{-25, down(13.0), 4}}}});
+        CHECK(hole[0] == Catch::Approx(t * pi * 16.0).epsilon(1e-6));
+        CHECK(hole[1] == Catch::Approx(hole[0]).epsilon(1e-6));
+        const auto across = cutOnFlat(server, {{"plane", "Right"}, {"lines", rectangle(-45, down(26.0 + allowance + 5.0), 10, allowance + 10.0)}});
+        CHECK(across[0] == Catch::Approx(t * 10.0 * (allowance + 10.0)).epsilon(1e-6));
+        CHECK(across[1] == Catch::Approx(t * 10.0 * (allowance + 10.0 + allowance * more)).epsilon(1e-5));
+        CHECK(call(server, "get_model")["errors"].empty());
+    }
+    {
+        // A wall set into the plate takes its bend out of it: what is drawn there lies in the bend.
+        Server server;
+        plateOf(server, t);
+        call(server, "edge_flange",
+             {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 25.0}, {"radius", 8.0}, {"position", "material_inside"}, {"down", true}});
+        const auto lost = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(40, 0, 10, 3)}});
+        CHECK(lost[0] == Catch::Approx(t * 30.0).epsilon(1e-6));
+        CHECK(lost[1] == Catch::Approx(t * 30.0 * (8.0 + t / 2.0) / (8.0 + 0.44 * t)).epsilon(1e-5));
+    }
+    {
+        // A wall drawn up from a round edge is a piece of a tube: what is drawn on its straight part
+        // in the flat sheet is cut where it lies round the edge and up the wall. The flat ring is
+        // wider than the tube out there, so the bent part loses less than the flat sheet does:
+        // the tube's middle is 'tube' from the axis, the ring 'far' from its middle.
+        const auto onTube = [&](double tube, const std::function<bool(double, double)>& in, double x0, double x1, double y0, double y1) {
+            double sum = 0.0;
+            const int n = 600;
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const double x = x0 + (x1 - x0) * (i + 0.5) / n, y = y0 + (y1 - y0) * (j + 0.5) / n;
+                    sum += in(x, y) ? 1.0 / std::hypot(x, y) : 0.0;
+                }
+            }
+            return t * tube * sum * (x1 - x0) * (y1 - y0) / n / n;
+        };
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 50}}}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+        REQUIRE(call(server, "edge_flange", {{"a", {50, 0}}, {"b", {50, 0}}, {"height", 20.0}, {"radius", r}})["model"]["errors"].empty());
+        const auto inside = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{10, 10, 5}}}});
+        CHECK(inside[1] == Catch::Approx(inside[0]).epsilon(1e-6));
+        const auto window = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(40, 40, 3, 3)}});
+        CHECK(window[0] == Catch::Approx(t * 9.0).epsilon(1e-6));
+        CHECK(window[1] == Catch::Approx(onTube(50.0 + r + t / 2.0, [](double, double) { return true; }, 40, 43, 40, 43)).epsilon(2e-3));
+        const auto hole = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{-44, 44, 3}}}});
+        CHECK(hole[1] == Catch::Approx(onTube(50.0 + r + t / 2.0,
+                                              [](double x, double y) { return (x + 44) * (x + 44) + (y - 44) * (y - 44) <= 9.0; }, -47, -41,
+                                              41, 47))
+                             .epsilon(3e-3));
+        // A notch from the rim of the wall down: what lies past the rim is no sheet.
+        const double rim = 50.0 + allowance + 20.0 - (r + t);
+        const auto notch = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(-62, -3, -20, 6)}});
+        CHECK(notch[1] == Catch::Approx(onTube(50.0 + r + t / 2.0, [&](double x, double y) { return std::hypot(x, y) <= rim; }, -82, -62, -3, 3))
+                              .epsilon(3e-3));
+        const json sound = call(server, "get_model");
+        CHECK(sound["errors"].empty());
+        CHECK(sound["solids"] == 1);
+        // Into the wall's bend the sheet is stretched two ways at once: an outline that reaches it stays flat, and says so.
+        cutOnFlat(server, {{"plane", "Top"}, {"circles", {{48, 0, 5}}}});
+        const json told = call(server, "get_model");
+        REQUIRE(told["errors"].size() == 1);
+        CHECK(told["errors"][0].get<std::string>().find("round edge") != std::string::npos);
+    }
+    {
+        // The same on a collar round an opening, where the tube is narrower than the ring: more is lost bent than flat.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(-60, -60, 120, 120)}, {"circles", {{0, 0, 30}}}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+        REQUIRE(call(server, "edge_flange", {{"a", {30, 0}}, {"b", {30, 0}}, {"height", 10.0}, {"radius", r}})["model"]["errors"].empty());
+        const auto hole = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{-16, 16, 2}}}});
+        double sum = 0.0;
+        const int n = 600;
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                const double x = -18.0 + 4.0 * (i + 0.5) / n, y = 14.0 + 4.0 * (j + 0.5) / n;
+                sum += (x + 16) * (x + 16) + (y - 16) * (y - 16) <= 4.0 ? 1.0 / std::hypot(x, y) : 0.0;
+            }
+        }
+        CHECK(hole[1] > hole[0]);
+        CHECK(hole[1] == Catch::Approx(t * (30.0 - r - t / 2.0) * sum * 16.0 / n / n).epsilon(3e-3));
+        // All the way round: the top of the collar comes off in one cut.
+        const auto top = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{0, 0, 22}}}});
+        const double lip = 30.0 - allowance - (10.0 - (r + t));  // where the collar ends in the flat sheet
+        // (less what of the hole just made lay in it)
+        const double ring = t * (30.0 - r - t / 2.0) * 2.0 * pi * (22.0 - lip);
+        CHECK(top[1] < ring * 1.002);
+        CHECK(top[1] > (ring - hole[1]) * 0.998);
+        const json sound = call(server, "get_model");
+        CHECK(sound["errors"].empty());
+        CHECK(sound["solids"] == 1);
+    }
 }
 
 TEST_CASE("the tree can be reordered: a feature moves with its sketch, and not before what it needs") {
@@ -1091,8 +1318,215 @@ TEST_CASE("faces can be given a colour of their own, and it is kept in the file"
     REQUIRE(opened["faceColors"].size() == 2);
     CHECK(opened["faceColors"][0]["color"] == "#2F80ED");
     CHECK(opened["faceColors"][1]["color"] == "#FF0000");
+    // In a STEP file the coloured faces carry their colours.
+    if (call(server, "get_model")["exactKernel"].get<bool>()) {
+        const std::string step = tempFile("ctrl3d_face_colour_test.step");
+        call(server, "export_step", {{"path", step}});
+        std::ifstream written(step);
+        const std::string text((std::istreambuf_iterator<char>(written)), std::istreambuf_iterator<char>());
+        written.close();
+        std::filesystem::remove(step);
+        CHECK(text.find("COLOUR_RGB") != std::string::npos);
+        CHECK(text.find("0.18") != std::string::npos);  // the red of #2F80ED: 47 / 255
+    }
     // Taken away again, and undone.
     CHECK(call(server, "set_face_color", {{"faces", {0, 3}}})["faceColors"].empty());
     call(server, "undo");
     CHECK(call(server, "get_document")["faceColors"].size() == 2);
+}
+
+TEST_CASE("sheet metal through the server: a form that runs over the edge of the sheet is refused with a reason") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json over = call(server, "add_sketch",
+                           {{"plane", "Top"}, {"lines", {{90, 20, 110, 20}, {110, 20, 110, 40}, {110, 40, 90, 40}, {90, 40, 90, 20}}}});
+    const json refused = call(server, "form", {{"sketch", over["id"]}, {"depth", 3.0}});
+    REQUIRE(refused["model"]["errors"].size() == 1);
+    CHECK(refused["model"]["errors"][0].get<std::string>().find("over the edge of the sheet") != std::string::npos);
+    CHECK(refused["model"]["volume"].get<double>() == Catch::Approx(12000.0).epsilon(1e-6));
+    call(server, "undo");
+    call(server, "undo");
+    // Up to the edge is fine.
+    const json upTo = call(server, "add_sketch",
+                           {{"plane", "Top"}, {"lines", {{80, 20, 100, 20}, {100, 20, 100, 40}, {100, 40, 80, 40}, {80, 40, 80, 20}}}});
+    CHECK(call(server, "form", {{"sketch", upTo["id"]}, {"depth", 3.0}})["model"]["errors"].empty());
+}
+
+TEST_CASE("sheet metal through the server: a louver and a bridge bring their cuts into the flat pattern") {
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json first = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(20, 20, 30, 8)}});
+    REQUIRE(call(server, "form", {{"sketch", first["id"]}, {"depth", 4.0}, {"shape", "bridge"}})["model"]["errors"].empty());
+    const json second = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(60, 35, 30, 8)}});
+    const json louver = call(server, "form", {{"sketch", second["id"]}, {"depth", 4.0}, {"shape", "louver"}});
+    REQUIRE(louver["model"]["errors"].empty());
+    call(server, "linear_pattern",
+         {{"features", {louver["feature"]["id"]}}, {"direction", {0, 0, -1}}, {"count", 2}, {"spacing", 12.0}});
+    const std::string path = tempFile("form_cuts.dxf");
+    const json flat = call(server, "export_flat_pattern", {{"path", path}});
+    // Two for the bridge, one for each louver.
+    CHECK(flat["formCuts"] == 4);
+    CHECK(flat["forms"] == 3);
+    std::ifstream file(path);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    // The outline has four lines, and the four cuts are lines of the cutting layer too.
+    std::size_t cuts = 0;
+    for (std::size_t at = text.find("\nCUT\n"); at != std::string::npos; at = text.find("\nCUT\n", at + 1)) {
+        ++cuts;
+    }
+    CHECK(cuts == 8);
+}
+
+TEST_CASE("sheet metal through the server: a jog steeper than upright keeps the sheet in one piece") {
+    // The first bend folds the sheet back under the plate, across where the second is made: the
+    // second must take what hangs on its side, not slice through it.
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 240, 60)}});
+    const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.0}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{69.57, 0, 69.57, 60}}}});
+    const json jog = call(server, "sketched_bend", {{"sketch", line["id"]}, {"radius", 2.0}, {"angle", 120.0}, {"jog", 13.0}});
+    REQUIRE(jog["model"]["errors"].empty());
+    CHECK(jog["model"]["solids"] == 1);
+    // A cut far out on the side that stays finds the sheet where it was drawn.
+    const auto lost = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(150, 20, 2, 10)}});
+    CHECK(lost[0] == Catch::Approx(20.0).epsilon(1e-6));
+    CHECK(lost[1] == Catch::Approx(20.0).epsilon(1e-6));
+}
+
+TEST_CASE("sheet metal through the server: a copy of a louver that lands off the sheet is told") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 120, 80)}});
+    const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 0.8}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json outline = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(56, 54, 26, 5)}});
+    const json louver = call(server, "form", {{"sketch", outline["id"]}, {"depth", 3.0}, {"shape", "louver"}});
+    REQUIRE(louver["model"]["errors"].empty());
+    // Two fit on the sheet; the third of three would hang beside it.
+    const json two = call(server, "linear_pattern",
+                          {{"features", {louver["feature"]["id"]}}, {"direction", {0, 0, -1}}, {"count", 2}, {"spacing", 16.0}});
+    CHECK(two["model"]["errors"].empty());
+    CHECK(two["model"]["solids"] == 1);
+    call(server, "undo");
+    const json three = call(server, "linear_pattern",
+                            {{"features", {louver["feature"]["id"]}}, {"direction", {0, 0, -1}}, {"count", 3}, {"spacing", 16.0}});
+    REQUIRE(three["model"]["errors"].size() == 1);
+    CHECK(three["model"]["errors"][0].get<std::string>().find("does not lie wholly on the sheet") != std::string::npos);
+}
+
+TEST_CASE("sheet metal through the server: walls in an inner corner keep the right gap when the thickness changes") {
+    // An L-shaped plate with a wall on each side of its inner corner.
+    const json outline = {{0, 0, 100, 0}, {100, 0, 100, 40}, {100, 40, 40, 40}, {40, 40, 40, 100}, {40, 100, 0, 100}, {0, 100, 0, 0}};
+    const auto build = [&](Server& server, double thickness) {
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", outline}});
+        const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", thickness}});
+        call(server, "edge_flange", {{"a", {100, 40}}, {"b", {40, 40}}, {"height", 15.0}, {"radius", 2.0}});
+        call(server, "edge_flange", {{"a", {40, 40}}, {"b", {40, 100}}, {"height", 15.0}, {"radius", 2.0}});
+        return plate;
+    };
+    Server edited;
+    const json plate = build(edited, 2.0);
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    REQUIRE(call(edited, "get_model")["errors"].empty());
+    for (const double thickness : {3.0, 1.0}) {
+        call(edited, "set_param", {{"id", plate["feature"]["id"]}, {"key", "thickness"}, {"value", thickness}});
+        Server fresh;
+        build(fresh, thickness);
+        const json now = call(edited, "get_model"), made = call(fresh, "get_model");
+        CHECK(now["errors"].empty());
+        CHECK(made["errors"].empty());
+        CHECK(now["volume"].get<double>() == Catch::Approx(made["volume"].get<double>()).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("sheet metal through the server: sheet that another piece only rests against is unfolded whole from the body") {
+    // The end of the hem lies against the inner face of the wall beside it.
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 240, 60)}});
+    const json plate = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 2.0}});
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    call(server, "edge_flange", {{"a", {240, 0}}, {"b", {240, 60}}, {"height", 10.0}, {"radius", 1.0}, {"angle", 180.0}});
+    call(server, "edge_flange", {{"a", {0, 0}}, {"b", {240, 0}}, {"height", 36.0}, {"radius", 1.0}, {"position", "material_outside"}});
+    REQUIRE(call(server, "get_model")["errors"].empty());
+    const auto perimeter = [](const std::string& path) {
+        // The lines of the cutting layer, added up.
+        std::ifstream file(path);
+        std::vector<std::string> lines;
+        for (std::string line; std::getline(file, line);) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+                line.pop_back();
+            }
+            lines.push_back(line.substr(line.find_first_not_of(' ') == std::string::npos ? 0 : line.find_first_not_of(' ')));
+        }
+        double total = 0.0;
+        for (std::size_t i = 0; i + 1 < lines.size(); ++i) {
+            if (lines[i] != "LINE") {
+                continue;
+            }
+            double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            bool cut = false;
+            for (std::size_t j = i + 1; j + 1 < lines.size() && lines[j] != "0"; j += 2) {
+                const std::string& value = lines[j + 1];
+                if (lines[j] == "8") cut = value == "CUT";
+                if (lines[j] == "10") x0 = std::stod(value);
+                if (lines[j] == "20") y0 = std::stod(value);
+                if (lines[j] == "11") x1 = std::stod(value);
+                if (lines[j] == "21") y1 = std::stod(value);
+            }
+            total += cut ? std::hypot(x1 - x0, y1 - y0) : 0.0;
+        }
+        return total;
+    };
+    const std::string own = tempFile("rest_own.dxf"), body = tempFile("rest_body.dxf");
+    const json drawn = call(server, "export_flat_pattern", {{"path", own}});
+    const json unfolded = call(server, "export_flat_pattern", {{"path", body}, {"from_body", true}});
+    REQUIRE(unfolded["fromBody"] == true);
+    CHECK(unfolded["partial"] == false);
+    // The same outline both ways: no bay where the hem ends against the wall.
+    CHECK(perimeter(own) > 600.0);
+    CHECK(perimeter(body) == Catch::Approx(perimeter(own)).margin(1e-3));
+    std::filesystem::remove(own);
+    std::filesystem::remove(body);
+}
+
+TEST_CASE("through the server the colour of a face goes with the face when a cut renumbers the faces") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", rectangle(0, 0, 100, 60)}});
+    const json box = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 20.0}});
+    if (!box["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    call(server, "set_face_color", {{"faces", {0, 1}}, {"color", "#D03030"}});
+    call(server, "set_face_color", {{"faces", {2, 3}}, {"color", "#3060D0"}});
+    const json before = call(server, "set_face_color", {{"faces", {4, 5}}, {"color", "#30B050"}})["faceColors"];
+    const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50, 30, 10}}}});
+    call(server, "cut", {{"sketch", hole["id"]}, {"depth", 30.0}, {"through", true}});
+    const json after = call(server, "get_document")["faceColors"];
+    // Six faces still, two of each colour; the body now has a seventh, the wall of the hole, with none.
+    REQUIRE(after.size() == 6);
+    std::map<std::string, int> count;
+    for (const json& one : after) {
+        ++count[one["color"].get<std::string>()];
+    }
+    CHECK(count["#D03030"] == 2);
+    CHECK(count["#3060D0"] == 2);
+    CHECK(count["#30B050"] == 2);
+    // The cut taken back, each colour is on the face it was given to.
+    call(server, "undo");
+    call(server, "undo");
+    CHECK(call(server, "get_document")["faceColors"] == before);
 }

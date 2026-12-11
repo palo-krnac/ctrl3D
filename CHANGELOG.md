@@ -5,6 +5,23 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- A body unfolded on its own and the same body read back from a STEP file give the same drawing: of two faces of the sheet that are as large, the one to start from no longer hangs on the last digit of their areas (it did on a sheet standing at 45 degrees, where an opening cut at a slant then came out differently).
+- A cut that reaches into the bend of a wall set into the plate (its outer or inner face flush with the side) is drawn in the flat pattern as long as it really is there, from the body unfolded. Before, it was drawn as on the plate: a little too short.
+- A flat sheet that has to be unfolded from the bent body (a cut goes through it at a slant or through a bend) lies where its plate was drawn, like every other flat sheet. Before, on a plate whose side with the origin was the one bent up, it lay in the plane of the turned side: a cut drawn on it landed elsewhere in the flat pattern than in the bent part, and was larger there.
+- The outline of a sheet unfolded from the body no longer holds sides a micrometre or so long (left where two pieces met a hair apart); a laser program read such a side as a separate open cut.
+- Colours of single faces go with their faces through the server too (an agent's edits no longer leave a colour on another face), and a part's coloured faces show in assemblies.
+- A cut drawn on the flat sheet is made on a wall that stands on a round edge too (a rim round a disc, a collar round an opening, a wall along an arc): a hole, a window or a notch from the rim lands where it lies round the edge and up the wall. Only an outline that reaches into the round bend of such a wall, or lies on one that leans, still stays in the flat pattern, and says so.
+- A wall that digs into the sheet even by a few hundredths of a cubic millimetre is told ("the wall runs into the sheet"); before, so small a collision passed unnoticed on a large part.
+- A cut drawn on the flat sheet is made in the bent part wherever it lies: across the bends of walls and across bends made along a line, on a sheet drawn from its edge, over the edges of the sheet (a notch), on walls with mitred ends, and with islands left standing in it. Before, such a cut stayed in the flat pattern only.
+- A jog steeper than upright (and any bend made next to one that folds the sheet back over it) no longer tears the part in two: the bend takes what hangs on its side instead of slicing straight through everything above and below its line.
+- A wall set into the plate takes its bend out of the plate: what is drawn there on the flat sheet is now cut in the bend, not beside it.
+- A ring cut drawn on a wall kept nothing of its island when bent: fixed.
+- Louvers and bridges bring their cuts into the flat pattern: the open side of a louver and the two long sides of a bridge are lines of the cutting layer in the DXF.
+- Walls that share an inner corner of the plate keep the right gap when the thickness, a radius or a height is changed afterwards: the part is the same as one built with the new values.
+- Unfolding a body (an imported STEP part too): where a piece of the sheet only rests against another (the end of a hem against a wall, a tab behind the next wall), the sheet under it is no longer left out or notched.
+- Colours of single faces are written into STEP files, so another program opens the part coloured.
+- A coloured face keeps its colour when a later change of the model renumbers the faces.
+- A form drawn over the edge of the sheet or over a hole is refused with a message instead of tearing the edge.
 - **Plechy: výrez z rozvinu aj cez ohyb.** Obrys nakreslený na rozvine cez ohyb steny sa na ohnutom diele vyreže celý: v platni, okolo ohybu aj v stene. Predtým ostal len v rozvine.
 - **Panel Parametre už neodtláča model.** Pri prvku s dlhými parametrami (stena plechu) sa ľavý stĺpec rozšíril takmer na dvojnásobok. Teraz ostáva rovnako široký: dlhé popisy idú nad svoje pole, panel si vezme výšku podľa počtu riadkov a pri nedostatku miesta sa posúva.
 - **Strom:** prvok, ktorý pracuje na telese (výrez, stena, zaoblenie), sa nedá presunúť pred prvok, ktorý teleso vytvára.

@@ -274,6 +274,8 @@ def check(part):
         if bent.get("errors"): out["refused"].append("model: "+"; ".join(bent["errors"])[:200])
         if out["refused"]:
             p.kill(); return out
+        # A sheet is one piece: a bend that tore it would keep its volume and still be wrong.
+        if bent.get("solids",1)>1 and not any(tool in("cut","sheet_from_body") for tool,args in steps): out["bad"].append("the bent part is in %d pieces"%bent["solids"])
         f1,f2,f3="/tmp/sweep_%s.dxf"%name,"/tmp/sweep_%s_body.dxf"%name,"/tmp/sweep_%s.ctrl3d"%name
         ex=call("export_flat_pattern",{"path":f1})
         if "text" in ex: out["bad"].append("no flat pattern: "+ex["text"][:120]); p.kill(); return out
@@ -288,7 +290,7 @@ def check(part):
         if abs(again.get("volume",0)-V)>1e-6*max(V,1): out["bad"].append("bent again differs %.3f/%.3f"%(again.get("volume",0),V))
         if ex.get("overlapping"): out["overlapping"]=True
         area,loops,circles,openc,other=dxf_area(f1)
-        slits=ex.get("slits",0)
+        slits=ex.get("slits",0)+ex.get("formCuts",0)
         if openc!=slits: out["bad"].append("open chains %d, slits %d"%(openc,slits))
         if not ex.get("overlapping") and not ex.get("forms"):
             if abs(area*t-F)>0.003*max(F,1)+0.05:
@@ -325,9 +327,8 @@ def check(part):
         back=call("get_model",{})
         if abs(back.get("volume",0)-V)>1e-6*max(V,1) or back.get("errors"): out["bad"].append("suppress/unsuppress: %.3f/%.3f %s"%(back.get("volume",0),V,back.get("errors")))
         # The thickness changed afterwards gives what the same part gives when built with it.
-        # (Not where walls meet in an inner corner: the gap they were given there was worked out
-        # from the thickness of the day.)
-        if steps[1][0]=="base_flange" and steps[1][1].get("sketch")==5 and part.get("kind")!="Lplate":
+        # (Where walls meet in an inner corner too: the gap they gave each other follows the sheet.)
+        if steps[1][0]=="base_flange" and steps[1][1].get("sketch")==5:
             t2=round(t*1.25,3); edited=call("set_param",{"id":6,"key":"thickness","value":t2})
             em=call("get_model",{}); call("set_param",{"id":6,"key":"thickness","value":t})
             p2,call2=session(); fresh_err=False
@@ -369,6 +370,55 @@ def check(part):
             if abs(a4-area)>1e-6*max(area,1): out["bad"].append("file flat: %.4f/%.4f"%(a4,area))
             if ex4.get("bendList")!=ex.get("bendList"): out["bad"].append("file bend list differs")
         else: out["bad"].append("file: no flat pattern")
+        # Cuts drawn on the flat sheet, anywhere on it (across bends, over its edges): bent again,
+        # the part has lost what the flat sheet lost (a little more in a bend, whose middle is
+        # longer than its neutral line), and unfolding the bent body finds the cuts where they were drawn.
+        if (steps[0][0]=="add_sketch" and steps[0][1].get("plane")=="Top" and steps[1][0]=="base_flange" and "depth" not in steps[1][1]
+                and "text" not in ex4 and not ex.get("overlapping") and not ex.get("forms") and part.get("kind")!="k"):
+            rr=random.Random(name); L=open(f4).read().split("\n"); xs=[];ys=[]
+            for i,l in enumerate(L):
+                if l.strip() in("10","11"): xs.append(float(L[i+1]))
+                if l.strip() in("20","21"): ys.append(float(L[i+1]))
+            call("flat_pattern",{"flat":True}); F0=call("get_model",{}).get("volume",0); call("flat_pattern",{"flat":False}); V0=V; made=0
+            for n_ in range(3):
+                cx,cy=rr.uniform(min(xs),max(xs)),rr.uniform(min(ys),max(ys)); w,h=rr.uniform(4,22),rr.uniform(4,22)
+                if n_==1: sk={"plane":"Top","circles":[[cx,cy,min(w,h)/2]]}
+                elif n_==2: sk={"plane":"Top","lines":[[cx-w/2,cy-h/2,cx+w/2,cy-h/2],[cx+w/2,cy-h/2,cx+w/2,cy+h/2],[cx+w/2,cy+h/2,cx-w/2,cy+h/2],[cx-w/2,cy+h/2,cx-w/2,cy-h/2]],
+                                "circles":[[cx,cy,min(w,h)/5]]}
+                else: sk={"plane":"Top","lines":[[cx-w/2,cy-h/2,cx+w/2,cy-h/2],[cx+w/2,cy-h/2,cx+w/2,cy+h/2],[cx+w/2,cy+h/2,cx-w/2,cy+h/2],[cx-w/2,cy+h/2,cx-w/2,cy-h/2]]}
+                call("flat_pattern",{"flat":True}); sid=call("add_sketch",sk)
+                c=call("cut",{"sketch":sid.get("id",0),"depth":5.0,"through":True}); fm=call("get_model",{})
+                if "text" in c or fm.get("errors"):
+                    # beside the sheet: nothing to cut, the program says so
+                    if "text" not in c: call("undo",{})
+                    call("undo",{}); call("flat_pattern",{"flat":False}); continue
+                F1=fm.get("volume",0); call("flat_pattern",{"flat":False}); bm=call("get_model",{}); V1=bm.get("volume",0)
+                dF,dV=F0-F1,V0-V1; made+=1
+                if bm.get("errors") and all("round edge" in e_ for e_ in bm["errors"]): out["flatCutRound"]=True; made=0; break
+                if bm.get("errors"): out["bad"].append("flat cut %d %s: %s"%(n_,json.dumps(sk)[:150],str(bm["errors"])[:160])); break
+                if (dV<dF*0.4 or dV>dF*2.5) if any(a_.get("a")==a_.get("b") and "a" in a_ for t_,a_ in steps) else (dV<dF*(1-1e-4)-0.01 or dV>dF*1.3+1e-3): out["bad"].append("flat cut %d %s: flat lost %.3f, bent lost %.3f"%(n_,json.dumps(sk)[:150],dF,dV)); break
+                F0,V0=F1,V1
+            out["flatCuts"]=made
+            if made and not out["bad"]:
+                f7,f8="/tmp/sweep_%s_fc.dxf"%name,"/tmp/sweep_%s_fcb.dxf"%name
+                e7=call("export_flat_pattern",{"path":f7}); e8=call("export_flat_pattern",{"path":f8,"from_body":True})
+                if "text" in e7: out["bad"].append("flat cut: no flat pattern: "+e7["text"][:100])
+                elif e8.get("fromBody") and not e8.get("partial") and not e7.get("overlapping") and not e8.get("overlapping") and "text" not in e8:
+                    try:
+                        one_,two_=dxf_shape(f7),dxf_shape(f8)
+                        # A cut that leaves a sliver of a bend standing: the body's unfolding gives the
+                        # sliver a line of its own. The lines are compared by what they add up to.
+                        l1,l2=sum(b[0] for b in one_["bends"]),sum(b[0] for b in two_["bends"])
+                        if abs(l1-l2)>0.03*max(l1,l2)+3.0: out["bendSliver"]=True  # a strip of a bend left beside a cut: only the body's unfolding marks it
+                        two_["bends"]=one_["bends"]
+                        w_=same_shape(one_,two_)
+                        if w_: out["bad"].append("flat cut twoWays: "+w_)
+                        else: out["flatCutsUnfolded"]=True
+                    except Exception as e: out["bad"].append("flat cut twoWays failed: "+str(e))
+                for f_ in(f7,f8):
+                    if os.environ.get("KEEP"): break
+                    try: os.remove(f_)
+                    except OSError: pass
         p.kill()
         for f in(f1,f2,f3,f4):
             try: os.remove(f)
@@ -402,6 +452,8 @@ if __name__=="__main__":
     print("\n%d parts: %d passed every check, %d refused with a message, %d FAILED; %d overlap when flat, %d not unfolded from the body; slowest %.1f s"%(
         len(res),ok,len(refused),len(bad),sum(1 for r in res if r.get("overlapping")),sum(1 for r in res if "notUnfolded" in r),max(r.get("time",0) for r in res)))
     print("%d could not be unfolded whole after a trip through a STEP file, and said so"%sum(1 for r in res if r.get("stepPartial")))
+    print("%d parts got cuts on their flat sheet (%d cuts); %d of them unfolded from the bent body to the same drawing"%(
+        sum(1 for r in res if r.get("flatCuts")),sum(r.get("flatCuts",0) for r in res),sum(1 for r in res if r.get("flatCutsUnfolded"))))
     joined=[r["name"] for r in res if r.get("joinedLoops")]
     if joined: print("%d drew openings that run into each other as separate loops (the body could not be unfolded): %s"%(len(joined)," ".join(joined[:8])))
     sys.exit(1 if bad else 0)
