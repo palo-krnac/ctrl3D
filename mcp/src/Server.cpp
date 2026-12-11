@@ -1747,6 +1747,7 @@ struct Server::Impl {
                             {"overlapping", drawing->overlapping},
                             {"missedCuts", drawing->missed},
                             {"partial", drawing->partial},
+                            {"slantedArea", drawing->slanted},
                             {"fromBody", sheet->fromBody}};
             });
 
