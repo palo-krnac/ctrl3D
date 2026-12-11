@@ -317,6 +317,14 @@ std::optional<EdgeFlangeSection> edgeFlangeSection(const EdgeFlangeParams& param
     EdgeFlangeSection section;
     // (Folded back or curled, 'height' is measured from the fold's rounded edge; a curl may end with its bend.)
     section.flat = params.height - (r + t) * (hem || curled ? 1.0 : std::tan(angle / 2.0));
+    if (curled && params.toSheet) {
+        // The straight end runs on from the curl down towards the sheet's upper face (y = 0):
+        // as long as brings its lower corner to kTeardropGap above it.
+        const double turned = -pi / 2.0 + angle;
+        const double low = r + std::min(r * std::sin(turned), (r + t) * std::sin(turned));
+        const double sinks = -std::cos(turned);  // how fast it comes down
+        section.flat = sinks > 1e-9 ? std::max(0.0, (low - kTeardropGap) / sinks) : 0.0;
+    }
     if (curled && section.flat <= 1e-6) {
         section.flat = 0.0;
     } else if (section.flat <= 1e-6) {

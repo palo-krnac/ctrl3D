@@ -3162,7 +3162,10 @@ void MainWindow::updateProperties() {
         case FeatureType::EdgeFlange:
             if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) > 180.0 + 1e-6) {
                 // A teardrop hem or a rolled edge: the sheet curls on round.
-                numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
+                flagRow(tr("Length by itself: the end comes back to the sheet"), ctrl3d::geom::kParamToSheet);
+                if (paramOr(*feature, ctrl3d::geom::kParamToSheet, 0.0) == 0.0) {
+                    numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
+                }
                 numberRow(tr("Inside radius:"), ctrl3d::geom::kParamRadius, 2.0);
                 QDoubleSpinBox* curl = makeSpin(paramOr(*feature, ctrl3d::geom::kParamAngle, 270.0), parent, false);
                 curl->setRange(1.0, ctrl3d::core::kMostWallAngle);
@@ -7298,6 +7301,9 @@ void MainWindow::addEdgeFlange(bool hem) {
     auto* curlAngle = new QDoubleSpinBox(&dialog);
     curlAngle->setDecimals(2);
     curlAngle->setRange(181.0, ctrl3d::core::kMostWallAngle);
+    // A teardrop's straight end as long as brings it back down to the sheet.
+    auto* toSheet = new QCheckBox(tr("Length by itself: the end comes back to the sheet"), &dialog);
+    toSheet->setChecked(QSettings().value(QStringLiteral("sheet/teardropToSheet"), true).toBool());
     if (hem) {
         angle->setValue(180.0);
         angle->hide();
@@ -7305,20 +7311,27 @@ void MainWindow::addEdgeFlange(bool hem) {
         form->addRow(tr("Gap between the layers:"), radius);
         form->addRow(tr("Inside radius:"), curlRadius);
         form->addRow(tr("Angle (°):"), curlAngle);
-        const auto show = [form, hemKind, height, radius, curlRadius, curlAngle] {
+        form->addRow(toSheet);
+        const auto show = [form, hemKind, height, radius, curlRadius, curlAngle, toSheet] {
             const int kind = hemKind->currentData().toInt();
-            form->setRowVisible(height, kind != 2);
+            form->setRowVisible(height, kind == 0 || (kind == 1 && !toSheet->isChecked()));
+            form->setRowVisible(toSheet, kind == 1);
             form->setRowVisible(radius, kind == 0);
             form->setRowVisible(curlRadius, kind != 0);
             form->setRowVisible(curlAngle, kind != 0);
-            curlAngle->setValue(kind == 2 ? 270.0 : 210.0);
         };
-        connect(hemKind, &QComboBox::activated, &dialog, show);
+        connect(hemKind, &QComboBox::activated, &dialog, [show, hemKind, curlAngle] {
+            curlAngle->setValue(hemKind->currentData().toInt() == 2 ? 270.0 : 210.0);
+            show();
+        });
+        connect(toSheet, &QCheckBox::toggled, &dialog, show);
+        curlAngle->setValue(hemKind->currentData().toInt() == 2 ? 270.0 : 210.0);
         show();
     } else {
         hemKind->hide();
         curlRadius->hide();
         curlAngle->hide();
+        toSheet->hide();
         form->addRow(tr("Angle (°):"), angle);
         form->addRow(tr("Bend radius:"), radius);
     }
@@ -7435,15 +7448,14 @@ void MainWindow::addEdgeFlange(bool hem) {
     QSettings().setValue(hem ? QStringLiteral("sheet/hemLength") : QStringLiteral("sheet/edgeFlangeHeight"),
                          height->value());
     const int kind = hem ? hemKind->currentData().toInt() : 0;
-    if (hem && allRound && kind != 0) {
-        statusBar()->showMessage(tr("A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge."), 10000);
-        return;
-    }
     if (hem) {
         QSettings().setValue(QStringLiteral("sheet/hemGap"), radius->value());
         QSettings().setValue(QStringLiteral("sheet/hemKind"), kind);
         if (kind != 0) {
             QSettings().setValue(QStringLiteral("sheet/curlRadius"), curlRadius->value());
+        }
+        if (kind == 1) {
+            QSettings().setValue(QStringLiteral("sheet/teardropToSheet"), toSheet->isChecked());
         }
         if (onPlate) {
             QSettings().setValue(QStringLiteral("sheet/hemFlush"), hemFlush->isChecked());
@@ -7502,6 +7514,9 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamCloseCorners,
                                                  !hem && closeCorners->isChecked() ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
+        if (hem && kind == 1 && toSheet->isChecked()) {
+            params[ctrl3d::geom::kParamToSheet] = 1.0;
+        }
         if (one.edge.round) {
             params[ctrl3d::geom::kParamEdgeRound] = 1.0;
             // A round side takes the wall whole and plain.

@@ -1084,7 +1084,7 @@ TEST_CASE("sheet metal through the server: rolled edges and teardrop hems") {
         std::filesystem::remove(path);
     }
     // What cannot be: more than 330 degrees, a curl without a radius, a curl that comes back into the sheet,
-    // and a curl on a round edge.
+    // and a curl round a disc too small for it.
     {
         Server server;
         const json plate = plateOf(server, 1.5);
@@ -1103,12 +1103,160 @@ TEST_CASE("sheet metal through the server: rolled edges and teardrop hems") {
     }
     {
         Server server;
-        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 40}}}});
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 4}}}});
         const json disc = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.5}});
         const json wall = call(server, "edge_flange",
-                               {{"a", {40, 0}}, {"b", {40, 0}}, {"height", 8.0}, {"angle", 270.0}, {"radius", 3.0}});
+                               {{"a", {4, 0}}, {"b", {4, 0}}, {"height", 0.1}, {"angle", 270.0}, {"radius", 3.0}});
         REQUIRE_FALSE(wall["model"]["errors"].empty());
         CHECK(wall["model"]["errors"][0].get<std::string>().find("round edge") != std::string::npos);
+    }
+}
+
+TEST_CASE("sheet metal through the server: a teardrop finds its length, a hem holds a hem, curls go round a disc") {
+    const double pi = 3.14159265358979323846;
+    // A teardrop hem whose straight end comes back to the sheet by itself: a tenth short of touching.
+    {
+        Server server;
+        const json plate = plateOf(server, 1.5);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        for (const double angle : {190.0, 210.0, 225.0, 260.0}) {
+            const double radius = 2.0, alpha = (angle - 180.0) * pi / 180.0;
+            const double end = (radius * (1.0 + std::cos(alpha)) - 0.1) / std::sin(alpha);
+            CAPTURE(angle);
+            const json hem = call(server, "edge_flange",
+                                  {{"a", {0, 0}}, {"b", {100, 0}}, {"angle", angle}, {"radius", radius}, {"to_sheet", true}});
+            REQUIRE(hem["model"]["errors"].empty());
+            const double curl = 100.0 * pi * (3.5 * 3.5 - 2.0 * 2.0) * angle / 360.0;
+            CHECK(hem["model"]["volume"].get<double>() == Catch::Approx(9000.0 + curl + end * 1.5 * 100.0).epsilon(1e-3));
+            call(server, "undo");
+        }
+    }
+    // A hem on the end of a hem. Folded in, it lies between that hem and the sheet, and that hem's
+    // gap is opened for it; folded the other way it lies on top and nothing changes.
+    for (const bool down : {false, true}) {
+        Server server;
+        const json plate = plateOf(server, 1.5);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        CAPTURE(down);
+        const json first = call(server, "edge_flange",
+                                {{"a", {100, 0}}, {"b", {100, 60}}, {"height", 10.0}, {"angle", 180.0}, {"radius", 0.3}});
+        REQUIRE(first["model"]["errors"].empty());
+        const int firstId = first["feature"]["id"].get<int>();
+        const json second = call(server, "edge_flange",
+                                 {{"parent", firstId}, {"height", 5.0}, {"angle", 180.0}, {"radius", 0.3}, {"down", down}});
+        REQUIRE(second["model"]["errors"].empty());
+        CHECK(second["model"]["solids"] == 1);
+        CHECK(second.contains("mitredWith") == !down);
+        double gapOfFirst = 0.0;
+        const json tree = call(server, "get_document");
+        for (const json& feature : tree["features"]) {
+            if (feature["id"] == firstId) {
+                gapOfFirst = feature["params"]["radius"].get<double>();
+            }
+        }
+        CHECK(gapOfFirst == Catch::Approx(down ? 0.3 : 0.3 + 0.75 + 0.05));
+        const std::string path = tempFile("ctrl3d_double_hem_test.dxf");
+        const json written = call(server, "export_flat_pattern", {{"path", path}});
+        CHECK_FALSE(written["partial"].get<bool>());
+        CHECK_FALSE(written["overlapping"].get<bool>());
+        CHECK(written["bends"] == 2);
+        std::filesystem::remove(path);
+    }
+    // Round a disc: a rolled rim, and a teardrop with a window drawn on the flat sheet from the
+    // plate over the curl onto its straight end, which runs back down.
+    {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 40}}}});
+        const json disc = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.5}});
+        if (!disc["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const json rim = call(server, "edge_flange", {{"a", {40, 0}}, {"b", {40, 0}}, {"height", 0.1}, {"angle", 270.0}, {"radius", 3.0}});
+        REQUIRE(rim["model"]["errors"].empty());
+        // The bend's section turned about the disc's middle.
+        const double theta = 1.5 * pi;
+        const double turned = 2.0 * pi * (40.0 * theta * (4.5 * 4.5 - 3.0 * 3.0) / 2.0 +
+                                          (4.5 * 4.5 * 4.5 - 3.0 * 3.0 * 3.0) / 3.0 * (1.0 - std::cos(theta)));
+        CHECK(rim["model"]["volume"].get<double>() == Catch::Approx(pi * 1600.0 * 1.5 + turned).epsilon(1e-3));
+        call(server, "flat_pattern", {{"flat", true}});
+        const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50.0, 0.0, 2.0}}}});
+        call(server, "cut", {{"sketch", hole["id"]}, {"depth", 5.0}, {"through", true}});
+        const json bent = call(server, "flat_pattern", {{"flat", false}})["model"];
+        CHECK(bent["errors"].empty());
+        const double lost = rim["model"]["volume"].get<double>() - bent["volume"].get<double>();
+        CHECK(lost > 10.0);
+        CHECK(lost < 30.0);
+    }
+    {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 40}}}});
+        const json disc = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1.5}});
+        if (!disc["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const json rim = call(server, "edge_flange", {{"a", {40, 0}}, {"b", {40, 0}}, {"height", 8.0}, {"angle", 210.0}, {"radius", 2.0}});
+        REQUIRE(rim["model"]["errors"].empty());
+        call(server, "flat_pattern", {{"flat", true}});
+        const json window = call(server, "add_sketch",
+                                 {{"plane", "Top"}, {"lines", {{33, -3, 51, -3}, {51, -3, 51, 3}, {51, 3, 33, 3}, {33, 3, 33, -3}}}});
+        call(server, "cut", {{"sketch", window["id"]}, {"depth", 5.0}, {"through", true}});
+        const json bent = call(server, "flat_pattern", {{"flat", false}})["model"];
+        CHECK(bent["errors"].empty());
+        CHECK(bent["solids"] == 1);
+        const double lost = rim["model"]["volume"].get<double>() - bent["volume"].get<double>();
+        CHECK(lost > 120.0);
+        CHECK(lost < 18.0 * 6.0 * 1.5 + 1.0);
+    }
+}
+
+TEST_CASE("sheet metal through the server: flat cuts in a rolled edge and just over the start of a round bend") {
+    // A rolled edge is all bend: a hole drawn on it in the flat sheet was not made in the bent part,
+    // and nothing said so.
+    {
+        Server server;
+        const json plate = plateOf(server, 2.0);
+        if (!plate["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const json rolled = call(server, "edge_flange",
+                                 {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 0.1}, {"angle", 270.0}, {"radius", 2.0}});
+        REQUIRE(rolled["model"]["errors"].empty());
+        call(server, "flat_pattern", {{"flat", true}});
+        const double bend = 1.5 * 3.14159265358979323846 * (2.0 + 0.44 * 2.0);
+        const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{50.0, -bend / 2.0, 1.5}}}});
+        call(server, "cut", {{"sketch", hole["id"]}, {"depth", 5.0}, {"through", true}});
+        const json bent = call(server, "flat_pattern", {{"flat", false}})["model"];
+        CHECK(bent["errors"].empty());
+        // (More than on the flat sheet: the sheet's outer side is stretched round the bend.)
+        const double lost = rolled["model"]["volume"].get<double>() - bent["volume"].get<double>();
+        CHECK(lost > 14.0);
+        CHECK(lost < 15.5);
+    }
+    // A circle on the plate of a dish that reaches a quarter of a millimetre into the bend of its
+    // wall: with the wall at 90 degrees it was made, at any other angle its shallow round cap in
+    // the bend took nothing and the cut stayed in the flat pattern.
+    for (const double angle : {90.0, 120.0, 180.0, 270.0}) {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 60}}}});
+        const json disc = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 1}});
+        if (!disc["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        CAPTURE(angle);
+        const json wall = call(server, "edge_flange",
+                               {{"a", {60, 0}}, {"b", {60, 0}}, {"height", angle > 180.0 ? 0.1 : 8.0}, {"angle", angle}, {"radius", 2.0}});
+        REQUIRE(wall["model"]["errors"].empty());
+        call(server, "flat_pattern", {{"flat", true}});
+        const json hole = call(server, "add_sketch",
+                               {{"plane", "Top"}, {"circles", {{-3.0475689628292812, 53.116011491370884, 7.041854759698124}}}});
+        call(server, "cut", {{"sketch", hole["id"]}, {"depth", 5.0}, {"through", true}});
+        const json bent = call(server, "flat_pattern", {{"flat", false}})["model"];
+        CHECK(bent["errors"].empty());
+        CHECK(wall["model"]["volume"].get<double>() - bent["volume"].get<double>() == Catch::Approx(155.8).epsilon(0.01));
     }
 }
 

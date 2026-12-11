@@ -914,5 +914,5 @@
  "Rolled edge: the edge only curls": "Bord roulé : le bord s'enroule seulement",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Le repli est reculé dans la tôle, de sorte que la pièce n'est pas plus large que ne l'était la tôle. Sinon le repli commence à l'arête et la pièce est plus large d'autant.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "La longueur se mesure du bord arrondi du repli à son extrémité. Un jeu à une extrémité rend le repli plus court que son arête, un jeu négatif plus long. Les replis qui se rencontrent dans un coin se cèdent la place d'eux-mêmes.",
- "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Une arête ronde n'accepte qu'un ourlet ouvert : un ourlet en goutte ou un bord roulé demande une arête droite."
+ "Length by itself: the end comes back to the sheet": "Longueur automatique : l'extrémité revient à la tôle"
 }
