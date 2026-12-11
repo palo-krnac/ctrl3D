@@ -1213,6 +1213,9 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
     if (!found) {
         return std::nullopt;
     }
+    if (params.angle > 180.0 + 1e-9) {
+        return refuse("a wall on a round edge bends by 180 degrees at most: a rolled edge needs a straight one");
+    }
     if (!flange.bends.empty()) {
         return refuse("a round edge of a plate that is bent along a line cannot carry a wall");
     }
@@ -1445,8 +1448,14 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     double inset = 0.0;
     if (position == 1 || position == 2) {
         const bool onEnd = parentId != 0 && static_cast<int>(param(edge, kParamWallSide, 0.0)) == 0;
-        if ((!onPlate && !onEnd) || flange.section || std::abs(params.angle - 90.0) > 1e-6) {
-            reason = "only a wall bent square on a side of a plate or on the end of a wall can be set flush with it";
+        // A wall bent further than square (a hem, a rolled edge too) reaches as far out as a
+        // square one, by its bend: with its outside flush the part stays as long as the plate.
+        // Its inner face is nowhere along the side, so only a square wall can have that flush.
+        const bool square = std::abs(params.angle - 90.0) < 1e-6;
+        if ((!onPlate && !onEnd) || flange.section || (!square && (position == 2 || params.angle < 90.0))) {
+            reason = position == 1 && onPlate && !flange.section
+                         ? "only a wall bent by 90 degrees or more can be set with its outside flush with the side"
+                         : "only a wall bent square on a side of a plate or on the end of a wall can be set flush with it";
             return std::nullopt;
         }
         inset = position == 1 ? params.radius + t : params.radius;
@@ -1675,7 +1684,7 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
 
     // The free end of the wall, for a wall that may stand on it: where the
     // section ends, the way the wall runs, and across it from outside to inside.
-    const double turned = -pi / 2.0 + std::min(params.angle, 180.0) * pi / 180.0;
+    const double turned = -pi / 2.0 + params.angle * pi / 180.0;
     const core::Point2 outS{std::cos(turned), std::sin(turned)};
     const core::Point2 upS{-std::sin(turned), std::cos(turned)};
     const core::Point2 tip{outS.x * (params.radius + t) + upS.x * section->flat,
@@ -1743,7 +1752,13 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
             if (!seen || taken < 1e-9) {
                 return;
             }
-            const double slope = taken / section->flat;
+            // Two lips mitred to meet in a corner would touch all along the mitre and be one piece
+            // in the body: a ring of sheet with no seam, which nothing that reads the body later
+            // (a STEP file of it, say) can lay flat as it was made. The body is cut a hair more
+            // slanted than the flat sheet, a few thousandths of a millimetre at the lip's end: they
+            // stay two.
+            const double asked = std::atan2(taken, section->flat);
+            const double slope = asked < 84.9 * pi / 180.0 ? std::tan(asked + 0.005 * pi / 180.0) : taken / section->flat;
             core::Loop cut;
             cut.points = {{0.0, 0.0},
                           {sign * slope * (section->flat + far), section->flat + far},
@@ -1773,7 +1788,7 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
                            reliefStart, reliefEnd);
         if (drawing != nullptr) {
             drawing->bends.resize(drawing->bendLines.size() - 1);
-            drawing->bends.push_back({std::min(params.angle, 180.0), params.radius, free.flatUp > 0.0});
+            drawing->bends.push_back({params.angle, params.radius, free.flatUp > 0.0});
         }
         // Where the gussets are pressed: across the strip the bend takes up.
         for (const double at : wall.gussetsAt) {
@@ -5119,7 +5134,7 @@ bool crossesItself(const core::Loop& loop) {
 // The bent body as it is unfolded: without what is pressed into it, which the
 // flat sheet does not show. 'asBuilt' when nothing is.
 // Makes a part ready for its body to be unfolded: takes the gussets off its walls (they are
-// pressed in and do not unfold) and parts mitred lips that touch. Whether anything changed.
+// pressed in and do not unfold). Whether anything changed.
 bool withoutGussets(core::Document& part) {
     bool any = false;
     const std::vector<core::Feature> features = part.features();
@@ -5133,15 +5148,8 @@ bool withoutGussets(core::Document& part) {
             params.erase(kParamGussets);
             changed = true;
         }
-        // Two lips mitred to meet in a corner touch all along the mitre and are one piece in the
-        // body, which then cannot be told apart again. A hair more slant keeps them two.
-        for (const char* slant : {kParamMitreStart, kParamMitreEnd}) {
-            const double angle = param(feature, slant, 0.0);
-            if (angle > 1e-9 && angle < 84.9) {
-                params[slant] = angle + 0.05;
-                changed = true;
-            }
-        }
+        // (Lips mitred to meet in a corner are two pieces in the body as it is: see where a wall's
+        // mitres are cut.)
         if (changed) {
             part.setParams(feature.id, std::move(params));
             any = any || part.isActive(feature.id);
@@ -5458,7 +5466,14 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
             wall.straight = {wall.at(wall.x0, -end.flat), wall.at(wall.x1, -end.flat), wall.at(wall.length, 0.0), wall.at(0.0, 0.0)};
             wallPlaces.push_back(wall);
         }
-        for (const core::Profile& profile : core::findProfiles(sketch)) {
+        // Each outline, and once more where it could not be made on a wall drawn up from a round
+        // edge: then with what is too fine for the kernel in its pieces left out (see 'loose').
+        const std::vector<core::Profile> outlines = core::findProfiles(sketch);
+        bool again = false;
+        for (std::size_t at = 0; at < outlines.size(); at += again ? 0 : 1) {
+            const core::Profile& profile = outlines[at];
+            const double loose = again ? 0.03 : 0.0;
+            again = false;
             // The outline where it lies in the flat sheet.
             const auto flatOf = [&](const core::Point2& p) {
                 const std::array<double, 3> at = cut.point(p);
@@ -6066,6 +6081,24 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                             const double bx = (after[0] - here[0]) * inner, by = (after[1] - here[1]) * stride;
                             if (std::abs(ax * by - ay * bx) < 1e-9 * (1.0 + std::hypot(ax, ay) * std::hypot(bx, by)) &&
                                 ax * bx + ay * by > 0.0 && std::abs(after[0] - before[0]) < 2.0) {
+                                rolled.erase(rolled.begin() + static_cast<std::ptrdiff_t>(k));
+                            } else {
+                                ++k;
+                            }
+                        }
+                        // The second time round: a corner that stands out by a few hundredths at the
+                        // end of a side as short (an outline's corner just past the end of a bend,
+                        // say) is left out. The kernel sometimes takes the whole body with such a piece.
+                        for (std::size_t k = 0; loose > 0.0 && rolled.size() > 3 && k < rolled.size();) {
+                            const auto& before = rolled[(k + rolled.size() - 1) % rolled.size()];
+                            const auto& here = rolled[k];
+                            const auto& after = rolled[(k + 1) % rolled.size()];
+                            const double ax = (here[0] - before[0]) * inner, ay = (here[1] - before[1]) * stride;
+                            const double bx = (after[0] - here[0]) * inner, by = (after[1] - here[1]) * stride;
+                            const double cx = ax + bx, cy = ay + by;
+                            const double chord = std::hypot(cx, cy);
+                            const double off = chord < 1e-9 ? std::hypot(ax, ay) : std::abs(ax * cy - ay * cx) / chord;
+                            if (std::min(std::hypot(ax, ay), std::hypot(bx, by)) < 5.0 * loose && off < loose) {
                                 rolled.erase(rolled.begin() + static_cast<std::ptrdiff_t>(k));
                             } else {
                                 ++k;
@@ -6928,6 +6961,10 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 }
             }
             if (failed) {
+                if (onRing && loose == 0.0) {
+                    again = true;
+                    continue;
+                }
                 ++lost;
                 continue;
             }
@@ -6970,6 +7007,10 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                 less = made(inOrder);
             }
             if (less.isNull()) {
+                if (onRing && loose == 0.0) {
+                    again = true;
+                    continue;
+                }
                 ++lost;
                 continue;
             }
@@ -6999,7 +7040,14 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
         return (value(a, kParamReverse, 0.0) != 0.0) == (value(b, kParamReverse, 0.0) != 0.0) &&
                value(a, kParamSide, 0.0) == value(b, kParamSide, 0.0);
     };
-    if (!onSide(params)) {
+    // A hem or a rolled edge on the free end of a wall, folded in over the plate.
+    const core::Feature* standsOn =
+        value(params, kParamParent, 0.0) != 0.0 ? document.find(static_cast<core::FeatureId>(value(params, kParamParent, 0.0))) : nullptr;
+    const bool foldedIn = standsOn != nullptr && standsOn->type == core::FeatureType::EdgeFlange && onSide(standsOn->params) &&
+                          std::abs(value(standsOn->params, kParamAngle, 90.0) - 90.0) < 1e-6 &&
+                          value(params, kParamWallSide, 0.0) == 0.0 && value(params, kParamAngle, 90.0) > 180.0 - 1e-6 &&
+                          value(params, kParamReverse, 0.0) == 0.0;
+    if (!onSide(params) && !foldedIn) {
         return changed;
     }
     const bool isHem = folded(params);
@@ -7055,7 +7103,8 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
         const core::Loop& outer = profile.outer;
         const std::size_t sides = outer.points.size();
         bool forward = true;
-        const std::size_t index = sides < 3 || outer.isCircle ? sides : sideOf(outer, params, forward);
+        const std::size_t index =
+            sides < 3 || outer.isCircle ? sides : sideOf(outer, foldedIn ? standsOn->params : params, forward);
         if (index >= sides) {
             continue;
         }
@@ -7071,6 +7120,74 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
             if (!straight(next)) {
                 continue;
             }
+            if (foldedIn) {
+                // Round an outer corner of the plate two walls stand square to each other, and
+                // what is folded in from the top of each hangs inside the other's: this one
+                // stops short of the neighbour's, which keeps its whole length.
+                const core::Point2 outNext = core::plateEdgeOutward(outer, next);
+                const double turnNext = (outNext.x * (q.x - p.x) + outNext.y * (q.y - p.y)) / length;
+                if (std::abs(turnNext + (atStart ? 1.0 : -1.0)) > 1e-6) {
+                    continue;  // not an outer corner
+                }
+                const char* mine = atStart ? kParamStart : kParamEnd;
+                const char* itsCorner = atStart ? kParamEnd : kParamStart;
+                if (std::abs(value(params, mine, 0.0)) > 1e-9) {
+                    continue;
+                }
+                for (const core::Feature& wall : document.features()) {
+                    bool wallForward = true;
+                    if (wall.type != core::FeatureType::EdgeFlange || !document.isActive(wall.id) || !onSide(wall.params) ||
+                        std::abs(value(wall.params, kParamAngle, 90.0) - 90.0) > 1e-6 ||
+                        !sameWay(standsOn->params, wall.params) || sideOf(outer, wall.params, wallForward) != next) {
+                        continue;
+                    }
+                    // How far from the corner this fold's own wall starts: its gap there, and, beside
+                    // an earlier wall set into the plate, what that one is set in by.
+                    const int wallPosition = static_cast<int>(value(wall.params, kParamPosition, 0.0));
+                    const double wallRadius = value(wall.params, kParamRadius, thickness);
+                    double short_ = value(standsOn->params, mine, 0.0);
+                    if (wallPosition != 0 && &wall < standsOn) {
+                        short_ = std::max(short_, wallPosition == 1 ? wallRadius + thickness : wallRadius);
+                    }
+                    if (wallPosition == 1) {
+                        // That wall stands a thickness inside its side's line, across the way of this fold.
+                        const double needed = thickness + std::max(0.2, thickness / 2.0) - short_;
+                        if (needed > 1e-9) {
+                            params[mine] = std::max(value(params, mine, 0.0), std::ceil(needed * 100.0 - 1e-6) / 100.0);
+                        }
+                    }
+                    for (const core::Feature& its : document.features()) {
+                        if (its.type != core::FeatureType::EdgeFlange || !document.isActive(its.id) ||
+                            value(its.params, kParamParent, 0.0) != static_cast<double>(wall.id) ||
+                            value(its.params, kParamWallSide, 0.0) != 0.0 || value(its.params, kParamReverse, 0.0) != 0.0 ||
+                            value(its.params, kParamAngle, 90.0) < 180.0 - 1e-6) {
+                            continue;
+                        }
+                        {
+                            // Where the neighbour's fold already stops short of this one, nothing is needed.
+                            const int here = static_cast<int>(value(standsOn->params, kParamPosition, 0.0));
+                            const double face = here == 1 ? -thickness : here == 2 ? 0.0 : value(standsOn->params, kParamRadius, thickness);
+                            const double reach = 2.0 * value(params, kParamRadius, thickness) + thickness - face;
+                            if (value(its.params, itsCorner, 0.0) + value(wall.params, itsCorner, 0.0) > reach + 1e-9) {
+                                continue;
+                            }
+                        }
+                        // How far in from the side's line the neighbour's fold hangs: its wall's
+                        // inner face stands a bend radius outside the line (or, set flush, on it or
+                        // a thickness inside), the fold a gap and a thickness further in.
+                        const int position = static_cast<int>(value(wall.params, kParamPosition, 0.0));
+                        const double innerFace =
+                            position == 1 ? -thickness : position == 2 ? 0.0 : value(wall.params, kParamRadius, thickness);
+                        const double hangs = 2.0 * value(its.params, kParamRadius, thickness) + thickness - innerFace;
+                        // This fold is as long as its wall: where that one already stops short of the corner, so much less is needed.
+                        const double needed = hangs + std::max(0.2, thickness / 2.0) - short_;
+                        if (needed > 1e-9) {
+                            params[mine] = std::max(value(params, mine, 0.0), std::ceil(needed * 100.0 - 1e-6) / 100.0);
+                        }
+                    }
+                }
+                continue;
+            }
             // An inner corner: the next side looks along this one, towards it. Hems meet in an
             // outer one, where it looks away.
             const core::Point2 out = core::plateEdgeOutward(outer, next);
@@ -7079,6 +7196,38 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
             const double inner = atStart ? 1.0 : -1.0;
             const bool innerCorner = std::abs(turn - inner) < 1e-6;
             const bool hem = !innerCorner && isHem && std::abs(turn + inner) < 1e-6;
+            if (std::abs(turn + inner) < 1e-6 && std::abs(value(params, kParamAngle, 90.0) - 90.0) < 1e-6) {
+                // A square wall round an outer corner from one whose top is folded in: set flush
+                // with its side, this wall stands where that fold hangs, so the fold is cut back
+                // to clear its inner face. (With its bend outside the side it stands clear already.)
+                const int position = static_cast<int>(value(params, kParamPosition, 0.0));
+                const double innerFace = position == 1 ? -thickness : position == 2 ? 0.0 : value(params, kParamRadius, thickness);
+                const char* itsCorner = atStart ? kParamEnd : kParamStart;
+                for (const core::Feature& wall : document.features()) {
+                    bool wallForward = true;
+                    if (wall.type != core::FeatureType::EdgeFlange || !document.isActive(wall.id) || !onSide(wall.params) ||
+                        std::abs(value(wall.params, kParamAngle, 90.0) - 90.0) > 1e-6 || !sameWay(params, wall.params) ||
+                        sideOf(outer, wall.params, wallForward) != next) {
+                        continue;
+                    }
+                    const double needed = -innerFace + std::max(0.2, thickness / 2.0) - value(wall.params, itsCorner, 0.0);
+                    for (const core::Feature& its : document.features()) {
+                        if (needed < 1e-9 || its.type != core::FeatureType::EdgeFlange || !document.isActive(its.id) ||
+                            value(its.params, kParamParent, 0.0) != static_cast<double>(wall.id) ||
+                            value(its.params, kParamWallSide, 0.0) != 0.0 || value(its.params, kParamReverse, 0.0) != 0.0 ||
+                            value(its.params, kParamAngle, 90.0) < 180.0 - 1e-6 ||
+                            std::abs(value(its.params, itsCorner, 0.0)) > 1e-9) {
+                            continue;
+                        }
+                        CornerMitre fix;
+                        fix.wall = its.id;
+                        fix.hem = true;
+                        fix.params = its.params;
+                        fix.params[itsCorner] = std::ceil(needed * 100.0 - 1e-6) / 100.0;
+                        changed.push_back(std::move(fix));
+                    }
+                }
+            }
             if (!innerCorner && !hem) {
                 continue;
             }
@@ -7109,17 +7258,47 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                 const double apart = std::max(0.2, thickness / 2.0);
                 const double gap =
                     std::ceil((std::max(takenUp(params), takenUp(other.params)) + apart) * 100.0 - 1e-6) / 100.0;
+                // How far a hem's own side of the plate is cut back for it (its outside flush with the side).
+                const auto setIn = [&](const std::map<std::string, double>& wall) {
+                    return static_cast<int>(value(wall, kParamPosition, 0.0)) == 1 ? value(wall, kParamRadius, thickness) + thickness : 0.0;
+                };
+                // How far what is folded lies back over the plate, from where its bend starts.
+                const auto liesBack = [&](const std::map<std::string, double>& wall) {
+                    core::EdgeFlangeParams bend;
+                    bend.thickness = thickness;
+                    bend.radius = value(wall, kParamRadius, thickness);
+                    bend.height = value(wall, kParamHeight, 0.0);
+                    bend.angle = value(wall, kParamAngle, 90.0);
+                    const auto section = core::edgeFlangeSection(bend);
+                    if (!section) {
+                        return 0.0;
+                    }
+                    const double past = (bend.angle - 180.0) * 3.14159265358979323846 / 180.0;
+                    const double outerRadius = bend.radius + thickness;
+                    const double round = past >= 3.14159265358979323846 / 2.0 ? outerRadius : outerRadius * std::sin(past);
+                    return std::max(round, outerRadius * std::sin(past) + section->flat * std::cos(past));
+                };
+                // Rolled edges (and teardrops) curl back over the plate with their bend: no mitre
+                // helps there, each stops short of where the other lies.
+                const bool curls = hem && (value(params, kParamAngle, 90.0) > 180.0 + 1e-6 ||
+                                           value(other.params, kParamAngle, 90.0) > 180.0 + 1e-6);
+                const auto rounded = [](double length) { return std::ceil(length * 100.0 - 1e-6) / 100.0; };
                 if (!hem) {
                     params[mine] = gap;
                     params[atStart ? kParamCornerStart : kParamCornerEnd] = 1.0;
                     params[atStart ? kParamCornerStartGap : kParamCornerEndGap] = gap;
+                } else if (curls) {
+                    params[mine] = rounded(setIn(other.params) + liesBack(other.params) + 0.1);
                 } else {
                     // Two hems mitred into one corner would lie edge to edge and be one piece in the
                     // body (and in a STEP file of it, where nobody can tell them apart again): this
-                    // one starts a hair from the corner, less than any cut is wide.
-                    params[mine] = 0.1;
+                    // one starts a hair from the corner, less than any cut is wide. (Past the strip
+                    // the other's side is cut back by, when that one's outside is flush with it.)
+                    params[mine] = rounded(setIn(other.params) + 0.1);
                 }
-                params[mySlant] = 45.0;
+                if (!curls) {
+                    params[mySlant] = 45.0;
+                }
                 CornerMitre fix;
                 fix.wall = other.id;
                 fix.hem = hem;
@@ -7133,8 +7312,14 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                     fix.params[its] = gap;
                     fix.params[cornerAtItsStart ? kParamCornerStart : kParamCornerEnd] = 1.0;
                     fix.params[cornerAtItsStart ? kParamCornerStartGap : kParamCornerEndGap] = gap;
+                } else if (curls) {
+                    fix.params[its] = rounded(setIn(params) + liesBack(params) + 0.1);
+                } else if (setIn(params) > 0.0) {
+                    fix.params[its] = rounded(setIn(params));
                 }
-                fix.params[itsSlant] = 45.0;
+                if (!curls) {
+                    fix.params[itsSlant] = 45.0;
+                }
                 changed.erase(std::remove_if(changed.begin(), changed.end(),
                                              [&](const CornerMitre& earlier) { return earlier.wall == other.id; }),
                               changed.end());

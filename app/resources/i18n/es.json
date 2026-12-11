@@ -806,7 +806,6 @@
  "Cuts that could not be laid out flat: %1": "Cortes que no se pudieron desarrollar: %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Esto necesita una chapa: créela primero con Brida base, a partir del contorno cerrado de una placa o de una cadena de líneas, la chapa vista de canto.",
  "Gap between the layers:": "Hueco entre las capas:",
- "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "La longitud se mide desde el borde redondeado del pliegue hasta su extremo. Un hueco en un extremo hace el pliegue más corto que su arista; uno negativo, más largo.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "La altura se mide por fuera, desde la cara más lejana de aquello en que se apoya la pared hasta su extremo. Un hueco en un extremo hace la pared más estrecha que su arista; un hueco negativo la alarga, para cerrar una esquina.",
  "Sketched Bend": "Pliegue croquizado",
  "Bends a plate along a line: draw one straight line across the plate on its face, then click here.": "Dobla una placa a lo largo de una línea: dibuje en la cara de la placa una línea recta que la cruce y haga clic aquí.",
@@ -907,5 +906,13 @@
  "Bar of view buttons:": "Barra de vistas:",
  "At the top": "Arriba",
  "At the bottom": "Abajo",
- "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Oculta, las vistas siguen en Ctrl+1 a Ctrl+7 y en el cubo de vistas."
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Oculta, las vistas siguen en Ctrl+1 a Ctrl+7 y en el cubo de vistas.",
+ "Inside radius:": "Radio interior:",
+ "Outside flush with the edge": "Exterior a ras de la arista",
+ "Open hem: folded flat, with a gap": "Dobladillo abierto: plegado plano, con hueco",
+ "Teardrop hem: round fold, the end comes back to the sheet": "Dobladillo en lágrima: pliegue redondo, el extremo vuelve a la chapa",
+ "Rolled edge: the edge only curls": "Borde enrollado: el borde solo se enrolla",
+ "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "El pliegue se retrae dentro de la chapa, de modo que la pieza no es más ancha de lo que era la chapa. Si no, el pliegue empieza en la arista y la pieza es más ancha por él.",
+ "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "La longitud se mide desde el borde redondeado del pliegue hasta su extremo. Un hueco en un extremo hace el pliegue más corto que su arista; uno negativo, más largo. Los pliegues que se encuentran en una esquina se ceden el paso por sí solos.",
+ "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Una arista redonda solo admite un dobladillo abierto: un dobladillo en lágrima o un borde enrollado necesita una arista recta."
 }

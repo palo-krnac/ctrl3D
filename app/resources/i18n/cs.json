@@ -806,7 +806,6 @@
  "Cuts that could not be laid out flat: %1": "Výřezy, které nešlo rozvinout: %1",
  "This needs a sheet: make one with Base Flange first, from the closed outline of a plate or from a chain of lines, the sheet seen from its edge.": "Toto potřebuje plech: nejprve ho vytvořte Základní přírubou, z uzavřeného obrysu desky nebo z řetězce čar, plechu při pohledu z hrany.",
  "Gap between the layers:": "Mezera mezi vrstvami:",
- "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer.": "Délka se měří od zaobleného okraje přehnutí po jeho konec. Mezera na konci udělá přehnutí kratší než jeho hrana, záporná delší.",
  "The height is measured outside, from the far face of what the wall stands on to its end. A gap at an end makes the wall narrower than its edge; a negative gap makes it longer, to close a corner.": "Výška se měří zvenku, od vzdálenější plochy toho, na čem stěna stojí, po její konec. Mezera na konci udělá stěnu užší než její hrana; záporná mezera ji prodlouží, aby šel zavřít roh.",
  "Sketched Bend": "Ohyb podle čáry",
  "Bends a plate along a line: draw one straight line across the plate on its face, then click here.": "Ohne desku podél čáry: nakreslete na plochu desky jednu rovnou čáru napříč deskou a klikněte sem.",
@@ -907,5 +906,13 @@
  "Bar of view buttons:": "Lišta pohledů:",
  "At the top": "Nahoře",
  "At the bottom": "Dole",
- "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Když je skrytá, pohledy zůstávají na Ctrl+1 až Ctrl+7 a na kostce pohledů."
+ "Hidden, its views stay on Ctrl+1 to Ctrl+7 and on the view cube.": "Když je skrytá, pohledy zůstávají na Ctrl+1 až Ctrl+7 a na kostce pohledů.",
+ "Inside radius:": "Vnitřní poloměr:",
+ "Outside flush with the edge": "Vnějšek v rovině hrany",
+ "Open hem: folded flat, with a gap": "Otevřený lem: přehnutý naplocho, s mezerou",
+ "Teardrop hem: round fold, the end comes back to the sheet": "Kapkový lem: oblé přehnutí, konec se vrací k plechu",
+ "Rolled edge: the edge only curls": "Stočený okraj: okraj se jen stočí",
+ "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Přehnutí je posunuto do plechu, takže díl není širší, než byl plech. Jinak přehnutí začíná na hraně a díl je o ně širší.",
+ "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Délka se měří od zaobleného okraje přehnutí po jeho konec. Mezera na konci udělá přehnutí kratší než jeho hrana, záporná delší. Přehnutí, která se potkají v rohu, si ustoupí sama.",
+ "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Oblá hrana snese jen otevřený lem: kapkový lem nebo stočený okraj potřebuje rovnou hranu."
 }
