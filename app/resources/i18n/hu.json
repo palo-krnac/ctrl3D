@@ -914,5 +914,6 @@
  "Rolled edge: the edge only curls": "Peremezett él: az él csak felgöndörödik",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "A visszahajtás beljebb kerül a lemezbe, így az alkatrész nem szélesebb, mint a lemez volt. Különben a visszahajtás az élnél kezdődik, és az alkatrész ennyivel szélesebb.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "A hossz a visszahajtás lekerekített szélétől a végéig mérendő. A végen lévő hézag a visszahajtást az élénél rövidebbé teszi, a negatív hosszabbá. A sarokban találkozó visszahajtások maguktól kitérnek egymás elől.",
- "Length by itself: the end comes back to the sheet": "A hossz magától: a vége visszatér a lemezhez"
+ "Length by itself: the end comes back to the sheet": "A hossz magától: a vége visszatér a lemezhez",
+ "Length by itself": "A hossz magától"
 }

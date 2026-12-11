@@ -914,5 +914,6 @@
  "Rolled edge: the edge only curls": "Krawędź zwinięta: krawędź tylko się zwija",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Zawinięcie jest cofnięte w blachę, więc część nie jest szersza, niż była blacha. W przeciwnym razie zawinięcie zaczyna się na krawędzi i część jest o nie szersza.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Długość mierzy się od zaokrąglonego brzegu zawinięcia do jego końca. Odstęp na końcu czyni zawinięcie krótszym niż krawędź, ujemny dłuższym. Zawinięcia, które spotykają się w narożniku, same ustępują sobie miejsca.",
- "Length by itself: the end comes back to the sheet": "Długość sama: koniec wraca do blachy"
+ "Length by itself: the end comes back to the sheet": "Długość sama: koniec wraca do blachy",
+ "Length by itself": "Długość sama"
 }

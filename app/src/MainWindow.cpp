@@ -3162,7 +3162,7 @@ void MainWindow::updateProperties() {
         case FeatureType::EdgeFlange:
             if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) > 180.0 + 1e-6) {
                 // A teardrop hem or a rolled edge: the sheet curls on round.
-                flagRow(tr("Length by itself: the end comes back to the sheet"), ctrl3d::geom::kParamToSheet);
+                flagRow(tr("Length by itself"), ctrl3d::geom::kParamToSheet);
                 if (paramOr(*feature, ctrl3d::geom::kParamToSheet, 0.0) == 0.0) {
                     numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
                 }
@@ -7316,6 +7316,8 @@ void MainWindow::addEdgeFlange(bool hem) {
             const int kind = hemKind->currentData().toInt();
             form->setRowVisible(height, kind == 0 || (kind == 1 && !toSheet->isChecked()));
             form->setRowVisible(toSheet, kind == 1);
+            // Rows came and went: the window takes the height it needs again.
+            QTimer::singleShot(0, form->parentWidget(), [form] { form->parentWidget()->adjustSize(); });
             form->setRowVisible(radius, kind == 0);
             form->setRowVisible(curlRadius, kind != 0);
             form->setRowVisible(curlAngle, kind != 0);

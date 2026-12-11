@@ -914,5 +914,6 @@
  "Rolled edge: the edge only curls": "Zvinutý okraj: okraj sa iba stočí",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Prehnutie je posunuté do plechu, takže diel nie je širší, než bol plech. Inak sa prehnutie začína na hrane a diel je oň širší.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Dĺžka sa meria od zaobleného okraja prehnutia po jeho koniec. Medzera na konci spraví prehnutie kratšie než jeho hrana, záporná dlhšie. Prehnutia, ktoré sa stretnú v rohu, si ustúpia samy.",
- "Length by itself: the end comes back to the sheet": "Dĺžka sama: koniec sa vráti k plechu"
+ "Length by itself: the end comes back to the sheet": "Dĺžka sama: koniec sa vráti k plechu",
+ "Length by itself": "Dĺžka sama"
 }
