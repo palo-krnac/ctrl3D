@@ -1265,11 +1265,109 @@ TEST_CASE("sheet metal through the server: a cut drawn flat is made across bends
         const json sound = call(server, "get_model");
         CHECK(sound["errors"].empty());
         CHECK(sound["solids"] == 1);
-        // Into the wall's bend the sheet is stretched two ways at once: an outline that reaches it stays flat, and says so.
-        cutOnFlat(server, {{"plane", "Top"}, {"circles", {{48, 0, 5}}}});
-        const json told = call(server, "get_model");
-        REQUIRE(told["errors"].size() == 1);
-        CHECK(told["errors"][0].get<std::string>().find("round edge") != std::string::npos);
+    }
+    // What the bent part loses for an outline of the flat sheet that lies on a plate with a wall on
+    // its round edge (the edge 'edge' from the middle, the wall leaning 'lean' radians from the
+    // plate, straight for 'straight' past its bend): on the plate the sheet itself; in the bend
+    // and on the wall, the sheet where it lies round the edge, which is nearer to or farther from
+    // the middle than in the flat ring.
+    const auto onDish = [&](double edge, double lean, double straight, const std::function<bool(double, double)>& in, double x0,
+                            double x1, double y0, double y1) {
+        const double neutral = r + 0.44 * t, bend = lean * neutral;
+        double sum = 0.0;
+        const int n = 500, across = 8;
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                const double x = x0 + (x1 - x0) * (i + 0.5) / n, y = y0 + (y1 - y0) * (j + 0.5) / n;
+                const double far = std::hypot(x, y), out = far - edge;
+                if (!in(x, y) || out > bend + straight) {
+                    continue;
+                }
+                if (out <= 0.0) {
+                    sum += t;
+                    continue;
+                }
+                double through = 0.0;
+                for (int k = 0; k < across; ++k) {
+                    const double u = (k + 0.5) * t / across;
+                    through += out < bend ? ((r + u) * std::sin(out / neutral) + edge) * (r + u) / neutral
+                                          : (r + u) * std::sin(lean) + (out - bend) * std::cos(lean) + edge;
+                }
+                sum += through * t / across / far;
+            }
+        }
+        return sum * (x1 - x0) * (y1 - y0) / n / n;
+    };
+    {
+        // Into the wall's bend too: there the sheet runs round the edge and round the bend at once,
+        // a piece of a ring. An outline that lies on the plate, in the bend and on the wall is cut in all three.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 50}}}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+        REQUIRE(call(server, "edge_flange", {{"a", {50, 0}}, {"b", {50, 0}}, {"height", 20.0}, {"radius", r}})["model"]["errors"].empty());
+        const auto across = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{52, 0, 6}}}});
+        CHECK(across[0] == Catch::Approx(t * pi * 36.0).epsilon(1e-6));
+        CHECK(across[1] == Catch::Approx(onDish(50.0, pi / 2.0, 20.0 - (r + t),
+                                                [](double x, double y) { return (x - 52) * (x - 52) + y * y <= 36.0; }, 46, 58, -6, 6))
+                               .epsilon(3e-3));
+        const json sound = call(server, "get_model");
+        CHECK(sound["errors"].empty());
+        CHECK(sound["solids"] == 1);
+    }
+    {
+        // A ring drawn on the wall, round an island: the island is cut loose all round and the wall
+        // keeps its one opening. And a circle across a straight bend has one smooth side there, not
+        // hundreds of flat ones.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 50}}}});
+        call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+        REQUIRE(call(server, "edge_flange", {{"a", {50, 0}}, {"b", {50, 0}}, {"height", 20.0}, {"radius", r}})["model"]["errors"].empty());
+        const auto ring = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{60, 0, 8}, {60, 0, 3}}}});
+        CHECK(ring[0] == Catch::Approx(t * pi * (64.0 - 9.0)).epsilon(1e-6));
+        CHECK(ring[1] == Catch::Approx(onDish(50.0, pi / 2.0, 20.0 - (r + t),
+                                              [](double x, double y) {
+                                                  const double far = (x - 60) * (x - 60) + y * y;
+                                                  return far <= 64.0 && far >= 9.0;
+                                              },
+                                              52, 68, -8, 8))
+                             .epsilon(3e-3));
+        const json loose = call(server, "get_model");
+        CHECK(loose["errors"].empty());
+        CHECK(loose["solids"] == 2);
+    }
+    {
+        Server server;
+        plateOf(server, t);
+        const json line = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{50.0, 0, 50.0, 60}}}});
+        REQUIRE(call(server, "sketched_bend", {{"sketch", line["id"]}, {"angle", 90.0}, {"radius", r}})["model"]["errors"].empty());
+        const int before = static_cast<int>(call(server, "get_model")["faces"].get<int>());
+        const auto round = cutOnFlat(server, {{"plane", "Top"}, {"circles", {{50, 30, 12}}}});
+        CHECK(round[0] == Catch::Approx(t * pi * 144.0).epsilon(1e-6));
+        const json sound = call(server, "get_model");
+        CHECK(sound["errors"].empty());
+        CHECK(sound["solids"] == 1);
+        // The opening's side: round on each flat face, and in the bend a few smooth pieces.
+        CHECK(sound["faces"].get<int>() < before + 24);
+    }
+    {
+        // A wall that leans is a piece of a cone: the same there, at 60 degrees and at 135. Folded
+        // right back over the plate (180) it lies flat again, a bend and a thickness above it.
+        for (const double degrees : {60.0, 135.0, 180.0}) {
+            Server server;
+            const double lean = degrees * pi / 180.0, height = 14.0;
+            const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 50}}}});
+            call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", t}});
+            REQUIRE(call(server, "edge_flange", {{"a", {50, 0}}, {"b", {50, 0}}, {"height", height}, {"radius", r}, {"angle", degrees}})["model"]["errors"]
+                        .empty());
+            const auto window = cutOnFlat(server, {{"plane", "Top"}, {"lines", rectangle(45, -5, 12, 10)}});
+            CHECK(window[0] == Catch::Approx(t * 120.0).epsilon(1e-6));
+            CHECK(window[1] == Catch::Approx(onDish(50.0, lean, degrees > 179.0 ? height - (r + t) : height - (r + t) * std::tan(lean / 2.0),
+                                                    [](double, double) { return true; }, 45, 57, -5, 5))
+                                   .epsilon(3e-3));
+            const json sound = call(server, "get_model");
+            CHECK(sound["errors"].empty());
+            CHECK(sound["solids"] == 1);
+        }
     }
     {
         // The same on a collar round an opening, where the tube is narrower than the ring: more is lost bent than flat.
