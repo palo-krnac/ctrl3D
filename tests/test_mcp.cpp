@@ -2317,6 +2317,41 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(third["sheets"][0]["views"][2]["side"] == "left");
     CHECK(third["sheets"][0]["views"][2]["orientation"] == "left");
     CHECK(call(server, "undo")["sheets"][0]["projection"] == "first_angle");
+    // Dimensions: the view from above shows the hole as a circle of radius 10 at (50, -30) in its plane.
+    const int topView = sheet["views"][1]["id"].get<int>();
+    const json geometry = call(server, "get_view_geometry", {{"view", topView}});
+    REQUIRE(geometry["circles"].size() == 1);
+    CHECK(geometry["circles"][0]["radius"].get<double>() == Catch::Approx(10.0));
+    CHECK(geometry["circles"][0]["whole"].get<bool>());
+    CHECK(geometry["vertices"].size() >= 4);
+    const json automatic = call(server, "auto_dimension", {{"view", topView}});
+    REQUIRE(automatic["added"].size() == 3);
+    const json& made = automatic["sheets"][0]["annotations"];
+    REQUIRE(made.size() == 3);
+    CHECK(made[0]["text"] == "100");
+    CHECK(made[1]["text"] == "60");
+    CHECK(made[2]["text"] == "\xE2\x8C\x80" "20");
+    // Again: nothing more, they are there.
+    CHECK(call(server, "auto_dimension", {{"view", topView}})["added"].empty());
+    const auto centre = geometry["circles"][0]["centre"];
+    const json radius = call(server, "add_dimension", {{"view", topView}, {"kind", "radius"}, {"centre", centre}, {"radius", 10.0},
+                                                       {"place", {0.0, 0.0}}, {"tolerance", "symmetric"}, {"upper", 0.05}});
+    const int radiusId = radius["added"].get<int>();
+    CHECK(radius["sheets"][0]["annotations"][3]["text"] == "R10 \xC2\xB1" "0,05");
+    const json changed = call(server, "set_annotation", {{"id", radiusId}, {"kind", "diameter"}, {"tolerance", "fit"}, {"fit", "H7"}});
+    CHECK(changed["sheets"][0]["annotations"][3]["text"] == "\xE2\x8C\x80" "20 H7");
+    CHECK(changed["sheets"][0]["annotations"][3].contains("box"));
+    const json note = call(server, "add_note", {{"view", topView}, {"text", "Break edges"}, {"at", centre}, {"place", {80.0, 10.0}}});
+    CHECK(note["sheets"][0]["annotations"].size() == 5);
+    const json oneEnd = rpc(server, "tools/call",
+                            {{"name", "add_dimension"},
+                             {"arguments", {{"view", topView}, {"kind", "horizontal"}, {"points", {{0.0, 0.0}}}, {"place", {0.0, 0.0}}}}});
+    CHECK(oneEnd.dump().find("two") != std::string::npos);
+    CHECK(call(server, "remove_annotation", {{"id", note["added"]}})["sheets"][0]["annotations"].size() == 4);
+    // Removing the front view takes the views projected from it and their dimensions.
+    const json removed = call(server, "remove_drawing_view", {{"id", sheet["views"][0]["id"]}});
+    CHECK(removed["sheets"][0]["annotations"].empty());
+    call(server, "undo");
     // Written out.
     for (const char* extension : {"pdf", "dxf", "svg"}) {
         const std::string path = tempFile((std::string("ctrl3d_drawing_test.") + extension).c_str());

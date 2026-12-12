@@ -17,6 +17,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -24,6 +25,7 @@
 #include <QPageLayout>
 #include <QPageSize>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QPushButton>
@@ -55,6 +57,7 @@ using ctrl3d::core::ViewSide;
 namespace {
 
 constexpr int kSheetRole = Qt::UserRole + 1;
+constexpr int kAnnotationRole = Qt::UserRole + 2;
 
 const std::vector<const char*>& orientationNames() {
     static const std::vector<const char*> names{"front", "back", "top", "bottom", "left", "right",
@@ -235,6 +238,76 @@ void MainWindow::connectDrawingWidget() {
         }
     });
     connect(m_drawingWidget, &DrawingWidget::addSheetRequested, this, &MainWindow::addSheet);
+    connect(m_drawingWidget, &DrawingWidget::annotationPlaced, this, [this](const ctrl3d::core::Annotation& placed) {
+        Drawing drawing = m_document.drawing();
+        const auto sheet = drawing.sheetOf(placed.view);
+        if (!sheet) {
+            return;
+        }
+        ctrl3d::core::Annotation annotation = placed;
+        annotation.id = drawing.nextAnnotationId++;
+        drawing.sheets[*sheet].annotations.push_back(annotation);
+        m_drawingAnnotation = annotation.id;
+        m_drawingView = 0;
+        commitDrawing(std::move(drawing), tr("Dimension"));
+    });
+    connect(m_drawingWidget, &DrawingWidget::noteRequested, this,
+            [this](ViewId view, bool leader, ctrl3d::core::Point2 at, ctrl3d::core::Point2 place) {
+                bool ok = false;
+                const QString text = QInputDialog::getMultiLineText(this, tr("Note"), tr("Text of the note:"), QString(), &ok);
+                if (!ok || text.trimmed().isEmpty()) {
+                    return;
+                }
+                Drawing drawing = m_document.drawing();
+                const auto sheet = drawing.sheetOf(view);
+                if (!sheet) {
+                    return;
+                }
+                ctrl3d::core::Annotation note;
+                note.id = drawing.nextAnnotationId++;
+                note.view = view;
+                note.kind = ctrl3d::core::AnnotationKind::Note;
+                note.text = text.trimmed().toStdString();
+                note.place = place;
+                if (leader) {
+                    note.points = {at};
+                }
+                drawing.sheets[*sheet].annotations.push_back(note);
+                m_drawingAnnotation = note.id;
+                commitDrawing(std::move(drawing), tr("Note"));
+            });
+    connect(m_drawingWidget, &DrawingWidget::annotationSelected, this, [this](ctrl3d::core::AnnotationId id) {
+        m_drawingAnnotation = id;
+        if (id != 0) {
+            m_drawingView = 0;
+        }
+        refreshDrawingTree();
+        drawingProperties();
+    });
+    connect(m_drawingWidget, &DrawingWidget::annotationMoved, this,
+            [this](ctrl3d::core::AnnotationId id, ctrl3d::core::Point2 place) {
+                Drawing drawing = m_document.drawing();
+                if (ctrl3d::core::Annotation* annotation = drawing.findAnnotation(id)) {
+                    annotation->place = place;
+                    m_drawingAnnotation = id;
+                    commitDrawing(std::move(drawing), tr("Move dimension"));
+                }
+            });
+    connect(m_drawingWidget, &DrawingWidget::annotationDeleteRequested, this, &MainWindow::removeAnnotation);
+    connect(m_drawingWidget, &DrawingWidget::annotationDoubleClicked, this, [this](ctrl3d::core::AnnotationId id) {
+        m_drawingAnnotation = id;
+        drawingProperties();
+        // The text field first, to write over the value.
+        if (QWidget* field = m_properties->parentWidget()->findChild<QWidget*>(QStringLiteral("annotationText"))) {
+            field->setFocus();
+        }
+    });
+    connect(m_drawingWidget, &DrawingWidget::toolFinished, this, [this] {
+        m_drawingDimensionAction->setChecked(false);
+        m_drawingNoteAction->setChecked(false);
+        statusBar()->clearMessage();
+    });
+    connect(m_drawingWidget, &DrawingWidget::hint, this, [this](const QString& text) { statusBar()->showMessage(text); });
     connect(m_drawingWidget, &DrawingWidget::cursorMoved, this, [this](double x, double y) {
         statusBar()->showMessage(tr("x %1 mm   y %2 mm").arg(x, 0, 'f', 1).arg(y, 0, 'f', 1), 2000);
     });
@@ -276,6 +349,40 @@ void MainWindow::buildDrawingTab() {
     bar->addAction(projected);
     bar->addSeparator();
 
+    m_drawingDimensionAction = makeAction("drawing-dimension", "dimensions", tr("Smart Dimension"),
+                                          tr("Dimensions what you pick: an edge its length, a circle its diameter, an "
+                                             "arc its radius, two points or edges the distance or the angle between them"));
+    m_drawingDimensionAction->setCheckable(true);
+    connect(m_drawingDimensionAction, &QAction::toggled, this, [this](bool on) {
+        if (on) {
+            m_drawingNoteAction->setChecked(false);
+            m_drawingWidget->setTool(DrawingWidget::Tool::Dimension);
+        } else if (m_drawingWidget->tool() == DrawingWidget::Tool::Dimension) {
+            m_drawingWidget->setTool(DrawingWidget::Tool::None);
+            statusBar()->clearMessage();
+        }
+    });
+    bar->addAction(m_drawingDimensionAction);
+    QAction* automatic = makeAction("drawing-auto-dimension", "auto-dimension", tr("Auto Dimension"),
+                                    tr("The overall width and height of the chosen view and the diameter of each kind "
+                                       "of hole in it"));
+    connect(automatic, &QAction::triggered, this, &MainWindow::autoDimension);
+    bar->addAction(automatic);
+    m_drawingNoteAction = makeAction("drawing-note", "note", tr("Note"),
+                                     tr("Text with a leader pointing at an edge, a circle or a corner"));
+    m_drawingNoteAction->setCheckable(true);
+    connect(m_drawingNoteAction, &QAction::toggled, this, [this](bool on) {
+        if (on) {
+            m_drawingDimensionAction->setChecked(false);
+            m_drawingWidget->setTool(DrawingWidget::Tool::Note);
+        } else if (m_drawingWidget->tool() == DrawingWidget::Tool::Note) {
+            m_drawingWidget->setTool(DrawingWidget::Tool::None);
+            statusBar()->clearMessage();
+        }
+    });
+    bar->addAction(m_drawingNoteAction);
+    bar->addSeparator();
+
     QAction* hidden = makeAction("drawing-hidden-lines", "hidden-lines", tr("Hidden Edges"),
                                  tr("Shows or hides the hidden edges of the chosen view"));
     connect(hidden, &QAction::triggered, this, [this] {
@@ -313,7 +420,8 @@ void MainWindow::buildDrawingTab() {
     print->setShortcut(QKeySequence::Print);
     connect(print, &QAction::triggered, this, &MainWindow::printDrawing);
     bar->addAction(print);
-    m_drawingActions = {standard, model, projected, hidden, sheet, addSheetAction, pdf, dxf, svg, print};
+    m_drawingActions = {standard, model, projected, m_drawingDimensionAction, automatic, m_drawingNoteAction,
+                        hidden, sheet, addSheetAction, pdf, dxf, svg, print};
 }
 
 // ---------------------------------------------------------------------------
@@ -336,6 +444,10 @@ void MainWindow::refreshDrawing() {
     m_drawingWidget->setSheet(picture, drawing, m_sheet);
     m_drawingWidget->setSheetNames(names, m_sheet);
     m_drawingWidget->setSelectedView(m_drawingView);
+    if (m_drawingAnnotation != 0 && drawing.findAnnotation(m_drawingAnnotation) == nullptr) {
+        m_drawingAnnotation = 0;
+    }
+    m_drawingWidget->setSelectedAnnotation(m_drawingAnnotation);
     if (!picture.warnings.empty()) {
         statusBar()->showMessage(QString::fromStdString(picture.warnings.front()), 8000);
     }
@@ -361,7 +473,7 @@ void MainWindow::refreshDrawingTree() {
                                                                                       sheet.scaleDenominator))));
         sheetItem->setIcon(0, Icons::forTree("sheet"));
         sheetItem->setData(0, kSheetRole, static_cast<int>(s));
-        if (static_cast<int>(s) == m_sheet && m_drawingView == 0) {
+        if (static_cast<int>(s) == m_sheet && m_drawingView == 0 && m_drawingAnnotation == 0) {
             chosen = sheetItem;
         }
         // Projected views under the view they come from.
@@ -383,10 +495,25 @@ void MainWindow::refreshDrawingTree() {
                 item->setIcon(0, Icons::forTree(view.parent != 0 ? "projected-view" : "model-view"));
                 item->setData(0, Qt::UserRole, view.id);
                 item->setData(0, kSheetRole, static_cast<int>(s));
-                if (view.id == m_drawingView) {
+                if (view.id == m_drawingView && m_drawingAnnotation == 0) {
                     chosen = item;
                 }
                 add(view.id, item);
+                for (const ctrl3d::core::Annotation& annotation : sheet.annotations) {
+                    if (annotation.view != view.id) {
+                        continue;
+                    }
+                    auto* note = new QTreeWidgetItem(item);
+                    const QString written = QString::fromStdString(ctrl3d::core::dimensionText(annotation, sheet.standard))
+                                                .replace(QLatin1Char('\n'), QLatin1Char(' '));
+                    note->setText(0, written);
+                    note->setIcon(0, Icons::forTree(annotation.kind == ctrl3d::core::AnnotationKind::Note ? "note" : "dimensions"));
+                    note->setData(0, kAnnotationRole, annotation.id);
+                    note->setData(0, kSheetRole, static_cast<int>(s));
+                    if (annotation.id == m_drawingAnnotation) {
+                        chosen = note;
+                    }
+                }
             }
         };
         add(0, sheetItem);
@@ -409,6 +536,8 @@ void MainWindow::drawingTreeSelectionChanged() {
     const bool otherSheet = sheet != m_sheet;
     m_sheet = sheet;
     m_drawingView = view;
+    m_drawingAnnotation = item->data(0, kAnnotationRole).isValid() ? item->data(0, kAnnotationRole).toInt() : 0;
+    m_drawingWidget->setSelectedAnnotation(m_drawingAnnotation);
     if (otherSheet) {
         refreshDrawing();
     } else {
@@ -711,28 +840,9 @@ void MainWindow::removeSheet(int index) {
 
 void MainWindow::removeDrawingView(ViewId id) {
     Drawing drawing = m_document.drawing();
-    const auto sheetIndex = drawing.sheetOf(id);
-    if (!sheetIndex) {
+    if (drawing.removeView(id).empty()) {
         return;
     }
-    // The view goes with every view projected from it.
-    std::vector<ViewId> gone{id};
-    std::vector<DrawingView>& views = drawing.sheets[*sheetIndex].views;
-    for (bool more = true; more;) {
-        more = false;
-        for (const DrawingView& view : views) {
-            if (view.parent != 0 && std::find(gone.begin(), gone.end(), view.parent) != gone.end() &&
-                std::find(gone.begin(), gone.end(), view.id) == gone.end()) {
-                gone.push_back(view.id);
-                more = true;
-            }
-        }
-    }
-    views.erase(std::remove_if(views.begin(), views.end(),
-                               [&](const DrawingView& view) {
-                                   return std::find(gone.begin(), gone.end(), view.id) != gone.end();
-                               }),
-                views.end());
     m_drawingView = 0;
     commitDrawing(std::move(drawing), tr("Delete view"));
 }
@@ -782,6 +892,17 @@ void MainWindow::showDrawingMenu(ViewId id, const QPoint& globalPosition) {
                 commitDrawing(std::move(drawing), tr("Tangent edges"));
             }
         });
+        QAction* centres = menu.addAction(tr("Centre Marks"));
+        centres->setCheckable(true);
+        centres->setChecked(view->centreMarks);
+        connect(centres, &QAction::triggered, this, [this, id](bool on) {
+            Drawing drawing = m_document.drawing();
+            if (DrawingView* each = drawing.findView(id)) {
+                each->centreMarks = on;
+                commitDrawing(std::move(drawing), tr("Centre marks"));
+            }
+        });
+        menu.addAction(Icons::get("auto-dimension"), tr("Auto Dimension"), this, &MainWindow::autoDimension);
         menu.addSeparator();
         menu.addAction(Icons::get("trash"), tr("Delete"), this, [this, id] { removeDrawingView(id); });
     } else {
@@ -839,6 +960,11 @@ void MainWindow::drawingProperties() {
         return;
     }
     const int sheetIndex = m_sheet;
+
+    if (m_drawingAnnotation != 0 && drawing.findAnnotation(m_drawingAnnotation) != nullptr) {
+        annotationProperties();
+        return;
+    }
 
     if (const DrawingView* view = m_drawingView != 0 ? drawing.findView(m_drawingView) : nullptr) {
         const ViewId id = view->id;
@@ -923,6 +1049,12 @@ void MainWindow::drawingProperties() {
         m_properties->addRow(tangent);
         connect(tangent, &QCheckBox::toggled, this, [edit, later](bool on) {
             later(edit([on](DrawingView& each) { each.tangentLines = on; }), tr("Tangent edges"));
+        });
+        auto* centres = new QCheckBox(tr("Centre marks"), parent);
+        centres->setChecked(view->centreMarks);
+        m_properties->addRow(centres);
+        connect(centres, &QCheckBox::toggled, this, [edit, later](bool on) {
+            later(edit([on](DrawingView& each) { each.centreMarks = on; }), tr("Centre marks"));
         });
         auto* remove = new QPushButton(Icons::get("trash"), tr("Delete View"), parent);
         m_properties->addRow(remove);
@@ -1057,6 +1189,188 @@ void MainWindow::drawingProperties() {
                   tr("Title block"));
         });
     }
+}
+
+void MainWindow::autoDimension() {
+    if (!isDrawing()) {
+        return;
+    }
+    const ViewId id = m_drawingView;
+    Drawing drawing = m_document.drawing();
+    const DrawingView* view = drawing.findView(id);
+    if (view == nullptr) {
+        statusBar()->showMessage(tr("Choose a view first."), 4000);
+        return;
+    }
+    const ctrl3d::geom::ProjectedView* seen = m_drawingBuilder->viewProjection(drawing, *view);
+    const ctrl3d::geom::SheetPicture picture = m_drawingBuilder->draw(drawing, *drawing.sheetOf(id));
+    const auto frame = picture.frames.find(id);
+    if (seen == nullptr || frame == picture.frames.end()) {
+        statusBar()->showMessage(tr("The view shows nothing to dimension."), 4000);
+        return;
+    }
+    const std::size_t sheet = *drawing.sheetOf(id);
+    int added = 0;
+    for (ctrl3d::core::Annotation annotation : ctrl3d::geom::autoDimensions(*seen, frame->second, id, drawing.sheets[*drawing.sheetOf(id)].annotations)) {
+        annotation.id = drawing.nextAnnotationId++;
+        drawing.sheets[sheet].annotations.push_back(annotation);
+        ++added;
+    }
+    if (added == 0) {
+        statusBar()->showMessage(tr("Nothing to dimension in the view."), 4000);
+        return;
+    }
+    commitDrawing(std::move(drawing), tr("Auto dimension"));
+    statusBar()->showMessage(tr("%1 dimensions added; drag them where they read best.").arg(added), 6000);
+}
+
+void MainWindow::removeAnnotation(ctrl3d::core::AnnotationId id) {
+    Drawing drawing = m_document.drawing();
+    for (Sheet& sheet : drawing.sheets) {
+        if (std::erase_if(sheet.annotations, [id](const ctrl3d::core::Annotation& a) { return a.id == id; }) > 0) {
+            m_drawingAnnotation = 0;
+            commitDrawing(std::move(drawing), tr("Delete dimension"));
+            return;
+        }
+    }
+}
+
+void MainWindow::annotationProperties() {
+    using ctrl3d::core::AnnotationKind;
+    using ctrl3d::core::ToleranceKind;
+    QWidget* parent = m_properties->parentWidget();
+    const Drawing& drawing = m_document.drawing();
+    const ctrl3d::core::Annotation* annotation = drawing.findAnnotation(m_drawingAnnotation);
+    if (annotation == nullptr) {
+        return;
+    }
+    const ctrl3d::core::AnnotationId id = annotation->id;
+    const auto later = [this, id](std::function<void(ctrl3d::core::Annotation&)> change, QString name) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, id, change = std::move(change), name = std::move(name)] {
+                Drawing drawing = m_document.drawing();
+                if (ctrl3d::core::Annotation* each = drawing.findAnnotation(id)) {
+                    change(*each);
+                    commitDrawing(std::move(drawing), name);
+                }
+            },
+            Qt::QueuedConnection);
+    };
+    const auto standard = drawing.sheets[*drawing.sheetOf(annotation->view)].standard;
+    QString kind;
+    switch (annotation->kind) {
+        case AnnotationKind::Horizontal: kind = tr("Horizontal distance"); break;
+        case AnnotationKind::Vertical: kind = tr("Vertical distance"); break;
+        case AnnotationKind::Aligned: kind = tr("Distance"); break;
+        case AnnotationKind::Angle: kind = tr("Angle"); break;
+        case AnnotationKind::Radius: kind = tr("Radius"); break;
+        case AnnotationKind::Diameter: kind = tr("Diameter"); break;
+        case AnnotationKind::Note: kind = tr("Note"); break;
+    }
+    m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
+    const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
+                               const QString& placeholder = QString(), const char* objectName = nullptr) {
+        auto* field = new QLineEdit(QString::fromStdString(value), parent);
+        field->setPlaceholderText(placeholder);
+        if (objectName != nullptr) {
+            field->setObjectName(QString::fromLatin1(objectName));
+        }
+        m_properties->addRow(label, field);
+        connect(field, &QLineEdit::editingFinished, this, [field, value, apply, later, name] {
+            const std::string text = field->text().toStdString();
+            if (text != value) {
+                later([apply, text](ctrl3d::core::Annotation& each) { apply(each, text); }, name);
+            }
+        });
+        return field;
+    };
+    if (annotation->kind == AnnotationKind::Note) {
+        auto* text = new QPlainTextEdit(QString::fromStdString(annotation->text), parent);
+        text->setObjectName(QStringLiteral("annotationText"));
+        text->setFixedHeight(80);
+        m_properties->addRow(tr("Text:"), text);
+        auto* apply = new QPushButton(tr("Apply"), parent);
+        m_properties->addRow(apply);
+        connect(apply, &QPushButton::clicked, this, [text, later] {
+            const std::string words = text->toPlainText().trimmed().toStdString();
+            if (!words.empty()) {
+                later([words](ctrl3d::core::Annotation& each) { each.text = words; }, tr("Note"));
+            }
+        });
+    } else {
+        if (const auto value = ctrl3d::core::measuredValue(*annotation)) {
+            m_properties->addRow(tr("Measured:"),
+                                 new QLabel(QString::number(*value, 'g', 10) +
+                                                (annotation->kind == AnnotationKind::Angle ? QStringLiteral("°") : QStringLiteral(" mm")),
+                                            parent));
+        }
+        lineField(tr("Text:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; },
+                  tr("Dimension text"), tr("the value; <> stands for it"), "annotationText");
+        lineField(tr("Before:"), annotation->prefix, [](ctrl3d::core::Annotation& a, const std::string& t) { a.prefix = t; },
+                  tr("Dimension text"), tr("e.g. 4× "));
+        lineField(tr("After:"), annotation->suffix, [](ctrl3d::core::Annotation& a, const std::string& t) { a.suffix = t; },
+                  tr("Dimension text"), tr("e.g.  THRU"));
+        auto* decimals = new QComboBox(parent);
+        decimals->addItem(tr("As needed"), -1);
+        for (int d = 0; d <= 4; ++d) {
+            decimals->addItem(QString::number(d), d);
+        }
+        decimals->setCurrentIndex(std::max(0, decimals->findData(annotation->decimals)));
+        m_properties->addRow(tr("Decimals:"), decimals);
+        connect(decimals, &QComboBox::currentIndexChanged, this, [decimals, later] {
+            const int places = decimals->currentData().toInt();
+            later([places](ctrl3d::core::Annotation& each) { each.decimals = places; }, tr("Decimals"));
+        });
+        auto* tolerance = new QComboBox(parent);
+        tolerance->addItem(tr("None"));
+        tolerance->addItem(tr("Symmetric ±"));
+        tolerance->addItem(tr("Deviations"));
+        tolerance->addItem(tr("Fit (H7, g6)"));
+        tolerance->addItem(tr("Basic (in a box)"));
+        tolerance->addItem(tr("Reference (in brackets)"));
+        tolerance->setCurrentIndex(static_cast<int>(annotation->tolerance));
+        m_properties->addRow(tr("Tolerance:"), tolerance);
+        connect(tolerance, &QComboBox::currentIndexChanged, this, [later](int index) {
+            later([index](ctrl3d::core::Annotation& each) {
+                      each.tolerance = static_cast<ToleranceKind>(index);
+                      if (each.tolerance == ToleranceKind::Symmetric && each.upper == 0.0) each.upper = 0.1;
+                      if (each.tolerance == ToleranceKind::Deviation && each.upper == 0.0 && each.lower == 0.0) {
+                          each.upper = 0.1;
+                          each.lower = -0.1;
+                      }
+                      if (each.tolerance == ToleranceKind::Fit && each.fit.empty()) each.fit = "H7";
+                  },
+                  tr("Tolerance"));
+        });
+        const auto spin = [&](const QString& label, double value, auto apply) {
+            auto* box = new QDoubleSpinBox(parent);
+            box->setRange(-100.0, 100.0);
+            box->setDecimals(3);
+            box->setSingleStep(0.01);
+            box->setValue(value);
+            box->setKeyboardTracking(false);
+            m_properties->addRow(label, box);
+            connect(box, &QDoubleSpinBox::valueChanged, this, [apply, later](double v) {
+                later([apply, v](ctrl3d::core::Annotation& each) { apply(each, v); }, tr("Tolerance"));
+            });
+        };
+        if (annotation->tolerance == ToleranceKind::Symmetric) {
+            spin(tr("±:"), annotation->upper, [](ctrl3d::core::Annotation& a, double v) { a.upper = std::abs(v); });
+        } else if (annotation->tolerance == ToleranceKind::Deviation) {
+            spin(tr("Upper:"), annotation->upper, [](ctrl3d::core::Annotation& a, double v) { a.upper = v; });
+            spin(tr("Lower:"), annotation->lower, [](ctrl3d::core::Annotation& a, double v) { a.lower = v; });
+        } else if (annotation->tolerance == ToleranceKind::Fit) {
+            lineField(tr("Fit:"), annotation->fit, [](ctrl3d::core::Annotation& a, const std::string& t) { a.fit = t; },
+                      tr("Tolerance"), QStringLiteral("H7"));
+        }
+        m_properties->addRow(tr("Written:"), new QLabel(QString::fromStdString(ctrl3d::core::dimensionText(*annotation, standard)), parent));
+    }
+    auto* remove = new QPushButton(Icons::get("trash"), tr("Delete"), parent);
+    m_properties->addRow(remove);
+    connect(remove, &QPushButton::clicked, this, [this, id] {
+        QMetaObject::invokeMethod(this, [this, id] { removeAnnotation(id); }, Qt::QueuedConnection);
+    });
 }
 
 // ---------------------------------------------------------------------------

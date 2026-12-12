@@ -40,7 +40,18 @@ public:
     // left corner at 'origin'.
     static void paintSheet(QPainter& painter, const ctrl3d::geom::SheetPicture& picture, double scale,
                            const QPointF& origin, ctrl3d::core::ViewId moving = 0, QPointF shift = {},
-                           const std::vector<ctrl3d::core::ViewId>& movingToo = {});
+                           const std::vector<ctrl3d::core::ViewId>& movingToo = {},
+                           ctrl3d::core::AnnotationId hidden = 0, ctrl3d::core::AnnotationId chosen = 0);
+
+    // Dimensioning: edges, circles and corners of the views are picked with the mouse (one for its
+    // length or size, two for the distance or the angle between them) and the dimension follows
+    // the mouse until a click puts it down. A note: a click on what it points at, then one where
+    // its text goes.
+    enum class Tool { None, Dimension, Note };
+    void setTool(Tool tool);
+    Tool tool() const { return m_tool; }
+    void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
+    ctrl3d::core::AnnotationId selectedAnnotation() const { return m_selectedAnnotation; }
 
 signals:
     void viewSelected(ctrl3d::core::ViewId id);
@@ -57,6 +68,15 @@ signals:
     void sheetChosen(int index);
     void addSheetRequested();
     void cursorMoved(double x, double y);
+    void annotationPlaced(const ctrl3d::core::Annotation& annotation);
+    void annotationSelected(ctrl3d::core::AnnotationId id);
+    void annotationMoved(ctrl3d::core::AnnotationId id, ctrl3d::core::Point2 place);
+    void annotationDeleteRequested(ctrl3d::core::AnnotationId id);
+    void annotationDoubleClicked(ctrl3d::core::AnnotationId id);
+    // A note's leader points at 'at' (when 'leader') and its text goes to 'place', in the view's plane.
+    void noteRequested(ctrl3d::core::ViewId view, bool leader, ctrl3d::core::Point2 at, ctrl3d::core::Point2 place);
+    void toolFinished();
+    void hint(const QString& text);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -77,6 +97,24 @@ private:
     // Where the box being placed goes for the mouse at 'paper'.
     void placeAt(const ctrl3d::core::Point2& paper);
     int paperHeightOnScreen() const;
+
+    // Something of a view under the mouse to dimension (paper mm).
+    struct Pick {
+        enum class Kind { None, Vertex, Line, Circle } kind = Kind::None;
+        ctrl3d::core::ViewId view = 0;
+        std::array<double, 2> a{}, b{};  // a vertex: a; a line: a to b
+        std::array<double, 2> centre{};
+        double radius = 0.0;
+        bool whole = false;
+        bool operator==(const Pick& other) const;
+    };
+    Pick pickAt(const QPointF& point) const;
+    ctrl3d::core::AnnotationId annotationAt(const QPointF& point) const;
+    // The dimension the picks make with the mouse at 'paper'.
+    std::optional<ctrl3d::core::Annotation> dimensionFor(const std::vector<Pick>& picks, const ctrl3d::core::Point2& paper) const;
+    // The picture of one annotation alone, drawn as the sheet would.
+    ctrl3d::geom::SheetPicture previewOf(const ctrl3d::core::Annotation& annotation) const;
+    void paintPick(QPainter& painter, const Pick& pick, const QColor& colour) const;
 
     ctrl3d::geom::SheetPicture m_picture;
     ctrl3d::core::Drawing m_drawing;
@@ -103,4 +141,16 @@ private:
     ctrl3d::core::Point2 m_placeMiddle{};
     ctrl3d::core::ViewSide m_placeSide = ctrl3d::core::ViewSide::Right;
     double m_placeOffset = 0.0;
+    // Dimensioning and notes.
+    Tool m_tool = Tool::None;
+    std::vector<Pick> m_picks;
+    Pick m_hoverPick;
+    std::optional<ctrl3d::core::Annotation> m_preview;
+    bool m_noteHasTip = false;
+    ctrl3d::core::ViewId m_noteView = 0;
+    ctrl3d::core::Point2 m_noteTip{};
+    // Choosing and moving dimensions.
+    ctrl3d::core::AnnotationId m_selectedAnnotation = 0;
+    ctrl3d::core::AnnotationId m_draggingAnnotation = 0;
+    ctrl3d::core::AnnotationId m_hoveredAnnotation = 0;
 };

@@ -59,6 +59,10 @@ void DrawingWidget::setSheet(const ctrl3d::geom::SheetPicture& picture, const ct
     if (m_selected != 0 && m_picture.views.find(m_selected) == m_picture.views.end()) {
         m_selected = 0;
     }
+    if (m_selectedAnnotation != 0 && m_drawing.findAnnotation(m_selectedAnnotation) == nullptr) {
+        m_selectedAnnotation = 0;
+    }
+    m_hoveredAnnotation = 0;
     if (newSize || !m_fitted) {
         fit();
     }
@@ -189,7 +193,9 @@ std::vector<ViewId> DrawingWidget::followers(ViewId id) const {
 }
 
 void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPicture& picture, double scale,
-                               const QPointF& origin, ViewId moving, QPointF shift, const std::vector<ViewId>& movingToo) {
+                               const QPointF& origin, ViewId moving, QPointF shift, const std::vector<ViewId>& movingToo,
+                               ctrl3d::core::AnnotationId hidden, ctrl3d::core::AnnotationId chosen) {
+    const QColor blue(0x1f, 0x6f, 0xc5);
     const auto& style = picture.style;
     const auto at = [&](double x, double y, ViewId view) {
         const bool moved = view != 0 && (view == moving || std::find(movingToo.begin(), movingToo.end(), view) != movingToo.end());
@@ -220,10 +226,14 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
     };
     painter.setRenderHint(QPainter::Antialiasing, true);
     for (const Item& item : picture.items) {
-        if (item.kind == Item::Kind::Text) {
+        if (item.kind == Item::Kind::Text || (hidden != 0 && item.annotation == hidden)) {
             continue;
         }
-        painter.setPen(penFor(item.pen));
+        QPen pen = penFor(item.pen);
+        if (chosen != 0 && item.annotation == chosen) {
+            pen.setColor(blue);
+        }
+        painter.setPen(pen);
         painter.setBrush(Qt::NoBrush);
         switch (item.kind) {
             case Item::Kind::Line:
@@ -234,7 +244,12 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
                 for (const auto& p : item.points) {
                     polygon << at(p[0], p[1], item.view);
                 }
-                painter.drawPolyline(polygon);
+                if (item.filled) {
+                    painter.setBrush(painter.pen().color());
+                    painter.drawPolygon(polygon);
+                } else {
+                    painter.drawPolyline(polygon);
+                }
                 break;
             }
             case Item::Kind::Circle: {
@@ -260,11 +275,11 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
     font.setStyleHint(QFont::SansSerif);
     QStringList families{QString::fromLatin1(style.font), QStringLiteral("DejaVu Sans"), QStringLiteral("Arial")};
     font.setFamilies(families);
-    painter.setPen(QPen(Qt::black, 1.0));
     for (const Item& item : picture.items) {
-        if (item.kind != Item::Kind::Text || item.text.empty()) {
+        if (item.kind != Item::Kind::Text || item.text.empty() || (hidden != 0 && item.annotation == hidden)) {
             continue;
         }
+        painter.setPen(QPen(chosen != 0 && item.annotation == chosen ? blue : QColor(Qt::black), 1.0));
         const double pixels = std::max(item.height * scale, 1.0);
         QFont sized = font;
         sized.setPixelSize(std::max(1, static_cast<int>(std::lround(pixels / 0.72))));
@@ -301,7 +316,20 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
         movingToo = followers(m_dragging);
         shift = m_dragShift;
     }
-    paintSheet(painter, m_picture, m_zoom, m_origin, m_dragging, shift, movingToo);
+    const bool draggingNote = m_draggingAnnotation != 0 && m_dragMoved;
+    paintSheet(painter, m_picture, m_zoom, m_origin, m_dragging, shift, movingToo,
+               draggingNote ? m_draggingAnnotation : 0, m_selectedAnnotation != 0 ? m_selectedAnnotation : m_hoveredAnnotation);
+    if (m_preview) {
+        paintSheet(painter, previewOf(*m_preview), m_zoom, m_origin, 0, {}, {}, 0, -1);
+    }
+    if (m_tool != Tool::None) {
+        for (const Pick& pick : m_picks) {
+            paintPick(painter, pick, QColor(0x1f, 0x6f, 0xc5));
+        }
+        if (m_hoverPick.kind != Pick::Kind::None) {
+            paintPick(painter, m_hoverPick, QColor(0xe0, 0x7b, 0x00));
+        }
+    }
     // The chosen and the hovered view.
     const auto outline = [&](ViewId id, const QColor& colour, Qt::PenStyle line) {
         const auto box = m_picture.views.find(id);
@@ -369,7 +397,86 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         m_panStart = event->position();
         return;
     }
+    if (event->button() == Qt::LeftButton && m_tool == Tool::Dimension) {
+        const Pick pick = pickAt(event->position());
+        const bool second = m_picks.size() == 1 && pick.kind != Pick::Kind::None && pick.view == m_picks.front().view &&
+                            !(pick == m_picks.front());
+        if (pick.kind != Pick::Kind::None && (m_picks.empty() || second)) {
+            m_picks.push_back(pick);
+            m_preview = dimensionFor(m_picks, toPaper(event->position()));
+            emit hint(m_preview ? tr("Click where the dimension goes, or pick a second edge or point.")
+                                : tr("Pick a second point, edge or circle."));
+        } else if (m_preview) {
+            ctrl3d::core::Annotation made = *m_preview;
+            made.id = 0;
+            m_picks.clear();
+            m_preview.reset();
+            emit annotationPlaced(made);
+            emit hint(tr("Pick an edge, a circle or a point to dimension. Esc ends."));
+        }
+        update();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && m_tool == Tool::Note) {
+        const Pick pick = pickAt(event->position());
+        const Point2 paper = toPaper(event->position());
+        if (!m_noteHasTip) {
+            ViewId view = pick.view != 0 ? pick.view : viewAt(event->position());
+            const auto frame = m_picture.frames.find(view);
+            if (view == 0 || frame == m_picture.frames.end()) {
+                emit hint(tr("Click on a view: a note belongs to one."));
+                return;
+            }
+            // The leader's arrow on what was picked, else no leader: the text goes where clicked.
+            std::array<double, 2> tip{paper.x, paper.y};
+            if (pick.kind == Pick::Kind::Vertex) {
+                tip = pick.a;
+            } else if (pick.kind == Pick::Kind::Circle) {
+                const double dx = paper.x - pick.centre[0], dy = paper.y - pick.centre[1];
+                const double l = std::max(1e-9, std::hypot(dx, dy));
+                tip = {pick.centre[0] + dx / l * pick.radius, pick.centre[1] + dy / l * pick.radius};
+            } else if (pick.kind == Pick::Kind::Line) {
+                const double ex = pick.b[0] - pick.a[0], ey = pick.b[1] - pick.a[1];
+                const double t = std::clamp(((paper.x - pick.a[0]) * ex + (paper.y - pick.a[1]) * ey) /
+                                                std::max(1e-12, ex * ex + ey * ey), 0.0, 1.0);
+                tip = {pick.a[0] + t * ex, pick.a[1] + t * ey};
+            } else {
+                emit noteRequested(view, false, {}, frame->second.fromPaper(paper.x, paper.y));
+                return;
+            }
+            m_noteHasTip = true;
+            m_noteView = view;
+            m_noteTip = frame->second.fromPaper(tip[0], tip[1]);
+            emit hint(tr("Click where the text goes."));
+        } else {
+            const auto frame = m_picture.frames.find(m_noteView);
+            if (frame != m_picture.frames.end()) {
+                const ViewId view = m_noteView;
+                const Point2 tip = m_noteTip;
+                m_noteHasTip = false;
+                m_preview.reset();
+                emit noteRequested(view, true, tip, frame->second.fromPaper(paper.x, paper.y));
+            }
+        }
+        update();
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
+        if (const ctrl3d::core::AnnotationId annotation = annotationAt(event->position()); annotation != 0) {
+            m_selectedAnnotation = annotation;
+            m_selected = 0;
+            emit annotationSelected(annotation);
+            m_draggingAnnotation = annotation;
+            m_dragStart = event->position();
+            m_dragShift = {};
+            m_dragMoved = false;
+            update();
+            return;
+        }
+        if (m_selectedAnnotation != 0) {
+            m_selectedAnnotation = 0;
+            emit annotationSelected(0);
+        }
         const ViewId id = viewAt(event->position());
         m_selected = id;
         emit viewSelected(id);
@@ -397,6 +504,47 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
+    if (m_tool == Tool::Dimension) {
+        m_hoverPick = m_picks.size() < 2 ? pickAt(event->position()) : Pick{};
+        m_preview = m_picks.empty() ? std::nullopt : dimensionFor(m_picks, paper);
+        update();
+        return;
+    }
+    if (m_tool == Tool::Note) {
+        m_hoverPick = m_noteHasTip ? Pick{} : pickAt(event->position());
+        if (m_noteHasTip) {
+            if (const auto frame = m_picture.frames.find(m_noteView); frame != m_picture.frames.end()) {
+                ctrl3d::core::Annotation note;
+                note.kind = ctrl3d::core::AnnotationKind::Note;
+                note.view = m_noteView;
+                note.points = {m_noteTip};
+                note.place = frame->second.fromPaper(paper.x, paper.y);
+                note.text = "...";
+                m_preview = note;
+            }
+        }
+        update();
+        return;
+    }
+    if (m_draggingAnnotation != 0) {
+        if (!m_dragMoved && std::hypot(event->position().x() - m_dragStart.x(), event->position().y() - m_dragStart.y()) < 4.0) {
+            return;
+        }
+        m_dragMoved = true;
+        QPointF delta = (event->position() - m_dragStart) / m_zoom;
+        delta.setY(-delta.y());
+        m_dragShift = delta;
+        const ctrl3d::core::Annotation* annotation = m_drawing.findAnnotation(m_draggingAnnotation);
+        const auto frame = annotation != nullptr ? m_picture.frames.find(annotation->view) : m_picture.frames.end();
+        if (annotation != nullptr && frame != m_picture.frames.end()) {
+            ctrl3d::core::Annotation moved = *annotation;
+            moved.place.x += delta.x() / frame->second.scale;
+            moved.place.y += delta.y() / frame->second.scale;
+            m_preview = moved;
+        }
+        update();
+        return;
+    }
     if (m_dragging != 0) {
         QPointF delta = (event->position() - m_dragStart) / m_zoom;
         delta.setY(-delta.y());
@@ -416,7 +564,15 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    const ViewId hovered = viewAt(event->position());
+    const ctrl3d::core::AnnotationId overAnnotation = annotationAt(event->position());
+    if (overAnnotation != m_hoveredAnnotation) {
+        m_hoveredAnnotation = overAnnotation;
+        update();
+    }
+    const ViewId hovered = overAnnotation != 0 ? 0 : viewAt(event->position());
+    if (overAnnotation != 0) {
+        setCursor(Qt::SizeAllCursor);
+    }
     if (hovered != m_hovered) {
         m_hovered = hovered;
         setCursor(hovered != 0 ? Qt::SizeAllCursor : Qt::ArrowCursor);
@@ -428,6 +584,20 @@ void DrawingWidget::mouseReleaseEvent(QMouseEvent* event) {
     if (m_panning) {
         m_panning = false;
         // A right click that did not move the paper asks for the menu.
+        if (event->button() == Qt::RightButton && m_tool != Tool::None &&
+            std::hypot(event->position().x() - m_pressAt.x(), event->position().y() - m_pressAt.y()) < 4.0) {
+            // In a tool a right click takes back what was picked, or ends the tool.
+            if (!m_picks.empty() || m_noteHasTip) {
+                m_picks.clear();
+                m_noteHasTip = false;
+                m_preview.reset();
+                update();
+            } else {
+                setTool(Tool::None);
+                emit toolFinished();
+            }
+            return;
+        }
         if (event->button() == Qt::RightButton &&
             std::hypot(event->position().x() - m_pressAt.x(), event->position().y() - m_pressAt.y()) < 4.0) {
             const ViewId id = viewAt(event->position());
@@ -437,6 +607,19 @@ void DrawingWidget::mouseReleaseEvent(QMouseEvent* event) {
             }
             emit contextMenuRequested(id, event->globalPosition().toPoint());
         }
+        return;
+    }
+    if (m_draggingAnnotation != 0) {
+        const ctrl3d::core::AnnotationId id = m_draggingAnnotation;
+        const bool moved = m_dragMoved;
+        m_draggingAnnotation = 0;
+        m_dragMoved = false;
+        const std::optional<ctrl3d::core::Annotation> placed = m_preview;
+        m_preview.reset();
+        if (moved && placed) {
+            emit annotationMoved(id, placed->place);
+        }
+        update();
         return;
     }
     if (m_dragging != 0) {
@@ -471,7 +654,11 @@ void DrawingWidget::mouseDoubleClickEvent(QMouseEvent* event) {
         fit();
         return;
     }
-    if (event->button() == Qt::LeftButton) {
+    if (event->button() == Qt::LeftButton && m_tool == Tool::None) {
+        if (const ctrl3d::core::AnnotationId annotation = annotationAt(event->position()); annotation != 0) {
+            emit annotationDoubleClicked(annotation);
+            return;
+        }
         const ViewId id = viewAt(event->position());
         if (id != 0) {
             emit viewDoubleClicked(id);
@@ -493,7 +680,29 @@ void DrawingWidget::wheelEvent(QWheelEvent* event) {
 }
 
 void DrawingWidget::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Escape && m_tool != Tool::None) {
+        if (!m_picks.empty() || m_noteHasTip) {
+            m_picks.clear();
+            m_noteHasTip = false;
+            m_preview.reset();
+            update();
+        } else {
+            setTool(Tool::None);
+            emit toolFinished();
+        }
+        return;
+    }
+    if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && m_selectedAnnotation != 0) {
+        emit annotationDeleteRequested(m_selectedAnnotation);
+        return;
+    }
     if (event->key() == Qt::Key_Escape) {
+        if (m_selectedAnnotation != 0) {
+            m_selectedAnnotation = 0;
+            emit annotationSelected(0);
+            update();
+            return;
+        }
         if (m_placing) {
             stopPlacing();
             emit placingCancelled();
@@ -513,4 +722,317 @@ void DrawingWidget::keyPressEvent(QKeyEvent* event) {
         return;
     }
     QWidget::keyPressEvent(event);
+}
+
+// ---------------------------------------------------------------------------
+// Dimensioning
+
+bool DrawingWidget::Pick::operator==(const Pick& other) const {
+    return kind == other.kind && view == other.view && a == other.a && b == other.b && centre == other.centre &&
+           std::abs(radius - other.radius) < 1e-9;
+}
+
+void DrawingWidget::setTool(Tool tool) {
+    m_tool = tool;
+    m_picks.clear();
+    m_hoverPick = {};
+    m_preview.reset();
+    m_noteHasTip = false;
+    if (tool != Tool::None) {
+        setCursor(Qt::CrossCursor);
+        setFocus();
+        emit hint(tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                                          : tr("Click what the note points at, or in a view for a note without a leader."));
+    } else {
+        unsetCursor();
+    }
+    update();
+}
+
+void DrawingWidget::setSelectedAnnotation(ctrl3d::core::AnnotationId id) {
+    m_selectedAnnotation = id;
+    update();
+}
+
+ctrl3d::core::AnnotationId DrawingWidget::annotationAt(const QPointF& point) const {
+    const Point2 paper = toPaper(point);
+    ctrl3d::core::AnnotationId best = 0;
+    double bestArea = 1e300;
+    for (const auto& [id, box] : m_picture.annotations) {
+        if (paper.x >= box[0] && paper.x <= box[2] && paper.y >= box[1] && paper.y <= box[3]) {
+            const double area = (box[2] - box[0]) * (box[3] - box[1]);
+            if (area < bestArea) {
+                bestArea = area;
+                best = id;
+            }
+        }
+    }
+    if (best == 0) {
+        return 0;
+    }
+    // Inside the box is not enough for a long dimension lying across a view: near one of its strokes.
+    const double reach = 5.0 / m_zoom;
+    for (const Item& item : m_picture.items) {
+        if (item.annotation != best) {
+            continue;
+        }
+        if (item.kind == Item::Kind::Text) {
+            if (std::hypot(item.points[0][0] - paper.x, item.points[0][1] - paper.y) < item.height * 0.75 * std::max<std::size_t>(item.text.size(), 2) / 2.0 + 2.0) {
+                return best;
+            }
+            continue;
+        }
+        if (item.kind == Item::Kind::Arc) {
+            if (std::abs(std::hypot(paper.x - item.centre[0], paper.y - item.centre[1]) - item.radius) < reach) {
+                return best;
+            }
+            continue;
+        }
+        for (std::size_t i = 0; i + 1 < item.points.size(); ++i) {
+            const auto& a = item.points[i];
+            const auto& b = item.points[i + 1];
+            const double ex = b[0] - a[0], ey = b[1] - a[1];
+            const double t = std::clamp(((paper.x - a[0]) * ex + (paper.y - a[1]) * ey) / std::max(1e-12, ex * ex + ey * ey), 0.0, 1.0);
+            if (std::hypot(a[0] + t * ex - paper.x, a[1] + t * ey - paper.y) < reach) {
+                return best;
+            }
+        }
+    }
+    return 0;
+}
+
+DrawingWidget::Pick DrawingWidget::pickAt(const QPointF& point) const {
+    const Point2 paper = toPaper(point);
+    const double reach = 7.0 / m_zoom;
+    Pick best;
+    double bestDistance = reach;
+    Pick corner;
+    double cornerDistance = reach;
+    const auto vertex = [&](ViewId view, std::array<double, 2> p) {
+        const double d = std::hypot(p[0] - paper.x, p[1] - paper.y);
+        if (d < cornerDistance) {
+            cornerDistance = d;
+            corner = Pick{};
+            corner.kind = Pick::Kind::Vertex;
+            corner.view = view;
+            corner.a = p;
+        }
+    };
+    for (const Item& item : m_picture.items) {
+        if (item.view == 0 || item.annotation != 0 || item.kind == Item::Kind::Text || item.filled || item.layer == "CENTER" ||
+            item.layer == "VIEWS" || m_picture.frames.find(item.view) == m_picture.frames.end()) {
+            continue;
+        }
+        switch (item.kind) {
+            case Item::Kind::Line: {
+                const auto& a = item.points[0];
+                const auto& b = item.points[1];
+                vertex(item.view, a);
+                vertex(item.view, b);
+                const double ex = b[0] - a[0], ey = b[1] - a[1];
+                const double t = std::clamp(((paper.x - a[0]) * ex + (paper.y - a[1]) * ey) / std::max(1e-12, ex * ex + ey * ey), 0.0, 1.0);
+                const double d = std::hypot(a[0] + t * ex - paper.x, a[1] + t * ey - paper.y);
+                if (d < bestDistance) {
+                    bestDistance = d;
+                    best = Pick{};
+                    best.kind = Pick::Kind::Line;
+                    best.view = item.view;
+                    best.a = a;
+                    best.b = b;
+                }
+                break;
+            }
+            case Item::Kind::Polyline:
+                if (!item.points.empty()) {
+                    vertex(item.view, item.points.front());
+                    vertex(item.view, item.points.back());
+                }
+                break;
+            case Item::Kind::Circle:
+            case Item::Kind::Arc: {
+                const bool whole = item.kind == Item::Kind::Circle;
+                if (!whole) {
+                    vertex(item.view, {item.centre[0] + item.radius * std::cos(item.from), item.centre[1] + item.radius * std::sin(item.from)});
+                    vertex(item.view, {item.centre[0] + item.radius * std::cos(item.to), item.centre[1] + item.radius * std::sin(item.to)});
+                }
+                const double fromCentre = std::hypot(paper.x - item.centre[0], paper.y - item.centre[1]);
+                double d = std::abs(fromCentre - item.radius);
+                if (!whole) {
+                    double a = std::atan2(paper.y - item.centre[1], paper.x - item.centre[0]);
+                    while (a < item.from) a += 2.0 * kPi;
+                    if (a > item.to) d = 1e9;
+                }
+                d = std::min(d, fromCentre);  // its centre picks it too
+                if (d < bestDistance) {
+                    bestDistance = d;
+                    best = Pick{};
+                    best.kind = Pick::Kind::Circle;
+                    best.view = item.view;
+                    best.centre = item.centre;
+                    best.radius = item.radius;
+                    best.whole = whole;
+                }
+                break;
+            }
+            case Item::Kind::Text:
+                break;
+        }
+    }
+    // A corner wins when the mouse is on it.
+    if (corner.kind != Pick::Kind::None && cornerDistance < reach * 0.8) {
+        return corner;
+    }
+    return best;
+}
+
+std::optional<ctrl3d::core::Annotation> DrawingWidget::dimensionFor(const std::vector<Pick>& picks, const Point2& paper) const {
+    using ctrl3d::core::AnnotationKind;
+    if (picks.empty()) {
+        return std::nullopt;
+    }
+    const auto frame = m_picture.frames.find(picks.front().view);
+    if (frame == m_picture.frames.end()) {
+        return std::nullopt;
+    }
+    const auto& f = frame->second;
+    const auto plane = [&](const std::array<double, 2>& p) { return f.fromPaper(p[0], p[1]); };
+    ctrl3d::core::Annotation made;
+    made.view = picks.front().view;
+    made.place = f.fromPaper(paper.x, paper.y);
+    // Horizontal, vertical or aligned by where the mouse is against the two points (paper).
+    const auto linear = [&](std::array<double, 2> a, std::array<double, 2> b) {
+        made.points = {plane(a), plane(b)};
+        const double eps = 1e-6;
+        if (std::abs(a[0] - b[0]) < eps) {
+            made.kind = AnnotationKind::Vertical;
+        } else if (std::abs(a[1] - b[1]) < eps) {
+            made.kind = AnnotationKind::Horizontal;
+        } else {
+            const bool withinX = paper.x >= std::min(a[0], b[0]) && paper.x <= std::max(a[0], b[0]);
+            const bool withinY = paper.y >= std::min(a[1], b[1]) && paper.y <= std::max(a[1], b[1]);
+            made.kind = withinX && !withinY   ? AnnotationKind::Horizontal
+                        : withinY && !withinX ? AnnotationKind::Vertical
+                                              : AnnotationKind::Aligned;
+        }
+    };
+    const auto pointOf = [](const Pick& pick) { return pick.kind == Pick::Kind::Circle ? pick.centre : pick.a; };
+    const auto foot = [](std::array<double, 2> p, const Pick& line) {
+        const double ex = line.b[0] - line.a[0], ey = line.b[1] - line.a[1];
+        const double t = ((p[0] - line.a[0]) * ex + (p[1] - line.a[1]) * ey) / std::max(1e-12, ex * ex + ey * ey);
+        return std::array<double, 2>{line.a[0] + t * ex, line.a[1] + t * ey};
+    };
+    const Pick& first = picks.front();
+    if (picks.size() == 1) {
+        if (first.kind == Pick::Kind::Circle) {
+            made.kind = first.whole ? AnnotationKind::Diameter : AnnotationKind::Radius;
+            made.centre = plane(first.centre);
+            made.radius = first.radius / f.scale;
+            // Holes alike in the view: "4× ⌀10".
+            if (first.whole) {
+                int alike = 0;
+                std::vector<std::array<double, 2>> centres;
+                for (const Item& item : m_picture.items) {
+                    if (item.view == first.view && item.annotation == 0 && item.kind == Item::Kind::Circle && item.pen == Pen::Visible &&
+                        std::abs(item.radius - first.radius) < 1e-6 &&
+                        std::none_of(centres.begin(), centres.end(), [&](const auto& c) {
+                            return std::hypot(c[0] - item.centre[0], c[1] - item.centre[1]) < 1e-6;
+                        })) {
+                        centres.push_back(item.centre);
+                        ++alike;
+                    }
+                }
+                if (alike > 1) {
+                    made.prefix = std::to_string(alike) + "\xC3\x97 ";
+                }
+            }
+            return made;
+        }
+        if (first.kind == Pick::Kind::Line) {
+            linear(first.a, first.b);
+            return made;
+        }
+        return std::nullopt;
+    }
+    const Pick& second = picks[1];
+    if (first.kind == Pick::Kind::Line && second.kind == Pick::Kind::Line) {
+        const double ax = first.b[0] - first.a[0], ay = first.b[1] - first.a[1];
+        const double bx = second.b[0] - second.a[0], by = second.b[1] - second.a[1];
+        const double cross = ax * by - ay * bx;
+        if (std::abs(cross) > 1e-6 * std::hypot(ax, ay) * std::hypot(bx, by)) {
+            made.kind = AnnotationKind::Angle;
+            made.points = {plane(first.a), plane(first.b), plane(second.a), plane(second.b)};
+            return made;
+        }
+        // Parallel: the distance between them, square to them.
+        const std::array<double, 2> mid{(first.a[0] + first.b[0]) / 2.0, (first.a[1] + first.b[1]) / 2.0};
+        const auto to = foot(mid, second);
+        made.points = {plane(mid), plane(to)};
+        made.kind = std::abs(ay) < 1e-6 ? AnnotationKind::Vertical : std::abs(ax) < 1e-6 ? AnnotationKind::Horizontal
+                                                                                         : AnnotationKind::Aligned;
+        return made;
+    }
+    if (first.kind == Pick::Kind::Line || second.kind == Pick::Kind::Line) {
+        const Pick& line = first.kind == Pick::Kind::Line ? first : second;
+        const Pick& other = first.kind == Pick::Kind::Line ? second : first;
+        const auto p = pointOf(other);
+        const auto to = foot(p, line);
+        made.points = {plane(p), plane(to)};
+        const double ax = line.b[0] - line.a[0], ay = line.b[1] - line.a[1];
+        made.kind = std::abs(ay) < 1e-6 ? AnnotationKind::Vertical : std::abs(ax) < 1e-6 ? AnnotationKind::Horizontal
+                                                                                         : AnnotationKind::Aligned;
+        if (std::hypot(to[0] - p[0], to[1] - p[1]) < 1e-9) {
+            return std::nullopt;
+        }
+        return made;
+    }
+    const auto a = pointOf(first), b = pointOf(second);
+    if (std::hypot(a[0] - b[0], a[1] - b[1]) < 1e-9) {
+        return std::nullopt;
+    }
+    linear(a, b);
+    return made;
+}
+
+ctrl3d::geom::SheetPicture DrawingWidget::previewOf(const ctrl3d::core::Annotation& annotation) const {
+    ctrl3d::geom::SheetPicture picture;
+    picture.width = m_picture.width;
+    picture.height = m_picture.height;
+    picture.style = m_picture.style;
+    picture.frames = m_picture.frames;
+    ctrl3d::core::Sheet sheet;
+    if (m_sheetIndex >= 0 && static_cast<std::size_t>(m_sheetIndex) < m_drawing.sheets.size()) {
+        sheet.standard = m_drawing.sheets[static_cast<std::size_t>(m_sheetIndex)].standard;
+    }
+    sheet.views.clear();
+    ctrl3d::core::Annotation shown = annotation;
+    shown.id = -1;
+    sheet.annotations = {shown};
+    ctrl3d::geom::drawAnnotations(picture, sheet, {});
+    return picture;
+}
+
+void DrawingWidget::paintPick(QPainter& painter, const Pick& pick, const QColor& colour) const {
+    painter.setPen(QPen(colour, 2.5));
+    painter.setBrush(Qt::NoBrush);
+    switch (pick.kind) {
+        case Pick::Kind::Vertex: {
+            const QPointF p = toScreen(pick.a[0], pick.a[1]);
+            painter.setBrush(colour);
+            painter.drawEllipse(p, 4.0, 4.0);
+            break;
+        }
+        case Pick::Kind::Line:
+            painter.drawLine(toScreen(pick.a[0], pick.a[1]), toScreen(pick.b[0], pick.b[1]));
+            break;
+        case Pick::Kind::Circle: {
+            const QPointF c = toScreen(pick.centre[0], pick.centre[1]);
+            const double r = pick.radius * m_zoom;
+            painter.drawEllipse(c, r, r);
+            painter.drawLine(c + QPointF(-4, 0), c + QPointF(4, 0));
+            painter.drawLine(c + QPointF(0, -4), c + QPointF(0, 4));
+            break;
+        }
+        case Pick::Kind::None:
+            break;
+    }
 }

@@ -288,6 +288,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
     }
 
     // The views.
+    std::map<core::ViewId, const ProjectedView*> projections;
     for (const core::DrawingView& view : sheet.views) {
         const std::string source = drawing.viewSource(view);
         const core::ViewOrientation orientation = drawing.viewOrientation(view);
@@ -305,6 +306,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             continue;
         }
         const double cx = (seen->box[0] + seen->box[2]) / 2.0, cy = (seen->box[1] + seen->box[3]) / 2.0;
+        picture.frames[view.id] = ViewFrame{cx, cy, scale, middle};
+        projections[view.id] = seen;
         const auto place = [&](const std::array<double, 2>& p) {
             return std::array<double, 2>{middle.x + (p[0] - cx) * scale, middle.y + (p[1] - cy) * scale};
         };
@@ -351,6 +354,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             items.push_back(words);
         }
     }
+
+    drawAnnotations(picture, sheet, projections);
 
     // The title block (ISO 7200): 180 mm wide in the lower right corner of the frame.
     {
@@ -546,6 +551,164 @@ std::vector<core::ViewId> layoutStandardViews(DrawingBuilder& builder, core::Dra
         made.push_back(isoView.id);
         sheet.views.push_back(isoView);
     }
+    return made;
+}
+
+const ProjectedView* DrawingBuilder::viewProjection(const core::Drawing& drawing, const core::DrawingView& view) {
+    const ProjectedView* seen = projection(drawing.viewSource(view), drawing.viewOrientation(view));
+    return seen != nullptr && !seen->edges.empty() ? seen : nullptr;
+}
+
+ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {
+    ViewGeometry geometry;
+    const auto known = [&](const core::Point2& p) {
+        for (const core::Point2& q : geometry.vertices) {
+            if (std::hypot(p.x - q.x, p.y - q.y) < 1e-6) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const ProjectedEdge& edge : seen.edges) {
+        const bool isHidden = edge.kind == ProjectedEdge::Kind::Hidden || edge.kind == ProjectedEdge::Kind::HiddenSmooth;
+        if ((isHidden && !hidden) || edge.kind == ProjectedEdge::Kind::HiddenSmooth) {
+            continue;
+        }
+        if (edge.round) {
+            ViewGeometry::Circle circle;
+            circle.centre = {edge.centre[0], edge.centre[1]};
+            circle.radius = edge.radius;
+            circle.whole = edge.to - edge.from > 2.0 * kPi - 1e-6;
+            circle.hidden = isHidden;
+            const bool twice = std::any_of(geometry.circles.begin(), geometry.circles.end(), [&](const auto& other) {
+                return std::hypot(other.centre.x - circle.centre.x, other.centre.y - circle.centre.y) < 1e-6 &&
+                       std::abs(other.radius - circle.radius) < 1e-6;
+            });
+            if (!twice) {
+                geometry.circles.push_back(circle);
+            }
+            if (!circle.whole && !edge.points.empty()) {
+                for (const auto& end : {edge.points.front(), edge.points.back()}) {
+                    if (!known({end[0], end[1]})) {
+                        geometry.vertices.push_back({end[0], end[1]});
+                    }
+                }
+            }
+            continue;
+        }
+        if (edge.points.size() < 2) {
+            continue;
+        }
+        const core::Point2 a{edge.points.front()[0], edge.points.front()[1]};
+        const core::Point2 b{edge.points.back()[0], edge.points.back()[1]};
+        if (edge.points.size() == 2) {
+            geometry.lines.push_back({a, b});
+        }
+        for (const core::Point2& p : {a, b}) {
+            if (!known(p)) {
+                geometry.vertices.push_back(p);
+            }
+        }
+    }
+    return geometry;
+}
+
+std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
+                                             const std::vector<core::Annotation>& existing) {
+    std::vector<core::Annotation> made;
+    // The points furthest out each way, among everything seen.
+    std::array<double, 2> low{1e18, 1e18}, high{-1e18, -1e18};
+    core::Point2 left{}, right{}, bottom{}, top{};
+    const auto take = [&](double x, double y) {
+        if (x < low[0]) { low[0] = x; left = {x, y}; }
+        if (x > high[0]) { high[0] = x; right = {x, y}; }
+        if (y < low[1]) { low[1] = y; bottom = {x, y}; }
+        if (y > high[1]) { high[1] = y; top = {x, y}; }
+    };
+    for (const ProjectedEdge& edge : seen.edges) {
+        if (edge.kind == ProjectedEdge::Kind::Hidden || edge.kind == ProjectedEdge::Kind::HiddenSmooth) {
+            continue;
+        }
+        for (const auto& p : edge.points) {
+            take(p[0], p[1]);
+        }
+        if (edge.round) {
+            // The points of a circle where it reaches furthest each way, when its arc gets there.
+            for (int k = 0; k < 4; ++k) {
+                double a = k * kPi / 2.0;
+                while (a < edge.from) a += 2.0 * kPi;
+                if (a <= edge.to + 1e-9) {
+                    take(edge.centre[0] + edge.radius * std::cos(a), edge.centre[1] + edge.radius * std::sin(a));
+                }
+            }
+        }
+    }
+    if (high[0] < low[0]) {
+        return made;
+    }
+    const double gap = 10.0 / frame.scale;  // 10 mm on the paper
+    if (high[0] - low[0] > 1e-6) {
+        core::Annotation width;
+        width.view = view;
+        width.kind = core::AnnotationKind::Horizontal;
+        width.points = {left, right};
+        width.place = {(low[0] + high[0]) / 2.0, low[1] - gap};
+        made.push_back(width);
+    }
+    if (high[1] - low[1] > 1e-6) {
+        core::Annotation height;
+        height.view = view;
+        height.kind = core::AnnotationKind::Vertical;
+        height.points = {bottom, top};
+        height.place = {high[0] + gap, (low[1] + high[1]) / 2.0};
+        made.push_back(height);
+    }
+    // Holes: whole circles seen, alike ones together.
+    const ViewGeometry geometry = viewGeometry(seen, false);
+    std::vector<std::pair<ViewGeometry::Circle, int>> kinds;
+    for (const ViewGeometry::Circle& circle : geometry.circles) {
+        if (!circle.whole) {
+            continue;
+        }
+        // Not the outline of a round part: a circle as wide as the view is its outside.
+        if (circle.radius * 2.0 >= 0.99 * std::min(high[0] - low[0], high[1] - low[1])) {
+            continue;
+        }
+        bool counted = false;
+        for (auto& [kind, count] : kinds) {
+            if (std::abs(kind.radius - circle.radius) < 1e-6) {
+                ++count;
+                counted = true;
+                break;
+            }
+        }
+        if (!counted) {
+            kinds.push_back({circle, 1});
+        }
+    }
+    for (const auto& [circle, count] : kinds) {
+        core::Annotation diameter;
+        diameter.view = view;
+        diameter.kind = core::AnnotationKind::Diameter;
+        diameter.centre = circle.centre;
+        diameter.radius = circle.radius;
+        const double out = circle.radius + 8.0 / frame.scale;
+        diameter.place = {circle.centre.x + out * 0.7071, circle.centre.y + out * 0.7071};
+        if (count > 1) {
+            diameter.prefix = std::to_string(count) + "\xC3\x97 ";
+        }
+        made.push_back(diameter);
+    }
+    std::erase_if(made, [&](const core::Annotation& candidate) {
+        const auto value = core::measuredValue(candidate);
+        return std::any_of(existing.begin(), existing.end(), [&](const core::Annotation& other) {
+            const auto there = core::measuredValue(other);
+            const bool sameKind = other.kind == candidate.kind ||
+                                  (candidate.kind == core::AnnotationKind::Diameter && other.kind == core::AnnotationKind::Radius);
+            return other.view == view && sameKind && value && there &&
+                   std::abs((other.kind == core::AnnotationKind::Radius ? 2.0 : 1.0) * *there - *value) < 1e-6;
+        });
+    });
     return made;
 }
 
