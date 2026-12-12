@@ -2810,6 +2810,23 @@ struct Server::Impl {
             for (const auto& [key, value] : sheet.titleBlock.fields) {
                 fields[key] = value;
             }
+            json annotations = json::array();
+            for (const core::Annotation& annotation : sheet.annotations) {
+                json item = {{"id", annotation.id},
+                             {"view", annotation.view},
+                             {"kind", core::toString(annotation.kind)},
+                             {"text", core::dimensionText(annotation, sheet.standard)}};
+                if (const auto value = core::measuredValue(annotation)) {
+                    item["value"] = *value;
+                }
+                if (annotation.tolerance != core::ToleranceKind::None) {
+                    item["tolerance"] = core::toString(annotation.tolerance);
+                }
+                if (const auto box = picture.annotations.find(annotation.id); box != picture.annotations.end()) {
+                    item["box"] = {box->second[0], box->second[1], box->second[2], box->second[3]};
+                }
+                annotations.push_back(std::move(item));
+            }
             const auto size = sheet.size();
             std::size_t lines = 0;
             for (const geom::DrawingItem& item : picture.items) {
@@ -2825,11 +2842,102 @@ struct Server::Impl {
                               {"standard", core::toString(sheet.standard)},
                               {"titleBlock", fields},
                               {"views", views},
+                              {"annotations", annotations},
                               {"lines", lines},
                               {"warnings", picture.warnings}});
         }
         return {{"name", document.name()}, {"type", "Drawing"}, {"sheets", sheets}, {"canUndo", history.canUndo()},
                 {"canRedo", history.canRedo()}};
+    }
+
+    // A point of an annotation: in the view's plane (model mm), or with 'paper' in mm on the sheet.
+    core::Point2 annotationPoint(const json& value, const geom::ViewFrame& frame, bool paper, const char* what) {
+        if (!value.is_array() || value.size() != 2 || !value[0].is_number() || !value[1].is_number()) {
+            throw ParamError(std::string("'") + what + "' is [x, y]");
+        }
+        const double x = value[0].get<double>(), y = value[1].get<double>();
+        return paper ? frame.fromPaper(x, y) : core::Point2{x, y};
+    }
+
+    geom::ViewFrame viewFrame(const core::Drawing& drawing, core::ViewId id) {
+        const auto sheet = drawing.sheetOf(id);
+        if (!sheet) {
+            throw ParamError("there is no view " + std::to_string(id));
+        }
+        const geom::SheetPicture picture = drawingBuilder.draw(drawing, *sheet);
+        const auto frame = picture.frames.find(id);
+        if (frame == picture.frames.end()) {
+            throw ToolError("view " + std::to_string(id) + " shows nothing, so it cannot be dimensioned");
+        }
+        return frame->second;
+    }
+
+    // Fills an annotation from the arguments of add_dimension, add_note or set_annotation.
+    void applyAnnotationArgs(core::Annotation& annotation, const json& args, const geom::ViewFrame& frame) {
+        const bool paper = args.value("paper", false);
+        if (args.contains("kind")) {
+            const auto kind = args["kind"].is_string() ? core::annotationKindFrom(args["kind"].get<std::string>()) : std::nullopt;
+            if (!kind) {
+                throw ParamError("'kind' is horizontal, vertical, aligned, angle, radius, diameter or note");
+            }
+            annotation.kind = *kind;
+        }
+        if (args.contains("points")) {
+            if (!args["points"].is_array()) {
+                throw ParamError("'points' is a list of [x, y]");
+            }
+            annotation.points.clear();
+            for (const json& point : args["points"]) {
+                annotation.points.push_back(annotationPoint(point, frame, paper, "points"));
+            }
+        }
+        if (args.contains("centre")) {
+            annotation.centre = annotationPoint(args["centre"], frame, paper, "centre");
+        }
+        if (args.contains("radius")) {
+            annotation.radius = args["radius"].get<double>() / (paper ? frame.scale : 1.0);
+        }
+        if (args.contains("place")) {
+            annotation.place = annotationPoint(args["place"], frame, paper, "place");
+        }
+        for (const char* key : {"text", "prefix", "suffix", "fit"}) {
+            if (args.contains(key)) {
+                if (!args[key].is_string()) {
+                    throw ParamError(std::string("'") + key + "' is text");
+                }
+                std::string& field = std::string(key) == "text"     ? annotation.text
+                                     : std::string(key) == "prefix" ? annotation.prefix
+                                     : std::string(key) == "suffix" ? annotation.suffix
+                                                                    : annotation.fit;
+                field = args[key].get<std::string>();
+            }
+        }
+        if (args.contains("tolerance")) {
+            const auto tolerance =
+                args["tolerance"].is_string() ? core::toleranceKindFrom(args["tolerance"].get<std::string>()) : std::nullopt;
+            if (!tolerance) {
+                throw ParamError("'tolerance' is none, symmetric, deviation, fit, basic or reference");
+            }
+            annotation.tolerance = *tolerance;
+        }
+        if (args.contains("upper")) annotation.upper = args["upper"].get<double>();
+        if (args.contains("lower")) annotation.lower = args["lower"].get<double>();
+        if (args.contains("decimals")) annotation.decimals = std::clamp(args["decimals"].get<int>(), -1, 6);
+        const bool linear = annotation.kind == core::AnnotationKind::Horizontal ||
+                            annotation.kind == core::AnnotationKind::Vertical || annotation.kind == core::AnnotationKind::Aligned;
+        if (linear && annotation.points.size() != 2) {
+            throw ParamError("a distance takes two 'points'");
+        }
+        if (annotation.kind == core::AnnotationKind::Angle && annotation.points.size() != 4) {
+            throw ParamError("an angle takes four 'points': two on each line");
+        }
+        if ((annotation.kind == core::AnnotationKind::Radius || annotation.kind == core::AnnotationKind::Diameter) &&
+            !(annotation.radius > 0.0)) {
+            throw ParamError("a radius or a diameter takes 'centre' and 'radius' of the circle");
+        }
+        if (annotation.kind != core::AnnotationKind::Note && !core::measuredValue(annotation)) {
+            throw ParamError("the points give no value: two at the same place, or two lines that are parallel");
+        }
     }
 
     // Applies a changed drawing as one undoable step and answers with the drawing.
@@ -3161,34 +3269,180 @@ struct Server::Impl {
                     return commitDrawing(std::move(drawing), "Change view");
                 });
         }
-        add("remove_drawing_view", "Removes a view, with the views projected from it. Undoable.",
+        add("remove_drawing_view", "Removes a view, with the views projected from it and their dimensions. Undoable.",
             objectSchema({{"id", {{"type", "integer"}}}}, {"id"}), [this](const json& args) {
                 core::Drawing drawing = requireDrawingDocument();
                 const core::ViewId id = args["id"].get<int>();
                 if (drawing.findView(id) == nullptr) {
                     throw ParamError("there is no view " + std::to_string(id));
                 }
-                // The view and everything projected from it, however far down.
-                std::vector<core::ViewId> gone{id};
-                for (bool more = true; more;) {
-                    more = false;
-                    for (const core::Sheet& sheet : drawing.sheets) {
-                        for (const core::DrawingView& view : sheet.views) {
-                            if (view.parent != 0 && std::find(gone.begin(), gone.end(), view.parent) != gone.end() &&
-                                std::find(gone.begin(), gone.end(), view.id) == gone.end()) {
-                                gone.push_back(view.id);
-                                more = true;
-                            }
-                        }
-                    }
-                }
-                for (core::Sheet& sheet : drawing.sheets) {
-                    std::erase_if(sheet.views, [&](const core::DrawingView& view) {
-                        return std::find(gone.begin(), gone.end(), view.id) != gone.end();
-                    });
-                }
+                // The view and everything projected from it, however far down, with their annotations.
+                drawing.removeView(id);
                 return commitDrawing(std::move(drawing), "Remove view");
             });
+        {
+            json properties = {
+                {"view", {{"type", "integer"}}},
+                {"kind", {{"type", "string"}, {"enum", {"horizontal", "vertical", "aligned", "angle", "radius", "diameter"}}}},
+                {"points", {{"type", "array"}, {"description", "horizontal, vertical, aligned: two [x, y]; angle: four, two on each line"}}},
+                {"centre", {{"type", "array"}, {"description", "radius, diameter: the circle's centre [x, y]"}}},
+                {"radius", {{"type", "number"}, {"description", "radius, diameter: the circle's radius"}}},
+                {"place", {{"type", "array"}, {"description", "[x, y] where the dimension line (or the arc, or the value) goes"}}},
+                {"paper", {{"type", "boolean"}, {"description", "points in mm on the sheet instead of in the view's plane (model mm, as get_view_geometry gives them)"}}},
+                {"text", {{"type", "string"}, {"description", "the text written instead of the value; <> in it stands for the value"}}},
+                {"prefix", {{"type", "string"}, {"description", "e.g. \"4× \""}}},
+                {"suffix", {{"type", "string"}}},
+                {"tolerance", {{"type", "string"}, {"enum", {"none", "symmetric", "deviation", "fit", "basic", "reference"}}}},
+                {"upper", {{"type", "number"}, {"description", "symmetric: the ± value; deviation: the upper one"}}},
+                {"lower", {{"type", "number"}, {"description", "deviation: the lower one, signed (-0.05)"}}},
+                {"fit", {{"type", "string"}, {"description", "fit: H7, g6, H7/g6"}}},
+                {"decimals", {{"type", "integer"}, {"description", "-1: as the value needs, up to two"}}}};
+            add("get_view_geometry",
+                "What can be dimensioned in a view, in its own plane (model mm, x to the view's right, y up): the ends "
+                "of its edges, its circles and arcs (centre, radius, whole or not) and its straight edges.",
+                objectSchema({{"view", {{"type", "integer"}}}}, {"view"}), [this](const json& args) {
+                    const core::Drawing& drawing = requireDrawingDocument();
+                    const core::DrawingView* view = drawing.findView(args["view"].get<int>());
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(args["view"].get<int>()));
+                    }
+                    const geom::ProjectedView* seen = drawingBuilder.viewProjection(drawing, *view);
+                    if (seen == nullptr) {
+                        throw ToolError("the view shows nothing");
+                    }
+                    const geom::ViewGeometry geometry = geom::viewGeometry(*seen, view->hiddenLines);
+                    json vertices = json::array(), circles = json::array(), lines = json::array();
+                    for (const core::Point2& p : geometry.vertices) {
+                        vertices.push_back({p.x, p.y});
+                    }
+                    for (const auto& circle : geometry.circles) {
+                        circles.push_back({{"centre", {circle.centre.x, circle.centre.y}},
+                                           {"radius", circle.radius},
+                                           {"whole", circle.whole},
+                                           {"hidden", circle.hidden}});
+                    }
+                    for (const auto& line : geometry.lines) {
+                        if (lines.size() < 400) {
+                            lines.push_back({line[0].x, line[0].y, line[1].x, line[1].y});
+                        }
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, view->id);
+                    return json{{"view", view->id},
+                                {"vertices", vertices},
+                                {"circles", circles},
+                                {"lines", lines},
+                                {"box", {seen->box[0], seen->box[1], seen->box[2], seen->box[3]}},
+                                {"paper", {{"middle", {frame.middle.x, frame.middle.y}}, {"centre", {frame.cx, frame.cy}}, {"scale", frame.scale}}}};
+                });
+            add("add_dimension",
+                "Adds a dimension to a view of the open drawing: a distance (horizontal, vertical, aligned) between two "
+                "points, an angle between two lines, or the radius or diameter of a circle; its value is measured on the "
+                "model and written by the sheet's standard. Points are in the view's plane (see get_view_geometry) "
+                "unless 'paper'. Undoable.",
+                objectSchema(properties, {"view", "kind", "place"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    core::Annotation annotation;
+                    annotation.view = viewId;
+                    applyAnnotationArgs(annotation, args, viewFrame(drawing, viewId));
+                    if (annotation.kind == core::AnnotationKind::Note) {
+                        throw ParamError("a note is added with add_note");
+                    }
+                    annotation.id = drawing.nextAnnotationId++;
+                    drawing.sheets[*sheet].annotations.push_back(annotation);
+                    json answer = commitDrawing(std::move(drawing), "Add dimension");
+                    answer["added"] = annotation.id;
+                    return answer;
+                });
+            add("add_note",
+                "Adds a note to a view: text at 'place', with a leader whose arrow points at 'at' when given (lines "
+                "split at \\n). Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"text", {{"type", "string"}}},
+                              {"at", {{"type", "array"}}},
+                              {"place", {{"type", "array"}}},
+                              {"paper", {{"type", "boolean"}}}},
+                             {"view", "text", "place"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    core::Annotation note;
+                    note.view = viewId;
+                    note.kind = core::AnnotationKind::Note;
+                    note.text = args["text"].get<std::string>();
+                    const bool paper = args.value("paper", false);
+                    note.place = annotationPoint(args["place"], frame, paper, "place");
+                    if (args.contains("at")) {
+                        note.points = {annotationPoint(args["at"], frame, paper, "at")};
+                    }
+                    note.id = drawing.nextAnnotationId++;
+                    drawing.sheets[*sheet].annotations.push_back(note);
+                    json answer = commitDrawing(std::move(drawing), "Add note");
+                    answer["added"] = note.id;
+                    return answer;
+                });
+            json changes = properties;
+            changes.erase("view");
+            changes["id"] = {{"type", "integer"}};
+            changes["kind"] = {{"type", "string"}};
+            add("set_annotation", "Changes a dimension or a note: any of what add_dimension or add_note take. Undoable.",
+                objectSchema(changes, {"id"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Annotation* annotation = drawing.findAnnotation(args["id"].get<int>());
+                    if (annotation == nullptr) {
+                        throw ParamError("there is no annotation " + std::to_string(args["id"].get<int>()));
+                    }
+                    core::Annotation changed = *annotation;
+                    applyAnnotationArgs(changed, args, viewFrame(drawing, changed.view));
+                    *annotation = changed;
+                    return commitDrawing(std::move(drawing), "Change dimension");
+                });
+            add("remove_annotation", "Removes a dimension or a note. Undoable.",
+                objectSchema({{"id", {{"type", "integer"}}}}, {"id"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const int id = args["id"].get<int>();
+                    for (core::Sheet& sheet : drawing.sheets) {
+                        if (std::erase_if(sheet.annotations, [&](const core::Annotation& a) { return a.id == id; }) > 0) {
+                            return commitDrawing(std::move(drawing), "Remove dimension");
+                        }
+                    }
+                    throw ParamError("there is no annotation " + std::to_string(id));
+                });
+            add("auto_dimension",
+                "Dimensions a view by itself: its overall width and height and the diameter of each different hole "
+                "(\"4× ⌀10\" for four alike). Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}}}, {"view"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const core::DrawingView* view = drawing.findView(viewId);
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ProjectedView* seen = drawingBuilder.viewProjection(drawing, *view);
+                    if (seen == nullptr) {
+                        throw ToolError("the view shows nothing");
+                    }
+                    const auto sheet = *drawing.sheetOf(viewId);
+                    json added = json::array();
+                    for (core::Annotation annotation : geom::autoDimensions(*seen, viewFrame(drawing, viewId), viewId, drawing.sheets[sheet].annotations)) {
+                        annotation.id = drawing.nextAnnotationId++;
+                        added.push_back(annotation.id);
+                        drawing.sheets[sheet].annotations.push_back(annotation);
+                    }
+                    json answer = commitDrawing(std::move(drawing), "Auto dimension");
+                    answer["added"] = added;
+                    return answer;
+                });
+        }
         add("export_drawing",
             "Writes the open drawing: .pdf (every sheet, one page each, or the one given), .dxf or .svg (one sheet, the "
             "first unless given). Vector files at the sheet's real size in mm.",

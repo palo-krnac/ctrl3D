@@ -148,15 +148,26 @@ DrawingStyle styleOf(DrawingStandard standard) {
             style.margin = 12.7;
             style.zone = 100.0;
             style.font = "Arial";
+            // Y14.5: arrowheads three times as long as wide, a visible gap at the part,
+            // extension lines about 3 mm past the dimension line, values read from the bottom.
+            style.arrowLength = 3.0;
+            style.arrowHalfWidth = 0.5;
+            style.extensionGap = 1.5;
+            style.extensionOver = 3.0;
+            style.textAlongLine = false;
             break;
         case DrawingStandard::JIS:
             // JIS Z 8114 follows ISO 128 with its own ratios.
             style.hiddenDash = {3.0, 1.0};
             style.centreDash = {15.0, 1.0, 1.5, 1.0};
+            style.arrowHalfWidth = 0.6;
             break;
         case DrawingStandard::DIN:
         case DrawingStandard::STN:
         case DrawingStandard::ISO:
+            // ISO 129-1: a closed filled arrowhead of 30 degrees, as long as the lettering is
+            // nearly high.
+            style.arrowHalfWidth = 3.0 * std::tan(15.0 * 3.14159265358979323846 / 180.0);
             break;
     }
     return style;
@@ -363,6 +374,256 @@ std::string Drawing::viewSource(const DrawingView& view) const {
     }
     const DrawingView* parent = findView(view.parent);
     return parent == nullptr || parent == &view ? view.source : viewSource(*parent);
+}
+
+// ---------------------------------------------------------------------------
+// Annotations
+
+const char* toString(AnnotationKind kind) {
+    switch (kind) {
+        case AnnotationKind::Horizontal: return "horizontal";
+        case AnnotationKind::Vertical: return "vertical";
+        case AnnotationKind::Aligned: return "aligned";
+        case AnnotationKind::Angle: return "angle";
+        case AnnotationKind::Radius: return "radius";
+        case AnnotationKind::Diameter: return "diameter";
+        case AnnotationKind::Note: return "note";
+    }
+    return "aligned";
+}
+
+std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
+    for (const AnnotationKind kind :
+         {AnnotationKind::Horizontal, AnnotationKind::Vertical, AnnotationKind::Aligned, AnnotationKind::Angle,
+          AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note}) {
+        if (name == toString(kind)) {
+            return kind;
+        }
+    }
+    return std::nullopt;
+}
+
+const char* toString(ToleranceKind kind) {
+    switch (kind) {
+        case ToleranceKind::None: return "none";
+        case ToleranceKind::Symmetric: return "symmetric";
+        case ToleranceKind::Deviation: return "deviation";
+        case ToleranceKind::Fit: return "fit";
+        case ToleranceKind::Basic: return "basic";
+        case ToleranceKind::Reference: return "reference";
+    }
+    return "none";
+}
+
+std::optional<ToleranceKind> toleranceKindFrom(const std::string& name) {
+    for (const ToleranceKind kind : {ToleranceKind::None, ToleranceKind::Symmetric, ToleranceKind::Deviation,
+                                     ToleranceKind::Fit, ToleranceKind::Basic, ToleranceKind::Reference}) {
+        if (name == toString(kind)) {
+            return kind;
+        }
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// Where two lines meet, and how far along each the point P lies from there: P - V = a da + b db.
+struct Crossing {
+    Point2 vertex;
+    Point2 da, db;
+};
+
+std::optional<Crossing> crossing(const Annotation& annotation) {
+    if (annotation.points.size() < 4) {
+        return std::nullopt;
+    }
+    const Point2 a0 = annotation.points[0], a1 = annotation.points[1];
+    const Point2 b0 = annotation.points[2], b1 = annotation.points[3];
+    const Point2 da{a1.x - a0.x, a1.y - a0.y}, db{b1.x - b0.x, b1.y - b0.y};
+    const double cross = da.x * db.y - da.y * db.x;
+    const double la = std::hypot(da.x, da.y), lb = std::hypot(db.x, db.y);
+    if (la < 1e-9 || lb < 1e-9 || std::abs(cross) < 1e-9 * la * lb) {
+        return std::nullopt;
+    }
+    const double t = ((b0.x - a0.x) * db.y - (b0.y - a0.y) * db.x) / cross;
+    return Crossing{{a0.x + t * da.x, a0.y + t * da.y}, {da.x / la, da.y / la}, {db.x / lb, db.y / lb}};
+}
+
+}  // namespace
+
+std::optional<std::array<Point2, 2>> angleRays(const Annotation& annotation, Point2* vertex) {
+    const auto cut = crossing(annotation);
+    if (!cut) {
+        return std::nullopt;
+    }
+    // The sector the place lies in: P - V = alpha da + beta db, the rays turned to the signs.
+    const Point2 p{annotation.place.x - cut->vertex.x, annotation.place.y - cut->vertex.y};
+    const double det = cut->da.x * cut->db.y - cut->da.y * cut->db.x;
+    const double alpha = (p.x * cut->db.y - p.y * cut->db.x) / det;
+    const double beta = (cut->da.x * p.y - cut->da.y * p.x) / det;
+    const double sa = alpha < 0.0 ? -1.0 : 1.0, sb = beta < 0.0 ? -1.0 : 1.0;
+    if (vertex != nullptr) {
+        *vertex = cut->vertex;
+    }
+    return std::array<Point2, 2>{Point2{cut->da.x * sa, cut->da.y * sa}, Point2{cut->db.x * sb, cut->db.y * sb}};
+}
+
+std::optional<double> measuredValue(const Annotation& annotation) {
+    const auto& p = annotation.points;
+    switch (annotation.kind) {
+        case AnnotationKind::Horizontal:
+        case AnnotationKind::Vertical:
+        case AnnotationKind::Aligned: {
+            if (p.size() < 2) {
+                return std::nullopt;
+            }
+            const double dx = p[1].x - p[0].x, dy = p[1].y - p[0].y;
+            const double value = annotation.kind == AnnotationKind::Horizontal ? std::abs(dx)
+                                 : annotation.kind == AnnotationKind::Vertical ? std::abs(dy)
+                                                                               : std::hypot(dx, dy);
+            return value > 1e-9 ? std::optional<double>(value) : std::nullopt;
+        }
+        case AnnotationKind::Angle: {
+            const auto rays = angleRays(annotation, nullptr);
+            if (!rays) {
+                return std::nullopt;
+            }
+            const double dot = (*rays)[0].x * (*rays)[1].x + (*rays)[0].y * (*rays)[1].y;
+            return std::acos(std::clamp(dot, -1.0, 1.0)) * 180.0 / 3.14159265358979323846;
+        }
+        case AnnotationKind::Radius:
+            return annotation.radius > 1e-9 ? std::optional<double>(annotation.radius) : std::nullopt;
+        case AnnotationKind::Diameter:
+            return annotation.radius > 1e-9 ? std::optional<double>(2.0 * annotation.radius) : std::nullopt;
+        case AnnotationKind::Note:
+            break;
+    }
+    return std::nullopt;
+}
+
+std::string formatValue(double value, int decimals, DrawingStandard standard) {
+    const int places = decimals >= 0 ? std::min(decimals, 6) : 2;
+    char buffer[64];
+    std::snprintf(buffer, sizeof buffer, "%.*f", places, value);
+    std::string text = buffer;
+    if (decimals < 0 && text.find('.') != std::string::npos) {
+        while (text.back() == '0') {
+            text.pop_back();
+        }
+        if (text.back() == '.') {
+            text.pop_back();
+        }
+    }
+    if (text == "-0") {
+        text = "0";
+    }
+    if (standard != DrawingStandard::ASME && standard != DrawingStandard::JIS) {
+        std::replace(text.begin(), text.end(), '.', ',');
+    }
+    return text;
+}
+
+std::string formatDeviation(double value, DrawingStandard standard) {
+    if (std::abs(value) < 1e-12) {
+        return "0";
+    }
+    // Deviations keep up to three decimals: 0,025.
+    char buffer[64];
+    std::snprintf(buffer, sizeof buffer, "%.3f", std::abs(value));
+    std::string text = buffer;
+    while (text.back() == '0') {
+        text.pop_back();
+    }
+    if (text.back() == '.') {
+        text.pop_back();
+    }
+    if (standard != DrawingStandard::ASME && standard != DrawingStandard::JIS) {
+        std::replace(text.begin(), text.end(), '.', ',');
+    }
+    return (value > 0.0 ? "+" : "-") + text;
+}
+
+std::string dimensionText(const Annotation& annotation, DrawingStandard standard) {
+    if (annotation.kind == AnnotationKind::Note) {
+        return annotation.text;
+    }
+    const auto value = measuredValue(annotation);
+    std::string number = value ? formatValue(*value, annotation.decimals, standard) : std::string("?");
+    if (annotation.kind == AnnotationKind::Diameter) {
+        number = "\xE2\x8C\x80" + number;
+    } else if (annotation.kind == AnnotationKind::Radius) {
+        number = "R" + number;
+    } else if (annotation.kind == AnnotationKind::Angle) {
+        number += "\xC2\xB0";
+    }
+    std::string body;
+    if (annotation.text.empty()) {
+        body = number;
+    } else {
+        body = annotation.text;
+        for (std::size_t at = body.find("<>"); at != std::string::npos; at = body.find("<>", at + number.size())) {
+            body.replace(at, 2, number);
+        }
+    }
+    std::string text = annotation.prefix + body + annotation.suffix;
+    switch (annotation.tolerance) {
+        case ToleranceKind::Symmetric:
+            text += " \xC2\xB1" + formatValue(std::abs(annotation.upper), -1, standard);
+            break;
+        case ToleranceKind::Fit:
+            if (!annotation.fit.empty()) {
+                text += " " + annotation.fit;
+            }
+            break;
+        case ToleranceKind::Reference:
+            text = "(" + text + ")";
+            break;
+        default:
+            break;
+    }
+    return text;
+}
+
+const Annotation* Drawing::findAnnotation(AnnotationId id) const {
+    for (const Sheet& sheet : sheets) {
+        for (const Annotation& annotation : sheet.annotations) {
+            if (annotation.id == id) {
+                return &annotation;
+            }
+        }
+    }
+    return nullptr;
+}
+
+Annotation* Drawing::findAnnotation(AnnotationId id) {
+    return const_cast<Annotation*>(static_cast<const Drawing*>(this)->findAnnotation(id));
+}
+
+std::vector<ViewId> Drawing::removeView(ViewId id) {
+    const auto index = sheetOf(id);
+    if (!index) {
+        return {};
+    }
+    Sheet& sheet = sheets[*index];
+    std::vector<ViewId> gone{id};
+    for (bool more = true; more;) {
+        more = false;
+        for (const DrawingView& view : sheet.views) {
+            if (view.parent != 0 && std::find(gone.begin(), gone.end(), view.parent) != gone.end() &&
+                std::find(gone.begin(), gone.end(), view.id) == gone.end()) {
+                gone.push_back(view.id);
+                more = true;
+            }
+        }
+    }
+    const auto taken = [&](ViewId view) { return std::find(gone.begin(), gone.end(), view) != gone.end(); };
+    sheet.views.erase(std::remove_if(sheet.views.begin(), sheet.views.end(),
+                                     [&](const DrawingView& view) { return taken(view.id); }),
+                      sheet.views.end());
+    sheet.annotations.erase(std::remove_if(sheet.annotations.begin(), sheet.annotations.end(),
+                                           [&](const Annotation& annotation) { return taken(annotation.view); }),
+                            sheet.annotations.end());
+    return gone;
 }
 
 }  // namespace ctrl3d::core

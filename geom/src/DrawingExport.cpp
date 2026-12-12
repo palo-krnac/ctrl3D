@@ -272,7 +272,7 @@ std::string drawingSvg(const SheetPicture& picture) {
                 for (std::size_t i = 0; i < item.points.size(); ++i) {
                     out << (i > 0 ? " " : "") << point(item.points[i]);
                 }
-                out << "\"" << stroke(item.pen) << "/>\n";
+                out << "\"" << stroke(item.pen) << (item.filled ? " fill=\"black\"" : "") << "/>\n";
                 break;
             }
             case Item::Kind::Circle:
@@ -327,7 +327,8 @@ std::string drawingDxf(const SheetPicture& picture) {
     };
     std::vector<Layer> layers = {{"0", "CONTINUOUS", 7},        {"VISIBLE", "CONTINUOUS", 7}, {"HIDDEN", "HIDDEN", 8},
                                  {"TANGENT", "CONTINUOUS", 9}, {"CENTER", "CENTER", 1},      {"FRAME", "CONTINUOUS", 7},
-                                 {"TITLE", "CONTINUOUS", 7},   {"TEXT", "CONTINUOUS", 7},    {"VIEWS", "CONTINUOUS", 8}};
+                                 {"TITLE", "CONTINUOUS", 7},   {"TEXT", "CONTINUOUS", 7},    {"VIEWS", "CONTINUOUS", 8},
+                                 {"DIMENSIONS", "CONTINUOUS", 3}};
     for (const Item& item : picture.items) {
         if (std::none_of(layers.begin(), layers.end(), [&](const Layer& layer) { return layer.name == item.layer; })) {
             layers.push_back({item.layer, "CONTINUOUS", 7});
@@ -408,6 +409,12 @@ std::string drawingDxf(const SheetPicture& picture) {
         for (const char32_t code : codePoints(text)) {
             if (code < 128) {
                 result += static_cast<char>(code);
+            } else if (code == 0x2300 || code == 0x2205) {
+                result += "%%c";  // the diameter sign, as every CAD program writes it
+            } else if (code == 0x00B0) {
+                result += "%%d";
+            } else if (code == 0x00B1) {
+                result += "%%p";
             } else {
                 char escape[16];
                 std::snprintf(escape, sizeof escape, "\\U+%04X", static_cast<unsigned>(code));
@@ -439,6 +446,18 @@ std::string drawingDxf(const SheetPicture& picture) {
                 group(31, 0.0);
                 break;
             case Item::Kind::Polyline:
+                if (item.filled && item.points.size() >= 3 && item.points.size() <= 5) {
+                    // A filled arrowhead: a SOLID of its three corners (the fourth repeats the third).
+                    common("SOLID");
+                    const auto& p = item.points;
+                    const std::array<double, 2> corners[4] = {p[0], p[1], p[2], p[2]};
+                    for (int k = 0; k < 4; ++k) {
+                        group(10 + k, corners[k][0]);
+                        group(20 + k, corners[k][1]);
+                        group(30 + k, 0.0);
+                    }
+                    break;
+                }
                 common("POLYLINE");
                 group(66, 1);
                 group(10, 0.0);
@@ -543,7 +562,14 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
             switch (item.kind) {
                 case Item::Kind::Line:
                 case Item::Kind::Polyline:
-                    path(item.points);
+                    if (item.filled) {
+                        for (std::size_t i = 0; i < item.points.size(); ++i) {
+                            out << number(item.points[i][0]) << ' ' << number(item.points[i][1]) << (i == 0 ? " m\n" : " l\n");
+                        }
+                        out << "h B\n";
+                    } else {
+                        path(item.points);
+                    }
                     break;
                 case Item::Kind::Arc:
                 case Item::Kind::Circle: {

@@ -122,6 +122,9 @@ private:
     void exportDrawing(const QString& kind);
     void printDrawing();
     void openViewModel(ctrl3d::core::ViewId id);
+    void autoDimension();
+    void removeAnnotation(ctrl3d::core::AnnotationId id);
+    void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.
     QString modelFileForDrawing();
     std::vector<ctrl3d::geom::SheetPicture> drawingPictures(int onlySheet = -1);
@@ -409,6 +412,9 @@ private:
     std::unique_ptr<ctrl3d::geom::DrawingBuilder> m_drawingBuilder;
     int m_sheet = 0;                       // the sheet shown of the open drawing
     ctrl3d::core::ViewId m_drawingView = 0; // the view chosen on it
+    ctrl3d::core::AnnotationId m_drawingAnnotation = 0;  // the dimension or note chosen
+    QAction* m_drawingDimensionAction = nullptr;
+    QAction* m_drawingNoteAction = nullptr;
     // What a view being placed will be once it is put down.
     struct PendingView {
         bool active = false;

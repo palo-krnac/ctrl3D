@@ -41,7 +41,8 @@ json drawingJson(const core::Drawing& drawing) {
                          {"position", json::array({view.position.x, view.position.y})},
                          {"scale", view.scale},
                          {"hiddenLines", view.hiddenLines},
-                         {"tangentLines", view.tangentLines}};
+                         {"tangentLines", view.tangentLines},
+                         {"centreMarks", view.centreMarks}};
             if (!view.source.empty()) {
                 item["source"] = view.source;
             }
@@ -54,6 +55,33 @@ json drawingJson(const core::Drawing& drawing) {
                 item["label"] = view.label;
             }
             views.push_back(std::move(item));
+        }
+        json annotations = json::array();
+        for (const core::Annotation& annotation : sheet.annotations) {
+            json points = json::array();
+            for (const core::Point2& point : annotation.points) {
+                points.push_back(json::array({point.x, point.y}));
+            }
+            json item = {{"id", annotation.id},
+                         {"view", annotation.view},
+                         {"kind", core::toString(annotation.kind)},
+                         {"points", std::move(points)},
+                         {"place", json::array({annotation.place.x, annotation.place.y})}};
+            if (annotation.kind == core::AnnotationKind::Radius || annotation.kind == core::AnnotationKind::Diameter) {
+                item["centre"] = json::array({annotation.centre.x, annotation.centre.y});
+                item["radius"] = annotation.radius;
+            }
+            if (!annotation.text.empty()) item["text"] = annotation.text;
+            if (!annotation.prefix.empty()) item["prefix"] = annotation.prefix;
+            if (!annotation.suffix.empty()) item["suffix"] = annotation.suffix;
+            if (annotation.tolerance != core::ToleranceKind::None) {
+                item["tolerance"] = core::toString(annotation.tolerance);
+                item["upper"] = annotation.upper;
+                item["lower"] = annotation.lower;
+                if (!annotation.fit.empty()) item["fit"] = annotation.fit;
+            }
+            if (annotation.decimals >= 0) item["decimals"] = annotation.decimals;
+            annotations.push_back(std::move(item));
         }
         json fields = json::object();
         for (const auto& [key, value] : sheet.titleBlock.fields) {
@@ -70,13 +98,15 @@ json drawingJson(const core::Drawing& drawing) {
                      {"projection", core::toString(sheet.projection)},
                      {"standard", core::toString(sheet.standard)},
                      {"titleBlock", {{"fields", std::move(fields)}, {"captions", std::move(captions)}}},
-                     {"views", std::move(views)}};
+                     {"views", std::move(views)},
+                     {"annotations", std::move(annotations)}};
         if (sheet.format == core::SheetFormat::Custom) {
             item["size"] = json::array({sheet.customWidth, sheet.customHeight});
         }
         sheets.push_back(std::move(item));
     }
-    return {{"sheets", std::move(sheets)}, {"nextViewId", drawing.nextViewId}};
+    return {{"sheets", std::move(sheets)}, {"nextViewId", drawing.nextViewId},
+            {"nextAnnotationId", drawing.nextAnnotationId}};
 }
 
 core::Drawing drawingFrom(const json& root) {
@@ -133,6 +163,7 @@ core::Drawing drawingFrom(const json& root) {
             view.scale = entry.value("scale", 0.0);
             view.hiddenLines = entry.value("hiddenLines", false);
             view.tangentLines = entry.value("tangentLines", true);
+            view.centreMarks = entry.value("centreMarks", true);
             view.parent = entry.value("parent", 0);
             if (const auto side = core::viewSideFrom(entry.value("side", std::string("right")))) {
                 view.side = *side;
@@ -140,6 +171,38 @@ core::Drawing drawingFrom(const json& root) {
             view.offset = entry.value("offset", 0.0);
             view.label = entry.value("label", std::string());
             sheet.views.push_back(std::move(view));
+        }
+        const auto pointFrom = [](const json& item) {
+            if (!item.is_array() || item.size() != 2) {
+                throw FormatError("a point of an annotation is not two numbers");
+            }
+            return core::Point2{item[0].get<double>(), item[1].get<double>()};
+        };
+        for (const json& entry : item.value("annotations", json::array())) {
+            core::Annotation annotation;
+            annotation.id = entry.at("id").get<int>();
+            annotation.view = entry.at("view").get<int>();
+            const auto kind = core::annotationKindFrom(entry.value("kind", std::string()));
+            if (!kind) {
+                throw FormatError("unknown kind of annotation");
+            }
+            annotation.kind = *kind;
+            for (const json& point : entry.value("points", json::array())) {
+                annotation.points.push_back(pointFrom(point));
+            }
+            if (entry.contains("place")) annotation.place = pointFrom(entry.at("place"));
+            if (entry.contains("centre")) annotation.centre = pointFrom(entry.at("centre"));
+            annotation.radius = entry.value("radius", 0.0);
+            annotation.text = entry.value("text", std::string());
+            annotation.prefix = entry.value("prefix", std::string());
+            annotation.suffix = entry.value("suffix", std::string());
+            annotation.tolerance = core::toleranceKindFrom(entry.value("tolerance", std::string("none")))
+                                       .value_or(core::ToleranceKind::None);
+            annotation.upper = entry.value("upper", 0.0);
+            annotation.lower = entry.value("lower", 0.0);
+            annotation.fit = entry.value("fit", std::string());
+            annotation.decimals = entry.value("decimals", -1);
+            sheet.annotations.push_back(std::move(annotation));
         }
         drawing.sheets.push_back(std::move(sheet));
     }
@@ -168,6 +231,20 @@ core::Drawing drawingFrom(const json& root) {
         }
     }
     drawing.nextViewId = std::max(root.value("nextViewId", 1), highest + 1);
+    int highestAnnotation = 0;
+    for (const core::Sheet& sheet : drawing.sheets) {
+        for (const core::Annotation& annotation : sheet.annotations) {
+            if (annotation.id <= 0 || drawing.findAnnotation(annotation.id) != &annotation) {
+                throw FormatError("two annotations share an id");
+            }
+            const core::DrawingView* view = drawing.findView(annotation.view);
+            if (view == nullptr || drawing.sheetOf(annotation.view) != std::optional<std::size_t>(&sheet - drawing.sheets.data())) {
+                throw FormatError("an annotation is in a view that is not on its sheet");
+            }
+            highestAnnotation = std::max(highestAnnotation, annotation.id);
+        }
+    }
+    drawing.nextAnnotationId = std::max(root.value("nextAnnotationId", 1), highestAnnotation + 1);
     return drawing;
 }
 
