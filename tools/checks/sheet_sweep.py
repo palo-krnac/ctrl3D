@@ -143,6 +143,24 @@ def systematic():
                     parts.append({"name":"side_%s_t%g_%d%d"%(name,t,flip,down),"t":t,"kind":"section","steps":[
                         ["add_sketch",{"plane":"Front","lines":lines}],
                         ["base_flange",dict({"sketch":5,"thickness":t,"radius":r,"depth":50},**({"flip":True} if flip else {}))]]+walls})
+    # Walls on the sides of a rolled part of a sheet drawn from its edge, and copies of walls on a profile's sides.
+    for t in(1,2):
+        for down in(False,True):
+            for angle,h in((90,12),(135,10),(180,6)):
+                for side in(1,2):
+                    a={"sheet_arc":1,"sheet_side":side,"height":h,"radius":t,"angle":angle}
+                    if down: a["down"]=True
+                    if side==2: a.update({"start":4,"end":6})
+                    parts.append({"name":"arcside_t%g_a%d_s%d_%d"%(t,angle,side,down),"t":t,"kind":"section","steps":[
+                        ["add_sketch",{"plane":"Front","lines":[[0,0,40,0],[70,30,70,60]],"arcs":[[40,30,40,0,70,30]]}],
+                        ["base_flange",{"sketch":5,"thickness":t,"radius":2,"depth":50}],["edge_flange",a]]})
+        parts.append({"name":"sidecopy_t%g"%t,"t":t,"kind":"section","steps":[
+            ["add_sketch",{"plane":"Front","lines":[[0,30,0,0],[0,0,60,0],[60,0,60,30]]}],
+            ["base_flange",{"sketch":5,"thickness":t,"radius":2,"depth":50}],
+            ["edge_flange",{"sheet_piece":2,"sheet_side":1,"start":5,"end":35,"down":True,"height":12,"radius":2}],
+            ["mirror",{"features":[7],"plane_point":[30,0,0],"plane_normal":[1,0,0]}],
+            ["edge_flange",{"sheet_piece":1,"sheet_side":1,"start":4,"end":3,"height":12,"radius":2}],
+            ["mirror",{"features":[9],"plane_point":[30,0,0],"plane_normal":[1,0,0]}]]})
     # Sketched bends: angle, radius, both sides, both ways, jog.
     for t,r in((1,1),(2,2),(2,0.3),(3,5)):
         for angle in(10,45,90,120,150,179):

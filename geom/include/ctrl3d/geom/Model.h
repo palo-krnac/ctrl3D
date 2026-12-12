@@ -98,6 +98,9 @@ inline constexpr const char* kParamReverse = "reverse";
 // which of its two sides (1 where the sheet was drawn, 2 at its depth).
 inline constexpr const char* kParamChainPiece = "chainPiece";
 inline constexpr const char* kParamChainSide = "chainSide";
+// A wall on a side of a rolled part of such a sheet (an arc drawn in its sketch, from 1), with
+// kParamChainSide for which side.
+inline constexpr const char* kParamChainArc = "chainArc";
 // A teardrop hem (an edge flange bent past 180 degrees) whose straight end is as long as brings
 // it back to the sheet: its height is then not used.
 inline constexpr const char* kParamToSheet = "toSheet";
@@ -259,6 +262,9 @@ struct SheetEdge {
     // A sheet drawn from its edge: a side of one of its straight pieces (counted from 1 along the
     // drawn line), where the piece's own shape ends: 1 where the sheet was drawn, 2 at its depth.
     int chainPiece = 0, chainSide = 0;
+    // Or a side of one of its rolled parts (an arc drawn in its sketch, counted from 1 along the
+    // line), with chainSide as above. Such an edge is 'round' too: an arc about the roll's axis.
+    int chainArc = 0;
     std::array<double, 3> a{}, b{};  // its ends on the lower (for a wall: outer) face
     std::array<double, 3> up{};      // unit, across the sheet to the other face
     double thickness = 0.0;
