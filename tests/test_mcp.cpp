@@ -2254,3 +2254,95 @@ TEST_CASE("through the server the colour of a face goes with the face when a cut
     call(server, "undo");
     CHECK(call(server, "get_document")["faceColors"] == before);
 }
+
+TEST_CASE("drawings through the server: standard views of a part, written as PDF, DXF and SVG") {
+    Server server;
+    // A block 100 wide (x), 40 high (y) and 60 deep (z) with a hole down through it.
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                                                    {"circles", {{50, 30, 10}}}});
+    const json block = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 40.0}});
+    if (!block["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    call(server, "set_appearance", {{"material", "steel"}});
+    const std::string part = tempFile("ctrl3d_drawing_part.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"title_block", {{"title", "Blok"}, {"number", "D-1"}}}});
+    REQUIRE(drawing["sheets"].size() == 1);
+    const json& sheet = drawing["sheets"][0];
+    CHECK(sheet["warnings"].empty());
+    CHECK(sheet["scale"] == "1:1");
+    REQUIRE(sheet["views"].size() == 4);
+    // Front 100 x 40, from above (below it, first angle) 100 x 60, from the left (right of it) 60 x 40.
+    const auto size = [&](int i) {
+        const json& box = sheet["views"][i]["box"];
+        return std::array<double, 2>{box[2].get<double>() - box[0].get<double>(), box[3].get<double>() - box[1].get<double>()};
+    };
+    CHECK(sheet["views"][0]["orientation"] == "front");
+    CHECK(size(0)[0] == Catch::Approx(100.0).margin(0.01));
+    CHECK(size(0)[1] == Catch::Approx(40.0).margin(0.01));
+    CHECK(sheet["views"][1]["orientation"] == "top");
+    CHECK(sheet["views"][1]["side"] == "below");
+    CHECK(size(1)[0] == Catch::Approx(100.0).margin(0.01));
+    CHECK(size(1)[1] == Catch::Approx(60.0).margin(0.01));
+    CHECK(sheet["views"][2]["orientation"] == "left");
+    CHECK(size(2)[0] == Catch::Approx(60.0).margin(0.01));
+    CHECK(size(2)[1] == Catch::Approx(40.0).margin(0.01));
+    CHECK(sheet["views"][3]["orientation"] == "isometric");
+    // In line, apart, and inside the frame clear of the title block.
+    const auto box = [&](int i) { return sheet["views"][i]["box"].get<std::vector<double>>(); };
+    CHECK(box(1)[0] == Catch::Approx(box(0)[0]));
+    CHECK(box(2)[1] == Catch::Approx(box(0)[1]));
+    CHECK(box(1)[3] < box(0)[1]);
+    CHECK(box(2)[0] > box(0)[2]);
+    for (int i = 0; i < 4; ++i) {
+        CHECK(box(i)[0] > 20.0);
+        CHECK(box(i)[2] < 410.0);
+        CHECK(box(i)[3] < 287.0);
+        CHECK(box(i)[1] > 10.0 + 36.0);
+        for (int j = 0; j < i; ++j) {
+            const bool apart = box(i)[2] < box(j)[0] || box(j)[2] < box(i)[0] || box(i)[3] < box(j)[1] || box(j)[3] < box(i)[1];
+            CHECK(apart);
+        }
+    }
+    CHECK(sheet["titleBlock"]["title"] == "Blok");
+    // Hidden lines: the hole shows in the front view as two dashed lines.
+    const std::size_t lines = sheet["lines"].get<std::size_t>();
+    const json withHidden = call(server, "set_drawing_view", {{"id", sheet["views"][0]["id"]}, {"hidden_lines", true}});
+    CHECK(withHidden["sheets"][0]["lines"].get<std::size_t>() == lines + 2);
+    // Third angle: the view from above moves above the front view, still from above.
+    const json third = call(server, "set_sheet", {{"projection", "third_angle"}});
+    CHECK(third["sheets"][0]["views"][1]["side"] == "above");
+    CHECK(third["sheets"][0]["views"][1]["orientation"] == "top");
+    CHECK(third["sheets"][0]["views"][2]["side"] == "left");
+    CHECK(third["sheets"][0]["views"][2]["orientation"] == "left");
+    CHECK(call(server, "undo")["sheets"][0]["projection"] == "first_angle");
+    // Written out.
+    for (const char* extension : {"pdf", "dxf", "svg"}) {
+        const std::string path = tempFile((std::string("ctrl3d_drawing_test.") + extension).c_str());
+        const json written = call(server, "export_drawing", {{"path", path}});
+        CHECK(written["warnings"].empty());
+        CHECK(std::filesystem::file_size(path) > 2000);
+        std::filesystem::remove(path);
+    }
+    // Saved and opened again.
+    const std::string saved = tempFile("ctrl3d_drawing_test.ctrl3ddrw");
+    call(server, "save_document", {{"path", saved}});
+    call(server, "new_document");
+    call(server, "open_document", {{"path", saved}});
+    const json again = call(server, "get_drawing");
+    CHECK(again["sheets"][0]["views"].size() == 4);
+    CHECK(again["sheets"][0]["warnings"].empty());
+    // A view projected further, then removed with the one it came from.
+    const json more = call(server, "add_projected_view", {{"parent", sheet["views"][2]["id"]}, {"side", "right"}});
+    REQUIRE(more["sheets"][0]["views"].size() == 5);
+    CHECK(more["sheets"][0]["views"][4]["orientation"] == "back");
+    const json fewer = call(server, "remove_drawing_view", {{"id", sheet["views"][2]["id"]}});
+    CHECK(fewer["sheets"][0]["views"].size() == 3);
+    // A model that is not there is said, not drawn.
+    const json missing = rpc(server, "tools/call", {{"name", "add_drawing_view"}, {"arguments", {{"model", tempFile("ctrl3d_no_such_part.ctrl3d")}}}});
+    CHECK(missing["result"]["isError"].get<bool>());
+    std::filesystem::remove(part);
+    std::filesystem::remove(saved);
+}
+

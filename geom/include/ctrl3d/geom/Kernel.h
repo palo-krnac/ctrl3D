@@ -71,6 +71,27 @@ struct SheetUnfold {
     std::optional<core::Transform> marked;
 };
 
+// One edge of a body as a drawing view shows it, on the view's plane: model mm, x along the
+// view's right and y along its up, with the hidden ones found. A straight edge is two points; a
+// circle or an arc also has its middle, radius and angles (radians, counter-clockwise from x, 'to'
+// past 'from'), with its points along it; anything else is points along it.
+struct ProjectedEdge {
+    enum class Kind { Visible, Smooth, Hidden, HiddenSmooth };
+    Kind kind = Kind::Visible;
+    std::vector<std::array<double, 2>> points;
+    bool round = false;
+    std::array<double, 2> centre{};
+    double radius = 0.0, from = 0.0, to = 0.0;
+};
+
+struct ProjectedView {
+    std::vector<ProjectedEdge> edges;
+    // The box round everything seen (hidden edges too): x0, y0, x1, y1.
+    std::array<double, 4> box{0.0, 0.0, 0.0, 0.0};
+    // Worked out from the body's mesh rather than its exact faces (big bodies).
+    bool fromMesh = false;
+};
+
 // The single interface to the geometry kernel. Nothing outside this layer
 // includes kernel headers, so the kernel can be replaced here alone.
 class Kernel {
@@ -245,6 +266,16 @@ public:
                                                    const std::array<std::array<double, 3>, 2>* /*markAt*/ = nullptr) {
         reason = "unfolding a body needs the exact geometry kernel";
         return std::nullopt;
+    }
+
+    // The edges of a body seen from 'eye' (towards the viewer) with 'right' to the right, with
+    // the hidden ones found: hidden and smooth edges only when asked for. 'tolerance' is how far
+    // a curve drawn as points may stray from it (model mm). Bodies of more than 'meshAbove'
+    // faces are worked out from their mesh, which is quicker.
+    virtual ProjectedView projectEdges(const Shape& /*shape*/, const std::array<double, 3>& /*eye*/,
+                                       const std::array<double, 3>& /*right*/, bool /*hidden*/, bool /*smooth*/,
+                                       double /*tolerance*/, int /*meshAbove*/ = 4000) {
+        return {};
     }
 
     virtual double volume(const Shape& shape) = 0;
