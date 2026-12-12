@@ -3162,7 +3162,10 @@ void MainWindow::updateProperties() {
         case FeatureType::EdgeFlange:
             if (paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) > 180.0 + 1e-6) {
                 // A teardrop hem or a rolled edge: the sheet curls on round.
-                numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
+                flagRow(tr("Length by itself"), ctrl3d::geom::kParamToSheet);
+                if (paramOr(*feature, ctrl3d::geom::kParamToSheet, 0.0) == 0.0) {
+                    numberRow(tr("Length of the fold:"), ctrl3d::geom::kParamHeight, 10.0);
+                }
                 numberRow(tr("Inside radius:"), ctrl3d::geom::kParamRadius, 2.0);
                 QDoubleSpinBox* curl = makeSpin(paramOr(*feature, ctrl3d::geom::kParamAngle, 270.0), parent, false);
                 curl->setRange(1.0, ctrl3d::core::kMostWallAngle);
@@ -3191,20 +3194,20 @@ void MainWindow::updateProperties() {
             flagRow(tr("To the other side"), ctrl3d::geom::kParamReverse);
             if (paramOr(*feature, ctrl3d::geom::kParamEdgeRound, 0.0) != 0.0 ||
                 (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
-                 paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0 &&
+                 (paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0 && paramOr(*feature, ctrl3d::geom::kParamChainPiece, 0.0) == 0.0) &&
                  feature->params.count(ctrl3d::geom::kParamEdgeAx) != 0 &&
                  std::abs(paramOr(*feature, ctrl3d::geom::kParamEdgeAx, 0.0) - paramOr(*feature, ctrl3d::geom::kParamEdgeBx, 1.0)) < 1e-9 &&
                  std::abs(paramOr(*feature, ctrl3d::geom::kParamEdgeAy, 0.0) - paramOr(*feature, ctrl3d::geom::kParamEdgeBy, 1.0)) < 1e-9)) {
                 break;  // on a round edge: whole and plain, nothing more to set
             }
             if (((paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
-                  paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0) ||
+                  (paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0 && paramOr(*feature, ctrl3d::geom::kParamChainPiece, 0.0) == 0.0)) ||
                  (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) != 0.0 &&
                   paramOr(*feature, ctrl3d::geom::kParamWallSide, 0.0) == 0.0)) &&
                 paramOr(*feature, ctrl3d::geom::kParamAngle, 90.0) >= 179.5) {
                 flagRow(tr("Outside flush with the edge"), ctrl3d::geom::kParamPosition);
             } else if ((paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) == 0.0 &&
-                  paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0) ||
+                  (paramOr(*feature, ctrl3d::geom::kParamChainEnd, 0.0) == 0.0 && paramOr(*feature, ctrl3d::geom::kParamChainPiece, 0.0) == 0.0)) ||
                  (paramOr(*feature, ctrl3d::geom::kParamParent, 0.0) != 0.0 &&
                   paramOr(*feature, ctrl3d::geom::kParamWallSide, 0.0) == 0.0)) {
                 auto* where = new QComboBox(parent);
@@ -7188,7 +7191,7 @@ void MainWindow::addEdgeFlange(bool hem) {
         // Nothing chosen: walls all round the plate, a box in one step.
         std::vector<Picked> around;
         for (const ctrl3d::geom::SheetEdge& candidate : candidates) {
-            if (candidate.parent == 0 && candidate.chainEnd == 0 && !candidate.round && !candidate.opening) {
+            if (candidate.parent == 0 && candidate.chainEnd == 0 && candidate.chainPiece == 0 && !candidate.round && !candidate.opening) {
                 around.push_back({candidate, candidate.upperSide});
             }
         }
@@ -7265,8 +7268,9 @@ void MainWindow::addEdgeFlange(bool hem) {
     }
     if (picked.empty()) {
         statusBar()->showMessage(tr("Nothing can be bent up from the chosen edge. It can be a straight or round outer "
-                                    "side of a plate, the edge at either end of a sheet drawn from its edge, or the "
-                                    "long edge at the free end of a wall; not a hole or the side of a wall."), 12000);
+                                    "side of a plate, the edge at either end or along a straight piece of a sheet "
+                                    "drawn from its edge, or the long edge at the free end of a wall; not a hole or "
+                                    "the side of a wall."), 12000);
         return;
     }
     const double thickness = paramOr(*base, ctrl3d::geom::kParamThickness, 2.0);
@@ -7298,6 +7302,9 @@ void MainWindow::addEdgeFlange(bool hem) {
     auto* curlAngle = new QDoubleSpinBox(&dialog);
     curlAngle->setDecimals(2);
     curlAngle->setRange(181.0, ctrl3d::core::kMostWallAngle);
+    // A teardrop's straight end as long as brings it back down to the sheet.
+    auto* toSheet = new QCheckBox(tr("Length by itself: the end comes back to the sheet"), &dialog);
+    toSheet->setChecked(QSettings().value(QStringLiteral("sheet/teardropToSheet"), true).toBool());
     if (hem) {
         angle->setValue(180.0);
         angle->hide();
@@ -7305,20 +7312,29 @@ void MainWindow::addEdgeFlange(bool hem) {
         form->addRow(tr("Gap between the layers:"), radius);
         form->addRow(tr("Inside radius:"), curlRadius);
         form->addRow(tr("Angle (°):"), curlAngle);
-        const auto show = [form, hemKind, height, radius, curlRadius, curlAngle] {
+        form->addRow(toSheet);
+        const auto show = [form, hemKind, height, radius, curlRadius, curlAngle, toSheet] {
             const int kind = hemKind->currentData().toInt();
-            form->setRowVisible(height, kind != 2);
+            form->setRowVisible(height, kind == 0 || (kind == 1 && !toSheet->isChecked()));
+            form->setRowVisible(toSheet, kind == 1);
+            // Rows came and went: the window takes the height it needs again.
+            QTimer::singleShot(0, form->parentWidget(), [form] { form->parentWidget()->adjustSize(); });
             form->setRowVisible(radius, kind == 0);
             form->setRowVisible(curlRadius, kind != 0);
             form->setRowVisible(curlAngle, kind != 0);
-            curlAngle->setValue(kind == 2 ? 270.0 : 210.0);
         };
-        connect(hemKind, &QComboBox::activated, &dialog, show);
+        connect(hemKind, &QComboBox::activated, &dialog, [show, hemKind, curlAngle] {
+            curlAngle->setValue(hemKind->currentData().toInt() == 2 ? 270.0 : 210.0);
+            show();
+        });
+        connect(toSheet, &QCheckBox::toggled, &dialog, show);
+        curlAngle->setValue(hemKind->currentData().toInt() == 2 ? 270.0 : 210.0);
         show();
     } else {
         hemKind->hide();
         curlRadius->hide();
         curlAngle->hide();
+        toSheet->hide();
         form->addRow(tr("Angle (°):"), angle);
         form->addRow(tr("Bend radius:"), radius);
     }
@@ -7348,7 +7364,7 @@ void MainWindow::addEdgeFlange(bool hem) {
     }
     bool onPlate = false;
     for (const Picked& one : picked) {
-        onPlate = onPlate || (one.edge.parent == 0 && one.edge.chainEnd == 0) ||
+        onPlate = onPlate || (one.edge.parent == 0 && one.edge.chainEnd == 0 && one.edge.chainPiece == 0) ||
                   (plateSheet && one.edge.parent != 0 && one.edge.wallSide == 0);
     }
     auto* relief = new LengthSpin(&dialog);
@@ -7435,15 +7451,14 @@ void MainWindow::addEdgeFlange(bool hem) {
     QSettings().setValue(hem ? QStringLiteral("sheet/hemLength") : QStringLiteral("sheet/edgeFlangeHeight"),
                          height->value());
     const int kind = hem ? hemKind->currentData().toInt() : 0;
-    if (hem && allRound && kind != 0) {
-        statusBar()->showMessage(tr("A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge."), 10000);
-        return;
-    }
     if (hem) {
         QSettings().setValue(QStringLiteral("sheet/hemGap"), radius->value());
         QSettings().setValue(QStringLiteral("sheet/hemKind"), kind);
         if (kind != 0) {
             QSettings().setValue(QStringLiteral("sheet/curlRadius"), curlRadius->value());
+        }
+        if (kind == 1) {
+            QSettings().setValue(QStringLiteral("sheet/teardropToSheet"), toSheet->isChecked());
         }
         if (onPlate) {
             QSettings().setValue(QStringLiteral("sheet/hemFlush"), hemFlush->isChecked());
@@ -7468,10 +7483,10 @@ void MainWindow::addEdgeFlange(bool hem) {
         // the whole end of a wall of a plate.
         const bool wallEnd = plateSheet && one.edge.parent != 0 && one.edge.wallSide == 0 &&
                              std::abs(before) < 1e-9 && std::abs(after) < 1e-9;
-        const bool flush = !hem && ((one.edge.parent == 0 && one.edge.chainEnd == 0) || wallEnd) &&
+        const bool flush = !hem && ((one.edge.parent == 0 && one.edge.chainEnd == 0 && one.edge.chainPiece == 0) || wallEnd) &&
                            std::abs(angle->value() - 90.0) < 1e-6;
         const bool flushHem = hem && hemFlush->isChecked() && !one.edge.round &&
-                              ((one.edge.parent == 0 && one.edge.chainEnd == 0) || wallEnd);
+                              ((one.edge.parent == 0 && one.edge.chainEnd == 0 && one.edge.chainPiece == 0) || wallEnd);
         // A rolled edge has nothing straight after its curl.
         const double hemHeight = kind == 2 ? curlRadius->value() + one.edge.thickness : height->value();
         if (!one.edge.round && before + after >= length - 1e-6) {
@@ -7502,6 +7517,27 @@ void MainWindow::addEdgeFlange(bool hem) {
                                                 {ctrl3d::geom::kParamCloseCorners,
                                                  !hem && closeCorners->isChecked() ? 1.0 : 0.0},
                                                 {ctrl3d::geom::kParamReverse, reverse->isChecked() ? 1.0 : 0.0}};
+        if (hem && kind == 1 && toSheet->isChecked()) {
+            params[ctrl3d::geom::kParamToSheet] = 1.0;
+        }
+        if (one.edge.chainArc != 0) {
+            // A side of a rolled part of a sheet drawn from its edge: named by that part.
+            params[ctrl3d::geom::kParamChainArc] = static_cast<double>(one.edge.chainArc);
+            params[ctrl3d::geom::kParamChainSide] = static_cast<double>(one.edge.chainSide);
+            for (const char* key : {ctrl3d::geom::kParamEdgeAx, ctrl3d::geom::kParamEdgeAy, ctrl3d::geom::kParamEdgeBx,
+                                    ctrl3d::geom::kParamEdgeBy}) {
+                params.erase(key);
+            }
+        }
+        if (one.edge.chainPiece != 0) {
+            // A side of a piece of a sheet drawn from its edge: named by the piece, not by points of a plate.
+            params[ctrl3d::geom::kParamChainPiece] = static_cast<double>(one.edge.chainPiece);
+            params[ctrl3d::geom::kParamChainSide] = static_cast<double>(one.edge.chainSide);
+            for (const char* key : {ctrl3d::geom::kParamEdgeAx, ctrl3d::geom::kParamEdgeAy, ctrl3d::geom::kParamEdgeBx,
+                                    ctrl3d::geom::kParamEdgeBy}) {
+                params.erase(key);
+            }
+        }
         if (one.edge.round) {
             params[ctrl3d::geom::kParamEdgeRound] = 1.0;
             // A round side takes the wall whole and plain.
@@ -7540,12 +7576,12 @@ void MainWindow::addEdgeFlange(bool hem) {
             const double setIn = wallPosition == 1   ? radius->value() + one.edge.thickness
                                  : wallPosition == 2 ? radius->value()
                                                      : 0.0;
-            if (one.edge.parent == 0 && one.edge.chainEnd == 0) {
+            if (one.edge.parent == 0 && one.edge.chainEnd == 0 && one.edge.chainPiece == 0) {
                 const auto wayOf = [](const ctrl3d::geom::SheetEdge& edge) {
                     return ctrl3d::core::Point2{edge.b2.x - edge.a2.x, edge.b2.y - edge.a2.y};
                 };
                 for (const Picked& other : picked) {
-                    if (&other == &one || other.edge.parent != 0 || other.edge.chainEnd != 0) {
+                    if (&other == &one || other.edge.parent != 0 || other.edge.chainEnd != 0 || other.edge.chainPiece != 0) {
                         continue;
                     }
                     const ctrl3d::core::Point2 mine = wayOf(one.edge), theirs = wayOf(other.edge);

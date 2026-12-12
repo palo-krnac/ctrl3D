@@ -295,6 +295,24 @@ struct Flange {
     double thickness = 0.0;
     // A sheet drawn from its edge: the two edges its chain of lines ends at.
     std::optional<Edge> chainStart, chainEnd;
+    // And the two sides of each of its straight pieces: where the sheet was drawn, and at its depth.
+    std::vector<std::array<Edge, 2>> chainSides;
+    // Its rolled parts (each arc drawn in its sketch, which may be taken as several bends in a
+    // row): about which point of the sketch, the radius of its sketched face and which way the
+    // thickness lies from it (+1 out from the middle), where the arc starts on that face (radians
+    // about the middle, in the sketch) and how far it turns (signed, the way the sketch turns),
+    // and where it lies along the flat sheet. A wall can stand on either of its two sides.
+    struct Arc {
+        core::Point2 centre;
+        double sketched = 0.0, toThickness = 1.0;
+        double from = 0.0, sweep = 0.0;
+        double flatFrom = 0.0, flatTo = 0.0;
+        double flatUp = 1.0;
+    };
+    std::vector<Arc> chainArcs;
+    // Where walls lie in the flat sheet that a cut drawn there cannot follow into the bent part
+    // (the walls on rolled parts): corners of each such strip, lowest and highest.
+    std::vector<std::array<core::Point2, 2>> unfollowed;
     // A plate bent along a sketched line. The line lies in the flat plate;
     // what is beyond it, on the side 'towards', has been carried by 'motion'
     // (given in the model as it stood when the bend was made).
@@ -841,7 +859,8 @@ std::optional<BendWork> bendPlateAt(Flange& flange, const core::Feature& feature
     for (const auto& [wallId, end] : flange.ends) {
         (void)wallId;
         if (sideOf(bend, end.fp) != sideOf(bend, end.fq) || sideOf(bend, end.fp) == 0) {
-            return refuse("a wall stands across the line; bend the plate first and add the wall after");
+            return refuse("a wall stands across the line or in its bend, and a standing wall cannot be bent: give the wall a gap "
+                          "so that it ends before the bend, or bend the plate first and add the wall after");
         }
     }
 
@@ -1095,6 +1114,65 @@ void sectionEnds(Flange& made) {
     end.flatUp = left;
     made.chainStart = start;
     made.chainEnd = end;
+    // The sides of its straight pieces: along the flat sheet as along the piece, out of it as
+    // out of its depth.
+    made.chainSides.clear();
+    const std::array<double, 3>& n = made.frame.normal;
+    for (const core::SheetPiece& piece : section.pieces) {
+        const core::Point2 to{piece.from.x + piece.direction.x * piece.length, piece.from.y + piece.direction.y * piece.length};
+        std::array<Flange::Edge, 2> sides;
+        for (int which = 0; which < 2; ++which) {
+            Flange::Edge& e = sides[static_cast<std::size_t>(which)];
+            const double height = which == 0 ? made.from : made.to;
+            const double sign = which == 0 ? -1.0 : 1.0;
+            e.p = made.frame.point(piece.from, height);
+            e.q = made.frame.point(to, height);
+            e.out = {n[0] * sign, n[1] * sign, n[2] * sign};
+            e.up = in3(across(piece.direction));
+            e.fp = {piece.flatStart, which == 0 ? 0.0 : depth};
+            e.fq = {piece.flatStart + piece.length, which == 0 ? 0.0 : depth};
+            e.fout = {0.0, sign};
+            e.flatUp = left;
+        }
+        made.chainSides.push_back(sides);
+    }
+    // Its rolled parts.
+    made.chainArcs.clear();
+    const double thickness = made.feature != nullptr ? param(*made.feature, kParamThickness, 0.0) : made.thickness;
+    for (std::size_t i = 0; i < section.bends.size();) {
+        if (!section.bends[i].rolled) {
+            ++i;
+            continue;
+        }
+        // The bends of one drawn arc follow one another with nothing straight between them.
+        std::size_t j = i;
+        double turn = section.bends[i].angle;
+        while (j + 1 < section.bends.size() && section.bends[j + 1].rolled && section.pieces[j + 1].length < 1e-9 &&
+               std::abs(section.bends[j + 1].radius - section.bends[i].radius) < 1e-9 &&
+               (section.bends[j + 1].angle > 0.0) == (section.bends[i].angle > 0.0)) {
+            ++j;
+            turn += section.bends[j].angle;
+        }
+        const core::SheetPiece& before = section.pieces[i];
+        const core::Point2 at{before.from.x + before.direction.x * before.length,
+                              before.from.y + before.direction.y * before.length};
+        const double sweep = turn * std::acos(-1.0) / 180.0;
+        const double towards = sweep > 0.0 ? 1.0 : -1.0;  // the middle lies to the left when it turns left
+        const core::Point2 toMiddle{-before.direction.y * towards, before.direction.x * towards};
+        // The thickness on the side of the middle: the sketched face is the outer one.
+        const bool outerSketched = (left > 0.0) == (towards > 0.0);
+        Flange::Arc arc;
+        arc.sketched = section.bends[i].radius + (outerSketched ? thickness : 0.0);
+        arc.toThickness = outerSketched ? -1.0 : 1.0;
+        arc.centre = {at.x + toMiddle.x * arc.sketched, at.y + toMiddle.y * arc.sketched};
+        arc.from = std::atan2(at.y - arc.centre.y, at.x - arc.centre.x);
+        arc.sweep = sweep;
+        arc.flatFrom = before.flatStart + before.length;
+        arc.flatTo = section.pieces[j + 1].flatStart;
+        arc.flatUp = left;
+        made.chainArcs.push_back(arc);
+        i = j + 1;
+    }
 }
 
 // What an edge flange makes: where its section is drawn and how far it is pulled.
@@ -1127,6 +1205,7 @@ struct Wall {
     // pulled along: the axis in the section's frame (it runs along y), and from what angle to what.
     struct Turn {
         core::Point2 axisPoint;
+        core::Point2 axisDirection{0.0, 1.0};
         double from = 0.0, to = 0.0;
     };
     std::optional<Turn> turn;
@@ -1213,9 +1292,6 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
     if (!found) {
         return std::nullopt;
     }
-    if (params.angle > 180.0 + 1e-9) {
-        return refuse("a wall on a round edge bends by 180 degrees at most: a rolled edge needs a straight one");
-    }
     if (!flange.bends.empty()) {
         return refuse("a round edge of a plate that is bent along a line cannot carry a wall");
     }
@@ -1240,6 +1316,14 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
     }
     reach = std::max(reach, params.radius + t);
     if (!found->convex && (found->radius < reach + 0.1 || found->radius < width + 0.5)) {
+        return refuse("the round edge is too tight for this wall: it would meet itself in the middle");
+    }
+    // Folded or curled back over a round plate, it comes towards the middle from the other side.
+    double back = params.angle >= 270.0 ? params.radius + t : 0.0;
+    for (const core::Point2& p : section.outline.points) {
+        back = std::max(back, -p.x);
+    }
+    if (found->convex && back > 1e-9 && found->radius < back + 0.5) {
         return refuse("the round edge is too tight for this wall: it would meet itself in the middle");
     }
     // Laid flat: the edge moved out by the wall's developed width.
@@ -1306,7 +1390,7 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
             const double one = from + swept * i / pieces, other = from + swept * (i + 1) / pieces;
             drawing->bendLines.push_back({core::Point2{found->centre.x + middle * std::cos(one), found->centre.y + middle * std::sin(one)},
                                           core::Point2{found->centre.x + middle * std::cos(other), found->centre.y + middle * std::sin(other)}});
-            core::FlatDrawing::Bend bend{std::min(params.angle, 180.0), params.radius, up};
+            core::FlatDrawing::Bend bend{params.angle, params.radius, up};
             bend.part = i > 0;
             drawing->bends.push_back(bend);
         }
@@ -1333,7 +1417,7 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
         ring.out = out;
         ring.up = up;
         ring.radius = params.radius;
-        ring.bendAngle = std::min(params.angle, 180.0) * pi / 180.0;
+        ring.bendAngle = params.angle * pi / 180.0;
         ring.allowance = section.allowance;
         ring.flat = section.flat;
     }
@@ -1350,6 +1434,137 @@ std::optional<Wall> roundWall(Flange& flange, const core::Feature& edge, const c
     return wall;
 }
 
+// A sheet drawn from its edge as 'feature' makes it from its chain of lines in 'sketch': its
+// section, frame, depth, ends and the sides of its pieces and rolled parts. Nothing when the
+// sketch is not such a chain.
+std::optional<Flange> chainSheetOf(const core::Feature& feature, const core::Sketch& sketch) {
+    core::SheetParams sheet;
+    sheet.thickness = param(feature, kParamThickness, 0.0);
+    sheet.radius = param(feature, kParamRadius, sheet.thickness);
+    sheet.kFactor = param(feature, kParamKFactor, 0.44);
+    sheet.flip = param(feature, kParamFlip, 0.0) != 0.0;
+    const auto path = core::findPath(sketch);
+    const auto section = path ? core::sheetSection(*path, sheet) : std::nullopt;
+    const double depth = param(feature, kParamDepth, 0.0);
+    if (!section || depth <= 0.0) {
+        return std::nullopt;
+    }
+    Flange made;
+    made.feature = &feature;
+    made.frame = core::frameOf(sketch);
+    made.thickness = sheet.thickness;
+    made.section = section;
+    made.from = sketch.flipped ? -depth : 0.0;
+    if (param(feature, kParamSymmetric, 0.0) != 0.0) {
+        made.from = -depth / 2.0;
+    }
+    made.to = made.from + depth;
+    sectionEnds(made);
+    return made;
+}
+
+// A wall on a side of a rolled part of a sheet drawn from its edge: the side is an arc about the
+// roll's axis, so the wall's section is turned about that axis, which runs out of the side. Laid
+// flat as a strip on that side of the rolled part, as long as the rolled part is there (the
+// sheet stretches or gathers in such a wall, as in any flange formed round a curve). It takes
+// the arc whole or with gaps at its ends; it is neither mitred, set in, relieved nor stiffened,
+// and no further wall stands on it.
+std::optional<Wall> arcSideWall(Flange& flange, const core::Feature& edge, const core::EdgeFlangeParams& params,
+                                const core::EdgeFlangeSection& section, std::string& reason, core::FlatDrawing* drawing) {
+    const auto refuse = [&](const char* why) {
+        reason = why;
+        return std::optional<Wall>{};
+    };
+    const auto which = static_cast<std::size_t>(std::lround(param(edge, kParamChainArc, 0.0)));
+    const int side = static_cast<int>(param(edge, kParamChainSide, 0.0));
+    if (!flange.section || which < 1 || which > flange.chainArcs.size() || (side != 1 && side != 2)) {
+        return refuse("the rolled part of the sheet it stood on is no longer there");
+    }
+    if (param(edge, kParamPosition, 0.0) != 0.0 || param(edge, kParamMitreStart, 0.0) != 0.0 ||
+        param(edge, kParamMitreEnd, 0.0) != 0.0 || param(edge, kParamRelief, 0.0) > 0.0 ||
+        param(edge, kParamGussets, 0.0) > 0.0 || param(edge, kParamCloseCorners, 0.0) != 0.0) {
+        return refuse("a wall on a rolled part of the sheet is not mitred, set in, relieved or stiffened");
+    }
+    const Flange::Arc& arc = flange.chainArcs[which - 1];
+    const double t = params.thickness;
+    // Which face it rises from and which way: as on a straight side, 'up' is towards the thickness.
+    double sideFrom = param(edge, kParamSide, t);
+    bool up = std::abs(sideFrom - t) <= std::abs(sideFrom);
+    if (param(edge, kParamReverse, 0.0) != 0.0) {
+        up = !up;
+    }
+    const double face = arc.sketched + (up ? arc.toThickness * t : 0.0);  // the radius it rises from
+    const double outward = up ? arc.toThickness : -arc.toThickness;       // +1: away from the axis
+    // Turned towards the axis it must not reach it.
+    double reach = 0.0;
+    for (const core::Point2& point : section.outline.points) {
+        reach = std::max(reach, point.y);
+    }
+    if (outward < 0.0 && reach > face - 0.1) {
+        return refuse("the rolled part is too tight for this wall: it would reach its middle");
+    }
+    // Gaps at its ends, along the face it rises from.
+    const double whole = std::abs(arc.sweep);
+    const double start = param(edge, kParamStart, 0.0), end = param(edge, kParamEnd, 0.0);
+    const double a0 = start / face, a1 = whole - end / face;
+    if (a1 - a0 < 1e-6) {
+        return refuse("the gaps leave nothing of the rolled part for the wall");
+    }
+    // The section stands where the wall begins: x out of the side, y the way the wall rises.
+    const double turning = arc.sweep > 0.0 ? 1.0 : -1.0;
+    const double at = arc.from + turning * a0;
+    const core::Point2 radial{std::cos(at), std::sin(at)};
+    const double height = side == 1 ? flange.from : flange.to;
+    const double outOfSide = side == 1 ? -1.0 : 1.0;
+    const Vec3 n = flange.frame.normal;
+    const Vec3 out{n[0] * outOfSide, n[1] * outOfSide, n[2] * outOfSide};
+    const Vec3 rise{(flange.frame.x[0] * radial.x + flange.frame.y[0] * radial.y) * outward,
+                    (flange.frame.x[1] * radial.x + flange.frame.y[1] * radial.y) * outward,
+                    (flange.frame.x[2] * radial.x + flange.frame.y[2] * radial.y) * outward};
+    const core::Point2 foot{arc.centre.x + radial.x * face, arc.centre.y + radial.y * face};
+    const auto frame = core::makeFrame(flange.frame.point(foot, height), out, rise);
+    if (!frame) {
+        return refuse("the side has no direction");
+    }
+    // Flat: a strip on that side of the rolled part, its gaps as long there as the arc's.
+    const double flatScale = (arc.flatTo - arc.flatFrom) / whole;
+    const double flatY = side == 1 ? 0.0 : flange.to - flange.from;
+    const core::Point2 fout{0.0, side == 1 ? -1.0 : 1.0};
+    const core::Point2 fa{arc.flatFrom + a0 * flatScale, flatY};
+    const core::Point2 fb{arc.flatFrom + a1 * flatScale, flatY};
+    const double flatUp = up ? arc.flatUp : -arc.flatUp;
+    if (loopAt(flange.flat, 0) != nullptr) {
+        core::Loop& outer = *loopAt(flange.flat, 0);
+        const auto index = core::sideHolding(outer, fa, fb);
+        if (!index) {
+            return refuse("another wall already stands on this part of the side");
+        }
+        core::addFlatStrip(outer, *index, fa, fb, fout, section.allowance + section.flat, section.allowance, drawing);
+        const double across = (section.allowance + section.flat) * fout.y;
+        flange.unfollowed.push_back({core::Point2{fa.x, std::min(flatY, flatY + across)},
+                                     core::Point2{fb.x, std::max(flatY, flatY + across)}});
+        if (drawing != nullptr) {
+            drawing->bends.resize(drawing->bendLines.size() - 1);
+            drawing->bends.push_back({params.angle, params.radius, flatUp > 0.0});
+        }
+    }
+    ++flange.walls;
+    Wall wall;
+    wall.frame = *frame;
+    wall.outline = section.outline;
+    wall.length = (a1 - a0) * face;
+    // The axis runs out of the side, through the arc's middle: along x, 'face' back along y.
+    Wall::Turn turn;
+    turn.axisPoint = {0.0, -outward * face};
+    turn.axisDirection = {1.0, 0.0};
+    // Turned the way the arc goes, seen along x.
+    const double about = turning * outOfSide * (a1 - a0);
+    turn.from = std::min(0.0, about);
+    turn.to = std::max(0.0, about);
+    wall.turn = turn;
+    return wall;
+}
+
 // Works out the wall of an edge flange on the plate or on the end of an
 // earlier wall, lays it back onto the flat sheet and remembers its free end
 // for a wall that may stand on it. Nothing, with 'reason', when it cannot be.
@@ -1357,9 +1572,10 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
                             core::FlatDrawing* drawing) {
     const double pi = std::acos(-1.0);
     if (param(edge, kParamRepeatMiss, 0.0) != 0.0) {
-        reason = param(edge, kParamRepeatMiss, 0.0) > 1.5
-                     ? "a copy of a wall that stands on another wall needs that wall repeated with it"
-                     : "a copy of the wall does not land on a straight outer edge of the plate";
+        const double miss = param(edge, kParamRepeatMiss, 0.0);
+        reason = miss > 2.5   ? "a copy of the wall does not land on a side of the sheet where the wall stands"
+                 : miss > 1.5 ? "a copy of a wall that stands on another wall needs that wall repeated with it"
+                              : "a copy of the wall does not land on a straight outer edge of the plate";
         return std::nullopt;
     }
     core::EdgeFlangeParams params;
@@ -1368,6 +1584,7 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     params.kFactor = param(*flange.feature, kParamKFactor, 0.44);
     params.height = param(edge, kParamHeight, 0.0);
     params.angle = param(edge, kParamAngle, 90.0);
+    params.toSheet = param(edge, kParamToSheet, 0.0) != 0.0;
     const auto section = core::edgeFlangeSection(params, &reason);
     if (!section) {
         return std::nullopt;
@@ -1377,7 +1594,20 @@ std::optional<Wall> addWall(Flange& flange, const core::Feature& edge, std::stri
     Flange::Edge foot;
     bool onPlate = false;
     double side = t;  // across the sheet from its lower face: which face the wall rises from
-    if (parentId == 0 && flange.section) {
+    if (parentId == 0 && flange.section && param(edge, kParamChainArc, 0.0) >= 0.5) {
+        return arcSideWall(flange, edge, params, *section, reason, drawing);
+    }
+    if (parentId == 0 && flange.section && param(edge, kParamChainPiece, 0.0) >= 0.5) {
+        const auto piece = static_cast<std::size_t>(std::lround(param(edge, kParamChainPiece, 0.0)));
+        const int which = static_cast<int>(param(edge, kParamChainSide, 0.0));
+        if (piece < 1 || piece > flange.chainSides.size() || (which != 1 && which != 2) ||
+            flange.section->pieces[piece - 1].length < 1e-6) {
+            reason = "the piece of the sheet it stood on is no longer there";
+            return std::nullopt;
+        }
+        foot = flange.chainSides[piece - 1][static_cast<std::size_t>(which - 1)];
+        side = param(edge, kParamSide, t);
+    } else if (parentId == 0 && flange.section) {
         const int which = static_cast<int>(param(edge, kParamChainEnd, 0.0));
         const std::optional<Flange::Edge>& found = which == 1 ? flange.chainStart : flange.chainEnd;
         if ((which != 1 && which != 2) || !found) {
@@ -2610,7 +2840,9 @@ std::optional<core::Document> withRepeatedWallsOnly(const core::Document& docume
         for (const core::FeatureId sourceId : feature.sources) {
             const core::Feature* source = document.find(sourceId);
             // Walls and bends, or a pattern of them (whose copies are then repeated in turn).
-            if (source != nullptr &&
+            // (A suppressed wall has nothing to repeat: a pattern of only such walls writes nothing out, and
+            // were it counted it would be found not written out again on every build, without end.)
+            if (source != nullptr && document.isActive(sourceId) &&
                 (source->type == core::FeatureType::EdgeFlange || source->type == core::FeatureType::SketchedBend ||
                  std::find(patterns.begin(), patterns.end(), sourceId) != patterns.end())) {
                 bool done = false;  // written out already
@@ -2628,6 +2860,7 @@ std::optional<core::Document> withRepeatedWallsOnly(const core::Document& docume
         return std::nullopt;
     }
     core::Document whole = document;
+    bool wroteAny = false;
     std::map<core::FeatureId, std::vector<core::FeatureId>> written;  // the copies each pattern made
     for (const core::FeatureId patternId : patterns) {
         core::Feature pattern = *whole.find(patternId);
@@ -2758,6 +2991,194 @@ std::optional<core::Document> withRepeatedWallsOnly(const core::Document& docume
                     copies.push_back(std::move(copy));
                     continue;
                 }
+                if (param(*source, kParamChainPiece, 0.0) >= 0.5 || param(*source, kParamChainArc, 0.0) >= 0.5) {
+                    // On a side of a piece or of a rolled part of a sheet drawn from its edge: the
+                    // copy goes on the side its foot lands on, which may be another piece's or the
+                    // other side of the sheet.
+                    bool found = false;
+                    const core::Feature* sketchFeature = nullptr;
+                    if (base != nullptr) {
+                        const std::vector<core::FeatureId> used = sketchesOf(*base);
+                        sketchFeature = used.empty() ? nullptr : whole.find(used.front());
+                    }
+                    const auto sheet = sketchFeature != nullptr && sketchFeature->sketch && plate.empty()
+                                           ? chainSheetOf(*base, *sketchFeature->sketch)
+                                           : std::nullopt;
+                    // Each side as its two ends on the sketched face and the way to the thickness there.
+                    struct Foot {
+                        int piece = 0, arc = 0, side = 0;
+                        std::array<double, 3> p{}, q{}, up{};
+                    };
+                    std::vector<Foot> feet;
+                    if (sheet) {
+                        for (std::size_t i = 0; i < sheet->chainSides.size(); ++i) {
+                            if (sheet->section->pieces[i].length < 1e-6) {
+                                continue;
+                            }
+                            for (int which = 1; which <= 2; ++which) {
+                                const Flange::Edge& e = sheet->chainSides[i][static_cast<std::size_t>(which - 1)];
+                                feet.push_back({static_cast<int>(i) + 1, 0, which, e.p, e.q, e.up});
+                            }
+                        }
+                        for (std::size_t i = 0; i < sheet->chainArcs.size(); ++i) {
+                            const Flange::Arc& arc = sheet->chainArcs[i];
+                            for (int which = 1; which <= 2; ++which) {
+                                const double height = which == 1 ? sheet->from : sheet->to;
+                                const auto on = [&](double angle) {
+                                    return sheet->frame.point({arc.centre.x + arc.sketched * std::cos(angle),
+                                                               arc.centre.y + arc.sketched * std::sin(angle)}, height);
+                                };
+                                const std::array<double, 3> mid = sheet->frame.point(arc.centre, height);
+                                const std::array<double, 3> p = on(arc.from);
+                                std::array<double, 3> up{};
+                                for (int c = 0; c < 3; ++c) {
+                                    up[c] = (p[c] - mid[c]) / arc.sketched * arc.toThickness;
+                                }
+                                feet.push_back({0, static_cast<int>(i) + 1, which, p, on(arc.from + arc.sweep), up});
+                            }
+                        }
+                    }
+                    const int piece = static_cast<int>(std::lround(param(*source, kParamChainPiece, 0.0)));
+                    const int arcOf = static_cast<int>(std::lround(param(*source, kParamChainArc, 0.0)));
+                    const int sideOf = static_cast<int>(std::lround(param(*source, kParamChainSide, 0.0)));
+                    const double t = base != nullptr ? param(*base, kParamThickness, 0.0) : 0.0;
+                    const Foot* mine = nullptr;
+                    for (const Foot& foot : feet) {
+                        if (foot.piece == (arcOf > 0 ? 0 : piece) && foot.arc == arcOf && foot.side == sideOf) {
+                            mine = &foot;
+                        }
+                    }
+                    // A point 'along' mm from a foot's start (on an arc: along its sketched face) and
+                    // the way to the thickness there.
+                    const auto pointOf = [&](const Foot& foot, double along, std::array<double, 3>& up) {
+                        if (foot.arc == 0) {
+                            const std::array<double, 3> run{foot.q[0] - foot.p[0], foot.q[1] - foot.p[1], foot.q[2] - foot.p[2]};
+                            const double length = std::sqrt(dot3(run, run));
+                            up = foot.up;
+                            return add3(foot.p, run, along / length);
+                        }
+                        const Flange::Arc& arc = sheet->chainArcs[static_cast<std::size_t>(foot.arc - 1)];
+                        const double angle = arc.from + (arc.sweep > 0.0 ? 1.0 : -1.0) * along / arc.sketched;
+                        const double height = foot.side == 1 ? sheet->from : sheet->to;
+                        const core::Point2 radial{std::cos(angle), std::sin(angle)};
+                        const std::array<double, 3> mid = sheet->frame.point(arc.centre, height);
+                        const std::array<double, 3> at =
+                            sheet->frame.point({arc.centre.x + radial.x * arc.sketched, arc.centre.y + radial.y * arc.sketched}, height);
+                        for (int c = 0; c < 3; ++c) {
+                            up[c] = (at[c] - mid[c]) / arc.sketched * arc.toThickness;
+                        }
+                        return at;
+                    };
+                    // How far along a foot a point lies, or nothing when it is not on it.
+                    const auto alongOf = [&](const Foot& foot, const std::array<double, 3>& at) -> std::optional<double> {
+                        const double tolerance = 1e-5;
+                        if (foot.arc == 0) {
+                            const std::array<double, 3> run{foot.q[0] - foot.p[0], foot.q[1] - foot.p[1], foot.q[2] - foot.p[2]};
+                            const double length = std::sqrt(dot3(run, run));
+                            const std::array<double, 3> d{at[0] - foot.p[0], at[1] - foot.p[1], at[2] - foot.p[2]};
+                            const double s = dot3(d, run) / length;
+                            const std::array<double, 3> off = add3(d, run, -s / length);
+                            if (std::sqrt(dot3(off, off)) > tolerance || s < -tolerance || s > length + tolerance) {
+                                return std::nullopt;
+                            }
+                            return s;
+                        }
+                        const Flange::Arc& arc = sheet->chainArcs[static_cast<std::size_t>(foot.arc - 1)];
+                        const double height = foot.side == 1 ? sheet->from : sheet->to;
+                        if (std::abs(sheet->frame.height(at) - height) > tolerance) {
+                            return std::nullopt;
+                        }
+                        const core::Point2 in = sheet->frame.project(at);
+                        if (std::abs(std::hypot(in.x - arc.centre.x, in.y - arc.centre.y) - arc.sketched) > tolerance) {
+                            return std::nullopt;
+                        }
+                        const double angle = std::atan2(in.y - arc.centre.y, in.x - arc.centre.x);
+                        const double turned = std::remainder((angle - arc.from) * (arc.sweep > 0.0 ? 1.0 : -1.0) - std::abs(arc.sweep) / 2.0,
+                                                             2.0 * std::acos(-1.0)) + std::abs(arc.sweep) / 2.0;
+                        if (turned < -tolerance / arc.sketched || turned > std::abs(arc.sweep) + tolerance / arc.sketched) {
+                            return std::nullopt;
+                        }
+                        return turned * arc.sketched;
+                    };
+                    const auto lengthOf = [&](const Foot& foot) {
+                        if (foot.arc == 0) {
+                            const std::array<double, 3> run{foot.q[0] - foot.p[0], foot.q[1] - foot.p[1], foot.q[2] - foot.p[2]};
+                            return std::sqrt(dot3(run, run));
+                        }
+                        const Flange::Arc& arc = sheet->chainArcs[static_cast<std::size_t>(foot.arc - 1)];
+                        return std::abs(arc.sweep) * arc.sketched;
+                    };
+                    if (mine != nullptr) {
+                        // The gaps are measured on the face the wall rises from; on an arc that is
+                        // the sketched face or the one a thickness to the side of it.
+                        const double side = param(*source, kParamSide, t);
+                        bool up = std::abs(side - t) <= std::abs(side);
+                        if (param(*source, kParamReverse, 0.0) != 0.0) {
+                            up = !up;
+                        }
+                        double scale = 1.0;  // from the face it rises from to the sketched face
+                        if (mine->arc != 0) {
+                            const Flange::Arc& arc = sheet->chainArcs[static_cast<std::size_t>(mine->arc - 1)];
+                            scale = arc.sketched / (arc.sketched + (up ? arc.toThickness * t : 0.0));
+                        }
+                        const double start = param(*source, kParamStart, 0.0) * scale;
+                        const double end = param(*source, kParamEnd, 0.0) * scale;
+                        std::array<double, 3> up0{}, up1{};
+                        const std::array<double, 3> g0 = placement.apply(pointOf(*mine, start, up0));
+                        const std::array<double, 3> g1 = placement.apply(pointOf(*mine, lengthOf(*mine) - end, up1));
+                        const std::array<double, 3> tip = placement.apply(add3(pointOf(*mine, start, up0), up0, 1.0));
+                        const std::array<double, 3> upMoved{tip[0] - g0[0], tip[1] - g0[1], tip[2] - g0[2]};
+                        for (const Foot& there : feet) {
+                            if ((there.arc == 0) != (mine->arc == 0)) {
+                                continue;
+                            }
+                            const auto s0 = alongOf(there, g0), s1 = alongOf(there, g1);
+                            if (!s0 || !s1 || std::abs(*s1 - *s0) < 1e-6) {
+                                continue;
+                            }
+                            std::array<double, 3> upThere{};
+                            pointOf(there, *s0, upThere);
+                            const bool flipped = dot3(upMoved, upThere) < 0.0;
+                            double scaleThere = 1.0;
+                            if (there.arc != 0) {
+                                const Flange::Arc& arc = sheet->chainArcs[static_cast<std::size_t>(there.arc - 1)];
+                                const bool upThereToo = flipped ? !up : up;
+                                scaleThere = (arc.sketched + (upThereToo ? arc.toThickness * t : 0.0)) / arc.sketched;
+                            }
+                            copy.params.erase(kParamChainPiece);
+                            copy.params.erase(kParamChainArc);
+                            if (there.arc != 0) {
+                                copy.params[kParamChainArc] = there.arc;
+                            } else {
+                                copy.params[kParamChainPiece] = there.piece;
+                            }
+                            copy.params[kParamChainSide] = there.side;
+                            if (*s0 > *s1) {
+                                turnedRound();
+                            }
+                            copy.params.erase(kParamStart);
+                            copy.params.erase(kParamEnd);
+                            const double from = std::min(*s0, *s1) * scaleThere;
+                            const double to = (lengthOf(there) - std::max(*s0, *s1)) * scaleThere;
+                            if (std::abs(from) > 1e-7) {
+                                copy.params[kParamStart] = from;
+                            }
+                            if (std::abs(to) > 1e-7) {
+                                copy.params[kParamEnd] = to;
+                            }
+                            if (flipped) {
+                                copy.params[kParamSide] = t - side;
+                            }
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        copy.params[kParamRepeatMiss] = 3.0;
+                    }
+                    copies.push_back(std::move(copy));
+                    continue;
+                }
                 bool landed = false;
                 const core::Point2 a{param(*source, kParamEdgeAx, 0.0), param(*source, kParamEdgeAy, 0.0)};
                 const core::Point2 b{param(*source, kParamEdgeBx, 0.0), param(*source, kParamEdgeBy, 0.0)};
@@ -2848,6 +3269,7 @@ std::optional<core::Document> withRepeatedWallsOnly(const core::Document& docume
                 copies.push_back(std::move(copy));
             }
         }
+        wroteAny = wroteAny || !copies.empty();
         std::size_t at = *whole.indexOf(patternId) + 1;
         for (core::Feature& copy : copies) {
             if (copy.type != core::FeatureType::Sketch) {
@@ -2855,6 +3277,9 @@ std::optional<core::Document> withRepeatedWallsOnly(const core::Document& docume
             }
             whole.insertFeature(at++, std::move(copy), true);
         }
+    }
+    if (!wroteAny) {
+        return std::nullopt;
     }
     return whole;
 }
@@ -3503,7 +3928,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
             }
             core::Profile profile;
             profile.outer = wall->outline;
-            Shape solid = wall->turn ? kernel.revolve({profile}, wall->frame, wall->turn->axisPoint, {0.0, 1.0},
+            Shape solid = wall->turn ? kernel.revolve({profile}, wall->frame, wall->turn->axisPoint, wall->turn->axisDirection,
                                                       wall->turn->from, wall->turn->to)
                                      : kernel.extrude({profile}, wall->frame, 0.0, wall->length);
             for (const auto& [seen, cut] : wall->trims) {
@@ -5449,7 +5874,8 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
             wall.length = std::hypot(end.fq.x - end.fp.x, end.fq.y - end.fp.y);
             const std::array<double, 3> reach = {end.q[0] - end.p[0], end.q[1] - end.p[1], end.q[2] - end.p[2]};
             const double span = std::sqrt(dot3(reach, reach));
-            if (made == nullptr || wall.length < 1e-9 || end.flat < 1e-9 || span < 1e-9) {
+            // (A rolled edge has no straight part, only its bend: it is a wall all the same.)
+            if (made == nullptr || wall.length < 1e-9 || span < 1e-9) {
                 continue;
             }
             wall.along = {(end.fq.x - end.fp.x) / wall.length, (end.fq.y - end.fp.y) / wall.length};
@@ -5467,7 +5893,8 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
             wallPlaces.push_back(wall);
         }
         // Each outline, and once more where it could not be made on a wall drawn up from a round
-        // edge: then with what is too fine for the kernel in its pieces left out (see 'loose').
+        // edge: then with what is too fine for the kernel in its pieces left out (see 'loose') and
+        // with their smooth sides in short straight ones.
         const std::vector<core::Profile> outlines = core::findProfiles(sketch);
         bool again = false;
         for (std::size_t at = 0; at < outlines.size(); at += again ? 0 : 1) {
@@ -5493,6 +5920,25 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                     const double a = 2.0 * 3.14159265358979323846 * k / 24.0;
                     around.push_back(flatOf({profile.outer.center.x + profile.outer.radius * std::cos(a),
                                              profile.outer.center.y + profile.outer.radius * std::sin(a)}));
+                }
+            }
+            // On a wall a cut cannot follow into the bent part: made in the flat pattern only, and said so.
+            {
+                bool onUnfollowed = false;
+                for (const auto& strip : flange.unfollowed) {
+                    double lowX = 1e300, highX = -1e300, lowY = 1e300, highY = -1e300;
+                    for (const core::Point2& p : around) {
+                        lowX = std::min(lowX, p.x);
+                        highX = std::max(highX, p.x);
+                        lowY = std::min(lowY, p.y);
+                        highY = std::max(highY, p.y);
+                    }
+                    onUnfollowed = onUnfollowed || (lowX < strip[1].x - 1e-6 && highX > strip[0].x + 1e-6 &&
+                                                    lowY < strip[1].y - 1e-6 && highY > strip[0].y + 1e-6);
+                }
+                if (onUnfollowed) {
+                    ++lost;
+                    continue;
                 }
             }
             // Carried by a movement of the plane: 'place' says where a point of the flat sheet lands
@@ -5968,14 +6414,22 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                                      1.5 * pi + ring.out * std::min(theta, pi / 2.0)});
                     if (theta > pi / 2.0 + 1e-9) {
                         const double start = ring.out > 0.0 ? 0.0 : pi;
-                        zones.push_back({quarter, ring.allowance, Kernel::RolledOn::Kind::Ring, start,
-                                         start + ring.out * (theta - pi / 2.0)});
+                        // (A curl of more than three quarters of a turn the other way round comes
+                        // to where the ring's map begins again once more.)
+                        const bool again = ring.out < 0.0 && theta > 1.5 * pi + 1e-9;
+                        const double threeQuarters = again ? ring.allowance * (1.5 * pi) / theta : ring.allowance;
+                        zones.push_back({quarter, threeQuarters, Kernel::RolledOn::Kind::Ring, start,
+                                         start + ring.out * (std::min(theta, 1.5 * pi) - pi / 2.0)});
+                        if (again) {
+                            zones.push_back({threeQuarters, ring.allowance, Kernel::RolledOn::Kind::Ring, 2.0 * pi,
+                                             2.0 * pi - (theta - 1.5 * pi)});
+                        }
                     }
                 }
                 const bool square = std::abs(theta - pi / 2.0) < 1e-9;
                 if (onWall) {
                     const bool folded = std::abs(theta - pi) < 1e-9;
-                    if (!square && !folded && (theta < 0.002 || theta > pi - 0.002)) {
+                    if (!square && !folded && (theta < 0.002 || std::abs(theta - pi) < 0.002)) {
                         failed = true;  // a wall all but in the plate's plane: neither a cone nor flat
                         break;
                     }
@@ -6187,7 +6641,9 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                         }
                         return std::abs(sum);
                     };
-                    const std::vector<std::vector<std::array<double, 5>>>* marked = anySmooth ? &smooth : nullptr;
+                    // (The second time round the smooth sides are left as the short ones they were counted by:
+                    // a shallow round cap just over the start of a bend is a piece the kernel takes nothing with.)
+                    const std::vector<std::vector<std::array<double, 5>>>* marked = anySmooth && loose == 0.0 ? &smooth : nullptr;
                     // Each piece goes through the sheet with a thousandth to spare on either face
                     // (as the tools of the flat pieces do): its own faces do not lie in the sheet's.
                     if (zone.lying) {
@@ -7029,7 +7485,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
     // A wall on a side of the plate, whatever its angle and wherever it stands on the side.
     const auto onSide = [&](const std::map<std::string, double>& wall) {
         return wall.count(kParamEdgeAx) != 0 && value(wall, kParamParent, 0.0) == 0.0 &&
-               value(wall, kParamChainEnd, 0.0) == 0.0;
+               value(wall, kParamChainEnd, 0.0) == 0.0 && value(wall, kParamChainPiece, 0.0) == 0.0;
     };
     // A hem on a side of the plate, and which way it is folded.
     const auto folded = [&](const std::map<std::string, double>& wall) {
@@ -7047,6 +7503,31 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                           std::abs(value(standsOn->params, kParamAngle, 90.0) - 90.0) < 1e-6 &&
                           value(params, kParamWallSide, 0.0) == 0.0 && value(params, kParamAngle, 90.0) > 180.0 - 1e-6 &&
                           value(params, kParamReverse, 0.0) == 0.0;
+    // A hem folded in on the end of a hem (a double hem) lies between that hem and the sheet: that
+    // hem's gap is opened as far as holds it. (Folded the other way it lies on top and needs none.)
+    if (standsOn != nullptr && standsOn->type == core::FeatureType::EdgeFlange && document.isActive(standsOn->id) &&
+        value(params, kParamWallSide, 0.0) == 0.0 && value(params, kParamReverse, 0.0) == 0.0 &&
+        std::abs(value(params, kParamAngle, 90.0) - 180.0) < 0.5 + 1e-9 &&
+        std::abs(value(standsOn->params, kParamAngle, 90.0) - 180.0) < 0.5 + 1e-9) {
+        const core::Feature* sheet = nullptr;
+        for (const core::Feature& feature : document.features()) {
+            if (feature.type == core::FeatureType::BaseFlange && document.isActive(feature.id)) {
+                sheet = &feature;
+            }
+        }
+        if (sheet != nullptr) {
+            const double t = param(*sheet, kParamThickness, 0.0);
+            const double needed = value(params, kParamRadius, t) + t / 2.0 + 0.05;
+            if (value(standsOn->params, kParamRadius, t) < needed - 1e-9) {
+                CornerMitre fix;
+                fix.wall = standsOn->id;
+                fix.hem = true;
+                fix.params = standsOn->params;
+                fix.params[kParamRadius] = std::ceil(needed * 100.0 - 1e-6) / 100.0;
+                changed.push_back(std::move(fix));
+            }
+        }
+    }
     if (!onSide(params) && !foldedIn) {
         return changed;
     }
@@ -7074,6 +7555,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
         bend.kFactor = param(*base, kParamKFactor, 0.44);
         bend.height = value(wall, kParamHeight, 0.0);
         bend.angle = value(wall, kParamAngle, 90.0);
+        bend.toSheet = value(wall, kParamToSheet, 0.0) != 0.0;
         const auto section = core::edgeFlangeSection(bend);
         return std::max(section ? section->allowance : 0.0, bend.radius + thickness);
     };
@@ -7269,6 +7751,7 @@ std::vector<CornerMitre> mitreInnerCorners(const core::Document& document, std::
                     bend.radius = value(wall, kParamRadius, thickness);
                     bend.height = value(wall, kParamHeight, 0.0);
                     bend.angle = value(wall, kParamAngle, 90.0);
+                    bend.toSheet = value(wall, kParamToSheet, 0.0) != 0.0;
                     const auto section = core::edgeFlangeSection(bend);
                     if (!section) {
                         return 0.0;
@@ -7385,6 +7868,47 @@ std::vector<SheetEdge> sheetEdgesOf(const core::Document& document) {
                     edge.lowerSide = 0.0;
                     edge.upperSide = made.thickness;
                     edges.push_back(edge);
+                }
+                for (std::size_t piece = 0; piece < made.chainSides.size(); ++piece) {
+                    if (made.section->pieces[piece].length < 1e-6) {
+                        continue;
+                    }
+                    for (int which = 1; which <= 2; ++which) {
+                        const Flange::Edge& side = made.chainSides[piece][static_cast<std::size_t>(which - 1)];
+                        SheetEdge edge;
+                        edge.chainPiece = static_cast<int>(piece) + 1;
+                        edge.chainSide = which;
+                        edge.a = side.p;
+                        edge.b = side.q;
+                        edge.up = side.up;
+                        edge.thickness = made.thickness;
+                        edge.lowerSide = 0.0;
+                        edge.upperSide = made.thickness;
+                        edges.push_back(edge);
+                    }
+                }
+                // The sides of its rolled parts: arcs about the roll's axis, on each of its two faces.
+                for (std::size_t k = 0; k < made.chainArcs.size(); ++k) {
+                    const Flange::Arc& arc = made.chainArcs[k];
+                    for (int which = 1; which <= 2; ++which) {
+                        const double height = which == 1 ? made.from : made.to;
+                        for (int onFace = 0; onFace < 2; ++onFace) {
+                            const double radius = arc.sketched + (onFace == 1 ? arc.toThickness * made.thickness : 0.0);
+                            const double last = arc.from + arc.sweep;
+                            SheetEdge edge;
+                            edge.chainArc = static_cast<int>(k) + 1;
+                            edge.chainSide = which;
+                            edge.round = true;
+                            edge.radius = radius;
+                            edge.centre = made.frame.point(arc.centre, height);
+                            edge.a = made.frame.point({arc.centre.x + radius * std::cos(arc.from), arc.centre.y + radius * std::sin(arc.from)}, height);
+                            edge.b = made.frame.point({arc.centre.x + radius * std::cos(last), arc.centre.y + radius * std::sin(last)}, height);
+                            edge.up = made.frame.normal;  // the plane the arc lies in
+                            edge.thickness = 0.0;
+                            edge.lowerSide = edge.upperSide = onFace == 1 ? made.thickness : 0.0;
+                            edges.push_back(edge);
+                        }
+                    }
                 }
                 continue;
             }

@@ -861,7 +861,6 @@
  "In the inner corner of the plate both walls got a gap and a 45° mitre, so that they can be cut from one sheet.": "Ve vnitřním rohu desky dostaly obě stěny mezeru a úkos 45°, aby se daly vyříznout z jednoho plechu.",
  "Where two hems meet in a corner both got a 45° mitre, so that they do not lie on each other.": "Kde se v rohu setkají dva lemy, oba dostaly úkos 45°, aby neležely na sobě.",
  "In an inner corner of the plate the gap is never less than the bend takes up.": "Ve vnitřním rohu desky není mezera nikdy menší, než zabere ohyb.",
- "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Z vybrané hrany nelze nic ohnout. Může to být rovná nebo oblá vnější strana desky, hrana na jednom z konců plechu kresleného z hrany nebo dlouhá hrana volného konce stěny; ne otvor ani bok stěny.",
  "This part is a plain solid, not a sheet yet. Turn %1 (%2 %3 thick) into a sheet, so that it can be bent and unfolded?": "Tento díl je obyčejné těleso, ještě ne plech. Udělat z prvku %1 (tloušťka %2 %3) plech, aby šel ohýbat a rozvinout?",
  "Click the edge of the sheet that is to be folded back.": "Klikni na hranu plechu, která se má zahnout zpět.",
  "Click the edge of the sheet where the wall is to stand.": "Klikni na hranu plechu, kde má stát stěna.",
@@ -914,5 +913,7 @@
  "Rolled edge: the edge only curls": "Stočený okraj: okraj se jen stočí",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Přehnutí je posunuto do plechu, takže díl není širší, než byl plech. Jinak přehnutí začíná na hraně a díl je o ně širší.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Délka se měří od zaobleného okraje přehnutí po jeho konec. Mezera na konci udělá přehnutí kratší než jeho hrana, záporná delší. Přehnutí, která se potkají v rohu, si ustoupí sama.",
- "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Oblá hrana snese jen otevřený lem: kapkový lem nebo stočený okraj potřebuje rovnou hranu."
+ "Length by itself: the end comes back to the sheet": "Délka sama: konec se vrátí k plechu",
+ "Length by itself": "Délka sama",
+ "Nothing can be bent up from the chosen edge. It can be a straight or round outer side of a plate, the edge at either end or along a straight piece of a sheet drawn from its edge, or the long edge at the free end of a wall; not a hole or the side of a wall.": "Z vybrané hrany nelze nic ohnout. Může to být rovná nebo oblá vnější strana desky, hrana na jednom z konců nebo podél rovné části plechu kresleného z hrany nebo dlouhá hrana volného konce stěny; ne otvor ani bok stěny."
 }
