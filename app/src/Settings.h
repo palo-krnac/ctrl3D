@@ -35,6 +35,20 @@ struct Settings {
     // and fits it to the view.
     bool fitFirstDimension = true;
 
+    // New drawings: the standard (0 ISO, 1 ASME, 2 DIN, 3 STN, 4 JIS), its projection unless
+    // told otherwise (0 as the standard has it, 1 first angle, 2 third angle), the paper (0 A4
+    // ... 4 A0) and what the title block starts with.
+    int drawingStandard = 3;
+    int drawingProjection = 0;
+    int drawingFormat = 1;
+    bool drawingLandscape = true;
+    bool drawingHiddenLines = false;
+    bool drawingTangentLines = true;
+    bool drawingIsometric = true;
+    QString drawingCompany;
+    QString drawingAuthor;
+    QString drawingTolerance;
+
     // Mouse in the 3D view.
     MouseBinding rotate{Qt::MiddleButton, Qt::NoModifier};
     MouseBinding pan{Qt::MiddleButton, Qt::ControlModifier};

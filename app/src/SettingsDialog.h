@@ -48,6 +48,7 @@ private:
     QWidget* languagePage();
     QWidget* unitsPage();
     QWidget* sketchPage();
+    QWidget* drawingPage();
     QWidget* mousePage();
     QWidget* shortcutsPage();
     void addPage(const QString& icon, const QString& title, QWidget* page);
@@ -83,6 +84,16 @@ private:
     QComboBox* m_cubeCorner = nullptr;
     QComboBox* m_viewBar = nullptr;
     QCheckBox* m_fitFirstDimension = nullptr;
+    QComboBox* m_drawingStandard = nullptr;
+    QComboBox* m_drawingProjection = nullptr;
+    QComboBox* m_drawingFormat = nullptr;
+    QCheckBox* m_drawingLandscape = nullptr;
+    QCheckBox* m_drawingHidden = nullptr;
+    QCheckBox* m_drawingTangent = nullptr;
+    QCheckBox* m_drawingIsometric = nullptr;
+    QLineEdit* m_drawingCompany = nullptr;
+    QLineEdit* m_drawingAuthor = nullptr;
+    QLineEdit* m_drawingTolerance = nullptr;
 
     BindingRow m_rotate, m_pan, m_zoom;
     QDoubleSpinBox* m_rotateSpeed = nullptr;
