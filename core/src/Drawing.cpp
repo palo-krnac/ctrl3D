@@ -285,7 +285,7 @@ void Sheet::setProjection(Projection to) {
     }
     projection = to;
     for (DrawingView& view : views) {
-        if (view.parent == 0) {
+        if (!view.projected()) {
             continue;
         }
         switch (view.side) {
@@ -327,8 +327,12 @@ double Drawing::viewScale(const DrawingView& view) const {
     if (view.scale > 0.0) {
         return view.scale;
     }
-    // A projected view keeps its parent's scale.
+    // A projected view and a section keep their parent's scale; a detail is twice as large.
     if (view.parent != 0) {
+        if (const DrawingView* parent = findView(view.parent); parent != nullptr && parent != &view &&
+                                                                 view.kind == ViewKind::Detail) {
+            return 2.0 * viewScale(*parent);
+        }
         if (const DrawingView* parent = findView(view.parent); parent != nullptr && parent != &view) {
             return viewScale(*parent);
         }
@@ -338,7 +342,7 @@ double Drawing::viewScale(const DrawingView& view) const {
 }
 
 Point2 Drawing::viewPosition(const DrawingView& view) const {
-    if (view.parent == 0) {
+    if (!view.projected()) {
         return view.position;
     }
     const DrawingView* parent = findView(view.parent);
@@ -360,6 +364,12 @@ ViewOrientation Drawing::viewOrientation(const DrawingView& view) const {
         return view.orientation;
     }
     const DrawingView* parent = findView(view.parent);
+    if (parent != nullptr && parent != &view && view.kind == ViewKind::Detail) {
+        return viewOrientation(*parent);
+    }
+    if (parent != nullptr && parent != &view && view.kind == ViewKind::Section) {
+        return sectionOrientation(viewOrientation(*parent), view.cut, view.flip);
+    }
     // A view lies on its parent's sheet (one still being placed is not on any yet).
     const auto sheet = sheetOf(view.parent);
     if (parent == nullptr || parent == &view || !sheet) {
@@ -643,6 +653,84 @@ std::vector<ViewId> Drawing::removeView(ViewId id) {
                                            [&](const Annotation& annotation) { return taken(annotation.view); }),
                             sheet.annotations.end());
     return gone;
+}
+
+const char* toString(ViewKind kind) {
+    switch (kind) {
+        case ViewKind::Model: return "model";
+        case ViewKind::Section: return "section";
+        case ViewKind::Detail: return "detail";
+        case ViewKind::Flat: return "flat";
+    }
+    return "model";
+}
+
+std::optional<ViewKind> viewKindFrom(const std::string& name) {
+    for (const ViewKind kind : {ViewKind::Model, ViewKind::Section, ViewKind::Detail, ViewKind::Flat}) {
+        if (name == toString(kind)) {
+            return kind;
+        }
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// The cutting line on the paper: along it, and the way the arrows point.
+std::array<Point2, 2> cutFrame(const std::array<Point2, 2>& cut, bool flip) {
+    double dx = cut[1].x - cut[0].x, dy = cut[1].y - cut[0].y;
+    const double l = std::hypot(dx, dy);
+    if (l < 1e-12) {
+        dx = 1.0;
+        dy = 0.0;
+    } else {
+        dx /= l;
+        dy /= l;
+    }
+    const double s = flip ? -1.0 : 1.0;
+    return {Point2{dx, dy}, Point2{-dy * s, dx * s}};
+}
+
+Vec3d combine(const Vec3d& a, double ka, const Vec3d& b, double kb) {
+    return {a[0] * ka + b[0] * kb, a[1] * ka + b[1] * kb, a[2] * ka + b[2] * kb};
+}
+
+}  // namespace
+
+ViewOrientation sectionOrientation(const ViewOrientation& parent, const std::array<Point2, 2>& cut, bool flip) {
+    const auto [along, arrows] = cutFrame(cut, flip);
+    const Vec3d up = parent.up();
+    // The line in the model, and the way one looks: the arrows' way.
+    const Vec3d line = combine(parent.right, along.x, up, along.y);
+    const Vec3d look = combine(parent.right, arrows.x, up, arrows.y);
+    // Laid out as a view seen from the arrows' side would be (first angle: the way they point):
+    // the line keeps its way on the paper, the parent's eye goes the arrows' way.
+    ViewOrientation out;
+    out.eye = {-look[0], -look[1], -look[2]};
+    out.right = combine(line, along.x, parent.eye, arrows.x);
+    return out;
+}
+
+Vec3d sectionPoint(const ViewOrientation& parent, const std::array<Point2, 2>& cut) {
+    return combine(parent.right, cut[0].x, parent.up(), cut[0].y);
+}
+
+std::string nextViewLetter(const Drawing& drawing) {
+    for (char letter = 'A'; letter <= 'Z'; ++letter) {
+        if (letter == 'I' || letter == 'O' || letter == 'Q' || letter == 'X') {
+            continue;
+        }
+        bool taken = false;
+        for (const Sheet& sheet : drawing.sheets) {
+            for (const DrawingView& view : sheet.views) {
+                taken = taken || view.letter == std::string(1, letter);
+            }
+        }
+        if (!taken) {
+            return std::string(1, letter);
+        }
+    }
+    return "Z";
 }
 
 }  // namespace ctrl3d::core

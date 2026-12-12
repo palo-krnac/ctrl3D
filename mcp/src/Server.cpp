@@ -2784,10 +2784,16 @@ struct Server::Impl {
                      {"ownScale", view.scale > 0.0},
                      {"hiddenLines", view.hiddenLines},
                      {"tangentLines", view.tangentLines}};
-        if (view.parent != 0) {
+        if (view.projected()) {
             item["parent"] = view.parent;
             item["side"] = core::toString(view.side);
             item["offset"] = view.offset;
+        } else if (view.parent != 0) {
+            item["parent"] = view.parent;
+        }
+        item["kind"] = core::toString(view.kind);
+        if (!view.letter.empty()) {
+            item["letter"] = view.letter;
         }
         if (!view.label.empty()) {
             item["label"] = view.label;
@@ -3288,17 +3294,155 @@ struct Server::Impl {
                     if (view == nullptr) {
                         throw ParamError("there is no view " + std::to_string(args["id"].get<int>()));
                     }
-                    if (args.contains("position") && view->parent != 0) {
+                    if (args.contains("position") && view->projected()) {
                         throw ParamError("a projected view keeps in line with its parent: move it with 'offset'");
                     }
                     applyViewArgs(*view, args);
                     if (args.contains("orientation") || args.contains("eye")) {
                         if (view->parent != 0) {
-                            throw ParamError("a projected view follows its parent's orientation");
+                            throw ParamError("a projected view, a section or a detail follows its parent's orientation");
                         }
                         view->orientation = orientationFrom(args);
                     }
                     return commitDrawing(std::move(drawing), "Change view");
+                });
+        }
+        {
+            const auto placeOf = [this](core::Drawing& drawing, core::DrawingView& view, std::size_t sheet, const json& args) {
+                if (args.contains("position")) {
+                    const json& at = args["position"];
+                    if (!at.is_array() || at.size() != 2) {
+                        throw ParamError("'position' is [x, y] on the sheet in mm");
+                    }
+                    view.position = {at[0].get<double>(), at[1].get<double>()};
+                } else {
+                    // Right of everything on the sheet, or in the middle of a free sheet.
+                    const geom::SheetPicture picture = drawingBuilder.draw(drawing, sheet);
+                    double right = 0.0;
+                    for (const auto& [id, box] : picture.views) {
+                        right = std::max(right, box[2]);
+                    }
+                    const auto size = drawing.sheets[sheet].size();
+                    const auto half = drawingBuilder.viewHalfSize(drawing, view);
+                    view.position = {right > 0.0 ? std::min(size[0] - 30.0, right + 20.0 + (half ? (*half)[0] : 30.0)) : size[0] / 2.0,
+                                     size[1] / 2.0};
+                }
+            };
+            add("add_section_view",
+                "Adds a section of a view's model cut along a straight line drawn on that view (two [x, y] in its plane, "
+                "as get_view_geometry gives them, or in mm on the sheet with 'paper'): what lies behind the cut, the cut "
+                "faces hatched, the line with arrows and letters on the parent and \"A–A\" over the section. The "
+                "arrows point to the left of the line from its first point to its second; 'flip' turns them. Undoable.",
+                objectSchema({{"parent", {{"type", "integer"}}},
+                              {"cut", {{"type", "array"}}},
+                              {"paper", {{"type", "boolean"}}},
+                              {"flip", {{"type", "boolean"}}},
+                              {"letter", {{"type", "string"}}},
+                              {"position", {{"type", "array"}}}},
+                             {"parent", "cut"}),
+                [this, placeOf](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId parentId = args["parent"].get<int>();
+                    const auto sheet = drawing.sheetOf(parentId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(parentId));
+                    }
+                    if (!args["cut"].is_array() || args["cut"].size() != 2) {
+                        throw ParamError("'cut' is two [x, y]");
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, parentId);
+                    core::DrawingView view;
+                    view.id = drawing.nextViewId++;
+                    view.kind = core::ViewKind::Section;
+                    view.parent = parentId;
+                    const bool paper = args.value("paper", false);
+                    view.cut = {annotationPoint(args["cut"][0], frame, paper, "cut"), annotationPoint(args["cut"][1], frame, paper, "cut")};
+                    if (std::hypot(view.cut[1].x - view.cut[0].x, view.cut[1].y - view.cut[0].y) < 1e-9) {
+                        throw ParamError("the cut's two points are one");
+                    }
+                    view.flip = args.value("flip", false);
+                    view.letter = args.value("letter", core::nextViewLetter(drawing));
+                    view.name = "Section " + view.letter + "-" + view.letter;
+                    placeOf(drawing, view, *sheet, args);
+                    drawing.sheets[*sheet].views.push_back(view);
+                    json answer = commitDrawing(std::move(drawing), "Section view");
+                    answer["added"] = view.id;
+                    return answer;
+                });
+            add("add_detail_view",
+                "Adds a detail of a view: what lies in a circle drawn on it (its centre in the view's plane, or in mm on "
+                "the sheet with 'paper', and its radius), larger (twice the parent's scale unless 'scale'), with the "
+                "circle and a letter on the parent. Undoable.",
+                objectSchema({{"parent", {{"type", "integer"}}},
+                              {"centre", {{"type", "array"}}},
+                              {"radius", {{"type", "number"}}},
+                              {"paper", {{"type", "boolean"}}},
+                              {"scale", {{"type", "string"}, {"description", "e.g. \"5:1\""}}},
+                              {"letter", {{"type", "string"}}},
+                              {"position", {{"type", "array"}}}},
+                             {"parent", "centre", "radius"}),
+                [this, placeOf](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId parentId = args["parent"].get<int>();
+                    const auto sheet = drawing.sheetOf(parentId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(parentId));
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, parentId);
+                    core::DrawingView view;
+                    view.id = drawing.nextViewId++;
+                    view.kind = core::ViewKind::Detail;
+                    view.parent = parentId;
+                    const bool paper = args.value("paper", false);
+                    view.detailCentre = annotationPoint(args["centre"], frame, paper, "centre");
+                    view.detailRadius = args["radius"].get<double>() / (paper ? frame.scale : 1.0);
+                    if (!(view.detailRadius > 0.0)) {
+                        throw ParamError("'radius' is more than 0");
+                    }
+                    if (args.contains("scale")) {
+                        const auto scale = scaleFrom(args["scale"]);
+                        view.scale = scale[0] / scale[1];
+                    }
+                    view.letter = args.value("letter", core::nextViewLetter(drawing));
+                    view.name = "Detail " + view.letter;
+                    placeOf(drawing, view, *sheet, args);
+                    drawing.sheets[*sheet].views.push_back(view);
+                    json answer = commitDrawing(std::move(drawing), "Detail view");
+                    answer["added"] = view.id;
+                    return answer;
+                });
+            add("add_flat_view",
+                "Adds the flat sheet of a sheet-metal part to a sheet of the open drawing: its outline and openings, "
+                "its bend lines numbered, and a table of the bends (direction, angle, inside radius) under it. "
+                "Undoable.",
+                objectSchema({{"model", {{"type", "string"}}},
+                              {"sheet", {{"type", "integer"}}},
+                              {"bend_table", {{"type", "boolean"}}},
+                              {"scale", {{"type", "string"}}},
+                              {"position", {{"type", "array"}}}},
+                             {"model"}),
+                [this, placeOf](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const std::size_t index = sheetIndex(args, drawing);
+                    core::DrawingView view;
+                    view.id = drawing.nextViewId++;
+                    view.kind = core::ViewKind::Flat;
+                    view.source = args["model"].get<std::string>();
+                    view.bendTable = args.value("bend_table", true);
+                    view.name = "Flat pattern";
+                    if (args.contains("scale")) {
+                        const auto scale = scaleFrom(args["scale"]);
+                        view.scale = scale[0] / scale[1];
+                    }
+                    if (!drawingBuilder.viewHalfSize(drawing, view)) {
+                        const std::string why = drawingBuilder.modelError(view.source);
+                        throw ToolError(why.empty() ? std::string("the model is not a sheet that can be laid flat") : why);
+                    }
+                    placeOf(drawing, view, index, args);
+                    drawing.sheets[index].views.push_back(view);
+                    json answer = commitDrawing(std::move(drawing), "Flat view");
+                    answer["added"] = view.id;
+                    return answer;
                 });
         }
         add("remove_drawing_view", "Removes a view, with the views projected from it and their dimensions. Undoable.",

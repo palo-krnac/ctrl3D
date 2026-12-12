@@ -278,6 +278,19 @@ public:
         return {};
     }
 
+    // A body cut by a plane through 'point' square to 'eye' (which points towards the viewer):
+    // what lies behind the plane, and the faces the cut makes, as closed polylines in the plane
+    // seen with 'right' to the right (x = p·right, y = p·up), for each solid of the body apart.
+    struct SectionCut {
+        Shape rest;
+        std::vector<std::vector<std::vector<std::array<double, 2>>>> faces;  // per solid: its loops
+    };
+    virtual std::optional<SectionCut> sectionCut(const Shape& /*shape*/, const std::array<double, 3>& /*point*/,
+                                                 const std::array<double, 3>& /*eye*/,
+                                                 const std::array<double, 3>& /*right*/, double /*tolerance*/) {
+        return std::nullopt;
+    }
+
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;
     // The deflection follows the size of the shape, which keeps large
