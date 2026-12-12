@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <algorithm>
 
 namespace ctrl3d::io {
 namespace {
@@ -68,8 +69,9 @@ private:
 
 }  // namespace
 
-std::string dxfText(const core::FlatDrawing& drawing) {
-    Writer out;
+namespace {
+
+void header(Writer& out) {
     out.group(0, "SECTION");
     out.group(2, "HEADER");
     out.group(9, "$ACADVER");
@@ -79,6 +81,9 @@ std::string dxfText(const core::FlatDrawing& drawing) {
     out.group(0, "ENDSEC");
     out.group(0, "SECTION");
     out.group(2, "ENTITIES");
+}
+
+void entities(Writer& out, const core::FlatDrawing& drawing) {
     for (const core::Loop& loop : drawing.outlines) {
         if (loop.isCircle) {
             out.circle("CUT", loop.center, loop.radius);
@@ -140,6 +145,65 @@ std::string dxfText(const core::FlatDrawing& drawing) {
             out.group(40, 2.5);
             out.group(1, std::string(text));
             out.group(50, angle);
+        }
+    }
+}
+
+void text(Writer& out, const char* layer, const core::Point2& at, double height, const std::string& words) {
+    out.group(0, "TEXT");
+    out.group(8, layer);
+    out.group(10, at.x);
+    out.group(20, at.y);
+    out.group(30, 0.0);
+    out.group(40, height);
+    out.group(1, words);
+    // Its middle on the point.
+    out.group(72, 1);
+    out.group(11, at.x);
+    out.group(21, at.y);
+    out.group(31, 0.0);
+    out.group(73, 2);
+}
+
+}  // namespace
+
+std::string dxfText(const core::FlatDrawing& drawing) {
+    Writer out;
+    header(out);
+    entities(out, drawing);
+    out.group(0, "ENDSEC");
+    out.group(0, "EOF");
+    return out.text();
+}
+
+std::string nestedDxfText(const std::vector<core::NestPart>& parts, const core::NestedSheet& sheet,
+                          const core::NestStock& stock, bool labels) {
+    Writer out;
+    header(out);
+    // The stock sheet on its own layer: not cut.
+    const core::Point2 corners[4] = {{0.0, 0.0}, {stock.width, 0.0}, {stock.width, stock.height}, {0.0, stock.height}};
+    for (int i = 0; i < 4; ++i) {
+        out.line("SHEET", corners[i], corners[(i + 1) % 4]);
+    }
+    for (const core::NestPlacement& placement : sheet.placements) {
+        const core::NestPart& part = parts[placement.part];
+        const core::FlatDrawing placed = core::placedDrawing(part, placement);
+        entities(out, placed);
+        if (labels && !placed.outlines.empty() && !part.name.empty()) {
+            // The part's name in the middle of its box, for sorting the cut parts.
+            double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+            for (const core::Point2& p : core::outline(placed.outlines.front(), 0.2)) {
+                x0 = std::min(x0, p.x);
+                y0 = std::min(y0, p.y);
+                x1 = std::max(x1, p.x);
+                y1 = std::max(y1, p.y);
+            }
+            const double height = std::clamp(std::min(x1 - x0, y1 - y0) / 8.0, 2.0, 10.0);
+            std::string ascii;
+            for (const unsigned char c : part.name) {
+                ascii += c < 128 ? static_cast<char>(c) : '_';
+            }
+            text(out, "LABEL", {(x0 + x1) / 2.0, (y0 + y1) / 2.0}, height, ascii);
         }
     }
     out.group(0, "ENDSEC");

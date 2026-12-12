@@ -42,7 +42,7 @@ DrawingWidget::DrawingWidget(QWidget* parent) : QWidget(parent) {
     m_sheets->setExpanding(false);
     m_sheets->setDrawBase(false);
     connect(m_sheets, &QTabBar::tabBarClicked, this, [this](int index) {
-        if (index == m_sheets->count() - 1) {
+        if (m_canAdd && index == m_sheets->count() - 1) {
             emit addSheetRequested();
         } else if (index >= 0) {
             emit sheetChosen(index);
@@ -69,7 +69,8 @@ void DrawingWidget::setSheet(const ctrl3d::geom::SheetPicture& picture, const ct
     update();
 }
 
-void DrawingWidget::setSheetNames(const QStringList& names, int current) {
+void DrawingWidget::setSheetNames(const QStringList& names, int current, bool canAdd) {
+    m_canAdd = canAdd;
     const QSignalBlocker block(m_sheets);
     while (m_sheets->count() > 0) {
         m_sheets->removeTab(0);
@@ -77,8 +78,10 @@ void DrawingWidget::setSheetNames(const QStringList& names, int current) {
     for (const QString& name : names) {
         m_sheets->addTab(name);
     }
-    m_sheets->addTab(QStringLiteral("+"));
-    m_sheets->setTabToolTip(m_sheets->count() - 1, tr("Add a sheet"));
+    if (canAdd) {
+        m_sheets->addTab(QStringLiteral("+"));
+        m_sheets->setTabToolTip(m_sheets->count() - 1, tr("Add a sheet"));
+    }
     m_sheets->setCurrentIndex(std::clamp(current, 0, static_cast<int>(names.size()) - 1));
     m_sheets->adjustSize();
     m_sheets->move(4, height() - m_sheets->height());
@@ -417,7 +420,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (event->button() == Qt::LeftButton && m_tool == Tool::Note) {
+    if (event->button() == Qt::LeftButton && (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon)) {
         const Pick pick = pickAt(event->position());
         const Point2 paper = toPaper(event->position());
         if (!m_noteHasTip) {
@@ -441,7 +444,16 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
                                                 std::max(1e-12, ex * ex + ey * ey), 0.0, 1.0);
                 tip = {pick.a[0] + t * ex, pick.a[1] + t * ey};
             } else {
-                emit noteRequested(view, false, {}, frame->second.fromPaper(paper.x, paper.y));
+                if (m_tool == Tool::Balloon) {
+                    emit hint(tr("Click an edge or a corner of the part the balloon points at."));
+                    return;
+                }
+                emit symbolRequested(m_tool, view, false, {}, frame->second.fromPaper(paper.x, paper.y));
+                return;
+            }
+            if (m_tool == Tool::Surface) {
+                // The symbol stands on the surface clicked.
+                emit symbolRequested(m_tool, view, false, {}, frame->second.fromPaper(tip[0], tip[1]));
                 return;
             }
             m_noteHasTip = true;
@@ -455,7 +467,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
                 const Point2 tip = m_noteTip;
                 m_noteHasTip = false;
                 m_preview.reset();
-                emit noteRequested(view, true, tip, frame->second.fromPaper(paper.x, paper.y));
+                emit symbolRequested(m_tool, view, true, tip, frame->second.fromPaper(paper.x, paper.y));
             }
         }
         update();
@@ -510,16 +522,17 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_tool == Tool::Note) {
+    if (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon) {
         m_hoverPick = m_noteHasTip ? Pick{} : pickAt(event->position());
         if (m_noteHasTip) {
             if (const auto frame = m_picture.frames.find(m_noteView); frame != m_picture.frames.end()) {
                 ctrl3d::core::Annotation note;
-                note.kind = ctrl3d::core::AnnotationKind::Note;
+                const bool balloon = m_tool == Tool::Balloon;
+                note.kind = balloon ? ctrl3d::core::AnnotationKind::Balloon : ctrl3d::core::AnnotationKind::Note;
                 note.view = m_noteView;
                 note.points = {m_noteTip};
                 note.place = frame->second.fromPaper(paper.x, paper.y);
-                note.text = "...";
+                note.text = balloon ? "?" : "...";
                 m_preview = note;
             }
         }
@@ -742,6 +755,8 @@ void DrawingWidget::setTool(Tool tool) {
         setCursor(Qt::CrossCursor);
         setFocus();
         emit hint(tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                  : tool == Tool::Surface ? tr("Click the edge of the surface the symbol is for. Esc ends.")
+                  : tool == Tool::Balloon ? tr("Click the part the balloon points at, then where the balloon goes. Esc ends.")
                                           : tr("Click what the note points at, or in a view for a note without a leader."));
     } else {
         unsetCursor();
@@ -778,6 +793,12 @@ ctrl3d::core::AnnotationId DrawingWidget::annotationAt(const QPointF& point) con
         }
         if (item.kind == Item::Kind::Text) {
             if (std::hypot(item.points[0][0] - paper.x, item.points[0][1] - paper.y) < item.height * 0.75 * std::max<std::size_t>(item.text.size(), 2) / 2.0 + 2.0) {
+                return best;
+            }
+            continue;
+        }
+        if (item.kind == Item::Kind::Circle) {
+            if (std::hypot(paper.x - item.centre[0], paper.y - item.centre[1]) < item.radius + reach) {
                 return best;
             }
             continue;
