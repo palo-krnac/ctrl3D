@@ -5,6 +5,9 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- A wall can stand on a side of a rolled part of a sheet drawn from its edge (an arc drawn in its sketch): its section turned about the roll's axis, a flange round the end of a rolled shell. Outward from the outer face or inward from the inner one, with gaps, as a hem; a strip in the flat pattern. Click the curved edge, or `sheet_arc` with `sheet_side` in `edge_flange`. A cut drawn on such a wall in the flat sheet is reported as made in the flat pattern only.
+- Walls on the sides of a profile's pieces and rolled parts can be mirrored and repeated in a pattern: a copy stands on the side it lands on, with its gaps, also on the other side of the sheet or the other leg; one that lands on no side is reported.
+- Fixed: suppressing the only wall a mirror or pattern repeated made the program crash (the part was rebuilt without end).
 - A wall can stand on a side of a straight piece of a sheet drawn from its edge (an L, U or Z): on the side where the sheet was drawn or on the one at its depth. An end plate bent up from a channel's web, a tab or a hem on a leg; with gaps, either way, in the flat pattern and its DXF. Click the edge and Edge Flange or Hem; in `edge_flange` it is `sheet_piece` with `sheet_side`.
 - A hole drawn on the flat sheet in a rolled edge (which is all bend) is made in the bent part; it was left out without a word. A circle on a dish's plate that reaches just over the start of the bend of a wall not at 90 degrees is made too (it stayed in the flat pattern only).
 - A teardrop hem finds its own length: with `to_sheet` (in the Hem window "Length by itself", on by default) its straight end is as long as brings it back to the sheet, a tenth of a millimetre short of touching.
