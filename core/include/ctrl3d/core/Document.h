@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ctrl3d/core/Assembly.h"
+#include "ctrl3d/core/Drawing.h"
 #include "ctrl3d/core/Feature.h"
 #include "ctrl3d/core/Material.h"
 
@@ -112,6 +113,9 @@ public:
     const std::map<int, std::uint32_t>& faceColors() const { return m_faceColors; }
     void setFaceColors(std::map<int, std::uint32_t> colors);
 
+    // The sheets and views of a drawing. Parts and assemblies have an empty one.
+    const Drawing& drawing() const { return m_drawing; }
+    void setDrawing(Drawing drawing);
     bool modified() const { return m_modified; }
     void markSaved() { m_modified = false; }
 
@@ -133,6 +137,7 @@ private:
     std::vector<Joint> m_joints;
     JointId m_nextJointId = 1;
     std::vector<Pose> m_poses;
+    Drawing m_drawing;
     PoseId m_nextPoseId = 1;
     std::vector<Feature> m_features;
     std::map<FeatureType, int> m_counters;

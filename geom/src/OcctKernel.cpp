@@ -4,6 +4,11 @@
 #include "ctrl3d/geom/Kernel.h"
 
 #include <BRepAdaptor_Curve.hxx>
+#include <HLRAlgo_Projector.hxx>
+#include <HLRBRep_Algo.hxx>
+#include <HLRBRep_HLRToShape.hxx>
+#include <HLRBRep_PolyAlgo.hxx>
+#include <HLRBRep_PolyHLRToShape.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <BRepTools_WireExplorer.hxx>
@@ -1506,6 +1511,173 @@ public:
         } catch (const Standard_Failure&) {
             return 0.0;
         }
+    }
+
+    ProjectedView projectEdges(const Shape& shape, const std::array<double, 3>& eye, const std::array<double, 3>& right,
+                               bool hidden, bool smooth, double tolerance, int meshAbove) override {
+        ProjectedView view;
+        if (shape.isNull()) {
+            return view;
+        }
+        try {
+            const TopoDS_Shape occ = unwrap(shape);
+            int faces = 0;
+            for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
+                ++faces;
+            }
+            const gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(eye[0], eye[1], eye[2]), gp_Dir(right[0], right[1], right[2]));
+            const HLRAlgo_Projector projector(axes);
+            // The kinds of edge the projection gives, as the drawing shows them.
+            std::vector<std::pair<TopoDS_Shape, ProjectedEdge::Kind>> parts;
+            const auto keep = [&](const TopoDS_Shape& part, ProjectedEdge::Kind kind) {
+                if (!part.IsNull()) {
+                    parts.emplace_back(part, kind);
+                }
+            };
+            if (faces > meshAbove) {
+                view.fromMesh = true;
+                BRepMesh_IncrementalMesh mesh(occ, std::max(tolerance, 0.01), false, 0.35, true);
+                Handle(HLRBRep_PolyAlgo) algo = new HLRBRep_PolyAlgo();
+                algo->Load(occ);
+                algo->Projector(projector);
+                algo->Update();
+                HLRBRep_PolyHLRToShape out;
+                out.Update(algo);
+                keep(out.VCompound(), ProjectedEdge::Kind::Visible);
+                keep(out.OutLineVCompound(), ProjectedEdge::Kind::Visible);
+                if (smooth) {
+                    keep(out.Rg1LineVCompound(), ProjectedEdge::Kind::Smooth);
+                }
+                if (hidden) {
+                    keep(out.HCompound(), ProjectedEdge::Kind::Hidden);
+                    keep(out.OutLineHCompound(), ProjectedEdge::Kind::Hidden);
+                    if (smooth) {
+                        keep(out.Rg1LineHCompound(), ProjectedEdge::Kind::HiddenSmooth);
+                    }
+                }
+            } else {
+                Handle(HLRBRep_Algo) algo = new HLRBRep_Algo();
+                algo->Add(occ);
+                algo->Projector(projector);
+                algo->Update();
+                algo->Hide();
+                HLRBRep_HLRToShape out(algo);
+                keep(out.VCompound(), ProjectedEdge::Kind::Visible);
+                keep(out.OutLineVCompound(), ProjectedEdge::Kind::Visible);
+                if (smooth) {
+                    keep(out.Rg1LineVCompound(), ProjectedEdge::Kind::Smooth);
+                }
+                if (hidden) {
+                    keep(out.HCompound(), ProjectedEdge::Kind::Hidden);
+                    keep(out.OutLineHCompound(), ProjectedEdge::Kind::Hidden);
+                    if (smooth) {
+                        keep(out.Rg1LineHCompound(), ProjectedEdge::Kind::HiddenSmooth);
+                    }
+                }
+            }
+            double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+            const auto grow = [&](double x, double y) {
+                x0 = std::min(x0, x);
+                y0 = std::min(y0, y);
+                x1 = std::max(x1, x);
+                y1 = std::max(y1, y);
+            };
+            const double step = std::max(tolerance, 1e-4);
+            for (const auto& [part, kind] : parts) {
+                for (TopExp_Explorer at(part, TopAbs_EDGE); at.More(); at.Next()) {
+                    const TopoDS_Edge& edge = TopoDS::Edge(at.Current());
+                    if (BRep_Tool::Degenerated(edge)) {
+                        continue;
+                    }
+                    BRepAdaptor_Curve curve(edge);
+                    const double first = curve.FirstParameter(), last = curve.LastParameter();
+                    if (!(last > first)) {
+                        continue;
+                    }
+                    ProjectedEdge out;
+                    out.kind = kind;
+                    if (curve.GetType() == GeomAbs_Line) {
+                        const gp_Pnt a = curve.Value(first), b = curve.Value(last);
+                        if (a.Distance(b) < 1e-9) {
+                            continue;
+                        }
+                        out.points = {{a.X(), a.Y()}, {b.X(), b.Y()}};
+                    } else {
+                        if (curve.GetType() == GeomAbs_Circle) {
+                            const gp_Circ circle = curve.Circle();
+                            out.round = true;
+                            out.radius = circle.Radius();
+                            out.centre = {circle.Location().X(), circle.Location().Y()};
+                            // The way round it runs, seen on the paper.
+                            const bool counter = circle.Axis().Direction().Z() > 0.0;
+                            const gp_Pnt a = curve.Value(first), b = curve.Value(last);
+                            double from = std::atan2(a.Y() - out.centre[1], a.X() - out.centre[0]);
+                            double to = std::atan2(b.Y() - out.centre[1], b.X() - out.centre[0]);
+                            if (!counter) {
+                                std::swap(from, to);
+                            }
+                            const double whole = 2.0 * M_PI;
+                            if (last - first > whole - 1e-9) {
+                                to = from + whole;
+                            } else {
+                                while (to <= from + 1e-12) {
+                                    to += whole;
+                                }
+                            }
+                            out.from = from;
+                            out.to = to;
+                        }
+                        GCPnts_TangentialDeflection points(curve, 0.2, step, 2, 1e-9, 0.0);
+                        for (int i = 1; i <= points.NbPoints(); ++i) {
+                            const gp_Pnt p = points.Value(i);
+                            out.points.push_back({p.X(), p.Y()});
+                        }
+                        if (out.points.size() < 2) {
+                            continue;
+                        }
+                    }
+                    for (const auto& p : out.points) {
+                        grow(p[0], p[1]);
+                    }
+                    view.edges.push_back(std::move(out));
+                }
+            }
+            if (x1 >= x0) {
+                view.box = {x0, y0, x1, y1};
+            }
+            // A hidden edge that lies on a visible straight one (a hole's rim seen edge-on along the
+            // body's outline) would only draw dashes over the line: left out.
+            std::vector<const ProjectedEdge*> straight;
+            for (const ProjectedEdge& edge : view.edges) {
+                if (edge.kind == ProjectedEdge::Kind::Visible && !edge.round && edge.points.size() == 2) {
+                    straight.push_back(&edge);
+                }
+            }
+            if (!straight.empty() && straight.size() * view.edges.size() < 50'000'000) {
+                const double near = std::max(tolerance, 1e-6) * 2.0;
+                const auto onLine = [&](const std::array<double, 2>& p, const ProjectedEdge& line) {
+                    const auto& a = line.points[0];
+                    const auto& b = line.points[1];
+                    const double dx = b[0] - a[0], dy = b[1] - a[1];
+                    const double length = std::hypot(dx, dy);
+                    const double along = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length;
+                    const double off = std::abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / length;
+                    return off < near && along > -near && along < length + near;
+                };
+                std::erase_if(view.edges, [&](const ProjectedEdge& edge) {
+                    if (edge.kind != ProjectedEdge::Kind::Hidden && edge.kind != ProjectedEdge::Kind::HiddenSmooth) {
+                        return false;
+                    }
+                    return std::any_of(straight.begin(), straight.end(), [&](const ProjectedEdge* line) {
+                        return std::all_of(edge.points.begin(), edge.points.end(),
+                                           [&](const std::array<double, 2>& p) { return onLine(p, *line); });
+                    });
+                });
+            }
+        } catch (const Standard_Failure&) {
+            view.edges.clear();
+        }
+        return view;
     }
 
     std::optional<SheetUnfold> unfoldSheet(const Shape& shape, double kFactor, std::string& reason, bool flatToo,

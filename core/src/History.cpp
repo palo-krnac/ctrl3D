@@ -299,6 +299,19 @@ void SetAppearanceCommand::undo(Document& document) {
     document.setAppearance(m_old);
 }
 
+bool SetDrawingCommand::redo(Document& document) {
+    if (document.type() != DocumentType::Drawing) {
+        return false;
+    }
+    m_old = document.drawing();
+    document.setDrawing(m_drawing);
+    return true;
+}
+
+void SetDrawingCommand::undo(Document& document) {
+    document.setDrawing(m_old);
+}
+
 bool SuppressFeatureCommand::redo(Document& document) {
     const Feature* feature = document.find(m_id);
     if (feature == nullptr) {

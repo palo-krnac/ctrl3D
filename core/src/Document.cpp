@@ -745,4 +745,9 @@ bool Document::isActive(FeatureId id) const {
     return false;
 }
 
+void Document::setDrawing(Drawing drawing) {
+    m_drawing = std::move(drawing);
+    m_modified = true;
+}
+
 }  // namespace ctrl3d::core
