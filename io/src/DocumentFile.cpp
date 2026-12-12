@@ -51,6 +51,22 @@ json drawingJson(const core::Drawing& drawing) {
                 item["side"] = core::toString(view.side);
                 item["offset"] = view.offset;
             }
+            if (view.kind != core::ViewKind::Model) {
+                item["kind"] = core::toString(view.kind);
+            }
+            if (view.kind == core::ViewKind::Section) {
+                item["cut"] = json::array({json::array({view.cut[0].x, view.cut[0].y}), json::array({view.cut[1].x, view.cut[1].y})});
+                item["flip"] = view.flip;
+            }
+            if (view.kind == core::ViewKind::Detail) {
+                item["detail"] = {{"centre", json::array({view.detailCentre.x, view.detailCentre.y})}, {"radius", view.detailRadius}};
+            }
+            if (view.kind == core::ViewKind::Flat) {
+                item["bendTable"] = view.bendTable;
+            }
+            if (!view.letter.empty()) {
+                item["letter"] = view.letter;
+            }
             if (!view.label.empty()) {
                 item["label"] = view.label;
             }
@@ -174,6 +190,33 @@ core::Drawing drawingFrom(const json& root) {
             }
             view.offset = entry.value("offset", 0.0);
             view.label = entry.value("label", std::string());
+            if (entry.contains("kind")) {
+                const auto kind = core::viewKindFrom(entry.value("kind", std::string()));
+                if (!kind) {
+                    throw FormatError("unknown kind of view");
+                }
+                view.kind = *kind;
+            }
+            const auto two = [](const json& item) {
+                if (!item.is_array() || item.size() != 2) {
+                    throw FormatError("a point of a view is not two numbers");
+                }
+                return core::Point2{item[0].get<double>(), item[1].get<double>()};
+            };
+            if (entry.contains("cut") && entry.at("cut").is_array() && entry.at("cut").size() == 2) {
+                view.cut = {two(entry.at("cut")[0]), two(entry.at("cut")[1])};
+            }
+            view.flip = entry.value("flip", false);
+            if (entry.contains("detail")) {
+                const json& detail = entry.at("detail");
+                if (detail.contains("centre")) view.detailCentre = two(detail.at("centre"));
+                view.detailRadius = detail.value("radius", 0.0);
+            }
+            view.bendTable = entry.value("bendTable", true);
+            view.letter = entry.value("letter", std::string());
+            if ((view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Detail) && view.parent == 0) {
+                throw FormatError("a section or a detail has no view it is of");
+            }
             sheet.views.push_back(std::move(view));
         }
         if (item.contains("partsList") && item.at("partsList").is_object()) {

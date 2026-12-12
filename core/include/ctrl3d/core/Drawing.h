@@ -86,6 +86,13 @@ ViewOrientation projectedOrientation(const ViewOrientation& parent, ViewSide sid
 
 using ViewId = int;
 
+// What a view shows: its model from a direction; a section through its parent's model along a
+// line drawn on the parent; a detail of the parent inside a circle drawn on it, larger; the flat
+// sheet of a sheet-metal part with its bend lines and a table of the bends.
+enum class ViewKind { Model, Section, Detail, Flat };
+const char* toString(ViewKind kind);
+std::optional<ViewKind> viewKindFrom(const std::string& name);
+
 struct DrawingView {
     ViewId id = 0;
     std::string name;
@@ -106,7 +113,28 @@ struct DrawingView {
     bool tangentLines = true;   // edges between faces that meet smoothly, thin
     bool centreMarks = true;    // a cross of centre lines on every whole circle
     std::string label;          // written under the view; empty: none
+    ViewKind kind = ViewKind::Model;
+    // A section: the cutting line in the parent's plane, looked at the way its arrows point (to
+    // the left of the line from the first point to the second, or the other way when 'flip').
+    std::array<Point2, 2> cut{};
+    bool flip = false;
+    // A detail: the circle on the parent it enlarges.
+    Point2 detailCentre{};
+    double detailRadius = 0.0;
+    // The letter of a section or a detail: "A" writes "A–A" under a section.
+    std::string letter;
+    // A flat view: its bend lines numbered with a table of the bends beside it.
+    bool bendTable = true;
+
+    // A view seen beside its parent and kept in line with it.
+    bool projected() const { return parent != 0 && kind == ViewKind::Model; }
 };
+// The orientation a section looks from, given its parent's and its cutting line.
+ViewOrientation sectionOrientation(const ViewOrientation& parent, const std::array<Point2, 2>& cut, bool flip);
+// Where on the parent's plane the cutting plane goes through, in 3D (model mm).
+Vec3d sectionPoint(const ViewOrientation& parent, const std::array<Point2, 2>& cut);
+// The next free letter on a drawing for a section or a detail (I, O, Q and X left out, ISO 128-40).
+std::string nextViewLetter(const struct Drawing& drawing);
 
 // A dimension or a note in a view. Its points are where the model is in the view's own plane
 // (model mm, x along the view's right, y along its up, as the model projects), so it moves and
