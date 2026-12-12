@@ -420,6 +420,8 @@ private:
     QAction* m_drawingSurfaceAction = nullptr;
     QAction* m_drawingSectionAction = nullptr;
     QAction* m_drawingDetailAction = nullptr;
+    QAction* m_drawingOffsetSectionAction = nullptr;
+    QAction* m_drawingHalfSectionAction = nullptr;
     QAction* m_drawingAuxiliaryAction = nullptr;
     QAction* m_drawingBreakAction = nullptr;
     QAction* m_drawingHoleTableAction = nullptr;

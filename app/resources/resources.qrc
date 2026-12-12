@@ -3,6 +3,8 @@
     <file alias="file-plus.svg">icons/file-plus.svg</file>
     <file alias="break-view.svg">icons/break-view.svg</file>
     <file alias="section-view.svg">icons/section-view.svg</file>
+    <file alias="offset-section.svg">icons/offset-section.svg</file>
+    <file alias="half-section.svg">icons/half-section.svg</file>
     <file alias="detail-view.svg">icons/detail-view.svg</file>
     <file alias="nesting.svg">icons/nesting.svg</file>
     <file alias="surface-finish.svg">icons/surface-finish.svg</file>

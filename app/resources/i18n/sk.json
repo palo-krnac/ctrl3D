@@ -1233,5 +1233,15 @@
  "Dots": "Bodky",
  "Dimension line ends:": "Konce kótovacích čiar:",
  "Dimension line ends": "Konce kótovacích čiar",
- "Size": "Rozmer"
+ "Size": "Rozmer",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Kliknite na ďalší bod, ktorým rez prechádza; keď sú všetky, pravé tlačidlo alebo Enter.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Kliknite na prvý bod, ktorým rez prechádza (pritiahne sa roh alebo stred kruhu).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Kliknite na os, podľa ktorej je diel súmerný (pritiahne sa stred kruhu).",
+ "Click at least two points the section goes through.": "Kliknite aspoň na dva body, ktorými rez prechádza.",
+ "Half Section %1–%1": "Polrez %1–%1",
+ "Offset Section %1–%1": "Lomený rez %1–%1",
+ "Offset Section": "Lomený rez",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Rez po lomenej čiare cez body kliknuté v pohľade: viac dier v jednom reze",
+ "Half Section": "Polrez",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Polovica v reze, polovica celá: pre diel súmerný podľa osi"
 }

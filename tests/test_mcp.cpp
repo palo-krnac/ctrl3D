@@ -2375,6 +2375,25 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(sectionBox[2] - sectionBox[0] == Catch::Approx(100.0).margin(0.1));
     CHECK(sectionBox[3] - sectionBox[1] == Catch::Approx(60.0).margin(0.1));
     CHECK(section["sheets"][0]["warnings"].empty());
+    // An offset section stepping through the hole, and a half section: both cut the block, the
+    // half one's line turns at its axis towards the viewer.
+    const json offset = call(server, "add_section_view", {{"parent", frontView},
+                                                          {"cut", {{-10.0, 10.0}, {50.0, 10.0}, {50.0, 30.0}, {110.0, 30.0}}},
+                                                          {"position", {300.0, 330.0}}});
+    CHECK(offset["sheets"][0]["views"].back()["cut"].size() == 4);
+    const auto offsetBox = offset["sheets"][0]["views"].back()["box"].get<std::vector<double>>();
+    CHECK(offsetBox[2] - offsetBox[0] == Catch::Approx(100.0).margin(0.1));
+    const json half = call(server, "add_section_view", {{"parent", frontView}, {"cut", {{-10.0, 20.0}, {50.0, 20.0}}},
+                                                        {"half", true}, {"position", {300.0, 30.0}}});
+    CHECK(half["sheets"][0]["views"].back()["half"] == true);
+    CHECK(half["sheets"][0]["views"].back()["cut"].size() == 3);
+    CHECK(half["sheets"][0]["warnings"].empty());
+    const json halfWrong = rpc(server, "tools/call",
+                               {{"name", "add_section_view"},
+                                {"arguments", {{"parent", frontView}, {"cut", {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}}}, {"half", true}}}});
+    CHECK(halfWrong.dump().find("half") != std::string::npos);
+    call(server, "undo");
+    call(server, "undo");
     const json detail = call(server, "add_detail_view", {{"parent", topView}, {"centre", centre}, {"radius", 15.0},
                                                          {"scale", "5:1"}, {"position", {320.0, 100.0}}});
     const json& detailView = detail["sheets"][0]["views"].back();

@@ -1233,5 +1233,15 @@
  "Dots": "Punti",
  "Dimension line ends:": "Terminazioni di quota:",
  "Dimension line ends": "Terminazioni di quota",
- "Size": "Misura"
+ "Size": "Misura",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Fare clic sul punto successivo per cui passa la sezione; quando ci sono tutti, tasto destro o Invio.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Fare clic sul primo punto per cui passa la sezione (si aggancia a spigoli e centri di cerchi).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Fare clic sull'asse di simmetria del pezzo (si aggancia al centro di un cerchio).",
+ "Click at least two points the section goes through.": "Fare clic su almeno due punti per cui passa la sezione.",
+ "Half Section %1–%1": "Semisezione %1–%1",
+ "Offset Section %1–%1": "Sezione a gradini %1–%1",
+ "Offset Section": "Sezione a gradini",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Una sezione lungo una linea a gradini per punti cliccati su una vista: più fori in una sezione",
+ "Half Section": "Semisezione",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Metà sezionata, metà intera: per un pezzo simmetrico rispetto al suo asse"
 }

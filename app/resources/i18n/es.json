@@ -1233,5 +1233,15 @@
  "Dots": "Puntos",
  "Dimension line ends:": "Extremos de cota:",
  "Dimension line ends": "Extremos de cota",
- "Size": "Tamaño"
+ "Size": "Tamaño",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Haga clic en el siguiente punto por el que pasa el corte; cuando estén todos, clic derecho o Intro.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Haga clic en el primer punto por el que pasa el corte (se ajusta a esquinas y centros de círculos).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Haga clic en el eje de simetría de la pieza (se ajusta al centro de un círculo).",
+ "Click at least two points the section goes through.": "Haga clic en al menos dos puntos por los que pasa el corte.",
+ "Half Section %1–%1": "Medio corte %1–%1",
+ "Offset Section %1–%1": "Corte quebrado %1–%1",
+ "Offset Section": "Corte quebrado",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Un corte por una línea quebrada que pasa por puntos de una vista: varios agujeros en un corte",
+ "Half Section": "Medio corte",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Mitad cortada, mitad entera: para una pieza simétrica respecto a su eje"
 }

@@ -1233,5 +1233,15 @@
  "Dots": "Punkte",
  "Dimension line ends:": "Maßlinienbegrenzung:",
  "Dimension line ends": "Maßlinienbegrenzung",
- "Size": "Größe"
+ "Size": "Größe",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Auf den nächsten Punkt klicken, durch den der Schnitt geht; wenn alle gesetzt sind, Rechtsklick oder Enter.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Auf den ersten Punkt klicken, durch den der Schnitt geht (Ecken und Kreismitten rasten ein).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Auf die Achse klicken, zu der das Teil symmetrisch ist (Kreismitten rasten ein).",
+ "Click at least two points the section goes through.": "Mindestens zwei Punkte anklicken, durch die der Schnitt geht.",
+ "Half Section %1–%1": "Halbschnitt %1–%1",
+ "Offset Section %1–%1": "Abgesetzter Schnitt %1–%1",
+ "Offset Section": "Abgesetzter Schnitt",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Ein Schnitt entlang einer abgesetzten Linie durch angeklickte Punkte: mehrere Bohrungen in einem Schnitt",
+ "Half Section": "Halbschnitt",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Halb geschnitten, halb ganz: für ein zur Achse symmetrisches Teil"
 }

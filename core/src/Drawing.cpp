@@ -403,7 +403,8 @@ ViewOrientation Drawing::viewOrientation(const DrawingView& view) const {
         return viewOrientation(*parent);
     }
     if (parent != nullptr && parent != &view && (view.kind == ViewKind::Section || view.kind == ViewKind::Auxiliary)) {
-        return sectionOrientation(viewOrientation(*parent), view.cut, view.flip);
+        const auto path = sectionPath(view);
+        return sectionOrientation(viewOrientation(*parent), {path[0], path[1]}, view.flip);
     }
     // A view lies on its parent's sheet (one still being placed is not on any yet).
     const auto sheet = sheetOf(view.parent);
@@ -751,6 +752,31 @@ ViewOrientation sectionOrientation(const ViewOrientation& parent, const std::arr
 
 Vec3d sectionPoint(const ViewOrientation& parent, const std::array<Point2, 2>& cut) {
     return combine(parent.right, cut[0].x, parent.up(), cut[0].y);
+}
+
+std::vector<Point2> sectionPath(const DrawingView& view) {
+    std::vector<Point2> path{view.cut[0]};
+    if (view.kind == ViewKind::Section) {
+        path.insert(path.end(), view.jogs.begin(), view.jogs.end());
+    }
+    path.push_back(view.cut[1]);
+    if (view.kind == ViewKind::Section && view.half) {
+        const Point2& a = path[path.size() - 2];
+        const Point2& b = path.back();
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        const auto frame = cutFrame({path[0], path[1]}, view.flip);
+        path.push_back({b.x - frame[1].x * length, b.y - frame[1].y * length});
+    }
+    return path;
+}
+
+std::vector<Vec3d> sectionPath3d(const ViewOrientation& parent, const DrawingView& view) {
+    std::vector<Vec3d> out;
+    const Vec3d up = parent.up();
+    for (const Point2& p : sectionPath(view)) {
+        out.push_back(combine(parent.right, p.x, up, p.y));
+    }
+    return out;
 }
 
 std::string nextViewLetter(const Drawing& drawing) {

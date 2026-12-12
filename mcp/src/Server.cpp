@@ -2792,6 +2792,16 @@ struct Server::Impl {
             item["parent"] = view.parent;
         }
         item["kind"] = core::toString(view.kind);
+        if (view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Auxiliary) {
+            json cut = json::array();
+            for (const auto& p : core::sectionPath(view)) {
+                cut.push_back(json::array({p.x, p.y}));
+            }
+            item["cut"] = std::move(cut);
+            if (view.half) {
+                item["half"] = true;
+            }
+        }
         if (!view.letter.empty()) {
             item["letter"] = view.letter;
         }
@@ -3366,14 +3376,18 @@ struct Server::Impl {
                 }
             };
             add("add_section_view",
-                "Adds a section of a view's model cut along a straight line drawn on that view (two [x, y] in its plane, "
+                "Adds a section of a view's model cut along a line drawn on that view (two [x, y] in its plane, "
                 "as get_view_geometry gives them, or in mm on the sheet with 'paper'): what lies behind the cut, the cut "
                 "faces hatched, the line with arrows and letters on the parent and \"A–A\" over the section. The "
-                "arrows point to the left of the line from its first point to its second; 'flip' turns them. Undoable.",
+                "arrows point to the left of the line from its first point to its second; 'flip' turns them. More than "
+                "two points: an offset section stepping through them (the stretches running the way the first one does "
+                "cut, the steps across them are not drawn). 'half': a half section, cut from the first point to the "
+                "second (the axis) and turning there towards the arrows' tails, the other half seen whole. Undoable.",
                 objectSchema({{"parent", {{"type", "integer"}}},
                               {"cut", {{"type", "array"}}},
                               {"paper", {{"type", "boolean"}}},
                               {"flip", {{"type", "boolean"}}},
+                              {"half", {{"type", "boolean"}}},
                               {"letter", {{"type", "string"}}},
                               {"position", {{"type", "array"}}}},
                              {"parent", "cut"}),
@@ -3384,8 +3398,8 @@ struct Server::Impl {
                     if (!sheet) {
                         throw ParamError("there is no view " + std::to_string(parentId));
                     }
-                    if (!args["cut"].is_array() || args["cut"].size() != 2) {
-                        throw ParamError("'cut' is two [x, y]");
+                    if (!args["cut"].is_array() || args["cut"].size() < 2) {
+                        throw ParamError("'cut' is two or more [x, y]");
                     }
                     const geom::ViewFrame frame = viewFrame(drawing, parentId);
                     core::DrawingView view;
@@ -3393,13 +3407,24 @@ struct Server::Impl {
                     view.kind = core::ViewKind::Section;
                     view.parent = parentId;
                     const bool paper = args.value("paper", false);
-                    view.cut = {annotationPoint(args["cut"][0], frame, paper, "cut"), annotationPoint(args["cut"][1], frame, paper, "cut")};
-                    if (std::hypot(view.cut[1].x - view.cut[0].x, view.cut[1].y - view.cut[0].y) < 1e-9) {
-                        throw ParamError("the cut's two points are one");
+                    std::vector<core::Point2> points;
+                    for (const auto& p : args["cut"]) {
+                        points.push_back(annotationPoint(p, frame, paper, "cut"));
+                        if (points.size() > 1 && std::hypot(points.back().x - points[points.size() - 2].x,
+                                                            points.back().y - points[points.size() - 2].y) < 1e-9) {
+                            throw ParamError("two points of the cut in a row are one");
+                        }
                     }
+                    view.half = args.value("half", false);
+                    if (view.half && points.size() != 2) {
+                        throw ParamError("a half section's cut is two points: from outside to the axis");
+                    }
+                    view.cut = {points.front(), points.back()};
+                    view.jogs.assign(points.begin() + 1, points.end() - 1);
                     view.flip = args.value("flip", false);
                     view.letter = args.value("letter", core::nextViewLetter(drawing));
-                    view.name = "Section " + view.letter + "-" + view.letter;
+                    view.name = std::string(view.half ? "Half section " : view.jogs.empty() ? "Section " : "Offset section ") +
+                                view.letter + "-" + view.letter;
                     placeOf(drawing, view, *sheet, args);
                     drawing.sheets[*sheet].views.push_back(view);
                     json answer = commitDrawing(std::move(drawing), "Section view");

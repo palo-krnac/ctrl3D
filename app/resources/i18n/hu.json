@@ -1233,5 +1233,15 @@
  "Dots": "Pontok",
  "Dimension line ends:": "Méretvonal végei:",
  "Dimension line ends": "Méretvonal végei",
- "Size": "Méret"
+ "Size": "Méret",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Kattintson a metszet következő pontjára; ha mind megvan, jobb gomb vagy Enter.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Kattintson a metszet első pontjára (sarokra vagy kör középpontjára ugrik).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Kattintson az alkatrész szimmetriatengelyére (kör középpontjára ugrik).",
+ "Click at least two points the section goes through.": "Kattintson legalább két pontra, amelyen a metszet átmegy.",
+ "Half Section %1–%1": "Félmetszet %1–%1",
+ "Offset Section %1–%1": "Lépcsős metszet %1–%1",
+ "Offset Section": "Lépcsős metszet",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Lépcsős vonal mentén vett metszet a nézetben kattintott pontokon át: több furat egy metszetben",
+ "Half Section": "Félmetszet",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Félig metszve, félig egészben: tengelyre szimmetrikus alkatrészhez"
 }

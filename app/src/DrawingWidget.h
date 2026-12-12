@@ -47,7 +47,7 @@ public:
     // length or size, two for the distance or the angle between them) and the dimension follows
     // the mouse until a click puts it down. A note: a click on what it points at, then one where
     // its text goes.
-    enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable };
+    enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
@@ -80,6 +80,8 @@ signals:
     void toolFinished();
     // A section's line drawn on a view (in its plane), looked at to the left of a→b unless 'flip'.
     void sectionRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 a, ctrl3d::core::Point2 b, bool flip);
+    // An offset or a half section's line drawn on a view (in its plane): its corners in order.
+    void sectionPathRequested(ctrl3d::core::ViewId parent, std::vector<ctrl3d::core::Point2> points, bool flip, bool half);
     // A detail's circle drawn on a view (in its plane).
     void detailRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 centre, double radius);
     // An auxiliary view square to the edge a→b of a view (in its plane), looking to its left unless 'flip'.
@@ -162,6 +164,14 @@ private:
     QPointF m_shapeEnd;  // an auxiliary view's edge: from m_shapeStart to here
     // The line a section would take with the mouse at m_shapeMouse: its ends on the paper and the arrows' side.
     bool sectionLine(std::array<double, 2>& a, std::array<double, 2>& b, bool& flip) const;
+    // An offset section: the points clicked so far (paper), and whether they are all in and the
+    // side to look from is being chosen.
+    std::vector<QPointF> m_stepPoints;
+    bool m_stepsDone = false;
+    // The line of an offset or a half section with the mouse at m_shapeMouse, on the paper; for a
+    // half section the last point is where it turns at the axis (the line goes on to the tails).
+    bool sectionPath(std::vector<std::array<double, 2>>& path, bool& flip) const;
+    void finishSteps();
     std::vector<Pick> m_picks;
     Pick m_hoverPick;
     std::optional<ctrl3d::core::Annotation> m_preview;
