@@ -34,6 +34,20 @@ struct DrawingItem {
     // The layer of a DXF file and the view the item belongs to (0: the sheet).
     std::string layer = "0";
     core::ViewId view = 0;
+    // A closed polyline filled (arrowheads).
+    bool filled = false;
+    // The dimension or note the item draws (0: none).
+    core::AnnotationId annotation = 0;
+};
+
+// Where a view's own plane (model mm) lies on the paper: paper = middle + (p - (cx, cy)) * scale.
+struct ViewFrame {
+    double cx = 0.0, cy = 0.0, scale = 1.0;
+    core::Point2 middle{};
+    std::array<double, 2> toPaper(const core::Point2& p) const {
+        return {middle.x + (p.x - cx) * scale, middle.y + (p.y - cy) * scale};
+    }
+    core::Point2 fromPaper(double x, double y) const { return {(x - middle.x) / scale + cx, (y - middle.y) / scale + cy}; }
 };
 
 struct SheetPicture {
@@ -42,8 +56,39 @@ struct SheetPicture {
     std::vector<DrawingItem> items;
     // Where each view lies on the paper: x0, y0, x1, y1.
     std::map<core::ViewId, std::array<double, 4>> views;
+    std::map<core::ViewId, ViewFrame> frames;
+    // Where each dimension and note lies: x0, y0, x1, y1.
+    std::map<core::AnnotationId, std::array<double, 4>> annotations;
     std::vector<std::string> warnings;
 };
+
+// What can be dimensioned in a view, in its own plane: the ends of its straight edges and the
+// circles and arcs it shows (visible ones, and hidden ones when the view shows those).
+struct ViewGeometry {
+    std::vector<core::Point2> vertices;
+    struct Circle {
+        core::Point2 centre;
+        double radius = 0.0;
+        bool whole = false;
+        bool hidden = false;
+    };
+    std::vector<Circle> circles;
+    std::vector<std::array<core::Point2, 2>> lines;
+};
+ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden);
+
+// Dimensions a view's model by itself: its overall width and height and the diameter of every
+// different hole (one dimension each, "4× ⌀10" for four alike), laid round the view. Ids are left
+// 0; 'frame' says where the view lies, to keep them clear of it on the paper.
+// Those already there ('existing', same kind and value in the same view) are not made again.
+std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
+                                             const std::vector<core::Annotation>& existing = {});
+
+// Draws the dimensions and notes of a sheet and the centre marks of its views onto 'picture',
+// whose frames are already worked out; 'seen' are the views' projections (for centre marks and
+// for following the circles a radius or diameter is on).
+void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
+                     const std::map<core::ViewId, const ProjectedView*>& seen);
 
 // Works out the views of a drawing from its models. Models and their projections are kept
 // between calls and read again only when their files change, so redrawing is quick.
@@ -64,6 +109,8 @@ public:
     std::pair<std::string, double> modelMaterial(const std::string& source);
     // Forgets every model, to read them all again.
     void clear();
+    // What a view shows, in its own plane (model mm); null when its model cannot be shown.
+    const ProjectedView* viewProjection(const core::Drawing& drawing, const core::DrawingView& view);
 
 private:
     struct Model {
