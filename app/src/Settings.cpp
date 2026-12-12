@@ -47,6 +47,16 @@ Settings Settings::load() {
     settings.cubeCorner = store.value("display/cubeCorner", 0).toInt();
     settings.viewBar = store.value("display/viewBar", 0).toInt();
     settings.fitFirstDimension = store.value("sketch/fitFirstDimension", true).toBool();
+    settings.drawingStandard = std::clamp(store.value("drawing/standard", 3).toInt(), 0, 4);
+    settings.drawingProjection = std::clamp(store.value("drawing/projection", 0).toInt(), 0, 2);
+    settings.drawingFormat = std::clamp(store.value("drawing/format", 1).toInt(), 0, 4);
+    settings.drawingLandscape = store.value("drawing/landscape", true).toBool();
+    settings.drawingHiddenLines = store.value("drawing/hiddenLines", false).toBool();
+    settings.drawingTangentLines = store.value("drawing/tangentLines", true).toBool();
+    settings.drawingIsometric = store.value("drawing/isometric", true).toBool();
+    settings.drawingCompany = store.value("drawing/company").toString();
+    settings.drawingAuthor = store.value("drawing/author").toString();
+    settings.drawingTolerance = store.value("drawing/tolerance").toString();
 
     settings.rotate = loadBinding(store, "mouse/rotate", settings.rotate);
     settings.pan = loadBinding(store, "mouse/pan", settings.pan);
@@ -78,6 +88,16 @@ void Settings::save() const {
     store.setValue("display/cubeCorner", cubeCorner);
     store.setValue("display/viewBar", viewBar);
     store.setValue("sketch/fitFirstDimension", fitFirstDimension);
+    store.setValue("drawing/standard", drawingStandard);
+    store.setValue("drawing/projection", drawingProjection);
+    store.setValue("drawing/format", drawingFormat);
+    store.setValue("drawing/landscape", drawingLandscape);
+    store.setValue("drawing/hiddenLines", drawingHiddenLines);
+    store.setValue("drawing/tangentLines", drawingTangentLines);
+    store.setValue("drawing/isometric", drawingIsometric);
+    store.setValue("drawing/company", drawingCompany);
+    store.setValue("drawing/author", drawingAuthor);
+    store.setValue("drawing/tolerance", drawingTolerance);
 
     saveBinding(store, "mouse/rotate", rotate);
     saveBinding(store, "mouse/pan", pan);

@@ -236,3 +236,20 @@ TEST_CASE("An empty sheet has its frame, zones and title block, in every file") 
     REQUIRE(table != std::string::npos);
     CHECK(pdf.find("startxref\n" + std::to_string(table)) != std::string::npos);
 }
+
+TEST_CASE("a projected view not yet on a sheet is seen as it will be on its parent's") {
+    using namespace ctrl3d::core;
+    Drawing drawing;
+    DrawingView front;
+    front.id = drawing.nextViewId++;
+    front.source = "part.ctrl3d";
+    front.orientation = *namedOrientation("front");
+    drawing.sheets.front().views.push_back(front);
+    DrawingView placing;
+    placing.id = 0;
+    placing.parent = front.id;
+    placing.side = ViewSide::Below;
+    // First angle: the view below its parent is the view from above.
+    CHECK(orientationName(drawing.viewOrientation(placing)) == "top");
+    CHECK(drawing.viewSource(placing) == "part.ctrl3d");
+}

@@ -86,6 +86,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, std::vector<CommandInfo
     addPage(QStringLiteral("file"), tr("Language"), languagePage());
     addPage(QStringLiteral("ruler-measure"), tr("Units"), unitsPage());
     addPage(QStringLiteral("pencil"), tr("Sketch"), sketchPage());
+    addPage(QStringLiteral("drawing"), tr("Drawings"), drawingPage());
     addPage(QStringLiteral("pointer"), tr("Mouse"), mousePage());
     addPage(QStringLiteral("settings"), tr("Keyboard Shortcuts"), shortcutsPage());
 
@@ -198,6 +199,54 @@ QWidget* SettingsDialog::sketchPage() {
     form->addRow(m_fitFirstDimension);
     form->addRow(hint(tr("Whatever size the first shape was drawn at, it takes the size of its "
                          "first dimension and fills the view."), page));
+    return page;
+}
+
+QWidget* SettingsDialog::drawingPage() {
+    auto* page = new QWidget(this);
+    QFormLayout* form = pageLayout(page);
+    m_drawingStandard = new QComboBox(page);
+    m_drawingStandard->addItem(tr("ISO (international)"));
+    m_drawingStandard->addItem(tr("ASME (America)"));
+    m_drawingStandard->addItem(tr("DIN (Germany)"));
+    m_drawingStandard->addItem(tr("STN / ČSN (Slovakia, Czechia)"));
+    m_drawingStandard->addItem(tr("JIS (Japan)"));
+    m_drawingStandard->setCurrentIndex(m_settings.drawingStandard);
+    form->addRow(tr("Standard:"), m_drawingStandard);
+    form->addRow(QString(), hint(tr("Line widths, dashes, lettering, the frame and the title block of new drawings "
+                                    "follow it. Each sheet can be set to another one."), page));
+    m_drawingProjection = new QComboBox(page);
+    m_drawingProjection->addItem(tr("As the standard has it"));
+    m_drawingProjection->addItem(tr("First angle (the view from above below)"));
+    m_drawingProjection->addItem(tr("Third angle (the view from above above)"));
+    m_drawingProjection->setCurrentIndex(m_settings.drawingProjection);
+    form->addRow(tr("Projection:"), m_drawingProjection);
+    m_drawingFormat = new QComboBox(page);
+    for (const char* format : {"A4", "A3", "A2", "A1", "A0"}) {
+        m_drawingFormat->addItem(QString::fromLatin1(format));
+    }
+    m_drawingFormat->setCurrentIndex(m_settings.drawingFormat);
+    form->addRow(tr("Paper:"), m_drawingFormat);
+    m_drawingLandscape = new QCheckBox(tr("Landscape"), page);
+    m_drawingLandscape->setChecked(m_settings.drawingLandscape);
+    form->addRow(m_drawingLandscape);
+    m_drawingIsometric = new QCheckBox(tr("Add an isometric view to the standard views"), page);
+    m_drawingIsometric->setChecked(m_settings.drawingIsometric);
+    form->addRow(m_drawingIsometric);
+    m_drawingHidden = new QCheckBox(tr("Show hidden edges in new views"), page);
+    m_drawingHidden->setChecked(m_settings.drawingHiddenLines);
+    form->addRow(m_drawingHidden);
+    m_drawingTangent = new QCheckBox(tr("Show tangent edges in new views"), page);
+    m_drawingTangent->setChecked(m_settings.drawingTangentLines);
+    form->addRow(m_drawingTangent);
+    m_drawingCompany = new QLineEdit(m_settings.drawingCompany, page);
+    form->addRow(tr("Company:"), m_drawingCompany);
+    m_drawingAuthor = new QLineEdit(m_settings.drawingAuthor, page);
+    form->addRow(tr("Drawn by:"), m_drawingAuthor);
+    m_drawingTolerance = new QLineEdit(m_settings.drawingTolerance, page);
+    m_drawingTolerance->setPlaceholderText(QStringLiteral("ISO 2768-mK"));
+    form->addRow(tr("General tolerances:"), m_drawingTolerance);
+    form->addRow(QString(), hint(tr("What the title block of a new drawing starts with."), page));
     return page;
 }
 
@@ -457,6 +506,16 @@ Settings SettingsDialog::result() const {
     settings.cubeCorner = m_cubeCorner->currentIndex();
     settings.viewBar = m_viewBar->currentIndex();
     settings.fitFirstDimension = m_fitFirstDimension->isChecked();
+    settings.drawingStandard = m_drawingStandard->currentIndex();
+    settings.drawingProjection = m_drawingProjection->currentIndex();
+    settings.drawingFormat = m_drawingFormat->currentIndex();
+    settings.drawingLandscape = m_drawingLandscape->isChecked();
+    settings.drawingHiddenLines = m_drawingHidden->isChecked();
+    settings.drawingTangentLines = m_drawingTangent->isChecked();
+    settings.drawingIsometric = m_drawingIsometric->isChecked();
+    settings.drawingCompany = m_drawingCompany->text().trimmed();
+    settings.drawingAuthor = m_drawingAuthor->text().trimmed();
+    settings.drawingTolerance = m_drawingTolerance->text().trimmed();
     settings.rotate = bindingOf(m_rotate);
     settings.pan = bindingOf(m_pan);
     settings.zoom = bindingOf(m_zoom);

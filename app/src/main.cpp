@@ -52,6 +52,7 @@ int main(int argc, char* argv[]) {
     MainWindow window;
     window.resize(1440, 900);
     window.show();
+    window.openFiles(QApplication::arguments().mid(1));
 
     return QApplication::exec();
 }

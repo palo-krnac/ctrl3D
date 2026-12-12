@@ -1,6 +1,13 @@
 <RCC>
   <qresource prefix="/icons">
     <file alias="file-plus.svg">icons/file-plus.svg</file>
+    <file alias="drawing.svg">icons/drawing.svg</file>
+    <file alias="standard-views.svg">icons/standard-views.svg</file>
+    <file alias="model-view.svg">icons/model-view.svg</file>
+    <file alias="projected-view.svg">icons/projected-view.svg</file>
+    <file alias="printer.svg">icons/printer.svg</file>
+    <file alias="hidden-lines.svg">icons/hidden-lines.svg</file>
+    <file alias="sheet.svg">icons/sheet.svg</file>
     <file alias="folder-open.svg">icons/folder-open.svg</file>
     <file alias="device-floppy.svg">icons/device-floppy.svg</file>
     <file alias="arrow-back-up.svg">icons/arrow-back-up.svg</file>
