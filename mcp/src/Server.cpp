@@ -2835,7 +2835,7 @@ struct Server::Impl {
                 json item = {{"id", annotation.id},
                              {"view", annotation.view},
                              {"kind", core::toString(annotation.kind)},
-                             {"text", core::dimensionText(annotation, sheet.standard)}};
+                             {"text", core::dimensionText(annotation, sheet.numbers())}};
                 if (const auto value = core::measuredValue(annotation)) {
                     item["value"] = *value;
                 }
@@ -2964,7 +2964,7 @@ struct Server::Impl {
             else throw ParamError("'process' is any, remove or keep");
         }
         const bool symbol = annotation.kind == core::AnnotationKind::Note || annotation.kind == core::AnnotationKind::Surface ||
-                            annotation.kind == core::AnnotationKind::Balloon;
+                            annotation.kind == core::AnnotationKind::Balloon || annotation.kind == core::AnnotationKind::HoleTable;
         if (!symbol && !core::measuredValue(annotation)) {
             throw ParamError("the points give no value: two at the same place, or two lines that are parallel");
         }
@@ -2991,6 +2991,17 @@ struct Server::Impl {
         }
         if (args.contains("parts_list")) {
             sheet.partsList = args["parts_list"].get<bool>();
+        }
+        if (args.contains("line_thick")) sheet.lineThick = std::max(0.0, args["line_thick"].get<double>());
+        if (args.contains("line_thin")) sheet.lineThin = std::max(0.0, args["line_thin"].get<double>());
+        if (args.contains("text_height")) sheet.textHeight = std::max(0.0, args["text_height"].get<double>());
+        if (args.contains("decimal_sign")) {
+            const std::string sign = args["decimal_sign"].get<std::string>();
+            sheet.decimalSign = sign == "comma" ? 1 : sign == "point" ? 2 : 0;
+        }
+        if (args.contains("arrows")) {
+            const std::string kind = args["arrows"].get<std::string>();
+            sheet.arrowKind = kind == "filled" ? 1 : kind == "open" ? 2 : kind == "stroke" ? 3 : kind == "dot" ? 4 : 0;
         }
         if (args.contains("parts_list_view")) {
             sheet.listView = args["parts_list_view"].get<int>();
@@ -3069,6 +3080,25 @@ struct Server::Impl {
         if (args.contains("tangent_lines")) {
             view.tangentLines = args["tangent_lines"].get<bool>();
         }
+        if (args.contains("centre_marks")) {
+            view.centreMarks = args["centre_marks"].get<bool>();
+        }
+        if (args.contains("breaks")) {
+            if (!args["breaks"].is_array()) {
+                throw ParamError("'breaks' is a list of {along: x or y, from, to}");
+            }
+            view.breaks.clear();
+            for (const json& entry : args["breaks"]) {
+                core::DrawingView::Break gap;
+                gap.alongY = entry.value("along", std::string("x")) == "y";
+                gap.from = entry.value("from", 0.0);
+                gap.to = entry.value("to", 0.0);
+                if (!(gap.to > gap.from)) {
+                    throw ParamError("a break runs from a smaller 'from' to a bigger 'to'");
+                }
+                view.breaks.push_back(gap);
+            }
+        }
         if (args.contains("label") && args["label"].is_string()) {
             view.label = args["label"].get<std::string>();
         }
@@ -3085,6 +3115,11 @@ struct Server::Impl {
             {"format", {{"type", "string"}, {"description", "A4, A3, A2, A1, A0 or Custom (with width and height)"}}},
             {"landscape", {{"type", "boolean"}}},
             {"parts_list", {{"type", "boolean"}, {"description", "a parts list over the title block"}}},
+            {"line_thick", {{"type", "number"}, {"description", "mm of visible edges; 0: the standard's"}}},
+            {"line_thin", {{"type", "number"}, {"description", "mm of thin lines; 0: the standard's"}}},
+            {"text_height", {{"type", "number"}, {"description", "mm of the lettering; 0: the standard's"}}},
+            {"decimal_sign", {{"type", "string"}, {"enum", {"standard", "comma", "point"}}}},
+            {"arrows", {{"type", "string"}, {"enum", {"standard", "filled", "open", "stroke", "dot"}}}},
             {"parts_list_view", {{"type", "integer"}, {"description", "whose model it lists; the first view's by default"}}},
             {"width", {{"type", "number"}}},
             {"height", {{"type", "number"}}},
@@ -3188,6 +3223,8 @@ struct Server::Impl {
             {"position", {{"type", "array"}, {"items", {{"type", "number"}}}, {"description", "[x, y] mm on the sheet"}}},
             {"scale", {{"description", "the view's own scale (\"1:2\", ...) or \"sheet\""}}},
             {"hidden_lines", {{"type", "boolean"}, {"description", "hidden edges as thin dashes"}}},
+            {"centre_marks", {{"type", "boolean"}}},
+            {"breaks", {{"type", "array"}, {"description", "a long view shortened: [{along: x or y, from, to}] in its plane; [] for none"}}},
             {"tangent_lines", {{"type", "boolean"}, {"description", "edges where faces meet smoothly, thin (default on)"}}},
             {"label", {{"type", "string"}}},
             {"name", {{"type", "string"}}}};
@@ -3411,6 +3448,47 @@ struct Server::Impl {
                     answer["added"] = view.id;
                     return answer;
                 });
+            add("add_auxiliary_view",
+                "Adds an auxiliary view: the parent's model seen square to an edge drawn on the parent (two [x, y] "
+                "in its plane, or on the sheet with 'paper'), so that a slanted face shows in its true size; an arrow "
+                "with a letter on the parent. It looks to the left of the edge from its first point; 'flip' turns it. "
+                "Undoable.",
+                objectSchema({{"parent", {{"type", "integer"}}},
+                              {"edge", {{"type", "array"}}},
+                              {"paper", {{"type", "boolean"}}},
+                              {"flip", {{"type", "boolean"}}},
+                              {"letter", {{"type", "string"}}},
+                              {"position", {{"type", "array"}}}},
+                             {"parent", "edge"}),
+                [this, placeOf](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId parentId = args["parent"].get<int>();
+                    const auto sheet = drawing.sheetOf(parentId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(parentId));
+                    }
+                    if (!args["edge"].is_array() || args["edge"].size() != 2) {
+                        throw ParamError("'edge' is two [x, y]");
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, parentId);
+                    core::DrawingView view;
+                    view.id = drawing.nextViewId++;
+                    view.kind = core::ViewKind::Auxiliary;
+                    view.parent = parentId;
+                    const bool paper = args.value("paper", false);
+                    view.cut = {annotationPoint(args["edge"][0], frame, paper, "edge"), annotationPoint(args["edge"][1], frame, paper, "edge")};
+                    if (std::hypot(view.cut[1].x - view.cut[0].x, view.cut[1].y - view.cut[0].y) < 1e-9) {
+                        throw ParamError("the edge's two points are one");
+                    }
+                    view.flip = args.value("flip", false);
+                    view.letter = args.value("letter", core::nextViewLetter(drawing));
+                    view.name = "View " + view.letter;
+                    placeOf(drawing, view, *sheet, args);
+                    drawing.sheets[*sheet].views.push_back(view);
+                    json answer = commitDrawing(std::move(drawing), "Auxiliary view");
+                    answer["added"] = view.id;
+                    return answer;
+                });
             add("add_flat_view",
                 "Adds the flat sheet of a sheet-metal part to a sheet of the open drawing: its outline and openings, "
                 "its bend lines numbered, and a table of the bends (direction, angle, inside radius) under it. "
@@ -3585,9 +3663,11 @@ struct Server::Impl {
             add("add_symbol",
                 "Adds a surface texture symbol (ISO 1302: 'text' its requirement, e.g. \"Ra 3,2\"; 'process' any, "
                 "remove or keep material) standing at 'place', or a balloon (ISO 6433: 'text' the item number of the "
-                "parts list; the next free number when not given) at 'place' with a leader to 'at'. Undoable.",
+                "parts list; the next free number when not given) at 'place' with a leader to 'at', or a hole table "
+                "(every hole of the view tagged A1, A2 ... by size, a table of their X and Y from 'at' and their "
+                "diameters with its top left corner at 'place'). Undoable.",
                 objectSchema({{"view", {{"type", "integer"}}},
-                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon"}}}},
+                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon", "hole_table"}}}},
                               {"text", {{"type", "string"}}},
                               {"process", {{"type", "string"}, {"enum", {"any", "remove", "keep"}}}},
                               {"at", {{"type", "array"}}},
@@ -3605,10 +3685,12 @@ struct Server::Impl {
                     core::Annotation symbol;
                     symbol.view = viewId;
                     const std::string kind = args["kind"].get<std::string>();
-                    if (kind != "surface" && kind != "balloon") {
-                        throw ParamError("'kind' is surface or balloon");
+                    if (kind != "surface" && kind != "balloon" && kind != "hole_table") {
+                        throw ParamError("'kind' is surface, balloon or hole_table");
                     }
-                    symbol.kind = kind == "surface" ? core::AnnotationKind::Surface : core::AnnotationKind::Balloon;
+                    symbol.kind = kind == "surface"   ? core::AnnotationKind::Surface
+                                  : kind == "balloon" ? core::AnnotationKind::Balloon
+                                                      : core::AnnotationKind::HoleTable;
                     json rest = args;
                     rest.erase("kind");
                     rest.erase("at");

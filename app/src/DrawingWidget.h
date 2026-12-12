@@ -47,7 +47,7 @@ public:
     // length or size, two for the distance or the angle between them) and the dimension follows
     // the mouse until a click puts it down. A note: a click on what it points at, then one where
     // its text goes.
-    enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail };
+    enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
@@ -82,6 +82,10 @@ signals:
     void sectionRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 a, ctrl3d::core::Point2 b, bool flip);
     // A detail's circle drawn on a view (in its plane).
     void detailRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 centre, double radius);
+    // An auxiliary view square to the edge a→b of a view (in its plane), looking to its left unless 'flip'.
+    void auxiliaryRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 a, ctrl3d::core::Point2 b, bool flip);
+    // A stretch of a view to leave out, in its plane.
+    void breakRequested(ctrl3d::core::ViewId view, bool alongY, double from, double to);
     void hint(const QString& text);
 
 protected:
@@ -155,6 +159,7 @@ private:
     bool m_shapeStarted = false;
     QPointF m_shapeStart;
     QPointF m_shapeMouse;
+    QPointF m_shapeEnd;  // an auxiliary view's edge: from m_shapeStart to here
     // The line a section would take with the mouse at m_shapeMouse: its ends on the paper and the arrows' side.
     bool sectionLine(std::array<double, 2>& a, std::array<double, 2>& b, bool& flip) const;
     std::vector<Pick> m_picks;

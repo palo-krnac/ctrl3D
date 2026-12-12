@@ -560,3 +560,92 @@ TEST_CASE("A section looks the way its arrows point and keeps its line's way on 
     Drawing less = back;
     CHECK(less.removeView(parent.id).size() == 3);
 }
+
+TEST_CASE("A sheet's own line widths, lettering, decimal sign and arrow ends go over its standard's") {
+    Sheet sheet;
+    sheet.standard = DrawingStandard::STN;
+    CHECK(sheet.style().visible == Approx(0.5));
+    CHECK(sheet.numbers() == DrawingStandard::STN);
+    sheet.lineThick = 0.7;
+    sheet.lineThin = 0.35;
+    sheet.textHeight = 5.0;
+    sheet.decimalSign = 2;
+    sheet.arrowKind = 3;
+    const DrawingStyle style = sheet.style();
+    CHECK(style.visible == Approx(0.7));
+    CHECK(style.thin == Approx(0.35));
+    CHECK(style.textHeight == Approx(5.0));
+    CHECK(style.arrowLength == Approx(3.0 * 5.0 / 3.5));
+    CHECK(style.arrow == DrawingStyle::Arrow::Stroke);
+    Annotation width;
+    width.kind = AnnotationKind::Horizontal;
+    width.points = {{0.0, 0.0}, {12.5, 0.0}};
+    CHECK(dimensionText(width, sheet.numbers()) == "12.5");
+    sheet.standard = DrawingStandard::ASME;
+    sheet.decimalSign = 1;
+    CHECK(dimensionText(width, sheet.numbers()) == "12,5");
+
+    Drawing drawing;
+    drawing.sheets.front() = sheet;
+    DrawingView view;
+    view.id = drawing.nextViewId++;
+    view.source = "bar.ctrl3d";
+    view.breaks = {{false, 100.0, 200.0}, {true, 5.0, 15.0}};
+    drawing.sheets.front().views.push_back(view);
+    DrawingView aux;
+    aux.id = drawing.nextViewId++;
+    aux.kind = ViewKind::Auxiliary;
+    aux.parent = view.id;
+    aux.cut = {Point2{0.0, 0.0}, Point2{1.0, 1.0}};
+    aux.letter = "A";
+    drawing.sheets.front().views.push_back(aux);
+    Annotation holes;
+    holes.id = drawing.nextAnnotationId++;
+    holes.view = view.id;
+    holes.kind = AnnotationKind::HoleTable;
+    holes.points = {{0.0, 0.0}};
+    holes.place = {0.0, -20.0};
+    drawing.sheets.front().annotations.push_back(holes);
+    // Square to a 45-degree edge of the front view, looking from its left.
+    const ViewOrientation looks = drawing.viewOrientation(*drawing.findView(aux.id));
+    CHECK(looks.eye[0] == Approx(std::sqrt(0.5)));
+    CHECK(looks.eye[1] == Approx(-std::sqrt(0.5)));
+
+    Document document(DocumentType::Drawing, "Style");
+    document.setDrawing(drawing);
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_style.ctrl3ddrw").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(document, path, error));
+    Document loaded;
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    std::filesystem::remove(path);
+    const Sheet& back = loaded.drawing().sheets.front();
+    CHECK(back.lineThick == Approx(0.7));
+    CHECK(back.textHeight == Approx(5.0));
+    CHECK(back.decimalSign == 1);
+    CHECK(back.arrowKind == 3);
+    REQUIRE(back.views.front().breaks.size() == 2);
+    CHECK(back.views.front().breaks[1].alongY);
+    CHECK(back.views.front().breaks[0].to == Approx(200.0));
+    CHECK(back.views[1].kind == ViewKind::Auxiliary);
+    CHECK(back.annotations.front().kind == AnnotationKind::HoleTable);
+}
+
+TEST_CASE("A broken view's frame leaves its stretches out and finds points back") {
+    ctrl3d::geom::ViewFrame frame;
+    frame.scale = 0.5;
+    frame.cx = 0.0;
+    frame.cy = 0.0;
+    frame.middle = {100.0, 100.0};
+    frame.gap = 8.0;  // 16 mm of the plane at 1:2
+    frame.breaks = {{0, 100.0, 300.0}};
+    CHECK(frame.toPaper({50.0, 0.0})[0] == Approx(125.0));
+    // Past the stretch: 200 mm left out and 16 shown as the gap.
+    CHECK(frame.toPaper({400.0, 0.0})[0] == Approx(100.0 + (400.0 - 184.0) * 0.5));
+    for (const double x : {-20.0, 50.0, 99.0, 301.0, 450.0}) {
+        const auto paper = frame.toPaper({x, 7.0});
+        const Point2 back = frame.fromPaper(paper[0], paper[1]);
+        CHECK(back.x == Approx(x));
+        CHECK(back.y == Approx(7.0));
+    }
+}

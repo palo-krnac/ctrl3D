@@ -2382,6 +2382,20 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(detailView["letter"] == "B");
     const auto detailBox = detailView["box"].get<std::vector<double>>();
     CHECK(detailBox[2] - detailBox[0] == Catch::Approx(150.0).margin(0.1));
+    // The view from above broken: 40 of its 100 left out, 8 mm of gap.
+    const json broken = call(server, "set_drawing_view", {{"id", topView}, {"breaks", {{{"along", "x"}, {"from", 30.0}, {"to", 70.0}}}}});
+    const auto brokenBox = broken["sheets"][0]["views"][1]["box"].get<std::vector<double>>();
+    CHECK(brokenBox[2] - brokenBox[0] == Catch::Approx(100.0 - 40.0 + 8.0).margin(0.01));
+    // A hole table of it from its lower left corner.
+    const json table = call(server, "add_symbol", {{"view", topView}, {"kind", "hole_table"}, {"at", {0.0, -60.0}},
+                                                   {"place", {0.0, -80.0}}});
+    CHECK(table["sheets"][0]["annotations"].back()["kind"] == "hole_table");
+    CHECK(table["sheets"][0]["annotations"].back().contains("box"));
+    call(server, "set_drawing_view", {{"id", topView}, {"breaks", json::array()}});
+    const json aux = call(server, "add_auxiliary_view", {{"parent", frontView}, {"edge", {{0.0, 0.0}, {100.0, 40.0}}},
+                                                         {"position", {100.0, 250.0}}});
+    CHECK(aux["sheets"][0]["views"].back()["kind"] == "auxiliary");
+    CHECK(aux["sheets"][0]["views"].back()["letter"] == "C");
     // Removing the front view takes the views projected from it and their dimensions.
     const json removed = call(server, "remove_drawing_view", {{"id", sheet["views"][0]["id"]}});
     CHECK(removed["sheets"][0]["annotations"].empty());
@@ -2404,16 +2418,16 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     call(server, "new_document");
     call(server, "open_document", {{"path", saved}});
     const json again = call(server, "get_drawing");
-    // The four views, the section and the detail.
-    CHECK(again["sheets"][0]["views"].size() == 6);
+    // The four views, the section, the detail and the auxiliary view.
+    CHECK(again["sheets"][0]["views"].size() == 7);
     CHECK(again["sheets"][0]["views"][4]["kind"] == "section");
     CHECK(again["sheets"][0]["warnings"].empty());
     // A view projected further, then removed with the one it came from.
     const json more = call(server, "add_projected_view", {{"parent", sheet["views"][2]["id"]}, {"side", "right"}});
-    REQUIRE(more["sheets"][0]["views"].size() == 7);
-    CHECK(more["sheets"][0]["views"][6]["orientation"] == "back");
+    REQUIRE(more["sheets"][0]["views"].size() == 8);
+    CHECK(more["sheets"][0]["views"][7]["orientation"] == "back");
     const json fewer = call(server, "remove_drawing_view", {{"id", sheet["views"][2]["id"]}});
-    CHECK(fewer["sheets"][0]["views"].size() == 5);
+    CHECK(fewer["sheets"][0]["views"].size() == 6);
     // A model that is not there is said, not drawn.
     const json missing = rpc(server, "tools/call", {{"name", "add_drawing_view"}, {"arguments", {{"model", tempFile("ctrl3d_no_such_part.ctrl3d")}}}});
     CHECK(missing["result"]["isError"].get<bool>());

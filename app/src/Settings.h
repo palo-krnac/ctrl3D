@@ -48,6 +48,10 @@ struct Settings {
     QString drawingCompany;
     QString drawingAuthor;
     QString drawingTolerance;
+    // One's own over the standard's in new drawings: 0 keeps the standard's.
+    double drawingLineThick = 0.0, drawingLineThin = 0.0, drawingTextHeight = 0.0;
+    int drawingDecimal = 0;  // 1 comma, 2 point
+    int drawingArrows = 0;   // 1 filled, 2 open, 3 oblique stroke, 4 dot
 
     // Mouse in the 3D view.
     MouseBinding rotate{Qt::MiddleButton, Qt::NoModifier};

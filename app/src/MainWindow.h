@@ -420,6 +420,9 @@ private:
     QAction* m_drawingSurfaceAction = nullptr;
     QAction* m_drawingSectionAction = nullptr;
     QAction* m_drawingDetailAction = nullptr;
+    QAction* m_drawingAuxiliaryAction = nullptr;
+    QAction* m_drawingBreakAction = nullptr;
+    QAction* m_drawingHoleTableAction = nullptr;
     QAction* m_drawingBalloonAction = nullptr;
     QString m_lastSurface = QStringLiteral("Ra 3,2");
     // What a view being placed will be once it is put down.

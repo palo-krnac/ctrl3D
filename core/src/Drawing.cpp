@@ -297,6 +297,41 @@ void Sheet::setProjection(Projection to) {
     }
 }
 
+DrawingStyle Sheet::style() const {
+    DrawingStyle out = styleOf(standard);
+    if (lineThick > 0.0) {
+        out.visible = lineThick;
+        out.frame = std::max(out.frame, lineThick);
+    }
+    if (lineThin > 0.0) {
+        out.thin = lineThin;
+    }
+    if (textHeight > 0.0) {
+        const double k = textHeight / out.textHeight;
+        out.textHeight = textHeight;
+        out.arrowLength *= k;
+        out.arrowHalfWidth *= k;
+    }
+    switch (arrowKind) {
+        case 1: out.arrow = DrawingStyle::Arrow::Filled; break;
+        case 2: out.arrow = DrawingStyle::Arrow::Open; break;
+        case 3: out.arrow = DrawingStyle::Arrow::Stroke; break;
+        case 4: out.arrow = DrawingStyle::Arrow::Dot; break;
+        default: break;
+    }
+    return out;
+}
+
+DrawingStandard Sheet::numbers() const {
+    if (decimalSign == 1) {
+        return standard == DrawingStandard::ASME || standard == DrawingStandard::JIS ? DrawingStandard::ISO : standard;
+    }
+    if (decimalSign == 2) {
+        return DrawingStandard::ASME;
+    }
+    return standard;
+}
+
 const DrawingView* Drawing::findView(ViewId id) const {
     for (const Sheet& sheet : sheets) {
         for (const DrawingView& view : sheet.views) {
@@ -367,7 +402,7 @@ ViewOrientation Drawing::viewOrientation(const DrawingView& view) const {
     if (parent != nullptr && parent != &view && view.kind == ViewKind::Detail) {
         return viewOrientation(*parent);
     }
-    if (parent != nullptr && parent != &view && view.kind == ViewKind::Section) {
+    if (parent != nullptr && parent != &view && (view.kind == ViewKind::Section || view.kind == ViewKind::Auxiliary)) {
         return sectionOrientation(viewOrientation(*parent), view.cut, view.flip);
     }
     // A view lies on its parent's sheet (one still being placed is not on any yet).
@@ -400,6 +435,7 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::Note: return "note";
         case AnnotationKind::Surface: return "surface";
         case AnnotationKind::Balloon: return "balloon";
+        case AnnotationKind::HoleTable: return "hole_table";
     }
     return "aligned";
 }
@@ -408,7 +444,7 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
     for (const AnnotationKind kind :
          {AnnotationKind::Horizontal, AnnotationKind::Vertical, AnnotationKind::Aligned, AnnotationKind::Angle,
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
-          AnnotationKind::Balloon}) {
+          AnnotationKind::Balloon, AnnotationKind::HoleTable}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -511,6 +547,7 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::Note:
         case AnnotationKind::Surface:
         case AnnotationKind::Balloon:
+        case AnnotationKind::HoleTable:
             break;
     }
     return std::nullopt;
@@ -560,7 +597,7 @@ std::string formatDeviation(double value, DrawingStandard standard) {
 
 std::string dimensionText(const Annotation& annotation, DrawingStandard standard) {
     if (annotation.kind == AnnotationKind::Note || annotation.kind == AnnotationKind::Surface ||
-        annotation.kind == AnnotationKind::Balloon) {
+        annotation.kind == AnnotationKind::Balloon || annotation.kind == AnnotationKind::HoleTable) {
         return annotation.text;
     }
     const auto value = measuredValue(annotation);
@@ -661,12 +698,13 @@ const char* toString(ViewKind kind) {
         case ViewKind::Section: return "section";
         case ViewKind::Detail: return "detail";
         case ViewKind::Flat: return "flat";
+        case ViewKind::Auxiliary: return "auxiliary";
     }
     return "model";
 }
 
 std::optional<ViewKind> viewKindFrom(const std::string& name) {
-    for (const ViewKind kind : {ViewKind::Model, ViewKind::Section, ViewKind::Detail, ViewKind::Flat}) {
+    for (const ViewKind kind : {ViewKind::Model, ViewKind::Section, ViewKind::Detail, ViewKind::Flat, ViewKind::Auxiliary}) {
         if (name == toString(kind)) {
             return kind;
         }
