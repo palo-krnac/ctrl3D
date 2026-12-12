@@ -94,6 +94,11 @@ private:
     QLineEdit* m_drawingCompany = nullptr;
     QLineEdit* m_drawingAuthor = nullptr;
     QLineEdit* m_drawingTolerance = nullptr;
+    QDoubleSpinBox* m_drawingThick = nullptr;
+    QDoubleSpinBox* m_drawingThin = nullptr;
+    QDoubleSpinBox* m_drawingText = nullptr;
+    QComboBox* m_drawingDecimal = nullptr;
+    QComboBox* m_drawingArrows = nullptr;
 
     BindingRow m_rotate, m_pan, m_zoom;
     QDoubleSpinBox* m_rotateSpeed = nullptr;

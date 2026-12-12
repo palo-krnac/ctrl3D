@@ -48,6 +48,10 @@ struct DrawingStyle {
     double extensionGap = 1.0, extensionOver = 2.0;
     double textGap = 1.0;
     bool textAlongLine = true;
+    // How a dimension line ends: a filled arrowhead, an open one, an oblique stroke (building
+    // drawings), a dot.
+    enum class Arrow { Filled, Open, Stroke, Dot };
+    Arrow arrow = Arrow::Filled;
 };
 DrawingStyle styleOf(DrawingStandard standard);
 
@@ -88,8 +92,9 @@ using ViewId = int;
 
 // What a view shows: its model from a direction; a section through its parent's model along a
 // line drawn on the parent; a detail of the parent inside a circle drawn on it, larger; the flat
-// sheet of a sheet-metal part with its bend lines and a table of the bends.
-enum class ViewKind { Model, Section, Detail, Flat };
+// sheet of a sheet-metal part with its bend lines and a table of the bends; an auxiliary view of
+// the parent's model seen square to an edge drawn on the parent (a slanted face in its true size).
+enum class ViewKind { Model, Section, Detail, Flat, Auxiliary };
 const char* toString(ViewKind kind);
 std::optional<ViewKind> viewKindFrom(const std::string& name);
 
@@ -125,6 +130,13 @@ struct DrawingView {
     std::string letter;
     // A flat view: its bend lines numbered with a table of the bends beside it.
     bool bendTable = true;
+    // Where a long view is shortened: the stretch from 'from' to 'to' of its plane (along x, or
+    // along y when 'alongY') left out and the ends drawn closer, with break lines between.
+    struct Break {
+        bool alongY = false;
+        double from = 0.0, to = 0.0;
+    };
+    std::vector<Break> breaks;
 
     // A view seen beside its parent and kept in line with it.
     bool projected() const { return parent != 0 && kind == ViewKind::Model; }
@@ -149,6 +161,7 @@ enum class AnnotationKind {
     Note,        // text with a leader to points[0] (no points: no leader)
     Surface,     // the surface texture symbol (ISO 1302, ISO 21920-1) standing at 'place', its requirement in 'text'
     Balloon,     // an item number in a circle at 'place' with a leader to points[0] (ISO 6433)
+    HoleTable,   // the holes of the view tagged, and a table of where they are from points[0] and how big, at 'place'
 };
 // What a surface symbol asks of how the surface is made.
 enum class SurfaceProcess { Any, RemoveMaterial, KeepMaterial };
@@ -224,6 +237,12 @@ struct Sheet {
     Projection projection = Projection::FirstAngle;
     DrawingStandard standard = DrawingStandard::ISO;
     TitleBlock titleBlock;
+    // One's own choices over the standard's (0: the standard's): line widths, lettering, the
+    // decimal sign (1 a comma, 2 a point) and the ends of dimension lines (1 filled, 2 open,
+    // 3 an oblique stroke, 4 a dot).
+    double lineThick = 0.0, lineThin = 0.0, textHeight = 0.0;
+    int decimalSign = 0;
+    int arrowKind = 0;
     std::vector<DrawingView> views;
     std::vector<Annotation> annotations;
     // The parts list (ISO 7573) over the title block: the parts of the model of 'listView' (0: the
@@ -236,6 +255,10 @@ struct Sheet {
     // parent to above it (or back), a view from the left to the other side.
     void setProjection(Projection to);
     double scale() const { return scaleNumerator / scaleDenominator; }
+    // The standard's style with one's own choices over it.
+    DrawingStyle style() const;
+    // The standard numbers are written by (its decimal sign).
+    DrawingStandard numbers() const;
 };
 
 // The scales of ISO 5455 from 1:1000 to 50:1, in order.

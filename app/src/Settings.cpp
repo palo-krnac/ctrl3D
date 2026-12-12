@@ -57,6 +57,11 @@ Settings Settings::load() {
     settings.drawingCompany = store.value("drawing/company").toString();
     settings.drawingAuthor = store.value("drawing/author").toString();
     settings.drawingTolerance = store.value("drawing/tolerance").toString();
+    settings.drawingLineThick = store.value("drawing/lineThick", 0.0).toDouble();
+    settings.drawingLineThin = store.value("drawing/lineThin", 0.0).toDouble();
+    settings.drawingTextHeight = store.value("drawing/textHeight", 0.0).toDouble();
+    settings.drawingDecimal = std::clamp(store.value("drawing/decimal", 0).toInt(), 0, 2);
+    settings.drawingArrows = std::clamp(store.value("drawing/arrows", 0).toInt(), 0, 4);
 
     settings.rotate = loadBinding(store, "mouse/rotate", settings.rotate);
     settings.pan = loadBinding(store, "mouse/pan", settings.pan);
@@ -98,6 +103,11 @@ void Settings::save() const {
     store.setValue("drawing/company", drawingCompany);
     store.setValue("drawing/author", drawingAuthor);
     store.setValue("drawing/tolerance", drawingTolerance);
+    store.setValue("drawing/lineThick", drawingLineThick);
+    store.setValue("drawing/lineThin", drawingLineThin);
+    store.setValue("drawing/textHeight", drawingTextHeight);
+    store.setValue("drawing/decimal", drawingDecimal);
+    store.setValue("drawing/arrows", drawingArrows);
 
     saveBinding(store, "mouse/rotate", rotate);
     saveBinding(store, "mouse/pan", pan);

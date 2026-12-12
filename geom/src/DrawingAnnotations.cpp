@@ -67,10 +67,31 @@ public:
         push(std::move(item));
     }
 
-    // A filled arrowhead with its tip at 'tip', pointing along 'direction'.
+    // The end of a dimension line at 'tip', the line coming in along 'direction': an arrowhead
+    // (filled or open), an oblique stroke or a dot, as the sheet has it.
     void arrow(Vec tip, Vec direction) {
         const Vec d = unit(direction), n = normal(d);
         const Vec back = sub(tip, mul(d, m_style.arrowLength));
+        if (m_style.arrow == core::DrawingStyle::Arrow::Open) {
+            line(tip, add(back, mul(n, m_style.arrowHalfWidth * 1.2)));
+            line(tip, sub(back, mul(n, m_style.arrowHalfWidth * 1.2)));
+            return;
+        }
+        if (m_style.arrow == core::DrawingStyle::Arrow::Stroke) {
+            // 45 degrees across the line, as long as an arrowhead.
+            const Vec slant = unit(add(d, n));
+            const double half = m_style.arrowLength / 2.0;
+            Item item;
+            item.kind = Item::Kind::Line;
+            item.pen = Pen::Visible;
+            item.points = {sub(tip, mul(slant, half)), add(tip, mul(slant, half))};
+            push(std::move(item));
+            return;
+        }
+        if (m_style.arrow == core::DrawingStyle::Arrow::Dot) {
+            dot(tip, m_style.arrowLength / 4.0);
+            return;
+        }
         Item item;
         item.kind = Item::Kind::Polyline;
         item.pen = Pen::Thin;
@@ -487,6 +508,86 @@ void drawBalloon(Painter& paint, const core::DrawingStyle& style, const Annotati
     }
 }
 
+// The holes of a view tagged by size (A1, A2 ... for the smallest, B1 ... for the next) and a table
+// of where each lies from the origin and how big it is, for drilling or a CNC.
+void drawHoleTable(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame,
+                   const ProjectedView& view, core::DrawingStandard numbers, const std::array<std::string, 4>& captions) {
+    // The whole circles seen, the smallest round each middle (the hole, not its counterbore).
+    struct Hole {
+        core::Point2 centre;
+        double radius;
+    };
+    std::vector<Hole> holes;
+    for (const ProjectedEdge& edge : view.edges) {
+        if (!edge.round || edge.to - edge.from < 2.0 * kPi - 1e-6 || edge.kind != ProjectedEdge::Kind::Visible) {
+            continue;
+        }
+        const core::Point2 c{edge.centre[0], edge.centre[1]};
+        auto known = std::find_if(holes.begin(), holes.end(),
+                                  [&](const Hole& h) { return std::hypot(h.centre.x - c.x, h.centre.y - c.y) < 1e-6; });
+        if (known == holes.end()) {
+            holes.push_back({c, edge.radius});
+        } else {
+            known->radius = std::min(known->radius, edge.radius);
+        }
+    }
+    // Not the outline of a round part: the one circle round everything else.
+    if (holes.size() > 1) {
+        const auto biggest = std::max_element(holes.begin(), holes.end(), [](const Hole& x, const Hole& y) { return x.radius < y.radius; });
+        bool round = true;
+        for (const Hole& h : holes) {
+            round = round && (&h == &*biggest || std::hypot(h.centre.x - biggest->centre.x, h.centre.y - biggest->centre.y) + h.radius <
+                                                       biggest->radius);
+        }
+        if (round) {
+            holes.erase(biggest);
+        }
+    }
+    std::sort(holes.begin(), holes.end(), [](const Hole& x, const Hole& y) {
+        if (std::abs(x.radius - y.radius) > 1e-6) return x.radius < y.radius;
+        if (std::abs(x.centre.x - y.centre.x) > 1e-6) return x.centre.x < y.centre.x;
+        return x.centre.y < y.centre.y;
+    });
+    const core::Point2 origin = a.points.empty() ? core::Point2{view.box[0], view.box[1]} : a.points.front();
+    // The origin: a small circle.
+    paint.arc(frame.toPaper(origin), 1.5, 0.0, 2.0 * kPi);
+    const double h = style.textHeight;
+    std::vector<std::array<std::string, 4>> rows{{captions[0], captions[1], captions[2], captions[3]}};
+    char letter = 'A';
+    int number = 0;
+    for (std::size_t i = 0; i < holes.size(); ++i) {
+        if (i > 0 && std::abs(holes[i].radius - holes[i - 1].radius) > 1e-6) {
+            ++letter;
+            number = 0;
+        }
+        const std::string tag = std::string(1, letter) + std::to_string(++number);
+        const auto c = frame.toPaper(holes[i].centre);
+        const double r = holes[i].radius * frame.scale;
+        paint.text({c[0] + r * 0.72 + 0.8, c[1] + r * 0.72 + 0.8}, tag, h * 0.8, 0, 0, 0.0);
+        rows.push_back({tag, core::formatValue(holes[i].centre.x - origin.x, a.decimals, numbers),
+                        core::formatValue(holes[i].centre.y - origin.y, a.decimals, numbers),
+                        "\xE2\x8C\x80" + core::formatValue(2.0 * holes[i].radius, a.decimals, numbers)});
+    }
+    // The table, its top left corner at the place.
+    const Vec top = frame.toPaper(a.place);
+    const std::array<double, 5> columns{0.0, 14.0, 38.0, 62.0, 86.0};
+    const double row = 6.0;
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        const double y1 = top[1] - r * row, y0 = y1 - row;
+        for (const auto& edge : std::vector<std::array<Vec, 2>>{{Vec{top[0], y0}, Vec{top[0] + columns[4], y0}},
+                                                                {Vec{top[0], y1}, Vec{top[0] + columns[4], y1}}}) {
+            paint.line(edge[0], edge[1]);
+        }
+        for (int c = 0; c < 5; ++c) {
+            paint.line({top[0] + columns[c], y0}, {top[0] + columns[c], y1});
+        }
+        for (int c = 0; c < 4; ++c) {
+            paint.text({top[0] + (columns[c] + columns[c + 1]) / 2.0, (y0 + y1) / 2.0}, rows[r][c],
+                       r == 0 ? style.captionHeight * 1.3 : std::min(h, 3.0), 1, 1, 0.0);
+        }
+    }
+}
+
 }  // namespace
 
 void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
@@ -570,7 +671,7 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
         if ((linear && annotation.points.size() < 2) || (annotation.kind == AnnotationKind::Angle && annotation.points.size() < 4)) {
             continue;
         }
-        Painter paint(picture, annotation, style, sheet.standard);
+        Painter paint(picture, annotation, style, sheet.numbers());
         switch (annotation.kind) {
             case AnnotationKind::Horizontal:
             case AnnotationKind::Vertical:
@@ -593,6 +694,19 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
             case AnnotationKind::Balloon:
                 drawBalloon(paint, style, annotation, frame->second);
                 break;
+            case AnnotationKind::HoleTable: {
+                const auto projection = seen.find(annotation.view);
+                if (projection != seen.end() && projection->second != nullptr) {
+                    const auto caption = [&](const std::string& key) {
+                        const auto own = sheet.titleBlock.captions.find(key);
+                        return own != sheet.titleBlock.captions.end() && !own->second.empty() ? own->second
+                                                                                              : titleBlockCaptions().at(key);
+                    };
+                    drawHoleTable(paint, style, annotation, frame->second, *projection->second, sheet.numbers(),
+                                  {caption("holeTag"), caption("holeX"), caption("holeY"), caption("holeSize")});
+                }
+                break;
+            }
         }
         paint.finish();
     }

@@ -54,7 +54,14 @@ json drawingJson(const core::Drawing& drawing) {
             if (view.kind != core::ViewKind::Model) {
                 item["kind"] = core::toString(view.kind);
             }
-            if (view.kind == core::ViewKind::Section) {
+            if (!view.breaks.empty()) {
+                json breaks = json::array();
+                for (const auto& cut : view.breaks) {
+                    breaks.push_back({{"alongY", cut.alongY}, {"from", cut.from}, {"to", cut.to}});
+                }
+                item["breaks"] = std::move(breaks);
+            }
+            if (view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Auxiliary) {
                 item["cut"] = json::array({json::array({view.cut[0].x, view.cut[0].y}), json::array({view.cut[1].x, view.cut[1].y})});
                 item["flip"] = view.flip;
             }
@@ -119,6 +126,11 @@ json drawingJson(const core::Drawing& drawing) {
                      {"annotations", std::move(annotations)}};
         if (sheet.partsList) {
             item["partsList"] = {{"view", sheet.listView}};
+        }
+        if (sheet.lineThick > 0.0 || sheet.lineThin > 0.0 || sheet.textHeight > 0.0 || sheet.decimalSign != 0 ||
+            sheet.arrowKind != 0) {
+            item["style"] = {{"lineThick", sheet.lineThick}, {"lineThin", sheet.lineThin}, {"textHeight", sheet.textHeight},
+                             {"decimalSign", sheet.decimalSign}, {"arrows", sheet.arrowKind}};
         }
         if (sheet.format == core::SheetFormat::Custom) {
             item["size"] = json::array({sheet.customWidth, sheet.customHeight});
@@ -213,11 +225,29 @@ core::Drawing drawingFrom(const json& root) {
                 view.detailRadius = detail.value("radius", 0.0);
             }
             view.bendTable = entry.value("bendTable", true);
+            for (const json& cut : entry.value("breaks", json::array())) {
+                core::DrawingView::Break gap;
+                gap.alongY = cut.value("alongY", false);
+                gap.from = cut.value("from", 0.0);
+                gap.to = cut.value("to", 0.0);
+                if (gap.to > gap.from) {
+                    view.breaks.push_back(gap);
+                }
+            }
             view.letter = entry.value("letter", std::string());
-            if ((view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Detail) && view.parent == 0) {
+            if ((view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Detail ||
+                 view.kind == core::ViewKind::Auxiliary) && view.parent == 0) {
                 throw FormatError("a section or a detail has no view it is of");
             }
             sheet.views.push_back(std::move(view));
+        }
+        if (item.contains("style") && item.at("style").is_object()) {
+            const json& style = item.at("style");
+            sheet.lineThick = std::max(0.0, style.value("lineThick", 0.0));
+            sheet.lineThin = std::max(0.0, style.value("lineThin", 0.0));
+            sheet.textHeight = std::max(0.0, style.value("textHeight", 0.0));
+            sheet.decimalSign = std::clamp(style.value("decimalSign", 0), 0, 2);
+            sheet.arrowKind = std::clamp(style.value("arrows", 0), 0, 4);
         }
         if (item.contains("partsList") && item.at("partsList").is_object()) {
             sheet.partsList = true;
