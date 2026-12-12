@@ -119,7 +119,11 @@ enum class AnnotationKind {
     Radius,      // of a circle or an arc: 'centre' and 'radius'
     Diameter,
     Note,        // text with a leader to points[0] (no points: no leader)
+    Surface,     // the surface texture symbol (ISO 1302, ISO 21920-1) standing at 'place', its requirement in 'text'
+    Balloon,     // an item number in a circle at 'place' with a leader to points[0] (ISO 6433)
 };
+// What a surface symbol asks of how the surface is made.
+enum class SurfaceProcess { Any, RemoveMaterial, KeepMaterial };
 const char* toString(AnnotationKind kind);
 std::optional<AnnotationKind> annotationKindFrom(const std::string& name);
 
@@ -153,6 +157,7 @@ struct Annotation {
     double upper = 0.0, lower = 0.0;  // Symmetric uses 'upper'; Deviation both (lower as signed)
     std::string fit;                  // "H7", "g6", "H7/g6"
     int decimals = -1;                // -1: as many as the value needs, at most two
+    SurfaceProcess process = SurfaceProcess::RemoveMaterial;  // a surface symbol's
 };
 
 // The measured value of a dimension: mm, or degrees for an angle; nullopt for a note or when its
@@ -167,6 +172,10 @@ std::string formatDeviation(double value, DrawingStandard standard);
 // The two rays of an angle dimension, from where its lines meet towards the sector its place lies
 // in, and that point. nullopt when the lines are parallel.
 std::optional<std::array<Point2, 2>> angleRays(const Annotation& annotation, Point2* vertex = nullptr);
+
+struct Sheet;
+// The number a new balloon on a sheet gets: one past the highest there.
+int nextBalloonNumber(const Sheet& sheet);
 
 // The fields of the title block, by key: title, number, material, mass, drawnBy, checkedBy,
 // approvedBy, date, company, revision, tolerance, surface. Empty material and mass are filled in
@@ -189,6 +198,10 @@ struct Sheet {
     TitleBlock titleBlock;
     std::vector<DrawingView> views;
     std::vector<Annotation> annotations;
+    // The parts list (ISO 7573) over the title block: the parts of the model of 'listView' (0: the
+    // first view's), numbered from the bottom up.
+    bool partsList = false;
+    ViewId listView = 0;
 
     std::array<double, 2> size() const { return sheetSize(format, landscape, customWidth, customHeight); }
     // Changes the projection keeping what each view shows: a view from above moves from below its

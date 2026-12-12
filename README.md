@@ -242,7 +242,9 @@ Výkres je samostatný dokument (`*.ctrl3ddrw`) s jedným alebo viacerými lista
 
 Kóty idú podľa normy listu: ISO, DIN, STN a JIS píšu hodnotu nad kótovaciu čiaru a otočenú s ňou, ISO/DIN/STN s desatinnou čiarkou, šípky plné 30° dlhé 3 mm, pomocné čiary s medzerou 1 mm a presahom 2 mm; ASME píše hodnotu vodorovne v prerušení čiary, s desatinnou bodkou, šípky 3 : 1 a pomocné čiary s medzerou 1,5 mm a presahom 3 mm. Keď je medzi šípkami málo miesta, idú šípky zvonka. V DXF sú kóty na vrstve DIMENSIONS, šípky ako SOLID a ⌀, ° a ± ako %%c, %%d a %%p.
 
-Výkresy sa dajú ovládať aj cez MCP (`new_drawing`, `add_drawing_view`, `add_projected_view`, `set_drawing_view`, `remove_drawing_view`, `set_sheet`, `add_sheet`, `remove_sheet`, `get_drawing`, `export_drawing`, `get_view_geometry`, `add_dimension`, `add_note`, `set_annotation`, `remove_annotation`, `auto_dimension`). Rezy, detaily a rozvin plechu na výkrese prídu v ďalších krokoch.
+**Drsnosť, pozície a kusovník.** Značka drsnosti (ISO 1302 / ISO 21920-1) sa postaví kliknutím na hranu plochy; požiadavka (napríklad „Ra 3,2“) sa napíše nad ňu a vo vlastnostiach sa vyberie spôsob: ľubovoľný, s úberom materiálu (vodorovná čiarka) alebo bez úberu (krúžok). **Pozícia** (ISO 6433) je číslo v krúžku s odkazovou čiarou zakončenou bodkou na diele; čísluje sa sama, vo vlastnostiach sa dá zmeniť a ukáže, ktorý diel kusovníka to je. **Kusovník** (ISO 7573) sa zapne na liste (karta Výkres › Kusovník alebo vlastnosti listu) a stojí nad popisovým poľom: pozícia, počet kusov, názov, súbor a materiál každého dielu zostavy, rovnaké diely spočítané, číslované zdola nahor; pri samotnom diele má jeden riadok.
+
+Výkresy sa dajú ovládať aj cez MCP (`new_drawing`, `add_drawing_view`, `add_projected_view`, `set_drawing_view`, `remove_drawing_view`, `set_sheet`, `add_sheet`, `remove_sheet`, `get_drawing`, `export_drawing`, `get_view_geometry`, `add_dimension`, `add_note`, `set_annotation`, `remove_annotation`, `auto_dimension`, `add_symbol`; kusovník cez `set_sheet` s `parts_list`). Rezy, detaily a rozvin plechu na výkrese prídu v ďalších krokoch.
 
 ## Fotorealistický render
 

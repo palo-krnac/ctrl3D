@@ -388,6 +388,8 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::Radius: return "radius";
         case AnnotationKind::Diameter: return "diameter";
         case AnnotationKind::Note: return "note";
+        case AnnotationKind::Surface: return "surface";
+        case AnnotationKind::Balloon: return "balloon";
     }
     return "aligned";
 }
@@ -395,7 +397,8 @@ const char* toString(AnnotationKind kind) {
 std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
     for (const AnnotationKind kind :
          {AnnotationKind::Horizontal, AnnotationKind::Vertical, AnnotationKind::Aligned, AnnotationKind::Angle,
-          AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note}) {
+          AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
+          AnnotationKind::Balloon}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -496,6 +499,8 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::Diameter:
             return annotation.radius > 1e-9 ? std::optional<double>(2.0 * annotation.radius) : std::nullopt;
         case AnnotationKind::Note:
+        case AnnotationKind::Surface:
+        case AnnotationKind::Balloon:
             break;
     }
     return std::nullopt;
@@ -544,7 +549,8 @@ std::string formatDeviation(double value, DrawingStandard standard) {
 }
 
 std::string dimensionText(const Annotation& annotation, DrawingStandard standard) {
-    if (annotation.kind == AnnotationKind::Note) {
+    if (annotation.kind == AnnotationKind::Note || annotation.kind == AnnotationKind::Surface ||
+        annotation.kind == AnnotationKind::Balloon) {
         return annotation.text;
     }
     const auto value = measuredValue(annotation);
@@ -582,6 +588,19 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
             break;
     }
     return text;
+}
+
+int nextBalloonNumber(const Sheet& sheet) {
+    int highest = 0;
+    for (const Annotation& annotation : sheet.annotations) {
+        if (annotation.kind == AnnotationKind::Balloon) {
+            try {
+                highest = std::max(highest, std::stoi(annotation.text));
+            } catch (...) {
+            }
+        }
+    }
+    return highest + 1;
 }
 
 const Annotation* Drawing::findAnnotation(AnnotationId id) const {

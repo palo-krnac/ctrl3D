@@ -414,3 +414,67 @@ TEST_CASE("Dimensions are drawn with filled arrowheads and found by their box") 
     CHECK(dxf.find("SOLID") != std::string::npos);
     CHECK(dxf.find("DIMENSIONS") != std::string::npos);
 }
+
+TEST_CASE("Surface symbols, balloons and the parts list are kept and drawn") {
+    using ctrl3d::geom::DrawingItem;
+    Drawing drawing;
+    DrawingView front;
+    front.id = drawing.nextViewId++;
+    front.source = "part.ctrl3d";
+    drawing.sheets.front().views.push_back(front);
+    drawing.sheets.front().partsList = true;
+    drawing.sheets.front().listView = front.id;
+    Annotation surface;
+    surface.id = drawing.nextAnnotationId++;
+    surface.view = front.id;
+    surface.kind = AnnotationKind::Surface;
+    surface.text = "Ra 1,6";
+    surface.process = SurfaceProcess::KeepMaterial;
+    surface.place = {5.0, 5.0};
+    drawing.sheets.front().annotations.push_back(surface);
+    Annotation balloon;
+    balloon.id = drawing.nextAnnotationId++;
+    balloon.view = front.id;
+    balloon.kind = AnnotationKind::Balloon;
+    balloon.text = "4";
+    balloon.points = {{0.0, 0.0}};
+    balloon.place = {30.0, 30.0};
+    drawing.sheets.front().annotations.push_back(balloon);
+    CHECK(nextBalloonNumber(drawing.sheets.front()) == 5);
+    CHECK(dimensionText(surface, DrawingStandard::ISO) == "Ra 1,6");
+
+    Document document(DocumentType::Drawing, "Symbols");
+    document.setDrawing(drawing);
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_symbols.ctrl3ddrw").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(document, path, error));
+    Document loaded;
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    std::filesystem::remove(path);
+    const Drawing& back = loaded.drawing();
+    CHECK(back.sheets.front().partsList);
+    CHECK(back.sheets.front().listView == front.id);
+    CHECK(back.findAnnotation(surface.id)->process == SurfaceProcess::KeepMaterial);
+    CHECK(back.findAnnotation(balloon.id)->kind == AnnotationKind::Balloon);
+
+    ctrl3d::geom::SheetPicture picture;
+    picture.width = 420.0;
+    picture.height = 297.0;
+    picture.style = styleOf(DrawingStandard::ISO);
+    picture.frames[front.id] = ctrl3d::geom::ViewFrame{0.0, 0.0, 1.0, {200.0, 150.0}};
+    ctrl3d::geom::drawAnnotations(picture, drawing.sheets.front(), {});
+    int circles = 0, dots = 0;
+    bool requirement = false, number = false;
+    for (const DrawingItem& item : picture.items) {
+        circles += item.kind == DrawingItem::Kind::Circle ? 1 : 0;
+        dots += item.filled ? 1 : 0;
+        requirement = requirement || (item.kind == DrawingItem::Kind::Text && item.text == "Ra 1,6");
+        number = number || (item.kind == DrawingItem::Kind::Text && item.text == "4");
+    }
+    CHECK(circles == 2);  // the circle of "material not removed" and the balloon
+    CHECK(dots == 1);
+    CHECK(requirement);
+    CHECK(number);
+    CHECK(picture.annotations.count(surface.id) == 1);
+    CHECK(picture.annotations.count(balloon.id) == 1);
+}

@@ -2796,6 +2796,18 @@ struct Server::Impl {
         return item;
     }
 
+    json partsJson(const core::Drawing& drawing, const core::Sheet& sheet) {
+        if (!sheet.partsList || sheet.views.empty()) {
+            return nullptr;
+        }
+        const core::DrawingView* listed = drawing.findView(sheet.listView);
+        json rows = json::array();
+        for (const geom::PartsRow& row : drawingBuilder.partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()))) {
+            rows.push_back({{"item", row.item}, {"name", row.name}, {"file", row.file}, {"material", row.material}, {"quantity", row.quantity}});
+        }
+        return rows;
+    }
+
     json drawingJson() {
         const core::Drawing& drawing = document.drawing();
         json sheets = json::array();
@@ -2843,6 +2855,7 @@ struct Server::Impl {
                               {"titleBlock", fields},
                               {"views", views},
                               {"annotations", annotations},
+                              {"partsList", partsJson(drawing, sheet)},
                               {"lines", lines},
                               {"warnings", picture.warnings}});
         }
@@ -2935,7 +2948,16 @@ struct Server::Impl {
             !(annotation.radius > 0.0)) {
             throw ParamError("a radius or a diameter takes 'centre' and 'radius' of the circle");
         }
-        if (annotation.kind != core::AnnotationKind::Note && !core::measuredValue(annotation)) {
+        if (args.contains("process")) {
+            const std::string process = args["process"].is_string() ? args["process"].get<std::string>() : std::string();
+            if (process == "any") annotation.process = core::SurfaceProcess::Any;
+            else if (process == "remove") annotation.process = core::SurfaceProcess::RemoveMaterial;
+            else if (process == "keep") annotation.process = core::SurfaceProcess::KeepMaterial;
+            else throw ParamError("'process' is any, remove or keep");
+        }
+        const bool symbol = annotation.kind == core::AnnotationKind::Note || annotation.kind == core::AnnotationKind::Surface ||
+                            annotation.kind == core::AnnotationKind::Balloon;
+        if (!symbol && !core::measuredValue(annotation)) {
             throw ParamError("the points give no value: two at the same place, or two lines that are parallel");
         }
     }
@@ -2958,6 +2980,12 @@ struct Server::Impl {
         }
         if (args.contains("landscape")) {
             sheet.landscape = args["landscape"].get<bool>();
+        }
+        if (args.contains("parts_list")) {
+            sheet.partsList = args["parts_list"].get<bool>();
+        }
+        if (args.contains("parts_list_view")) {
+            sheet.listView = args["parts_list_view"].get<int>();
         }
         if (args.contains("width") || args.contains("height")) {
             sheet.format = core::SheetFormat::Custom;
@@ -3048,6 +3076,8 @@ struct Server::Impl {
         const json sheetProperties = {
             {"format", {{"type", "string"}, {"description", "A4, A3, A2, A1, A0 or Custom (with width and height)"}}},
             {"landscape", {{"type", "boolean"}}},
+            {"parts_list", {{"type", "boolean"}, {"description", "a parts list over the title block"}}},
+            {"parts_list_view", {{"type", "integer"}, {"description", "whose model it lists; the first view's by default"}}},
             {"width", {{"type", "number"}}},
             {"height", {{"type", "number"}}},
             {"standard", {{"type", "string"}, {"description", "ISO, ASME, DIN, STN or JIS: line widths, lettering, frame"}}},
@@ -3405,6 +3435,49 @@ struct Server::Impl {
                     applyAnnotationArgs(changed, args, viewFrame(drawing, changed.view));
                     *annotation = changed;
                     return commitDrawing(std::move(drawing), "Change dimension");
+                });
+            add("add_symbol",
+                "Adds a surface texture symbol (ISO 1302: 'text' its requirement, e.g. \"Ra 3,2\"; 'process' any, "
+                "remove or keep material) standing at 'place', or a balloon (ISO 6433: 'text' the item number of the "
+                "parts list; the next free number when not given) at 'place' with a leader to 'at'. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon"}}}},
+                              {"text", {{"type", "string"}}},
+                              {"process", {{"type", "string"}, {"enum", {"any", "remove", "keep"}}}},
+                              {"at", {{"type", "array"}}},
+                              {"place", {{"type", "array"}}},
+                              {"paper", {{"type", "boolean"}}}},
+                             {"view", "kind", "place"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    core::Annotation symbol;
+                    symbol.view = viewId;
+                    const std::string kind = args["kind"].get<std::string>();
+                    if (kind != "surface" && kind != "balloon") {
+                        throw ParamError("'kind' is surface or balloon");
+                    }
+                    symbol.kind = kind == "surface" ? core::AnnotationKind::Surface : core::AnnotationKind::Balloon;
+                    json rest = args;
+                    rest.erase("kind");
+                    rest.erase("at");
+                    applyAnnotationArgs(symbol, rest, frame);
+                    if (args.contains("at")) {
+                        symbol.points = {annotationPoint(args["at"], frame, args.value("paper", false), "at")};
+                    }
+                    if (symbol.kind == core::AnnotationKind::Balloon && symbol.text.empty()) {
+                        symbol.text = std::to_string(core::nextBalloonNumber(drawing.sheets[*sheet]));
+                    }
+                    symbol.id = drawing.nextAnnotationId++;
+                    drawing.sheets[*sheet].annotations.push_back(symbol);
+                    json answer = commitDrawing(std::move(drawing), "Add symbol");
+                    answer["added"] = symbol.id;
+                    return answer;
                 });
             add("remove_annotation", "Removes a dimension or a note. Undoable.",
                 objectSchema({{"id", {{"type", "integer"}}}}, {"id"}), [this](const json& args) {
