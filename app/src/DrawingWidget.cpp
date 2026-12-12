@@ -42,7 +42,7 @@ DrawingWidget::DrawingWidget(QWidget* parent) : QWidget(parent) {
     m_sheets->setExpanding(false);
     m_sheets->setDrawBase(false);
     connect(m_sheets, &QTabBar::tabBarClicked, this, [this](int index) {
-        if (index == m_sheets->count() - 1) {
+        if (m_canAdd && index == m_sheets->count() - 1) {
             emit addSheetRequested();
         } else if (index >= 0) {
             emit sheetChosen(index);
@@ -69,7 +69,8 @@ void DrawingWidget::setSheet(const ctrl3d::geom::SheetPicture& picture, const ct
     update();
 }
 
-void DrawingWidget::setSheetNames(const QStringList& names, int current) {
+void DrawingWidget::setSheetNames(const QStringList& names, int current, bool canAdd) {
+    m_canAdd = canAdd;
     const QSignalBlocker block(m_sheets);
     while (m_sheets->count() > 0) {
         m_sheets->removeTab(0);
@@ -77,8 +78,10 @@ void DrawingWidget::setSheetNames(const QStringList& names, int current) {
     for (const QString& name : names) {
         m_sheets->addTab(name);
     }
-    m_sheets->addTab(QStringLiteral("+"));
-    m_sheets->setTabToolTip(m_sheets->count() - 1, tr("Add a sheet"));
+    if (canAdd) {
+        m_sheets->addTab(QStringLiteral("+"));
+        m_sheets->setTabToolTip(m_sheets->count() - 1, tr("Add a sheet"));
+    }
     m_sheets->setCurrentIndex(std::clamp(current, 0, static_cast<int>(names.size()) - 1));
     m_sheets->adjustSize();
     m_sheets->move(4, height() - m_sheets->height());

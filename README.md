@@ -213,6 +213,14 @@ Otvory zopakované poľom alebo zrkadlením sa prenesú tiež, každá kópia na
 
 Obmedzenia: otvor, ktorý zasahuje do ohybu alebo prechádza plochou šikmo (aj stenou naklonenou nad platňu), program berie z rozvinutia samotného telesa (rozvin aj vtedy leží tam, kde bola nakreslená platňa, takže výrez nakreslený na ňom je v ohnutom diele na tom istom mieste); keď sa teleso rozvinúť nedá, oznámi počet vynechaných výrezov. **Výrez idúci plechom šikmo** (rezaný v ohnutom diele pod uhlom k plechu, aj cez ohyb) má na hornej a dolnej strane plechu obrys na inom mieste. V rozvine je nakreslený tak ďaleko, ako siaha na oboch stranách spolu: lúč kolmý na plech tak otvor uvoľní v celej hrúbke a šikmý bok sa prípadne dorobí po ohnutí. Zahĺbenie pre skrutku sa takto neberie – v rozvine je diera s priemerom otvoru. Časť telesa, ktorá nie je plech (výstupok vedľa plechu), v rozvine nie je a program to povie. Pri rozvinutí telesa (aj dielu zo STEP) sa plech, o ktorý sa iný kus len opiera (koniec lemu o stenu, jazýček za susednou stenou), berie celý. Ďalšie lemy na hranách sa zatiaľ pridať nedajú.
 
+### Rozmiestnenie na tabuli (laser, plazma, vodný lúč)
+
+Plechy › **Rozmiestnenie** uloží rozvinuté diely na tabule plechu čo najtesnejšie. Do zoznamu sa pridajú diely (otvorený diel je v ňom hneď) s počtom kusov a s tým, či sa smú otáčať a prevracať; tabule na sklade (3000 × 1500, 2500 × 1250, 2000 × 1000, 4000 × 2000, 6000 × 2000 alebo vlastný rozmer) s počtom kusov, používané v danom poradí; stroj (laser, plazma, vodný lúč, vlastné) nastaví medzeru medzi dielmi a okraj tabule, otáčať sa dá vôbec, o 180°, po 90°, 45°, 15° alebo 5°.
+
+Diely sa ukladajú v skutočnom tvare, nie ako obdĺžniky: menšie diely idú aj do otvorov veľkých (konzola do okna rámu), medzera sa dodrží všade. Tabule sa plnia zľava, takže zvyšok poslednej tabule zostane vpravo v jednom kuse; program skúša viac poradí dielov po zadaný čas a vyberie to, ktoré potrebuje najmenej tabúľ a z poslednej najmenej. Výsledok ukáže každú tabuľu s využitím, dĺžku a využitie použitej časti poslednej tabule, rozmer zvyšku, dĺžku rezu, počet prepalov a hrúbku a materiál; diely z rôznych hrúbok alebo materiálov ohlási. Diely, ktoré sa nezmestia na žiadnu tabuľu, vypíše.
+
+**Výstup:** DXF pre stroj, jeden súbor na tabuľu: obrysy a otvory na vrstve CUT, ohyby na BEND (s popisom smeru a uhla), tabuľa na vrstve SHEET (nereže sa) a názvy dielov na LABEL; a PDF s nákresom každej tabule. Cez MCP `nest_parts`.
+
 ## Zvárance
 
 Karta **Zvárance** robí zvárané rámy z tyčového materiálu.

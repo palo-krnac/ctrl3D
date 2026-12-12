@@ -14,6 +14,7 @@ add_executable(ctrl3d_tests
   test_collision.cpp
   test_document.cpp
   test_drawing.cpp
+  test_nesting.cpp
   test_follow.cpp
   test_freecad.cpp
   test_history.cpp

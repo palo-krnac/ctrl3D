@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/icons">
     <file alias="file-plus.svg">icons/file-plus.svg</file>
+    <file alias="nesting.svg">icons/nesting.svg</file>
     <file alias="surface-finish.svg">icons/surface-finish.svg</file>
     <file alias="balloon.svg">icons/balloon.svg</file>
     <file alias="parts-list.svg">icons/parts-list.svg</file>

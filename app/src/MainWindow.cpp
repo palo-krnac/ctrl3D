@@ -72,6 +72,7 @@
 
 #include "Icons.h"
 #include "DrawingWidget.h"
+#include "NestDialog.h"
 #include <QStackedWidget>
 #include "Theme.h"
 
@@ -695,6 +696,21 @@ QWidget* MainWindow::buildRibbon() {
                                     tr("Saves the flat sheet with its bend lines as a DXF file for cutting"));
     connect(m_dxfAction, &QAction::triggered, this, &MainWindow::exportFlatPattern);
     sheetMetal->addAction(m_dxfAction);
+    QAction* nesting = makeAction("nesting", "nesting", tr("Nesting"),
+                                  tr("Lays the flat sheets of parts out on stock sheets for a laser or plasma, as "
+                                     "close as they go, and writes DXF files for the machine"));
+    connect(nesting, &QAction::triggered, this, [this] {
+        NestDialog dialog(*m_kernel, this);
+        // The open part, when it is a saved sheet: in the list already.
+        if (m_document.type() == DocumentType::Part && !m_filePath.isEmpty() && flatSheet()) {
+            if (m_document.modified() && !saveDocument()) {
+                return;
+            }
+            dialog.addPart(m_filePath);
+        }
+        dialog.exec();
+    });
+    sheetMetal->addAction(nesting);
 
     QToolBar* weldments = addRibbonTab(tr("Weldments"));
     QAction* memberAction = makeAction("structural-member", "structural-member", tr("Structural Member"),

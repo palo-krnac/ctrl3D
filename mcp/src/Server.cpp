@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
+#include <fstream>
 #include <array>
 #include <functional>
 #include <istream>
@@ -21,6 +22,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/DrawingModel.h"
+#include "ctrl3d/geom/Nesting.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
@@ -3516,6 +3518,139 @@ struct Server::Impl {
                     return answer;
                 });
         }
+        add("nest_parts",
+            "Nests the flat sheets of sheet-metal parts on stock sheets for a laser, plasma or water jet: true shapes, "
+            "turned as allowed, 'gap' between parts and 'margin' to the edge, small parts in the holes of big ones, as "
+            "few sheets as can be with the last one used from its left end. Writes one DXF a sheet (outlines on CUT, "
+            "bend lines on BEND, the stock on SHEET, names on LABEL) as <output>_1.dxf, ... and with 'report' a PDF "
+            "of every sheet. Answers how much of each sheet is used, the cut length and the pierces.",
+            objectSchema({{"parts", {{"type", "array"}, {"description", "[{path, quantity, rotate (true), mirror (false), name}]"}}},
+                          {"sheets", {{"type", "array"}, {"description", "[{width, height, count (0: as many as needed), name}]; 3000 x 1500 by default"}}},
+                          {"gap", {{"type", "number"}, {"description", "mm between parts; 5 by default"}}},
+                          {"margin", {{"type", "number"}, {"description", "mm to the sheet's edge; 10 by default"}}},
+                          {"turns", {{"type", "integer"}, {"description", "1 as drawn, 2 also upside down, 4 every quarter turn (default), 8, 24, 72"}}},
+                          {"seconds", {{"type", "number"}, {"description", "time to look for a better order; 2 by default"}}},
+                          {"output", {{"type", "string"}, {"description", "path the DXF files are named from, without .dxf"}}},
+                          {"report", {{"type", "string"}, {"description", "a .pdf to draw the sheets into"}}},
+                          {"labels", {{"type", "boolean"}, {"description", "part names in the DXF; true by default"}}}},
+                         {"parts"}),
+            [this](const json& args) {
+                if (!args["parts"].is_array() || args["parts"].empty()) {
+                    throw ParamError("'parts' is a list of {path, quantity}");
+                }
+                std::vector<core::NestPart> parts;
+                json warnings = json::array();
+                double thickness = 0.0;
+                std::string material;
+                for (const json& entry : args["parts"]) {
+                    if (!entry.is_object() || !entry.contains("path") || !entry["path"].is_string()) {
+                        throw ParamError("each part has a 'path'");
+                    }
+                    const std::string path = entry["path"].get<std::string>();
+                    Document loaded;
+                    std::string error;
+                    if (!io::load(path, loaded, error)) {
+                        throw ToolError("cannot read " + path + ": " + error);
+                    }
+                    std::string name = entry.value("name", std::string());
+                    if (name.empty()) {
+                        const std::filesystem::path file(std::u8string(path.begin(), path.end()));
+                        const std::u8string stem = file.stem().u8string();
+                        name = std::string(stem.begin(), stem.end());
+                    }
+                    geom::NestSource source = geom::nestSourceOf(*kernel, loaded, name);
+                    if (!source.error.empty()) {
+                        throw ToolError(name + ": " + source.error);
+                    }
+                    source.part.quantity = std::max(0, entry.value("quantity", 1));
+                    source.part.rotate = entry.value("rotate", true);
+                    source.part.mirror = entry.value("mirror", false);
+                    if (source.thickness > 0.0) {
+                        if (thickness > 0.0 && std::abs(source.thickness - thickness) > 1e-6) {
+                            warnings.push_back(name + " is " + std::to_string(source.thickness) + " mm thick, the first part " +
+                                               std::to_string(thickness) + " mm: one stock sheet cannot have both");
+                        }
+                        thickness = thickness > 0.0 ? thickness : source.thickness;
+                    }
+                    if (!source.material.empty()) {
+                        if (!material.empty() && source.material != material) {
+                            warnings.push_back(name + " is of " + source.material + ", the first part of " + material);
+                        }
+                        material = material.empty() ? source.material : material;
+                    }
+                    parts.push_back(std::move(source.part));
+                }
+                std::vector<core::NestStock> stock;
+                for (const json& entry : args.value("sheets", json::array())) {
+                    core::NestStock kind;
+                    kind.width = entry.value("width", 3000.0);
+                    kind.height = entry.value("height", 1500.0);
+                    kind.count = std::max(0, entry.value("count", 0));
+                    kind.name = entry.value("name", std::to_string(static_cast<int>(kind.width)) + " x " +
+                                                        std::to_string(static_cast<int>(kind.height)));
+                    if (!(kind.width > 0.0) || !(kind.height > 0.0)) {
+                        throw ParamError("a sheet has a width and a height");
+                    }
+                    stock.push_back(kind);
+                }
+                if (stock.empty()) {
+                    stock.push_back({"3000 x 1500", 3000.0, 1500.0, 0});
+                }
+                core::NestSettings settings;
+                settings.gap = std::max(0.0, args.value("gap", settings.gap));
+                settings.margin = std::max(0.0, args.value("margin", settings.margin));
+                settings.turns = std::clamp(args.value("turns", settings.turns), 1, 360);
+                settings.seconds = std::clamp(args.value("seconds", settings.seconds), 0.0, 120.0);
+                const core::NestResult result = core::nest(parts, stock, settings);
+                json sheets = json::array();
+                const std::string output = args.value("output", std::string());
+                std::vector<geom::SheetPicture> pictures;
+                for (std::size_t i = 0; i < result.sheets.size(); ++i) {
+                    const core::NestedSheet& sheet = result.sheets[i];
+                    json item = {{"sheet", i + 1},
+                                 {"stock", stock[sheet.stock].name},
+                                 {"size", {stock[sheet.stock].width, stock[sheet.stock].height}},
+                                 {"parts", sheet.placements.size()},
+                                 {"utilisation", sheet.utilisation},
+                                 {"usedLength", sheet.usedLength},
+                                 {"utilisationOfUsed", sheet.usedLength > 0.0 ? sheet.partArea / (sheet.usedLength * stock[sheet.stock].height) : 0.0},
+                                 {"remnant", {stock[sheet.stock].width - sheet.usedLength, stock[sheet.stock].height}}};
+                    if (!output.empty()) {
+                        const std::string path = output + "_" + std::to_string(i + 1) + ".dxf";
+                        std::ofstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+                        file << io::nestedDxfText(parts, sheet, stock[sheet.stock], args.value("labels", true));
+                        if (!file) {
+                            throw ToolError("cannot write " + path);
+                        }
+                        item["file"] = path;
+                    }
+                    char caption[160];
+                    std::snprintf(caption, sizeof caption, "%zu / %zu   %s   %zu parts   %.1f %%", i + 1, result.sheets.size(),
+                                  stock[sheet.stock].name.c_str(), sheet.placements.size(), sheet.utilisation * 100.0);
+                    pictures.push_back(geom::nestedSheetPicture(parts, result, i, stock, caption));
+                    sheets.push_back(std::move(item));
+                }
+                json answer = {{"sheets", sheets},
+                               {"utilisation", result.utilisation},
+                               {"cutLength", result.cutLength},
+                               {"pierces", result.pierces},
+                               {"warnings", warnings}};
+                if (thickness > 0.0) answer["thickness"] = thickness;
+                if (!material.empty()) answer["material"] = material;
+                json left = json::object();
+                for (const std::size_t part : result.unplaced) {
+                    left[parts[part].name] = left.value(parts[part].name, 0) + 1;
+                }
+                answer["unplaced"] = left;
+                if (args.contains("report") && !pictures.empty()) {
+                    std::string error;
+                    if (!geom::writeDrawing(pictures, args["report"].get<std::string>(), error)) {
+                        throw ToolError("cannot write the report: " + error);
+                    }
+                    answer["report"] = args["report"];
+                }
+                return answer;
+            });
         add("export_drawing",
             "Writes the open drawing: .pdf (every sheet, one page each, or the one given), .dxf or .svg (one sheet, the "
             "first unless given). Vector files at the sheet's real size in mm.",
