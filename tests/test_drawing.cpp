@@ -1,0 +1,238 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <string>
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/Drawing.h"
+#include "ctrl3d/core/History.h"
+#include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/DrawingModel.h"
+#include "ctrl3d/io/DocumentFile.h"
+
+using namespace ctrl3d::core;
+using Catch::Approx;
+
+namespace {
+
+double dot(const Vec3d& a, const Vec3d& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+bool same(const Vec3d& a, const Vec3d& b) {
+    return std::abs(a[0] - b[0]) < 1e-9 && std::abs(a[1] - b[1]) < 1e-9 && std::abs(a[2] - b[2]) < 1e-9;
+}
+
+}  // namespace
+
+TEST_CASE("Sheets have the paper sizes of ISO 216") {
+    CHECK(sheetSize(SheetFormat::A4, false) == std::array<double, 2>{210.0, 297.0});
+    CHECK(sheetSize(SheetFormat::A3, true) == std::array<double, 2>{420.0, 297.0});
+    CHECK(sheetSize(SheetFormat::A0, true) == std::array<double, 2>{1189.0, 841.0});
+    CHECK(sheetSize(SheetFormat::Custom, true, 500.0, 250.0) == std::array<double, 2>{500.0, 250.0});
+    for (const SheetFormat format : {SheetFormat::A4, SheetFormat::A3, SheetFormat::A2, SheetFormat::A1, SheetFormat::A0}) {
+        CHECK(sheetFormatFrom(toString(format)) == format);
+    }
+}
+
+TEST_CASE("Named views look the way the 3D window does") {
+    const auto front = namedOrientation("front");
+    REQUIRE(front);
+    CHECK(same(front->up(), {0, 1, 0}));
+    // From above: x to the right, the front of the model at the bottom of the paper.
+    CHECK(same(namedOrientation("top")->up(), {0, 0, -1}));
+    CHECK(same(namedOrientation("right")->up(), {0, 1, 0}));
+    CHECK(same(namedOrientation("right")->right, {0, 0, -1}));
+    for (const char* name : {"front", "back", "top", "bottom", "left", "right", "isometric", "dimetric", "trimetric"}) {
+        const auto orientation = namedOrientation(name);
+        REQUIRE(orientation);
+        CAPTURE(name);
+        CHECK(std::abs(dot(orientation->eye, orientation->right)) < 1e-3);
+        CHECK(orientationName(*orientation) == name);
+    }
+    CHECK_FALSE(namedOrientation("sideways"));
+}
+
+TEST_CASE("Projected views follow first and third angle") {
+    const ViewOrientation front = *namedOrientation("front");
+    // First angle: the view from above lies below, the view from the left lies on the right.
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Below, Projection::FirstAngle)) == "top");
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Right, Projection::FirstAngle)) == "left");
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Above, Projection::FirstAngle)) == "bottom");
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Left, Projection::FirstAngle)) == "right");
+    // Third angle: what lies on a side is what is seen from it.
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Above, Projection::ThirdAngle)) == "top");
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Right, Projection::ThirdAngle)) == "right");
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Below, Projection::ThirdAngle)) == "bottom");
+    CHECK(orientationName(projectedOrientation(front, ViewSide::Left, Projection::ThirdAngle)) == "left");
+    // Twice round the same way comes to the back.
+    const ViewOrientation side = projectedOrientation(front, ViewSide::Right, Projection::ThirdAngle);
+    CHECK(orientationName(projectedOrientation(side, ViewSide::Right, Projection::ThirdAngle)) == "back");
+}
+
+TEST_CASE("A projected view keeps in line with its parent and what it shows when the projection changes") {
+    Drawing drawing;
+    DrawingView front;
+    front.id = 1;
+    front.source = "/models/part.ctrl3d";
+    front.position = {100.0, 200.0};
+    DrawingView top;
+    top.id = 2;
+    top.parent = 1;
+    top.side = ViewSide::Below;
+    top.offset = 80.0;
+    drawing.sheets.front().views = {front, top};
+    drawing.sheets.front().scaleNumerator = 1.0;
+    drawing.sheets.front().scaleDenominator = 2.0;
+    const DrawingView& below = drawing.sheets.front().views[1];
+    CHECK(drawing.viewPosition(below).x == Approx(100.0));
+    CHECK(drawing.viewPosition(below).y == Approx(120.0));
+    CHECK(drawing.viewSource(below) == "/models/part.ctrl3d");
+    CHECK(drawing.viewScale(below) == Approx(0.5));
+    CHECK(orientationName(drawing.viewOrientation(below)) == "top");
+    // Moving the parent moves it along.
+    drawing.sheets.front().views[0].position = {150.0, 210.0};
+    CHECK(drawing.viewPosition(drawing.sheets.front().views[1]).x == Approx(150.0));
+    // In third angle it is still the view from above, now above.
+    drawing.sheets.front().setProjection(Projection::ThirdAngle);
+    CHECK(drawing.sheets.front().views[1].side == ViewSide::Above);
+    CHECK(orientationName(drawing.viewOrientation(drawing.sheets.front().views[1])) == "top");
+    CHECK(drawing.viewPosition(drawing.sheets.front().views[1]).y == Approx(290.0));
+}
+
+TEST_CASE("Standard scales") {
+    CHECK(scaleText(1, 2) == "1:2");
+    CHECK(scaleText(5, 1) == "5:1");
+    CHECK(fittingScale(300, 100, 280, 200) == std::array<double, 2>{1, 2});
+    CHECK(fittingScale(20, 10, 280, 200) == std::array<double, 2>{10, 1});
+    CHECK(fittingScale(150, 150, 280, 200) == std::array<double, 2>{1, 1});
+    CHECK(fittingScale(100, 100, 280, 200) == std::array<double, 2>{2, 1});
+    CHECK(defaultProjection(DrawingStandard::ASME) == Projection::ThirdAngle);
+    CHECK(defaultProjection(DrawingStandard::STN) == Projection::FirstAngle);
+    CHECK(styleOf(DrawingStandard::ASME).visible == Approx(0.6));
+    CHECK(styleOf(DrawingStandard::ISO).visible == Approx(0.5));
+}
+
+TEST_CASE("A drawing is saved and read back with its model paths next to it") {
+    namespace fs = std::filesystem;
+    const fs::path folder = fs::temp_directory_path() / "ctrl3d_drawing_io";
+    fs::create_directories(folder / "parts");
+    Document document(DocumentType::Drawing, "Výkres");
+    Drawing drawing;
+    Sheet& sheet = drawing.sheets.front();
+    sheet.format = SheetFormat::A2;
+    sheet.standard = DrawingStandard::ASME;
+    sheet.projection = Projection::ThirdAngle;
+    sheet.scaleNumerator = 1.0;
+    sheet.scaleDenominator = 5.0;
+    sheet.titleBlock.fields["title"] = "Rám – zváraný";
+    sheet.titleBlock.captions["title"] = "Názov";
+    DrawingView base;
+    base.id = 4;
+    base.name = "Front";
+    base.source = (folder / "parts" / "frame.ctrl3d").string();
+    base.orientation = *namedOrientation("isometric");
+    base.position = {150.0, 120.0};
+    base.scale = 0.25;
+    base.hiddenLines = true;
+    base.label = "Pohľad A";
+    DrawingView side;
+    side.id = 7;
+    side.parent = 4;
+    side.side = ViewSide::Right;
+    side.offset = 90.0;
+    sheet.views = {base, side};
+    drawing.nextViewId = 8;
+    Sheet second;
+    second.name = "Detaily";
+    second.format = SheetFormat::Custom;
+    second.customWidth = 600.0;
+    second.customHeight = 300.0;
+    drawing.sheets.push_back(second);
+    document.setDrawing(drawing);
+    const std::string path = (folder / "drawing.ctrl3ddrw").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(document, path, error));
+    // On disk the model is found from the drawing's folder.
+    CHECK(ctrl3d::io::toJson(document).find("frame.ctrl3d") != std::string::npos);
+    Document loaded;
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    REQUIRE(loaded.type() == DocumentType::Drawing);
+    CHECK(loaded.name() == "Výkres");
+    const Drawing& back = loaded.drawing();
+    REQUIRE(back.sheets.size() == 2);
+    const Sheet& first = back.sheets.front();
+    CHECK(first.format == SheetFormat::A2);
+    CHECK(first.standard == DrawingStandard::ASME);
+    CHECK(first.projection == Projection::ThirdAngle);
+    CHECK(first.scaleDenominator == Approx(5.0));
+    CHECK(first.titleBlock.fields.at("title") == "Rám – zváraný");
+    CHECK(first.titleBlock.captions.at("title") == "Názov");
+    REQUIRE(first.views.size() == 2);
+    CHECK(fs::path(first.views[0].source) == fs::path(base.source).lexically_normal());
+    CHECK(first.views[0].scale == Approx(0.25));
+    CHECK(first.views[0].hiddenLines);
+    CHECK(first.views[0].label == "Pohľad A");
+    CHECK(orientationName(first.views[0].orientation) == "isometric");
+    CHECK(first.views[1].parent == 4);
+    CHECK(first.views[1].side == ViewSide::Right);
+    CHECK(first.views[1].offset == Approx(90.0));
+    CHECK(back.nextViewId == 8);
+    CHECK(back.sheets[1].format == SheetFormat::Custom);
+    CHECK(back.sheets[1].size() == std::array<double, 2>{600.0, 300.0});
+    fs::remove_all(folder);
+}
+
+TEST_CASE("A drawing change is undone and redone") {
+    Document document(DocumentType::Drawing, "Drawing1");
+    History history;
+    Drawing changed = document.drawing();
+    changed.sheets.front().format = SheetFormat::A1;
+    REQUIRE(history.execute(document, std::make_unique<SetDrawingCommand>(changed, "Change sheet")));
+    CHECK(document.drawing().sheets.front().format == SheetFormat::A1);
+    REQUIRE(history.undo(document));
+    CHECK(document.drawing().sheets.front().format == SheetFormat::A3);
+    REQUIRE(history.redo(document));
+    CHECK(document.drawing().sheets.front().format == SheetFormat::A1);
+    // Not on a part.
+    Document part;
+    CHECK_FALSE(history.execute(part, std::make_unique<SetDrawingCommand>(changed, "Change sheet")));
+}
+
+TEST_CASE("An empty sheet has its frame, zones and title block, in every file") {
+    auto kernel = ctrl3d::geom::createKernel();
+    ctrl3d::geom::DrawingBuilder builder(*kernel, {});
+    Drawing drawing;
+    drawing.sheets.front().titleBlock.fields["title"] = "Žltý kôň – ďaľšie ľščťžýáíé";
+    const ctrl3d::geom::SheetPicture picture = builder.draw(drawing, 0);
+    CHECK(picture.width == Approx(420.0));
+    CHECK(picture.height == Approx(297.0));
+    bool frame = false, title = false;
+    int zones = 0;
+    for (const auto& item : picture.items) {
+        frame = frame || (item.layer == "FRAME" && item.kind == ctrl3d::geom::DrawingItem::Kind::Polyline);
+        title = title || item.text == drawing.sheets.front().titleBlock.fields["title"];
+        zones += item.layer == "FRAME" && item.kind == ctrl3d::geom::DrawingItem::Kind::Text ? 1 : 0;
+    }
+    CHECK(frame);
+    CHECK(title);
+    // Eight zones across and six down on A3, labelled on both sides.
+    CHECK(zones == 2 * 8 + 2 * 6);
+    const std::string svg = ctrl3d::geom::drawingSvg(picture);
+    CHECK(svg.find("width=\"420mm\"") != std::string::npos);
+    CHECK(svg.find("Žltý kôň") != std::string::npos);
+    const std::string dxf = ctrl3d::geom::drawingDxf(picture);
+    CHECK(dxf.find("AC1009") != std::string::npos);
+    CHECK(dxf.find("\\U+017D") != std::string::npos);  // Ž
+    CHECK(dxf.rfind("EOF") != std::string::npos);
+    const std::string pdf = ctrl3d::geom::drawingPdf({picture, picture});
+    CHECK(pdf.rfind("%PDF-1.4", 0) == 0);
+    CHECK(pdf.find("/Count 2") != std::string::npos);
+    CHECK(pdf.find("/Zcaron") != std::string::npos);
+    CHECK(pdf.find("/lcaron") != std::string::npos);
+    CHECK(pdf.find("/MediaBox [0 0 1190.5512 841.8898]") != std::string::npos);
+    // The cross-reference table points at each object.
+    const auto table = pdf.find("xref");
+    REQUIRE(table != std::string::npos);
+    CHECK(pdf.find("startxref\n" + std::to_string(table)) != std::string::npos);
+}

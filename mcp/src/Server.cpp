@@ -19,6 +19,8 @@
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Collision.h"
+#include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
@@ -95,6 +97,10 @@ struct Server::Impl {
     geom::BuildCache buildCache;
     geom::Shape shape;
     geom::AssemblyBuilder assemblyBuilder{
+        *kernel, [](const std::string& path, Document& out, std::string& error) {
+            return io::load(path, out, error);
+        }};
+    geom::DrawingBuilder drawingBuilder{
         *kernel, [](const std::string& path, Document& out, std::string& error) {
             return io::load(path, out, error);
         }};
@@ -562,7 +568,9 @@ struct Server::Impl {
         add("get_document",
             "Returns the open document: name, type, units and the feature tree in build order, "
             "with the rollback position and undo/redo state.",
-            objectSchema(), [this](const json&) { return documentJson(); });
+            objectSchema(), [this](const json&) {
+                return document.type() == DocumentType::Drawing ? drawingJson() : documentJson();
+            });
 
         add("new_document", "Discards the current document and starts an empty part.",
             objectSchema({{"name", {{"type", "string"}, {"description", "Document name"}}}}),
@@ -591,7 +599,8 @@ struct Server::Impl {
             return args["path"].get<std::string>();
         };
         add("save_document",
-            "Saves the document (feature tree, sketches, dimensions) to a .ctrl3d file.",
+            "Saves the document (feature tree, sketches, dimensions) to a .ctrl3d file; an assembly to "
+            "*.ctrl3dasm, a drawing to *.ctrl3ddrw (its models' paths kept relative to it).",
             pathSchema, [this, requirePath](const json& args) {
                 const std::string path = requirePath(args);
                 std::string error;
@@ -602,7 +611,7 @@ struct Server::Impl {
                 return json{{"path", path}};
             });
         add("open_document",
-            "Opens a .ctrl3d file, replacing the current document. Clears undo history.",
+            "Opens a .ctrl3d, .ctrl3dasm or .ctrl3ddrw file, replacing the current document. Clears undo history.",
             pathSchema, [this, requirePath](const json& args) {
                 Document loaded;
                 std::string error;
@@ -612,7 +621,7 @@ struct Server::Impl {
                 document = std::move(loaded);
                 history.clear();
                 shape = {};
-                return documentJson();
+                return document.type() == DocumentType::Drawing ? drawingJson() : documentJson();
             });
 
         add("add_feature",
@@ -2498,7 +2507,7 @@ struct Server::Impl {
                 if (!document.faceColors().empty()) {
                     (void)modelJson();  // colours of single faces go with their faces
                 }
-                return documentJson();
+                return document.type() == DocumentType::Drawing ? drawingJson() : documentJson();
             });
 
         add("redo", "Redoes the change that was undone last.", objectSchema(),
@@ -2509,7 +2518,7 @@ struct Server::Impl {
                 if (!document.faceColors().empty()) {
                     (void)modelJson();  // colours of single faces go with their faces
                 }
-                return documentJson();
+                return document.type() == DocumentType::Drawing ? drawingJson() : documentJson();
             });
 
         add("kernel_info",
@@ -2578,6 +2587,7 @@ struct Server::Impl {
 
         addRender();
         addToolbox();
+        addDrawings();
 
         add("export_stl",
             "Writes the current body as a binary STL file in millimetres, for 3D printing. The "
@@ -2665,6 +2675,549 @@ struct Server::Impl {
                 history.clear();
                 shape = {};
                 return json{{"document", documentJson()}, {"model", modelJson()}};
+            });
+    }
+
+    // ---- Drawings ------------------------------------------------------------------------
+
+    core::Drawing& requireDrawingDocument() {
+        if (document.type() != DocumentType::Drawing) {
+            throw ToolError("The open document is not a drawing. Start one with new_drawing or open a *.ctrl3ddrw file.");
+        }
+        return const_cast<core::Drawing&>(document.drawing());
+    }
+
+    static std::size_t sheetIndex(const json& args, const core::Drawing& drawing) {
+        const int index = args.contains("sheet") && args["sheet"].is_number_integer() ? args["sheet"].get<int>() : 1;
+        if (index < 1 || static_cast<std::size_t>(index) > drawing.sheets.size()) {
+            throw ParamError("'sheet' counts the sheets from 1; the drawing has " + std::to_string(drawing.sheets.size()));
+        }
+        return static_cast<std::size_t>(index - 1);
+    }
+
+    // "1:2", "2:1", 0.5 or [1, 2].
+    static std::array<double, 2> scaleFrom(const json& value) {
+        if (value.is_number()) {
+            const double factor = value.get<double>();
+            if (!(factor > 0.0)) {
+                throw ParamError("a scale must be more than nothing");
+            }
+            return factor >= 1.0 ? std::array<double, 2>{factor, 1.0} : std::array<double, 2>{1.0, 1.0 / factor};
+        }
+        if (value.is_array() && value.size() == 2 && value[0].is_number() && value[1].is_number()) {
+            const std::array<double, 2> pair{value[0].get<double>(), value[1].get<double>()};
+            if (pair[0] > 0.0 && pair[1] > 0.0) {
+                return pair;
+            }
+        }
+        if (value.is_string()) {
+            const std::string text = value.get<std::string>();
+            const auto colon = text.find(':');
+            if (colon != std::string::npos) {
+                try {
+                    const double a = std::stod(text.substr(0, colon)), b = std::stod(text.substr(colon + 1));
+                    if (a > 0.0 && b > 0.0) {
+                        return {a, b};
+                    }
+                } catch (const std::exception&) {
+                }
+            }
+        }
+        throw ParamError("a scale is \"1:2\", \"5:1\", a number (0.5) or [1, 2]");
+    }
+
+    static core::ViewOrientation orientationFrom(const json& args) {
+        if (args.contains("orientation")) {
+            if (!args["orientation"].is_string()) {
+                throw ParamError("'orientation' is a name: front, back, top, bottom, left, right, isometric, dimetric, trimetric");
+            }
+            const auto named = core::namedOrientation(args["orientation"].get<std::string>());
+            if (!named) {
+                throw ParamError("'orientation' is front, back, top, bottom, left, right, isometric, dimetric or trimetric");
+            }
+            return *named;
+        }
+        if (args.contains("eye") && args.contains("right")) {
+            const auto vec = [](const json& value, const char* name) {
+                if (!value.is_array() || value.size() != 3) {
+                    throw ParamError(std::string("'") + name + "' is [x, y, z]");
+                }
+                core::Vec3d v{value[0].get<double>(), value[1].get<double>(), value[2].get<double>()};
+                const double length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                if (length < 1e-9) {
+                    throw ParamError(std::string("'") + name + "' has no length");
+                }
+                return core::Vec3d{v[0] / length, v[1] / length, v[2] / length};
+            };
+            core::ViewOrientation orientation;
+            orientation.eye = vec(args["eye"], "eye");
+            const core::Vec3d right = vec(args["right"], "right");
+            // Square to the eye.
+            const double along = right[0] * orientation.eye[0] + right[1] * orientation.eye[1] + right[2] * orientation.eye[2];
+            core::Vec3d square{right[0] - along * orientation.eye[0], right[1] - along * orientation.eye[1],
+                               right[2] - along * orientation.eye[2]};
+            const double length = std::sqrt(square[0] * square[0] + square[1] * square[1] + square[2] * square[2]);
+            if (length < 1e-6) {
+                throw ParamError("'right' must not point along 'eye'");
+            }
+            orientation.right = {square[0] / length, square[1] / length, square[2] / length};
+            return orientation;
+        }
+        return *core::namedOrientation("front");
+    }
+
+    json viewJson(const core::Drawing& drawing, const core::DrawingView& view,
+                  const std::map<core::ViewId, std::array<double, 4>>& boxes) const {
+        const core::ViewOrientation orientation = drawing.viewOrientation(view);
+        const core::Point2 at = drawing.viewPosition(view);
+        const double scale = drawing.viewScale(view);
+        json item = {{"id", view.id},
+                     {"name", view.name},
+                     {"source", drawing.viewSource(view)},
+                     {"orientation", core::orientationName(orientation)},
+                     {"eye", {orientation.eye[0], orientation.eye[1], orientation.eye[2]}},
+                     {"right", {orientation.right[0], orientation.right[1], orientation.right[2]}},
+                     {"position", {at.x, at.y}},
+                     {"scale", scale >= 1.0 ? core::scaleText(scale, 1.0) : core::scaleText(1.0, 1.0 / scale)},
+                     {"ownScale", view.scale > 0.0},
+                     {"hiddenLines", view.hiddenLines},
+                     {"tangentLines", view.tangentLines}};
+        if (view.parent != 0) {
+            item["parent"] = view.parent;
+            item["side"] = core::toString(view.side);
+            item["offset"] = view.offset;
+        }
+        if (!view.label.empty()) {
+            item["label"] = view.label;
+        }
+        if (const auto box = boxes.find(view.id); box != boxes.end()) {
+            item["box"] = {box->second[0], box->second[1], box->second[2], box->second[3]};
+        }
+        return item;
+    }
+
+    json drawingJson() {
+        const core::Drawing& drawing = document.drawing();
+        json sheets = json::array();
+        for (std::size_t i = 0; i < drawing.sheets.size(); ++i) {
+            const core::Sheet& sheet = drawing.sheets[i];
+            const geom::SheetPicture picture = drawingBuilder.draw(drawing, i);
+            json views = json::array();
+            for (const core::DrawingView& view : sheet.views) {
+                views.push_back(viewJson(drawing, view, picture.views));
+            }
+            json fields = json::object();
+            for (const auto& [key, value] : sheet.titleBlock.fields) {
+                fields[key] = value;
+            }
+            const auto size = sheet.size();
+            std::size_t lines = 0;
+            for (const geom::DrawingItem& item : picture.items) {
+                lines += item.view != 0 && item.kind != geom::DrawingItem::Kind::Text ? 1 : 0;
+            }
+            sheets.push_back({{"sheet", i + 1},
+                              {"name", sheet.name},
+                              {"format", core::toString(sheet.format)},
+                              {"landscape", sheet.landscape},
+                              {"size", {size[0], size[1]}},
+                              {"scale", core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator)},
+                              {"projection", core::toString(sheet.projection)},
+                              {"standard", core::toString(sheet.standard)},
+                              {"titleBlock", fields},
+                              {"views", views},
+                              {"lines", lines},
+                              {"warnings", picture.warnings}});
+        }
+        return {{"name", document.name()}, {"type", "Drawing"}, {"sheets", sheets}, {"canUndo", history.canUndo()},
+                {"canRedo", history.canRedo()}};
+    }
+
+    // Applies a changed drawing as one undoable step and answers with the drawing.
+    json commitDrawing(core::Drawing drawing, const char* name) {
+        if (!history.execute(document, std::make_unique<core::SetDrawingCommand>(std::move(drawing), name))) {
+            throw ToolError("The drawing could not be changed");
+        }
+        return drawingJson();
+    }
+
+    void applySheetArgs(core::Sheet& sheet, const json& args) {
+        if (args.contains("format")) {
+            const auto format = args["format"].is_string() ? core::sheetFormatFrom(args["format"].get<std::string>()) : std::nullopt;
+            if (!format) {
+                throw ParamError("'format' is A4, A3, A2, A1, A0 or Custom");
+            }
+            sheet.format = *format;
+        }
+        if (args.contains("landscape")) {
+            sheet.landscape = args["landscape"].get<bool>();
+        }
+        if (args.contains("width") || args.contains("height")) {
+            sheet.format = core::SheetFormat::Custom;
+            sheet.customWidth = args.value("width", sheet.customWidth);
+            sheet.customHeight = args.value("height", sheet.customHeight);
+            if (!(sheet.customWidth >= 50.0) || !(sheet.customHeight >= 50.0)) {
+                throw ParamError("a sheet of one's own is at least 50 x 50 mm");
+            }
+        }
+        if (args.contains("standard")) {
+            const auto standard = args["standard"].is_string() ? core::standardFrom(args["standard"].get<std::string>()) : std::nullopt;
+            if (!standard) {
+                throw ParamError("'standard' is ISO, ASME, DIN, STN or JIS");
+            }
+            sheet.standard = *standard;
+            if (!args.contains("projection")) {
+                sheet.setProjection(core::defaultProjection(*standard));
+            }
+        }
+        if (args.contains("projection")) {
+            const auto projection = args["projection"].is_string() ? core::projectionFrom(args["projection"].get<std::string>()) : std::nullopt;
+            if (!projection) {
+                throw ParamError("'projection' is first_angle or third_angle");
+            }
+            sheet.setProjection(*projection);
+        }
+        if (args.contains("scale")) {
+            const auto scale = scaleFrom(args["scale"]);
+            sheet.scaleNumerator = scale[0];
+            sheet.scaleDenominator = scale[1];
+        }
+        if (args.contains("sheet_name") && args["sheet_name"].is_string()) {
+            sheet.name = args["sheet_name"].get<std::string>();
+        }
+        if (args.contains("title_block")) {
+            if (!args["title_block"].is_object()) {
+                throw ParamError("'title_block' is an object of fields: title, number, material, mass, drawnBy, checkedBy, "
+                                 "approvedBy, date, company, revision, sheet, tolerance, surface");
+            }
+            for (const auto& [key, value] : args["title_block"].items()) {
+                if (!value.is_string()) {
+                    throw ParamError("the fields of 'title_block' are text");
+                }
+                sheet.titleBlock.fields[key] = value.get<std::string>();
+            }
+        }
+        if (args.contains("captions") && args["captions"].is_object()) {
+            for (const auto& [key, value] : args["captions"].items()) {
+                sheet.titleBlock.captions[key] = value.get<std::string>();
+            }
+        }
+    }
+
+    void applyViewArgs(core::DrawingView& view, const json& args) {
+        if (args.contains("position")) {
+            const json& at = args["position"];
+            if (!at.is_array() || at.size() != 2) {
+                throw ParamError("'position' is [x, y] on the sheet, mm from its lower left corner");
+            }
+            view.position = {at[0].get<double>(), at[1].get<double>()};
+        }
+        if (args.contains("scale")) {
+            if (args["scale"].is_string() && args["scale"].get<std::string>() == "sheet") {
+                view.scale = 0.0;
+            } else {
+                const auto scale = scaleFrom(args["scale"]);
+                view.scale = scale[0] / scale[1];
+            }
+        }
+        if (args.contains("hidden_lines")) {
+            view.hiddenLines = args["hidden_lines"].get<bool>();
+        }
+        if (args.contains("tangent_lines")) {
+            view.tangentLines = args["tangent_lines"].get<bool>();
+        }
+        if (args.contains("label") && args["label"].is_string()) {
+            view.label = args["label"].get<std::string>();
+        }
+        if (args.contains("name") && args["name"].is_string()) {
+            view.name = args["name"].get<std::string>();
+        }
+        if (args.contains("offset")) {
+            view.offset = args["offset"].get<double>();
+        }
+    }
+
+    void addDrawings() {
+        const json sheetProperties = {
+            {"format", {{"type", "string"}, {"description", "A4, A3, A2, A1, A0 or Custom (with width and height)"}}},
+            {"landscape", {{"type", "boolean"}}},
+            {"width", {{"type", "number"}}},
+            {"height", {{"type", "number"}}},
+            {"standard", {{"type", "string"}, {"description", "ISO, ASME, DIN, STN or JIS: line widths, lettering, frame"}}},
+            {"projection", {{"type", "string"}, {"description", "first_angle (ISO, Europe) or third_angle (ASME)"}}},
+            {"scale", {{"description", "\"1:2\", \"5:1\", a number or [num, den]"}}},
+            {"sheet_name", {{"type", "string"}}},
+            {"title_block", {{"type", "object"}, {"description", "fields: title, number, material, mass, drawnBy, checkedBy, "
+                                                                 "approvedBy, date, company, revision, sheet, tolerance, surface"}}},
+            {"captions", {{"type", "object"}, {"description", "the captions over the fields, by the same keys (translations)"}}}};
+        {
+            json properties = sheetProperties;
+            properties["name"] = {{"type", "string"}};
+            properties["model"] = {{"type", "string"},
+                                   {"description", "A part, assembly or STEP file: its front, top and side views and an "
+                                                   "isometric one are laid out at a standard scale that fits"}};
+            properties["isometric"] = {{"type", "boolean"}, {"description", "with model: add the isometric view (default true)"}};
+            properties["front"] = {{"type", "string"}, {"description", "with model: which orientation is the front view"}};
+            add("new_drawing",
+                "Discards the current document and starts a drawing: one sheet (A3 landscape, ISO, first angle by "
+                "default) with a frame, grid zones and a title block. Given 'model', lays out its standard views. Views "
+                "are added with add_drawing_view and add_projected_view, written with export_drawing (PDF, DXF, SVG) and "
+                "saved with save_document as *.ctrl3ddrw.",
+                objectSchema(properties), [this](const json& args) {
+                    Document made(DocumentType::Drawing, args.value("name", std::string("Drawing1")));
+                    core::Drawing drawing;
+                    applySheetArgs(drawing.sheets.front(), args);
+                    if (args.contains("model")) {
+                        if (!args["model"].is_string() || args["model"].get<std::string>().empty()) {
+                            throw ParamError("'model' is the path of a part, assembly or STEP file");
+                        }
+                        const std::string source = args["model"].get<std::string>();
+                        const auto views = geom::layoutStandardViews(drawingBuilder, drawing, 0, source,
+                                                                     args.value("isometric", true),
+                                                                     args.value("front", std::string("front")));
+                        if (views.empty()) {
+                            const std::string why = drawingBuilder.modelError(source);
+                            throw ToolError("The model could not be shown: " + (why.empty() ? std::string("nothing of it is seen") : why));
+                        }
+                        if (args.contains("scale")) {
+                            const auto scale = scaleFrom(args["scale"]);
+                            drawing.sheets.front().scaleNumerator = scale[0];
+                            drawing.sheets.front().scaleDenominator = scale[1];
+                        }
+                    }
+                    made.setDrawing(std::move(drawing));
+                    document = std::move(made);
+                    history.clear();
+                    shape = {};
+                    return drawingJson();
+                });
+        }
+        add("get_drawing",
+            "The open drawing: its sheets (size, scale, standard, projection, title block) and their views (model, "
+            "orientation, position and box on the sheet in mm from its lower left corner, scale), with what could not "
+            "be shown.",
+            objectSchema(), [this](const json&) {
+                requireDrawingDocument();
+                return drawingJson();
+            });
+        {
+            json properties = sheetProperties;
+            properties["sheet"] = {{"type", "integer"}, {"description", "from 1; the first by default"}};
+            add("set_sheet", "Changes a sheet of the open drawing: its size, standard, projection, scale and title block. Undoable.",
+                objectSchema(properties), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    applySheetArgs(drawing.sheets[sheetIndex(args, drawing)], args);
+                    return commitDrawing(std::move(drawing), "Change sheet");
+                });
+            properties.erase("sheet");
+            add("add_sheet", "Adds a sheet to the open drawing, like the last one unless told otherwise. Undoable.",
+                objectSchema(properties), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet sheet;
+                    const core::Sheet& last = drawing.sheets.back();
+                    sheet.format = last.format;
+                    sheet.landscape = last.landscape;
+                    sheet.customWidth = last.customWidth;
+                    sheet.customHeight = last.customHeight;
+                    sheet.standard = last.standard;
+                    sheet.projection = last.projection;
+                    sheet.titleBlock = last.titleBlock;
+                    sheet.titleBlock.fields.erase("sheet");
+                    sheet.name = "Sheet" + std::to_string(drawing.sheets.size() + 1);
+                    applySheetArgs(sheet, args);
+                    drawing.sheets.push_back(std::move(sheet));
+                    return commitDrawing(std::move(drawing), "Add sheet");
+                });
+        }
+        add("remove_sheet", "Removes a sheet and its views from the open drawing; the last one stays. Undoable.",
+            objectSchema({{"sheet", {{"type", "integer"}}}}, {"sheet"}), [this](const json& args) {
+                core::Drawing drawing = requireDrawingDocument();
+                const std::size_t index = sheetIndex(args, drawing);
+                if (drawing.sheets.size() < 2) {
+                    throw ToolError("A drawing keeps at least one sheet");
+                }
+                drawing.sheets.erase(drawing.sheets.begin() + static_cast<std::ptrdiff_t>(index));
+                return commitDrawing(std::move(drawing), "Remove sheet");
+            });
+        const json viewProperties = {
+            {"position", {{"type", "array"}, {"items", {{"type", "number"}}}, {"description", "[x, y] mm on the sheet"}}},
+            {"scale", {{"description", "the view's own scale (\"1:2\", ...) or \"sheet\""}}},
+            {"hidden_lines", {{"type", "boolean"}, {"description", "hidden edges as thin dashes"}}},
+            {"tangent_lines", {{"type", "boolean"}, {"description", "edges where faces meet smoothly, thin (default on)"}}},
+            {"label", {{"type", "string"}}},
+            {"name", {{"type", "string"}}}};
+        {
+            json properties = viewProperties;
+            properties["model"] = {{"type", "string"}, {"description", "a part, assembly or STEP file"}};
+            properties["orientation"] = {{"type", "string"},
+                                         {"description", "front, back, top, bottom, left, right, isometric, dimetric, trimetric"}};
+            properties["eye"] = {{"type", "array"}, {"description", "[x, y, z] from the model towards the viewer, with 'right'"}};
+            properties["right"] = {{"type", "array"}, {"description", "[x, y, z] the paper's x in the model"}};
+            properties["sheet"] = {{"type", "integer"}};
+            add("add_drawing_view",
+                "Adds a view of a model to a sheet of the open drawing, seen from a named orientation or from 'eye' "
+                "with 'right'. Front looks along -Z with Y up. Without 'position' it goes in the middle of the sheet. "
+                "Undoable.",
+                objectSchema(properties, {"model"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const std::size_t index = sheetIndex(args, drawing);
+                    core::DrawingView view;
+                    view.id = drawing.nextViewId++;
+                    view.source = args["model"].get<std::string>();
+                    view.orientation = orientationFrom(args);
+                    const std::string named = core::orientationName(view.orientation);
+                    view.name = named.empty() ? "View" + std::to_string(view.id) : named;
+                    if (!view.name.empty()) {
+                        view.name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(view.name[0])));
+                    }
+                    const auto size = drawing.sheets[index].size();
+                    view.position = {size[0] / 2.0, size[1] / 2.0};
+                    applyViewArgs(view, args);
+                    if (!drawingBuilder.modelError(view.source).empty()) {
+                        throw ToolError("The model could not be shown: " + drawingBuilder.modelError(view.source));
+                    }
+                    drawing.sheets[index].views.push_back(std::move(view));
+                    return commitDrawing(std::move(drawing), "Add view");
+                });
+        }
+        {
+            json properties = viewProperties;
+            properties.erase("position");
+            properties["parent"] = {{"type", "integer"}, {"description", "the view it is projected from"}};
+            properties["side"] = {{"type", "string"}, {"description", "above, below, left or right of the parent on the sheet"}};
+            properties["distance"] = {{"type", "number"}, {"description", "mm between the views' middles; by default they "
+                                                                          "stand 20 mm apart"}};
+            add("add_projected_view",
+                "Adds a view projected from another one and laid beside it, in line with it, following the sheet's "
+                "projection: in first angle the view from above lies below, in third angle above. Undoable.",
+                objectSchema(properties, {"parent", "side"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId parentId = args["parent"].get<int>();
+                    const core::DrawingView* parent = drawing.findView(parentId);
+                    if (parent == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(parentId));
+                    }
+                    const auto side = args["side"].is_string() ? core::viewSideFrom(args["side"].get<std::string>()) : std::nullopt;
+                    if (!side) {
+                        throw ParamError("'side' is above, below, left or right");
+                    }
+                    const std::size_t index = *drawing.sheetOf(parentId);
+                    core::DrawingView view;
+                    view.id = drawing.nextViewId++;
+                    view.parent = parentId;
+                    view.side = *side;
+                    applyViewArgs(view, args);
+                    if (args.contains("distance")) {
+                        view.offset = args["distance"].get<double>();
+                    } else {
+                        // Its half and the parent's half, and a gap between them.
+                        drawing.sheets[index].views.push_back(view);
+                        const auto mine = drawingBuilder.viewHalfSize(drawing, drawing.sheets[index].views.back());
+                        drawing.sheets[index].views.pop_back();
+                        const auto theirs = drawingBuilder.viewHalfSize(drawing, *drawing.findView(parentId));
+                        if (!mine || !theirs) {
+                            throw ToolError("The model could not be shown");
+                        }
+                        const bool across = *side == core::ViewSide::Left || *side == core::ViewSide::Right;
+                        view.offset = across ? (*mine)[0] + (*theirs)[0] + 20.0 : (*mine)[1] + (*theirs)[1] + 20.0;
+                    }
+                    const core::ViewOrientation seen =
+                        core::projectedOrientation(drawing.viewOrientation(*drawing.findView(parentId)), *side,
+                                                   drawing.sheets[index].projection);
+                    const std::string named = core::orientationName(seen);
+                    if (view.name.empty()) {
+                        view.name = named.empty() ? "View" + std::to_string(view.id) : named;
+                        view.name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(view.name[0])));
+                    }
+                    drawing.sheets[index].views.push_back(std::move(view));
+                    return commitDrawing(std::move(drawing), "Add view");
+                });
+        }
+        {
+            json properties = viewProperties;
+            properties["id"] = {{"type", "integer"}};
+            properties["offset"] = {{"type", "number"}, {"description", "a projected view: mm from its parent's middle"}};
+            properties["orientation"] = {{"type", "string"}};
+            properties["eye"] = {{"type", "array"}};
+            properties["right"] = {{"type", "array"}};
+            add("set_drawing_view",
+                "Changes a view: where it lies (a projected view keeps in line with its parent: give 'offset'), its "
+                "scale, hidden and tangent lines, label, and for a base view its orientation. Undoable.",
+                objectSchema(properties, {"id"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::DrawingView* view = drawing.findView(args["id"].get<int>());
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(args["id"].get<int>()));
+                    }
+                    if (args.contains("position") && view->parent != 0) {
+                        throw ParamError("a projected view keeps in line with its parent: move it with 'offset'");
+                    }
+                    applyViewArgs(*view, args);
+                    if (args.contains("orientation") || args.contains("eye")) {
+                        if (view->parent != 0) {
+                            throw ParamError("a projected view follows its parent's orientation");
+                        }
+                        view->orientation = orientationFrom(args);
+                    }
+                    return commitDrawing(std::move(drawing), "Change view");
+                });
+        }
+        add("remove_drawing_view", "Removes a view, with the views projected from it. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}}, {"id"}), [this](const json& args) {
+                core::Drawing drawing = requireDrawingDocument();
+                const core::ViewId id = args["id"].get<int>();
+                if (drawing.findView(id) == nullptr) {
+                    throw ParamError("there is no view " + std::to_string(id));
+                }
+                // The view and everything projected from it, however far down.
+                std::vector<core::ViewId> gone{id};
+                for (bool more = true; more;) {
+                    more = false;
+                    for (const core::Sheet& sheet : drawing.sheets) {
+                        for (const core::DrawingView& view : sheet.views) {
+                            if (view.parent != 0 && std::find(gone.begin(), gone.end(), view.parent) != gone.end() &&
+                                std::find(gone.begin(), gone.end(), view.id) == gone.end()) {
+                                gone.push_back(view.id);
+                                more = true;
+                            }
+                        }
+                    }
+                }
+                for (core::Sheet& sheet : drawing.sheets) {
+                    std::erase_if(sheet.views, [&](const core::DrawingView& view) {
+                        return std::find(gone.begin(), gone.end(), view.id) != gone.end();
+                    });
+                }
+                return commitDrawing(std::move(drawing), "Remove view");
+            });
+        add("export_drawing",
+            "Writes the open drawing: .pdf (every sheet, one page each, or the one given), .dxf or .svg (one sheet, the "
+            "first unless given). Vector files at the sheet's real size in mm.",
+            objectSchema({{"path", {{"type", "string"}}}, {"sheet", {{"type", "integer"}}}}, {"path"}),
+            [this](const json& args) {
+                const core::Drawing& drawing = requireDrawingDocument();
+                if (!args["path"].is_string() || args["path"].get<std::string>().empty()) {
+                    throw ParamError("'path' must be a non-empty string");
+                }
+                std::vector<geom::SheetPicture> pictures;
+                json warnings = json::array();
+                if (args.contains("sheet")) {
+                    pictures.push_back(drawingBuilder.draw(drawing, sheetIndex(args, drawing)));
+                } else {
+                    for (std::size_t i = 0; i < drawing.sheets.size(); ++i) {
+                        pictures.push_back(drawingBuilder.draw(drawing, i));
+                    }
+                }
+                for (const auto& picture : pictures) {
+                    for (const std::string& warning : picture.warnings) {
+                        warnings.push_back(warning);
+                    }
+                }
+                std::string error;
+                const std::string path = args["path"].get<std::string>();
+                if (!geom::writeDrawing(pictures, path, error)) {
+                    throw ToolError("Writing the drawing failed: " + error);
+                }
+                return json{{"path", path}, {"sheets", pictures.size()}, {"warnings", warnings}};
             });
     }
 

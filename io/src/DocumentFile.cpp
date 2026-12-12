@@ -1,5 +1,6 @@
 #include "ctrl3d/io/DocumentFile.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -18,6 +19,157 @@ using namespace ctrl3d::core;
 struct FormatError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+
+json vecJson(const core::Vec3d& v) { return json::array({v[0], v[1], v[2]}); }
+
+core::Vec3d vecFrom(const json& item, const core::Vec3d& fallback) {
+    if (!item.is_array() || item.size() != 3) {
+        return fallback;
+    }
+    return {item[0].get<double>(), item[1].get<double>(), item[2].get<double>()};
+}
+
+json drawingJson(const core::Drawing& drawing) {
+    json sheets = json::array();
+    for (const core::Sheet& sheet : drawing.sheets) {
+        json views = json::array();
+        for (const core::DrawingView& view : sheet.views) {
+            json item = {{"id", view.id},
+                         {"name", view.name},
+                         {"eye", vecJson(view.orientation.eye)},
+                         {"right", vecJson(view.orientation.right)},
+                         {"position", json::array({view.position.x, view.position.y})},
+                         {"scale", view.scale},
+                         {"hiddenLines", view.hiddenLines},
+                         {"tangentLines", view.tangentLines}};
+            if (!view.source.empty()) {
+                item["source"] = view.source;
+            }
+            if (view.parent != 0) {
+                item["parent"] = view.parent;
+                item["side"] = core::toString(view.side);
+                item["offset"] = view.offset;
+            }
+            if (!view.label.empty()) {
+                item["label"] = view.label;
+            }
+            views.push_back(std::move(item));
+        }
+        json fields = json::object();
+        for (const auto& [key, value] : sheet.titleBlock.fields) {
+            fields[key] = value;
+        }
+        json captions = json::object();
+        for (const auto& [key, value] : sheet.titleBlock.captions) {
+            captions[key] = value;
+        }
+        json item = {{"name", sheet.name},
+                     {"format", core::toString(sheet.format)},
+                     {"landscape", sheet.landscape},
+                     {"scale", json::array({sheet.scaleNumerator, sheet.scaleDenominator})},
+                     {"projection", core::toString(sheet.projection)},
+                     {"standard", core::toString(sheet.standard)},
+                     {"titleBlock", {{"fields", std::move(fields)}, {"captions", std::move(captions)}}},
+                     {"views", std::move(views)}};
+        if (sheet.format == core::SheetFormat::Custom) {
+            item["size"] = json::array({sheet.customWidth, sheet.customHeight});
+        }
+        sheets.push_back(std::move(item));
+    }
+    return {{"sheets", std::move(sheets)}, {"nextViewId", drawing.nextViewId}};
+}
+
+core::Drawing drawingFrom(const json& root) {
+    core::Drawing drawing;
+    drawing.sheets.clear();
+    for (const json& item : root.value("sheets", json::array())) {
+        core::Sheet sheet;
+        sheet.name = item.value("name", std::string("Sheet1"));
+        if (const auto format = core::sheetFormatFrom(item.value("format", std::string("A3")))) {
+            sheet.format = *format;
+        } else {
+            throw FormatError("unknown sheet format");
+        }
+        sheet.landscape = item.value("landscape", true);
+        if (item.contains("size") && item.at("size").is_array() && item.at("size").size() == 2) {
+            sheet.customWidth = item.at("size")[0].get<double>();
+            sheet.customHeight = item.at("size")[1].get<double>();
+        }
+        if (item.contains("scale") && item.at("scale").is_array() && item.at("scale").size() == 2) {
+            sheet.scaleNumerator = item.at("scale")[0].get<double>();
+            sheet.scaleDenominator = item.at("scale")[1].get<double>();
+            if (!(sheet.scaleNumerator > 0.0) || !(sheet.scaleDenominator > 0.0)) {
+                throw FormatError("a sheet has no scale");
+            }
+        }
+        if (const auto standard = core::standardFrom(item.value("standard", std::string("ISO")))) {
+            sheet.standard = *standard;
+        }
+        if (const auto projection = core::projectionFrom(item.value("projection", std::string("first_angle")))) {
+            sheet.projection = *projection;
+        }
+        if (item.contains("titleBlock")) {
+            const json& block = item.at("titleBlock");
+            // (Kept: iterating the items of a temporary would read freed memory.)
+            const json fields = block.value("fields", json::object());
+            const json captions = block.value("captions", json::object());
+            for (const auto& [key, value] : fields.items()) {
+                sheet.titleBlock.fields[key] = value.get<std::string>();
+            }
+            for (const auto& [key, value] : captions.items()) {
+                sheet.titleBlock.captions[key] = value.get<std::string>();
+            }
+        }
+        for (const json& entry : item.value("views", json::array())) {
+            core::DrawingView view;
+            view.id = entry.at("id").get<int>();
+            view.name = entry.value("name", std::string());
+            view.source = entry.value("source", std::string());
+            view.orientation.eye = vecFrom(entry.value("eye", json()), view.orientation.eye);
+            view.orientation.right = vecFrom(entry.value("right", json()), view.orientation.right);
+            if (entry.contains("position") && entry.at("position").is_array() && entry.at("position").size() == 2) {
+                view.position = {entry.at("position")[0].get<double>(), entry.at("position")[1].get<double>()};
+            }
+            view.scale = entry.value("scale", 0.0);
+            view.hiddenLines = entry.value("hiddenLines", false);
+            view.tangentLines = entry.value("tangentLines", true);
+            view.parent = entry.value("parent", 0);
+            if (const auto side = core::viewSideFrom(entry.value("side", std::string("right")))) {
+                view.side = *side;
+            }
+            view.offset = entry.value("offset", 0.0);
+            view.label = entry.value("label", std::string());
+            sheet.views.push_back(std::move(view));
+        }
+        drawing.sheets.push_back(std::move(sheet));
+    }
+    if (drawing.sheets.empty()) {
+        drawing.sheets.emplace_back();
+    }
+    int highest = 0;
+    for (const core::Sheet& sheet : drawing.sheets) {
+        for (const core::DrawingView& view : sheet.views) {
+            if (view.id <= 0 || drawing.findView(view.id) != &view) {
+                throw FormatError("two views share an id");
+            }
+            highest = std::max(highest, view.id);
+        }
+    }
+    for (const core::Sheet& sheet : drawing.sheets) {
+        for (const core::DrawingView& view : sheet.views) {
+            // A view projected from one that is not there, or round in a ring, is not a drawing.
+            int steps = 0;
+            for (const core::DrawingView* at = &view; at->parent != 0; ++steps) {
+                at = drawing.findView(at->parent);
+                if (at == nullptr || steps > 64) {
+                    throw FormatError("a view is projected from one that is not there");
+                }
+            }
+        }
+    }
+    drawing.nextViewId = std::max(root.value("nextViewId", 1), highest + 1);
+    return drawing;
+}
 
 const char* planeName(SketchPlane plane) {
     switch (plane) {
@@ -381,7 +533,9 @@ std::string toJson(const Document& document) {
     }
     json root = {{"format", "ctrl3d"},
                  {"version", kFormatVersion},
-                 {"type", document.type() == DocumentType::Assembly ? "Assembly" : "Part"},
+                 {"type", document.type() == DocumentType::Assembly   ? "Assembly"
+                          : document.type() == DocumentType::Drawing ? "Drawing"
+                                                                     : "Part"},
                  {"name", document.name()},
                  {"units", "mm"},
                  {"rollback", document.rollback()},
@@ -493,6 +647,9 @@ std::string toJson(const Document& document) {
         }
         root["faceColors"] = std::move(colors);
     }
+    if (document.type() == DocumentType::Drawing) {
+        root["drawing"] = drawingJson(document.drawing());
+    }
     return root.dump(2) + "\n";
 }
 
@@ -508,10 +665,17 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                               std::to_string(version) + ")");
         }
         const std::string type = root.value("type", "Part");
-        if (type != "Part" && type != "Assembly") {
+        if (type != "Part" && type != "Assembly" && type != "Drawing") {
             throw FormatError("this kind of document is not supported");
         }
         const bool isAssembly = type == "Assembly";
+        if (type == "Drawing") {
+            Document drawing(DocumentType::Drawing, root.value("name", std::string("Drawing1")));
+            drawing.setDrawing(drawingFrom(root.value("drawing", json::object())));
+            drawing.markSaved();
+            document = std::move(drawing);
+            return true;
+        }
 
         std::vector<Feature> features;
         for (const json& item : root.value("features", json::array())) {
@@ -694,6 +858,20 @@ Document withComponentPaths(const Document& document, const std::string& filePat
         }
     };
 
+    if (copy.type() == DocumentType::Drawing) {
+        core::Drawing drawing = copy.drawing();
+        for (core::Sheet& sheet : drawing.sheets) {
+            for (core::DrawingView& view : sheet.views) {
+                convert(view.source);
+            }
+        }
+        const bool modified = copy.modified();
+        copy.setDrawing(std::move(drawing));
+        if (!modified) {
+            copy.markSaved();
+        }
+        return copy;
+    }
     if (copy.type() == DocumentType::Assembly) {
         std::vector<core::Component> components = copy.components();
         for (core::Component& component : components) {

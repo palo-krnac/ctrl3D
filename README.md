@@ -224,6 +224,18 @@ Karta **Zvárance** robí zvárané rámy z tyčového materiálu.
 
 Obmedzenia: celý rám je jedno teleso, tyče nie sú samostatné diely. V bode, kde sa stretnú tri a viac tyčí, ostanú konce rovné. Skica je rovinná, priestorový rám sa skladá z viacerých skíc a prvkov. Zvary, koncové záslepky a výstuhy zatiaľ nie sú.
 
+## Výkresy
+
+Výkres je samostatný dokument (`*.ctrl3ddrw`) s jedným alebo viacerými listami. Každý list má formát (A4 až A0 na výšku alebo na šírku, alebo vlastný rozmer), mierku podľa ISO 5455 (1:1000 až 50:1), normu (ISO, ASME, DIN, STN, JIS), premietanie v 1. kvadrante (Európa, ISO E) alebo v 3. kvadrante (Amerika, ISO A), rám so strediacimi značkami a delením na polia (písmená a čísla po okraji) a popisové pole podľa ISO 7200: názov, číslo výkresu, materiál, hmotnosť, mierka, symbol premietania, formát, kreslil, kontroloval, schválil, dátum, firma, revízia, list a nad poľom všeobecné tolerancie a povrch, keď ich vyplníš. Materiál a hmotnosť sa doplnia samé z dielu prvého pohľadu.
+
+**Pohľady.** Pohľad ukazuje diel, zostavu alebo súbor STEP spredu, zozadu, zhora, zdola, zľava, sprava, izometricky, dimetricky alebo trimetricky, prípadne z ľubovoľného smeru. Viditeľné hrany sú hrubé, hrany medzi plynule nadväzujúcimi plochami (zaoblenia) tenké a skryté hrany, keď ich zapneš, tenké čiarkované. Skrytá hrana, ktorá leží na viditeľnej, sa nekreslí. **Odvodený pohľad** sa položí nad, pod, vľavo alebo vpravo od iného a drží s ním os: posunieš pôvodný pohľad a odvodený ide s ním. Čo ukáže, určuje premietanie listu – v 1. kvadrante je pohľad zhora pod pohľadom spredu a pohľad zľava napravo od neho, v 3. kvadrante pohľad zhora nad ním a pohľad sprava napravo. Keď premietanie listu zmeníš, odvodené pohľady preskočia na druhú stranu a ukazujú to isté. Pohľad môže mať vlastnú mierku (pod ním sa napíše, napríklad „(1:2)“) a popis.
+
+**Nový výkres z modelu** rozloží na list štandardné pohľady – spredu, zhora, zboku a izometrický – a vyberie najväčšiu normalizovanú mierku, pri ktorej sa zmestia vedľa popisového poľa. Izometrický pohľad sa v prípade potreby zmenší, aby sa zmestil do voľného rohu.
+
+**Výstup:** PDF (všetky listy, každý na jednej strane), DXF (R12, vrstvy VISIBLE, HIDDEN, TANGENT, FRAME, TITLE, TEXT s typmi čiar) a SVG, všetko vektorovo v skutočnej veľkosti v milimetroch. Hrúbky čiar, čiarkovanie a písmo idú podľa normy listu: ISO 128 a 3098 (0,5 / 0,25 mm, písmo 3,5 mm), ASME Y14.2 (0,6 / 0,3 mm, písmo 3 mm). Slovenské a ostatné stredoeurópske znaky v PDF fungujú aj bez vloženého písma. Model sa číta znova len vtedy, keď sa jeho súbor zmení; cesty k modelom sa ukladajú relatívne k výkresu, takže sa výkres dá presunúť spolu s dielmi.
+
+Výkresy sa zatiaľ ovládajú cez MCP (`new_drawing`, `add_drawing_view`, `add_projected_view`, `set_drawing_view`, `remove_drawing_view`, `set_sheet`, `add_sheet`, `remove_sheet`, `get_drawing`, `export_drawing`). Okno výkresu v programe, kóty, rezy, detaily a rozvin plechu na výkrese prídu v ďalších krokoch.
+
 ## Fotorealistický render
 
 **Finálny render** (karta Render) spraví fotorealistický obrázok modelu tak, ako je práve natočený v 3D okne. Počíta sa sledovaním dráh svetla (path tracing), podobne ako v programoch na 3D grafiku: svetlo sa odráža medzi plochami, takže tiene sú mäkké, kov zrkadlí okolie a kúty prirodzene tmavnú.
@@ -342,11 +354,9 @@ Nové vydanie: zvýš verziu v `CMakeLists.txt`, doplň sekciu do `CHANGELOG.md`
 
 ## Čo je dočasné
 
-- **3D okno** kreslí vlastný softvérový renderer (`view/`) s hĺbkovým bufferom a hranami. Nahradí ho PBR zobrazenie vo Filamente.
-- **Skica** ide len na plochy rovnobežné so základnými rovinami. Chýba orezanie, väzba bodu na čiaru a dotykový oblúk. Kóta k rohu modelu si pamätá jeho polohu, pri zmene modelu sa sama neposunie.
+- **Kóta k rohu modelu** v skici si pamätá jeho polohu, pri zmene modelu sa sama neposunie.
 - **Zaoblenie a skosenie** si pamätajú hrany podľa poradia. Po zmene skorších prvkov sa môžu preniesť na iné hrany, kým nebude hotové stabilné pomenovanie.
 - **Ikony CAD príkazov** (vysunutie, zaoblenie, škrupina…) sú najbližšie ikony z Tabler. Vlastné sa dokreslia v rovnakom štýle.
-- **Texty rozhrania** sú po slovensky priamo v kóde cez `tr()`. Preklady sa doplnia.
 - **Licencia** ešte nie je vybraná (LGPL 2.1 alebo MPL 2.0), preto v repozitári zatiaľ nie je súbor `LICENSE`.
 
 ## Licencie tretích strán

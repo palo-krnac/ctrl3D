@@ -1,0 +1,664 @@
+#include "ctrl3d/geom/DrawingExport.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <sstream>
+
+namespace ctrl3d::geom {
+namespace {
+
+using Item = DrawingItem;
+using core::DrawingStyle;
+using Pen = DrawingItem::Pen;
+constexpr double kPi = 3.14159265358979323846;
+
+// The code points of UTF-8 text; a byte that does not fit stands for itself.
+std::vector<char32_t> codePoints(const std::string& text) {
+    std::vector<char32_t> out;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        const std::size_t extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        char32_t point = extra == 0 ? c : extra == 1 ? (c & 0x1Fu) : extra == 2 ? (c & 0x0Fu) : (c & 0x07u);
+        bool ok = i + extra < text.size() || extra == 0;
+        for (std::size_t k = 1; ok && k <= extra; ++k) {
+            const auto next = static_cast<unsigned char>(text[i + k]);
+            ok = (next & 0xC0) == 0x80;
+            point = (point << 6) | (next & 0x3Fu);
+        }
+        if (!ok) {
+            out.push_back(c);
+            ++i;
+            continue;
+        }
+        out.push_back(point);
+        i += extra + 1;
+    }
+    return out;
+}
+
+double penWidth(const DrawingStyle& style, Pen pen) {
+    switch (pen) {
+        case Pen::Visible: return style.visible;
+        case Pen::Frame: return style.frame;
+        case Pen::Thin:
+        case Pen::Hidden:
+        case Pen::Centre:
+        case Pen::Text: break;
+    }
+    return style.thin;
+}
+
+std::vector<double> dashesOf(const DrawingStyle& style, Pen pen) {
+    if (pen == Pen::Hidden) {
+        return {style.hiddenDash[0], style.hiddenDash[1]};
+    }
+    if (pen == Pen::Centre) {
+        return {style.centreDash[0], style.centreDash[1], style.centreDash[2], style.centreDash[3]};
+    }
+    return {};
+}
+
+std::string number(double value) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.4f", value);
+    std::string out(text);
+    while (!out.empty() && out.back() == '0') {
+        out.pop_back();
+    }
+    if (!out.empty() && out.back() == '.') {
+        out.pop_back();
+    }
+    return out == "-0" ? "0" : out;
+}
+
+// The points along an arc or a circle, for writers without arcs of their own.
+std::vector<std::array<double, 2>> alongArc(const Item& item) {
+    const int steps = std::max(8, static_cast<int>((item.to - item.from) / (kPi / 36.0)));
+    std::vector<std::array<double, 2>> points;
+    for (int i = 0; i <= steps; ++i) {
+        const double a = item.from + (item.to - item.from) * i / steps;
+        points.push_back({item.centre[0] + item.radius * std::cos(a), item.centre[1] + item.radius * std::sin(a)});
+    }
+    return points;
+}
+
+// --- SVG ---------------------------------------------------------------------------------
+
+std::string xmlEscaped(const std::string& text) {
+    std::string out;
+    for (const char c : text) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            default: out += c;
+        }
+    }
+    return out;
+}
+
+// --- PDF: the standard Helvetica with a code page of its own for letters past ASCII ------------
+
+// Widths of Helvetica (thousandths of the height) for ASCII 32..126.
+const int kHelvetica[95] = {278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+                            556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+                            1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+                            667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+                            333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+                            556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584};
+
+struct Glyph {
+    char32_t code;
+    const char* name;
+    char base;  // the letter it is drawn on, for its width
+};
+
+// Letters of Western and Central Europe and a few signs drawings use, as Helvetica names them.
+const Glyph kGlyphs[] = {
+    {0x00A7, "section", 'S'}, {0x00B0, "degree", 'o'}, {0x00B1, "plusminus", '+'}, {0x00B2, "twosuperior", '2'},
+    {0x00B3, "threesuperior", '3'}, {0x00B5, "mu", 'u'}, {0x00D7, "multiply", '+'}, {0x00F7, "divide", '+'},
+    {0x2300, "Oslash", 'O'}, {0x2205, "Oslash", 'O'}, {0x2013, "endash", 'n'}, {0x2014, "emdash", 'm'},
+    {0x2026, "ellipsis", 'm'}, {0x2264, "lessequal", '<'}, {0x2265, "greaterequal", '>'}, {0x00AB, "guillemotleft", 'n'},
+    {0x00BB, "guillemotright", 'n'}, {0x201E, "quotedblbase", '"'}, {0x201C, "quotedblleft", '"'},
+    {0x00C0, "Agrave", 'A'}, {0x00C1, "Aacute", 'A'}, {0x00C2, "Acircumflex", 'A'}, {0x00C3, "Atilde", 'A'},
+    {0x00C4, "Adieresis", 'A'}, {0x00C5, "Aring", 'A'}, {0x00C6, "AE", 'W'}, {0x00C7, "Ccedilla", 'C'},
+    {0x00C8, "Egrave", 'E'}, {0x00C9, "Eacute", 'E'}, {0x00CA, "Ecircumflex", 'E'}, {0x00CB, "Edieresis", 'E'},
+    {0x00CC, "Igrave", 'I'}, {0x00CD, "Iacute", 'I'}, {0x00CE, "Icircumflex", 'I'}, {0x00CF, "Idieresis", 'I'},
+    {0x00D1, "Ntilde", 'N'}, {0x00D2, "Ograve", 'O'}, {0x00D3, "Oacute", 'O'}, {0x00D4, "Ocircumflex", 'O'},
+    {0x00D5, "Otilde", 'O'}, {0x00D6, "Odieresis", 'O'}, {0x00D8, "Oslash", 'O'}, {0x00D9, "Ugrave", 'U'},
+    {0x00DA, "Uacute", 'U'}, {0x00DB, "Ucircumflex", 'U'}, {0x00DC, "Udieresis", 'U'}, {0x00DD, "Yacute", 'Y'},
+    {0x00DF, "germandbls", 'b'}, {0x00E0, "agrave", 'a'}, {0x00E1, "aacute", 'a'}, {0x00E2, "acircumflex", 'a'},
+    {0x00E3, "atilde", 'a'}, {0x00E4, "adieresis", 'a'}, {0x00E5, "aring", 'a'}, {0x00E6, "ae", 'm'},
+    {0x00E7, "ccedilla", 'c'}, {0x00E8, "egrave", 'e'}, {0x00E9, "eacute", 'e'}, {0x00EA, "ecircumflex", 'e'},
+    {0x00EB, "edieresis", 'e'}, {0x00EC, "igrave", 'i'}, {0x00ED, "iacute", 'i'}, {0x00EE, "icircumflex", 'i'},
+    {0x00EF, "idieresis", 'i'}, {0x00F1, "ntilde", 'n'}, {0x00F2, "ograve", 'o'}, {0x00F3, "oacute", 'o'},
+    {0x00F4, "ocircumflex", 'o'}, {0x00F5, "otilde", 'o'}, {0x00F6, "odieresis", 'o'}, {0x00F8, "oslash", 'o'},
+    {0x00F9, "ugrave", 'u'}, {0x00FA, "uacute", 'u'}, {0x00FB, "ucircumflex", 'u'}, {0x00FC, "udieresis", 'u'},
+    {0x00FD, "yacute", 'y'}, {0x00FF, "ydieresis", 'y'}, {0x0102, "Abreve", 'A'}, {0x0103, "abreve", 'a'},
+    {0x0104, "Aogonek", 'A'}, {0x0105, "aogonek", 'a'}, {0x0106, "Cacute", 'C'}, {0x0107, "cacute", 'c'},
+    {0x010C, "Ccaron", 'C'}, {0x010D, "ccaron", 'c'}, {0x010E, "Dcaron", 'D'}, {0x010F, "dcaron", 'd'},
+    {0x0110, "Dcroat", 'D'}, {0x0111, "dcroat", 'd'}, {0x0118, "Eogonek", 'E'}, {0x0119, "eogonek", 'e'},
+    {0x011A, "Ecaron", 'E'}, {0x011B, "ecaron", 'e'}, {0x011E, "Gbreve", 'G'}, {0x011F, "gbreve", 'g'},
+    {0x0130, "Idotaccent", 'I'}, {0x0131, "dotlessi", 'i'}, {0x0139, "Lacute", 'L'}, {0x013A, "lacute", 'l'},
+    {0x013D, "Lcaron", 'L'}, {0x013E, "lcaron", 'l'}, {0x0141, "Lslash", 'L'}, {0x0142, "lslash", 'l'},
+    {0x0143, "Nacute", 'N'}, {0x0144, "nacute", 'n'}, {0x0147, "Ncaron", 'N'}, {0x0148, "ncaron", 'n'},
+    {0x0150, "Ohungarumlaut", 'O'}, {0x0151, "ohungarumlaut", 'o'}, {0x0152, "OE", 'W'}, {0x0153, "oe", 'm'},
+    {0x0154, "Racute", 'R'}, {0x0155, "racute", 'r'}, {0x0158, "Rcaron", 'R'}, {0x0159, "rcaron", 'r'},
+    {0x015A, "Sacute", 'S'}, {0x015B, "sacute", 's'}, {0x015E, "Scedilla", 'S'}, {0x015F, "scedilla", 's'},
+    {0x0160, "Scaron", 'S'}, {0x0161, "scaron", 's'}, {0x0162, "Tcommaaccent", 'T'}, {0x0163, "tcommaaccent", 't'},
+    {0x0164, "Tcaron", 'T'}, {0x0165, "tcaron", 't'}, {0x016E, "Uring", 'U'}, {0x016F, "uring", 'u'},
+    {0x0170, "Uhungarumlaut", 'U'}, {0x0171, "uhungarumlaut", 'u'}, {0x0178, "Ydieresis", 'Y'},
+    {0x0179, "Zacute", 'Z'}, {0x017A, "zacute", 'z'}, {0x017B, "Zdotaccent", 'Z'}, {0x017C, "zdotaccent", 'z'},
+    {0x017D, "Zcaron", 'Z'}, {0x017E, "zcaron", 'z'}, {0x20AC, "Euro", 'C'},
+};
+
+const Glyph* glyphOf(char32_t code) {
+    for (const Glyph& glyph : kGlyphs) {
+        if (glyph.code == code) {
+            return &glyph;
+        }
+    }
+    return nullptr;
+}
+
+// One code page of the PDF's font: ASCII as it is, the other letters at 128 and on in the
+// order they are met. Text that needs more than 128 others gets '?' for the rest.
+class CodePage {
+public:
+    std::string encode(const std::string& text) {
+        std::string out;
+        for (const char32_t code : codePoints(text)) {
+            if (code >= 32 && code < 127) {
+                out += static_cast<char>(code);
+                continue;
+            }
+            const Glyph* glyph = glyphOf(code);
+            if (glyph == nullptr) {
+                out += '?';
+                continue;
+            }
+            auto at = m_codes.find(glyph->name);
+            if (at == m_codes.end()) {
+                if (m_names.size() >= 128) {
+                    out += '?';
+                    continue;
+                }
+                at = m_codes.emplace(glyph->name, static_cast<int>(128 + m_names.size())).first;
+                m_names.push_back(glyph->name);
+            }
+            out += static_cast<char>(at->second);
+        }
+        return out;
+    }
+    const std::vector<std::string>& names() const { return m_names; }
+
+private:
+    std::map<std::string, int> m_codes;
+    std::vector<std::string> m_names;
+};
+
+double helveticaWidth(const std::string& text) {
+    double sum = 0.0;
+    for (const char32_t code : codePoints(text)) {
+        char base = '?';
+        if (code >= 32 && code < 127) {
+            base = static_cast<char>(code);
+        } else if (const Glyph* glyph = glyphOf(code)) {
+            base = glyph->base;
+        }
+        sum += kHelvetica[static_cast<unsigned char>(base) - 32];
+    }
+    return sum / 1000.0;
+}
+
+std::string pdfString(const std::string& bytes) {
+    std::string out = "(";
+    for (const char c : bytes) {
+        if (c == '(' || c == ')' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (static_cast<unsigned char>(c) >= 128) {
+            char octal[8];
+            std::snprintf(octal, sizeof octal, "\\%03o", static_cast<unsigned char>(c));
+            out += octal;
+        } else {
+            out += c;
+        }
+    }
+    return out + ")";
+}
+
+}  // namespace
+
+std::string drawingSvg(const SheetPicture& picture) {
+    const DrawingStyle& style = picture.style;
+    const double H = picture.height;
+    std::ostringstream out;
+    out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" << number(picture.width) << "mm\" height=\""
+        << number(H) << "mm\" viewBox=\"0 0 " << number(picture.width) << ' ' << number(H) << "\">\n"
+        << "<rect x=\"0\" y=\"0\" width=\"" << number(picture.width) << "\" height=\"" << number(H)
+        << "\" fill=\"white\"/>\n"
+        << "<g fill=\"none\" stroke=\"black\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n";
+    const auto stroke = [&](Pen pen) {
+        std::string attributes = " stroke-width=\"" + number(penWidth(style, pen)) + "\"";
+        const auto dashes = dashesOf(style, pen);
+        if (!dashes.empty()) {
+            attributes += " stroke-linecap=\"butt\" stroke-dasharray=\"";
+            for (std::size_t i = 0; i < dashes.size(); ++i) {
+                attributes += (i > 0 ? " " : "") + number(dashes[i]);
+            }
+            attributes += "\"";
+        }
+        return attributes;
+    };
+    const auto point = [&](const std::array<double, 2>& p) { return number(p[0]) + "," + number(H - p[1]); };
+    for (const Item& item : picture.items) {
+        switch (item.kind) {
+            case Item::Kind::Line:
+                out << "<line x1=\"" << number(item.points[0][0]) << "\" y1=\"" << number(H - item.points[0][1])
+                    << "\" x2=\"" << number(item.points[1][0]) << "\" y2=\"" << number(H - item.points[1][1]) << "\""
+                    << stroke(item.pen) << "/>\n";
+                break;
+            case Item::Kind::Polyline: {
+                out << "<polyline points=\"";
+                for (std::size_t i = 0; i < item.points.size(); ++i) {
+                    out << (i > 0 ? " " : "") << point(item.points[i]);
+                }
+                out << "\"" << stroke(item.pen) << "/>\n";
+                break;
+            }
+            case Item::Kind::Circle:
+                out << "<circle cx=\"" << number(item.centre[0]) << "\" cy=\"" << number(H - item.centre[1])
+                    << "\" r=\"" << number(item.radius) << "\"" << stroke(item.pen) << "/>\n";
+                break;
+            case Item::Kind::Arc: {
+                // Counter-clockwise on the paper is clockwise once y points down.
+                const std::array<double, 2> a{item.centre[0] + item.radius * std::cos(item.from),
+                                              item.centre[1] + item.radius * std::sin(item.from)};
+                const std::array<double, 2> b{item.centre[0] + item.radius * std::cos(item.to),
+                                              item.centre[1] + item.radius * std::sin(item.to)};
+                const bool large = item.to - item.from > kPi;
+                out << "<path d=\"M " << point(a) << " A " << number(item.radius) << ' ' << number(item.radius) << " 0 "
+                    << (large ? 1 : 0) << " 0 " << point(b) << "\"" << stroke(item.pen) << "/>\n";
+                break;
+            }
+            case Item::Kind::Text: {
+                const char* anchor = item.align == 1 ? "middle" : item.align == 2 ? "end" : "start";
+                // Cap height is about 0.7 of the font size: lift or drop by it for middle and top.
+                double dy = 0.0;
+                if (item.valign == 1) {
+                    dy = item.height / 2.0;
+                } else if (item.valign == 2) {
+                    dy = item.height;
+                }
+                const double x = item.points[0][0], y = H - item.points[0][1];
+                out << "<text x=\"" << number(x) << "\" y=\"" << number(y) << "\" dy=\"" << number(dy)
+                    << "\" font-size=\"" << number(item.height / 0.7) << "\" font-family=\"" << style.font
+                    << ", 'DejaVu Sans', Arial, sans-serif\" fill=\"black\" stroke=\"none\" text-anchor=\"" << anchor << "\"";
+                if (std::abs(item.angle) > 1e-9) {
+                    out << " transform=\"rotate(" << number(-item.angle) << ' ' << number(x) << ' ' << number(y) << ")\"";
+                }
+                out << ">" << xmlEscaped(item.text) << "</text>\n";
+                break;
+            }
+        }
+    }
+    out << "</g>\n</svg>\n";
+    return out.str();
+}
+
+std::string drawingDxf(const SheetPicture& picture) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(6);
+    const auto group = [&](int code, const auto& value) { out << code << '\n' << value << '\n'; };
+    // Layers and the line types they are drawn in.
+    struct Layer {
+        std::string name;
+        const char* type;
+        int colour;
+    };
+    std::vector<Layer> layers = {{"0", "CONTINUOUS", 7},        {"VISIBLE", "CONTINUOUS", 7}, {"HIDDEN", "HIDDEN", 8},
+                                 {"TANGENT", "CONTINUOUS", 9}, {"CENTER", "CENTER", 1},      {"FRAME", "CONTINUOUS", 7},
+                                 {"TITLE", "CONTINUOUS", 7},   {"TEXT", "CONTINUOUS", 7},    {"VIEWS", "CONTINUOUS", 8}};
+    for (const Item& item : picture.items) {
+        if (std::none_of(layers.begin(), layers.end(), [&](const Layer& layer) { return layer.name == item.layer; })) {
+            layers.push_back({item.layer, "CONTINUOUS", 7});
+        }
+    }
+    group(0, "SECTION");
+    group(2, "HEADER");
+    group(9, "$ACADVER");
+    group(1, "AC1009");
+    group(9, "$INSUNITS");
+    group(70, 4);
+    group(9, "$EXTMIN");
+    group(10, 0.0);
+    group(20, 0.0);
+    group(9, "$EXTMAX");
+    group(10, picture.width);
+    group(20, picture.height);
+    group(9, "$LTSCALE");
+    group(40, 1.0);
+    group(0, "ENDSEC");
+    group(0, "SECTION");
+    group(2, "TABLES");
+    group(0, "TABLE");
+    group(2, "LTYPE");
+    group(70, 3);
+    const auto lineType = [&](const char* name, const char* description, const std::vector<double>& pattern) {
+        group(0, "LTYPE");
+        group(2, name);
+        group(70, 0);
+        group(3, description);
+        group(72, 65);
+        group(73, static_cast<int>(pattern.size()));
+        double total = 0.0;
+        for (const double part : pattern) {
+            total += std::abs(part);
+        }
+        group(40, total);
+        for (const double part : pattern) {
+            group(49, part);
+        }
+    };
+    const DrawingStyle& style = picture.style;
+    lineType("CONTINUOUS", "Solid line", {});
+    lineType("HIDDEN", "Hidden __ __ __", {style.hiddenDash[0], -style.hiddenDash[1]});
+    lineType("CENTER", "Center ____ _ ____", {style.centreDash[0], -style.centreDash[1], style.centreDash[2], -style.centreDash[3]});
+    group(0, "ENDTAB");
+    group(0, "TABLE");
+    group(2, "LAYER");
+    group(70, static_cast<int>(layers.size()));
+    for (const Layer& layer : layers) {
+        group(0, "LAYER");
+        group(2, layer.name);
+        group(70, 0);
+        group(62, layer.colour);
+        group(6, layer.type);
+    }
+    group(0, "ENDTAB");
+    group(0, "TABLE");
+    group(2, "STYLE");
+    group(70, 1);
+    group(0, "STYLE");
+    group(2, "STANDARD");
+    group(70, 0);
+    group(40, 0.0);
+    group(41, 1.0);
+    group(50, 0.0);
+    group(71, 0);
+    group(42, 3.5);
+    group(3, "txt");
+    group(4, "");
+    group(0, "ENDTAB");
+    group(0, "ENDSEC");
+    group(0, "SECTION");
+    group(2, "ENTITIES");
+    // Letters past ASCII as \U+XXXX, which CAD programs read in any code page.
+    const auto dxfText = [](const std::string& text) {
+        std::string result;
+        for (const char32_t code : codePoints(text)) {
+            if (code < 128) {
+                result += static_cast<char>(code);
+            } else {
+                char escape[16];
+                std::snprintf(escape, sizeof escape, "\\U+%04X", static_cast<unsigned>(code));
+                result += escape;
+            }
+        }
+        return result;
+    };
+    const auto typeOf = [](Pen pen) -> const char* {
+        return pen == Pen::Hidden ? "HIDDEN" : pen == Pen::Centre ? "CENTER" : nullptr;
+    };
+    for (const Item& item : picture.items) {
+        const char* type = typeOf(item.pen);
+        const auto common = [&](const char* entity) {
+            group(0, entity);
+            group(8, item.layer);
+            if (type != nullptr && item.layer != "HIDDEN" && item.layer != "CENTER") {
+                group(6, type);
+            }
+        };
+        switch (item.kind) {
+            case Item::Kind::Line:
+                common("LINE");
+                group(10, item.points[0][0]);
+                group(20, item.points[0][1]);
+                group(30, 0.0);
+                group(11, item.points[1][0]);
+                group(21, item.points[1][1]);
+                group(31, 0.0);
+                break;
+            case Item::Kind::Polyline:
+                common("POLYLINE");
+                group(66, 1);
+                group(10, 0.0);
+                group(20, 0.0);
+                group(30, 0.0);
+                group(70, 0);
+                for (const auto& p : item.points) {
+                    group(0, "VERTEX");
+                    group(8, item.layer);
+                    group(10, p[0]);
+                    group(20, p[1]);
+                    group(30, 0.0);
+                }
+                group(0, "SEQEND");
+                group(8, item.layer);
+                break;
+            case Item::Kind::Circle:
+                common("CIRCLE");
+                group(10, item.centre[0]);
+                group(20, item.centre[1]);
+                group(30, 0.0);
+                group(40, item.radius);
+                break;
+            case Item::Kind::Arc: {
+                common("ARC");
+                group(10, item.centre[0]);
+                group(20, item.centre[1]);
+                group(30, 0.0);
+                group(40, item.radius);
+                const auto degrees = [](double radians) {
+                    double angle = std::fmod(radians * 180.0 / kPi, 360.0);
+                    return angle < 0.0 ? angle + 360.0 : angle;
+                };
+                group(50, degrees(item.from));
+                group(51, degrees(item.to));
+                break;
+            }
+            case Item::Kind::Text: {
+                common("TEXT");
+                group(10, item.points[0][0]);
+                group(20, item.points[0][1]);
+                group(30, 0.0);
+                group(40, item.height);
+                group(1, dxfText(item.text));
+                if (std::abs(item.angle) > 1e-9) {
+                    group(50, item.angle);
+                }
+                const int vertical = item.valign == 1 ? 2 : item.valign == 2 ? 3 : 0;
+                if (item.align != 0 || vertical != 0) {
+                    group(72, item.align);
+                    group(11, item.points[0][0]);
+                    group(21, item.points[0][1]);
+                    group(31, 0.0);
+                    group(73, vertical);
+                }
+                break;
+            }
+        }
+    }
+    group(0, "ENDSEC");
+    group(0, "EOF");
+    return out.str();
+}
+
+std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
+    const double toPoints = 72.0 / 25.4;
+    CodePage page;
+    std::vector<std::string> contents;
+    for (const SheetPicture& picture : pictures) {
+        const DrawingStyle& style = picture.style;
+        std::ostringstream out;
+        out << std::fixed << std::setprecision(4);
+        // Millimetres from here on.
+        out << number(toPoints) << " 0 0 " << number(toPoints) << " 0 0 cm\n1 J 1 j 0 G 0 g\n";
+        Pen current = Pen::Text;
+        bool first = true;
+        const auto use = [&](Pen pen) {
+            if (!first && pen == current) {
+                return;
+            }
+            first = false;
+            current = pen;
+            out << number(penWidth(style, pen)) << " w\n";
+            const auto dashes = dashesOf(style, pen);
+            out << '[';
+            for (std::size_t i = 0; i < dashes.size(); ++i) {
+                out << (i > 0 ? " " : "") << number(dashes[i]);
+            }
+            out << "] 0 d\n" << (dashes.empty() ? "1 J\n" : "0 J\n");
+        };
+        const auto path = [&](const std::vector<std::array<double, 2>>& points) {
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                out << number(points[i][0]) << ' ' << number(points[i][1]) << (i == 0 ? " m\n" : " l\n");
+            }
+            out << "S\n";
+        };
+        for (const Item& item : picture.items) {
+            if (item.kind == Item::Kind::Text) {
+                continue;
+            }
+            use(item.pen);
+            switch (item.kind) {
+                case Item::Kind::Line:
+                case Item::Kind::Polyline:
+                    path(item.points);
+                    break;
+                case Item::Kind::Arc:
+                case Item::Kind::Circle: {
+                    // Bezier curves of at most a quarter turn each.
+                    const double sweep = item.to - item.from;
+                    const int parts = std::max(1, static_cast<int>(std::ceil(sweep / (kPi / 2.0) - 1e-9)));
+                    const double step = sweep / parts, k = 4.0 / 3.0 * std::tan(step / 4.0);
+                    const double cx = item.centre[0], cy = item.centre[1], r = item.radius;
+                    out << number(cx + r * std::cos(item.from)) << ' ' << number(cy + r * std::sin(item.from)) << " m\n";
+                    for (int i = 0; i < parts; ++i) {
+                        const double a = item.from + i * step, b = a + step;
+                        out << number(cx + r * (std::cos(a) - k * std::sin(a))) << ' '
+                            << number(cy + r * (std::sin(a) + k * std::cos(a))) << ' '
+                            << number(cx + r * (std::cos(b) + k * std::sin(b))) << ' '
+                            << number(cy + r * (std::sin(b) - k * std::cos(b))) << ' ' << number(cx + r * std::cos(b))
+                            << ' ' << number(cy + r * std::sin(b)) << " c\n";
+                    }
+                    out << "S\n";
+                    break;
+                }
+                case Item::Kind::Text:
+                    break;
+            }
+        }
+        // Lettering: the font size is the height over the cap height of Helvetica (0.718).
+        for (const Item& item : picture.items) {
+            if (item.kind != Item::Kind::Text || item.text.empty()) {
+                continue;
+            }
+            const double size = item.height / 0.718;
+            const double width = helveticaWidth(item.text) * size;
+            double dx = item.align == 1 ? -width / 2.0 : item.align == 2 ? -width : 0.0;
+            double dy = item.valign == 1 ? -item.height / 2.0 : item.valign == 2 ? -item.height : 0.0;
+            const double a = item.angle * kPi / 180.0, c = std::cos(a), s = std::sin(a);
+            const double x = item.points[0][0] + dx * c - dy * s, y = item.points[0][1] + dx * s + dy * c;
+            out << "BT /F1 " << number(size) << " Tf " << number(c) << ' ' << number(s) << ' ' << number(-s) << ' '
+                << number(c) << ' ' << number(x) << ' ' << number(y) << " Tm " << pdfString(page.encode(item.text))
+                << " Tj ET\n";
+        }
+        contents.push_back(out.str());
+    }
+    // The objects: catalog, pages, the font, then a page and its content for each sheet.
+    std::vector<std::string> objects;
+    objects.push_back("<< /Type /Catalog /Pages 2 0 R >>");
+    std::string kids;
+    for (std::size_t i = 0; i < pictures.size(); ++i) {
+        kids += std::to_string(4 + 2 * i) + " 0 R ";
+    }
+    objects.push_back("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(pictures.size()) + " >>");
+    std::string differences;
+    for (std::size_t i = 0; i < page.names().size(); ++i) {
+        differences += (i == 0 ? "128 /" : " /") + page.names()[i];
+    }
+    objects.push_back("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding "
+                      "/BaseEncoding /WinAnsiEncoding" +
+                      (differences.empty() ? std::string() : " /Differences [" + differences + "]") + " >> >>");
+    for (std::size_t i = 0; i < pictures.size(); ++i) {
+        objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + number(pictures[i].width * toPoints) + " " +
+                          number(pictures[i].height * toPoints) + "] /Resources << /Font << /F1 3 0 R >> >> /Contents " +
+                          std::to_string(5 + 2 * i) + " 0 R >>");
+        objects.push_back("<< /Length " + std::to_string(contents[i].size()) + " >>\nstream\n" + contents[i] + "endstream");
+    }
+    std::string file = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+    std::vector<std::size_t> offsets;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        offsets.push_back(file.size());
+        file += std::to_string(i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
+    }
+    const std::size_t table = file.size();
+    file += "xref\n0 " + std::to_string(objects.size() + 1) + "\n0000000000 65535 f \n";
+    for (const std::size_t offset : offsets) {
+        char entry[24];
+        std::snprintf(entry, sizeof entry, "%010zu 00000 n \n", offset);
+        file += entry;
+    }
+    file += "trailer\n<< /Size " + std::to_string(objects.size() + 1) + " /Root 1 0 R >>\nstartxref\n" +
+            std::to_string(table) + "\n%%EOF\n";
+    return file;
+}
+
+bool writeDrawing(const std::vector<SheetPicture>& pictures, const std::string& path, std::string& error) {
+    if (pictures.empty()) {
+        error = "the drawing has no sheet";
+        return false;
+    }
+    std::string extension;
+    if (const auto dot = path.find_last_of('.'); dot != std::string::npos) {
+        extension = path.substr(dot + 1);
+        for (char& c : extension) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+    }
+    std::string bytes;
+    if (extension == "pdf") {
+        bytes = drawingPdf(pictures);
+    } else if (extension == "dxf") {
+        bytes = drawingDxf(pictures.front());
+    } else if (extension == "svg") {
+        bytes = drawingSvg(pictures.front());
+    } else {
+        error = "the file must end in .pdf, .dxf or .svg";
+        return false;
+    }
+    std::ofstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary | std::ios::trunc);
+    if (!file) {
+        error = "the file could not be opened for writing";
+        return false;
+    }
+    file << bytes;
+    file.close();
+    if (!file) {
+        error = "writing the file failed";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace ctrl3d::geom

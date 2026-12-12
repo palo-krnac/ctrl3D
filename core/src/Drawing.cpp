@@ -1,0 +1,367 @@
+#include "ctrl3d/core/Drawing.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace ctrl3d::core {
+namespace {
+
+Vec3d cross(const Vec3d& a, const Vec3d& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+Vec3d unit(Vec3d v) {
+    const double length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (length < 1e-12) {
+        return v;
+    }
+    return {v[0] / length, v[1] / length, v[2] / length};
+}
+
+Vec3d negated(const Vec3d& v) { return {-v[0], -v[1], -v[2]}; }
+
+bool near(const Vec3d& a, const Vec3d& b) {
+    return std::abs(a[0] - b[0]) < 1e-6 && std::abs(a[1] - b[1]) < 1e-6 && std::abs(a[2] - b[2]) < 1e-6;
+}
+
+struct Named {
+    const char* name;
+    Vec3d eye, right;
+};
+
+const std::vector<Named>& named() {
+    const double s3 = 1.0 / std::sqrt(3.0), s2 = 1.0 / std::sqrt(2.0);
+    // Dimetric after ISO 5456-3: the x axis drawn at 7 degrees, z at 42, z foreshortened by half.
+    // Trimetric: a view from front right above with three different foreshortenings.
+    static const std::vector<Named> all = {
+        {"front", {0, 0, 1}, {1, 0, 0}},
+        {"back", {0, 0, -1}, {-1, 0, 0}},
+        {"top", {0, 1, 0}, {1, 0, 0}},
+        {"bottom", {0, -1, 0}, {1, 0, 0}},
+        {"right", {1, 0, 0}, {0, 0, -1}},
+        {"left", {-1, 0, 0}, {0, 0, 1}},
+        {"isometric", {s3, s3, s3}, {s2, 0, -s2}},
+        {"dimetric", unit({0.3536, 0.3333, 0.8740}), unit({0.9269, 0.0, -0.3750})},
+        {"trimetric", unit({0.6, 0.45, 0.66}), unit({0.74, 0.0, -0.6727})},
+    };
+    return all;
+}
+
+}  // namespace
+
+std::array<double, 2> sheetSize(SheetFormat format, bool landscape, double customWidth, double customHeight) {
+    std::array<double, 2> size{297.0, 420.0};
+    switch (format) {
+        case SheetFormat::A4: size = {210.0, 297.0}; break;
+        case SheetFormat::A3: size = {297.0, 420.0}; break;
+        case SheetFormat::A2: size = {420.0, 594.0}; break;
+        case SheetFormat::A1: size = {594.0, 841.0}; break;
+        case SheetFormat::A0: size = {841.0, 1189.0}; break;
+        case SheetFormat::Custom:
+            return {std::max(customWidth, 10.0), std::max(customHeight, 10.0)};
+    }
+    if (landscape) {
+        std::swap(size[0], size[1]);
+    }
+    return size;
+}
+
+const char* toString(SheetFormat format) {
+    switch (format) {
+        case SheetFormat::A4: return "A4";
+        case SheetFormat::A3: return "A3";
+        case SheetFormat::A2: return "A2";
+        case SheetFormat::A1: return "A1";
+        case SheetFormat::A0: return "A0";
+        case SheetFormat::Custom: break;
+    }
+    return "Custom";
+}
+
+std::optional<SheetFormat> sheetFormatFrom(const std::string& name) {
+    for (const SheetFormat format : {SheetFormat::A4, SheetFormat::A3, SheetFormat::A2, SheetFormat::A1, SheetFormat::A0,
+                                     SheetFormat::Custom}) {
+        if (name == toString(format)) {
+            return format;
+        }
+    }
+    return std::nullopt;
+}
+
+const char* toString(Projection projection) {
+    return projection == Projection::ThirdAngle ? "third_angle" : "first_angle";
+}
+
+std::optional<Projection> projectionFrom(const std::string& name) {
+    if (name == "first_angle" || name == "first") {
+        return Projection::FirstAngle;
+    }
+    if (name == "third_angle" || name == "third") {
+        return Projection::ThirdAngle;
+    }
+    return std::nullopt;
+}
+
+const char* toString(DrawingStandard standard) {
+    switch (standard) {
+        case DrawingStandard::ISO: return "ISO";
+        case DrawingStandard::ASME: return "ASME";
+        case DrawingStandard::DIN: return "DIN";
+        case DrawingStandard::STN: return "STN";
+        case DrawingStandard::JIS: return "JIS";
+    }
+    return "ISO";
+}
+
+std::optional<DrawingStandard> standardFrom(const std::string& name) {
+    for (const DrawingStandard standard :
+         {DrawingStandard::ISO, DrawingStandard::ASME, DrawingStandard::DIN, DrawingStandard::STN, DrawingStandard::JIS}) {
+        if (name == toString(standard)) {
+            return standard;
+        }
+    }
+    if (name == "ANSI") {
+        return DrawingStandard::ASME;
+    }
+    if (name == "CSN" || name == "ČSN") {
+        return DrawingStandard::STN;
+    }
+    return std::nullopt;
+}
+
+DrawingStyle styleOf(DrawingStandard standard) {
+    DrawingStyle style;
+    switch (standard) {
+        case DrawingStandard::ASME:
+            // Y14.2: thick 0.6, thin 0.3; hidden dashes about 3 mm with 1.5 mm gaps; lettering
+            // 3 mm (0.12 in) in a sans serif; the frame half an inch in.
+            style.visible = 0.6;
+            style.thin = 0.3;
+            style.frame = 0.7;
+            style.textHeight = 3.0;
+            style.captionHeight = 2.0;
+            style.titleHeight = 6.0;
+            style.hiddenDash = {3.0, 1.5};
+            style.centreDash = {20.0, 1.5, 3.0, 1.5};
+            style.leftMargin = 12.7;
+            style.margin = 12.7;
+            style.zone = 100.0;
+            style.font = "Arial";
+            break;
+        case DrawingStandard::JIS:
+            // JIS Z 8114 follows ISO 128 with its own ratios.
+            style.hiddenDash = {3.0, 1.0};
+            style.centreDash = {15.0, 1.0, 1.5, 1.0};
+            break;
+        case DrawingStandard::DIN:
+        case DrawingStandard::STN:
+        case DrawingStandard::ISO:
+            break;
+    }
+    return style;
+}
+
+Projection defaultProjection(DrawingStandard standard) {
+    return standard == DrawingStandard::ASME ? Projection::ThirdAngle : Projection::FirstAngle;
+}
+
+Vec3d ViewOrientation::up() const { return unit(cross(eye, right)); }
+
+std::optional<ViewOrientation> namedOrientation(const std::string& name) {
+    for (const Named& one : named()) {
+        if (name == one.name) {
+            ViewOrientation orientation;
+            orientation.eye = unit(one.eye);
+            orientation.right = unit(one.right);
+            return orientation;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string orientationName(const ViewOrientation& orientation) {
+    for (const Named& one : named()) {
+        if (near(unit(one.eye), orientation.eye) && near(unit(one.right), orientation.right)) {
+            return one.name;
+        }
+    }
+    return {};
+}
+
+const char* toString(ViewSide side) {
+    switch (side) {
+        case ViewSide::Above: return "above";
+        case ViewSide::Below: return "below";
+        case ViewSide::Left: return "left";
+        case ViewSide::Right: break;
+    }
+    return "right";
+}
+
+std::optional<ViewSide> viewSideFrom(const std::string& name) {
+    for (const ViewSide side : {ViewSide::Above, ViewSide::Below, ViewSide::Left, ViewSide::Right}) {
+        if (name == toString(side)) {
+            return side;
+        }
+    }
+    return std::nullopt;
+}
+
+ViewOrientation projectedOrientation(const ViewOrientation& parent, ViewSide side, Projection projection) {
+    // In third angle the view laid on a side is the one seen from that side; in first angle it
+    // is the one seen from the opposite side.
+    const bool third = projection == Projection::ThirdAngle;
+    const Vec3d up = parent.up();
+    ViewOrientation view;
+    switch (side) {
+        case ViewSide::Right:
+            view.eye = third ? parent.right : negated(parent.right);
+            view.right = third ? negated(parent.eye) : parent.eye;
+            break;
+        case ViewSide::Left:
+            view.eye = third ? negated(parent.right) : parent.right;
+            view.right = third ? parent.eye : negated(parent.eye);
+            break;
+        case ViewSide::Above:
+            view.eye = third ? up : negated(up);
+            view.right = parent.right;
+            break;
+        case ViewSide::Below:
+            view.eye = third ? negated(up) : up;
+            view.right = parent.right;
+            break;
+    }
+    view.eye = unit(view.eye);
+    view.right = unit(view.right);
+    return view;
+}
+
+const std::vector<std::array<double, 2>>& standardScales() {
+    static const std::vector<std::array<double, 2>> scales = {
+        {1, 1000}, {1, 500}, {1, 200}, {1, 100}, {1, 50}, {1, 20}, {1, 10}, {1, 5}, {1, 2},
+        {1, 1},    {2, 1},   {5, 1},   {10, 1},  {20, 1}, {50, 1}};
+    return scales;
+}
+
+std::string scaleText(double numerator, double denominator) {
+    const auto number = [](double value) {
+        char text[32];
+        if (std::abs(value - std::round(value)) < 1e-9) {
+            std::snprintf(text, sizeof text, "%.0f", value);
+        } else {
+            std::snprintf(text, sizeof text, "%g", value);
+        }
+        return std::string(text);
+    };
+    return number(numerator) + ":" + number(denominator);
+}
+
+std::array<double, 2> fittingScale(double width, double height, double roomWidth, double roomHeight) {
+    std::array<double, 2> best = standardScales().front();
+    for (const auto& scale : standardScales()) {
+        const double factor = scale[0] / scale[1];
+        if (width * factor <= roomWidth && height * factor <= roomHeight) {
+            best = scale;
+        }
+    }
+    return best;
+}
+
+void Sheet::setProjection(Projection to) {
+    if (to == projection) {
+        return;
+    }
+    projection = to;
+    for (DrawingView& view : views) {
+        if (view.parent == 0) {
+            continue;
+        }
+        switch (view.side) {
+            case ViewSide::Above: view.side = ViewSide::Below; break;
+            case ViewSide::Below: view.side = ViewSide::Above; break;
+            case ViewSide::Left: view.side = ViewSide::Right; break;
+            case ViewSide::Right: view.side = ViewSide::Left; break;
+        }
+    }
+}
+
+const DrawingView* Drawing::findView(ViewId id) const {
+    for (const Sheet& sheet : sheets) {
+        for (const DrawingView& view : sheet.views) {
+            if (view.id == id) {
+                return &view;
+            }
+        }
+    }
+    return nullptr;
+}
+
+DrawingView* Drawing::findView(ViewId id) {
+    return const_cast<DrawingView*>(static_cast<const Drawing*>(this)->findView(id));
+}
+
+std::optional<std::size_t> Drawing::sheetOf(ViewId id) const {
+    for (std::size_t i = 0; i < sheets.size(); ++i) {
+        for (const DrawingView& view : sheets[i].views) {
+            if (view.id == id) {
+                return i;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+double Drawing::viewScale(const DrawingView& view) const {
+    if (view.scale > 0.0) {
+        return view.scale;
+    }
+    // A projected view keeps its parent's scale.
+    if (view.parent != 0) {
+        if (const DrawingView* parent = findView(view.parent); parent != nullptr && parent != &view) {
+            return viewScale(*parent);
+        }
+    }
+    const auto sheet = sheetOf(view.id);
+    return sheet ? sheets[*sheet].scale() : 1.0;
+}
+
+Point2 Drawing::viewPosition(const DrawingView& view) const {
+    if (view.parent == 0) {
+        return view.position;
+    }
+    const DrawingView* parent = findView(view.parent);
+    if (parent == nullptr || parent == &view) {
+        return view.position;
+    }
+    Point2 at = viewPosition(*parent);
+    switch (view.side) {
+        case ViewSide::Above: at.y += view.offset; break;
+        case ViewSide::Below: at.y -= view.offset; break;
+        case ViewSide::Left: at.x -= view.offset; break;
+        case ViewSide::Right: at.x += view.offset; break;
+    }
+    return at;
+}
+
+ViewOrientation Drawing::viewOrientation(const DrawingView& view) const {
+    if (view.parent == 0) {
+        return view.orientation;
+    }
+    const DrawingView* parent = findView(view.parent);
+    const auto sheet = sheetOf(view.id);
+    if (parent == nullptr || parent == &view || !sheet) {
+        return view.orientation;
+    }
+    return projectedOrientation(viewOrientation(*parent), view.side, sheets[*sheet].projection);
+}
+
+std::string Drawing::viewSource(const DrawingView& view) const {
+    if (view.parent == 0) {
+        return view.source;
+    }
+    const DrawingView* parent = findView(view.parent);
+    return parent == nullptr || parent == &view ? view.source : viewSource(*parent);
+}
+
+}  // namespace ctrl3d::core
