@@ -1233,5 +1233,15 @@
  "Dots": "Kropki",
  "Dimension line ends:": "Zakończenia linii wymiarowych:",
  "Dimension line ends": "Zakończenia linii wymiarowych",
- "Size": "Rozmiar"
+ "Size": "Rozmiar",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Kliknij następny punkt, przez który przechodzi przekrój; gdy wszystkie są, prawy przycisk lub Enter.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Kliknij pierwszy punkt, przez który przechodzi przekrój (przyciąga narożnik lub środek okręgu).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Kliknij oś symetrii części (przyciąga środek okręgu).",
+ "Click at least two points the section goes through.": "Kliknij co najmniej dwa punkty, przez które przechodzi przekrój.",
+ "Half Section %1–%1": "Półprzekrój %1–%1",
+ "Offset Section %1–%1": "Przekrój łamany %1–%1",
+ "Offset Section": "Przekrój łamany",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Przekrój wzdłuż linii łamanej przez punkty kliknięte w widoku: kilka otworów w jednym przekroju",
+ "Half Section": "Półprzekrój",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Pół w przekroju, pół w całości: dla części symetrycznej względem osi"
 }

@@ -1233,5 +1233,15 @@
  "Dots": "Tečky",
  "Dimension line ends:": "Konce kótovacích čar:",
  "Dimension line ends": "Konce kótovacích čar",
- "Size": "Rozměr"
+ "Size": "Rozměr",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Klikněte na další bod, kterým řez prochází; až budou všechny, pravé tlačítko nebo Enter.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Klikněte na první bod, kterým řez prochází (přitáhne se roh nebo střed kruhu).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Klikněte na osu, podle které je díl souměrný (přitáhne se střed kruhu).",
+ "Click at least two points the section goes through.": "Klikněte alespoň na dva body, kterými řez prochází.",
+ "Half Section %1–%1": "Poloviční řez %1–%1",
+ "Offset Section %1–%1": "Lomený řez %1–%1",
+ "Offset Section": "Lomený řez",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Řez po lomené čáře přes body kliknuté v pohledu: více děr v jednom řezu",
+ "Half Section": "Poloviční řez",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Polovina v řezu, polovina celá: pro díl souměrný podle osy"
 }

@@ -291,6 +291,19 @@ public:
         return std::nullopt;
     }
 
+    // The same along a stepped line: 'path' its corners on a plane square to 'depth' (the parent
+    // view's eye), the stretches running the way the first one does cut, the ones across them step;
+    // what lies on the viewer's side ('eye') of the whole line comes off. Two points: sectionCut.
+    virtual std::optional<SectionCut> sectionCutPath(const Shape& shape, const std::vector<std::array<double, 3>>& path,
+                                                     const std::array<double, 3>& /*depth*/,
+                                                     const std::array<double, 3>& eye,
+                                                     const std::array<double, 3>& right, double tolerance) {
+        if (path.empty()) {
+            return std::nullopt;
+        }
+        return sectionCut(shape, path.front(), eye, right, tolerance);
+    }
+
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;
     // The deflection follows the size of the shape, which keeps large

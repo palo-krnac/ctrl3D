@@ -1514,6 +1514,153 @@ public:
         }
     }
 
+    // The outlines of where 'cutter' (a face) goes through 'solid', flattened by 'flat'.
+    template <typename Flat>
+    static void cutLoops(const TopoDS_Shape& solid, const TopoDS_Shape& cutter, const Flat& flat, double step,
+                         std::vector<std::vector<std::array<double, 2>>>& loops) {
+        BRepAlgoAPI_Common cut(solid, cutter);
+        if (!cut.IsDone()) {
+            return;
+        }
+        for (TopExp_Explorer faces(cut.Shape(), TopAbs_FACE); faces.More(); faces.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(faces.Current());
+            for (TopExp_Explorer wires(face, TopAbs_WIRE); wires.More(); wires.Next()) {
+                std::vector<std::array<double, 2>> loop;
+                for (BRepTools_WireExplorer walk(TopoDS::Wire(wires.Current()), face); walk.More(); walk.Next()) {
+                    const TopoDS_Edge& edge = walk.Current();
+                    if (BRep_Tool::Degenerated(edge)) {
+                        continue;
+                    }
+                    BRepAdaptor_Curve curve(edge);
+                    const bool reversed = edge.Orientation() == TopAbs_REVERSED;
+                    std::vector<gp_Pnt> points;
+                    if (curve.GetType() == GeomAbs_Line) {
+                        points = {curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter())};
+                    } else {
+                        GCPnts_TangentialDeflection sample(curve, 0.1, step);
+                        for (int i = 1; i <= sample.NbPoints(); ++i) {
+                            points.push_back(sample.Value(i));
+                        }
+                    }
+                    if (reversed) {
+                        std::reverse(points.begin(), points.end());
+                    }
+                    for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+                        loop.push_back(flat(points[i]));
+                    }
+                }
+                if (loop.size() >= 3) {
+                    loops.push_back(std::move(loop));
+                }
+            }
+        }
+    }
+
+    std::optional<SectionCut> sectionCutPath(const Shape& shape, const std::vector<std::array<double, 3>>& path,
+                                             const std::array<double, 3>& depth, const std::array<double, 3>& eye,
+                                             const std::array<double, 3>& right, double tolerance) override {
+        if (shape.isNull() || path.size() < 2) {
+            return std::nullopt;
+        }
+        if (path.size() == 2) {
+            return sectionCut(shape, path[0], eye, right, tolerance);
+        }
+        try {
+            const TopoDS_Shape occ = unwrap(shape);
+            const gp_Dir normal(eye[0], eye[1], eye[2]);
+            const gp_Dir across(right[0], right[1], right[2]);
+            const gp_Dir up = normal.Crossed(across);
+            const gp_Vec deep(gp_Dir(depth[0], depth[1], depth[2]));
+            Bnd_Box box;
+            BRepBndLib::Add(occ, box);
+            if (box.IsVoid()) {
+                return std::nullopt;
+            }
+            std::vector<gp_Pnt> points;
+            double reach = 0.0;
+            for (const auto& p : path) {
+                const gp_Pnt at(p[0], p[1], p[2]);
+                if (points.empty() || points.back().Distance(at) > 1e-7) {
+                    points.push_back(at);
+                    reach = std::max(reach, gp_Vec(gp_Pnt(0, 0, 0), at).Magnitude());
+                }
+            }
+            if (points.size() < 2) {
+                return std::nullopt;
+            }
+            const gp_Pnt low = box.CornerMin(), high = box.CornerMax();
+            reach = std::max({reach, gp_Vec(gp_Pnt(0, 0, 0), low).Magnitude(), gp_Vec(gp_Pnt(0, 0, 0), high).Magnitude()});
+            const double size = (low.Distance(high) + reach) * 2.0 + 10.0;
+            const gp_Vec first = gp_Vec(points[0], points[1]).Normalized();
+            const gp_Vec last = gp_Vec(points[points.size() - 2], points.back()).Normalized();
+            // What comes off: everything on the viewer's side of the stepped line, through and through.
+            const gp_Vec towards(normal);
+            std::vector<gp_Pnt> outline;
+            const auto push = [&](const gp_Pnt& p) {
+                if (outline.empty() || outline.back().Distance(p) > 1e-7) {
+                    outline.push_back(p);
+                }
+            };
+            const gp_Pnt startFar = points.front().Translated(first * -size);
+            const gp_Pnt endFar = points.back().Translated(last * size);
+            push(startFar);
+            for (const gp_Pnt& p : points) {
+                push(p);
+            }
+            push(endFar);
+            push(endFar.Translated(towards * size));
+            push(startFar.Translated(towards * size));
+            BRepBuilderAPI_MakePolygon polygon;
+            for (const gp_Pnt& p : outline) {
+                polygon.Add(p.Translated(deep * -size));
+            }
+            polygon.Close();
+            if (!polygon.IsDone()) {
+                return std::nullopt;
+            }
+            BRepBuilderAPI_MakeFace base(polygon.Wire(), true);
+            if (!base.IsDone()) {
+                return std::nullopt;
+            }
+            const TopoDS_Shape block = BRepPrimAPI_MakePrism(base.Face(), deep * (2.0 * size)).Shape();
+            SectionCut out;
+            BRepAlgoAPI_Cut rest(occ, block);
+            if (!rest.IsDone()) {
+                return std::nullopt;
+            }
+            out.rest = wrap(rest.Shape());
+            const auto flat = [&](const gp_Pnt& p) {
+                const gp_Vec v(gp_Pnt(0, 0, 0), p);
+                return std::array<double, 2>{v.Dot(gp_Vec(across)), v.Dot(gp_Vec(up))};
+            };
+            // The stretches that cut: the ones running the way the first does.
+            std::vector<TopoDS_Shape> cutters;
+            for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+                const gp_Vec along(points[i], points[i + 1]);
+                const double length = along.Magnitude();
+                if (length < 1e-9 || along.Normalized().Crossed(first).Magnitude() > 1e-6) {
+                    continue;
+                }
+                const gp_Dir x(along);
+                const gp_Pln plane(gp_Ax3(points[i], normal, x));
+                const double from = i == 0 ? -size : 0.0;
+                const double to = i + 2 == points.size() ? length + size : length;
+                cutters.push_back(BRepBuilderAPI_MakeFace(plane, from, to, -size, size).Face());
+            }
+            const double step = std::max(tolerance, 1e-3);
+            for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
+                std::vector<std::vector<std::array<double, 2>>> loops;
+                for (const TopoDS_Shape& cutter : cutters) {
+                    cutLoops(solids.Current(), cutter, flat, step, loops);
+                }
+                out.faces.push_back(std::move(loops));
+            }
+            return out;
+        } catch (const Standard_Failure&) {
+            return std::nullopt;
+        }
+    }
+
     std::optional<SectionCut> sectionCut(const Shape& shape, const std::array<double, 3>& point,
                                          const std::array<double, 3>& eye, const std::array<double, 3>& right,
                                          double tolerance) override {
@@ -1550,44 +1697,8 @@ public:
             };
             const double step = std::max(tolerance, 1e-3);
             for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
-                BRepAlgoAPI_Common cut(solids.Current(), cutter);
-                if (!cut.IsDone()) {
-                    out.faces.emplace_back();
-                    continue;
-                }
                 std::vector<std::vector<std::array<double, 2>>> loops;
-                for (TopExp_Explorer faces(cut.Shape(), TopAbs_FACE); faces.More(); faces.Next()) {
-                    const TopoDS_Face& face = TopoDS::Face(faces.Current());
-                    for (TopExp_Explorer wires(face, TopAbs_WIRE); wires.More(); wires.Next()) {
-                        std::vector<std::array<double, 2>> loop;
-                        for (BRepTools_WireExplorer walk(TopoDS::Wire(wires.Current()), face); walk.More(); walk.Next()) {
-                            const TopoDS_Edge& edge = walk.Current();
-                            if (BRep_Tool::Degenerated(edge)) {
-                                continue;
-                            }
-                            BRepAdaptor_Curve curve(edge);
-                            const bool reversed = edge.Orientation() == TopAbs_REVERSED;
-                            std::vector<gp_Pnt> points;
-                            if (curve.GetType() == GeomAbs_Line) {
-                                points = {curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter())};
-                            } else {
-                                GCPnts_TangentialDeflection sample(curve, 0.1, step);
-                                for (int i = 1; i <= sample.NbPoints(); ++i) {
-                                    points.push_back(sample.Value(i));
-                                }
-                            }
-                            if (reversed) {
-                                std::reverse(points.begin(), points.end());
-                            }
-                            for (std::size_t i = 0; i + 1 < points.size(); ++i) {
-                                loop.push_back(flat(points[i]));
-                            }
-                        }
-                        if (loop.size() >= 3) {
-                            loops.push_back(std::move(loop));
-                        }
-                    }
-                }
+                cutLoops(solids.Current(), cutter, flat, step, loops);
                 out.faces.push_back(std::move(loops));
             }
             return out;

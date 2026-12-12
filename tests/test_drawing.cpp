@@ -494,6 +494,22 @@ TEST_CASE("A section looks the way its arrows point and keeps its line's way on 
     const Vec3d through = sectionPoint(front, {Point2{3.0, 4.0}, Point2{9.0, 4.0}});
     CHECK(through[0] == Approx(3.0));
     CHECK(through[1] == Approx(4.0));
+    // An offset section's line goes through its steps; a half section's turns at its axis towards
+    // the arrows' tails (looked at from above: up).
+    DrawingView stepped;
+    stepped.kind = ViewKind::Section;
+    stepped.cut = {Point2{-10.0, 0.0}, Point2{10.0, 5.0}};
+    stepped.jogs = {Point2{0.0, 0.0}, Point2{0.0, 5.0}};
+    CHECK(sectionPath(stepped).size() == 4);
+    DrawingView halfCut;
+    halfCut.kind = ViewKind::Section;
+    halfCut.cut = {Point2{-10.0, 0.0}, Point2{10.0, 0.0}};
+    halfCut.flip = true;
+    halfCut.half = true;
+    const auto turned = sectionPath(halfCut);
+    REQUIRE(turned.size() == 3);
+    CHECK(turned[2].x == Approx(10.0));
+    CHECK(turned[2].y == Approx(20.0));
 
     Drawing drawing;
     DrawingView parent;

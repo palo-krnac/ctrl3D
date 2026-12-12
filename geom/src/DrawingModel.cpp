@@ -594,9 +594,9 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             // The cut faces hatched (ISO 128-50): thin lines at 45 degrees, the next part of an
             // assembly the other way and wider apart.
             const core::DrawingView* parent = drawing.findView(view.parent);
+            const core::ViewOrientation above = parent == nullptr ? core::ViewOrientation{} : drawing.viewOrientation(*parent);
             const Cut* cut = parent == nullptr ? nullptr
-                                               : sectionOf(source, drawing.viewOrientation(view),
-                                                           core::sectionPoint(drawing.viewOrientation(*parent), view.cut));
+                                               : sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view));
             if (cut != nullptr) {
                 for (std::size_t k = 0; k < cut->faces.size(); ++k) {
                     const double angle = (k % 2 == 0 ? 45.0 : 135.0) * kPi / 180.0;
@@ -605,16 +605,47 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         add(line(place(segment[0])[0], place(segment[0])[1], place(segment[1])[0], place(segment[1])[1], Pen::Thin),
                             "HATCH");
                     }
-                    // The cut's outline, visible.
+                    // The cut's outline, visible, but not where the line steps.
+                    const double near = 1e-3 + 1e-4 * std::max(hw, hh) / scale;
+                    const auto onStep = [&](const std::array<double, 2>& p, const std::array<double, 2>& q) {
+                        for (const double x : cut->steps) {
+                            if (std::abs(p[0] - x) < near && std::abs(q[0] - x) < near) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
                     for (const auto& loop : cut->faces[k]) {
                         Item outline;
                         outline.kind = Item::Kind::Polyline;
                         outline.pen = Pen::Visible;
-                        for (const auto& p : loop) {
+                        for (std::size_t i = 0; i <= loop.size(); ++i) {
+                            const auto& p = loop[i % loop.size()];
+                            if (i > 0 && onStep(loop[i - 1], p)) {
+                                if (outline.points.size() >= 2) {
+                                    add(outline, "VISIBLE");
+                                }
+                                outline.points.clear();
+                            }
                             outline.points.push_back(place(p));
                         }
-                        outline.points.push_back(place(loop.front()));
-                        add(std::move(outline), "VISIBLE");
+                        if (outline.points.size() >= 2) {
+                            add(std::move(outline), "VISIBLE");
+                        }
+                    }
+                }
+                // A half section: a centre line between the cut half and the whole one.
+                if (view.half && !cut->steps.empty()) {
+                    double low = 1e300, high = -1e300;
+                    for (const auto& edge : cut->view.edges) {
+                        for (const auto& p : edge.points) {
+                            low = std::min(low, p[1]);
+                            high = std::max(high, p[1]);
+                        }
+                    }
+                    if (low < high) {
+                        const auto a = place({cut->steps.front(), low}), b = place({cut->steps.front(), high});
+                        add(line(a[0], a[1] - 3.0, b[0], b[1] + 3.0, Pen::Centre), "CENTER");
                     }
                 }
             }
@@ -766,9 +797,30 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             }
             continue;
         }
-        // A section's line (ISO 128-40): a thin chain with thick ends, arrows the way one looks.
-        auto a = frame->second.toPaper(view.cut[0]), b = frame->second.toPaper(view.cut[1]);
-        double dx = b[0] - a[0], dy = b[1] - a[1];
+        // A section's line (ISO 128-40): a thin chain with thick ends and corners, arrows the way
+        // one looks.
+        std::vector<std::array<double, 2>> path;
+        for (const auto& p : core::sectionPath(view)) {
+            path.push_back(frame->second.toPaper(p));
+        }
+        // A half section's turn at the axis reaches just past the view.
+        if (const auto box = picture.views.find(view.parent); view.half && path.size() >= 3 && box != picture.views.end()) {
+            const auto& from = path[path.size() - 2];
+            const double lx = path.back()[0] - from[0], ly = path.back()[1] - from[1], ll = std::hypot(lx, ly);
+            if (ll > 1e-9) {
+                const double ux = lx / ll, uy = ly / ll;
+                double reach = ll;
+                if (std::abs(ux) > 1e-9) {
+                    reach = std::min(reach, ((ux > 0.0 ? box->second[2] + 6.0 : box->second[0] - 6.0) - from[0]) / ux);
+                }
+                if (std::abs(uy) > 1e-9) {
+                    reach = std::min(reach, ((uy > 0.0 ? box->second[3] + 6.0 : box->second[1] - 6.0) - from[1]) / uy);
+                }
+                reach = std::max(reach, 6.0);
+                path.back() = {from[0] + ux * reach, from[1] + uy * reach};
+            }
+        }
+        double dx = path[1][0] - path[0][0], dy = path[1][1] - path[0][1];
         const double l = std::hypot(dx, dy);
         if (l < 1e-9) {
             continue;
@@ -777,14 +829,35 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         dy /= l;
         const double side = view.flip ? -1.0 : 1.0;
         const std::array<double, 2> look{-dy * side, dx * side};
-        Item chain = line(a[0], a[1], b[0], b[1], Pen::Centre);
+        Item chain;
+        chain.kind = Item::Kind::Polyline;
+        chain.pen = Pen::Centre;
+        chain.points = path;
         add(chain);
+        const auto unit = [](const std::array<double, 2>& from, const std::array<double, 2>& to) {
+            const double ux = to[0] - from[0], uy = to[1] - from[1], ul = std::max(1e-12, std::hypot(ux, uy));
+            return std::array<double, 2>{ux / ul, uy / ul};
+        };
+        for (std::size_t i = 1; i + 1 < path.size(); ++i) {
+            const auto back = unit(path[i], path[i - 1]), on = unit(path[i], path[i + 1]);
+            Item corner;
+            corner.kind = Item::Kind::Polyline;
+            corner.pen = Pen::Visible;
+            corner.points = {{path[i][0] + back[0] * 3.0, path[i][1] + back[1] * 3.0},
+                             path[i],
+                             {path[i][0] + on[0] * 3.0, path[i][1] + on[1] * 3.0}};
+            add(std::move(corner));
+        }
         const double thick = 6.0;
         for (int end = 0; end < 2; ++end) {
-            const auto p = end == 0 ? a : b;
+            const auto p = end == 0 ? path.front() : path.back();
+            const auto in = end == 0 ? unit(path[0], path[1]) : unit(path.back(), path[path.size() - 2]);
+            add(line(p[0], p[1], p[0] + in[0] * thick, p[1] + in[1] * thick, Pen::Visible));
+            // A half section turns at its axis towards the viewer: one arrow, at its start.
+            if (end == 1 && view.half) {
+                continue;
+            }
             const double s = end == 0 ? 1.0 : -1.0;
-            Item stub = line(p[0], p[1], p[0] + s * dx * thick, p[1] + s * dy * thick, Pen::Visible);
-            add(stub);
             // The arrow from the thick end the way one looks.
             const std::array<double, 2> tip{p[0] + look[0] * 8.0, p[1] + look[1] * 8.0};
             add(line(p[0] + look[0] * 1.0, p[1] + look[1] * 1.0, tip[0], tip[1], Pen::Thin));
@@ -1288,22 +1361,53 @@ ProjectedEdge roundEdge(const core::Point2& centre, double radius, double from, 
 }  // namespace
 
 const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, const core::ViewOrientation& orientation,
-                                                     const core::Vec3d& point) {
+                                                     const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path) {
     const Model& found = model(source);
-    if (found.shape.isNull()) {
+    if (found.shape.isNull() || path.size() < 2) {
         return nullptr;
     }
-    const std::string key = keyOf(source, orientation) + "|" + pointKey(point);
+    std::string key = keyOf(source, orientation) + "|" + pointKey(parent.eye);
+    for (const auto& p : path) {
+        key += "|" + pointKey(p);
+    }
     auto at = m_cuts.find(key);
     if (at == m_cuts.end()) {
         Cut made;
         const double extent = std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
-        if (const auto cut = m_kernel.sectionCut(found.shape, point, orientation.eye, orientation.right, tolerance)) {
+        if (const auto cut = m_kernel.sectionCutPath(found.shape, path, parent.eye, orientation.eye, orientation.right, tolerance)) {
             made.faces = cut->faces;
             if (!cut->rest.isNull()) {
                 made.view = m_kernel.projectEdges(cut->rest, orientation.eye, orientation.right, true, true, tolerance);
             }
+        }
+        // Where the line steps (square to the cut, so seen edge on as an upright line in the
+        // section) nothing is drawn (ISO 128-40): the edges standing there are left out.
+        const auto dot = [](const core::Vec3d& a, const core::Vec3d& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        core::Vec3d first{path[1][0] - path[0][0], path[1][1] - path[0][1], path[1][2] - path[0][2]};
+        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+            const core::Vec3d along{path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1], path[i + 1][2] - path[i][2]};
+            const double length = std::sqrt(dot(along, along));
+            const double square = std::abs(dot(along, first)) / std::max(1e-12, length * std::sqrt(dot(first, first)));
+            if (length < 1e-9 || square > 1.0 - 1e-6) {
+                continue;
+            }
+            made.steps.push_back(dot(path[i], orientation.right));
+        }
+        if (!made.steps.empty()) {
+            const double near = std::max(tolerance * 5.0, 1e-3);
+            std::erase_if(made.view.edges, [&](const ProjectedEdge& edge) {
+                for (const double x : made.steps) {
+                    bool all = !edge.points.empty();
+                    for (const auto& p : edge.points) {
+                        all = all && std::abs(p[0] - x) < near;
+                    }
+                    if (all) {
+                        return true;
+                    }
+                }
+                return false;
+            });
         }
         at = m_cuts.emplace(key, std::move(made)).first;
     }
@@ -1411,8 +1515,8 @@ const ProjectedView* DrawingBuilder::seenOf(const core::Drawing& drawing, const 
             if (parent == nullptr) {
                 return nullptr;
             }
-            const Cut* cut = sectionOf(source, drawing.viewOrientation(view),
-                                       core::sectionPoint(drawing.viewOrientation(*parent), view.cut));
+            const core::ViewOrientation above = drawing.viewOrientation(*parent);
+            const Cut* cut = sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view));
             return cut != nullptr && !cut->view.edges.empty() ? &cut->view : nullptr;
         }
         case core::ViewKind::Detail:

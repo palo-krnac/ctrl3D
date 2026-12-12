@@ -176,12 +176,14 @@ private:
     struct Cut {
         ProjectedView view;
         std::vector<std::vector<std::vector<std::array<double, 2>>>> faces;
+        std::vector<double> steps;  // where an offset or half section's line steps, along the view's x
     };
     struct Flat {
         ProjectedView view;
         core::FlatDrawing drawing;
     };
-    const Cut* sectionOf(const std::string& source, const core::ViewOrientation& orientation, const core::Vec3d& point);
+    const Cut* sectionOf(const std::string& source, const core::ViewOrientation& orientation,
+                         const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path);
     const Flat* flatOf(const std::string& source);
     const ProjectedView* detailOf(const std::string& source, const core::ViewOrientation& orientation,
                                   const core::Point2& centre, double radius);

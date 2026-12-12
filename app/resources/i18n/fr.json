@@ -1233,5 +1233,15 @@
  "Dots": "Points",
  "Dimension line ends:": "Extrémités de cote :",
  "Dimension line ends": "Extrémités de cote",
- "Size": "Taille"
+ "Size": "Taille",
+ "Click the next point the section goes through; right-click or Enter when all are in.": "Cliquez le point suivant par lequel passe la coupe ; quand tous y sont, clic droit ou Entrée.",
+ "Click the first point the section goes through (a corner or a circle's middle snaps).": "Cliquez le premier point par lequel passe la coupe (coins et centres de cercles accrochés).",
+ "Click the axis the part is alike about (a circle's middle snaps).": "Cliquez l'axe de symétrie de la pièce (centre de cercle accroché).",
+ "Click at least two points the section goes through.": "Cliquez au moins deux points par lesquels passe la coupe.",
+ "Half Section %1–%1": "Demi-coupe %1–%1",
+ "Offset Section %1–%1": "Coupe brisée %1–%1",
+ "Offset Section": "Coupe brisée",
+ "A section along a line that steps through points clicked on a view: several holes in one section": "Une coupe le long d'une ligne brisée passant par des points cliqués : plusieurs trous dans une coupe",
+ "Half Section": "Demi-coupe",
+ "Half cut, half whole: for a part alike on both sides of its axis": "Moitié coupée, moitié entière : pour une pièce symétrique par rapport à son axe"
 }
