@@ -184,7 +184,7 @@ std::vector<ViewId> DrawingWidget::followers(ViewId id) const {
     for (bool more = true; more;) {
         more = false;
         for (const auto& view : m_drawing.sheets[static_cast<std::size_t>(m_sheetIndex)].views) {
-            if (view.parent != 0 && std::find(parents.begin(), parents.end(), view.parent) != parents.end() &&
+            if (view.projected() && std::find(parents.begin(), parents.end(), view.parent) != parents.end() &&
                 std::find(parents.begin(), parents.end(), view.id) == parents.end()) {
                 parents.push_back(view.id);
                 out.push_back(view.id);
@@ -325,6 +325,32 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
     if (m_preview) {
         paintSheet(painter, previewOf(*m_preview), m_zoom, m_origin, 0, {}, {}, 0, -1);
     }
+    if (m_shapeStarted && m_tool == Tool::Section) {
+        std::array<double, 2> a{}, b{};
+        bool flip = false;
+        if (sectionLine(a, b, flip)) {
+            const QColor blue(0x1f, 0x6f, 0xc5);
+            painter.setPen(QPen(blue, 2.0, Qt::DashDotLine));
+            painter.drawLine(toScreen(a[0], a[1]), toScreen(b[0], b[1]));
+            const double dx = (b[0] - a[0]), dy = (b[1] - a[1]), l = std::max(1e-9, std::hypot(dx, dy));
+            const double side = flip ? -1.0 : 1.0;
+            const QPointF look(-dy / l * side, dx / l * side);
+            painter.setPen(QPen(blue, 2.0));
+            for (const auto& end : {a, b}) {
+                const QPointF from = toScreen(end[0], end[1]);
+                const QPointF to = toScreen(end[0] + look.x() * 8.0, end[1] + look.y() * 8.0);
+                painter.drawLine(from, to);
+                painter.setBrush(blue);
+                painter.drawEllipse(to, 3.0, 3.0);
+            }
+        }
+    }
+    if (m_shapeStarted && m_tool == Tool::Detail) {
+        const double r = std::hypot(m_shapeMouse.x() - m_shapeStart.x(), m_shapeMouse.y() - m_shapeStart.y()) * m_zoom;
+        painter.setPen(QPen(QColor(0x1f, 0x6f, 0xc5), 2.0, Qt::DashLine));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(toScreen(m_shapeStart.x(), m_shapeStart.y()), r, r);
+    }
     if (m_tool != Tool::None) {
         for (const Pick& pick : m_picks) {
             paintPick(painter, pick, QColor(0x1f, 0x6f, 0xc5));
@@ -398,6 +424,57 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::MiddleButton || event->button() == Qt::RightButton) {
         m_panning = true;
         m_panStart = event->position();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && (m_tool == Tool::Section || m_tool == Tool::Detail)) {
+        const Pick pick = pickAt(event->position());
+        const Point2 paper = toPaper(event->position());
+        if (!m_shapeStarted) {
+            const ViewId view = pick.view != 0 ? pick.view : viewAt(event->position());
+            if (view == 0 || m_picture.frames.find(view) == m_picture.frames.end()) {
+                emit hint(tr("Click in a view."));
+                return;
+            }
+            // On a corner or the middle of a circle when one is near.
+            std::array<double, 2> at{paper.x, paper.y};
+            if (pick.kind == Pick::Kind::Vertex) {
+                at = pick.a;
+            } else if (pick.kind == Pick::Kind::Circle) {
+                at = pick.centre;
+            }
+            m_shapeView = view;
+            m_shapeStarted = true;
+            m_shapeStart = QPointF(at[0], at[1]);
+            m_shapeMouse = QPointF(paper.x, paper.y);
+            emit hint(m_tool == Tool::Section ? tr("Move to the side to look from and click.")
+                                              : tr("Move out to the size of the circle and click."));
+            update();
+            return;
+        }
+        const auto frame = m_picture.frames.find(m_shapeView);
+        m_shapeStarted = false;
+        if (frame == m_picture.frames.end()) {
+            return;
+        }
+        m_shapeMouse = QPointF(paper.x, paper.y);
+        const ViewId view = m_shapeView;
+        if (m_tool == Tool::Section) {
+            std::array<double, 2> a{}, b{};
+            bool flip = false;
+            if (sectionLine(a, b, flip)) {
+                setTool(Tool::None);
+                emit toolFinished();
+                emit sectionRequested(view, frame->second.fromPaper(a[0], a[1]), frame->second.fromPaper(b[0], b[1]), flip);
+            }
+        } else {
+            const double radius = std::hypot(paper.x - m_shapeStart.x(), paper.y - m_shapeStart.y());
+            if (radius > 0.5) {
+                setTool(Tool::None);
+                emit toolFinished();
+                emit detailRequested(view, frame->second.fromPaper(m_shapeStart.x(), m_shapeStart.y()), radius / frame->second.scale);
+            }
+        }
+        update();
         return;
     }
     if (event->button() == Qt::LeftButton && m_tool == Tool::Dimension) {
@@ -516,6 +593,12 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
+    if (m_tool == Tool::Section || m_tool == Tool::Detail) {
+        m_hoverPick = m_shapeStarted ? Pick{} : pickAt(event->position());
+        m_shapeMouse = QPointF(paper.x, paper.y);
+        update();
+        return;
+    }
     if (m_tool == Tool::Dimension) {
         m_hoverPick = m_picks.size() < 2 ? pickAt(event->position()) : Pick{};
         m_preview = m_picks.empty() ? std::nullopt : dimensionFor(m_picks, paper);
@@ -566,7 +649,7 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         }
         m_dragMoved = true;
         // A projected view slides only along the line to its parent.
-        if (const ctrl3d::core::DrawingView* view = m_drawing.findView(m_dragging); view != nullptr && view->parent != 0) {
+        if (const ctrl3d::core::DrawingView* view = m_drawing.findView(m_dragging); view != nullptr && view->projected()) {
             if (view->side == ViewSide::Left || view->side == ViewSide::Right) {
                 delta.setY(0.0);
             } else {
@@ -600,9 +683,10 @@ void DrawingWidget::mouseReleaseEvent(QMouseEvent* event) {
         if (event->button() == Qt::RightButton && m_tool != Tool::None &&
             std::hypot(event->position().x() - m_pressAt.x(), event->position().y() - m_pressAt.y()) < 4.0) {
             // In a tool a right click takes back what was picked, or ends the tool.
-            if (!m_picks.empty() || m_noteHasTip) {
+            if (!m_picks.empty() || m_noteHasTip || m_shapeStarted) {
                 m_picks.clear();
                 m_noteHasTip = false;
+                m_shapeStarted = false;
                 m_preview.reset();
                 update();
             } else {
@@ -644,7 +728,7 @@ void DrawingWidget::mouseReleaseEvent(QMouseEvent* event) {
         m_dragShift = {};
         if (moved) {
             if (const ctrl3d::core::DrawingView* view = m_drawing.findView(id)) {
-                if (view->parent == 0) {
+                if (!view->projected()) {
                     emit viewMoved(id, Point2{view->position.x + shift.x(), view->position.y + shift.y()});
                 } else {
                     double along = 0.0;
@@ -694,7 +778,10 @@ void DrawingWidget::wheelEvent(QWheelEvent* event) {
 
 void DrawingWidget::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape && m_tool != Tool::None) {
-        if (!m_picks.empty() || m_noteHasTip) {
+        if (m_shapeStarted) {
+            m_shapeStarted = false;
+            update();
+        } else if (!m_picks.empty() || m_noteHasTip) {
             m_picks.clear();
             m_noteHasTip = false;
             m_preview.reset();
@@ -751,10 +838,13 @@ void DrawingWidget::setTool(Tool tool) {
     m_hoverPick = {};
     m_preview.reset();
     m_noteHasTip = false;
+    m_shapeStarted = false;
     if (tool != Tool::None) {
         setCursor(Qt::CrossCursor);
         setFocus();
-        emit hint(tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+        emit hint(tool == Tool::Section  ? tr("Click a point the section goes through (a corner or a circle's middle snaps).")
+                  : tool == Tool::Detail ? tr("Click the middle of the circle around the detail.")
+                  : tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
                   : tool == Tool::Surface ? tr("Click the edge of the surface the symbol is for. Esc ends.")
                   : tool == Tool::Balloon ? tr("Click the part the balloon points at, then where the balloon goes. Esc ends.")
                                           : tr("Click what the note points at, or in a view for a note without a leader."));
@@ -1056,4 +1146,24 @@ void DrawingWidget::paintPick(QPainter& painter, const Pick& pick, const QColor&
         case Pick::Kind::None:
             break;
     }
+}
+
+bool DrawingWidget::sectionLine(std::array<double, 2>& a, std::array<double, 2>& b, bool& flip) const {
+    const auto box = m_picture.views.find(m_shapeView);
+    if (box == m_picture.views.end()) {
+        return false;
+    }
+    const double dx = m_shapeMouse.x() - m_shapeStart.x(), dy = m_shapeMouse.y() - m_shapeStart.y();
+    const double past = 6.0;
+    // The mouse above or below the point: a level line looked at from that side; beside it: an upright one.
+    if (std::abs(dy) >= std::abs(dx)) {
+        a = {box->second[0] - past, m_shapeStart.y()};
+        b = {box->second[2] + past, m_shapeStart.y()};
+        flip = dy < 0.0;  // left of a→b is up
+    } else {
+        a = {m_shapeStart.x(), box->second[1] - past};
+        b = {m_shapeStart.x(), box->second[3] + past};
+        flip = dx > 0.0;  // left of a→b is to the left
+    }
+    return true;
 }

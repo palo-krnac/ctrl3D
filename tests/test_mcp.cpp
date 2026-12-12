@@ -2362,9 +2362,33 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(listed["sheets"][0]["partsList"][0]["quantity"] == 1);
     CHECK(listed["sheets"][0]["partsList"][0]["name"] == "ctrl3d_drawing_part");
     CHECK(listed["sheets"][0]["partsList"][0]["material"].get<std::string>().size() > 0);
+    // A section through the hole along the front view: what lies behind, the cut hatched.
+    const int frontView = sheet["views"][0]["id"].get<int>();
+    const json section = call(server, "add_section_view", {{"parent", frontView}, {"cut", {{-10.0, 20.0}, {110.0, 20.0}}},
+                                                           {"position", {300.0, 230.0}}});
+    const json& sectionView = section["sheets"][0]["views"].back();
+    CHECK(sectionView["kind"] == "section");
+    CHECK(sectionView["letter"] == "A");
+    CHECK(sectionView["parent"] == frontView);
+    // Looking down on the block cut halfway up: 100 wide, 60 deep, as the view from above.
+    const auto sectionBox = sectionView["box"].get<std::vector<double>>();
+    CHECK(sectionBox[2] - sectionBox[0] == Catch::Approx(100.0).margin(0.1));
+    CHECK(sectionBox[3] - sectionBox[1] == Catch::Approx(60.0).margin(0.1));
+    CHECK(section["sheets"][0]["warnings"].empty());
+    const json detail = call(server, "add_detail_view", {{"parent", topView}, {"centre", centre}, {"radius", 15.0},
+                                                         {"scale", "5:1"}, {"position", {320.0, 100.0}}});
+    const json& detailView = detail["sheets"][0]["views"].back();
+    CHECK(detailView["kind"] == "detail");
+    CHECK(detailView["letter"] == "B");
+    const auto detailBox = detailView["box"].get<std::vector<double>>();
+    CHECK(detailBox[2] - detailBox[0] == Catch::Approx(150.0).margin(0.1));
     // Removing the front view takes the views projected from it and their dimensions.
     const json removed = call(server, "remove_drawing_view", {{"id", sheet["views"][0]["id"]}});
     CHECK(removed["sheets"][0]["annotations"].empty());
+    // ... and the section and the detail made of them.
+    for (const json& view : removed["sheets"][0]["views"]) {
+        CHECK(view["kind"] == "model");
+    }
     call(server, "undo");
     // Written out.
     for (const char* extension : {"pdf", "dxf", "svg"}) {
@@ -2380,14 +2404,16 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     call(server, "new_document");
     call(server, "open_document", {{"path", saved}});
     const json again = call(server, "get_drawing");
-    CHECK(again["sheets"][0]["views"].size() == 4);
+    // The four views, the section and the detail.
+    CHECK(again["sheets"][0]["views"].size() == 6);
+    CHECK(again["sheets"][0]["views"][4]["kind"] == "section");
     CHECK(again["sheets"][0]["warnings"].empty());
     // A view projected further, then removed with the one it came from.
     const json more = call(server, "add_projected_view", {{"parent", sheet["views"][2]["id"]}, {"side", "right"}});
-    REQUIRE(more["sheets"][0]["views"].size() == 5);
-    CHECK(more["sheets"][0]["views"][4]["orientation"] == "back");
+    REQUIRE(more["sheets"][0]["views"].size() == 7);
+    CHECK(more["sheets"][0]["views"][6]["orientation"] == "back");
     const json fewer = call(server, "remove_drawing_view", {{"id", sheet["views"][2]["id"]}});
-    CHECK(fewer["sheets"][0]["views"].size() == 3);
+    CHECK(fewer["sheets"][0]["views"].size() == 5);
     // A model that is not there is said, not drawn.
     const json missing = rpc(server, "tools/call", {{"name", "add_drawing_view"}, {"arguments", {{"model", tempFile("ctrl3d_no_such_part.ctrl3d")}}}});
     CHECK(missing["result"]["isError"].get<bool>());
@@ -2430,6 +2456,14 @@ TEST_CASE("sheet-metal parts are nested on stock sheets and written for the mach
     CHECK(nested["sheets"][0]["utilisation"].get<double>() > 0.5);
     CHECK(std::filesystem::file_size(report) > 1000);
     std::filesystem::remove(report);
+    // The flat sheet on a drawing: 200 x 100 at 1:1.
+    call(server, "new_drawing");
+    const json flat = call(server, "add_flat_view", {{"model", part}, {"position", {150.0, 150.0}}});
+    const json& flatView = flat["sheets"][0]["views"].back();
+    CHECK(flatView["kind"] == "flat");
+    const auto flatBox = flatView["box"].get<std::vector<double>>();
+    CHECK(flatBox[2] - flatBox[0] == Catch::Approx(200.0).margin(0.1));
+    CHECK(flatBox[3] - flatBox[1] == Catch::Approx(100.0).margin(0.1));
     // Not a sheet: said so.
     call(server, "new_document");
     const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 10, 0}, {10, 0, 10, 10}, {10, 10, 0, 10}, {0, 10, 0, 0}}}});

@@ -4,6 +4,7 @@
 #include "ctrl3d/geom/Kernel.h"
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepPrimAPI_MakeHalfSpace.hxx>
 #include <HLRAlgo_Projector.hxx>
 #include <HLRBRep_Algo.hxx>
 #include <HLRBRep_HLRToShape.hxx>
@@ -1510,6 +1511,88 @@ public:
             return box.CornerMin().Distance(box.CornerMax());
         } catch (const Standard_Failure&) {
             return 0.0;
+        }
+    }
+
+    std::optional<SectionCut> sectionCut(const Shape& shape, const std::array<double, 3>& point,
+                                         const std::array<double, 3>& eye, const std::array<double, 3>& right,
+                                         double tolerance) override {
+        if (shape.isNull()) {
+            return std::nullopt;
+        }
+        try {
+            const TopoDS_Shape occ = unwrap(shape);
+            const gp_Dir normal(eye[0], eye[1], eye[2]);
+            const gp_Dir across(right[0], right[1], right[2]);
+            const gp_Dir up = normal.Crossed(across);
+            const gp_Pnt origin(point[0], point[1], point[2]);
+            const gp_Pln plane(origin, normal);
+            Bnd_Box box;
+            BRepBndLib::Add(occ, box);
+            if (box.IsVoid()) {
+                return std::nullopt;
+            }
+            const double size = std::sqrt(box.SquareExtent()) * 2.0 + 10.0;
+            const TopoDS_Face cutter = BRepBuilderAPI_MakeFace(plane, -size, size, -size, size).Face();
+            // Behind the plane: the side away from the viewer.
+            const gp_Pnt behind = origin.Translated(gp_Vec(normal) * -1.0);
+            const TopoDS_Solid half = BRepPrimAPI_MakeHalfSpace(cutter, behind).Solid();
+            SectionCut out;
+            BRepAlgoAPI_Common rest(occ, half);
+            if (!rest.IsDone()) {
+                return std::nullopt;
+            }
+            out.rest = wrap(rest.Shape());
+            const auto flat = [&](const gp_Pnt& p) {
+                const gp_Vec v(origin, p);
+                return std::array<double, 2>{v.Dot(gp_Vec(across)) + gp_Vec(gp_Pnt(0, 0, 0), origin).Dot(gp_Vec(across)),
+                                             v.Dot(gp_Vec(up)) + gp_Vec(gp_Pnt(0, 0, 0), origin).Dot(gp_Vec(up))};
+            };
+            const double step = std::max(tolerance, 1e-3);
+            for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
+                BRepAlgoAPI_Common cut(solids.Current(), cutter);
+                if (!cut.IsDone()) {
+                    out.faces.emplace_back();
+                    continue;
+                }
+                std::vector<std::vector<std::array<double, 2>>> loops;
+                for (TopExp_Explorer faces(cut.Shape(), TopAbs_FACE); faces.More(); faces.Next()) {
+                    const TopoDS_Face& face = TopoDS::Face(faces.Current());
+                    for (TopExp_Explorer wires(face, TopAbs_WIRE); wires.More(); wires.Next()) {
+                        std::vector<std::array<double, 2>> loop;
+                        for (BRepTools_WireExplorer walk(TopoDS::Wire(wires.Current()), face); walk.More(); walk.Next()) {
+                            const TopoDS_Edge& edge = walk.Current();
+                            if (BRep_Tool::Degenerated(edge)) {
+                                continue;
+                            }
+                            BRepAdaptor_Curve curve(edge);
+                            const bool reversed = edge.Orientation() == TopAbs_REVERSED;
+                            std::vector<gp_Pnt> points;
+                            if (curve.GetType() == GeomAbs_Line) {
+                                points = {curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter())};
+                            } else {
+                                GCPnts_TangentialDeflection sample(curve, 0.1, step);
+                                for (int i = 1; i <= sample.NbPoints(); ++i) {
+                                    points.push_back(sample.Value(i));
+                                }
+                            }
+                            if (reversed) {
+                                std::reverse(points.begin(), points.end());
+                            }
+                            for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+                                loop.push_back(flat(points[i]));
+                            }
+                        }
+                        if (loop.size() >= 3) {
+                            loops.push_back(std::move(loop));
+                        }
+                    }
+                }
+                out.faces.push_back(std::move(loops));
+            }
+            return out;
+        } catch (const Standard_Failure&) {
+            return std::nullopt;
         }
     }
 

@@ -123,6 +123,8 @@ private:
     void printDrawing();
     void openViewModel(ctrl3d::core::ViewId id);
     void autoDimension();
+    void addFlatView();
+    void placeNewView(const ctrl3d::core::DrawingView& view);
     void removeAnnotation(ctrl3d::core::AnnotationId id);
     void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.
@@ -416,6 +418,8 @@ private:
     QAction* m_drawingDimensionAction = nullptr;
     QAction* m_drawingNoteAction = nullptr;
     QAction* m_drawingSurfaceAction = nullptr;
+    QAction* m_drawingSectionAction = nullptr;
+    QAction* m_drawingDetailAction = nullptr;
     QAction* m_drawingBalloonAction = nullptr;
     QString m_lastSurface = QStringLiteral("Ra 3,2");
     // What a view being placed will be once it is put down.
