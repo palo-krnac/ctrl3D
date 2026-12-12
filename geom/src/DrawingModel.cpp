@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <list>
 #include <sstream>
 
 #include "ctrl3d/core/Material.h"
@@ -76,6 +77,61 @@ Item text(double x, double y, std::string words, double height, int align = 0, i
     item.angle = angle;
     item.layer = "TEXT";
     return item;
+}
+
+// The parts of a polyline outside the stretch from 'from' to 'to' along 'axis'.
+std::vector<std::vector<std::array<double, 2>>> clipOut(const std::vector<std::array<double, 2>>& points, int axis,
+                                                        double from, double to) {
+    std::vector<std::vector<std::array<double, 2>>> pieces;
+    std::vector<std::array<double, 2>> current;
+    const auto out = [&](const std::array<double, 2>& p) { return p[axis] <= from || p[axis] >= to; };
+    const auto at = [&](const std::array<double, 2>& a, const std::array<double, 2>& b, double v) {
+        const double t = (v - a[axis]) / (b[axis] - a[axis]);
+        return std::array<double, 2>{a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])};
+    };
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto& p = points[i];
+        if (i == 0) {
+            if (out(p)) {
+                current.push_back(p);
+            }
+            continue;
+        }
+        const auto& a = points[i - 1];
+        // Where the segment a-p crosses the stretch's ends, in order along it.
+        std::vector<double> marks;
+        for (const double v : {from, to}) {
+            if ((a[axis] - v) * (p[axis] - v) < 0.0) {
+                marks.push_back((v - a[axis]) / (p[axis] - a[axis]));
+            }
+        }
+        std::sort(marks.begin(), marks.end());
+        for (const double t : marks) {
+            const std::array<double, 2> q{a[0] + t * (p[0] - a[0]), a[1] + t * (p[1] - a[1])};
+            if (!current.empty()) {
+                current.push_back(q);
+                if (current.size() >= 2) {
+                    pieces.push_back(std::move(current));
+                }
+                current.clear();
+            } else {
+                current.push_back(q);
+            }
+        }
+        if (out(p)) {
+            current.push_back(p);
+        } else if (!current.empty() && marks.empty()) {
+            if (current.size() >= 2) {
+                pieces.push_back(std::move(current));
+            }
+            current.clear();
+        }
+        (void)at;
+    }
+    if (current.size() >= 2) {
+        pieces.push_back(std::move(current));
+    }
+    return pieces;
 }
 
 // Parallel lines at 'angle' every 'spacing' clipped to the inside of the loops (even-odd).
@@ -166,6 +222,8 @@ const std::map<std::string, std::string>& titleBlockCaptions() {
         {"file", "Drawing number / file"},
         {"bendNumber", "No."},       {"bendDirection", "Direction"}, {"bendAngle", "Angle"},
         {"bendRadius", "Radius"},    {"bendUp", "UP"},             {"bendDown", "DOWN"},
+        {"holeTag", "Hole"},         {"holeX", "X"},               {"holeY", "Y"},
+        {"holeSize", "Size"},
     };
     return captions;
 }
@@ -328,7 +386,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         return picture;
     }
     const core::Sheet& sheet = drawing.sheets[sheetIndex];
-    const core::DrawingStyle style = core::styleOf(sheet.standard);
+    const core::DrawingStyle style = sheet.style();
     picture.style = style;
     const auto size = sheet.size();
     picture.width = size[0];
@@ -397,6 +455,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
     };
     // The views.
     std::map<core::ViewId, const ProjectedView*> projections;
+    std::list<ProjectedView> broken;  // views with stretches left out, as drawn
     for (const core::DrawingView& view : sheet.views) {
         const std::string source = drawing.viewSource(view);
         const ProjectedView* seen = seenOf(drawing, view);
@@ -412,12 +471,65 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             picture.views[view.id] = {middle.x - 15.0, middle.y - 10.0, middle.x + 15.0, middle.y + 10.0};
             continue;
         }
-        const double cx = (seen->box[0] + seen->box[2]) / 2.0, cy = (seen->box[1] + seen->box[3]) / 2.0;
-        picture.frames[view.id] = ViewFrame{cx, cy, scale, middle};
+        ViewFrame frame{(seen->box[0] + seen->box[2]) / 2.0, (seen->box[1] + seen->box[3]) / 2.0, scale, middle};
+        if (!view.breaks.empty()) {
+            // The stretches left out: in order, inside the view, not over each other.
+            for (const auto& cut : view.breaks) {
+                const int axis = cut.alongY ? 1 : 0;
+                const double from = std::max(cut.from, seen->box[axis]), to = std::min(cut.to, seen->box[axis + 2]);
+                if (to - from > frame.gap / scale * 1.5) {
+                    frame.breaks.push_back({axis, from, to});
+                }
+            }
+            std::sort(frame.breaks.begin(), frame.breaks.end(),
+                      [](const ViewFrame::Break& a, const ViewFrame::Break& b) { return a.from < b.from; });
+            for (std::size_t i = 1; i < frame.breaks.size(); ++i) {
+                for (std::size_t j = 0; j < i; ++j) {
+                    if (frame.breaks[j].axis == frame.breaks[i].axis && frame.breaks[i].from < frame.breaks[j].to) {
+                        frame.breaks[i].from = frame.breaks[j].to;
+                    }
+                }
+            }
+            std::erase_if(frame.breaks, [&](const ViewFrame::Break& cut) { return cut.to - cut.from <= frame.gap / scale * 1.5; });
+            if (!frame.breaks.empty()) {
+                ProjectedView shown = *seen;
+                shown.edges.clear();
+                for (const ProjectedEdge& edge : seen->edges) {
+                    std::vector<std::vector<std::array<double, 2>>> pieces{edge.points};
+                    bool whole = true;
+                    for (const auto& cut : frame.breaks) {
+                        std::vector<std::vector<std::array<double, 2>>> kept;
+                        for (const auto& piece : pieces) {
+                            for (auto& part : clipOut(piece, cut.axis, cut.from, cut.to)) {
+                                kept.push_back(std::move(part));
+                            }
+                        }
+                        whole = whole && kept.size() == 1 && kept.front().size() == pieces.front().size();
+                        pieces = std::move(kept);
+                    }
+                    if (whole && pieces.size() == 1) {
+                        shown.edges.push_back(edge);
+                        continue;
+                    }
+                    for (auto& piece : pieces) {
+                        ProjectedEdge cut;
+                        cut.kind = edge.kind;
+                        cut.points = std::move(piece);
+                        shown.edges.push_back(std::move(cut));
+                    }
+                }
+                broken.push_back(std::move(shown));
+                seen = &broken.back();
+                frame.cx = (seen->box[0] + seen->box[2] - frame.removed(0, seen->box[2])) / 2.0;
+                frame.cy = (seen->box[1] + seen->box[3] - frame.removed(1, seen->box[3])) / 2.0;
+            }
+        }
+        const double cx = frame.cx, cy = frame.cy;
+        (void)cx;
+        (void)cy;
+        picture.frames[view.id] = frame;
         projections[view.id] = seen;
-        const auto place = [&](const std::array<double, 2>& p) {
-            return std::array<double, 2>{middle.x + (p[0] - cx) * scale, middle.y + (p[1] - cy) * scale};
-        };
+        const auto place = [frame](const std::array<double, 2>& p) { return frame.toPaper({p[0], p[1]}); };
         for (const ProjectedEdge& edge : seen->edges) {
             const bool hidden = edge.kind == ProjectedEdge::Kind::Hidden || edge.kind == ProjectedEdge::Kind::HiddenSmooth;
             const bool smooth = edge.kind == ProjectedEdge::Kind::Smooth || edge.kind == ProjectedEdge::Kind::HiddenSmooth;
@@ -447,8 +559,30 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             }
             items.push_back(std::move(item));
         }
-        const double hw = (seen->box[2] - seen->box[0]) * scale / 2.0, hh = (seen->box[3] - seen->box[1]) * scale / 2.0;
+        const double hw = (seen->box[2] - seen->box[0] - frame.removed(0, seen->box[2])) * scale / 2.0;
+        const double hh = (seen->box[3] - seen->box[1] - frame.removed(1, seen->box[3])) * scale / 2.0;
         picture.views[view.id] = {middle.x - hw, middle.y - hh, middle.x + hw, middle.y + hh};
+        // Break lines (ISO 128-20): thin, across the view, with a zigzag in the middle.
+        for (const auto& cut : frame.breaks) {
+            for (const double at : {cut.from, cut.to}) {
+                const auto mark = frame.toPaper(cut.axis == 0 ? core::Point2{at, 0.0} : core::Point2{0.0, at});
+                const double along = cut.axis == 0 ? mark[0] : mark[1];
+                const double low = (cut.axis == 0 ? middle.y - hh : middle.x - hw) - 3.0;
+                const double high = (cut.axis == 0 ? middle.y + hh : middle.x + hw) + 3.0;
+                const double mid = (low + high) / 2.0, z = 2.5;
+                const std::vector<std::array<double, 2>> zig{{along, low}, {along, mid - z}, {along + z * 0.8, mid - z * 0.4},
+                                                             {along - z * 0.8, mid + z * 0.4}, {along, mid + z}, {along, high}};
+                Item line;
+                line.kind = Item::Kind::Polyline;
+                line.pen = Pen::Thin;
+                line.layer = "VIEWS";
+                line.view = view.id;
+                for (const auto& p : zig) {
+                    line.points.push_back(cut.axis == 0 ? p : std::array<double, 2>{p[1], p[0]});
+                }
+                items.push_back(std::move(line));
+            }
+        }
         const auto add = [&](Item item, const std::string& layer) {
             item.view = view.id;
             item.layer = layer;
@@ -512,8 +646,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         add(text(b[0] + 1.5, b[1] + 1.5, std::to_string(number), style.textHeight * 0.85, 0, 0), "BEND");
                         if (!piece && i < bends.size()) {
                             rows.push_back({std::to_string(number), caption(bends[i].up ? "bendUp" : "bendDown"),
-                                            core::formatValue(bends[i].angle, -1, sheet.standard) + "\xC2\xB0",
-                                            "R" + core::formatValue(bends[i].radius, -1, sheet.standard)});
+                                            core::formatValue(bends[i].angle, -1, sheet.numbers()) + "\xC2\xB0",
+                                            "R" + core::formatValue(bends[i].radius, -1, sheet.numbers())});
                         }
                     }
                 }
@@ -551,6 +685,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             label = asme ? "SECTION " + view.letter + "-" + view.letter : view.letter + "\xE2\x80\x93" + view.letter;
         } else if (label.empty() && !view.letter.empty() && view.kind == core::ViewKind::Detail) {
             label = asme ? "DETAIL " + view.letter : view.letter;
+        } else if (label.empty() && !view.letter.empty() && view.kind == core::ViewKind::Auxiliary) {
+            label = asme ? "VIEW " + view.letter : view.letter;
         }
         const double own = drawing.viewScale(view);
         if ((view.scale > 0.0 || view.kind == core::ViewKind::Detail) && std::abs(own - sheet.scale()) > 1e-12) {
@@ -560,7 +696,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         }
         if (!label.empty()) {
             // ISO puts the letters of a section or a detail over it, ASME under it.
-            const bool over = !asme && view.kind != core::ViewKind::Model && view.kind != core::ViewKind::Flat;
+            const bool over = !asme && (view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Detail ||
+                                        view.kind == core::ViewKind::Auxiliary);
             Item words = over ? text(middle.x, middle.y + hh + 4.0, label, style.textHeight * 1.4, 1, 0)
                               : text(middle.x, middle.y - below - 4.0, label, style.textHeight, 1, 2);
             words.view = view.id;
@@ -570,7 +707,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
 
     // On the parents: the cutting lines of the sections and the circles of the details.
     for (const core::DrawingView& view : sheet.views) {
-        if (view.kind != core::ViewKind::Section && view.kind != core::ViewKind::Detail) {
+        if (view.kind != core::ViewKind::Section && view.kind != core::ViewKind::Detail &&
+            view.kind != core::ViewKind::Auxiliary) {
             continue;
         }
         const auto frame = picture.frames.find(view.parent);
@@ -594,6 +732,37 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             if (!view.letter.empty()) {
                 const double a = kPi / 4.0, r = ring.radius + 2.0;
                 add(text(ring.centre[0] + r * std::cos(a), ring.centre[1] + r * std::sin(a), view.letter, style.textHeight * 1.4, 0, 0));
+            }
+            continue;
+        }
+        if (view.kind == core::ViewKind::Auxiliary) {
+            // An arrow square to the edge, pointing at it the way one looks, with the view's letter.
+            const auto a = frame->second.toPaper(view.cut[0]), b = frame->second.toPaper(view.cut[1]);
+            double dx = b[0] - a[0], dy = b[1] - a[1];
+            const double l = std::hypot(dx, dy);
+            if (l < 1e-9) {
+                continue;
+            }
+            dx /= l;
+            dy /= l;
+            const double side = view.flip ? -1.0 : 1.0;
+            const std::array<double, 2> look{-dy * side, dx * side};
+            const std::array<double, 2> mid{(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0};
+            const std::array<double, 2> tip{mid[0] - look[0] * 4.0, mid[1] - look[1] * 4.0};
+            const std::array<double, 2> tail{mid[0] - look[0] * 20.0, mid[1] - look[1] * 20.0};
+            add(line(tail[0], tail[1], tip[0], tip[1], Pen::Thin));
+            Item head;
+            head.kind = Item::Kind::Polyline;
+            head.pen = Pen::Thin;
+            head.filled = true;
+            const double hl = style.arrowLength, hw = style.arrowHalfWidth;
+            head.points = {tip,
+                           {tip[0] - look[0] * hl + dx * hw, tip[1] - look[1] * hl + dy * hw},
+                           {tip[0] - look[0] * hl - dx * hw, tip[1] - look[1] * hl - dy * hw},
+                           tip};
+            add(std::move(head));
+            if (!view.letter.empty()) {
+                add(text(tail[0] - look[0] * 3.0, tail[1] - look[1] * 3.0, view.letter, style.textHeight * 1.4, 1, 1));
             }
             continue;
         }
@@ -1249,6 +1418,7 @@ const ProjectedView* DrawingBuilder::seenOf(const core::Drawing& drawing, const 
         case core::ViewKind::Detail:
             return detailOf(source, drawing.viewOrientation(view), view.detailCentre, view.detailRadius);
         case core::ViewKind::Model:
+        case core::ViewKind::Auxiliary:
             break;
     }
     return projection(source, drawing.viewOrientation(view));
