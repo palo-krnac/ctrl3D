@@ -94,6 +94,9 @@ inline constexpr const char* kParamEdgeBx = "bx";
 inline constexpr const char* kParamEdgeBy = "by";
 inline constexpr const char* kParamSide = "side";
 inline constexpr const char* kParamReverse = "reverse";
+// A teardrop hem (an edge flange bent past 180 degrees) whose straight end is as long as brings
+// it back to the sheet: its height is then not used.
+inline constexpr const char* kParamToSheet = "toSheet";
 // EdgeFlange on the end of another wall: "parent" is that wall's feature id
 // (0 or absent: the plate), and "side" is then 0 for the wall's outer face
 // or the sheet thickness for its inner one. "start" and "end" are gaps left

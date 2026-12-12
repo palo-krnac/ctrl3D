@@ -147,7 +147,12 @@ struct EdgeFlangeParams {
     // 'height' is measured the same way, and at radius + thickness or less
     // nothing straight follows the bend (a rolled edge).
     double angle = 90.0;
+    // A teardrop hem (angle past 180) whose straight end is as long as brings it back down to
+    // the sheet, kTeardropGap short of touching it: 'height' is not asked then.
+    bool toSheet = false;
 };
+
+inline constexpr double kTeardropGap = 0.1;
 
 struct EdgeFlangeSection {
     // The bend and the wall seen along the edge, counter-clockwise: x runs
