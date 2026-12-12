@@ -2395,3 +2395,51 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     std::filesystem::remove(saved);
 }
 
+TEST_CASE("sheet-metal parts are nested on stock sheets and written for the machine") {
+    Server server;
+    const json outline = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 200, 0}, {200, 0, 200, 100}, {200, 100, 0, 100}, {0, 100, 0, 0}}},
+                                                     {"circles", {{50, 50, 10}, {150, 50, 10}}}});
+    call(server, "base_flange", {{"sketch", outline["id"]}, {"thickness", 3.0}});
+    const std::string part = tempFile("ctrl3d_nest_plate.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const std::string output = tempFile("ctrl3d_nest_test");
+    const std::string report = tempFile("ctrl3d_nest_test.pdf");
+    const json nested = call(server, "nest_parts", {{"parts", {{{"path", part}, {"quantity", 30}}}},
+                                                     {"sheets", {{{"width", 1000.0}, {"height", 500.0}, {"count", 2}}}},
+                                                     {"gap", 5.0}, {"margin", 10.0}, {"seconds", 0.2},
+                                                     {"output", output}, {"report", report}});
+    // 200 x 100 plates, 30 of them: 4 rows of 4 on 1000 x 500 with the gap and margin... at most 4 x 4 = 16 a sheet.
+    REQUIRE(nested["sheets"].size() == 2);
+    CHECK(nested["unplaced"].empty());
+    CHECK(nested["thickness"].get<double>() == Catch::Approx(3.0));
+    CHECK(nested["pierces"] == 90);
+    int placed = 0;
+    for (const json& sheet : nested["sheets"]) {
+        placed += sheet["parts"].get<int>();
+        const std::string file = sheet["file"].get<std::string>();
+        REQUIRE(std::filesystem::exists(file));
+        std::ifstream in(file);
+        const std::string dxf((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(dxf.find("SHEET") != std::string::npos);
+        CHECK(dxf.find("CUT") != std::string::npos);
+        CHECK(dxf.find("ctrl3d_nest_plate") != std::string::npos);
+        in.close();
+        std::filesystem::remove(file);
+    }
+    CHECK(placed == 30);
+    CHECK(nested["sheets"][0]["utilisation"].get<double>() > 0.5);
+    CHECK(std::filesystem::file_size(report) > 1000);
+    std::filesystem::remove(report);
+    // Not a sheet: said so.
+    call(server, "new_document");
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 10, 0}, {10, 0, 10, 10}, {10, 10, 0, 10}, {0, 10, 0, 0}}}});
+    call(server, "extrude", {{"sketch", block["id"]}, {"depth", 30.0}});
+    const std::string cube = tempFile("ctrl3d_nest_block.ctrl3d");
+    call(server, "save_document", {{"path", cube}});
+    if (block.contains("id")) {
+        const json refused = rpc(server, "tools/call", {{"name", "nest_parts"}, {"arguments", {{"parts", {{{"path", cube}}}}}}});
+        CHECK(refused["result"]["isError"].get<bool>());
+    }
+    std::filesystem::remove(part);
+    std::filesystem::remove(cube);
+}

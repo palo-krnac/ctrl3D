@@ -24,7 +24,7 @@ public:
     // What to show: the sheet as drawn, and the drawing it belongs to (for how views move).
     void setSheet(const ctrl3d::geom::SheetPicture& picture, const ctrl3d::core::Drawing& drawing, int sheet);
     // The names of the sheets, for the tabs under the paper.
-    void setSheetNames(const QStringList& names, int current);
+    void setSheetNames(const QStringList& names, int current, bool canAdd = true);
     void setSelectedView(ctrl3d::core::ViewId id);
     ctrl3d::core::ViewId selectedView() const { return m_selected; }
     // Shows the whole sheet.
@@ -145,6 +145,7 @@ private:
     double m_placeOffset = 0.0;
     // Dimensioning and notes.
     Tool m_tool = Tool::None;
+    bool m_canAdd = true;
     std::vector<Pick> m_picks;
     Pick m_hoverPick;
     std::optional<ctrl3d::core::Annotation> m_preview;
