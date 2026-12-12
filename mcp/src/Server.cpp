@@ -1305,7 +1305,9 @@ struct Server::Impl {
             "plain, without gaps, mitres or gussets. Instead "
             "of them 'parent' (the feature id of an earlier edge flange) stands the wall on the "
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
-            "last edge of a sheet drawn from its edge. 'start' and 'end' leave gaps in mm at the "
+            "last edge of a sheet drawn from its edge, 'sheet_piece' (its straight pieces counted from 1 along the "
+            "drawn line) with 'sheet_side' (1 the side where the sheet was drawn, 2 the side at its depth) on a "
+            "side of one of that sheet's straight pieces: an end plate bent up from a channel's web, a tab on a leg. 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
             "'position' says where a square wall on a side of a plate (or, without gaps, on the end of a wall) stands: 'bend_outside' (default; the bend "
             "starts at the side), 'material_inside' (the plate is cut back so that the wall's outer face is "
@@ -1355,6 +1357,8 @@ struct Server::Impl {
                           {"to_sheet", {{"type", "boolean"}}},
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
+                          {"sheet_piece", {{"type", "integer"}}},
+                          {"sheet_side", {{"type", "integer"}}},
                           {"wall_side", {{"type", "integer"}}},
                           {"position", {{"type", "string"}, {"enum", {"bend_outside", "material_inside", "material_outside"}}}},
                           {"relief", {{"type", "number"}}},
@@ -1396,6 +1400,15 @@ struct Server::Impl {
                         }
                         params[geom::kParamWallSide] = static_cast<double>(which);
                     }
+                } else if (args.contains("sheet_piece") && args["sheet_piece"].is_number_integer()) {
+                    const int piece = args["sheet_piece"].get<int>();
+                    const int which = args.contains("sheet_side") && args["sheet_side"].is_number_integer() ? args["sheet_side"].get<int>() : 0;
+                    if (piece < 1 || (which != 1 && which != 2)) {
+                        throw ParamError("'sheet_piece' counts the sheet's straight pieces from 1, and 'sheet_side' is 1 "
+                                         "(the side where the sheet was drawn) or 2 (the side at its depth)");
+                    }
+                    params[geom::kParamChainPiece] = static_cast<double>(piece);
+                    params[geom::kParamChainSide] = static_cast<double>(which);
                 } else if (args.contains("sheet_end") && args["sheet_end"].is_number_integer()) {
                     const int which = args["sheet_end"].get<int>();
                     if (which != 1 && which != 2) {
