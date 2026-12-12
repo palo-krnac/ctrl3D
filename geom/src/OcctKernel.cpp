@@ -885,13 +885,32 @@ public:
             } else if (kind == RolledOn::Kind::Cone) {
                 const double lean = on->angle;
                 const double otherRadius = radius + thickness * std::cos(lean);
-                if (std::abs(lean) < 1e-6 || std::abs(lean) > M_PI / 2.0 - 1e-3 || otherRadius <= 1e-9) {
+                if (otherRadius <= 1e-9) {
                     return {};
                 }
+                gp_Ax3 first = system;
                 gp_Ax3 other = system;
                 other.Translate(gp_Vec(system.Direction()) * (-thickness * std::sin(lean)));
-                inner = new Geom_ConicalSurface(system, lean, radius);
-                outer = new Geom_ConicalSurface(other, lean, otherRadius);
+                // A wall that runs back down (one curled past half a turn) is a cone about the
+                // same line seen from the other end: the way round stays, the way along turns.
+                const bool down = std::cos(lean) < 0.0;
+                double slope = lean;
+                if (down) {
+                    first.ZReverse();
+                    other.ZReverse();
+                    slope = std::remainder(M_PI - lean, 2.0 * M_PI);
+                }
+                if (std::abs(std::sin(lean)) < 1e-6) {
+                    // Straight along the axis: a tube.
+                    inner = new Geom_CylindricalSurface(first, radius);
+                    outer = new Geom_CylindricalSurface(other, otherRadius);
+                } else {
+                    if (std::abs(slope) < 1e-6 || std::abs(slope) > M_PI / 2.0 - 1e-3) {
+                        return {};
+                    }
+                    inner = new Geom_ConicalSurface(first, slope, radius);
+                    outer = new Geom_ConicalSurface(other, slope, otherRadius);
+                }
             } else {
                 inner = new Geom_CylindricalSurface(system, radius);
                 outer = new Geom_CylindricalSurface(system, radius + thickness);

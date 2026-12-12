@@ -914,5 +914,6 @@
  "Rolled edge: the edge only curls": "Rollkante: die Kante wird nur eingerollt",
  "The fold is set back into the sheet, so that the part is no wider than the sheet was. Otherwise the fold starts at the edge and the part is wider by it.": "Der Umschlag wird ins Blech zurückgesetzt, sodass das Teil nicht breiter ist, als das Blech war. Sonst beginnt der Umschlag an der Kante und das Teil ist um ihn breiter.",
  "The length is measured from the rounded edge of the fold to its end. A gap at an end makes the fold shorter than its edge, a negative one longer. Folds that meet in a corner give way to each other by themselves.": "Die Länge wird von der runden Kante des Umschlags bis zu seinem Ende gemessen. Eine Lücke an einem Ende macht den Umschlag kürzer als seine Kante, eine negative länger. Umschläge, die sich in einer Ecke treffen, weichen einander von selbst aus.",
- "A round edge takes an open hem only: a teardrop hem or a rolled edge needs a straight edge.": "Eine runde Kante nimmt nur einen offenen Saum: ein Tropfensaum oder eine Rollkante braucht eine gerade Kante."
+ "Length by itself: the end comes back to the sheet": "Länge von selbst: das Ende kommt zum Blech zurück",
+ "Length by itself": "Länge von selbst"
 }
