@@ -42,13 +42,50 @@ struct DrawingItem {
 };
 
 // Where a view's own plane (model mm) lies on the paper: paper = middle + (p - (cx, cy)) * scale.
+// A broken view leaves stretches of its plane out: what lies past one is drawn 'gap' mm of paper
+// after its start.
 struct ViewFrame {
     double cx = 0.0, cy = 0.0, scale = 1.0;
     core::Point2 middle{};
-    std::array<double, 2> toPaper(const core::Point2& p) const {
-        return {middle.x + (p.x - cx) * scale, middle.y + (p.y - cy) * scale};
+    struct Break {
+        int axis = 0;  // 0: a stretch of x left out, 1: of y
+        double from = 0.0, to = 0.0;
+    };
+    std::vector<Break> breaks;  // in order along each axis
+    double gap = 8.0;
+
+    // How much of the plane before 'v' (on 'axis') is left out of the drawing.
+    double removed(int axis, double v) const {
+        double out = 0.0;
+        for (const Break& cut : breaks) {
+            if (cut.axis != axis || v <= cut.from) {
+                continue;
+            }
+            out += v >= cut.to ? (cut.to - cut.from) - gap / scale : (v - cut.from) * (1.0 - (gap / scale) / (cut.to - cut.from));
+        }
+        return out;
     }
-    core::Point2 fromPaper(double x, double y) const { return {(x - middle.x) / scale + cx, (y - middle.y) / scale + cy}; }
+    std::array<double, 2> toPaper(const core::Point2& p) const {
+        return {middle.x + (p.x - removed(0, p.x) - cx) * scale, middle.y + (p.y - removed(1, p.y) - cy) * scale};
+    }
+    core::Point2 fromPaper(double x, double y) const {
+        core::Point2 out{(x - middle.x) / scale + cx, (y - middle.y) / scale + cy};
+        for (int axis = 0; axis < 2; ++axis) {
+            double& v = axis == 0 ? out.x : out.y;
+            for (const Break& cut : breaks) {
+                if (cut.axis != axis) {
+                    continue;
+                }
+                const double shown = gap / scale;
+                if (v >= cut.from + shown) {
+                    v += (cut.to - cut.from) - shown;
+                } else if (v > cut.from) {
+                    v = cut.from + (v - cut.from) * (cut.to - cut.from) / shown;
+                }
+            }
+        }
+        return out;
+    }
 };
 
 struct SheetPicture {

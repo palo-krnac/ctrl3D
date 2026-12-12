@@ -215,6 +215,36 @@ QWidget* SettingsDialog::drawingPage() {
     form->addRow(tr("Standard:"), m_drawingStandard);
     form->addRow(QString(), hint(tr("Line widths, dashes, lettering, the frame and the title block of new drawings "
                                     "follow it. Each sheet can be set to another one."), page));
+    const auto ownWidth = [page](double value, double top, const QString& standard) {
+        auto* spin = new QDoubleSpinBox(page);
+        spin->setRange(0.0, top);
+        spin->setDecimals(2);
+        spin->setSingleStep(0.05);
+        spin->setSuffix(QStringLiteral(" mm"));
+        spin->setSpecialValueText(standard);
+        spin->setValue(value);
+        return spin;
+    };
+    m_drawingThick = ownWidth(m_settings.drawingLineThick, 2.0, tr("By the standard"));
+    form->addRow(tr("Visible edges:"), m_drawingThick);
+    m_drawingThin = ownWidth(m_settings.drawingLineThin, 1.0, tr("By the standard"));
+    form->addRow(tr("Thin lines:"), m_drawingThin);
+    m_drawingText = ownWidth(m_settings.drawingTextHeight, 10.0, tr("By the standard"));
+    form->addRow(tr("Lettering:"), m_drawingText);
+    m_drawingDecimal = new QComboBox(page);
+    m_drawingDecimal->addItem(tr("By the standard"));
+    m_drawingDecimal->addItem(tr("Comma (12,5)"));
+    m_drawingDecimal->addItem(tr("Point (12.5)"));
+    m_drawingDecimal->setCurrentIndex(m_settings.drawingDecimal);
+    form->addRow(tr("Decimal sign:"), m_drawingDecimal);
+    m_drawingArrows = new QComboBox(page);
+    m_drawingArrows->addItem(tr("By the standard"));
+    m_drawingArrows->addItem(tr("Filled arrowheads"));
+    m_drawingArrows->addItem(tr("Open arrowheads"));
+    m_drawingArrows->addItem(tr("Oblique strokes"));
+    m_drawingArrows->addItem(tr("Dots"));
+    m_drawingArrows->setCurrentIndex(m_settings.drawingArrows);
+    form->addRow(tr("Dimension line ends:"), m_drawingArrows);
     m_drawingProjection = new QComboBox(page);
     m_drawingProjection->addItem(tr("As the standard has it"));
     m_drawingProjection->addItem(tr("First angle (the view from above below)"));
@@ -516,6 +546,11 @@ Settings SettingsDialog::result() const {
     settings.drawingCompany = m_drawingCompany->text().trimmed();
     settings.drawingAuthor = m_drawingAuthor->text().trimmed();
     settings.drawingTolerance = m_drawingTolerance->text().trimmed();
+    settings.drawingLineThick = m_drawingThick->value();
+    settings.drawingLineThin = m_drawingThin->value();
+    settings.drawingTextHeight = m_drawingText->value();
+    settings.drawingDecimal = m_drawingDecimal->currentIndex();
+    settings.drawingArrows = m_drawingArrows->currentIndex();
     settings.rotate = bindingOf(m_rotate);
     settings.pan = bindingOf(m_pan);
     settings.zoom = bindingOf(m_zoom);
