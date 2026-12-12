@@ -416,6 +416,9 @@ private:
     ctrl3d::core::ViewId m_drawingView = 0; // the view chosen on it
     ctrl3d::core::AnnotationId m_drawingAnnotation = 0;  // the dimension or note chosen
     QAction* m_drawingDimensionAction = nullptr;
+    QAction* m_drawingBaselineAction = nullptr;
+    QAction* m_drawingChainAction = nullptr;
+    QAction* m_drawingOrdinateAction = nullptr;
     QAction* m_drawingNoteAction = nullptr;
     QAction* m_drawingSurfaceAction = nullptr;
     QAction* m_drawingSectionAction = nullptr;

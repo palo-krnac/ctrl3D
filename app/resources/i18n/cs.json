@@ -1243,5 +1243,22 @@
  "Offset Section": "Lomený řez",
  "A section along a line that steps through points clicked on a view: several holes in one section": "Řez po lomené čáře přes body kliknuté v pohledu: více děr v jednom řezu",
  "Half Section": "Poloviční řez",
- "Half cut, half whole: for a part alike on both sides of its axis": "Polovina v řezu, polovina celá: pro díl souměrný podle osy"
+ "Half cut, half whole: for a part alike on both sides of its axis": "Polovina v řezu, polovina celá: pro díl souměrný podle osy",
+ "Baseline Dimension": "Kóty od základny",
+ "Baseline dimensions": "Kóty od základny",
+ "Chain Dimension": "Řetězec kót",
+ "Chain dimensions": "Řetězec kót",
+ "Ordinate Dimension": "Souřadnicové kóty",
+ "Ordinate dimensions": "Souřadnicové kóty",
+ "Click at least two points.": "Klikněte alespoň na dva body.",
+ "Click the first point (the base); right-click or Enter when all are in. Esc ends.": "Klikněte na první bod (základnu); až budou všechny, pravé tlačítko nebo Enter. Esc ukončí.",
+ "Click the next point, or right-click or press Enter to place the dimensions.": "Klikněte na další bod, nebo pravým tlačítkem či Enterem přejděte k umístění kót.",
+ "Click the next point; right-click or Enter when all are in.": "Klikněte na další bod; až budou všechny, pravé tlačítko nebo Enter.",
+ "Click the points in a row; right-click or Enter when all are in. Esc ends.": "Klikněte na body v řadě; až budou všechny, pravé tlačítko nebo Enter. Esc ukončí.",
+ "Dimensions from each point clicked to the next, in one line": "Kóty od každého kliknutého bodu k dalšímu v jedné řadě",
+ "Dimensions from one base to each point clicked, one line over another": "Kóty od jedné základny ke každému kliknutému bodu, jedna nad druhou",
+ "How far each point clicked lies from the first, written at the end of a line to it": "Jak daleko je každý kliknutý bod od prvního, napsané na konci čáry k němu",
+ "Move above or beside the points and click where the dimensions go.": "Posuňte myš nad nebo vedle bodů a klikněte, kam půjdou kóty.",
+ "Pick a corner, a circle or the end of an edge.": "Vyberte roh, kruh nebo konec hrany.",
+ "Pick the points in one view.": "Vyberte body v jednom pohledu."
 }

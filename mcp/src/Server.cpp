@@ -2909,7 +2909,8 @@ struct Server::Impl {
         if (args.contains("kind")) {
             const auto kind = args["kind"].is_string() ? core::annotationKindFrom(args["kind"].get<std::string>()) : std::nullopt;
             if (!kind) {
-                throw ParamError("'kind' is horizontal, vertical, aligned, angle, radius, diameter or note");
+                throw ParamError("'kind' is horizontal, vertical, aligned, angle, radius, diameter, ordinate_horizontal, "
+                                 "ordinate_vertical or note");
             }
             annotation.kind = *kind;
         }
@@ -2961,6 +2962,9 @@ struct Server::Impl {
         }
         if (annotation.kind == core::AnnotationKind::Angle && annotation.points.size() != 4) {
             throw ParamError("an angle takes four 'points': two on each line");
+        }
+        if (core::isOrdinate(annotation.kind) && annotation.points.size() < 2) {
+            throw ParamError("ordinate dimensions take the origin and at least one point");
         }
         if ((annotation.kind == core::AnnotationKind::Radius || annotation.kind == core::AnnotationKind::Diameter) &&
             !(annotation.radius > 0.0)) {
@@ -3562,8 +3566,10 @@ struct Server::Impl {
         {
             json properties = {
                 {"view", {{"type", "integer"}}},
-                {"kind", {{"type", "string"}, {"enum", {"horizontal", "vertical", "aligned", "angle", "radius", "diameter"}}}},
-                {"points", {{"type", "array"}, {"description", "horizontal, vertical, aligned: two [x, y]; angle: four, two on each line"}}},
+                {"kind", {{"type", "string"}, {"enum", {"horizontal", "vertical", "aligned", "angle", "radius", "diameter",
+                                                       "ordinate_horizontal", "ordinate_vertical"}}}},
+                {"points", {{"type", "array"}, {"description", "horizontal, vertical, aligned: two [x, y]; angle: four, two on each line; "
+                                                               "ordinate: the origin first, then the points measured from it"}}},
                 {"centre", {{"type", "array"}, {"description", "radius, diameter: the circle's centre [x, y]"}}},
                 {"radius", {{"type", "number"}, {"description", "radius, diameter: the circle's radius"}}},
                 {"place", {{"type", "array"}, {"description", "[x, y] where the dimension line (or the arc, or the value) goes"}}},
@@ -3615,8 +3621,9 @@ struct Server::Impl {
                 });
             add("add_dimension",
                 "Adds a dimension to a view of the open drawing: a distance (horizontal, vertical, aligned) between two "
-                "points, an angle between two lines, or the radius or diameter of a circle; its value is measured on the "
-                "model and written by the sheet's standard. Points are in the view's plane (see get_view_geometry) "
+                "points, an angle between two lines, the radius or diameter of a circle, or ordinate dimensions (how far "
+                "each point lies from the first along x or y, each value at the end of a line out to 'place'); its value "
+                "is measured on the model and written by the sheet's standard. Points are in the view's plane (see get_view_geometry) "
                 "unless 'paper'. Undoable.",
                 objectSchema(properties, {"view", "kind", "place"}), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();
@@ -3635,6 +3642,70 @@ struct Server::Impl {
                     drawing.sheets[*sheet].annotations.push_back(annotation);
                     json answer = commitDrawing(std::move(drawing), "Add dimension");
                     answer["added"] = annotation.id;
+                    return answer;
+                });
+            add("add_dimension_set",
+                "Adds several horizontal or vertical dimensions at once from points in a view (in its plane unless "
+                "'paper'): 'baseline' from the first point to each of the others, one line over another 'spacing' mm "
+                "apart on the paper (7 unless given), or 'chain' from each point to the next on one line. 'direction' "
+                "horizontal or vertical (by the points' spread unless given); the nearest line goes through 'place'. "
+                "For ordinate dimensions use add_dimension with kind ordinate_horizontal or ordinate_vertical. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"kind", {{"type", "string"}, {"enum", {"baseline", "chain"}}}},
+                              {"direction", {{"type", "string"}, {"enum", {"horizontal", "vertical"}}}},
+                              {"points", {{"type", "array"}}},
+                              {"place", {{"type", "array"}}},
+                              {"spacing", {{"type", "number"}}},
+                              {"paper", {{"type", "boolean"}}}},
+                             {"view", "kind", "points", "place"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const std::string kind = args["kind"].is_string() ? args["kind"].get<std::string>() : std::string();
+                    if (kind != "baseline" && kind != "chain") {
+                        throw ParamError("'kind' is baseline or chain");
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    const bool paper = args.value("paper", false);
+                    if (!args["points"].is_array() || args["points"].size() < 2) {
+                        throw ParamError("'points' is two or more [x, y]");
+                    }
+                    std::vector<core::Point2> points;
+                    double lowX = 1e300, highX = -1e300, lowY = 1e300, highY = -1e300;
+                    for (const json& point : args["points"]) {
+                        points.push_back(annotationPoint(point, frame, paper, "points"));
+                        lowX = std::min(lowX, points.back().x);
+                        highX = std::max(highX, points.back().x);
+                        lowY = std::min(lowY, points.back().y);
+                        highY = std::max(highY, points.back().y);
+                    }
+                    bool vertical = highY - lowY > highX - lowX;
+                    if (args.contains("direction")) {
+                        const std::string direction = args["direction"].is_string() ? args["direction"].get<std::string>() : std::string();
+                        if (direction != "horizontal" && direction != "vertical") {
+                            throw ParamError("'direction' is horizontal or vertical");
+                        }
+                        vertical = direction == "vertical";
+                    }
+                    const core::Point2 place = annotationPoint(args["place"], frame, paper, "place");
+                    const double spacing = args.value("spacing", 7.0) / frame.scale;
+                    std::vector<core::Annotation> made = core::dimensionSet(kind == "chain", vertical, points, place, spacing);
+                    if (made.empty()) {
+                        throw ParamError("the points give no distance along that direction");
+                    }
+                    json added = json::array();
+                    for (core::Annotation& annotation : made) {
+                        annotation.view = viewId;
+                        annotation.id = drawing.nextAnnotationId++;
+                        added.push_back(annotation.id);
+                        drawing.sheets[*sheet].annotations.push_back(annotation);
+                    }
+                    json answer = commitDrawing(std::move(drawing), kind == "chain" ? "Chain dimensions" : "Baseline dimensions");
+                    answer["added"] = added;
                     return answer;
                 });
             add("add_note",

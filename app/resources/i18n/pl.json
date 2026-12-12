@@ -1243,5 +1243,22 @@
  "Offset Section": "Przekrój łamany",
  "A section along a line that steps through points clicked on a view: several holes in one section": "Przekrój wzdłuż linii łamanej przez punkty kliknięte w widoku: kilka otworów w jednym przekroju",
  "Half Section": "Półprzekrój",
- "Half cut, half whole: for a part alike on both sides of its axis": "Pół w przekroju, pół w całości: dla części symetrycznej względem osi"
+ "Half cut, half whole: for a part alike on both sides of its axis": "Pół w przekroju, pół w całości: dla części symetrycznej względem osi",
+ "Baseline Dimension": "Wymiary od bazy",
+ "Baseline dimensions": "Wymiary od bazy",
+ "Chain Dimension": "Wymiary łańcuchowe",
+ "Chain dimensions": "Wymiary łańcuchowe",
+ "Ordinate Dimension": "Wymiary współrzędnych",
+ "Ordinate dimensions": "Wymiary współrzędnych",
+ "Click at least two points.": "Kliknij co najmniej dwa punkty.",
+ "Click the first point (the base); right-click or Enter when all are in. Esc ends.": "Kliknij pierwszy punkt (bazę); gdy wszystkie są, prawy przycisk lub Enter. Esc kończy.",
+ "Click the next point, or right-click or press Enter to place the dimensions.": "Kliknij następny punkt albo prawy przycisk lub Enter, aby umieścić wymiary.",
+ "Click the next point; right-click or Enter when all are in.": "Kliknij następny punkt; gdy wszystkie są, prawy przycisk lub Enter.",
+ "Click the points in a row; right-click or Enter when all are in. Esc ends.": "Kliknij punkty po kolei; gdy wszystkie są, prawy przycisk lub Enter. Esc kończy.",
+ "Dimensions from each point clicked to the next, in one line": "Wymiary od każdego klikniętego punktu do następnego, w jednym rzędzie",
+ "Dimensions from one base to each point clicked, one line over another": "Wymiary od jednej bazy do każdego klikniętego punktu, jeden nad drugim",
+ "How far each point clicked lies from the first, written at the end of a line to it": "Jak daleko każdy kliknięty punkt leży od pierwszego, zapisane na końcu linii do niego",
+ "Move above or beside the points and click where the dimensions go.": "Przesuń mysz nad punkty lub obok nich i kliknij, gdzie mają być wymiary.",
+ "Pick a corner, a circle or the end of an edge.": "Wybierz narożnik, okrąg lub koniec krawędzi.",
+ "Pick the points in one view.": "Wybierz punkty w jednym widoku."
 }

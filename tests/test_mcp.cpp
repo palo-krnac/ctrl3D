@@ -2343,6 +2343,27 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(changed["sheets"][0]["annotations"][3].contains("box"));
     const json note = call(server, "add_note", {{"view", topView}, {"text", "Break edges"}, {"at", centre}, {"place", {80.0, 10.0}}});
     CHECK(note["sheets"][0]["annotations"].size() == 5);
+    // Ordinates along the bottom edge, and a chain and a baseline at once.
+    const json ordinate = call(server, "add_dimension", {{"view", topView}, {"kind", "ordinate_horizontal"},
+                                                         {"points", {{0.0, -60.0}, {50.0, -30.0}, {100.0, -60.0}}},
+                                                         {"place", {50.0, -75.0}}});
+    CHECK(ordinate["sheets"][0]["annotations"].back()["kind"] == "ordinate_horizontal");
+    CHECK(ordinate["sheets"][0]["annotations"].back()["text"] == "0  50  100");
+    const json chain = call(server, "add_dimension_set", {{"view", topView}, {"kind", "chain"},
+                                                          {"points", {{0.0, 0.0}, {50.0, -30.0}, {100.0, 0.0}}},
+                                                          {"place", {50.0, 10.0}}});
+    CHECK(chain["added"].size() == 2);
+    const json baseline = call(server, "add_dimension_set", {{"view", topView}, {"kind", "baseline"}, {"direction", "vertical"},
+                                                             {"points", {{100.0, -60.0}, {50.0, -30.0}, {100.0, 0.0}}},
+                                                             {"place", {115.0, -30.0}}});
+    CHECK(baseline["added"].size() == 2);
+    const json lonely = rpc(server, "tools/call",
+                            {{"name", "add_dimension"},
+                             {"arguments", {{"view", topView}, {"kind", "ordinate_vertical"}, {"points", {{0.0, 0.0}}}, {"place", {0.0, 0.0}}}}});
+    CHECK(lonely.dump().find("origin") != std::string::npos);
+    call(server, "undo");
+    call(server, "undo");
+    call(server, "undo");
     const json oneEnd = rpc(server, "tools/call",
                             {{"name", "add_dimension"},
                              {"arguments", {{"view", topView}, {"kind", "horizontal"}, {"points", {{0.0, 0.0}}}, {"place", {0.0, 0.0}}}}});

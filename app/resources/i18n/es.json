@@ -1243,5 +1243,22 @@
  "Offset Section": "Corte quebrado",
  "A section along a line that steps through points clicked on a view: several holes in one section": "Un corte por una línea quebrada que pasa por puntos de una vista: varios agujeros en un corte",
  "Half Section": "Medio corte",
- "Half cut, half whole: for a part alike on both sides of its axis": "Mitad cortada, mitad entera: para una pieza simétrica respecto a su eje"
+ "Half cut, half whole: for a part alike on both sides of its axis": "Mitad cortada, mitad entera: para una pieza simétrica respecto a su eje",
+ "Baseline Dimension": "Cota desde base",
+ "Baseline dimensions": "Cotas desde base",
+ "Chain Dimension": "Cotas en cadena",
+ "Chain dimensions": "Cotas en cadena",
+ "Ordinate Dimension": "Cotas por coordenadas",
+ "Ordinate dimensions": "Cotas por coordenadas",
+ "Click at least two points.": "Haga clic en al menos dos puntos.",
+ "Click the first point (the base); right-click or Enter when all are in. Esc ends.": "Haga clic en el primer punto (la base); cuando estén todos, clic derecho o Intro. Esc termina.",
+ "Click the next point, or right-click or press Enter to place the dimensions.": "Haga clic en el siguiente punto, o clic derecho o Intro para colocar las cotas.",
+ "Click the next point; right-click or Enter when all are in.": "Haga clic en el siguiente punto; cuando estén todos, clic derecho o Intro.",
+ "Click the points in a row; right-click or Enter when all are in. Esc ends.": "Haga clic en los puntos en fila; cuando estén todos, clic derecho o Intro. Esc termina.",
+ "Dimensions from each point clicked to the next, in one line": "Cotas de cada punto al siguiente, en una línea",
+ "Dimensions from one base to each point clicked, one line over another": "Cotas desde una base a cada punto, una sobre otra",
+ "How far each point clicked lies from the first, written at the end of a line to it": "La distancia de cada punto al primero, escrita al final de una línea hasta él",
+ "Move above or beside the points and click where the dimensions go.": "Mueva el ratón encima o al lado de los puntos y haga clic donde van las cotas.",
+ "Pick a corner, a circle or the end of an edge.": "Elija una esquina, un círculo o el extremo de una arista.",
+ "Pick the points in one view.": "Elija los puntos en una sola vista."
 }
