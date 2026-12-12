@@ -7520,6 +7520,15 @@ void MainWindow::addEdgeFlange(bool hem) {
         if (hem && kind == 1 && toSheet->isChecked()) {
             params[ctrl3d::geom::kParamToSheet] = 1.0;
         }
+        if (one.edge.chainArc != 0) {
+            // A side of a rolled part of a sheet drawn from its edge: named by that part.
+            params[ctrl3d::geom::kParamChainArc] = static_cast<double>(one.edge.chainArc);
+            params[ctrl3d::geom::kParamChainSide] = static_cast<double>(one.edge.chainSide);
+            for (const char* key : {ctrl3d::geom::kParamEdgeAx, ctrl3d::geom::kParamEdgeAy, ctrl3d::geom::kParamEdgeBx,
+                                    ctrl3d::geom::kParamEdgeBy}) {
+                params.erase(key);
+            }
+        }
         if (one.edge.chainPiece != 0) {
             // A side of a piece of a sheet drawn from its edge: named by the piece, not by points of a plate.
             params[ctrl3d::geom::kParamChainPiece] = static_cast<double>(one.edge.chainPiece);

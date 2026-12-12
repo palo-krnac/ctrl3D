@@ -1321,6 +1321,129 @@ TEST_CASE("sheet metal through the server: walls on the sides of a sheet drawn f
     }
 }
 
+TEST_CASE("sheet metal through the server: walls on the sides of a rolled part, and copies of walls on a profile") {
+    const double pi = 3.14159265358979323846;
+    // 40 straight, a quarter turn rolled to 30 about (40, 30), 30 straight up; 2 mm, 50 deep.
+    const auto rolled = [](Server& server) {
+        const json sketch = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 0, 40, 0}, {70, 30, 70, 60}}},
+                                                        {"arcs", {{40, 30, 40, 0, 70, 30}}}});
+        return call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 2.0}, {"radius", 2.0}, {"depth", 50.0}});
+    };
+    // The section of a wall 15 high bent square on 2 mm: its area and its first moment about the
+    // face it rises from, the way it rises.
+    const double area = pi / 4.0 * (16.0 - 4.0) + 11.0 * 2.0;
+    const double moment = pi / 4.0 * (16.0 - 4.0) * (2.0 - 4.0 * 56.0 / (3.0 * pi * 12.0)) + 22.0 * 7.5;
+    for (const bool down : {false, true}) {
+        for (const int side : {1, 2}) {
+            Server server;
+            const json sheet = rolled(server);
+            if (!sheet["model"]["exactKernel"].get<bool>()) {
+                return;
+            }
+            CAPTURE(down, side);
+            const json wall = call(server, "edge_flange",
+                                   {{"sheet_arc", 1}, {"sheet_side", side}, {"height", 15.0}, {"radius", 2.0}, {"down", down}});
+            REQUIRE(wall["model"]["errors"].empty());
+            CHECK(wall["model"]["solids"] == 1);
+            // Turned about the roll's axis a quarter turn: towards it from the inner face (28),
+            // or away from it from the outer one (30).
+            const double expected = down ? pi / 2.0 * (area * 30.0 + moment) : pi / 2.0 * (area * 28.0 - moment);
+            CHECK(wall["model"]["volume"].get<double>() - sheet["model"]["volume"].get<double>() ==
+                  Catch::Approx(expected).epsilon(1e-3));
+            const std::string path = tempFile("ctrl3d_arc_side_test.dxf");
+            const json written = call(server, "export_flat_pattern", {{"path", path}});
+            CHECK_FALSE(written["partial"].get<bool>());
+            CHECK_FALSE(written["overlapping"].get<bool>());
+            CHECK(written["bends"] == 1);
+            std::filesystem::remove(path);
+        }
+    }
+    {
+        Server server;
+        const json sheet = rolled(server);
+        if (!sheet["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        // Gaps take off their length along the face the wall rises from.
+        const json wall = call(server, "edge_flange",
+                               {{"sheet_arc", 1}, {"sheet_side", 1}, {"height", 15.0}, {"radius", 2.0}, {"start", 5.0}, {"end", 8.0}});
+        REQUIRE(wall["model"]["errors"].empty());
+        const double turned = pi / 2.0 - 13.0 / 28.0;
+        CHECK(wall["model"]["volume"].get<double>() - sheet["model"]["volume"].get<double>() ==
+              Catch::Approx(turned * (area * 28.0 - moment)).epsilon(1e-3));
+        // Mirrored across the middle of its depth it stands on the other side, its gaps swapped.
+        const json mirrored = call(server, "mirror", {{"features", {wall["feature"]["id"]}}, {"plane_point", {0, 0, 25}},
+                                                      {"plane_normal", {0, 0, 1}}});
+        CHECK(mirrored["model"]["errors"].empty());
+        CHECK(mirrored["model"]["volume"].get<double>() - wall["model"]["volume"].get<double>() ==
+              Catch::Approx(wall["model"]["volume"].get<double>() - sheet["model"]["volume"].get<double>()).epsilon(1e-6));
+        // What cannot be: a mitre, an arc that is not there, a wall that would reach the roll's middle.
+        for (const json& more : {json{{"sheet_arc", 1}, {"sheet_side", 2}, {"mitre_start", 45.0}},
+                                 json{{"sheet_arc", 2}, {"sheet_side", 2}},
+                                 json{{"sheet_arc", 1}, {"sheet_side", 2}, {"height", 40.0}}}) {
+            json args = {{"height", 15.0}, {"radius", 2.0}};
+            args.update(more);
+            CAPTURE(more.dump());
+            CHECK_FALSE(call(server, "edge_flange", args)["model"]["errors"].empty());
+            call(server, "undo");
+        }
+        // A hole drawn on the wall in the flat sheet cannot follow it into the bent part: it is
+        // made in the flat pattern only, and said so.
+        call(server, "flat_pattern", {{"flat", true}});
+        const json hole = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{60.0, 8.0, 2.0}}}});
+        call(server, "cut", {{"sketch", hole["id"]}, {"depth", 5.0}, {"through", true}});
+        const json bent = call(server, "flat_pattern", {{"flat", false}})["model"];
+        REQUIRE_FALSE(bent["errors"].empty());
+        CHECK(bent["errors"][0].get<std::string>().find("flat pattern only") != std::string::npos);
+    }
+    // Walls on the sides of a U channel's web and leg, mirrored across its middle: on the same
+    // side further along, and on the other leg.
+    {
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 30, 0, 0}, {0, 0, 60, 0}, {60, 0, 60, 30}}}});
+        const json sheet = call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 2.0}, {"radius", 2.0}, {"depth", 50.0}});
+        if (!sheet["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const json tab = call(server, "edge_flange", {{"sheet_piece", 2}, {"sheet_side", 1}, {"start", 5.0}, {"end", 35.0},
+                                                       {"down", true}, {"height", 12.0}, {"radius", 2.0}});
+        REQUIRE(tab["model"]["errors"].empty());
+        const double one = tab["model"]["volume"].get<double>() - sheet["model"]["volume"].get<double>();
+        const json both = call(server, "mirror", {{"features", {tab["feature"]["id"]}}, {"plane_point", {30, 0, 0}},
+                                                  {"plane_normal", {1, 0, 0}}});
+        CHECK(both["model"]["errors"].empty());
+        CHECK(both["model"]["volume"].get<double>() - tab["model"]["volume"].get<double>() == Catch::Approx(one).epsilon(1e-6));
+        const json leg = call(server, "edge_flange", {{"sheet_piece", 1}, {"sheet_side", 1}, {"start", 4.0}, {"end", 3.0},
+                                                       {"height", 12.0}, {"radius", 2.0}});
+        REQUIRE(leg["model"]["errors"].empty());
+        const double onLeg = leg["model"]["volume"].get<double>() - both["model"]["volume"].get<double>();
+        const json legs = call(server, "mirror", {{"features", {leg["feature"]["id"]}}, {"plane_point", {30, 0, 0}},
+                                                  {"plane_normal", {1, 0, 0}}});
+        CHECK(legs["model"]["errors"].empty());
+        CHECK(legs["model"]["volume"].get<double>() - leg["model"]["volume"].get<double>() == Catch::Approx(onLeg).epsilon(1e-6));
+        // Moved along its depth by less than the sheet is deep it lands on no side: said so.
+        const json missed = call(server, "linear_pattern", {{"features", {leg["feature"]["id"]}}, {"direction", {0, 0, 1}},
+                                                            {"count", 2}, {"spacing", 12}});
+        REQUIRE_FALSE(missed["model"]["errors"].empty());
+        CHECK(missed["model"]["errors"][0].get<std::string>().find("side of the sheet") != std::string::npos);
+    }
+}
+
+TEST_CASE("a mirror whose only wall is suppressed builds without repeating itself for ever") {
+    // It crashed: the pattern was found not written out on every build, and the build began again.
+    Server server;
+    const json plate = plateOf(server, 2.0);
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const json wall = call(server, "edge_flange", {{"a", {0, 0}}, {"b", {100, 0}}, {"height", 10.0}, {"start", 5.0}, {"end", 60.0}});
+    REQUIRE(wall["model"]["errors"].empty());
+    call(server, "mirror", {{"features", {wall["feature"]["id"]}}, {"plane_point", {50, 0, 0}}, {"plane_normal", {1, 0, 0}}});
+    call(server, "set_suppressed", {{"id", wall["feature"]["id"]}, {"suppressed", true}});
+    const json model = call(server, "get_model");
+    CHECK(model["volume"].get<double>() == Catch::Approx(plate["model"]["volume"].get<double>()).epsilon(1e-9));
+}
+
 TEST_CASE("sheet metal through the server: hems and rolled edges give way to each other in corners") {
     const std::vector<std::pair<json, json>> sides = {
         {{0, 0}, {100, 0}}, {{100, 0}, {100, 60}}, {{100, 60}, {0, 60}}, {{0, 60}, {0, 0}}};

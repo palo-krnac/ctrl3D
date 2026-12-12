@@ -1307,7 +1307,11 @@ struct Server::Impl {
             "free end of that wall, for a Z or a return, and 'sheet_end' (1 or 2) on the first or "
             "last edge of a sheet drawn from its edge, 'sheet_piece' (its straight pieces counted from 1 along the "
             "drawn line) with 'sheet_side' (1 the side where the sheet was drawn, 2 the side at its depth) on a "
-            "side of one of that sheet's straight pieces: an end plate bent up from a channel's web, a tab on a leg. 'start' and 'end' leave gaps in mm at the "
+            "side of one of that sheet's straight pieces: an end plate bent up from a channel's web, a tab on a leg; "
+            "'sheet_arc' (its rolled parts, arcs drawn in its sketch, counted from 1) with 'sheet_side' on a side of a "
+            "rolled part: a flange round the end of a rolled shell, turned about the roll's axis ('start'/'end' gaps "
+            "along the arc; 'side' 0 rises from the sketched face, the thickness from the other; no mitres, no "
+            "set-in, no relief, no gussets, no wall on it). 'start' and 'end' leave gaps in mm at the "
             "two ends of the edge, for a wall narrower than it; negative, they make it longer. "
             "'position' says where a square wall on a side of a plate (or, without gaps, on the end of a wall) stands: 'bend_outside' (default; the bend "
             "starts at the side), 'material_inside' (the plate is cut back so that the wall's outer face is "
@@ -1358,6 +1362,7 @@ struct Server::Impl {
                           {"parent", {{"type", "integer"}}},
                           {"sheet_end", {{"type", "integer"}}},
                           {"sheet_piece", {{"type", "integer"}}},
+                          {"sheet_arc", {{"type", "integer"}}},
                           {"sheet_side", {{"type", "integer"}}},
                           {"wall_side", {{"type", "integer"}}},
                           {"position", {{"type", "string"}, {"enum", {"bend_outside", "material_inside", "material_outside"}}}},
@@ -1400,6 +1405,15 @@ struct Server::Impl {
                         }
                         params[geom::kParamWallSide] = static_cast<double>(which);
                     }
+                } else if (args.contains("sheet_arc") && args["sheet_arc"].is_number_integer()) {
+                    const int arc = args["sheet_arc"].get<int>();
+                    const int which = args.contains("sheet_side") && args["sheet_side"].is_number_integer() ? args["sheet_side"].get<int>() : 0;
+                    if (arc < 1 || (which != 1 && which != 2)) {
+                        throw ParamError("'sheet_arc' counts the sheet's rolled parts (arcs drawn in its sketch) from 1, and "
+                                         "'sheet_side' is 1 (the side where the sheet was drawn) or 2 (the side at its depth)");
+                    }
+                    params[geom::kParamChainArc] = static_cast<double>(arc);
+                    params[geom::kParamChainSide] = static_cast<double>(which);
                 } else if (args.contains("sheet_piece") && args["sheet_piece"].is_number_integer()) {
                     const int piece = args["sheet_piece"].get<int>();
                     const int which = args.contains("sheet_side") && args["sheet_side"].is_number_integer() ? args["sheet_side"].get<int>() : 0;
