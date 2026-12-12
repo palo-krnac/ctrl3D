@@ -213,6 +213,14 @@ Otvory zopakované poľom alebo zrkadlením sa prenesú tiež, každá kópia na
 
 Obmedzenia: otvor, ktorý zasahuje do ohybu alebo prechádza plochou šikmo (aj stenou naklonenou nad platňu), program berie z rozvinutia samotného telesa (rozvin aj vtedy leží tam, kde bola nakreslená platňa, takže výrez nakreslený na ňom je v ohnutom diele na tom istom mieste); keď sa teleso rozvinúť nedá, oznámi počet vynechaných výrezov. **Výrez idúci plechom šikmo** (rezaný v ohnutom diele pod uhlom k plechu, aj cez ohyb) má na hornej a dolnej strane plechu obrys na inom mieste. V rozvine je nakreslený tak ďaleko, ako siaha na oboch stranách spolu: lúč kolmý na plech tak otvor uvoľní v celej hrúbke a šikmý bok sa prípadne dorobí po ohnutí. Zahĺbenie pre skrutku sa takto neberie – v rozvine je diera s priemerom otvoru. Časť telesa, ktorá nie je plech (výstupok vedľa plechu), v rozvine nie je a program to povie. Pri rozvinutí telesa (aj dielu zo STEP) sa plech, o ktorý sa iný kus len opiera (koniec lemu o stenu, jazýček za susednou stenou), berie celý. Ďalšie lemy na hranách sa zatiaľ pridať nedajú.
 
+### Rozmiestnenie na tabuli (laser, plazma, vodný lúč)
+
+Plechy › **Rozmiestnenie** uloží rozvinuté diely na tabule plechu čo najtesnejšie. Do zoznamu sa pridajú diely (otvorený diel je v ňom hneď) s počtom kusov a s tým, či sa smú otáčať a prevracať; tabule na sklade (3000 × 1500, 2500 × 1250, 2000 × 1000, 4000 × 2000, 6000 × 2000 alebo vlastný rozmer) s počtom kusov, používané v danom poradí; stroj (laser, plazma, vodný lúč, vlastné) nastaví medzeru medzi dielmi a okraj tabule, otáčať sa dá vôbec, o 180°, po 90°, 45°, 15° alebo 5°.
+
+Diely sa ukladajú v skutočnom tvare, nie ako obdĺžniky: menšie diely idú aj do otvorov veľkých (konzola do okna rámu), medzera sa dodrží všade. Tabule sa plnia zľava, takže zvyšok poslednej tabule zostane vpravo v jednom kuse; program skúša viac poradí dielov po zadaný čas a vyberie to, ktoré potrebuje najmenej tabúľ a z poslednej najmenej. Výsledok ukáže každú tabuľu s využitím, dĺžku a využitie použitej časti poslednej tabule, rozmer zvyšku, dĺžku rezu, počet prepalov a hrúbku a materiál; diely z rôznych hrúbok alebo materiálov ohlási. Diely, ktoré sa nezmestia na žiadnu tabuľu, vypíše.
+
+**Výstup:** DXF pre stroj, jeden súbor na tabuľu: obrysy a otvory na vrstve CUT, ohyby na BEND (s popisom smeru a uhla), tabuľa na vrstve SHEET (nereže sa) a názvy dielov na LABEL; a PDF s nákresom každej tabule. Cez MCP `nest_parts`.
+
 ## Zvárance
 
 Karta **Zvárance** robí zvárané rámy z tyčového materiálu.
@@ -242,7 +250,9 @@ Výkres je samostatný dokument (`*.ctrl3ddrw`) s jedným alebo viacerými lista
 
 Kóty idú podľa normy listu: ISO, DIN, STN a JIS píšu hodnotu nad kótovaciu čiaru a otočenú s ňou, ISO/DIN/STN s desatinnou čiarkou, šípky plné 30° dlhé 3 mm, pomocné čiary s medzerou 1 mm a presahom 2 mm; ASME píše hodnotu vodorovne v prerušení čiary, s desatinnou bodkou, šípky 3 : 1 a pomocné čiary s medzerou 1,5 mm a presahom 3 mm. Keď je medzi šípkami málo miesta, idú šípky zvonka. V DXF sú kóty na vrstve DIMENSIONS, šípky ako SOLID a ⌀, ° a ± ako %%c, %%d a %%p.
 
-Výkresy sa dajú ovládať aj cez MCP (`new_drawing`, `add_drawing_view`, `add_projected_view`, `set_drawing_view`, `remove_drawing_view`, `set_sheet`, `add_sheet`, `remove_sheet`, `get_drawing`, `export_drawing`, `get_view_geometry`, `add_dimension`, `add_note`, `set_annotation`, `remove_annotation`, `auto_dimension`). Rezy, detaily a rozvin plechu na výkrese prídu v ďalších krokoch.
+**Drsnosť, pozície a kusovník.** Značka drsnosti (ISO 1302 / ISO 21920-1) sa postaví kliknutím na hranu plochy; požiadavka (napríklad „Ra 3,2“) sa napíše nad ňu a vo vlastnostiach sa vyberie spôsob: ľubovoľný, s úberom materiálu (vodorovná čiarka) alebo bez úberu (krúžok). **Pozícia** (ISO 6433) je číslo v krúžku s odkazovou čiarou zakončenou bodkou na diele; čísluje sa sama, vo vlastnostiach sa dá zmeniť a ukáže, ktorý diel kusovníka to je. **Kusovník** (ISO 7573) sa zapne na liste (karta Výkres › Kusovník alebo vlastnosti listu) a stojí nad popisovým poľom: pozícia, počet kusov, názov, súbor a materiál každého dielu zostavy, rovnaké diely spočítané, číslované zdola nahor; pri samotnom diele má jeden riadok.
+
+Výkresy sa dajú ovládať aj cez MCP (`new_drawing`, `add_drawing_view`, `add_projected_view`, `set_drawing_view`, `remove_drawing_view`, `set_sheet`, `add_sheet`, `remove_sheet`, `get_drawing`, `export_drawing`, `get_view_geometry`, `add_dimension`, `add_note`, `set_annotation`, `remove_annotation`, `auto_dimension`, `add_symbol`; kusovník cez `set_sheet` s `parts_list`). Rezy, detaily a rozvin plechu na výkrese prídu v ďalších krokoch.
 
 ## Fotorealistický render
 

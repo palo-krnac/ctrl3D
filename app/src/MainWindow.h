@@ -415,6 +415,9 @@ private:
     ctrl3d::core::AnnotationId m_drawingAnnotation = 0;  // the dimension or note chosen
     QAction* m_drawingDimensionAction = nullptr;
     QAction* m_drawingNoteAction = nullptr;
+    QAction* m_drawingSurfaceAction = nullptr;
+    QAction* m_drawingBalloonAction = nullptr;
+    QString m_lastSurface = QStringLiteral("Ra 3,2");
     // What a view being placed will be once it is put down.
     struct PendingView {
         bool active = false;

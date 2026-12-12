@@ -46,6 +46,15 @@ std::string keyOf(const std::string& source, const core::ViewOrientation& orient
     return key.str();
 }
 
+Item line_(double x0, double y0, double x1, double y1) {
+    Item item;
+    item.kind = Item::Kind::Line;
+    item.pen = Pen::Thin;
+    item.points = {{x0, y0}, {x1, y1}};
+    item.layer = "PARTS";
+    return item;
+}
+
 Item line(double x0, double y0, double x1, double y1, Pen pen, core::ViewId view = 0) {
     Item item;
     item.kind = Item::Kind::Line;
@@ -111,6 +120,9 @@ const std::map<std::string, std::string>& titleBlockCaptions() {
         {"date", "Date"},            {"company", "Company"},       {"revision", "Rev."},
         {"sheet", "Sheet"},          {"projection", "Projection"}, {"tolerance", "General tolerances"},
         {"surface", "Surface"},
+        // The parts list.
+        {"item", "Item"},            {"quantity", "Qty"},          {"partName", "Name"},
+        {"file", "Drawing number / file"},
     };
     return captions;
 }
@@ -153,11 +165,47 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 std::vector<std::string> errors;
                 AssemblyBuilder assembly(m_kernel, m_loader);
                 made.shape = assembly.solids(document, errors);
+                // Its parts list: one line for each file, counted.
+                for (const core::Component& component : document.components()) {
+                    auto row = std::find_if(made.parts.begin(), made.parts.end(),
+                                            [&](const PartsRow& each) { return each.file == component.path; });
+                    if (row != made.parts.end()) {
+                        ++row->quantity;
+                        continue;
+                    }
+                    PartsRow added;
+                    added.item = static_cast<int>(made.parts.size()) + 1;
+                    added.file = component.path;
+                    added.quantity = 1;
+                    const std::filesystem::path path(std::u8string(component.path.begin(), component.path.end()));
+                    const std::u8string stem = path.stem().u8string();
+                    added.name = std::string(stem.begin(), stem.end());
+                    const std::string kind = extensionOf(component.path);
+                    if (kind == "ctrl3d" || kind == "ctrl3dasm") {
+                        core::Document part;
+                        std::string ignored;
+                        if (m_loader(component.path, part, ignored)) {
+                            if (const core::Material* material = core::findMaterial(part.appearance().material)) {
+                                added.material = material->name;
+                            }
+                        }
+                    }
+                    made.parts.push_back(std::move(added));
+                }
             } else if (document.type() == core::DocumentType::Part) {
                 made.shape = buildModel(m_kernel, document).shape;
                 if (const core::Material* material = core::findMaterial(document.appearance().material)) {
                     made.material = material->name;
                 }
+                PartsRow self;
+                self.item = 1;
+                self.file = source;
+                self.quantity = 1;
+                const std::filesystem::path path(std::u8string(source.begin(), source.end()));
+                const std::u8string stem = path.stem().u8string();
+                self.name = std::string(stem.begin(), stem.end());
+                self.material = made.material;
+                made.parts.push_back(self);
                 const double density = core::densityOf(document.appearance());
                 if (density > 0.0 && !made.shape.isNull()) {
                     made.massKg = m_kernel.volume(made.shape) * density * 1e-9;
@@ -193,6 +241,8 @@ const ProjectedView* DrawingBuilder::projection(const std::string& source, const
 }
 
 std::string DrawingBuilder::modelError(const std::string& source) { return model(source).error; }
+
+std::vector<PartsRow> DrawingBuilder::partsList(const std::string& source) { return model(source).parts; }
 
 std::pair<std::string, double> DrawingBuilder::modelMaterial(const std::string& source) {
     const Model& found = model(source);
@@ -447,6 +497,47 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         if (!fields["tolerance"].empty() || !fields["surface"].empty()) {
             cell(x0, y0 + bh, x0 + 90.0, y0 + bh + row, "tolerance");
             cell(x0 + 90.0, y0 + bh, fx1, y0 + bh + row, "surface");
+        }
+        // The parts list (ISO 7573) on top of all that: its captions next to the title block,
+        // the items above them from 1 up.
+        if (sheet.partsList && !sheet.views.empty()) {
+            const core::DrawingView* listed = drawing.findView(sheet.listView);
+            const std::vector<PartsRow> parts =
+                partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()));
+            const double bottom = y0 + bh + ((!fields["tolerance"].empty() || !fields["surface"].empty()) ? row : 0.0);
+            const double line = 7.0;
+            const std::array<double, 6> columns{x0, x0 + 14.0, x0 + 28.0, x0 + 98.0, x0 + 145.0, fx1};
+            const auto writeRow = [&](double y, const std::array<std::string, 5>& words, double height, Pen pen) {
+                rectangle(items, x0, y, fx1, y + line, pen, "PARTS");
+                for (int c = 1; c < 5; ++c) {
+                    Item divide = line_(columns[c], y, columns[c], y + line);
+                    items.push_back(divide);
+                }
+                for (int c = 0; c < 5; ++c) {
+                    if (words[c].empty()) {
+                        continue;
+                    }
+                    const bool centred = c < 2;
+                    Item word = text(centred ? (columns[c] + columns[c + 1]) / 2.0 : columns[c] + 1.5, y + line / 2.0, words[c],
+                                     height, centred ? 1 : 0, 1);
+                    word.layer = "PARTS";
+                    items.push_back(word);
+                }
+            };
+            writeRow(bottom, {caption("item"), caption("quantity"), caption("partName"), caption("file"), caption("material")},
+                     style.captionHeight * 1.2, Pen::Frame);
+            double y = bottom + line;
+            for (const PartsRow& part : parts) {
+                std::string file = part.file;
+                const auto slash = file.find_last_of("/\\");
+                if (slash != std::string::npos) {
+                    file = file.substr(slash + 1);
+                }
+                writeRow(y, {std::to_string(part.item), std::to_string(part.quantity), part.name, file, part.material},
+                         std::min(style.textHeight, 3.0), Pen::Thin);
+                y += line;
+            }
+            picture.partsList = std::array<double, 4>{x0, bottom, fx1, y};
         }
     }
     return picture;

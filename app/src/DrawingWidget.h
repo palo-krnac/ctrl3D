@@ -24,7 +24,7 @@ public:
     // What to show: the sheet as drawn, and the drawing it belongs to (for how views move).
     void setSheet(const ctrl3d::geom::SheetPicture& picture, const ctrl3d::core::Drawing& drawing, int sheet);
     // The names of the sheets, for the tabs under the paper.
-    void setSheetNames(const QStringList& names, int current);
+    void setSheetNames(const QStringList& names, int current, bool canAdd = true);
     void setSelectedView(ctrl3d::core::ViewId id);
     ctrl3d::core::ViewId selectedView() const { return m_selected; }
     // Shows the whole sheet.
@@ -47,7 +47,7 @@ public:
     // length or size, two for the distance or the angle between them) and the dimension follows
     // the mouse until a click puts it down. A note: a click on what it points at, then one where
     // its text goes.
-    enum class Tool { None, Dimension, Note };
+    enum class Tool { None, Dimension, Note, Surface, Balloon };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
@@ -74,7 +74,9 @@ signals:
     void annotationDeleteRequested(ctrl3d::core::AnnotationId id);
     void annotationDoubleClicked(ctrl3d::core::AnnotationId id);
     // A note's leader points at 'at' (when 'leader') and its text goes to 'place', in the view's plane.
-    void noteRequested(ctrl3d::core::ViewId view, bool leader, ctrl3d::core::Point2 at, ctrl3d::core::Point2 place);
+    // A surface symbol stands at 'place' (no leader); a balloon goes like a note.
+    void symbolRequested(DrawingWidget::Tool tool, ctrl3d::core::ViewId view, bool leader, ctrl3d::core::Point2 at,
+                         ctrl3d::core::Point2 place);
     void toolFinished();
     void hint(const QString& text);
 
@@ -143,6 +145,7 @@ private:
     double m_placeOffset = 0.0;
     // Dimensioning and notes.
     Tool m_tool = Tool::None;
+    bool m_canAdd = true;
     std::vector<Pick> m_picks;
     Pick m_hoverPick;
     std::optional<ctrl3d::core::Annotation> m_preview;
