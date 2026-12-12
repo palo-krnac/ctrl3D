@@ -331,6 +331,24 @@ void MainWindow::connectDrawingWidget() {
         m_drawingView = 0;
         commitDrawing(std::move(drawing), tr("Dimension"));
     });
+    connect(m_drawingWidget, &DrawingWidget::annotationsPlaced, this,
+            [this](const std::vector<ctrl3d::core::Annotation>& placed, const QString& name) {
+                if (placed.empty()) {
+                    return;
+                }
+                Drawing drawing = m_document.drawing();
+                const auto sheet = drawing.sheetOf(placed.front().view);
+                if (!sheet) {
+                    return;
+                }
+                for (ctrl3d::core::Annotation annotation : placed) {
+                    annotation.id = drawing.nextAnnotationId++;
+                    drawing.sheets[*sheet].annotations.push_back(annotation);
+                    m_drawingAnnotation = annotation.id;
+                }
+                m_drawingView = 0;
+                commitDrawing(std::move(drawing), name);
+            });
     connect(m_drawingWidget, &DrawingWidget::symbolRequested, this,
             [this](DrawingWidget::Tool tool, ViewId view, bool leader, ctrl3d::core::Point2 at, ctrl3d::core::Point2 place) {
                 Drawing drawing = m_document.drawing();
@@ -407,7 +425,8 @@ void MainWindow::connectDrawingWidget() {
     connect(m_drawingWidget, &DrawingWidget::toolFinished, this, [this] {
         for (QAction* action : {m_drawingDimensionAction, m_drawingNoteAction, m_drawingSurfaceAction, m_drawingBalloonAction,
                                 m_drawingSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction, m_drawingBreakAction,
-                                m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction}) {
+                                m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
+                                m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -500,7 +519,16 @@ void MainWindow::buildDrawingTab() {
                                           tr("Dimensions what you pick: an edge its length, a circle its diameter, an "
                                              "arc its radius, two points or edges the distance or the angle between them"));
     m_drawingDimensionAction->setCheckable(true);
-    bar->addAction(m_drawingDimensionAction);
+    m_drawingBaselineAction = makeAction("drawing-baseline-dimension", "baseline-dimension", tr("Baseline Dimension"),
+                                         tr("Dimensions from one base to each point clicked, one line over another"));
+    m_drawingBaselineAction->setCheckable(true);
+    m_drawingChainAction = makeAction("drawing-chain-dimension", "chain-dimension", tr("Chain Dimension"),
+                                      tr("Dimensions from each point clicked to the next, in one line"));
+    m_drawingChainAction->setCheckable(true);
+    m_drawingOrdinateAction = makeAction("drawing-ordinate-dimension", "ordinate-dimension", tr("Ordinate Dimension"),
+                                         tr("How far each point clicked lies from the first, written at the end of a line to it"));
+    m_drawingOrdinateAction->setCheckable(true);
+    group(m_drawingDimensionAction, {m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction});
     QAction* automatic = makeAction("drawing-auto-dimension", "auto-dimension", tr("Auto Dimension"),
                                     tr("The overall width and height of the chosen view and the diameter of each kind "
                                        "of hole in it"));
@@ -541,7 +569,10 @@ void MainWindow::buildDrawingTab() {
         {m_drawingAuxiliaryAction, DrawingWidget::Tool::Auxiliary}, {m_drawingBreakAction, DrawingWidget::Tool::Break},
         {m_drawingHoleTableAction, DrawingWidget::Tool::HoleTable},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
-        {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection}};
+        {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
+        {m_drawingBaselineAction, DrawingWidget::Tool::Baseline},
+        {m_drawingChainAction, DrawingWidget::Tool::Chain},
+        {m_drawingOrdinateAction, DrawingWidget::Tool::Ordinate}};
     for (const auto& [action, tool] : tools) {
         connect(action, &QAction::toggled, this, [this, tools, action, tool](bool on) {
             if (on) {
@@ -607,7 +638,8 @@ void MainWindow::buildDrawingTab() {
     bar->addAction(print);
     m_drawingActions = {standard, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
                         m_drawingHalfSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
-                        m_drawingBreakAction, m_drawingHoleTableAction, flatView, m_drawingDimensionAction, automatic, m_drawingNoteAction,
+                        m_drawingBreakAction, m_drawingHoleTableAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
     addAction(hidden);

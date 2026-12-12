@@ -173,6 +173,10 @@ enum class AnnotationKind {
     Surface,     // the surface texture symbol (ISO 1302, ISO 21920-1) standing at 'place', its requirement in 'text'
     Balloon,     // an item number in a circle at 'place' with a leader to points[0] (ISO 6433)
     HoleTable,   // the holes of the view tagged, and a table of where they are from points[0] and how big, at 'place'
+    // Ordinate dimensions (ISO 129-1 coordinate dimensioning): how far each point lies from
+    // points[0] (written 0) along the paper's x, each value at the end of a line out to 'place'.
+    OrdinateHorizontal,
+    OrdinateVertical,  // ... along its y
 };
 // What a surface symbol asks of how the surface is made.
 enum class SurfaceProcess { Any, RemoveMaterial, KeepMaterial };
@@ -224,6 +228,13 @@ std::string formatDeviation(double value, DrawingStandard standard);
 // The two rays of an angle dimension, from where its lines meet towards the sector its place lies
 // in, and that point. nullopt when the lines are parallel.
 std::optional<std::array<Point2, 2>> angleRays(const Annotation& annotation, Point2* vertex = nullptr);
+
+// Dimensions in a row along x (or y when 'vertical'), from the points in their plane: from the
+// first point to each of the others, one line over another 'spacing' apart (baseline, ISO 129-1
+// parallel dimensioning), or from each point to the next on one line (chain). The nearest line
+// goes through 'place'.
+std::vector<Annotation> dimensionSet(bool chain, bool vertical, std::vector<Point2> points, Point2 place, double spacing);
+bool isOrdinate(AnnotationKind kind);
 
 struct Sheet;
 // The number a new balloon on a sheet gets: one past the highest there.

@@ -1243,5 +1243,22 @@
  "Offset Section": "Sezione a gradini",
  "A section along a line that steps through points clicked on a view: several holes in one section": "Una sezione lungo una linea a gradini per punti cliccati su una vista: più fori in una sezione",
  "Half Section": "Semisezione",
- "Half cut, half whole: for a part alike on both sides of its axis": "Metà sezionata, metà intera: per un pezzo simmetrico rispetto al suo asse"
+ "Half cut, half whole: for a part alike on both sides of its axis": "Metà sezionata, metà intera: per un pezzo simmetrico rispetto al suo asse",
+ "Baseline Dimension": "Quote in parallelo",
+ "Baseline dimensions": "Quote in parallelo",
+ "Chain Dimension": "Quote in serie",
+ "Chain dimensions": "Quote in serie",
+ "Ordinate Dimension": "Quote a coordinate",
+ "Ordinate dimensions": "Quote a coordinate",
+ "Click at least two points.": "Fare clic su almeno due punti.",
+ "Click the first point (the base); right-click or Enter when all are in. Esc ends.": "Fare clic sul primo punto (la base); quando ci sono tutti, tasto destro o Invio. Esc termina.",
+ "Click the next point, or right-click or press Enter to place the dimensions.": "Fare clic sul punto successivo, oppure tasto destro o Invio per posizionare le quote.",
+ "Click the next point; right-click or Enter when all are in.": "Fare clic sul punto successivo; quando ci sono tutti, tasto destro o Invio.",
+ "Click the points in a row; right-click or Enter when all are in. Esc ends.": "Fare clic sui punti in fila; quando ci sono tutti, tasto destro o Invio. Esc termina.",
+ "Dimensions from each point clicked to the next, in one line": "Quote da ogni punto cliccato al successivo, su una linea",
+ "Dimensions from one base to each point clicked, one line over another": "Quote da una base a ogni punto cliccato, una sopra l'altra",
+ "How far each point clicked lies from the first, written at the end of a line to it": "Quanto dista ogni punto cliccato dal primo, scritto alla fine di una linea che vi arriva",
+ "Move above or beside the points and click where the dimensions go.": "Spostarsi sopra o accanto ai punti e fare clic dove vanno le quote.",
+ "Pick a corner, a circle or the end of an edge.": "Scegliere uno spigolo, un cerchio o l'estremità di un bordo.",
+ "Pick the points in one view.": "Scegliere i punti in una sola vista."
 }

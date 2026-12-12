@@ -47,7 +47,8 @@ public:
     // length or size, two for the distance or the angle between them) and the dimension follows
     // the mouse until a click puts it down. A note: a click on what it points at, then one where
     // its text goes.
-    enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection };
+    enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection,
+                      Baseline, Chain, Ordinate };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
@@ -70,6 +71,8 @@ signals:
     void cursorMoved(double x, double y);
     void annotationPlaced(const ctrl3d::core::Annotation& annotation);
     void annotationSelected(ctrl3d::core::AnnotationId id);
+    // Several dimensions made at once (a baseline or a chain, ordinates), named for the undo list.
+    void annotationsPlaced(const std::vector<ctrl3d::core::Annotation>& annotations, const QString& name);
     void annotationMoved(ctrl3d::core::AnnotationId id, ctrl3d::core::Point2 place);
     void annotationDeleteRequested(ctrl3d::core::AnnotationId id);
     void annotationDoubleClicked(ctrl3d::core::AnnotationId id);
@@ -126,6 +129,15 @@ private:
     std::optional<ctrl3d::core::Annotation> dimensionFor(const std::vector<Pick>& picks, const ctrl3d::core::Point2& paper) const;
     // The picture of one annotation alone, drawn as the sheet would.
     ctrl3d::geom::SheetPicture previewOf(const ctrl3d::core::Annotation& annotation) const;
+    ctrl3d::geom::SheetPicture previewOf(const std::vector<ctrl3d::core::Annotation>& annotations) const;
+    // Baseline, chain and ordinate dimensions: the points picked (paper) in one view, and whether
+    // they are all in and the dimensions follow the mouse to where they go.
+    std::vector<ctrl3d::core::Point2> m_setPoints;
+    ctrl3d::core::ViewId m_setView = 0;
+    bool m_setDone = false;
+    std::vector<ctrl3d::core::Annotation> setFor(const ctrl3d::core::Point2& paper) const;
+    void finishSet();
+    bool makingSet() const { return m_tool == Tool::Baseline || m_tool == Tool::Chain || m_tool == Tool::Ordinate; }
     void paintPick(QPainter& painter, const Pick& pick, const QColor& colour) const;
 
     ctrl3d::geom::SheetPicture m_picture;
