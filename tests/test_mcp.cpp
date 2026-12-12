@@ -1260,6 +1260,67 @@ TEST_CASE("sheet metal through the server: flat cuts in a rolled edge and just o
     }
 }
 
+TEST_CASE("sheet metal through the server: walls on the sides of a sheet drawn from its edge") {
+    // A U channel 60 wide, 30 high and 50 deep, of 2 mm sheet with 2 mm bends: its web is 52 long
+    // between its bends, its legs 26.
+    const auto channel = [](Server& server) {
+        const json sketch = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 30, 0, 0}, {0, 0, 60, 0}, {60, 0, 60, 30}}}});
+        return call(server, "base_flange", {{"sketch", sketch["id"]}, {"thickness", 2.0}, {"radius", 2.0}, {"depth", 50.0}});
+    };
+    const double pi = 3.14159265358979323846;
+    // What a wall 15 high holds for each millimetre of its edge: its bend and its straight part.
+    const double perLength = pi / 4.0 * (4.0 * 4.0 - 2.0 * 2.0) + (15.0 - 4.0) * 2.0;
+    for (const int side : {1, 2}) {
+        for (const bool down : {false, true}) {
+            Server server;
+            const json sheet = channel(server);
+            if (!sheet["model"]["exactKernel"].get<bool>()) {
+                return;
+            }
+            CAPTURE(side, down);
+            // On the web, and on a leg the other way so that the two do not meet.
+            const json onWeb = call(server, "edge_flange",
+                                    {{"sheet_piece", 2}, {"sheet_side", side}, {"height", 15.0}, {"radius", 2.0}, {"down", down}});
+            REQUIRE(onWeb["model"]["errors"].empty());
+            CHECK(onWeb["model"]["volume"].get<double>() - sheet["model"]["volume"].get<double>() ==
+                  Catch::Approx(52.0 * perLength).epsilon(1e-3));
+            const json onLeg = call(server, "edge_flange",
+                                    {{"sheet_piece", 1}, {"sheet_side", side}, {"height", 15.0}, {"radius", 2.0}, {"down", true},
+                                     {"start", 4.0}, {"end", 3.0}});
+            REQUIRE(onLeg["model"]["errors"].empty());
+            CHECK(onLeg["model"]["solids"] == 1);
+            CHECK(onLeg["model"]["volume"].get<double>() - onWeb["model"]["volume"].get<double>() ==
+                  Catch::Approx((26.0 - 7.0) * perLength).epsilon(1e-3));
+            const std::string path = tempFile("ctrl3d_channel_side_test.dxf");
+            const json written = call(server, "export_flat_pattern", {{"path", path}});
+            CHECK_FALSE(written["partial"].get<bool>());
+            CHECK_FALSE(written["overlapping"].get<bool>());
+            CHECK(written["bends"] == 4);
+            const json fromBody = call(server, "export_flat_pattern", {{"path", path}, {"from_body", true}});
+            CHECK_FALSE(fromBody["partial"].get<bool>());
+            // (Two walls bent the same way on one side of the flat sheet share a bend line there.)
+            CHECK(fromBody["bends"].get<int>() >= 3);
+            // Laid flat it holds what it holds bent, give or take what the K-factor moves.
+            CHECK(flatVolume(server) == Catch::Approx(onLeg["model"]["volume"].get<double>()).epsilon(0.01));
+            std::filesystem::remove(path);
+        }
+    }
+    // A hem on a side, a piece that is not there, and a side that is neither.
+    {
+        Server server;
+        const json sheet = channel(server);
+        if (!sheet["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        CHECK(call(server, "edge_flange", {{"sheet_piece", 3}, {"sheet_side", 2}, {"height", 8.0}, {"radius", 0.5}, {"angle", 180.0}})["model"]["errors"].empty());
+        CHECK_FALSE(call(server, "edge_flange", {{"sheet_piece", 4}, {"sheet_side", 1}, {"height", 15.0}})["model"]["errors"].empty());
+        call(server, "undo");
+        CHECK(rpc(server, "tools/call",
+                  {{"name", "edge_flange"}, {"arguments", {{"sheet_piece", 2}, {"sheet_side", 3}, {"height", 15.0}}}})
+                  .contains("error"));
+    }
+}
+
 TEST_CASE("sheet metal through the server: hems and rolled edges give way to each other in corners") {
     const std::vector<std::pair<json, json>> sides = {
         {{0, 0}, {100, 0}}, {{100, 0}, {100, 60}}, {{100, 60}, {0, 60}}, {{0, 60}, {0, 0}}};
