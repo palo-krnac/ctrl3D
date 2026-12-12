@@ -121,6 +121,10 @@ std::map<std::string, std::string> titleCaptions() {
         captions[key] = titleCaption(key).toStdString();
     }
     captions["scale"] = MainWindow::tr("Scale").toStdString();
+    captions["item"] = MainWindow::tr("Item").toStdString();
+    captions["quantity"] = MainWindow::tr("Qty").toStdString();
+    captions["partName"] = MainWindow::tr("Name").toStdString();
+    captions["file"] = MainWindow::tr("Drawing number / file").toStdString();
     captions["projection"] = MainWindow::tr("Projection").toStdString();
     captions["format"] = MainWindow::tr("Format").toStdString();
     captions["sheet"] = MainWindow::tr("Sheet").toStdString();
@@ -251,30 +255,49 @@ void MainWindow::connectDrawingWidget() {
         m_drawingView = 0;
         commitDrawing(std::move(drawing), tr("Dimension"));
     });
-    connect(m_drawingWidget, &DrawingWidget::noteRequested, this,
-            [this](ViewId view, bool leader, ctrl3d::core::Point2 at, ctrl3d::core::Point2 place) {
-                bool ok = false;
-                const QString text = QInputDialog::getMultiLineText(this, tr("Note"), tr("Text of the note:"), QString(), &ok);
-                if (!ok || text.trimmed().isEmpty()) {
-                    return;
-                }
+    connect(m_drawingWidget, &DrawingWidget::symbolRequested, this,
+            [this](DrawingWidget::Tool tool, ViewId view, bool leader, ctrl3d::core::Point2 at, ctrl3d::core::Point2 place) {
                 Drawing drawing = m_document.drawing();
                 const auto sheet = drawing.sheetOf(view);
                 if (!sheet) {
                     return;
                 }
-                ctrl3d::core::Annotation note;
-                note.id = drawing.nextAnnotationId++;
-                note.view = view;
-                note.kind = ctrl3d::core::AnnotationKind::Note;
-                note.text = text.trimmed().toStdString();
-                note.place = place;
+                ctrl3d::core::Annotation symbol;
+                symbol.view = view;
+                symbol.place = place;
                 if (leader) {
-                    note.points = {at};
+                    symbol.points = {at};
                 }
-                drawing.sheets[*sheet].annotations.push_back(note);
-                m_drawingAnnotation = note.id;
-                commitDrawing(std::move(drawing), tr("Note"));
+                QString name;
+                if (tool == DrawingWidget::Tool::Balloon) {
+                    symbol.kind = ctrl3d::core::AnnotationKind::Balloon;
+                    symbol.text = std::to_string(ctrl3d::core::nextBalloonNumber(drawing.sheets[*sheet]));
+                    name = tr("Balloon");
+                } else if (tool == DrawingWidget::Tool::Surface) {
+                    bool ok = false;
+                    const QString text = QInputDialog::getText(this, tr("Surface Finish"), tr("Requirement (e.g. Ra 3,2):"),
+                                                               QLineEdit::Normal, m_lastSurface, &ok);
+                    if (!ok) {
+                        return;
+                    }
+                    m_lastSurface = text.trimmed();
+                    symbol.kind = ctrl3d::core::AnnotationKind::Surface;
+                    symbol.text = m_lastSurface.toStdString();
+                    name = tr("Surface finish");
+                } else {
+                    bool ok = false;
+                    const QString text = QInputDialog::getMultiLineText(this, tr("Note"), tr("Text of the note:"), QString(), &ok);
+                    if (!ok || text.trimmed().isEmpty()) {
+                        return;
+                    }
+                    symbol.kind = ctrl3d::core::AnnotationKind::Note;
+                    symbol.text = text.trimmed().toStdString();
+                    name = tr("Note");
+                }
+                symbol.id = drawing.nextAnnotationId++;
+                drawing.sheets[*sheet].annotations.push_back(symbol);
+                m_drawingAnnotation = symbol.id;
+                commitDrawing(std::move(drawing), name);
             });
     connect(m_drawingWidget, &DrawingWidget::annotationSelected, this, [this](ctrl3d::core::AnnotationId id) {
         m_drawingAnnotation = id;
@@ -303,8 +326,10 @@ void MainWindow::connectDrawingWidget() {
         }
     });
     connect(m_drawingWidget, &DrawingWidget::toolFinished, this, [this] {
-        m_drawingDimensionAction->setChecked(false);
-        m_drawingNoteAction->setChecked(false);
+        for (QAction* action : {m_drawingDimensionAction, m_drawingNoteAction, m_drawingSurfaceAction, m_drawingBalloonAction}) {
+            const QSignalBlocker block(action);
+            action->setChecked(false);
+        }
         statusBar()->clearMessage();
     });
     connect(m_drawingWidget, &DrawingWidget::hint, this, [this](const QString& text) { statusBar()->showMessage(text); });
@@ -353,15 +378,6 @@ void MainWindow::buildDrawingTab() {
                                           tr("Dimensions what you pick: an edge its length, a circle its diameter, an "
                                              "arc its radius, two points or edges the distance or the angle between them"));
     m_drawingDimensionAction->setCheckable(true);
-    connect(m_drawingDimensionAction, &QAction::toggled, this, [this](bool on) {
-        if (on) {
-            m_drawingNoteAction->setChecked(false);
-            m_drawingWidget->setTool(DrawingWidget::Tool::Dimension);
-        } else if (m_drawingWidget->tool() == DrawingWidget::Tool::Dimension) {
-            m_drawingWidget->setTool(DrawingWidget::Tool::None);
-            statusBar()->clearMessage();
-        }
-    });
     bar->addAction(m_drawingDimensionAction);
     QAction* automatic = makeAction("drawing-auto-dimension", "auto-dimension", tr("Auto Dimension"),
                                     tr("The overall width and height of the chosen view and the diameter of each kind "
@@ -371,16 +387,49 @@ void MainWindow::buildDrawingTab() {
     m_drawingNoteAction = makeAction("drawing-note", "note", tr("Note"),
                                      tr("Text with a leader pointing at an edge, a circle or a corner"));
     m_drawingNoteAction->setCheckable(true);
-    connect(m_drawingNoteAction, &QAction::toggled, this, [this](bool on) {
-        if (on) {
-            m_drawingDimensionAction->setChecked(false);
-            m_drawingWidget->setTool(DrawingWidget::Tool::Note);
-        } else if (m_drawingWidget->tool() == DrawingWidget::Tool::Note) {
-            m_drawingWidget->setTool(DrawingWidget::Tool::None);
-            statusBar()->clearMessage();
-        }
-    });
     bar->addAction(m_drawingNoteAction);
+    m_drawingSurfaceAction = makeAction("drawing-surface", "surface-finish", tr("Surface Finish"),
+                                        tr("The surface texture symbol with its requirement, e.g. Ra 3,2, standing on the "
+                                           "edge of the surface"));
+    m_drawingSurfaceAction->setCheckable(true);
+    bar->addAction(m_drawingSurfaceAction);
+    m_drawingBalloonAction = makeAction("drawing-balloon", "balloon", tr("Balloon"),
+                                        tr("The item number of a part of the parts list, with a leader to the part"));
+    m_drawingBalloonAction->setCheckable(true);
+    bar->addAction(m_drawingBalloonAction);
+    QAction* parts = makeAction("drawing-parts-list", "parts-list", tr("Parts List"),
+                                tr("Shows or hides the parts list of the sheet over its title block: the parts of the "
+                                   "model, alike ones counted"));
+    connect(parts, &QAction::triggered, this, [this] {
+        Drawing drawing = m_document.drawing();
+        Sheet& sheet = drawing.sheets[static_cast<std::size_t>(m_sheet)];
+        sheet.partsList = !sheet.partsList;
+        if (sheet.partsList && m_drawingView != 0) {
+            sheet.listView = m_drawingView;
+        }
+        commitDrawing(std::move(drawing), tr("Parts list"));
+    });
+    bar->addAction(parts);
+    // One tool at a time: checking one unchecks the others.
+    const std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
+        {m_drawingDimensionAction, DrawingWidget::Tool::Dimension}, {m_drawingNoteAction, DrawingWidget::Tool::Note},
+        {m_drawingSurfaceAction, DrawingWidget::Tool::Surface}, {m_drawingBalloonAction, DrawingWidget::Tool::Balloon}};
+    for (const auto& [action, tool] : tools) {
+        connect(action, &QAction::toggled, this, [this, tools, action, tool](bool on) {
+            if (on) {
+                for (const auto& [other, ignored] : tools) {
+                    if (other != action) {
+                        const QSignalBlocker block(other);
+                        other->setChecked(false);
+                    }
+                }
+                m_drawingWidget->setTool(tool);
+            } else if (m_drawingWidget->tool() == tool) {
+                m_drawingWidget->setTool(DrawingWidget::Tool::None);
+                statusBar()->clearMessage();
+            }
+        });
+    }
     bar->addSeparator();
 
     QAction* hidden = makeAction("drawing-hidden-lines", "hidden-lines", tr("Hidden Edges"),
@@ -394,12 +443,10 @@ void MainWindow::buildDrawingTab() {
             statusBar()->showMessage(tr("Choose a view first."), 4000);
         }
     });
-    bar->addAction(hidden);
 
     QAction* sheet = makeAction("drawing-sheet", "sheet", tr("Sheet"),
                                 tr("The paper, scale, standard, projection and title block of the sheet"));
     connect(sheet, &QAction::triggered, this, &MainWindow::editSheet);
-    bar->addAction(sheet);
 
     QAction* addSheetAction = makeAction("drawing-add-sheet", "file-plus", tr("Add Sheet"));
     connect(addSheetAction, &QAction::triggered, this, &MainWindow::addSheet);
@@ -421,7 +468,10 @@ void MainWindow::buildDrawingTab() {
     connect(print, &QAction::triggered, this, &MainWindow::printDrawing);
     bar->addAction(print);
     m_drawingActions = {standard, model, projected, m_drawingDimensionAction, automatic, m_drawingNoteAction,
-                        hidden, sheet, addSheetAction, pdf, dxf, svg, print};
+                        m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print};
+    // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
+    addAction(hidden);
+    addAction(sheet);
 }
 
 // ---------------------------------------------------------------------------
@@ -507,7 +557,10 @@ void MainWindow::refreshDrawingTree() {
                     const QString written = QString::fromStdString(ctrl3d::core::dimensionText(annotation, sheet.standard))
                                                 .replace(QLatin1Char('\n'), QLatin1Char(' '));
                     note->setText(0, written);
-                    note->setIcon(0, Icons::forTree(annotation.kind == ctrl3d::core::AnnotationKind::Note ? "note" : "dimensions"));
+                    note->setIcon(0, Icons::forTree(annotation.kind == ctrl3d::core::AnnotationKind::Note       ? "note"
+                                                    : annotation.kind == ctrl3d::core::AnnotationKind::Surface  ? "surface-finish"
+                                                    : annotation.kind == ctrl3d::core::AnnotationKind::Balloon  ? "balloon"
+                                                                                                                : "dimensions"));
                     note->setData(0, kAnnotationRole, annotation.id);
                     note->setData(0, kSheetRole, static_cast<int>(s));
                     if (annotation.id == m_drawingAnnotation) {
@@ -1160,6 +1213,12 @@ void MainWindow::drawingProperties() {
               }),
               tr("Projection"));
     });
+    auto* partsList = new QCheckBox(tr("Parts list"), parent);
+    partsList->setChecked(sheet.partsList);
+    m_properties->addRow(partsList);
+    connect(partsList, &QCheckBox::toggled, this, [onSheet, later](bool on) {
+        later(onSheet([on](Sheet& each) { each.partsList = on; }), tr("Parts list"));
+    });
     auto* heading = new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Title block")), parent);
     m_properties->addRow(heading);
     for (const char* key : titleKeys()) {
@@ -1267,6 +1326,8 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::Radius: kind = tr("Radius"); break;
         case AnnotationKind::Diameter: kind = tr("Diameter"); break;
         case AnnotationKind::Note: kind = tr("Note"); break;
+        case AnnotationKind::Surface: kind = tr("Surface finish"); break;
+        case AnnotationKind::Balloon: kind = tr("Balloon"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -1285,7 +1346,34 @@ void MainWindow::annotationProperties() {
         });
         return field;
     };
-    if (annotation->kind == AnnotationKind::Note) {
+    if (annotation->kind == AnnotationKind::Surface || annotation->kind == AnnotationKind::Balloon) {
+        lineField(annotation->kind == AnnotationKind::Surface ? tr("Requirement:") : tr("Item:"), annotation->text,
+                  [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; }, kind,
+                  annotation->kind == AnnotationKind::Surface ? QStringLiteral("Ra 3,2") : QString(), "annotationText");
+        if (annotation->kind == AnnotationKind::Surface) {
+            auto* process = new QComboBox(parent);
+            process->addItem(tr("Any process"));
+            process->addItem(tr("Material removed (machined)"));
+            process->addItem(tr("Material not removed"));
+            process->setCurrentIndex(static_cast<int>(annotation->process));
+            m_properties->addRow(tr("Process:"), process);
+            connect(process, &QComboBox::currentIndexChanged, this, [later](int index) {
+                later([index](ctrl3d::core::Annotation& each) { each.process = static_cast<ctrl3d::core::SurfaceProcess>(index); },
+                      tr("Surface finish"));
+            });
+        } else {
+            // The parts list's names, to see which number is which.
+            const ctrl3d::core::Sheet& sheet = drawing.sheets[*drawing.sheetOf(annotation->view)];
+            if (!sheet.views.empty()) {
+                const DrawingView* listed = drawing.findView(sheet.listView);
+                for (const auto& row : m_drawingBuilder->partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()))) {
+                    if (std::to_string(row.item) == annotation->text) {
+                        m_properties->addRow(tr("Part:"), new QLabel(QString::fromStdString(row.name), parent));
+                    }
+                }
+            }
+        }
+    } else if (annotation->kind == AnnotationKind::Note) {
         auto* text = new QPlainTextEdit(QString::fromStdString(annotation->text), parent);
         text->setObjectName(QStringLiteral("annotationText"));
         text->setFixedHeight(80);

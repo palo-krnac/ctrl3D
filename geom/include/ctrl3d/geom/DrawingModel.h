@@ -59,6 +59,8 @@ struct SheetPicture {
     std::map<core::ViewId, ViewFrame> frames;
     // Where each dimension and note lies: x0, y0, x1, y1.
     std::map<core::AnnotationId, std::array<double, 4>> annotations;
+    // Where the parts list lies, when it is shown.
+    std::optional<std::array<double, 4>> partsList;
     std::vector<std::string> warnings;
 };
 
@@ -90,6 +92,14 @@ std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const Vi
 void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                      const std::map<core::ViewId, const ProjectedView*>& seen);
 
+// A line of a parts list: what a model is made of (an assembly's parts, alike ones together,
+// numbered in the order they come; a part on its own is its one line).
+struct PartsRow {
+    int item = 0;
+    std::string name, file, material;
+    int quantity = 0;
+};
+
 // Works out the views of a drawing from its models. Models and their projections are kept
 // between calls and read again only when their files change, so redrawing is quick.
 class DrawingBuilder {
@@ -111,6 +121,8 @@ public:
     void clear();
     // What a view shows, in its own plane (model mm); null when its model cannot be shown.
     const ProjectedView* viewProjection(const core::Drawing& drawing, const core::DrawingView& view);
+    // The parts of a model, for its parts list.
+    std::vector<PartsRow> partsList(const std::string& source);
 
 private:
     struct Model {
@@ -119,6 +131,7 @@ private:
         std::string material;
         double massKg = 0.0;
         long long stamp = -1;
+        std::vector<PartsRow> parts;
     };
     const Model& model(const std::string& source);
     const ProjectedView* projection(const std::string& source, const core::ViewOrientation& orientation);

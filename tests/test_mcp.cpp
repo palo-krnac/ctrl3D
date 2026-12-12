@@ -2348,6 +2348,20 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
                              {"arguments", {{"view", topView}, {"kind", "horizontal"}, {"points", {{0.0, 0.0}}}, {"place", {0.0, 0.0}}}}});
     CHECK(oneEnd.dump().find("two") != std::string::npos);
     CHECK(call(server, "remove_annotation", {{"id", note["added"]}})["sheets"][0]["annotations"].size() == 4);
+    // A surface symbol, balloons numbered by themselves, and the parts list of the part: one line.
+    const json surface = call(server, "add_symbol", {{"view", topView}, {"kind", "surface"}, {"text", "Ra 3,2"},
+                                                     {"process", "keep"}, {"place", {0.0, 0.0}}});
+    CHECK(surface["sheets"][0]["annotations"].back()["kind"] == "surface");
+    CHECK(surface["sheets"][0]["annotations"].back()["text"] == "Ra 3,2");
+    const json first = call(server, "add_symbol", {{"view", topView}, {"kind", "balloon"}, {"at", centre}, {"place", {120.0, 0.0}}});
+    CHECK(first["sheets"][0]["annotations"].back()["text"] == "1");
+    const json second = call(server, "add_symbol", {{"view", topView}, {"kind", "balloon"}, {"at", centre}, {"place", {120.0, 20.0}}});
+    CHECK(second["sheets"][0]["annotations"].back()["text"] == "2");
+    const json listed = call(server, "set_sheet", {{"parts_list", true}});
+    REQUIRE(listed["sheets"][0]["partsList"].size() == 1);
+    CHECK(listed["sheets"][0]["partsList"][0]["quantity"] == 1);
+    CHECK(listed["sheets"][0]["partsList"][0]["name"] == "ctrl3d_drawing_part");
+    CHECK(listed["sheets"][0]["partsList"][0]["material"].get<std::string>().size() > 0);
     // Removing the front view takes the views projected from it and their dimensions.
     const json removed = call(server, "remove_drawing_view", {{"id", sheet["views"][0]["id"]}});
     CHECK(removed["sheets"][0]["annotations"].empty());

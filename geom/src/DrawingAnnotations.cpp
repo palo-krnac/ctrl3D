@@ -79,9 +79,22 @@ public:
         push(std::move(item));
     }
 
+    // A small filled disc: the end of a leader on a part.
+    void dot(Vec centre, double radius) {
+        Item item;
+        item.kind = Item::Kind::Polyline;
+        item.pen = Pen::Thin;
+        item.filled = true;
+        for (int i = 0; i <= 12; ++i) {
+            const double a = 2.0 * kPi * i / 12;
+            item.points.push_back(add(centre, Vec{radius * std::cos(a), radius * std::sin(a)}));
+        }
+        push(std::move(item));
+    }
+
     void arc(Vec centre, double radius, double from, double to) {
         Item item;
-        item.kind = Item::Kind::Arc;
+        item.kind = to - from >= 2.0 * kPi - 1e-9 ? Item::Kind::Circle : Item::Kind::Arc;
         item.pen = Pen::Thin;
         item.centre = centre;
         item.radius = radius;
@@ -423,6 +436,57 @@ void drawNote(Painter& paint, const core::DrawingStyle& style, const Annotation&
     (void)width;
 }
 
+// The surface texture symbol (ISO 1302 / ISO 21920-1): a 60-degree V with its tip on the surface,
+// a short leg and a long one, closed by a bar when material is to be removed, with a circle in it
+// when it must not be; the requirement under a line drawn on from the long leg.
+void drawSurface(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    const Vec tip = frame.toPaper(a.place);
+    const double h = style.textHeight, h1 = 1.4 * h, h2 = 3.0 * h;
+    const double run = 1.0 / std::tan(60.0 * kPi / 180.0);  // across per unit up
+    const Vec shortEnd = add(tip, Vec{-h1 * run, h1});
+    const Vec longEnd = add(tip, Vec{h2 * run, h2});
+    paint.line(tip, shortEnd);
+    paint.line(tip, longEnd);
+    if (a.process == core::SurfaceProcess::RemoveMaterial) {
+        paint.line(shortEnd, add(tip, Vec{h1 * run, h1}));
+    } else if (a.process == core::SurfaceProcess::KeepMaterial) {
+        // A circle touching both legs: its centre c above the tip is c/2 from each.
+        const double r = h1 * 0.4;
+        paint.arc(add(tip, Vec{0.0, 2.0 * r}), r, 0.0, 2.0 * kPi);
+    }
+    if (!a.text.empty()) {
+        const double w = textWidth(a.text, h);
+        const double foot = h2 - h - 1.0;
+        const double start = tip[0] + (foot + h) * run + 1.0;  // clear of the leg at the text's top
+        paint.line(longEnd, Vec{std::max(longEnd[0], start + w + 1.0), longEnd[1]});
+        paint.text(Vec{start, tip[1] + foot}, a.text, h, 0, 0, 0.0);
+    }
+    if (!a.points.empty()) {
+        const Vec from = frame.toPaper(a.points[0]);
+        if (length(sub(from, tip)) > 0.5) {
+            paint.line(from, tip);
+            paint.arrow(from, sub(from, tip));
+        }
+    }
+}
+
+// An item number in a circle with a leader ending in a dot on the part (ISO 6433).
+void drawBalloon(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    const Vec c = frame.toPaper(a.place);
+    const double h = style.textHeight;
+    const double r = std::max(2.0 * h, textWidth(a.text, h) / 2.0 + 1.5);
+    paint.arc(c, r, 0.0, 2.0 * kPi);
+    paint.text(c, a.text.empty() ? std::string("?") : a.text, h, 1, 1, 0.0);
+    if (!a.points.empty()) {
+        const Vec tip = frame.toPaper(a.points[0]);
+        const Vec d = sub(tip, c);
+        if (length(d) > r + 0.5) {
+            paint.line(add(c, mul(unit(d), r)), tip);
+            paint.dot(tip, 0.6);
+        }
+    }
+}
+
 }  // namespace
 
 void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
@@ -522,6 +586,12 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::Note:
                 drawNote(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::Surface:
+                drawSurface(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::Balloon:
+                drawBalloon(paint, style, annotation, frame->second);
                 break;
         }
         paint.finish();

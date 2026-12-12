@@ -81,6 +81,7 @@ json drawingJson(const core::Drawing& drawing) {
                 if (!annotation.fit.empty()) item["fit"] = annotation.fit;
             }
             if (annotation.decimals >= 0) item["decimals"] = annotation.decimals;
+            if (annotation.kind == core::AnnotationKind::Surface) item["process"] = static_cast<int>(annotation.process);
             annotations.push_back(std::move(item));
         }
         json fields = json::object();
@@ -100,6 +101,9 @@ json drawingJson(const core::Drawing& drawing) {
                      {"titleBlock", {{"fields", std::move(fields)}, {"captions", std::move(captions)}}},
                      {"views", std::move(views)},
                      {"annotations", std::move(annotations)}};
+        if (sheet.partsList) {
+            item["partsList"] = {{"view", sheet.listView}};
+        }
         if (sheet.format == core::SheetFormat::Custom) {
             item["size"] = json::array({sheet.customWidth, sheet.customHeight});
         }
@@ -172,6 +176,10 @@ core::Drawing drawingFrom(const json& root) {
             view.label = entry.value("label", std::string());
             sheet.views.push_back(std::move(view));
         }
+        if (item.contains("partsList") && item.at("partsList").is_object()) {
+            sheet.partsList = true;
+            sheet.listView = item.at("partsList").value("view", 0);
+        }
         const auto pointFrom = [](const json& item) {
             if (!item.is_array() || item.size() != 2) {
                 throw FormatError("a point of an annotation is not two numbers");
@@ -202,6 +210,7 @@ core::Drawing drawingFrom(const json& root) {
             annotation.lower = entry.value("lower", 0.0);
             annotation.fit = entry.value("fit", std::string());
             annotation.decimals = entry.value("decimals", -1);
+            annotation.process = static_cast<core::SurfaceProcess>(std::clamp(entry.value("process", 1), 0, 2));
             sheet.annotations.push_back(std::move(annotation));
         }
         drawing.sheets.push_back(std::move(sheet));
