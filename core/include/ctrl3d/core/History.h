@@ -251,6 +251,22 @@ private:
     Appearance m_old;
 };
 
+// Any change of a drawing's sheets and views: the drawing as it is to be, with a name for the
+// Undo menu ("Add view", "Move view", ...).
+class SetDrawingCommand final : public Command {
+public:
+    SetDrawingCommand(Drawing drawing, std::string name) : m_drawing(std::move(drawing)), m_name(std::move(name)) {}
+
+    std::string name() const override { return m_name; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    Drawing m_drawing;
+    Drawing m_old;
+    std::string m_name;
+};
+
 class SuppressFeatureCommand final : public Command {
 public:
     SuppressFeatureCommand(FeatureId id, bool suppressed) : m_id(id), m_suppressed(suppressed) {}

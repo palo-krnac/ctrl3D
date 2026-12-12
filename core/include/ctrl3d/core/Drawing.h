@@ -1,0 +1,156 @@
+#pragma once
+
+#include <array>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/Sketch.h"
+
+// A drawing: sheets of paper with views of parts and assemblies, a frame and a title block.
+// Everything here is plain data in millimetres on the paper; the views' lines are worked out
+// from the models by the geometry layer.
+namespace ctrl3d::core {
+
+using Vec3d = std::array<double, 3>;
+
+// Paper sizes of ISO 216 (portrait width x height) and a size of one's own.
+enum class SheetFormat { A4, A3, A2, A1, A0, Custom };
+
+// Where the views go round the one they are projected from. First angle (ISO E, Europe): the
+// view from above lies below it. Third angle (ISO A, America): the view from above lies above.
+enum class Projection { FirstAngle, ThirdAngle };
+
+
+// The drawing standard: line widths, lettering, frame and title block follow it.
+enum class DrawingStandard { ISO, ASME, DIN, STN, JIS };
+
+// How a standard draws: line widths (mm), dashes, lettering and the frame. ISO 128 and 3098 for
+// ISO, DIN, STN and JIS (they follow them); ASME Y14.2 and Y14.1 for ASME.
+struct DrawingStyle {
+    double visible = 0.5;     // edges seen
+    double thin = 0.25;       // hidden and smooth edges, centre lines, dimensions
+    double frame = 0.7;       // the frame and the title block's outline
+    double textHeight = 3.5;  // lettering in the title block and on the sheet
+    double captionHeight = 1.8;
+    double titleHeight = 7.0;  // the drawing's title
+    std::array<double, 2> hiddenDash{3.0, 1.0};            // dash, gap (mm on paper)
+    std::array<double, 4> centreDash{12.0, 1.5, 1.0, 1.5}; // long dash, gap, short dash, gap
+    double leftMargin = 20.0, margin = 10.0;  // from the edge of the paper to the frame
+    double zone = 50.0;                        // the grid reference zones along the frame
+    const char* font = "osifont";             // ISO 3098 lettering; ASME uses a sans serif
+};
+DrawingStyle styleOf(DrawingStandard standard);
+
+// Width and height of a sheet in mm, landscape or not; a custom sheet uses the given ones.
+std::array<double, 2> sheetSize(SheetFormat format, bool landscape, double customWidth = 0.0,
+                                double customHeight = 0.0);
+const char* toString(SheetFormat format);
+std::optional<SheetFormat> sheetFormatFrom(const std::string& name);
+const char* toString(Projection projection);
+std::optional<Projection> projectionFrom(const std::string& name);
+const char* toString(DrawingStandard standard);
+std::optional<DrawingStandard> standardFrom(const std::string& name);
+// What a standard uses unless the sheet says otherwise: ASME third angle, the others first.
+Projection defaultProjection(DrawingStandard standard);
+
+// Where a viewer stands to see a model: 'eye' points from the model towards the viewer, 'right'
+// is the paper's x. The paper's y is eye x right. Front looks along -Z with Y up, as in the 3D
+// window.
+struct ViewOrientation {
+    Vec3d eye{0.0, 0.0, 1.0};
+    Vec3d right{1.0, 0.0, 0.0};
+    Vec3d up() const;
+};
+
+// The named ones: front, back, top, bottom, left, right, isometric, dimetric, trimetric.
+std::optional<ViewOrientation> namedOrientation(const std::string& name);
+// The name of an orientation, when it is one of the named ones; empty otherwise.
+std::string orientationName(const ViewOrientation& orientation);
+
+// Which side of its parent a projected view lies on, on the paper.
+enum class ViewSide { Above, Below, Left, Right };
+const char* toString(ViewSide side);
+std::optional<ViewSide> viewSideFrom(const std::string& name);
+// The orientation of a view projected from 'parent' and laid on 'side' of it.
+ViewOrientation projectedOrientation(const ViewOrientation& parent, ViewSide side, Projection projection);
+
+using ViewId = int;
+
+struct DrawingView {
+    ViewId id = 0;
+    std::string name;
+    // A base view shows a model file (a part, an assembly or a STEP file) from its own
+    // orientation; a projected view shows its parent's model from beside it and stays in line
+    // with it.
+    std::string source;
+    ViewId parent = 0;
+    ViewSide side = ViewSide::Right;
+    ViewOrientation orientation;
+    // Where the middle of the view lies on the sheet, mm. A projected view keeps in line with
+    // its parent: only its distance from it along 'side' is its own (offset, mm between middles).
+    Point2 position{};
+    double offset = 0.0;
+    // 0: the sheet's scale.
+    double scale = 0.0;
+    bool hiddenLines = false;   // hidden edges as thin dashes
+    bool tangentLines = true;   // edges between faces that meet smoothly, thin
+    std::string label;          // written under the view; empty: none
+};
+
+// The fields of the title block, by key: title, number, material, mass, drawnBy, checkedBy,
+// approvedBy, date, company, revision, tolerance, surface. Empty material and mass are filled in
+// from the model of the first view.
+struct TitleBlock {
+    std::map<std::string, std::string> fields;
+    // The captions printed over the fields, by the same keys; empty: the English ones.
+    std::map<std::string, std::string> captions;
+};
+
+struct Sheet {
+    std::string name = "Sheet1";
+    SheetFormat format = SheetFormat::A3;
+    bool landscape = true;
+    double customWidth = 0.0, customHeight = 0.0;
+    // The scale of the sheet as model mm : paper mm, e.g. 1:2 is {1, 2}.
+    double scaleNumerator = 1.0, scaleDenominator = 1.0;
+    Projection projection = Projection::FirstAngle;
+    DrawingStandard standard = DrawingStandard::ISO;
+    TitleBlock titleBlock;
+    std::vector<DrawingView> views;
+
+    std::array<double, 2> size() const { return sheetSize(format, landscape, customWidth, customHeight); }
+    // Changes the projection keeping what each view shows: a view from above moves from below its
+    // parent to above it (or back), a view from the left to the other side.
+    void setProjection(Projection to);
+    double scale() const { return scaleNumerator / scaleDenominator; }
+};
+
+// The scales of ISO 5455 from 1:1000 to 50:1, in order.
+const std::vector<std::array<double, 2>>& standardScales();
+// "1:2", "5:1", "1:1".
+std::string scaleText(double numerator, double denominator);
+// The largest standard scale at which something 'width' x 'height' (model mm) fits into
+// 'roomWidth' x 'roomHeight' (paper mm).
+std::array<double, 2> fittingScale(double width, double height, double roomWidth, double roomHeight);
+
+struct Drawing {
+    std::vector<Sheet> sheets{Sheet{}};
+    ViewId nextViewId = 1;
+
+    const DrawingView* findView(ViewId id) const;
+    DrawingView* findView(ViewId id);
+    // Which sheet holds a view.
+    std::optional<std::size_t> sheetOf(ViewId id) const;
+    // The scale a view is drawn at.
+    double viewScale(const DrawingView& view) const;
+    // Where a view's middle lies: a projected one in line with its parent.
+    Point2 viewPosition(const DrawingView& view) const;
+    // The orientation a view is drawn in: a projected one's follows its parent's.
+    ViewOrientation viewOrientation(const DrawingView& view) const;
+    // The model a view shows: a projected one shows its parent's.
+    std::string viewSource(const DrawingView& view) const;
+};
+
+}  // namespace ctrl3d::core
