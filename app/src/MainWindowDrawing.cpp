@@ -1301,7 +1301,7 @@ void MainWindow::annotationProperties() {
     } else {
         if (const auto value = ctrl3d::core::measuredValue(*annotation)) {
             m_properties->addRow(tr("Measured:"),
-                                 new QLabel(QString::fromStdString(ctrl3d::core::formatValue(*value, 4, standard)) +
+                                 new QLabel(QString::number(*value, 'g', 10) +
                                                 (annotation->kind == AnnotationKind::Angle ? QStringLiteral("°") : QStringLiteral(" mm")),
                                             parent));
         }
