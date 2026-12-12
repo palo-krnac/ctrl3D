@@ -33,6 +33,7 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QSplitter>
 #include <QToolBar>
 #include <QTreeWidget>
@@ -125,6 +126,12 @@ std::map<std::string, std::string> titleCaptions() {
     captions["quantity"] = MainWindow::tr("Qty").toStdString();
     captions["partName"] = MainWindow::tr("Name").toStdString();
     captions["file"] = MainWindow::tr("Drawing number / file").toStdString();
+    captions["bendNumber"] = MainWindow::tr("No.").toStdString();
+    captions["bendDirection"] = MainWindow::tr("Direction").toStdString();
+    captions["bendAngle"] = MainWindow::tr("Angle").toStdString();
+    captions["bendRadius"] = MainWindow::tr("Radius").toStdString();
+    captions["bendUp"] = MainWindow::tr("UP").toStdString();
+    captions["bendDown"] = MainWindow::tr("DOWN").toStdString();
     captions["projection"] = MainWindow::tr("Projection").toStdString();
     captions["format"] = MainWindow::tr("Format").toStdString();
     captions["sheet"] = MainWindow::tr("Sheet").toStdString();
@@ -214,7 +221,7 @@ void MainWindow::connectDrawingWidget() {
                 }
                 DrawingView view = m_pendingView.view;
                 view.id = drawing.nextViewId++;
-                if (view.parent != 0) {
+                if (view.projected()) {
                     view.side = side;
                     view.offset = offset;
                 } else {
@@ -222,7 +229,12 @@ void MainWindow::connectDrawingWidget() {
                 }
                 drawing.sheets[static_cast<std::size_t>(m_pendingView.sheet)].views.push_back(view);
                 m_drawingView = view.id;
-                commitDrawing(std::move(drawing), view.parent != 0 ? tr("Projected view") : tr("Model view"));
+                const QString name = view.kind == ctrl3d::core::ViewKind::Section ? tr("Section view")
+                                     : view.kind == ctrl3d::core::ViewKind::Detail ? tr("Detail view")
+                                     : view.kind == ctrl3d::core::ViewKind::Flat   ? tr("Flat pattern view")
+                                     : view.projected()                           ? tr("Projected view")
+                                                                                  : tr("Model view");
+                commitDrawing(std::move(drawing), name);
                 statusBar()->clearMessage();
             });
     connect(m_drawingWidget, &DrawingWidget::placingCancelled, this, [this] {
@@ -242,6 +254,28 @@ void MainWindow::connectDrawingWidget() {
         }
     });
     connect(m_drawingWidget, &DrawingWidget::addSheetRequested, this, &MainWindow::addSheet);
+    connect(m_drawingWidget, &DrawingWidget::sectionRequested, this,
+            [this](ViewId parent, ctrl3d::core::Point2 a, ctrl3d::core::Point2 b, bool flip) {
+                DrawingView view;
+                view.kind = ctrl3d::core::ViewKind::Section;
+                view.parent = parent;
+                view.cut = {a, b};
+                view.flip = flip;
+                view.letter = ctrl3d::core::nextViewLetter(m_document.drawing());
+                view.name = tr("Section %1–%1").arg(QString::fromStdString(view.letter)).toStdString();
+                placeNewView(view);
+            });
+    connect(m_drawingWidget, &DrawingWidget::detailRequested, this,
+            [this](ViewId parent, ctrl3d::core::Point2 centre, double radius) {
+                DrawingView view;
+                view.kind = ctrl3d::core::ViewKind::Detail;
+                view.parent = parent;
+                view.detailCentre = centre;
+                view.detailRadius = radius;
+                view.letter = ctrl3d::core::nextViewLetter(m_document.drawing());
+                view.name = tr("Detail %1").arg(QString::fromStdString(view.letter)).toStdString();
+                placeNewView(view);
+            });
     connect(m_drawingWidget, &DrawingWidget::annotationPlaced, this, [this](const ctrl3d::core::Annotation& placed) {
         Drawing drawing = m_document.drawing();
         const auto sheet = drawing.sheetOf(placed.view);
@@ -326,7 +360,8 @@ void MainWindow::connectDrawingWidget() {
         }
     });
     connect(m_drawingWidget, &DrawingWidget::toolFinished, this, [this] {
-        for (QAction* action : {m_drawingDimensionAction, m_drawingNoteAction, m_drawingSurfaceAction, m_drawingBalloonAction}) {
+        for (QAction* action : {m_drawingDimensionAction, m_drawingNoteAction, m_drawingSurfaceAction, m_drawingBalloonAction,
+                                m_drawingSectionAction, m_drawingDetailAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -372,6 +407,19 @@ void MainWindow::buildDrawingTab() {
                                     tr("A view seen from beside the chosen one and kept in line with it"));
     connect(projected, &QAction::triggered, this, [this] { addProjectedView(); });
     bar->addAction(projected);
+    m_drawingSectionAction = makeAction("drawing-section-view", "section-view", tr("Section View"),
+                                        tr("A section along a line drawn on a view: what lies behind the cut, the cut "
+                                           "faces hatched"));
+    m_drawingSectionAction->setCheckable(true);
+    bar->addAction(m_drawingSectionAction);
+    m_drawingDetailAction = makeAction("drawing-detail-view", "detail-view", tr("Detail View"),
+                                       tr("What lies in a circle drawn on a view, larger"));
+    m_drawingDetailAction->setCheckable(true);
+    bar->addAction(m_drawingDetailAction);
+    QAction* flatView = makeAction("drawing-flat-view", "flat-pattern", tr("Flat Pattern"),
+                                   tr("The flat sheet of a sheet-metal part with its bend lines and a table of the bends"));
+    connect(flatView, &QAction::triggered, this, &MainWindow::addFlatView);
+    bar->addAction(flatView);
     bar->addSeparator();
 
     m_drawingDimensionAction = makeAction("drawing-dimension", "dimensions", tr("Smart Dimension"),
@@ -413,7 +461,8 @@ void MainWindow::buildDrawingTab() {
     // One tool at a time: checking one unchecks the others.
     const std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
         {m_drawingDimensionAction, DrawingWidget::Tool::Dimension}, {m_drawingNoteAction, DrawingWidget::Tool::Note},
-        {m_drawingSurfaceAction, DrawingWidget::Tool::Surface}, {m_drawingBalloonAction, DrawingWidget::Tool::Balloon}};
+        {m_drawingSurfaceAction, DrawingWidget::Tool::Surface}, {m_drawingBalloonAction, DrawingWidget::Tool::Balloon},
+        {m_drawingSectionAction, DrawingWidget::Tool::Section}, {m_drawingDetailAction, DrawingWidget::Tool::Detail}};
     for (const auto& [action, tool] : tools) {
         connect(action, &QAction::toggled, this, [this, tools, action, tool](bool on) {
             if (on) {
@@ -450,28 +499,39 @@ void MainWindow::buildDrawingTab() {
 
     QAction* addSheetAction = makeAction("drawing-add-sheet", "file-plus", tr("Add Sheet"));
     connect(addSheetAction, &QAction::triggered, this, &MainWindow::addSheet);
-    bar->addAction(addSheetAction);
     bar->addSeparator();
 
-    QAction* pdf = makeAction("drawing-export-pdf", "file-export", tr("PDF"), tr("Writes all sheets into a PDF"));
+    QAction* pdf = makeAction("drawing-export-pdf", "file-export", tr("PDF…"), tr("Writes all sheets into a PDF"));
     connect(pdf, &QAction::triggered, this, [this] { exportDrawing(QStringLiteral("pdf")); });
-    bar->addAction(pdf);
-    QAction* dxf = makeAction("drawing-export-dxf", "file-export", tr("DXF"),
+    QAction* dxf = makeAction("drawing-export-dxf", "file-export", tr("DXF…"),
                               tr("Writes the sheet shown into a DXF for other CAD programs"));
     connect(dxf, &QAction::triggered, this, [this] { exportDrawing(QStringLiteral("dxf")); });
-    bar->addAction(dxf);
-    QAction* svg = makeAction("drawing-export-svg", "file-export", tr("SVG"), tr("Writes the sheet shown into an SVG"));
+    QAction* svg = makeAction("drawing-export-svg", "file-export", tr("SVG…"), tr("Writes the sheet shown into an SVG"));
     connect(svg, &QAction::triggered, this, [this] { exportDrawing(QStringLiteral("svg")); });
-    bar->addAction(svg);
     QAction* print = makeAction("drawing-print", "printer", tr("Print"), tr("Prints the sheets at their real size"));
     print->setShortcut(QKeySequence::Print);
     connect(print, &QAction::triggered, this, &MainWindow::printDrawing);
+    // The ways out in one button: PDF first, the others in its menu.
+    auto* outMenu = new QMenu(this);
+    outMenu->addAction(pdf);
+    outMenu->addAction(dxf);
+    outMenu->addAction(svg);
+    outMenu->addSeparator();
+    outMenu->addAction(print);
+    QAction* out = makeAction("drawing-export", "file-export", tr("Export"), tr("PDF, DXF or SVG of the drawing, or print it"));
+    out->setMenu(outMenu);
+    connect(out, &QAction::triggered, pdf, &QAction::trigger);
+    bar->addAction(out);
+    if (auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(out))) {
+        button->setPopupMode(QToolButton::MenuButtonPopup);
+    }
     bar->addAction(print);
-    m_drawingActions = {standard, model, projected, m_drawingDimensionAction, automatic, m_drawingNoteAction,
-                        m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print};
+    m_drawingActions = {standard, model, projected, m_drawingSectionAction, m_drawingDetailAction, flatView, m_drawingDimensionAction, automatic, m_drawingNoteAction,
+                        m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
     addAction(hidden);
     addAction(sheet);
+    addAction(addSheetAction);  // the "+" under the paper does it too
 }
 
 // ---------------------------------------------------------------------------
@@ -535,14 +595,25 @@ void MainWindow::refreshDrawingTree() {
                 }
                 auto* item = new QTreeWidgetItem(under);
                 QString text = QString::fromStdString(view.name);
-                if (text.isEmpty()) {
-                    text = view.parent != 0 ? tr("Projected view %1").arg(view.id) : tr("View %1").arg(view.id);
+                using ctrl3d::core::ViewKind;
+                if (view.kind == ViewKind::Section) {
+                    text = tr("Section %1–%1").arg(QString::fromStdString(view.letter));
+                } else if (view.kind == ViewKind::Detail) {
+                    text = tr("Detail %1").arg(QString::fromStdString(view.letter));
+                } else if (text.isEmpty() || view.kind == ViewKind::Flat) {
+                    text = view.kind == ViewKind::Flat ? tr("Flat pattern")
+                           : view.projected()          ? tr("Projected view %1").arg(view.id)
+                                                       : tr("View %1").arg(view.id);
                 }
                 if (view.parent == 0) {
                     text += QStringLiteral("  ·  ") + QFileInfo(QString::fromStdString(view.source)).fileName();
                 }
                 item->setText(0, text);
-                item->setIcon(0, Icons::forTree(view.parent != 0 ? "projected-view" : "model-view"));
+                item->setIcon(0, Icons::forTree(view.kind == ViewKind::Section  ? "section-view"
+                                                : view.kind == ViewKind::Detail ? "detail-view"
+                                                : view.kind == ViewKind::Flat   ? "flat-pattern"
+                                                : view.projected()              ? "projected-view"
+                                                                                : "model-view"));
                 item->setData(0, Qt::UserRole, view.id);
                 item->setData(0, kSheetRole, static_cast<int>(s));
                 if (view.id == m_drawingView && m_drawingAnnotation == 0) {
@@ -820,6 +891,40 @@ void MainWindow::addModelView() {
     statusBar()->showMessage(tr("Click where the view goes. Esc cancels."));
 }
 
+void MainWindow::placeNewView(const DrawingView& view) {
+    const auto half = halfSizeOnSheet(view);
+    if (!half) {
+        statusBar()->showMessage(tr("The view shows nothing."), 5000);
+        return;
+    }
+    m_pendingView = {true, view, m_sheet};
+    m_drawingWidget->startPlacing(*half);
+    statusBar()->showMessage(tr("Click where the view goes. Esc cancels."));
+}
+
+void MainWindow::addFlatView() {
+    if (!isDrawing()) {
+        return;
+    }
+    QString source = lastSource(m_document.drawing());
+    if (!source.endsWith(QStringLiteral(".ctrl3d"), Qt::CaseInsensitive)) {
+        source.clear();
+    }
+    source = QFileDialog::getOpenFileName(this, tr("Flat Pattern of a Part"), source, tr("ctrl3D parts (*.ctrl3d)"));
+    if (source.isEmpty()) {
+        return;
+    }
+    DrawingView view;
+    view.kind = ctrl3d::core::ViewKind::Flat;
+    view.source = source.toStdString();
+    view.name = tr("Flat pattern").toStdString();
+    if (!halfSizeOnSheet(view)) {
+        QMessageBox::warning(this, tr("Flat Pattern"), tr("%1 is not a sheet that can be laid flat.").arg(QFileInfo(source).fileName()));
+        return;
+    }
+    placeNewView(view);
+}
+
 void MainWindow::addProjectedView(ViewId parentId) {
     if (!isDrawing()) {
         return;
@@ -1041,10 +1146,54 @@ void MainWindow::drawingProperties() {
             const std::string text = label->text().trimmed().toStdString();
             later(edit([text](DrawingView& each) { each.label = text; }), tr("View label"));
         });
-        if (view->parent == 0) {
-            auto* model = new QLabel(QFileInfo(QString::fromStdString(view->source)).fileName(), parent);
-            model->setToolTip(QString::fromStdString(view->source));
-            m_properties->addRow(tr("Model:"), model);
+        const bool own = !view->projected();  // where it lies is its own
+        if (view->kind == ctrl3d::core::ViewKind::Section || view->kind == ctrl3d::core::ViewKind::Detail) {
+            auto* letter = new QLineEdit(QString::fromStdString(view->letter), parent);
+            letter->setMaxLength(3);
+            m_properties->addRow(tr("Letter:"), letter);
+            connect(letter, &QLineEdit::editingFinished, this, [letter, edit, later] {
+                const std::string text = letter->text().trimmed().toUpper().toStdString();
+                if (!text.empty()) {
+                    later(edit([text](DrawingView& each) { each.letter = text; }), tr("View letter"));
+                }
+            });
+        }
+        if (view->kind == ctrl3d::core::ViewKind::Section) {
+            auto* flip = new QCheckBox(tr("Look the other way"), parent);
+            flip->setChecked(view->flip);
+            m_properties->addRow(flip);
+            connect(flip, &QCheckBox::toggled, this, [edit, later](bool on) {
+                later(edit([on](DrawingView& each) { each.flip = on; }), tr("Section direction"));
+            });
+        }
+        if (view->kind == ctrl3d::core::ViewKind::Detail) {
+            auto* radius = new QDoubleSpinBox(parent);
+            radius->setRange(0.1, 10000.0);
+            radius->setDecimals(1);
+            radius->setSuffix(QStringLiteral(" mm"));
+            radius->setValue(view->detailRadius);
+            radius->setKeyboardTracking(false);
+            m_properties->addRow(tr("Circle radius:"), radius);
+            connect(radius, &QDoubleSpinBox::valueChanged, this, [edit, later](double value) {
+                later(edit([value](DrawingView& each) { each.detailRadius = value; }), tr("Detail size"));
+            });
+        }
+        if (view->kind == ctrl3d::core::ViewKind::Flat) {
+            auto* table = new QCheckBox(tr("Bend table"), parent);
+            table->setChecked(view->bendTable);
+            m_properties->addRow(table);
+            connect(table, &QCheckBox::toggled, this, [edit, later](bool on) {
+                later(edit([on](DrawingView& each) { each.bendTable = on; }), tr("Bend table"));
+            });
+        }
+        if (own) {
+            if (view->parent == 0) {
+                auto* model = new QLabel(QFileInfo(QString::fromStdString(view->source)).fileName(), parent);
+                model->setToolTip(QString::fromStdString(view->source));
+                m_properties->addRow(tr("Model:"), model);
+            }
+        }
+        if (own && view->kind == ctrl3d::core::ViewKind::Model) {
             auto* direction = new QComboBox(parent);
             const std::string current = ctrl3d::core::orientationName(view->orientation);
             for (const char* each : orientationNames()) {
@@ -1061,6 +1210,8 @@ void MainWindow::drawingProperties() {
                     later(edit([o = *orientation](DrawingView& each) { each.orientation = o; }), tr("View direction"));
                 }
             });
+        }
+        if (own) {
             const auto [width, height] = drawing.sheets[static_cast<std::size_t>(sheetIndex)].size();
             auto* x = millimetres(view->position.x, 0.0, width, parent);
             auto* y = millimetres(view->position.y, 0.0, height, parent);

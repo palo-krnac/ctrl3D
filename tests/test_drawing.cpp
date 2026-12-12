@@ -478,3 +478,85 @@ TEST_CASE("Surface symbols, balloons and the parts list are kept and drawn") {
     CHECK(picture.annotations.count(surface.id) == 1);
     CHECK(picture.annotations.count(balloon.id) == 1);
 }
+
+TEST_CASE("A section looks the way its arrows point and keeps its line's way on the paper") {
+    const ViewOrientation front = *namedOrientation("front");
+    // A level line through the front view, looked at from above (the arrows down): the view from above.
+    const ViewOrientation down = sectionOrientation(front, {Point2{-10.0, 0.0}, Point2{10.0, 0.0}}, true);
+    CHECK(orientationName(down) == "top");
+    // The same line looked at from below.
+    const ViewOrientation up = sectionOrientation(front, {Point2{-10.0, 0.0}, Point2{10.0, 0.0}}, false);
+    CHECK(orientationName(up) == "bottom");
+    // An upright line looked at from the left (the arrows to the right).
+    const ViewOrientation side = sectionOrientation(front, {Point2{0.0, -10.0}, Point2{0.0, 10.0}}, true);
+    CHECK(same(side.eye, {-1.0, 0.0, 0.0}));
+    CHECK(same(side.up(), {0.0, 1.0, 0.0}));
+    const Vec3d through = sectionPoint(front, {Point2{3.0, 4.0}, Point2{9.0, 4.0}});
+    CHECK(through[0] == Approx(3.0));
+    CHECK(through[1] == Approx(4.0));
+
+    Drawing drawing;
+    DrawingView parent;
+    parent.id = drawing.nextViewId++;
+    parent.source = "part.ctrl3d";
+    parent.orientation = front;
+    drawing.sheets.front().views.push_back(parent);
+    CHECK(nextViewLetter(drawing) == "A");
+    DrawingView section;
+    section.id = drawing.nextViewId++;
+    section.kind = ViewKind::Section;
+    section.parent = parent.id;
+    section.cut = {Point2{-10.0, 0.0}, Point2{10.0, 0.0}};
+    section.flip = true;
+    section.letter = "A";
+    section.position = {300.0, 50.0};
+    drawing.sheets.front().views.push_back(section);
+    DrawingView detail;
+    detail.id = drawing.nextViewId++;
+    detail.kind = ViewKind::Detail;
+    detail.parent = parent.id;
+    detail.detailCentre = {5.0, 6.0};
+    detail.detailRadius = 7.0;
+    detail.letter = "B";
+    detail.position = {100.0, 50.0};
+    drawing.sheets.front().views.push_back(detail);
+    DrawingView flat;
+    flat.id = drawing.nextViewId++;
+    flat.kind = ViewKind::Flat;
+    flat.source = "sheet.ctrl3d";
+    flat.bendTable = false;
+    flat.position = {200.0, 200.0};
+    drawing.sheets.front().views.push_back(flat);
+    CHECK(nextViewLetter(drawing) == "C");
+    // Neither is in line with the parent; a detail is twice its parent's scale.
+    CHECK(drawing.viewPosition(*drawing.findView(section.id)).x == Approx(300.0));
+    CHECK(drawing.viewScale(*drawing.findView(detail.id)) == Approx(2.0 * drawing.viewScale(parent)));
+    CHECK(orientationName(drawing.viewOrientation(*drawing.findView(section.id))) == "top");
+    CHECK(orientationName(drawing.viewOrientation(*drawing.findView(detail.id))) == "front");
+    CHECK(drawing.viewSource(*drawing.findView(section.id)) == "part.ctrl3d");
+
+    Document document(DocumentType::Drawing, "Sections");
+    document.setDrawing(drawing);
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_sections.ctrl3ddrw").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(document, path, error));
+    Document loaded;
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    std::filesystem::remove(path);
+    const Drawing& back = loaded.drawing();
+    const DrawingView* s = back.findView(section.id);
+    REQUIRE(s != nullptr);
+    CHECK(s->kind == ViewKind::Section);
+    CHECK(s->flip);
+    CHECK(s->cut[1].x == Approx(10.0));
+    CHECK(s->letter == "A");
+    const DrawingView* d = back.findView(detail.id);
+    CHECK(d->kind == ViewKind::Detail);
+    CHECK(d->detailRadius == Approx(7.0));
+    CHECK(d->detailCentre.y == Approx(6.0));
+    CHECK(back.findView(flat.id)->kind == ViewKind::Flat);
+    CHECK_FALSE(back.findView(flat.id)->bendTable);
+    // Removing the parent takes the section and the detail with it.
+    Drawing less = back;
+    CHECK(less.removeView(parent.id).size() == 3);
+}

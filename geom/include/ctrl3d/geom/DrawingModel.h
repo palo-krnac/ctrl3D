@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <map>
 #include <optional>
 #include <string>
@@ -132,7 +133,26 @@ private:
         double massKg = 0.0;
         long long stamp = -1;
         std::vector<PartsRow> parts;
+        std::shared_ptr<core::Document> part;  // a part's document, for its flat sheet
     };
+    // A section: the projection of what lies behind the cutting plane and the faces the cut makes.
+    struct Cut {
+        ProjectedView view;
+        std::vector<std::vector<std::vector<std::array<double, 2>>>> faces;
+    };
+    struct Flat {
+        ProjectedView view;
+        core::FlatDrawing drawing;
+    };
+    const Cut* sectionOf(const std::string& source, const core::ViewOrientation& orientation, const core::Vec3d& point);
+    const Flat* flatOf(const std::string& source);
+    const ProjectedView* detailOf(const std::string& source, const core::ViewOrientation& orientation,
+                                  const core::Point2& centre, double radius);
+    // What a view shows, whatever its kind.
+    const ProjectedView* seenOf(const core::Drawing& drawing, const core::DrawingView& view);
+    std::map<std::string, Cut> m_cuts;
+    std::map<std::string, Flat> m_flats;
+    std::map<std::string, ProjectedView> m_details;
     const Model& model(const std::string& source);
     const ProjectedView* projection(const std::string& source, const core::ViewOrientation& orientation);
 
