@@ -71,6 +71,8 @@
 #include "ctrl3d/io/FreeCadImport.h"
 
 #include "Icons.h"
+#include "DrawingWidget.h"
+#include <QStackedWidget>
 #include "Theme.h"
 
 using ctrl3d::core::ConstraintType;
@@ -140,7 +142,13 @@ MainWindow::MainWindow(QWidget* parent)
 
     auto* splitter = new QSplitter(Qt::Horizontal, central);
     splitter->addWidget(buildLeftPanel());
-    splitter->addWidget(m_viewport);
+    // The 3D view, or for a drawing the sheet.
+    m_centre = new QStackedWidget(central);
+    m_centre->addWidget(m_viewport);
+    m_drawingWidget = new DrawingWidget(m_centre);
+    m_centre->addWidget(m_drawingWidget);
+    connectDrawingWidget();
+    splitter->addWidget(m_centre);
     splitter->addWidget(buildTaskPane());
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
@@ -258,7 +266,11 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem* item, int) {
-                if (isAssembly() && !selectedPoses().empty()) {
+                if (isDrawing()) {
+                    if (item->data(0, Qt::UserRole).isValid()) {
+                        openViewModel(item->data(0, Qt::UserRole).toInt());
+                    }
+                } else if (isAssembly() && !selectedPoses().empty()) {
                     goToPose(selectedPoses().front());
                 } else if (isAssembly()) {
                     openComponent();
@@ -267,7 +279,9 @@ MainWindow::MainWindow(QWidget* parent)
                 }
             });
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] {
-        if (!m_refreshing) {
+        if (!m_refreshing && isDrawing()) {
+            drawingTreeSelectionChanged();
+        } else if (!m_refreshing) {
             updateSketchView();
             updateProperties();
             updateConfirm();
@@ -756,6 +770,7 @@ QWidget* MainWindow::buildRibbon() {
     connect(renderAction, &QAction::triggered, this, &MainWindow::showRender);
     render->addAction(renderAction);
 
+    buildDrawingTab();
     return m_ribbon;
 }
 
@@ -1484,6 +1499,11 @@ void MainWindow::buildMenus() {
     connect(newAssemblyAction, &QAction::triggered, this, &MainWindow::newAssembly);
     file->addAction(newAssemblyAction);
 
+    QAction* newDrawingAction = makeAction("new-drawing", "drawing", tr("New &Drawing"),
+                                           tr("A drawing of the open part or assembly, or of a file you choose"));
+    connect(newDrawingAction, &QAction::triggered, this, &MainWindow::newDrawing);
+    file->addAction(newDrawingAction);
+
     QAction* open = makeAction("open", "folder-open", tr("&Open…"));
     open->setShortcut(QKeySequence::Open);
     connect(open, &QAction::triggered, this, &MainWindow::openDocument);
@@ -1953,6 +1973,18 @@ bool MainWindow::execute(std::unique_ptr<ctrl3d::core::Command> command) {
 }
 
 void MainWindow::refreshAll(bool fit) {
+    if (isDrawing()) {
+        m_centre->setCurrentWidget(m_drawingWidget);
+        refreshDrawing();
+        refreshDrawingTree();
+        drawingProperties();
+        updateActions();
+        updateTitle();
+        return;
+    }
+    if (m_centre != nullptr) {
+        m_centre->setCurrentWidget(m_viewport);
+    }
     // The sketch being edited may have been removed by undo.
     if (m_activeSketch != 0 && m_document.find(m_activeSketch) == nullptr) {
         m_activeSketch = 0;
@@ -2564,8 +2596,30 @@ void MainWindow::updateActions() {
     m_undoAction->setEnabled(m_history.canUndo());
     m_redoAction->setEnabled(m_history.canRedo());
 
-    // Part tools for parts, assembly tools for assemblies.
+    // Part tools for parts, assembly tools for assemblies, the Drawing tab for drawings only.
     const bool assembly = isAssembly();
+    if (m_drawingTab >= 0) {
+        const bool drawing = isDrawing();
+        if (drawing) {
+            m_ribbon->setTabEnabled(m_drawingTab, true);
+            m_ribbon->setCurrentIndex(m_drawingTab);
+            for (QAction* action : m_drawingActions) {
+                action->setEnabled(true);
+            }
+        }
+        for (int tab = 0; tab < m_ribbon->count(); ++tab) {
+            if (tab != m_drawingTab) {
+                m_ribbon->setTabEnabled(tab, !drawing);
+            }
+        }
+        if (drawing) {
+            return;
+        }
+        for (QAction* action : m_drawingActions) {
+            action->setEnabled(drawing);
+        }
+        m_ribbon->setTabEnabled(m_drawingTab, true);
+    }
     if (m_assemblyTab >= 0) {
         // The tabs to go to are enabled first and the view moved there, and
         // only then are the others disabled: a tab widget whose current tab
@@ -3434,6 +3488,10 @@ void MainWindow::stashCurrent() {
         m_viewport->endSketch();
         m_ribbon->setCurrentIndex(0);
     }
+    m_pendingView.active = false;
+    m_drawingWidget->stopPlacing();
+    m_drawingView = 0;
+    m_sheet = 0;
     OpenDocument& slot = m_open[static_cast<std::size_t>(m_current)];
     slot.document = std::move(m_document);
     slot.history = std::move(m_history);
@@ -3569,8 +3627,8 @@ bool MainWindow::openFile(const QString& path) {
 void MainWindow::openDocument() {
     const QStringList paths = QFileDialog::getOpenFileNames(
         this, tr("Open"), {},
-        tr("ctrl3D parts and assemblies (*.ctrl3d *.ctrl3dasm);;ctrl3D part (*.ctrl3d);;ctrl3D "
-           "assembly (*.ctrl3dasm);;STEP (*.step *.stp *.STEP *.STP)"));
+        tr("ctrl3D documents (*.ctrl3d *.ctrl3dasm *.ctrl3ddrw);;ctrl3D part (*.ctrl3d);;ctrl3D "
+           "assembly (*.ctrl3dasm);;ctrl3D drawing (*.ctrl3ddrw);;STEP (*.step *.stp *.STEP *.STP)"));
     for (const QString& path : paths) {
         if (openFile(path)) {
             statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
@@ -3595,10 +3653,14 @@ bool MainWindow::saveDocument() {
 }
 
 bool MainWindow::saveDocumentAs() {
-    const QString extension = isAssembly() ? QStringLiteral(".ctrl3dasm") : QStringLiteral(".ctrl3d");
+    const QString extension = isDrawing()    ? QStringLiteral(".ctrl3ddrw")
+                              : isAssembly() ? QStringLiteral(".ctrl3dasm")
+                                             : QStringLiteral(".ctrl3d");
     QString path = QFileDialog::getSaveFileName(
-        this, tr("Save As"), m_filePath,
-        isAssembly() ? tr("ctrl3D assembly (*.ctrl3dasm)") : tr("ctrl3D part (*.ctrl3d)"));
+        this, tr("Save As"), m_filePath.isEmpty() ? QString::fromStdString(m_document.name()) + extension : m_filePath,
+        isDrawing()    ? tr("ctrl3D drawing (*.ctrl3ddrw)")
+        : isAssembly() ? tr("ctrl3D assembly (*.ctrl3dasm)")
+                       : tr("ctrl3D part (*.ctrl3d)"));
     if (path.isEmpty()) {
         return false;
     }
@@ -5595,6 +5657,15 @@ void MainWindow::suppressSelected(bool suppressed) {
 
 void MainWindow::showTreeMenu(const QPoint& position) {
     QTreeWidgetItem* item = m_tree->itemAt(position);
+    if (isDrawing()) {
+        if (item != nullptr && item->flags().testFlag(Qt::ItemIsSelectable)) {
+            m_tree->clearSelection();
+            item->setSelected(true);
+            showDrawingMenu(item->data(0, Qt::UserRole).isValid() ? item->data(0, Qt::UserRole).toInt() : 0,
+                            m_tree->viewport()->mapToGlobal(position));
+        }
+        return;
+    }
     if (item == nullptr || !item->flags().testFlag(Qt::ItemIsSelectable)) {
         return;
     }

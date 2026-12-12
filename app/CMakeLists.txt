@@ -5,6 +5,9 @@ qt_add_executable(ctrl3d
   src/main.cpp
   src/MainWindow.h
   src/MainWindow.cpp
+  src/MainWindowDrawing.cpp
+  src/DrawingWidget.h
+  src/DrawingWidget.cpp
   src/Viewport.h
   src/Viewport.cpp
   src/Theme.h
@@ -34,6 +37,7 @@ target_link_libraries(ctrl3d PRIVATE
   Qt6::Svg
   Qt6::OpenGL
   Qt6::OpenGLWidgets
+  Qt6::PrintSupport
   Threads::Threads
 )
 
