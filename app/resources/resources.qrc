@@ -1,6 +1,9 @@
 <RCC>
   <qresource prefix="/icons">
     <file alias="file-plus.svg">icons/file-plus.svg</file>
+    <file alias="note.svg">icons/note.svg</file>
+    <file alias="auto-dimension.svg">icons/auto-dimension.svg</file>
+    <file alias="centre-mark.svg">icons/centre-mark.svg</file>
     <file alias="drawing.svg">icons/drawing.svg</file>
     <file alias="standard-views.svg">icons/standard-views.svg</file>
     <file alias="model-view.svg">icons/model-view.svg</file>

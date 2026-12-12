@@ -40,6 +40,14 @@ struct DrawingStyle {
     double leftMargin = 20.0, margin = 10.0;  // from the edge of the paper to the frame
     double zone = 50.0;                        // the grid reference zones along the frame
     const char* font = "osifont";             // ISO 3098 lettering; ASME uses a sans serif
+    // Dimensions (ISO 129-1, ASME Y14.5): the arrowhead's length and half its width, the gap
+    // between the part and an extension line and how far that runs past the dimension line,
+    // the gap between the dimension line and its text. ISO writes the value over the line and
+    // turned with it; ASME level, in a break of the line.
+    double arrowLength = 3.0, arrowHalfWidth = 0.5;
+    double extensionGap = 1.0, extensionOver = 2.0;
+    double textGap = 1.0;
+    bool textAlongLine = true;
 };
 DrawingStyle styleOf(DrawingStandard standard);
 
@@ -96,8 +104,69 @@ struct DrawingView {
     double scale = 0.0;
     bool hiddenLines = false;   // hidden edges as thin dashes
     bool tangentLines = true;   // edges between faces that meet smoothly, thin
+    bool centreMarks = true;    // a cross of centre lines on every whole circle
     std::string label;          // written under the view; empty: none
 };
+
+// A dimension or a note in a view. Its points are where the model is in the view's own plane
+// (model mm, x along the view's right, y along its up, as the model projects), so it moves and
+// scales with the view and keeps its value whatever the scale.
+enum class AnnotationKind {
+    Horizontal,  // the distance between two points along the paper's x
+    Vertical,    // ... along its y
+    Aligned,     // ... straight from one to the other
+    Angle,       // between two lines: points a0, a1 and b0, b1
+    Radius,      // of a circle or an arc: 'centre' and 'radius'
+    Diameter,
+    Note,        // text with a leader to points[0] (no points: no leader)
+};
+const char* toString(AnnotationKind kind);
+std::optional<AnnotationKind> annotationKindFrom(const std::string& name);
+
+// What is written after a dimension's value.
+enum class ToleranceKind {
+    None,
+    Symmetric,  // 20 ±0,1
+    Deviation,  // 20 with +0,1 over -0,05
+    Fit,        // 20 H7
+    Basic,      // the value in a box (a theoretically exact dimension)
+    Reference,  // the value in brackets (for information only)
+};
+const char* toString(ToleranceKind kind);
+std::optional<ToleranceKind> toleranceKindFrom(const std::string& name);
+
+using AnnotationId = int;
+
+struct Annotation {
+    AnnotationId id = 0;
+    ViewId view = 0;
+    AnnotationKind kind = AnnotationKind::Aligned;
+    std::vector<Point2> points;
+    Point2 centre{};
+    double radius = 0.0;
+    // Where the dimension line, the arc or the text goes (in the view's plane, like the points).
+    Point2 place{};
+    // The text: empty for the measured value; "<>" in it stands for the value. A note's text.
+    std::string text;
+    std::string prefix, suffix;  // e.g. "4× " before a diameter, " THRU" after it
+    ToleranceKind tolerance = ToleranceKind::None;
+    double upper = 0.0, lower = 0.0;  // Symmetric uses 'upper'; Deviation both (lower as signed)
+    std::string fit;                  // "H7", "g6", "H7/g6"
+    int decimals = -1;                // -1: as many as the value needs, at most two
+};
+
+// The measured value of a dimension: mm, or degrees for an angle; nullopt for a note or when its
+// points do not make one (two lines that are parallel, two points at the same place).
+std::optional<double> measuredValue(const Annotation& annotation);
+// The value written: rounded, with the standard's decimal sign (a comma except in ASME and JIS).
+std::string formatValue(double value, int decimals, DrawingStandard standard);
+// The whole text of a dimension as written: prefix, symbol, value (or the text given), suffix and
+// the tolerance after it in one line ("4× ⌀10 H7"). Deviations are written apart (formatDeviation).
+std::string dimensionText(const Annotation& annotation, DrawingStandard standard);
+std::string formatDeviation(double value, DrawingStandard standard);
+// The two rays of an angle dimension, from where its lines meet towards the sector its place lies
+// in, and that point. nullopt when the lines are parallel.
+std::optional<std::array<Point2, 2>> angleRays(const Annotation& annotation, Point2* vertex = nullptr);
 
 // The fields of the title block, by key: title, number, material, mass, drawnBy, checkedBy,
 // approvedBy, date, company, revision, tolerance, surface. Empty material and mass are filled in
@@ -119,6 +188,7 @@ struct Sheet {
     DrawingStandard standard = DrawingStandard::ISO;
     TitleBlock titleBlock;
     std::vector<DrawingView> views;
+    std::vector<Annotation> annotations;
 
     std::array<double, 2> size() const { return sheetSize(format, landscape, customWidth, customHeight); }
     // Changes the projection keeping what each view shows: a view from above moves from below its
@@ -138,6 +208,13 @@ std::array<double, 2> fittingScale(double width, double height, double roomWidth
 struct Drawing {
     std::vector<Sheet> sheets{Sheet{}};
     ViewId nextViewId = 1;
+    AnnotationId nextAnnotationId = 1;
+
+    const Annotation* findAnnotation(AnnotationId id) const;
+    Annotation* findAnnotation(AnnotationId id);
+    // Takes a view away with every view projected from it and every annotation in them.
+    // The ids of the views taken; empty when there is no such view.
+    std::vector<ViewId> removeView(ViewId id);
 
     const DrawingView* findView(ViewId id) const;
     DrawingView* findView(ViewId id);

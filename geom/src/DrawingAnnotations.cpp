@@ -1,0 +1,531 @@
+// Dimensions, notes and centre marks on a sheet (ISO 129-1, ASME Y14.5 in how they are drawn).
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/geom/DrawingModel.h"
+
+namespace ctrl3d::geom {
+namespace {
+
+using Item = DrawingItem;
+using Pen = DrawingItem::Pen;
+using core::Annotation;
+using core::AnnotationKind;
+using core::Point2;
+using Vec = std::array<double, 2>;
+constexpr double kPi = 3.14159265358979323846;
+
+Vec add(Vec a, Vec b) { return {a[0] + b[0], a[1] + b[1]}; }
+Vec sub(Vec a, Vec b) { return {a[0] - b[0], a[1] - b[1]}; }
+Vec mul(Vec a, double k) { return {a[0] * k, a[1] * k}; }
+double dot(Vec a, Vec b) { return a[0] * b[0] + a[1] * b[1]; }
+double length(Vec a) { return std::hypot(a[0], a[1]); }
+Vec unit(Vec a) {
+    const double l = length(a);
+    return l > 1e-12 ? Vec{a[0] / l, a[1] / l} : Vec{1.0, 0.0};
+}
+Vec normal(Vec a) { return {-a[1], a[0]}; }
+
+// The width of a text on the paper, near enough for placing it: lettering is about as wide as
+// three quarters of its height a character.
+double textWidth(const std::string& text, double height) {
+    double width = 0.0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if ((c & 0xC0) == 0x80) {
+            continue;  // inside a character of more bytes
+        }
+        width += c == ' ' ? 0.35 : c == '1' || c == '.' || c == ',' || c == '(' || c == ')' ? 0.5 : 0.75;
+    }
+    return width * height;
+}
+
+// Text turned with a line so that it reads from below or from the right: degrees in (-90, 90].
+double readable(Vec direction) {
+    double angle = std::atan2(direction[1], direction[0]) * 180.0 / kPi;
+    if (angle > 90.0 + 1e-6) {
+        angle -= 180.0;
+    } else if (angle <= -90.0 + 1e-6) {
+        angle += 180.0;
+    }
+    return angle;
+}
+
+class Painter {
+public:
+    Painter(SheetPicture& picture, const Annotation& annotation, const core::DrawingStyle& style,
+            core::DrawingStandard standard)
+        : m_picture(picture), m_annotation(annotation), m_style(style), m_standard(standard) {}
+
+    void line(Vec a, Vec b) {
+        Item item;
+        item.kind = Item::Kind::Line;
+        item.pen = Pen::Thin;
+        item.points = {a, b};
+        push(std::move(item));
+    }
+
+    // A filled arrowhead with its tip at 'tip', pointing along 'direction'.
+    void arrow(Vec tip, Vec direction) {
+        const Vec d = unit(direction), n = normal(d);
+        const Vec back = sub(tip, mul(d, m_style.arrowLength));
+        Item item;
+        item.kind = Item::Kind::Polyline;
+        item.pen = Pen::Thin;
+        item.filled = true;
+        item.points = {tip, add(back, mul(n, m_style.arrowHalfWidth)), sub(back, mul(n, m_style.arrowHalfWidth)), tip};
+        push(std::move(item));
+    }
+
+    void arc(Vec centre, double radius, double from, double to) {
+        Item item;
+        item.kind = Item::Kind::Arc;
+        item.pen = Pen::Thin;
+        item.centre = centre;
+        item.radius = radius;
+        item.from = from;
+        item.to = to;
+        const int parts = 24;
+        for (int i = 0; i <= parts; ++i) {
+            const double a = from + (to - from) * i / parts;
+            grow(add(centre, Vec{radius * std::cos(a), radius * std::sin(a)}));
+        }
+        push(std::move(item), false);
+    }
+
+    void text(Vec at, const std::string& words, double height, int align, int valign, double angle) {
+        Item item;
+        item.kind = Item::Kind::Text;
+        item.pen = Pen::Text;
+        item.points = {at};
+        item.text = words;
+        item.height = height;
+        item.align = align;
+        item.valign = valign;
+        item.angle = angle;
+        // Its box, for picking.
+        const double w = textWidth(words, height);
+        const double a = angle * kPi / 180.0;
+        const Vec along{std::cos(a), std::sin(a)}, up = normal(along);
+        const double x0 = align == 1 ? -w / 2.0 : align == 2 ? -w : 0.0;
+        const double y0 = valign == 1 ? -height / 2.0 : valign == 2 ? -height : 0.0;
+        for (const double x : {x0, x0 + w}) {
+            for (const double y : {y0 - 0.5, y0 + height + 0.5}) {
+                grow(add(at, add(mul(along, x), mul(up, y))));
+            }
+        }
+        push(std::move(item), false);
+    }
+
+    // The value of the dimension, its tolerance and the box of a basic dimension, written from
+    // 'at' (the middle of its foot) along 'angle'.
+    void value(Vec at, double angle, int valign) {
+        const double h = m_style.textHeight;
+        const std::string main = core::dimensionText(m_annotation, m_standard);
+        const bool deviation = m_annotation.tolerance == core::ToleranceKind::Deviation;
+        const std::string upper = deviation ? core::formatDeviation(m_annotation.upper, m_standard) : std::string();
+        const std::string lower = deviation ? core::formatDeviation(m_annotation.lower, m_standard) : std::string();
+        const double small = h * 0.7;
+        const double wMain = textWidth(main, h);
+        const double wTol = deviation ? std::max(textWidth(upper, small), textWidth(lower, small)) + 0.8 : 0.0;
+        const double total = wMain + wTol;
+        const double a = angle * kPi / 180.0;
+        const Vec along{std::cos(a), std::sin(a)}, up = normal(along);
+        // valign 0: the foot on 'at'; 1: the middle on it.
+        const double lift = valign == 1 ? -h / 2.0 : 0.0;
+        const Vec start = add(at, add(mul(along, -total / 2.0), mul(up, lift)));
+        text(start, main, h, 0, 0, angle);
+        if (deviation) {
+            const Vec tol = add(start, mul(along, wMain + 0.8));
+            // The lower deviation a little under the value's foot, the upper over it (ISO 129-1).
+            text(add(tol, mul(up, h * 0.6)), upper, small, 0, 0, angle);
+            text(add(tol, mul(up, -h * 0.35)), lower, small, 0, 0, angle);
+        }
+        if (m_annotation.tolerance == core::ToleranceKind::Basic) {
+            const Vec p0 = add(start, add(mul(along, -1.0), mul(up, -1.0)));
+            const Vec p1 = add(p0, mul(along, wMain + 2.0));
+            const Vec p2 = add(p1, mul(up, h + 2.0));
+            const Vec p3 = add(p0, mul(up, h + 2.0));
+            Item item;
+            item.kind = Item::Kind::Polyline;
+            item.pen = Pen::Thin;
+            item.points = {p0, p1, p2, p3, p0};
+            push(std::move(item));
+        }
+    }
+
+    // How wide and high the value is written.
+    std::array<double, 2> valueSize() const {
+        const double h = m_style.textHeight;
+        double w = textWidth(core::dimensionText(m_annotation, m_standard), h);
+        if (m_annotation.tolerance == core::ToleranceKind::Deviation) {
+            w += std::max(textWidth(core::formatDeviation(m_annotation.upper, m_standard), h * 0.7),
+                          textWidth(core::formatDeviation(m_annotation.lower, m_standard), h * 0.7)) +
+                 0.8;
+        }
+        return {w + (m_annotation.tolerance == core::ToleranceKind::Basic ? 2.0 : 0.0), h};
+    }
+
+    void finish() {
+        if (m_seen) {
+            m_picture.annotations[m_annotation.id] = {m_box[0] - 1.0, m_box[1] - 1.0, m_box[2] + 1.0, m_box[3] + 1.0};
+        }
+    }
+
+private:
+    void grow(Vec p) {
+        if (!m_seen) {
+            m_box = {p[0], p[1], p[0], p[1]};
+            m_seen = true;
+        } else {
+            m_box = {std::min(m_box[0], p[0]), std::min(m_box[1], p[1]), std::max(m_box[2], p[0]),
+                     std::max(m_box[3], p[1])};
+        }
+    }
+    void push(Item item, bool measure = true) {
+        if (measure) {
+            for (const Vec& p : item.points) {
+                grow(p);
+            }
+        }
+        item.layer = "DIMENSIONS";
+        item.view = m_annotation.view;
+        item.annotation = m_annotation.id;
+        m_picture.items.push_back(std::move(item));
+    }
+
+    SheetPicture& m_picture;
+    const Annotation& m_annotation;
+    const core::DrawingStyle& m_style;
+    core::DrawingStandard m_standard;
+    std::array<double, 4> m_box{};
+    bool m_seen = false;
+};
+
+// A dimension line between d1 and d2 with its arrows and value. 'shown' is where the value goes
+// along it (past an end: the line runs out to it).
+void dimensionLine(Painter& paint, const core::DrawingStyle& style, Vec d1, Vec d2, Vec placed) {
+    const double len = length(sub(d2, d1));
+    const Vec e = unit(sub(d2, d1));
+    const Vec n = normal(e);
+    const auto [w, h] = paint.valueSize();
+    double t = dot(sub(placed, d1), e);
+    const bool inside = t >= 0.0 && t <= len;
+    if (inside) {
+        t = len / 2.0;
+    }
+    // Arrows inside when there is room for both and the value, else outside pointing in.
+    const bool roomy = len >= 2.0 * style.arrowLength + 1.0 &&
+                       (!style.textAlongLine ? len >= 2.0 * style.arrowLength + w + 2.0 : true);
+    double lo = 0.0, hi = len;
+    if (roomy) {
+        paint.arrow(d1, mul(e, -1.0));
+        paint.arrow(d2, e);
+    } else {
+        paint.arrow(d1, e);
+        paint.arrow(d2, mul(e, -1.0));
+        lo = -style.arrowLength - 2.0;
+        hi = len + style.arrowLength + 2.0;
+        if (inside && !style.textAlongLine) {
+            // ASME, no room between the arrows: the value beside them.
+            t = hi + w / 2.0 + 1.0;
+        }
+    }
+    const double textHalf = style.textAlongLine ? w / 2.0 : w / 2.0 + 1.0;
+    if (!inside || !roomy) {
+        lo = std::min(lo, t - (style.textAlongLine ? textHalf : 0.0));
+        hi = std::max(hi, t + (style.textAlongLine ? textHalf : 0.0));
+    }
+    const Vec at = add(d1, mul(e, t));
+    if (style.textAlongLine) {
+        paint.line(add(d1, mul(e, lo)), add(d1, mul(e, hi)));
+        const double angle = readable(e);
+        const double a = angle * kPi / 180.0;
+        const Vec up = normal(Vec{std::cos(a), std::sin(a)});
+        paint.value(add(at, mul(up, style.textGap)), angle, 0);
+    } else {
+        // Level text in a break of the line: how far along the line its box reaches.
+        const double reach =
+            std::min(std::abs(e[0]) > 1e-9 ? (w / 2.0 + 1.0) / std::abs(e[0]) : 1e9,
+                     std::abs(e[1]) > 1e-9 ? (h / 2.0 + 1.0) / std::abs(e[1]) : 1e9);
+        if (t - reach > lo) {
+            paint.line(add(d1, mul(e, lo)), add(d1, mul(e, std::min(hi, t - reach))));
+        }
+        if (t + reach < hi) {
+            paint.line(add(d1, mul(e, std::max(lo, t + reach))), add(d1, mul(e, hi)));
+        }
+        paint.value(at, 0.0, 1);
+    }
+    (void)n;
+}
+
+void extensionLine(Painter& paint, const core::DrawingStyle& style, Vec from, Vec to) {
+    const Vec d = sub(to, from);
+    const double l = length(d);
+    if (l <= style.extensionGap + 1e-6) {
+        return;
+    }
+    const Vec u = mul(d, 1.0 / l);
+    paint.line(add(from, mul(u, style.extensionGap)), add(to, mul(u, style.extensionOver)));
+}
+
+// A leader's end: a level shoulder from 'at' away from 'from' with the value (or text) on it.
+void shoulder(Painter& paint, const core::DrawingStyle& style, Vec at, Vec from, const std::array<double, 2>& size) {
+    const double side = at[0] >= from[0] ? 1.0 : -1.0;
+    const double run = size[0] + 2.0;
+    const Vec end = add(at, Vec{side * run, 0.0});
+    paint.line(at, end);
+    const Vec middle = add(at, Vec{side * run / 2.0, 0.0});
+    if (style.textAlongLine) {
+        paint.value(add(middle, Vec{0.0, style.textGap}), 0.0, 0);
+    } else {
+        paint.value(add(middle, Vec{0.0, style.textGap}), 0.0, 0);
+    }
+}
+
+void drawLinear(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    const Vec p1 = frame.toPaper(a.points[0]), p2 = frame.toPaper(a.points[1]);
+    const Vec q = frame.toPaper(a.place);
+    const Vec u = a.kind == AnnotationKind::Horizontal ? Vec{1.0, 0.0}
+                  : a.kind == AnnotationKind::Vertical ? Vec{0.0, 1.0}
+                                                       : unit(sub(p2, p1));
+    const Vec n = normal(u);
+    const Vec d1 = add(p1, mul(n, dot(sub(q, p1), n)));
+    const Vec d2 = add(p2, mul(n, dot(sub(q, p2), n)));
+    extensionLine(paint, style, p1, d1);
+    extensionLine(paint, style, p2, d2);
+    if (length(sub(d2, d1)) < 1e-6) {
+        return;
+    }
+    dimensionLine(paint, style, d1, d2, q);
+}
+
+void drawCircular(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    const Vec c = frame.toPaper(a.centre);
+    const double r = a.radius * frame.scale;
+    const Vec q = frame.toPaper(a.place);
+    Vec d = sub(q, c);
+    if (length(d) < 1e-9) {
+        d = {1.0, 1.0};
+    }
+    d = unit(d);
+    const Vec on = add(c, mul(d, r));
+    const bool outside = length(sub(q, c)) > r + 1e-6;
+    const auto size = paint.valueSize();
+    if (a.kind == AnnotationKind::Radius) {
+        if (outside) {
+            // From the centre (short radii) or from near the arc out to the place.
+            paint.line(r < 30.0 ? c : add(c, mul(d, r * 0.6)), q);
+            paint.arrow(on, d);
+            shoulder(paint, style, q, c, size);
+        } else {
+            paint.line(c, on);
+            paint.arrow(on, d);
+            const double angle = style.textAlongLine ? readable(d) : 0.0;
+            const double ar = angle * kPi / 180.0;
+            paint.value(add(q, mul(normal(Vec{std::cos(ar), std::sin(ar)}), style.textGap)), angle, style.textAlongLine ? 0 : 1);
+        }
+        return;
+    }
+    const Vec other = sub(c, mul(d, r));
+    if (outside) {
+        paint.line(other, q);
+        paint.arrow(on, d);
+        paint.arrow(other, mul(d, -1.0));
+        // Arrows pointing out from inside need room: small holes get them from outside.
+        shoulder(paint, style, q, c, size);
+    } else {
+        dimensionLine(paint, style, other, on, q);
+    }
+}
+
+void drawAngle(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    Point2 vertex;
+    const auto rays = core::angleRays(a, &vertex);
+    if (!rays) {
+        return;
+    }
+    const Vec v = frame.toPaper(vertex), q = frame.toPaper(a.place);
+    const Vec r1{(*rays)[0].x, (*rays)[0].y}, r2{(*rays)[1].x, (*rays)[1].y};
+    const double radius = std::max(length(sub(q, v)), 2.0 * style.arrowLength);
+    double a1 = std::atan2(r1[1], r1[0]), a2 = std::atan2(r2[1], r2[0]);
+    // Counter-clockwise from the first ray to the second, the short way.
+    const bool turned = r1[0] * r2[1] - r1[1] * r2[0] < 0.0;
+    if (turned) {
+        std::swap(a1, a2);
+    }
+    while (a2 < a1) {
+        a2 += 2.0 * kPi;
+    }
+    // Extension lines along each ray from past the edge out to the arc.
+    for (int i = 0; i < 2; ++i) {
+        const Vec ray = i == 0 ? r1 : r2;
+        double reach = 0.0;
+        for (int k = 0; k < 2; ++k) {
+            const Vec p = frame.toPaper(a.points[static_cast<std::size_t>(2 * i + k)]);
+            reach = std::max(reach, dot(sub(p, v), ray));
+        }
+        if (radius > reach + style.extensionGap) {
+            paint.line(add(v, mul(ray, reach + style.extensionGap)), add(v, mul(ray, radius + style.extensionOver)));
+        }
+    }
+    paint.arc(v, radius, a1, a2);
+    const Vec s{std::cos(a1), std::sin(a1)}, e{std::cos(a2), std::sin(a2)};
+    paint.arrow(add(v, mul(s, radius)), Vec{s[1], -s[0]});
+    paint.arrow(add(v, mul(e, radius)), Vec{-e[1], e[0]});
+    const double mid = (a1 + a2) / 2.0;
+    const Vec m{std::cos(mid), std::sin(mid)};
+    if (style.textAlongLine) {
+        const double angle = readable(Vec{-m[1], m[0]});
+        const double ar = angle * kPi / 180.0;
+        const Vec up = normal(Vec{std::cos(ar), std::sin(ar)});
+        // Over the arc, on the side away from the vertex.
+        const double away = dot(up, m) >= 0.0 ? style.textGap : -style.textGap - style.textHeight;
+        paint.value(add(add(v, mul(m, radius)), mul(up, away)), angle, 0);
+    } else {
+        const auto size = paint.valueSize();
+        paint.value(add(v, mul(m, radius + size[1] / 2.0 + 1.5 + std::abs(m[0]) * size[0] / 2.0)), 0.0, 1);
+    }
+}
+
+void drawNote(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    const Vec q = frame.toPaper(a.place);
+    std::vector<std::string> lines;
+    std::string rest = a.text.empty() ? std::string("?") : a.text;
+    for (std::size_t cut = rest.find('\n'); cut != std::string::npos; cut = rest.find('\n')) {
+        lines.push_back(rest.substr(0, cut));
+        rest = rest.substr(cut + 1);
+    }
+    lines.push_back(rest);
+    const double h = style.textHeight, pitch = h * 1.6;
+    double width = 0.0;
+    for (const std::string& line : lines) {
+        width = std::max(width, textWidth(line, h));
+    }
+    int align = 0;
+    Vec at = q;
+    if (!a.points.empty()) {
+        const Vec tip = frame.toPaper(a.points[0]);
+        const double side = q[0] >= tip[0] ? 1.0 : -1.0;
+        paint.line(tip, q);
+        paint.arrow(tip, sub(tip, q));
+        const Vec end = add(q, Vec{side * 3.0, 0.0});
+        paint.line(q, end);
+        at = add(end, Vec{side * 1.0, 0.0});
+        align = side > 0.0 ? 0 : 2;
+    }
+    // The first line level with the shoulder, the others below it.
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        paint.text(add(at, Vec{0.0, -h / 2.0 - pitch * static_cast<double>(i)}), lines[i], h, align, 0, 0.0);
+    }
+    (void)width;
+}
+
+}  // namespace
+
+void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
+                     const std::map<core::ViewId, const ProjectedView*>& seen) {
+    const core::DrawingStyle& style = picture.style;
+    // Centre marks: a cross of centre lines on every whole circle seen, the largest of those
+    // round one centre; small circles get a short thin cross.
+    for (const core::DrawingView& view : sheet.views) {
+        const auto frame = picture.frames.find(view.id);
+        const auto projection = seen.find(view.id);
+        if (!view.centreMarks || frame == picture.frames.end() || projection == seen.end() || projection->second == nullptr) {
+            continue;
+        }
+        std::vector<std::pair<Vec, double>> circles;
+        for (const ProjectedEdge& edge : projection->second->edges) {
+            if (!edge.round || edge.to - edge.from < 2.0 * kPi - 1e-6 ||
+                edge.kind == ProjectedEdge::Kind::HiddenSmooth || edge.kind == ProjectedEdge::Kind::Smooth ||
+                (edge.kind == ProjectedEdge::Kind::Hidden && !view.hiddenLines)) {
+                continue;
+            }
+            const Vec c = frame->second.toPaper({edge.centre[0], edge.centre[1]});
+            const double r = edge.radius * frame->second.scale;
+            bool known = false;
+            for (auto& [centre, radius] : circles) {
+                if (length(sub(centre, c)) < 1e-3) {
+                    radius = std::max(radius, r);
+                    known = true;
+                }
+            }
+            if (!known) {
+                circles.push_back({c, r});
+            }
+        }
+        for (const auto& [c, r] : circles) {
+            const bool small = r < 3.0;
+            const double reach = small ? r + 1.0 : r + 2.5;
+            for (const Vec& d : {Vec{1.0, 0.0}, Vec{0.0, 1.0}}) {
+                Item item;
+                item.kind = Item::Kind::Line;
+                item.pen = small ? Pen::Thin : Pen::Centre;
+                item.points = {sub(c, mul(d, reach)), add(c, mul(d, reach))};
+                item.layer = "CENTER";
+                item.view = view.id;
+                picture.items.push_back(std::move(item));
+            }
+        }
+    }
+
+    for (const Annotation& stored : sheet.annotations) {
+        const auto frame = picture.frames.find(stored.view);
+        if (frame == picture.frames.end()) {
+            continue;
+        }
+        Annotation annotation = stored;
+        // A radius or a diameter follows the circle it is on when that changes size.
+        if ((annotation.kind == AnnotationKind::Radius || annotation.kind == AnnotationKind::Diameter)) {
+            const auto projection = seen.find(annotation.view);
+            bool found = false;
+            if (projection != seen.end() && projection->second != nullptr) {
+                double best = 1e18;
+                for (const ProjectedEdge& edge : projection->second->edges) {
+                    if (!edge.round) {
+                        continue;
+                    }
+                    const double away = std::hypot(edge.centre[0] - annotation.centre.x, edge.centre[1] - annotation.centre.y);
+                    const double change = std::abs(edge.radius - annotation.radius);
+                    if (away < 1e-4 * std::max(1.0, annotation.radius) && change < best) {
+                        best = change;
+                        annotation.radius = edge.radius;
+                        found = true;
+                    }
+                }
+            }
+            if (!found) {
+                picture.warnings.push_back("dimension " + std::to_string(annotation.id) +
+                                           ": the circle it was on is no longer in the view");
+            }
+        }
+        const bool linear = annotation.kind == AnnotationKind::Horizontal || annotation.kind == AnnotationKind::Vertical ||
+                            annotation.kind == AnnotationKind::Aligned;
+        if ((linear && annotation.points.size() < 2) || (annotation.kind == AnnotationKind::Angle && annotation.points.size() < 4)) {
+            continue;
+        }
+        Painter paint(picture, annotation, style, sheet.standard);
+        switch (annotation.kind) {
+            case AnnotationKind::Horizontal:
+            case AnnotationKind::Vertical:
+            case AnnotationKind::Aligned:
+                drawLinear(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::Radius:
+            case AnnotationKind::Diameter:
+                drawCircular(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::Angle:
+                drawAngle(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::Note:
+                drawNote(paint, style, annotation, frame->second);
+                break;
+        }
+        paint.finish();
+    }
+}
+
+}  // namespace ctrl3d::geom

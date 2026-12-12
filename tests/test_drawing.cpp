@@ -253,3 +253,164 @@ TEST_CASE("a projected view not yet on a sheet is seen as it will be on its pare
     CHECK(orientationName(drawing.viewOrientation(placing)) == "top");
     CHECK(drawing.viewSource(placing) == "part.ctrl3d");
 }
+
+TEST_CASE("Dimension values are written the way each standard writes them") {
+    Annotation width;
+    width.kind = AnnotationKind::Horizontal;
+    width.points = {{0.0, 0.0}, {12.5, 3.0}};
+    CHECK(*measuredValue(width) == Approx(12.5));
+    CHECK(dimensionText(width, DrawingStandard::ISO) == "12,5");
+    CHECK(dimensionText(width, DrawingStandard::STN) == "12,5");
+    CHECK(dimensionText(width, DrawingStandard::ASME) == "12.5");
+    width.decimals = 2;
+    CHECK(dimensionText(width, DrawingStandard::JIS) == "12.50");
+    width.decimals = -1;
+    width.tolerance = ToleranceKind::Symmetric;
+    width.upper = 0.1;
+    CHECK(dimensionText(width, DrawingStandard::DIN) == "12,5 \xC2\xB1" "0,1");
+    width.tolerance = ToleranceKind::Reference;
+    CHECK(dimensionText(width, DrawingStandard::ISO) == "(12,5)");
+    width.tolerance = ToleranceKind::Fit;
+    width.fit = "H7";
+    width.text = "<> deep";
+    CHECK(dimensionText(width, DrawingStandard::ISO) == "12,5 deep H7");
+    CHECK(formatDeviation(0.025, DrawingStandard::ISO) == "+0,025");
+    CHECK(formatDeviation(-0.1, DrawingStandard::ASME) == "-0.1");
+    CHECK(formatDeviation(0.0, DrawingStandard::ASME) == "0");
+
+    Annotation aligned = width;
+    aligned.kind = AnnotationKind::Aligned;
+    aligned.points = {{0.0, 0.0}, {3.0, 4.0}};
+    CHECK(*measuredValue(aligned) == Approx(5.0));
+    Annotation same = aligned;
+    same.points = {{1.0, 1.0}, {1.0, 1.0}};
+    CHECK_FALSE(measuredValue(same));
+
+    Annotation hole;
+    hole.kind = AnnotationKind::Diameter;
+    hole.radius = 5.0;
+    hole.prefix = "4\xC3\x97 ";
+    CHECK(dimensionText(hole, DrawingStandard::ISO) == "4\xC3\x97 \xE2\x8C\x80" "10");
+    hole.kind = AnnotationKind::Radius;
+    hole.prefix.clear();
+    CHECK(dimensionText(hole, DrawingStandard::ISO) == "R5");
+}
+
+TEST_CASE("An angle is measured in the sector its place lies in") {
+    Annotation angle;
+    angle.kind = AnnotationKind::Angle;
+    // Along x, and 60 degrees up from it, both through the origin.
+    angle.points = {{0.0, 0.0}, {10.0, 0.0}, {0.0, 0.0}, {5.0, 5.0 * std::sqrt(3.0)}};
+    angle.place = {5.0, 1.0};
+    CHECK(*measuredValue(angle) == Approx(60.0));
+    angle.place = {-5.0, 1.0};
+    CHECK(*measuredValue(angle) == Approx(120.0));
+    CHECK(dimensionText(angle, DrawingStandard::ISO) == "120\xC2\xB0");
+    angle.points[3] = {20.0, 0.0};
+    CHECK_FALSE(measuredValue(angle));
+}
+
+TEST_CASE("Dimensions are saved with the drawing and go with their view") {
+    Drawing drawing;
+    DrawingView front;
+    front.id = drawing.nextViewId++;
+    front.source = "part.ctrl3d";
+    drawing.sheets.front().views.push_back(front);
+    DrawingView top;
+    top.id = drawing.nextViewId++;
+    top.parent = front.id;
+    top.side = ViewSide::Below;
+    drawing.sheets.front().views.push_back(top);
+    Annotation size;
+    size.id = drawing.nextAnnotationId++;
+    size.view = top.id;
+    size.kind = AnnotationKind::Diameter;
+    size.centre = {1.0, 2.0};
+    size.radius = 4.0;
+    size.place = {10.0, 12.0};
+    size.prefix = "2\xC3\x97 ";
+    size.tolerance = ToleranceKind::Deviation;
+    size.upper = 0.02;
+    size.lower = -0.01;
+    size.decimals = 1;
+    drawing.sheets.front().annotations.push_back(size);
+    Annotation note;
+    note.id = drawing.nextAnnotationId++;
+    note.view = front.id;
+    note.kind = AnnotationKind::Note;
+    note.text = "Edges broken\n0,5 mm";
+    note.points = {{3.0, 4.0}};
+    note.place = {20.0, 30.0};
+    drawing.sheets.front().annotations.push_back(note);
+
+    Document document(DocumentType::Drawing, "Notes");
+    document.setDrawing(drawing);
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_annotations.ctrl3ddrw").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(document, path, error));
+    Document loaded;
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    std::filesystem::remove(path);
+    const Drawing& back = loaded.drawing();
+    REQUIRE(back.sheets.front().annotations.size() == 2);
+    const Annotation* hole = back.findAnnotation(size.id);
+    REQUIRE(hole != nullptr);
+    CHECK(hole->kind == AnnotationKind::Diameter);
+    CHECK(hole->view == top.id);
+    CHECK(hole->radius == Approx(4.0));
+    CHECK(hole->centre.y == Approx(2.0));
+    CHECK(hole->prefix == size.prefix);
+    CHECK(hole->tolerance == ToleranceKind::Deviation);
+    CHECK(hole->lower == Approx(-0.01));
+    CHECK(hole->decimals == 1);
+    CHECK(back.findAnnotation(note.id)->text == note.text);
+    CHECK(back.findAnnotation(note.id)->points.size() == 1);
+    CHECK(back.nextAnnotationId == drawing.nextAnnotationId);
+
+    // Taking the front view away takes the view projected from it and both annotations.
+    Drawing less = back;
+    CHECK(less.removeView(front.id).size() == 2);
+    CHECK(less.sheets.front().views.empty());
+    CHECK(less.sheets.front().annotations.empty());
+}
+
+TEST_CASE("Dimensions are drawn with filled arrowheads and found by their box") {
+    using ctrl3d::geom::DrawingItem;
+    ctrl3d::geom::SheetPicture picture;
+    picture.width = 420.0;
+    picture.height = 297.0;
+    picture.style = styleOf(DrawingStandard::ISO);
+    picture.frames[1] = ctrl3d::geom::ViewFrame{0.0, 0.0, 2.0, {200.0, 150.0}};
+    Sheet sheet;
+    Annotation width;
+    width.id = 7;
+    width.view = 1;
+    width.kind = AnnotationKind::Horizontal;
+    width.points = {{-20.0, -10.0}, {20.0, -10.0}};
+    width.place = {0.0, -20.0};
+    sheet.annotations.push_back(width);
+    ctrl3d::geom::drawAnnotations(picture, sheet, {});
+    int arrows = 0, texts = 0;
+    for (const DrawingItem& item : picture.items) {
+        CHECK(item.annotation == 7);
+        arrows += item.filled ? 1 : 0;
+        if (item.kind == DrawingItem::Kind::Text) {
+            ++texts;
+            CHECK(item.text == "40");
+            // Over the dimension line, which lies 20 mm under the points on the paper (10 in the view, at 2:1).
+            CHECK(item.points[0][1] > 150.0 - 40.0);
+        }
+    }
+    CHECK(arrows == 2);
+    CHECK(texts == 1);
+    REQUIRE(picture.annotations.count(7) == 1);
+    const auto box = picture.annotations.at(7);
+    CHECK(box[0] < 160.0);
+    CHECK(box[2] > 240.0);
+    // Written out, the arrowheads are filled.
+    const std::string svg = ctrl3d::geom::drawingSvg(picture);
+    CHECK(svg.find("fill=\"black\"") != std::string::npos);
+    const std::string dxf = ctrl3d::geom::drawingDxf(picture);
+    CHECK(dxf.find("SOLID") != std::string::npos);
+    CHECK(dxf.find("DIMENSIONS") != std::string::npos);
+}
