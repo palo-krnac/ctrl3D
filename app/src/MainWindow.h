@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -16,9 +17,13 @@
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/Model.h"
+#include "ctrl3d/geom/DrawingModel.h"
 
 #include "Settings.h"
 #include "Viewport.h"
+
+class DrawingWidget;
+class QStackedWidget;
 
 class QPushButton;
 class QDoubleSpinBox;
@@ -50,6 +55,8 @@ class MainWindow : public QMainWindow {
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
+    // Opens the files given when the program was started (or a file double-clicked).
+    void openFiles(const QStringList& paths);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -92,6 +99,32 @@ private:
     void applySettings();
 
     void newPart();
+    // Drawings: a document of its own, shown in the drawing window instead of the 3D view.
+    bool isDrawing() const { return m_document.type() == ctrl3d::core::DocumentType::Drawing; }
+    void newDrawing();
+    void connectDrawingWidget();
+    void buildDrawingTab();
+    void drawingTreeSelectionChanged();
+    void refreshDrawingBuilder();
+    std::optional<std::array<double, 2>> halfSizeOnSheet(ctrl3d::core::DrawingView view);
+    void refreshDrawing();
+    void refreshDrawingTree();
+    void drawingProperties();
+    void commitDrawing(ctrl3d::core::Drawing drawing, const QString& name);
+    void addStandardViews();
+    void addModelView();
+    void addProjectedView(ctrl3d::core::ViewId parent = 0);
+    void editSheet();
+    void addSheet();
+    void removeSheet(int index);
+    void removeDrawingView(ctrl3d::core::ViewId id);
+    void showDrawingMenu(ctrl3d::core::ViewId id, const QPoint& globalPosition);
+    void exportDrawing(const QString& kind);
+    void printDrawing();
+    void openViewModel(ctrl3d::core::ViewId id);
+    // The model file a new view of the open part or assembly shows; asks to save it first.
+    QString modelFileForDrawing();
+    std::vector<ctrl3d::geom::SheetPicture> drawingPictures(int onlySheet = -1);
     void openDocument();
     bool saveDocument();
     bool saveDocumentAs();
@@ -371,6 +404,20 @@ private:
     QFormLayout* m_properties = nullptr;
     QSplitter* m_leftSplitter = nullptr;  // the tree above the parameters
     Viewport* m_viewport = nullptr;
+    QStackedWidget* m_centre = nullptr;
+    DrawingWidget* m_drawingWidget = nullptr;
+    std::unique_ptr<ctrl3d::geom::DrawingBuilder> m_drawingBuilder;
+    int m_sheet = 0;                       // the sheet shown of the open drawing
+    ctrl3d::core::ViewId m_drawingView = 0; // the view chosen on it
+    // What a view being placed will be once it is put down.
+    struct PendingView {
+        bool active = false;
+        ctrl3d::core::DrawingView view;
+        int sheet = 0;
+    } m_pendingView;
+    int m_drawingTab = -1;  // the Drawing tab of the ribbon
+    std::vector<QAction*> m_drawingActions;  // its commands that need an open drawing
+    int m_drawingCounter = 0;
     std::map<ctrl3d::core::FeatureId, QTreeWidgetItem*> m_items;
     std::vector<ctrl3d::core::FeatureId> m_shownSketches;  // order given to the viewport
     bool m_refreshing = false;

@@ -349,7 +349,8 @@ ViewOrientation Drawing::viewOrientation(const DrawingView& view) const {
         return view.orientation;
     }
     const DrawingView* parent = findView(view.parent);
-    const auto sheet = sheetOf(view.id);
+    // A view lies on its parent's sheet (one still being placed is not on any yet).
+    const auto sheet = sheetOf(view.parent);
     if (parent == nullptr || parent == &view || !sheet) {
         return view.orientation;
     }
