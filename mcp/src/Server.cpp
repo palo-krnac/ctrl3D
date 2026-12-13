@@ -3908,6 +3908,18 @@ struct Server::Impl {
                     }
                     throw ParamError("there is no annotation " + std::to_string(id));
                 });
+            add("arrange_views",
+                "Lays the views of a sheet out anew: each view with those projected from it together, sections, "
+                "details and the rest beside them, beside the title block, at the largest standard scale at "
+                "which all fit. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}, {"description", "from 1; the first by default"}}}}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    if (!geom::arrangeViews(drawingBuilder, drawing, sheetIndex(args, drawing))) {
+                        throw ToolError("the sheet has no views to arrange");
+                    }
+                    return commitDrawing(std::move(drawing), "Arrange views");
+                });
             add("auto_dimension",
                 "Dimensions a view by itself: its overall width and height and the diameter of each different hole "
                 "(\"4× ⌀10\" for four alike). Undoable.",
