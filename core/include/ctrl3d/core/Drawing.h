@@ -187,6 +187,24 @@ enum class AnnotationKind {
     // A datum feature (ISO 5459): its letter ('text') in a square at 'place', joined to a filled
     // triangle on the feature at points[0].
     Datum,
+    // A welding symbol (ISO 2553, AWS A2.4): an arrow at points[0] on the joint, the reference
+    // line from 'place' with what is welded on the arrow side and the other side, the tail
+    // ('text': process, quality) at its far end.
+    Weld,
+};
+// The kinds of weld a welding symbol shows (ISO 2553 basic symbols).
+enum class WeldKind { None, Fillet, SquareButt, V, Bevel, Y, BevelY, U, J, Plug, Spot, Seam };
+enum class WeldContour { None, Flat, Convex, Concave };
+const char* toString(WeldKind kind);
+std::optional<WeldKind> weldKindFrom(const std::string& name);
+const char* toString(WeldContour contour);
+std::optional<WeldContour> weldContourFrom(const std::string& name);
+// One side of a joint in a welding symbol: the weld, its size ("a5", "s8") before the symbol and
+// its length after it ("50", "4×50 (100)"), and the face's contour.
+struct WeldSide {
+    WeldKind kind = WeldKind::None;
+    std::string size, length;
+    WeldContour contour = WeldContour::None;
 };
 // What a geometric tolerance holds a feature to (ISO 1101).
 enum class GeometricCharacteristic {
@@ -242,6 +260,9 @@ struct Annotation {
     bool zoneDiameter = false;
     std::string modifier;
     std::vector<std::string> datums;
+    // A welding symbol's: the arrow side and the other side, welded all round, welded on site.
+    WeldSide weldArrow, weldOther;
+    bool allAround = false, fieldWeld = false;
 };
 
 // The measured value of a dimension: mm, or degrees for an angle; nullopt for a note or when its

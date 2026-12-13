@@ -179,6 +179,19 @@ json drawingJson(const core::Drawing& drawing) {
                 if (!annotation.modifier.empty()) item["modifier"] = annotation.modifier;
                 if (!annotation.datums.empty()) item["datums"] = annotation.datums;
             }
+            if (annotation.kind == core::AnnotationKind::Weld) {
+                const auto side = [](const core::WeldSide& w) {
+                    json out = {{"kind", core::toString(w.kind)}};
+                    if (!w.size.empty()) out["size"] = w.size;
+                    if (!w.length.empty()) out["length"] = w.length;
+                    if (w.contour != core::WeldContour::None) out["contour"] = core::toString(w.contour);
+                    return out;
+                };
+                item["arrow_side"] = side(annotation.weldArrow);
+                if (annotation.weldOther.kind != core::WeldKind::None) item["other_side"] = side(annotation.weldOther);
+                if (annotation.allAround) item["all_around"] = true;
+                if (annotation.fieldWeld) item["field_weld"] = true;
+            }
             annotations.push_back(std::move(item));
         }
         json fields = json::object();
@@ -378,6 +391,19 @@ core::Drawing drawingFrom(const json& root) {
             for (const json& datum : entry.value("datums", json::array())) {
                 if (datum.is_string()) annotation.datums.push_back(datum.get<std::string>());
             }
+            const auto weldSide = [](const json& from) {
+                core::WeldSide w;
+                if (!from.is_object()) return w;
+                w.kind = core::weldKindFrom(from.value("kind", std::string("none"))).value_or(core::WeldKind::None);
+                w.size = from.value("size", std::string());
+                w.length = from.value("length", std::string());
+                w.contour = core::weldContourFrom(from.value("contour", std::string("none"))).value_or(core::WeldContour::None);
+                return w;
+            };
+            annotation.weldArrow = weldSide(entry.value("arrow_side", json()));
+            annotation.weldOther = weldSide(entry.value("other_side", json()));
+            annotation.allAround = entry.value("all_around", false);
+            annotation.fieldWeld = entry.value("field_weld", false);
             sheet.annotations.push_back(std::move(annotation));
         }
         drawing.sheets.push_back(std::move(sheet));

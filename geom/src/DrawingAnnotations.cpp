@@ -100,6 +100,15 @@ public:
         push(std::move(item));
     }
 
+    // A dashed thin line (a welding symbol's identification line).
+    void dashed(Vec a, Vec b) {
+        Item item;
+        item.kind = Item::Kind::Line;
+        item.pen = Pen::Hidden;
+        item.points = {a, b};
+        push(std::move(item));
+    }
+
     // A closed outline, filled or not.
     void polygon(std::vector<Vec> points, bool filled) {
         if (points.empty()) {
@@ -801,6 +810,148 @@ void drawGeometric(Painter& paint, const core::DrawingStyle& style, const Annota
 }
 
 // A datum feature (ISO 5459): its letter in a square joined to a filled triangle on the feature.
+// A welding symbol (ISO 2553 system A; AWS A2.4 when the sheet is ASME): the arrow on the joint,
+// the reference line with the size, the weld's symbol and its length for each side, the contour
+// over the symbol, a circle for all round, a flag for a site weld and the tail with the process.
+// ISO: the arrow side on the solid line, the other side under a dashed line (none when both sides
+// are welded); ASME: the arrow side under the line, the other side over it.
+void drawWeld(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame,
+              core::DrawingStandard standard) {
+    using core::WeldKind;
+    const double h = style.textHeight, u = 1.2 * h;
+    const Vec q = frame.toPaper(a.place);
+    const bool asme = standard == core::DrawingStandard::ASME;
+    const Vec tip = a.points.empty() ? sub(q, Vec{5.0, 5.0}) : frame.toPaper(a.points[0]);
+    const double dir = q[0] >= tip[0] ? 1.0 : -1.0;
+    const core::WeldSide& arrowSide = a.weldArrow;
+    const core::WeldSide& otherSide = a.weldOther;
+    const bool both = arrowSide.kind != WeldKind::None && otherSide.kind != WeldKind::None;
+    const double sizeW = std::max(textWidth(arrowSide.size, h), textWidth(otherSide.size, h));
+    const double lengthW = std::max(textWidth(arrowSide.length, h), textWidth(otherSide.length, h));
+    const double gap = 0.6 * u, half = 0.6 * u;
+    const double contents = sizeW + gap + 2.0 * half + gap + lengthW;
+    const double run = std::max(contents + 6.0, 6.0 * u);
+    const double x0 = dir > 0.0 ? q[0] : q[0] - run, x1 = x0 + run;
+    const double xs = x0 + (run - contents) / 2.0 + sizeW + gap + half;
+    // The leader with its arrow, and the reference line.
+    if (length(sub(tip, q)) > 0.5) {
+        paint.line(tip, q);
+        paint.arrow(tip, sub(tip, q));
+    }
+    paint.line({x0, q[1]}, {x1, q[1]});
+    const double dashGap = 0.45 * u;
+    const bool identification = !asme && !both;
+    if (identification) {
+        // Dashed just under the line, where the other side's symbol hangs.
+        const double inset = dir > 0.0 ? 1.5 : 0.0, outset = dir > 0.0 ? 0.0 : 1.5;
+        paint.dashed({x0 + inset, q[1] - dashGap}, {x1 - outset, q[1] - dashGap});
+    }
+    // The symbol of one side from the line at 'base', 's' +1 drawn upwards, -1 downwards.
+    const auto symbol = [&](const core::WeldSide& side, double base, double s) {
+        const auto at = [&](double x, double y) { return Vec{xs + x * u, base + s * y * u}; };
+        const auto seg = [&](double ax, double ay, double bx, double by) { paint.line(at(ax, ay), at(bx, by)); };
+        const auto curve = [&](double cx, double cy, double r, double from, double to) {
+            const int parts = 12;
+            for (int i = 0; i < parts; ++i) {
+                const double t0 = from + (to - from) * i / parts, t1 = from + (to - from) * (i + 1) / parts;
+                seg(cx + r * std::cos(t0), cy + r * std::sin(t0), cx + r * std::cos(t1), cy + r * std::sin(t1));
+            }
+        };
+        double top = 1.0;
+        switch (side.kind) {
+            case WeldKind::None: return;
+            case WeldKind::Fillet:
+                seg(-0.45, 0.0, -0.45, 0.9);
+                seg(-0.45, 0.9, 0.45, 0.0);
+                top = 0.9;
+                break;
+            case WeldKind::SquareButt:
+                seg(-0.2, 0.0, -0.2, 0.9);
+                seg(0.2, 0.0, 0.2, 0.9);
+                top = 0.9;
+                break;
+            case WeldKind::V:
+                seg(-0.5, 1.0, 0.0, 0.0);
+                seg(0.0, 0.0, 0.5, 1.0);
+                break;
+            case WeldKind::Bevel:
+                seg(-0.3, 0.0, -0.3, 1.0);
+                seg(-0.3, 0.0, 0.3, 1.0);
+                break;
+            case WeldKind::Y:
+                seg(0.0, 0.0, 0.0, 0.4);
+                seg(-0.5, 1.0, 0.0, 0.4);
+                seg(0.0, 0.4, 0.5, 1.0);
+                break;
+            case WeldKind::BevelY:
+                seg(-0.3, 0.0, -0.3, 1.0);
+                seg(-0.3, 0.4, 0.3, 1.0);
+                break;
+            case WeldKind::U:
+                seg(0.0, 0.0, 0.0, 0.35);
+                curve(0.0, 0.8, 0.45, kPi, 2.0 * kPi);
+                break;
+            case WeldKind::J:
+                seg(-0.3, 0.0, -0.3, 1.0);
+                seg(-0.3, 0.0, -0.3, 0.35);
+                curve(-0.3, 0.8, 0.45, 1.5 * kPi, 2.0 * kPi);
+                break;
+            case WeldKind::Plug:
+                seg(-0.5, 0.0, -0.5, 0.6);
+                seg(-0.5, 0.6, 0.5, 0.6);
+                seg(0.5, 0.6, 0.5, 0.0);
+                top = 0.6;
+                break;
+            case WeldKind::Spot:
+                curve(0.0, 0.45, 0.4, 0.0, 2.0 * kPi);
+                top = 0.85;
+                break;
+            case WeldKind::Seam:
+                curve(0.0, 0.45, 0.4, 0.0, 2.0 * kPi);
+                seg(-0.65, 0.3, 0.65, 0.3);
+                seg(-0.65, 0.6, 0.65, 0.6);
+                top = 0.85;
+                break;
+        }
+        // The face's contour over the symbol.
+        const double c = top + 0.5;
+        switch (side.contour) {
+            case core::WeldContour::None: break;
+            case core::WeldContour::Flat: seg(-0.55, c, 0.55, c); break;
+            case core::WeldContour::Convex: curve(0.0, c - 0.45, 0.6, kPi / 2.0 - 1.0, kPi / 2.0 + 1.0); break;
+            case core::WeldContour::Concave: curve(0.0, c + 0.55, 0.6, 1.5 * kPi - 1.0, 1.5 * kPi + 1.0); break;
+        }
+        // The size before the symbol, the length after it.
+        const double lift = 0.15 * u;
+        if (!side.size.empty()) {
+            paint.text({xs - half - gap, base + s * lift}, side.size, h, 2, s > 0.0 ? 0 : 2, 0.0);
+        }
+        if (!side.length.empty()) {
+            paint.text({xs + half + gap, base + s * lift}, side.length, h, 0, s > 0.0 ? 0 : 2, 0.0);
+        }
+    };
+    const double arrowSign = asme ? -1.0 : 1.0;
+    symbol(arrowSide, q[1], arrowSign);
+    symbol(otherSide, identification ? q[1] - dashGap : q[1], -arrowSign);
+    // All round: a circle where the leader meets the line; on site: a flag over it.
+    if (a.allAround) {
+        paint.arc(q, 0.5 * u, 0.0, 2.0 * kPi);
+    }
+    if (a.fieldWeld) {
+        const Vec foot{q[0], q[1] + (a.allAround ? 0.5 * u : 0.0)};
+        const Vec top = add(foot, Vec{0.0, 1.9 * u});
+        paint.line(foot, top);
+        paint.polygon({top, add(top, Vec{0.0, -0.75 * u}), add(top, Vec{dir * 1.0 * u, -0.375 * u})}, true);
+    }
+    // The tail at the far end, the process past it.
+    if (!a.text.empty()) {
+        const double e = dir > 0.0 ? x1 : x0;
+        paint.line({e, q[1]}, {e + dir * 0.8 * u, q[1] + 0.8 * u});
+        paint.line({e, q[1]}, {e + dir * 0.8 * u, q[1] - 0.8 * u});
+        paint.text({e + dir * 1.2 * u, q[1]}, a.text, h, dir > 0.0 ? 0 : 2, 1, 0.0);
+    }
+}
+
 void drawDatum(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
     const Vec q = frame.toPaper(a.place);
     const double h = style.textHeight, H = 2.0 * h;
@@ -1006,6 +1157,9 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::Datum:
                 drawDatum(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::Weld:
+                drawWeld(paint, style, annotation, frame->second, sheet.standard);
                 break;
             case AnnotationKind::OrdinateHorizontal:
             case AnnotationKind::OrdinateVertical:

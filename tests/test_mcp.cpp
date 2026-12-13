@@ -2318,6 +2318,32 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(third["sheets"][0]["views"][2]["side"] == "left");
     CHECK(third["sheets"][0]["views"][2]["orientation"] == "left");
     CHECK(call(server, "undo")["sheets"][0]["projection"] == "first_angle");
+    // A welding symbol on the front view's corner, and one without a weld refused.
+    {
+        const json& box = sheet["views"][0]["box"];
+        const json welded = call(server, "add_symbol",
+                                 {{"view", sheet["views"][0]["id"]}, {"kind", "weld"}, {"paper", true},
+                                  {"at", {box[2], box[3]}}, {"place", {box[2].get<double>() + 15, box[3].get<double>() + 20}},
+                                  {"arrow_side", {{"kind", "fillet"}, {"size", "a4"}}}, {"other_side", {{"kind", "v"}}},
+                                  {"all_around", true}, {"text", "135"}});
+        bool found = false;
+        for (const json& a : welded["sheets"][0]["annotations"]) {
+            if (a["id"] == welded["added"]) {
+                found = true;
+                CHECK(a["kind"] == "weld");
+                CHECK(a["text"] == "a4 fillet / v (all round) | 135");
+            }
+        }
+        CHECK(found);
+        CHECK(rpc(server, "tools/call", {{"name", "add_symbol"},
+                                         {"arguments", {{"view", sheet["views"][0]["id"]}, {"kind", "weld"}, {"place", {0, 0}}}}})
+                  .contains("error"));
+        CHECK(rpc(server, "tools/call", {{"name", "add_symbol"},
+                                         {"arguments", {{"view", sheet["views"][0]["id"]}, {"kind", "weld"}, {"place", {0, 0}},
+                                                        {"arrow_side", {{"kind", "rivet"}}}}}})
+                  .contains("error"));
+        call(server, "undo");
+    }
     // The title block's layout: the standard's, a preset, one's own.
     CHECK(sheet["titleLayout"] == "ISO 7200");
     CHECK(call(server, "set_sheet", {{"title_layout", "ASME Y14.1"}})["sheets"][0]["titleLayout"] == "ASME Y14.1");
