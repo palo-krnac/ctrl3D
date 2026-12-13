@@ -465,6 +465,52 @@ TEST_CASE("Dimensions are saved with the drawing and go with their view") {
     CHECK(less.sheets.front().annotations.empty());
 }
 
+TEST_CASE("The revision table lists a sheet's revisions in the upper right corner and the title block shows the last") {
+    Sheet letters;
+    CHECK(nextRevisionLetter(letters) == "A");
+    for (const char* last : {"A", "H", "N", "R", "Y", "AY"}) {
+        letters.revisions = {{last, "", "", ""}};
+        const std::string next = nextRevisionLetter(letters);
+        CHECK(next != last);
+        CHECK(next.find_first_of("IOQSXZ") == std::string::npos);
+    }
+    letters.revisions = {{"H", "", "", ""}};
+    CHECK(nextRevisionLetter(letters) == "J");
+    letters.revisions = {{"Y", "", "", ""}};
+    CHECK(nextRevisionLetter(letters) == "AA");
+
+    auto kernel = ctrl3d::geom::createKernel();
+    ctrl3d::geom::DrawingBuilder builder(*kernel, {});
+    Drawing drawing;
+    Sheet& sheet = drawing.sheets.front();
+    sheet.revisions = {{"A", "Released", "2026-11-02", "PK"}, {"B", "Hole moved", "2026-12-01", "PK"}};
+    const ctrl3d::geom::SheetPicture picture = builder.draw(drawing, 0);
+    REQUIRE(picture.revisionTable.has_value());
+    const auto& table = *picture.revisionTable;
+    const auto paper = sheet.size();
+    const DrawingStyle style = styleOf(sheet.standard);
+    CHECK(table[3] == Approx(paper[1] - style.margin));  // under the frame's top edge
+    CHECK(table[2] == Approx(paper[0] - style.margin));  // at its right edge
+    CHECK(table[3] - table[1] == Approx(3 * 7.0));     // captions and two rows
+    bool released = false, lastInBlock = false;
+    for (const auto& item : picture.items) {
+        released = released || (item.layer == "REVISIONS" && item.text == "Released");
+        // The title block's revision: the last letter, low in the sheet.
+        lastInBlock = lastInBlock || (item.layer == "TITLE" && item.text == "B");
+    }
+    CHECK(released);
+    CHECK(lastInBlock);
+
+    Document document(DocumentType::Drawing, "R");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    REQUIRE(back.drawing().sheets.front().revisions.size() == 2);
+    CHECK(back.drawing().sheets.front().revisions[1].description == "Hole moved");
+    CHECK(back.drawing().sheets.front().revisions[1].by == "PK");
+}
+
 TEST_CASE("Welding symbols: the sides on and under the reference line, ISO with its dashed line, ASME without") {
     using ctrl3d::geom::DrawingItem;
     const auto draw = [](DrawingStandard standard, const Annotation& weld) {

@@ -1374,5 +1374,18 @@
  "Welding symbol": "Značka zvaru",
  "e.g. 135, 111 ISO 5817-C": "napr. 135, 111 ISO 5817-C",
  "e.g. 50, 4×50 (100)": "napr. 50, 4×50 (100)",
- "e.g. a5, z6, s8": "napr. a5, z6, s8"
+ "e.g. a5, z6, s8": "napr. a5, z6, s8",
+ "Add Revision": "Pridať zmenu",
+ "Add revision": "Pridať zmenu",
+ "Approved": "Schválil",
+ "Click where the drawing was changed (or empty paper for no leader), then where the mark goes. Esc ends.": "Klikni, kde sa výkres zmenil (alebo prázdny papier bez odkazu), potom kam ide značka. Esc skončí.",
+ "Description": "Popis zmeny",
+ "Remove revision": "Odstrániť zmenu",
+ "Rev.": "Zm.",
+ "Revision Mark": "Značka zmeny",
+ "Revision mark": "Značka zmeny",
+ "Revision:": "Zmena:",
+ "Revisions": "Zmeny",
+ "The letter of a revision in a triangle, with a leader to where the drawing was changed": "Písmeno zmeny v trojuholníku s odkazom na miesto, kde sa výkres zmenil",
+ "What was changed:": "Čo sa zmenilo:"
 }

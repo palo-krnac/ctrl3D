@@ -1,6 +1,7 @@
 #include "ctrl3d/core/Drawing.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -575,6 +576,7 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::Geometric: return "geometric";
         case AnnotationKind::Datum: return "datum";
         case AnnotationKind::Weld: return "weld";
+        case AnnotationKind::RevisionMark: return "revision_mark";
     }
     return "aligned";
 }
@@ -584,7 +586,8 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
          {AnnotationKind::Horizontal, AnnotationKind::Vertical, AnnotationKind::Aligned, AnnotationKind::Angle,
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
           AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
-          AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum, AnnotationKind::Weld}) {
+          AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum, AnnotationKind::Weld,
+          AnnotationKind::RevisionMark}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -727,6 +730,7 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::Geometric:
         case AnnotationKind::Datum:
         case AnnotationKind::Weld:
+        case AnnotationKind::RevisionMark:
             break;
     }
     return std::nullopt;
@@ -799,6 +803,31 @@ std::string nextDatumLetter(const Sheet& sheet) {
         }
     }
     return "A";
+}
+
+std::string nextRevisionLetter(const Sheet& sheet) {
+    static const std::string letters = "ABCDEFGHJKLMNPRTUVWY";
+    if (sheet.revisions.empty()) {
+        return "A";
+    }
+    // The last letter as a number in base 20 over those letters (A = 1, AA = 21 ...), plus one.
+    const std::string& last = sheet.revisions.back().letter;
+    long value = 0;
+    for (const char c : last) {
+        const auto at = letters.find(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+        if (at == std::string::npos) {
+            return letters.substr(0, 1);  // not a letter of the series: start it
+        }
+        value = value * 20 + static_cast<long>(at) + 1;
+    }
+    ++value;
+    std::string out;
+    while (value > 0) {
+        --value;
+        out.insert(out.begin(), letters[static_cast<std::size_t>(value % 20)]);
+        value /= 20;
+    }
+    return out;
 }
 
 bool isOrdinate(AnnotationKind kind) {
@@ -903,7 +932,7 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
         annotation.kind == AnnotationKind::Balloon || annotation.kind == AnnotationKind::HoleTable) {
         return annotation.text;
     }
-    if (annotation.kind == AnnotationKind::Datum) {
+    if (annotation.kind == AnnotationKind::Datum || annotation.kind == AnnotationKind::RevisionMark) {
         return annotation.text;
     }
     if (annotation.kind == AnnotationKind::Weld) {

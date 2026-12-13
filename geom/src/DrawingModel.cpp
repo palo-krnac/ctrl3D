@@ -224,6 +224,9 @@ const std::map<std::string, std::string>& titleBlockCaptions() {
         {"bendRadius", "Radius"},    {"bendUp", "UP"},             {"bendDown", "DOWN"},
         {"holeTag", "Hole"},         {"holeX", "X"},               {"holeY", "Y"},
         {"holeSize", "Size"},
+        // The revision table.
+        {"revLetter", "Rev."},       {"revDescription", "Description"}, {"revDate", "Date"},
+        {"revBy", "Approved"},
     };
     return captions;
 }
@@ -1188,6 +1191,10 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         if (fields["sheet"].empty()) {
             fields["sheet"] = std::to_string(sheetIndex + 1) + "/" + std::to_string(drawing.sheets.size());
         }
+        // The revision: the last of the revision table unless written.
+        if (fields["revision"].empty() && !sheet.revisions.empty()) {
+            fields["revision"] = sheet.revisions.back().letter;
+        }
         // The layout: the sheet's own or its standard's (ISO 7200, ASME Y14.1).
         const core::TitleLayout layout =
             sheet.titleBlock.layout.cells.empty() ? core::defaultTitleLayout(sheet.standard) : sheet.titleBlock.layout;
@@ -1332,6 +1339,47 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 y += line;
             }
             picture.partsList = std::array<double, 4>{x0, bottom, fx1, y};
+        }
+        // The revision table in the upper right corner of the frame, as wide as the title block:
+        // its captions under the frame's edge, the revisions under them, oldest first.
+        if (!sheet.revisions.empty()) {
+            const double line = 7.0, k = bw / 180.0;
+            const std::array<double, 5> columns{x0, x0 + 15.0 * k, x0 + 110.0 * k, x0 + 145.0 * k, fx1};
+            const auto fit = [&](const std::string& words, double width, double height) {
+                std::size_t letters = 0;
+                for (const unsigned char c : words) {
+                    letters += (c & 0xC0) != 0x80 ? 1 : 0;
+                }
+                return std::max(1.2, std::min(height, (width - 3.0) / (0.72 * static_cast<double>(std::max<std::size_t>(letters, 1)))));
+            };
+            const auto writeRow = [&](double y, const std::array<std::string, 4>& words, double height, Pen pen) {
+                rectangle(items, x0, y, fx1, y + line, pen, "REVISIONS");
+                for (int c = 1; c < 4; ++c) {
+                    Item divide = line_(columns[c], y, columns[c], y + line);
+                    divide.layer = "REVISIONS";
+                    items.push_back(divide);
+                }
+                for (int c = 0; c < 4; ++c) {
+                    if (words[c].empty()) {
+                        continue;
+                    }
+                    const bool centred = c == 0;
+                    const double width = columns[c + 1] - columns[c];
+                    Item word = text(centred ? (columns[c] + columns[c + 1]) / 2.0 : columns[c] + 1.5, y + line / 2.0, words[c],
+                                     fit(words[c], width, height), centred ? 1 : 0, 1);
+                    word.layer = "REVISIONS";
+                    items.push_back(word);
+                }
+            };
+            double y = fy1 - line;
+            writeRow(y, {caption("revLetter"), caption("revDescription"), caption("revDate"), caption("revBy")},
+                     style.captionHeight * 1.2, Pen::Frame);
+            for (const core::Revision& revision : sheet.revisions) {
+                y -= line;
+                writeRow(y, {revision.letter, revision.description, revision.date, revision.by}, std::min(style.textHeight, 3.0),
+                         Pen::Thin);
+            }
+            picture.revisionTable = std::array<double, 4>{x0, y, fx1, fy1};
         }
     }
     return picture;
@@ -1550,6 +1598,22 @@ bool arrangeViews(DrawingBuilder& builder, core::Drawing& drawing, std::size_t s
         }
     }
     const std::array<double, 4> titleBlock{blockLeft - gap, 0.0, size[0], blockTop + gap};
+    // And the revision table in the upper right corner.
+    std::vector<std::array<double, 4>> obstacles{titleBlock};
+    {
+        double x0 = 1e300, y0 = 1e300;
+        for (const DrawingItem& item : picture.items) {
+            if (item.view == 0 && item.layer == "REVISIONS") {
+                for (const auto& p : item.points) {
+                    x0 = std::min(x0, p[0]);
+                    y0 = std::min(y0, p[1]);
+                }
+            }
+        }
+        if (x0 < 1e299) {
+            obstacles.push_back({x0 - gap, y0 - gap, size[0], size[1]});
+        }
+    }
     const double now = sheet.scale();
     struct Spot {
         double x, y;  // the lower left corner of a group's box
@@ -1558,8 +1622,12 @@ bool arrangeViews(DrawingBuilder& builder, core::Drawing& drawing, std::size_t s
     // turn at the highest, then leftmost, free corner (beside or under one placed) it fits at.
     const auto pack = [&](double factor) -> std::optional<std::vector<Spot>> {
         std::vector<Spot> spots;
-        std::vector<std::array<double, 4>> placed{titleBlock};  // x0, y0, x1, y1 with the gap round them
+        std::vector<std::array<double, 4>> placed = obstacles;  // x0, y0, x1, y1 with the gap round them
         std::vector<std::array<double, 2>> corners{{left, top}};  // top left corners to try
+        for (std::size_t i = 1; i < obstacles.size(); ++i) {
+            corners.push_back({std::max(left, obstacles[i][0]), obstacles[i][1]});  // under the revision table
+            corners.push_back({left, obstacles[i][1]});
+        }
         for (const Group& group : groups) {
             const double f = group.fixed ? 1.0 : factor;
             const double w = (group.box[2] - group.box[0]) * f, h = (group.box[3] - group.box[1]) * f;
@@ -1637,8 +1705,10 @@ bool arrangeViews(DrawingBuilder& builder, core::Drawing& drawing, std::size_t s
                 const double f = groups[i].fixed ? 1.0 : g;
                 const double a0 = (*spots)[i].x + sx, b0 = (*spots)[i].y + sy;
                 const double a1 = a0 + (groups[i].box[2] - groups[i].box[0]) * f, b1 = b0 + (groups[i].box[3] - groups[i].box[1]) * f;
-                if (a0 < titleBlock[2] && a1 > titleBlock[0] && b0 < titleBlock[3] && b1 > titleBlock[1]) {
-                    return false;
+                for (const auto& r : obstacles) {
+                    if (a0 < r[2] && a1 > r[0] && b0 < r[3] && b1 > r[1]) {
+                        return false;
+                    }
                 }
             }
             return true;

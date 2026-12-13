@@ -2344,6 +2344,34 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
                   .contains("error"));
         call(server, "undo");
     }
+    // Revisions: letters by themselves, changed, taken off; a mark with the last letter.
+    {
+        CHECK(call(server, "add_revision", {{"description", "Released"}, {"date", "2026-12-13"}})["added"] == "A");
+        const json second = call(server, "add_revision", {{"description", "Hole moved"}, {"by", "PK"}});
+        CHECK(second["added"] == "B");
+        CHECK(second["sheets"][0]["revisions"].size() == 2);
+        CHECK(rpc(server, "tools/call", {{"name", "add_revision"}, {"arguments", {{"description", "x"}, {"letter", "A"}}}})
+                  .contains("error"));
+        const json changed = call(server, "set_revision", {{"letter", "B"}, {"description", "Hole ⌀20 moved"}});
+        CHECK(changed["sheets"][0]["revisions"][1]["description"] == "Hole ⌀20 moved");
+        const json marked = call(server, "add_symbol", {{"view", sheet["views"][0]["id"]}, {"kind", "revision_mark"}, {"paper", true},
+                                                        {"place", {50, 250}}});
+        bool found = false;
+        for (const json& a : marked["sheets"][0]["annotations"]) {
+            if (a["id"] == marked["added"]) {
+                found = true;
+                CHECK(a["kind"] == "revision_mark");
+                CHECK(a["text"] == "B");
+            }
+        }
+        CHECK(found);
+        CHECK(call(server, "remove_revision", {{"letter", "A"}})["sheets"][0]["revisions"].size() == 1);
+        call(server, "undo");
+        call(server, "undo");
+        call(server, "undo");
+        call(server, "undo");
+        CHECK(call(server, "undo")["sheets"][0]["revisions"].empty());
+    }
     // The title block's layout: the standard's, a preset, one's own.
     CHECK(sheet["titleLayout"] == "ISO 7200");
     CHECK(call(server, "set_sheet", {{"title_layout", "ASME Y14.1"}})["sheets"][0]["titleLayout"] == "ASME Y14.1");

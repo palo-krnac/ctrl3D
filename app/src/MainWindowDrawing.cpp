@@ -18,6 +18,8 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QTableWidget>
 #include <QVBoxLayout>
 #include <QGroupBox>
 #include <QInputDialog>
@@ -166,6 +168,10 @@ std::map<std::string, std::string> titleCaptions() {
     captions["projection"] = MainWindow::tr("Projection").toStdString();
     captions["format"] = MainWindow::tr("Format").toStdString();
     captions["sheet"] = MainWindow::tr("Sheet").toStdString();
+    captions["revLetter"] = MainWindow::tr("Rev.").toStdString();
+    captions["revDescription"] = MainWindow::tr("Description").toStdString();
+    captions["revDate"] = MainWindow::tr("Date").toStdString();
+    captions["revBy"] = MainWindow::tr("Approved").toStdString();
     return captions;
 }
 
@@ -409,6 +415,18 @@ void MainWindow::connectDrawingWidget() {
                     symbol.kind = ctrl3d::core::AnnotationKind::Datum;
                     symbol.text = letter.trimmed().toUpper().toStdString();
                     name = tr("Datum");
+                } else if (tool == DrawingWidget::Tool::RevisionMark) {
+                    const auto& revisions = drawing.sheets[*sheet].revisions;
+                    bool ok = false;
+                    const QString letter = QInputDialog::getText(
+                        this, tr("Revision Mark"), tr("Revision:"), QLineEdit::Normal,
+                        QString::fromStdString(revisions.empty() ? std::string("A") : revisions.back().letter), &ok);
+                    if (!ok || letter.trimmed().isEmpty()) {
+                        return;
+                    }
+                    symbol.kind = ctrl3d::core::AnnotationKind::RevisionMark;
+                    symbol.text = letter.trimmed().toUpper().toStdString();
+                    name = tr("Revision mark");
                 } else if (tool == DrawingWidget::Tool::Weld) {
                     symbol.kind = ctrl3d::core::AnnotationKind::Weld;
                     if (m_lastWeld.weldArrow.kind == ctrl3d::core::WeldKind::None &&
@@ -495,7 +513,7 @@ void MainWindow::connectDrawingWidget() {
                                 m_drawingSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction, m_drawingBreakAction,
                                 m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
                                 m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
-                                m_drawingWeldAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
+                                m_drawingWeldAction, m_drawingRevisionMarkAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -647,6 +665,9 @@ void MainWindow::buildDrawingTab() {
                                      tr("A weld's symbol on a reference line with an arrow to the joint: its kind, size and "
                                         "length on each side, all round, on site and the process (ISO 2553, AWS A2.4)"));
     m_drawingWeldAction->setCheckable(true);
+    m_drawingRevisionMarkAction = makeAction("drawing-revision-mark", "revision-mark", tr("Revision Mark"),
+                                             tr("The letter of a revision in a triangle, with a leader to where the drawing was changed"));
+    m_drawingRevisionMarkAction->setCheckable(true);
     QAction* autoBalloons = makeAction("drawing-auto-balloons", "auto-balloons", tr("Auto Balloons"),
                                        tr("A balloon on every part of the chosen assembly view that has none yet, "
                                           "in rows and columns round the view"));
@@ -681,6 +702,7 @@ void MainWindow::buildDrawingTab() {
         commitDrawing(std::move(drawing), tr("Auto balloons"));
     });
     group(m_drawingNoteAction, {m_drawingSurfaceAction, m_drawingGeometricAction, m_drawingDatumAction, m_drawingWeldAction,
+                                m_drawingRevisionMarkAction,
                                 m_drawingBalloonAction,
                                 autoBalloons,
                                 m_drawingHoleTableAction});
@@ -707,6 +729,7 @@ void MainWindow::buildDrawingTab() {
         {m_drawingGeometricAction, DrawingWidget::Tool::Geometric},
         {m_drawingDatumAction, DrawingWidget::Tool::Datum},
         {m_drawingWeldAction, DrawingWidget::Tool::Weld},
+        {m_drawingRevisionMarkAction, DrawingWidget::Tool::RevisionMark},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
@@ -779,7 +802,7 @@ void MainWindow::buildDrawingTab() {
     m_drawingActions = {standard, arrange, autoBalloons, autoOrdinate, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
-                        m_drawingDatumAction, m_drawingWeldAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
@@ -1820,6 +1843,70 @@ void MainWindow::drawingProperties() {
                   tr("Title block"));
         });
     }
+    // The revision table: a row a revision, edited in place.
+    m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Revisions")), parent));
+    auto* revisions = new QTableWidget(static_cast<int>(sheet.revisions.size()), 4, parent);
+    revisions->setObjectName(QStringLiteral("revisionTable"));
+    revisions->setHorizontalHeaderLabels({tr("Rev."), tr("Description"), tr("Date"), tr("Approved")});
+    revisions->verticalHeader()->setVisible(false);
+    revisions->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    revisions->setColumnWidth(0, 40);
+    revisions->setMinimumHeight(110);
+    for (std::size_t i = 0; i < sheet.revisions.size(); ++i) {
+        const auto& r = sheet.revisions[i];
+        int column = 0;
+        for (const std::string* value : {&r.letter, &r.description, &r.date, &r.by}) {
+            revisions->setItem(static_cast<int>(i), column++, new QTableWidgetItem(QString::fromStdString(*value)));
+        }
+    }
+    m_properties->addRow(revisions);
+    connect(revisions, &QTableWidget::itemChanged, this, [onSheet, later](QTableWidgetItem* item) {
+        const int row = item->row(), column = item->column();
+        const std::string text = item->text().trimmed().toStdString();
+        later(onSheet([row, column, text](Sheet& each) {
+                  if (row < 0 || row >= static_cast<int>(each.revisions.size())) {
+                      return;
+                  }
+                  auto& r = each.revisions[static_cast<std::size_t>(row)];
+                  std::string* fields[] = {&r.letter, &r.description, &r.date, &r.by};
+                  *fields[column] = text;
+              }),
+              tr("Revision"));
+    });
+    auto* revisionButtons = new QWidget(parent);
+    auto* revisionLine = new QHBoxLayout(revisionButtons);
+    revisionLine->setContentsMargins(0, 0, 0, 0);
+    auto* addRevision = new QPushButton(tr("Add Revision"), revisionButtons);
+    auto* removeRevision = new QPushButton(tr("Remove"), revisionButtons);
+    revisionLine->addWidget(addRevision);
+    revisionLine->addWidget(removeRevision);
+    m_properties->addRow(revisionButtons);
+    connect(addRevision, &QPushButton::clicked, this, [this, onSheet, later] {
+        bool ok = false;
+        const QString what = QInputDialog::getText(this, tr("Add Revision"), tr("What was changed:"), QLineEdit::Normal, QString(), &ok);
+        if (!ok || what.trimmed().isEmpty()) {
+            return;
+        }
+        const std::string description = what.trimmed().toStdString();
+        const std::string date = QDate::currentDate().toString(Qt::ISODate).toStdString();
+        const std::string by = m_settings.drawingAuthor.toStdString();
+        later(onSheet([description, date, by](Sheet& each) {
+                  each.revisions.push_back({ctrl3d::core::nextRevisionLetter(each), description, date, by});
+              }),
+              tr("Add revision"));
+    });
+    connect(removeRevision, &QPushButton::clicked, this, [revisions, onSheet, later] {
+        const int row = revisions->currentRow();
+        if (row < 0) {
+            return;
+        }
+        later(onSheet([row](Sheet& each) {
+                  if (row < static_cast<int>(each.revisions.size())) {
+                      each.revisions.erase(each.revisions.begin() + row);
+                  }
+              }),
+              tr("Remove revision"));
+    });
 }
 
 void MainWindow::editTitleBlock() {
@@ -2088,6 +2175,7 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::Geometric: kind = tr("Geometric tolerance"); break;
         case AnnotationKind::Datum: kind = tr("Datum"); break;
         case AnnotationKind::Weld: kind = tr("Welding symbol"); break;
+        case AnnotationKind::RevisionMark: kind = tr("Revision mark"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -2153,6 +2241,9 @@ void MainWindow::annotationProperties() {
                       tr("Welding symbol"));
             }
         });
+    } else if (annotation->kind == AnnotationKind::RevisionMark) {
+        lineField(tr("Revision:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; }, kind,
+                  QStringLiteral("A"), "annotationText");
     } else if (annotation->kind == AnnotationKind::Datum) {
         lineField(tr("Letter:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; }, kind,
                   QStringLiteral("A"), "annotationText");
