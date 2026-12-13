@@ -470,7 +470,7 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
     if (m_preview) {
         paintSheet(painter, previewOf(*m_preview), m_zoom, m_origin, 0, {}, {}, 0, -1);
     }
-    if (m_tool == Tool::BrokenOut && !m_outline.empty()) {
+    if ((m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && !m_outline.empty()) {
         painter.setPen(QPen(QColor(40, 120, 220), 1.5, Qt::DashLine));
         QPolygonF line;
         for (const QPointF& p : m_outline) {
@@ -674,7 +674,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         finishSteps();
         return;
     }
-    if (m_tool == Tool::BrokenOut && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)) {
+    if ((m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)) {
         const Point2 paper = toPaper(event->position());
         if (event->button() == Qt::RightButton) {
             if (!m_outline.empty()) {
@@ -1077,7 +1077,7 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_tool == Tool::BrokenOut) {
+    if (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) {
         m_shapeMouse = QPointF(paper.x, paper.y);
         if (!m_outline.empty()) {
             update();
@@ -1263,16 +1263,21 @@ void DrawingWidget::finishOutline() {
         outline.push_back(frame->second.fromPaper(p.x(), p.y()));
     }
     const ViewId view = m_outlineView;
+    const bool crop = m_tool == Tool::CropView;
     m_outline.clear();
     m_outlineView = 0;
     setTool(Tool::None);
     emit toolFinished();
-    emit brokenOutRequested(view, std::move(outline));
+    if (crop) {
+        emit cropRequested(view, std::move(outline));
+    } else {
+        emit brokenOutRequested(view, std::move(outline));
+    }
     update();
 }
 
 void DrawingWidget::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton && m_tool == Tool::BrokenOut && m_outline.size() >= 3) {
+    if (event->button() == Qt::LeftButton && (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && m_outline.size() >= 3) {
         finishOutline();
         return;
     }
@@ -1323,11 +1328,12 @@ void DrawingWidget::keyPressEvent(QKeyEvent* event) {
         finishSteps();
         return;
     }
-    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_tool == Tool::BrokenOut && !m_outline.empty()) {
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) &&
+        !m_outline.empty()) {
         finishOutline();
         return;
     }
-    if (event->key() == Qt::Key_Escape && m_tool == Tool::BrokenOut && !m_outline.empty()) {
+    if (event->key() == Qt::Key_Escape && (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && !m_outline.empty()) {
         m_outline.clear();
         m_outlineView = 0;
         update();
@@ -1427,6 +1433,7 @@ void DrawingWidget::setTool(Tool tool) {
                       ? tr("Click the first point (the base); right-click or Enter when all are in. Esc ends.")
                   : tool == Tool::Detail ? tr("Click the middle of the circle around the detail.")
                   : tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                  : tool == Tool::CropView ? tr("Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.")
                   : tool == Tool::CentreLine ? tr("Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.")
                   : tool == Tool::HideCentre ? tr("Click centre marks and centre lines to take them away. Esc ends.")
                   : tool == Tool::BrokenOut ? tr("Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.")

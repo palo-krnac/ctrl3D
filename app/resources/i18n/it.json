@@ -1444,5 +1444,10 @@
  "Pick two edges, or two holes or points, for the next centre line.": "Scegli due spigoli o due fori o punti per il prossimo asse.",
  "Show Hidden Centre Marks (%1)": "Mostra segni di centro nascosti (%1)",
  "Show centres": "Mostra segni di centro",
- "Those make no centre line; pick again.": "Così non si ha un asse; scegli di nuovo."
+ "Those make no centre line; pick again.": "Così non si ha un asse; scegli di nuovo.",
+ "Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.": "Fai clic sugli angoli della parte della vista da tenere; il primo angolo, il clic destro o Invio la chiudono. Esc termina.",
+ "Crop View": "Ritaglia vista",
+ "Crop view": "Ritaglia vista",
+ "Keep only the part of a view inside an outline you draw": "Tiene solo la parte di una vista dentro un contorno disegnato",
+ "Remove Crop": "Rimuovi ritaglio"
 }

@@ -1444,5 +1444,10 @@
  "Pick two edges, or two holes or points, for the next centre line.": "Válassz két élt vagy két furatot vagy pontot a következő tengelyvonalhoz.",
  "Show Hidden Centre Marks (%1)": "Rejtett középjelek mutatása (%1)",
  "Show centres": "Középjelek mutatása",
- "Those make no centre line; pick again.": "Ebből nem lesz tengelyvonal; válassz újra."
+ "Those make no centre line; pick again.": "Ebből nem lesz tengelyvonal; válassz újra.",
+ "Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.": "Kattints a nézet megtartandó részének sarkaira; az első sarok, a jobb gomb vagy az Enter lezárja. Esc befejezi.",
+ "Crop View": "Nézet vágása",
+ "Crop view": "Nézet vágása",
+ "Keep only the part of a view inside an outline you draw": "Csak a rajzolt körvonalon belüli nézetrész marad",
+ "Remove Crop": "Vágás megszüntetése"
 }

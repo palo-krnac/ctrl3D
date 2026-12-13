@@ -1444,5 +1444,10 @@
  "Pick two edges, or two holes or points, for the next centre line.": "Wybierz dwie krawędzie lub dwa otwory albo punkty dla następnej osi.",
  "Show Hidden Centre Marks (%1)": "Pokaż ukryte znaczniki środka (%1)",
  "Show centres": "Pokaż znaczniki środka",
- "Those make no centre line; pick again.": "Z tego nie powstanie oś; wybierz ponownie."
+ "Those make no centre line; pick again.": "Z tego nie powstanie oś; wybierz ponownie.",
+ "Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.": "Klikaj narożniki części widoku do zachowania; pierwszy narożnik, prawy przycisk lub Enter ją zamyka. Esc kończy.",
+ "Crop View": "Przytnij widok",
+ "Crop view": "Przytnij widok",
+ "Keep only the part of a view inside an outline you draw": "Zachowuje tylko część widoku wewnątrz narysowanego obrysu",
+ "Remove Crop": "Usuń przycięcie"
 }

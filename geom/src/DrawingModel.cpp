@@ -923,6 +923,64 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             picture.views[view.id] = {middle.x - 15.0, middle.y - 10.0, middle.x + 15.0, middle.y + 10.0};
             continue;
         }
+        if (view.crop.size() >= 3) {
+            // A crop: the edges and axes inside its outline, the frame as the whole view's.
+            ProjectedView shown;
+            shown.box = seen->box;
+            shown.fromMesh = seen->fromMesh;
+            const auto inside = [&](const std::array<double, 2>& p) {
+                bool in = false;
+                const auto& o = view.crop;
+                for (std::size_t i = 0, j = o.size() - 1; i < o.size(); j = i++) {
+                    if ((o[i].y > p[1]) != (o[j].y > p[1]) && p[0] < (o[j].x - o[i].x) * (p[1] - o[i].y) / (o[j].y - o[i].y) + o[i].x) {
+                        in = !in;
+                    }
+                }
+                return in;
+            };
+            for (const ProjectedEdge& edge : seen->edges) {
+                bool all = !edge.points.empty();
+                for (const auto& p : edge.points) {
+                    all = all && inside(p);
+                }
+                if (all) {
+                    shown.edges.push_back(edge);
+                    continue;
+                }
+                ProjectedEdge piece;
+                piece.kind = edge.kind;
+                piece.thin = edge.thin;
+                const auto flush = [&] {
+                    if (piece.points.size() >= 2) {
+                        shown.edges.push_back(piece);
+                    }
+                    piece.points.clear();
+                };
+                for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
+                    for (const auto& part : clipToPolygon(edge.points[i], edge.points[i + 1], view.crop)) {
+                        if (!piece.points.empty() && std::hypot(piece.points.back()[0] - part[0][0], piece.points.back()[1] - part[0][1]) > 1e-9) {
+                            flush();
+                        }
+                        if (piece.points.empty()) {
+                            piece.points.push_back(part[0]);
+                        }
+                        piece.points.push_back(part[1]);
+                    }
+                }
+                flush();
+            }
+            for (const ProjectedView::Axis& axis : seen->axes) {
+                const auto parts = clipToPolygon(axis.a, axis.b, view.crop);
+                if (!parts.empty()) {
+                    ProjectedView::Axis kept = axis;
+                    kept.a = parts.front()[0];
+                    kept.b = parts.back()[1];
+                    shown.axes.push_back(kept);
+                }
+            }
+            broken.push_back(std::move(shown));
+            seen = &broken.back();
+        }
         ViewFrame frame{(seen->box[0] + seen->box[2]) / 2.0, (seen->box[1] + seen->box[3]) / 2.0, scale, middle};
         if (!view.breaks.empty()) {
             // The stretches left out: in order, inside the view, not over each other.
@@ -1305,6 +1363,13 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 const std::array<double, 2> ring{view.detailCentre.x, view.detailCentre.y};
                 const double reach = view.detailRadius;
                 const auto thin = [&](std::array<double, 2> a, std::array<double, 2> b, Pen pen) {
+                    if (view.crop.size() >= 3) {
+                        for (const auto& piece : clipToPolygon(a, b, view.crop)) {
+                            const auto pa = place(piece[0]), pb = place(piece[1]);
+                            add(line(pa[0], pa[1], pb[0], pb[1], pen), "THREAD");
+                        }
+                        return;
+                    }
                     if (detail) {
                         // Clipped to the circle.
                         const double dx = b[0] - a[0], dy = b[1] - a[1];
@@ -1341,6 +1406,9 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                             continue;  // cut away
                         }
                         if (detail && std::hypot(at[0] - ring[0], at[1] - ring[1]) + (mark.internal ? crest : root) > reach) {
+                            continue;
+                        }
+                        if (view.crop.size() >= 3 && clipToPolygon(at, {at[0] + 1e-6, at[1]}, view.crop).empty()) {
                             continue;
                         }
                         Item arc;

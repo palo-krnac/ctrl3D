@@ -1444,5 +1444,10 @@
  "Pick two edges, or two holes or points, for the next centre line.": "Vyber dvě hrany nebo dvě díry či body pro další osu.",
  "Show Hidden Centre Marks (%1)": "Ukázat skryté středové značky (%1)",
  "Show centres": "Ukázat středové značky",
- "Those make no centre line; pick again.": "Z toho osa nevznikne; vyber znovu."
+ "Those make no centre line; pick again.": "Z toho osa nevznikne; vyber znovu.",
+ "Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.": "Klikej na rohy části pohledu, která má zůstat; první roh, pravé tlačítko nebo Enter ji uzavře. Esc ukončí.",
+ "Crop View": "Oříznout pohled",
+ "Crop view": "Oříznout pohled",
+ "Keep only the part of a view inside an outline you draw": "Ponechá jen část pohledu uvnitř nakresleného obrysu",
+ "Remove Crop": "Zrušit oříznutí"
 }

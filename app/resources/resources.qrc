@@ -18,6 +18,7 @@
     <file alias="broken-out-section.svg">icons/broken-out-section.svg</file>
     <file alias="centre-line.svg">icons/centre-line.svg</file>
     <file alias="hide-centre.svg">icons/hide-centre.svg</file>
+    <file alias="crop-view.svg">icons/crop-view.svg</file>
     <file alias="detail-view.svg">icons/detail-view.svg</file>
     <file alias="nesting.svg">icons/nesting.svg</file>
     <file alias="surface-finish.svg">icons/surface-finish.svg</file>

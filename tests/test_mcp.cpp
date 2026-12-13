@@ -2987,3 +2987,35 @@ TEST_CASE("centre lines by hand, centre marks taken away and brought back, throu
     call(server, "show_centres", {{"view", top}});
     CHECK(centreItems(server, "ctrl3d_centres_3.dxf") == before + 1);
 }
+
+TEST_CASE("cropped views through the server") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                                                   {"circles", {{25, 30, 5}, {75, 30, 5}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 20.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_crop.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    int top = 0;
+    std::size_t index = 0;
+    for (std::size_t i = 0; i < drawing["sheets"][0]["views"].size(); ++i) {
+        if (drawing["sheets"][0]["views"][i]["orientation"] == "top") {
+            top = drawing["sheets"][0]["views"][i]["id"].get<int>();
+            index = i;
+        }
+    }
+    const json whole = drawing["sheets"][0]["views"][index]["box"];
+    const std::size_t lines = drawing["sheets"][0]["lines"].get<std::size_t>();
+    // The left half: the right hole and its mark go, the view stays where it was.
+    const json cropped = call(server, "crop_view", {{"view", top}, {"outline", {{-5, -5}, {50, -5}, {50, 65}, {-5, 65}}}});
+    CHECK(cropped["sheets"][0]["views"][index]["cropped"].get<bool>());
+    CHECK(cropped["sheets"][0]["lines"].get<std::size_t>() < lines);
+    CHECK(cropped["sheets"][0]["views"][index]["box"] == whole);
+    CHECK(rpc(server, "tools/call", {{"name", "crop_view"}, {"arguments", {{"view", top}, {"outline", {{0, 0}, {1, 1}}}}}}).contains("error"));
+    const json back = call(server, "crop_view", {{"view", top}, {"remove", true}});
+    CHECK_FALSE(back["sheets"][0]["views"][index]["cropped"].get<bool>());
+    CHECK(back["sheets"][0]["lines"].get<std::size_t>() == lines);
+}
