@@ -251,7 +251,21 @@ enum class AnnotationKind {
     // side, ripples 'upper' wide (model mm) along the path points[...], on its left or, with
     // 'flip', its right; seen cut ('weldSection'), the closed outline points[...] filled black.
     WeldBead,
+    // Drawn by hand on the sheet (view 0: in paper mm, else in the view's plane, moving with
+    // it): a line or a polyline through points[...] ('closed' back to the first), a rectangle
+    // with corners points[0..1], a circle ('centre', 'radius'), an arc from 'upper' to 'lower'
+    // degrees counter-clockwise, or text at 'place' ('text', 'radius' its height, 0: the
+    // sheet's; 'framed' in a box).
+    Sketch,
 };
+// What a sketch on the sheet is.
+enum class SketchShape { Line, Polyline, Rectangle, Circle, Arc, Text };
+const char* toString(SketchShape shape);
+std::optional<SketchShape> sketchShapeFrom(const std::string& name);
+// The line it is drawn in (ISO 128-2): wide, narrow, dashed, chain, double chain.
+enum class PaperLine { Visible, Thin, Hidden, Centre, Phantom };
+const char* toString(PaperLine line);
+std::optional<PaperLine> paperLineFrom(const std::string& name);
 // The kinds of weld a welding symbol shows (ISO 2553 basic symbols).
 enum class WeldKind { None, Fillet, SquareButt, V, Bevel, Y, BevelY, U, J, Plug, Spot, Seam };
 enum class WeldContour { None, Flat, Convex, Concave };
@@ -338,6 +352,10 @@ struct Annotation {
     std::vector<std::string> datums;
     // A weld bead's: seen cut (a filled outline) instead of from the side; on the other side of its path.
     bool weldSection = false, flip = false;
+    // A sketch's.
+    SketchShape shape = SketchShape::Line;
+    PaperLine line = PaperLine::Visible;
+    bool closed = false, framed = false;
     // A welding symbol's: the arrow side and the other side, welded all round, welded on site.
     WeldSide weldArrow, weldOther;
     bool allAround = false, fieldWeld = false;
@@ -535,6 +553,8 @@ struct Drawing {
     DrawingView* findView(ViewId id);
     // Which sheet holds a view.
     std::optional<std::size_t> sheetOf(ViewId id) const;
+    // The sheet an annotation is on (also one on the sheet itself, of view 0).
+    std::optional<std::size_t> sheetOfAnnotation(AnnotationId id) const;
     // The scale a view is drawn at.
     double viewScale(const DrawingView& view) const;
     // Where a view's middle lies: a projected one in line with its parent.

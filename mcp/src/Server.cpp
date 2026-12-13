@@ -3004,6 +3004,11 @@ struct Server::Impl {
                 if (annotation.tolerance != core::ToleranceKind::None) {
                     item["tolerance"] = core::toString(annotation.tolerance);
                 }
+                if (annotation.kind == core::AnnotationKind::Sketch) {
+                    item["text"] = annotation.text;
+                    item["shape"] = core::toString(annotation.shape);
+                    item["line"] = core::toString(annotation.line);
+                }
                 if (annotation.tolerance == core::ToleranceKind::Fit) {
                     item["fit"] = annotation.fit;
                     item["fitDisplay"] = core::toString(annotation.fitDisplay);
@@ -3061,6 +3066,9 @@ struct Server::Impl {
     }
 
     geom::ViewFrame viewFrame(const core::Drawing& drawing, core::ViewId id) {
+        if (id == 0) {
+            return {};  // the sheet itself: paper mm
+        }
         const auto sheet = drawing.sheetOf(id);
         if (!sheet) {
             throw ParamError("there is no view " + std::to_string(id));
@@ -4305,6 +4313,122 @@ struct Server::Impl {
                     drawing.sheets[*sheet].annotations.push_back(line);
                     json answer = commitDrawing(std::move(drawing), "Centre line");
                     answer["added"] = line.id;
+                    return answer;
+                });
+            add("add_drawing_shape",
+                "Draws by hand on a sheet ('view' 0, the default: in paper mm on the sheet 'sheet') or on a view (in its "
+                "plane, moving with it; 'paper' for paper mm): 'shape' line or polyline through 'points' ('closed' back to "
+                "the first), rectangle with corners 'points' [a, b], circle ('centre', 'radius'), arc ('centre', "
+                "'radius', from 'start' to 'end' degrees counter-clockwise), or text ('text', lines split by \\n, at "
+                "'place', 'height' mm, 'framed' in a box). 'line' visible (wide), thin, hidden, centre or phantom "
+                "(ISO 128-2). With 'id' it changes that one instead. Undoable.",
+                objectSchema({{"id", {{"type", "integer"}}},
+                              {"sheet", {{"type", "integer"}}},
+                              {"view", {{"type", "integer"}}},
+                              {"shape", {{"type", "string"}, {"enum", {"line", "polyline", "rectangle", "circle", "arc", "text"}}}},
+                              {"points", {{"type", "array"}}},
+                              {"centre", {{"type", "array"}}},
+                              {"radius", {{"type", "number"}}},
+                              {"start", {{"type", "number"}}},
+                              {"end", {{"type", "number"}}},
+                              {"text", {{"type", "string"}}},
+                              {"place", {{"type", "array"}}},
+                              {"height", {{"type", "number"}}},
+                              {"framed", {{"type", "boolean"}}},
+                              {"closed", {{"type", "boolean"}}},
+                              {"line", {{"type", "string"}, {"enum", {"visible", "thin", "hidden", "centre", "phantom"}}}},
+                              {"paper", {{"type", "boolean"}}}},
+                             {}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Annotation shape;
+                    std::size_t sheet = 0;
+                    const bool changing = args.contains("id");
+                    if (changing) {
+                        const core::Annotation* found = drawing.findAnnotation(args["id"].get<int>());
+                        if (found == nullptr || found->kind != core::AnnotationKind::Sketch) {
+                            throw ParamError("there is no drawn shape " + std::to_string(args["id"].get<int>()));
+                        }
+                        shape = *found;
+                        sheet = *drawing.sheetOfAnnotation(shape.id);
+                    } else {
+                        shape.kind = core::AnnotationKind::Sketch;
+                        shape.view = args.value("view", 0);
+                        if (shape.view != 0) {
+                            const auto on = drawing.sheetOf(shape.view);
+                            if (!on) {
+                                throw ParamError("there is no view " + std::to_string(shape.view));
+                            }
+                            sheet = *on;
+                        } else {
+                            sheet = sheetIndex(args, drawing);
+                        }
+                        const auto kind = core::sketchShapeFrom(args.value("shape", std::string()));
+                        if (!kind) {
+                            throw ParamError("'shape' is line, polyline, rectangle, circle, arc or text");
+                        }
+                        shape.shape = *kind;
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, shape.view);
+                    const bool paper = args.value("paper", false);
+                    if (args.contains("points")) {
+                        if (!args["points"].is_array()) {
+                            throw ParamError("'points' is a list of [x, y]");
+                        }
+                        shape.points.clear();
+                        for (const json& p : args["points"]) {
+                            shape.points.push_back(annotationPoint(p, frame, paper, "points"));
+                        }
+                    }
+                    if (args.contains("centre")) shape.centre = annotationPoint(args["centre"], frame, paper, "centre");
+                    if (args.contains("place")) shape.place = annotationPoint(args["place"], frame, paper, "place");
+                    if (args.contains("radius")) shape.radius = args["radius"].get<double>() / (paper ? frame.scale : 1.0);
+                    if (args.contains("height")) shape.radius = args["height"].get<double>();
+                    if (args.contains("start")) shape.upper = args["start"].get<double>();
+                    if (args.contains("end")) shape.lower = args["end"].get<double>();
+                    if (args.contains("text")) shape.text = args["text"].get<std::string>();
+                    if (args.contains("framed")) shape.framed = args["framed"].get<bool>();
+                    if (args.contains("closed")) shape.closed = args["closed"].get<bool>();
+                    if (args.contains("line")) {
+                        const auto line = core::paperLineFrom(args["line"].get<std::string>());
+                        if (!line) {
+                            throw ParamError("'line' is visible, thin, hidden, centre or phantom");
+                        }
+                        shape.line = *line;
+                    }
+                    switch (shape.shape) {
+                        case core::SketchShape::Line:
+                        case core::SketchShape::Polyline:
+                        case core::SketchShape::Rectangle:
+                            if (shape.points.size() < 2) {
+                                throw ParamError("a line, a polyline or a rectangle takes two 'points' or more");
+                            }
+                            if (shape.shape != core::SketchShape::Polyline) {
+                                shape.points.resize(2);
+                            }
+                            shape.place = shape.points.front();
+                            break;
+                        case core::SketchShape::Circle:
+                        case core::SketchShape::Arc:
+                            if (!(shape.radius > 0.0)) {
+                                throw ParamError("a circle or an arc takes a 'radius' above 0");
+                            }
+                            shape.place = shape.centre;
+                            break;
+                        case core::SketchShape::Text:
+                            if (shape.text.empty()) {
+                                throw ParamError("text takes its 'text'");
+                            }
+                            break;
+                    }
+                    if (changing) {
+                        *drawing.findAnnotation(shape.id) = shape;
+                        return commitDrawing(std::move(drawing), "Change shape");
+                    }
+                    shape.id = drawing.nextAnnotationId++;
+                    drawing.sheets[sheet].annotations.push_back(shape);
+                    json answer = commitDrawing(std::move(drawing), "Draw shape");
+                    answer["added"] = shape.id;
                     return answer;
                 });
             add("add_weld_bead",

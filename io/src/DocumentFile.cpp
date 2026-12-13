@@ -204,6 +204,16 @@ json drawingJson(const core::Drawing& drawing) {
                 item["centre"] = json::array({annotation.centre.x, annotation.centre.y});
                 item["radius"] = annotation.radius;
             }
+            if (annotation.kind == core::AnnotationKind::Sketch) {
+                item["shape"] = core::toString(annotation.shape);
+                item["line"] = core::toString(annotation.line);
+                item["centre"] = json::array({annotation.centre.x, annotation.centre.y});
+                item["radius"] = annotation.radius;
+                item["start"] = annotation.upper;
+                item["end"] = annotation.lower;
+                if (annotation.closed) item["closed"] = true;
+                if (annotation.framed) item["framed"] = true;
+            }
             if (!annotation.text.empty()) item["text"] = annotation.text;
             if (!annotation.prefix.empty()) item["prefix"] = annotation.prefix;
             if (!annotation.suffix.empty()) item["suffix"] = annotation.suffix;
@@ -537,6 +547,14 @@ core::Drawing drawingFrom(const json& root) {
             annotation.fit = entry.value("fit", std::string());
             annotation.fitDisplay = core::fitDisplayFrom(entry.value("fitDisplay", std::string("code"))).value_or(core::FitDisplay::Code);
             annotation.decimals = entry.value("decimals", -1);
+            if (annotation.kind == core::AnnotationKind::Sketch) {
+                annotation.shape = core::sketchShapeFrom(entry.value("shape", std::string("line"))).value_or(core::SketchShape::Line);
+                annotation.line = core::paperLineFrom(entry.value("line", std::string("visible"))).value_or(core::PaperLine::Visible);
+                annotation.upper = entry.value("start", 0.0);
+                annotation.lower = entry.value("end", 0.0);
+                annotation.closed = entry.value("closed", false);
+                annotation.framed = entry.value("framed", false);
+            }
             if (annotation.kind == core::AnnotationKind::WeldBead) {
                 annotation.upper = entry.value("width", 4.0);
                 annotation.weldSection = entry.value("section", false);
@@ -600,7 +618,9 @@ core::Drawing drawingFrom(const json& root) {
                 throw FormatError("two annotations share an id");
             }
             const core::DrawingView* view = drawing.findView(annotation.view);
-            if (view == nullptr || drawing.sheetOf(annotation.view) != std::optional<std::size_t>(&sheet - drawing.sheets.data())) {
+            if (annotation.view == 0) {
+                // On the sheet itself.
+            } else if (view == nullptr || drawing.sheetOf(annotation.view) != std::optional<std::size_t>(&sheet - drawing.sheets.data())) {
                 throw FormatError("an annotation is in a view that is not on its sheet");
             }
             highestAnnotation = std::max(highestAnnotation, annotation.id);
