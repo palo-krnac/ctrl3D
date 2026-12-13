@@ -10,6 +10,8 @@ qt_add_executable(ctrl3d
   src/DrawingWidget.cpp
   src/NestDialog.h
   src/NestDialog.cpp
+  src/TitleBlockDialog.h
+  src/TitleBlockDialog.cpp
   src/Viewport.h
   src/Viewport.cpp
   src/Theme.h

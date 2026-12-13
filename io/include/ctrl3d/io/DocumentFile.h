@@ -22,4 +22,9 @@ bool fromJson(const std::string& text, core::Document& document, std::string& er
 bool save(const core::Document& document, const std::string& path, std::string& error);
 bool load(const std::string& path, core::Document& document, std::string& error);
 
+// A title block layout (a template of one's own) as JSON text, and back; false and a reason
+// in 'error' when the text is not one.
+std::string titleLayoutToJson(const core::TitleLayout& layout);
+bool titleLayoutFromJson(const std::string& text, core::TitleLayout& layout, std::string& error);
+
 }  // namespace ctrl3d::io

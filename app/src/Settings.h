@@ -48,6 +48,8 @@ struct Settings {
     QString drawingCompany;
     QString drawingAuthor;
     QString drawingTolerance;
+    // The title block layout new drawings get (JSON of a template); empty: the standard's.
+    QString drawingTitleLayout;
     // One's own over the standard's in new drawings: 0 keeps the standard's.
     double drawingLineThick = 0.0, drawingLineThin = 0.0, drawingTextHeight = 0.0;
     int drawingDecimal = 0;  // 1 comma, 2 point

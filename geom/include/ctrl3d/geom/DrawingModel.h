@@ -18,7 +18,7 @@
 namespace ctrl3d::geom {
 
 struct DrawingItem {
-    enum class Kind { Line, Polyline, Arc, Circle, Text };
+    enum class Kind { Line, Polyline, Arc, Circle, Text, Image };
     // What the item is drawn with; its width and dashes come from the sheet's standard.
     enum class Pen { Visible, Thin, Hidden, Centre, Frame, Text };
     Kind kind = Kind::Line;
@@ -40,6 +40,10 @@ struct DrawingItem {
     bool filled = false;
     // The dimension or note the item draws (0: none).
     core::AnnotationId annotation = 0;
+    // Image: its lower left and upper right corners in 'points', the PNG (base64) in 'text', its
+    // pixels as RGB rows (base64) in 'image' for PDF, and their number across and down.
+    std::string image;
+    std::array<int, 2> pixels{0, 0};
 };
 
 // Where a view's own plane (model mm) lies on the paper: paper = middle + (p - (cx, cy)) * scale.
