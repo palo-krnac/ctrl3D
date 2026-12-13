@@ -807,7 +807,10 @@ void MainWindow::buildDrawingTab() {
                                     tr("The dimensions the part was modelled with, in the chosen view: those of the "
                                        "sketches seen square on and the depths of extrusions seen from the side"));
     connect(fromModel, &QAction::triggered, this, &MainWindow::modelDimensions);
-    group(automatic, {fromModel});
+    QAction* check = makeAction("drawing-check", "list-check", tr("Check Drawing..."),
+                                tr("After the model changed: the dimensions that lost their edges, put back on the nearest ones"));
+    connect(check, &QAction::triggered, this, &MainWindow::checkDrawing);
+    group(automatic, {fromModel, check});
     m_drawingNoteAction = makeAction("drawing-note", "note", tr("Note"),
                                      tr("Text with a leader pointing at an edge, a circle or a corner"));
     m_drawingNoteAction->setCheckable(true);
@@ -1103,6 +1106,10 @@ void MainWindow::refreshDrawing() {
     m_drawingWidget->setSelectedAnnotation(m_drawingAnnotation);
     if (!picture.warnings.empty()) {
         statusBar()->showMessage(QString::fromStdString(picture.warnings.front()), 8000);
+    } else if (!picture.lost.empty()) {
+        statusBar()->showMessage(tr("%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back",
+                                    nullptr, static_cast<int>(picture.lost.size())),
+                                 10000);
     }
 }
 
@@ -1236,6 +1243,7 @@ void MainWindow::drawingTreeSelectionChanged() {
 // Changing
 
 void MainWindow::commitDrawing(Drawing drawing, const QString& name) {
+    m_drawingBuilder->anchorAnnotations(drawing);
     execute(std::make_unique<ctrl3d::core::SetDrawingCommand>(std::move(drawing), name.toStdString()));
 }
 
@@ -3265,30 +3273,7 @@ void MainWindow::annotationProperties() {
             Qt::QueuedConnection);
     };
     const auto standard = drawing.sheets[drawing.sheetOfAnnotation(annotation->id).value_or(0)].numbers();
-    QString kind;
-    switch (annotation->kind) {
-        case AnnotationKind::Horizontal: kind = tr("Horizontal distance"); break;
-        case AnnotationKind::Vertical: kind = tr("Vertical distance"); break;
-        case AnnotationKind::Aligned: kind = tr("Distance"); break;
-        case AnnotationKind::Angle: kind = tr("Angle"); break;
-        case AnnotationKind::Radius: kind = tr("Radius"); break;
-        case AnnotationKind::Diameter: kind = tr("Diameter"); break;
-        case AnnotationKind::Note: kind = tr("Note"); break;
-        case AnnotationKind::Surface: kind = tr("Surface finish"); break;
-        case AnnotationKind::Balloon: kind = tr("Balloon"); break;
-        case AnnotationKind::HoleTable: kind = tr("Hole table"); break;
-        case AnnotationKind::OrdinateHorizontal:
-        case AnnotationKind::OrdinateVertical: kind = tr("Ordinate dimensions"); break;
-        case AnnotationKind::Geometric: kind = tr("Geometric tolerance"); break;
-        case AnnotationKind::Datum: kind = tr("Datum"); break;
-        case AnnotationKind::Weld: kind = tr("Welding symbol"); break;
-        case AnnotationKind::RevisionMark: kind = tr("Revision mark"); break;
-        case AnnotationKind::Chamfer: kind = tr("Chamfer"); break;
-        case AnnotationKind::CentreLine: kind = tr("Centre line"); break;
-        case AnnotationKind::WeldBead: kind = annotation->weldSection ? tr("Weld seen cut") : tr("Weld bead"); break;
-        case AnnotationKind::Sketch: kind = sketchName(annotation->shape); break;
-        case AnnotationKind::Underlay: kind = tr("DXF/DWG drawing"); break;
-    }
+    const QString kind = annotationName(*annotation);
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
                                const QString& placeholder = QString(), const char* objectName = nullptr) {
@@ -3846,6 +3831,110 @@ void MainWindow::annotationProperties() {
     connect(remove, &QPushButton::clicked, this, [this, id] {
         QMetaObject::invokeMethod(this, [this, id] { removeAnnotation(id); }, Qt::QueuedConnection);
     });
+}
+
+QString MainWindow::annotationName(const ctrl3d::core::Annotation& a) const {
+    using ctrl3d::core::AnnotationKind;
+    QString kind;
+    switch (a.kind) {
+        case AnnotationKind::Horizontal: kind = tr("Horizontal distance"); break;
+        case AnnotationKind::Vertical: kind = tr("Vertical distance"); break;
+        case AnnotationKind::Aligned: kind = tr("Distance"); break;
+        case AnnotationKind::Angle: kind = tr("Angle"); break;
+        case AnnotationKind::Radius: kind = tr("Radius"); break;
+        case AnnotationKind::Diameter: kind = tr("Diameter"); break;
+        case AnnotationKind::Note: kind = tr("Note"); break;
+        case AnnotationKind::Surface: kind = tr("Surface finish"); break;
+        case AnnotationKind::Balloon: kind = tr("Balloon"); break;
+        case AnnotationKind::HoleTable: kind = tr("Hole table"); break;
+        case AnnotationKind::OrdinateHorizontal:
+        case AnnotationKind::OrdinateVertical: kind = tr("Ordinate dimensions"); break;
+        case AnnotationKind::Geometric: kind = tr("Geometric tolerance"); break;
+        case AnnotationKind::Datum: kind = tr("Datum"); break;
+        case AnnotationKind::Weld: kind = tr("Welding symbol"); break;
+        case AnnotationKind::RevisionMark: kind = tr("Revision mark"); break;
+        case AnnotationKind::Chamfer: kind = tr("Chamfer"); break;
+        case AnnotationKind::CentreLine: kind = tr("Centre line"); break;
+        case AnnotationKind::WeldBead: kind = a.weldSection ? tr("Weld seen cut") : tr("Weld bead"); break;
+        case AnnotationKind::Sketch: kind = sketchName(a.shape); break;
+        case AnnotationKind::Underlay: kind = tr("DXF/DWG drawing"); break;
+    }
+    return kind;
+}
+
+void MainWindow::checkDrawing() {
+    if (!isDrawing()) {
+        return;
+    }
+    const Drawing& drawing = m_document.drawing();
+    const std::size_t sheet = static_cast<std::size_t>(std::clamp(m_sheet, 0, static_cast<int>(drawing.sheets.size()) - 1));
+    const std::vector<ctrl3d::geom::LostAnnotation> lost = m_drawingBuilder->lostAnnotations(drawing, sheet);
+    if (lost.empty()) {
+        QMessageBox::information(this, tr("Check Drawing"), tr("Every dimension of this sheet lies on its edges."));
+        return;
+    }
+    const auto standard = drawing.sheets[sheet].numbers();
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Check Drawing"));
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(tr("These dimensions no longer lie on the edges of their view: the model changed. "
+                                    "Put them back on the nearest corners and circles, or remove them."),
+                                 &dialog));
+    auto* table = new QTableWidget(static_cast<int>(lost.size()), 4, &dialog);
+    table->setHorizontalHeaderLabels({tr("Dimension"), tr("Now"), tr("Put back"), tr("Moves by")});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    for (std::size_t i = 0; i < lost.size(); ++i) {
+        const ctrl3d::core::Annotation* a = drawing.findAnnotation(lost[i].id);
+        const int row = static_cast<int>(i);
+        const DrawingView* view = drawing.findView(lost[i].view);
+        table->setItem(row, 0, new QTableWidgetItem(QStringLiteral("%1 · %2").arg(annotationName(*a),
+                                                                              view != nullptr ? QString::fromStdString(view->name) : QString())));
+        table->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(ctrl3d::core::dimensionText(*a, standard))));
+        table->setItem(row, 2, new QTableWidgetItem(lost[i].reattached ? QString::fromStdString(ctrl3d::core::dimensionText(*lost[i].reattached, standard))
+                                                                       : tr("nothing near")));
+        table->setItem(row, 3, new QTableWidgetItem(lost[i].reattached ? QStringLiteral("%1 mm").arg(lost[i].moved, 0, 'f', 2) : QString()));
+    }
+    table->selectAll();
+    layout->addWidget(table);
+    auto* buttons = new QDialogButtonBox(&dialog);
+    QPushButton* reattach = buttons->addButton(tr("Put Back"), QDialogButtonBox::AcceptRole);
+    QPushButton* remove = buttons->addButton(tr("Remove"), QDialogButtonBox::DestructiveRole);
+    buttons->addButton(QDialogButtonBox::Close);
+    layout->addWidget(buttons);
+    int action = 0;
+    connect(reattach, &QPushButton::clicked, &dialog, [&] { action = 1; dialog.accept(); });
+    connect(remove, &QPushButton::clicked, &dialog, [&] { action = 2; dialog.accept(); });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(table, &QTableWidget::cellDoubleClicked, &dialog, [&](int row, int) {
+        m_drawingAnnotation = lost[static_cast<std::size_t>(row)].id;
+        m_drawingWidget->setSelectedAnnotation(m_drawingAnnotation);
+    });
+    dialog.resize(640, 360);
+    if (dialog.exec() != QDialog::Accepted || action == 0) {
+        return;
+    }
+    std::set<int> rows;
+    for (const QModelIndex& index : table->selectionModel()->selectedRows()) {
+        rows.insert(index.row());
+    }
+    Drawing changed = drawing;
+    int done = 0;
+    for (const int row : rows) {
+        const ctrl3d::geom::LostAnnotation& each = lost[static_cast<std::size_t>(row)];
+        if (action == 1 && each.reattached) {
+            *changed.findAnnotation(each.id) = *each.reattached;
+            ++done;
+        } else if (action == 2) {
+            std::erase_if(changed.sheets[sheet].annotations, [&](const ctrl3d::core::Annotation& a) { return a.id == each.id; });
+            ++done;
+        }
+    }
+    if (done > 0) {
+        commitDrawing(std::move(changed), action == 1 ? tr("Put back dimensions") : tr("Remove dimensions"));
+    }
 }
 
 void MainWindow::insertUnderlay() {

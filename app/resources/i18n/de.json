@@ -1631,5 +1631,18 @@
  "Origin Y:": "Ursprung Y:",
  "Read the file again (after it was changed), keeping where it is": "Die Datei neu lesen (nach einer Änderung), die Lage bleibt",
  "Rotation:": "Drehung:",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Das Schriftfeld des Blatts wird nicht gezeichnet: diese Zeichnung (ein Firmenschriftfeld) ersetzt es"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Das Schriftfeld des Blatts wird nicht gezeichnet: diese Zeichnung (ein Firmenschriftfeld) ersetzt es",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Bemaßungen ohne ihre Kanten (Modell geändert): %n – orange dargestellt, Zeichnung prüfen setzt sie zurück",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "Nach einer Modelländerung: Bemaßungen ohne ihre Kanten auf die nächsten zurücksetzen",
+ "Check Drawing": "Zeichnung prüfen",
+ "Check Drawing...": "Zeichnung prüfen...",
+ "Every dimension of this sheet lies on its edges.": "Jede Bemaßung dieses Blatts liegt auf ihren Kanten.",
+ "Moves by": "Verschiebung",
+ "Now": "Jetzt",
+ "Put Back": "Zurücksetzen",
+ "Put back dimensions": "Bemaßungen zurücksetzen",
+ "Put back": "Zurückgesetzt",
+ "Remove dimensions": "Bemaßungen entfernen",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Diese Bemaßungen liegen nicht mehr auf den Kanten ihrer Ansicht: das Modell hat sich geändert. Auf die nächsten Ecken und Kreise zurücksetzen oder entfernen.",
+ "nothing near": "nichts in der Nähe"
 }

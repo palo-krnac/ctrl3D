@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Drawing check after the model changed (Drawing › Check Drawing…): dimensions remember what their points lie on (a corner, an edge, a circle's centre); those that lost it are drawn in amber on the screen and listed with their value now and after, put back on the nearest corners and circles or removed (Výkresy 37).
 - DXF and DWG drawings laid on a sheet (Drawing › Insert DXF/DWG…): lines, arcs, curves, texts and blocks kept in the drawing on their own layers and colours, moved, scaled and turned, made to fit the frame or put into its corner, standing in for the sheet's own title block (a company's), reloaded when the file changes; a DWG through the ODA File Converter or LibreDWG (Výkresy 36).
 - Layers and line styles in drawings: the drawing's layers with colour, line width, shown and printed (a layer not printed stays on the screen only), layers of your own, and colour, line width and layer for each annotation; carried into PDF, SVG, DXF and print (Výkresy 35).
 - Drawing templates (File › Save as Template…, *.ctrl3ddrt): a drawing's sheets - paper, scale, standard, lines, title block with its layout, captions, company, who draws and general tolerances, parts list and fit table settings, and what is drawn on the sheets themselves (text, tables, shapes) - without views, revisions, title, number or date. Chosen in Settings › Drawings › Template, new drawings start from it. MCP: `save_template`, `template` in `new_drawing`.

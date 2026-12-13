@@ -5,7 +5,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <list>
+#include <memory>
 #include <sstream>
 
 #include "ctrl3d/core/Material.h"
@@ -2723,6 +2725,17 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             picture.revisionTable = std::array<double, 4>{x0, y, fx1, fy1};
         }
     }
+    // Dimensions that lost their edges.
+    for (const LostAnnotation& lost : lostAnnotations(drawing, sheetIndex)) {
+        picture.lost.push_back(lost.id);
+    }
+    if (!picture.lost.empty()) {
+        for (Item& item : picture.items) {
+            if (item.annotation != 0 && std::find(picture.lost.begin(), picture.lost.end(), item.annotation) != picture.lost.end()) {
+                item.lost = true;
+            }
+        }
+    }
     // The drawing's layers: their colours and widths for what has none of its own, those not
     // shown taken out, those not printed marked.
     if (!drawing.layers.empty()) {
@@ -3109,6 +3122,311 @@ bool arrangeViews(DrawingBuilder& builder, core::Drawing& drawing, std::size_t s
 const ProjectedView* DrawingBuilder::viewProjection(const core::Drawing& drawing, const core::DrawingView& view) {
     const ProjectedView* seen = seenOf(drawing, view);
     return seen != nullptr && !seen->edges.empty() ? seen : nullptr;
+}
+
+namespace {
+
+// The edges of a view in a grid, to find quickly whether a point lies on one.
+class EdgeGrid {
+public:
+    explicit EdgeGrid(const ProjectedView& seen) : m_seen(seen) {
+        m_x0 = seen.box[0];
+        m_y0 = seen.box[1];
+        const double w = std::max(seen.box[2] - seen.box[0], 1e-6), h = std::max(seen.box[3] - seen.box[1], 1e-6);
+        m_cell = std::max(w, h) / 64.0;
+        m_nx = static_cast<int>(w / m_cell) + 1;
+        m_ny = static_cast<int>(h / m_cell) + 1;
+        m_cells.resize(static_cast<std::size_t>(m_nx * m_ny));
+        for (std::size_t e = 0; e < seen.edges.size(); ++e) {
+            const ProjectedEdge& edge = seen.edges[e];
+            if (edge.round) {
+                add(e, edge.centre[0] - edge.radius, edge.centre[1] - edge.radius, edge.centre[0] + edge.radius,
+                    edge.centre[1] + edge.radius);
+                continue;
+            }
+            for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
+                const auto& a = edge.points[i];
+                const auto& b = edge.points[i + 1];
+                add(e, std::min(a[0], b[0]), std::min(a[1], b[1]), std::max(a[0], b[0]), std::max(a[1], b[1]));
+            }
+        }
+    }
+
+    // Whether the point lies on an edge, within 'tol'.
+    bool onEdge(const core::Point2& p, double tol) const {
+        const int cx = cellX(p.x), cy = cellY(p.y);
+        for (int y = cy - 1; y <= cy + 1; ++y) {
+            for (int x = cx - 1; x <= cx + 1; ++x) {
+                if (x < 0 || y < 0 || x >= m_nx || y >= m_ny) {
+                    continue;
+                }
+                for (const std::size_t e : m_cells[static_cast<std::size_t>(y * m_nx + x)]) {
+                    if (distance(m_seen.edges[e], p) <= tol) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    static double distance(const ProjectedEdge& edge, const core::Point2& p) {
+        if (edge.round) {
+            const double dx = p.x - edge.centre[0], dy = p.y - edge.centre[1];
+            const double off = std::fabs(std::hypot(dx, dy) - edge.radius);
+            if (edge.to - edge.from >= 2.0 * kPi - 1e-6) {
+                return off;
+            }
+            double a = std::atan2(dy, dx);
+            while (a < edge.from - 1e-9) a += 2.0 * kPi;
+            while (a > edge.from + 2.0 * kPi) a -= 2.0 * kPi;
+            if (a <= edge.to + 1e-6) {
+                return off;
+            }
+            double best = std::numeric_limits<double>::max();
+            for (const auto& end : {edge.points.front(), edge.points.back()}) {
+                best = std::min(best, std::hypot(p.x - end[0], p.y - end[1]));
+            }
+            return edge.points.empty() ? off : best;
+        }
+        double best = std::numeric_limits<double>::max();
+        for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
+            const auto& a = edge.points[i];
+            const auto& b = edge.points[i + 1];
+            const double vx = b[0] - a[0], vy = b[1] - a[1], len2 = vx * vx + vy * vy;
+            double t = len2 > 0.0 ? ((p.x - a[0]) * vx + (p.y - a[1]) * vy) / len2 : 0.0;
+            t = std::clamp(t, 0.0, 1.0);
+            best = std::min(best, std::hypot(p.x - (a[0] + t * vx), p.y - (a[1] + t * vy)));
+        }
+        if (edge.points.size() == 1) {
+            best = std::hypot(p.x - edge.points[0][0], p.y - edge.points[0][1]);
+        }
+        return best;
+    }
+    int cellX(double x) const { return static_cast<int>(std::floor((x - m_x0) / m_cell)); }
+    int cellY(double y) const { return static_cast<int>(std::floor((y - m_y0) / m_cell)); }
+    void add(std::size_t edge, double x0, double y0, double x1, double y1) {
+        const int ax = std::clamp(cellX(x0), 0, m_nx - 1), bx = std::clamp(cellX(x1), 0, m_nx - 1);
+        const int ay = std::clamp(cellY(y0), 0, m_ny - 1), by = std::clamp(cellY(y1), 0, m_ny - 1);
+        for (int y = ay; y <= by; ++y) {
+            for (int x = ax; x <= bx; ++x) {
+                auto& cell = m_cells[static_cast<std::size_t>(y * m_nx + x)];
+                if (cell.empty() || cell.back() != edge) {
+                    cell.push_back(edge);
+                }
+            }
+        }
+    }
+
+    const ProjectedView& m_seen;
+    double m_x0 = 0.0, m_y0 = 0.0, m_cell = 1.0;
+    int m_nx = 1, m_ny = 1;
+    std::vector<std::vector<std::size_t>> m_cells;
+};
+
+}  // namespace
+
+namespace {
+
+// What a view shows, to check dimensions against: its edges in a grid, its corners and circles,
+// how near counts as on them and how far a lost point may be put back.
+struct SeenGeometry {
+    const ProjectedView* seen = nullptr;
+    std::unique_ptr<EdgeGrid> grid;
+    ViewGeometry geometry;
+    double tol = 1e-3, reach = 5.0;
+
+    explicit SeenGeometry(const ProjectedView* view) : seen(view) {
+        if (seen == nullptr) {
+            return;
+        }
+        grid = std::make_unique<EdgeGrid>(*seen);
+        geometry = viewGeometry(*seen, true);
+        const double size = std::max(seen->box[2] - seen->box[0], seen->box[3] - seen->box[1]);
+        tol = std::max(1e-3, size * 1e-5) * 2.0;
+        reach = std::max(2.0, size * 0.15);
+    }
+    bool atVertex(const core::Point2& p) const {
+        return std::any_of(geometry.vertices.begin(), geometry.vertices.end(),
+                           [&](const core::Point2& q) { return std::hypot(q.x - p.x, q.y - p.y) <= tol; });
+    }
+    bool atCentre(const core::Point2& p) const {
+        return std::any_of(geometry.circles.begin(), geometry.circles.end(),
+                           [&](const ViewGeometry::Circle& c) { return std::hypot(c.centre.x - p.x, c.centre.y - p.y) <= tol; });
+    }
+    // What a point lies on: 1 a corner, 3 a circle's centre, 2 an edge, 0 nothing.
+    std::uint8_t anchorOf(const core::Point2& p) const {
+        return atVertex(p) ? 1 : atCentre(p) ? 3 : grid->onEdge(p, tol) ? 2 : 0;
+    }
+};
+
+// The dimensions whose points are checked against the edges, and those that sit on a circle.
+bool checkedPoints(const core::Annotation& a) {
+    using K = core::AnnotationKind;
+    return a.view != 0 && (a.kind == K::Horizontal || a.kind == K::Vertical || a.kind == K::Aligned || a.kind == K::Angle ||
+                           a.kind == K::OrdinateHorizontal || a.kind == K::OrdinateVertical || a.kind == K::Chamfer ||
+                           a.kind == K::CentreLine);
+}
+bool checkedCircle(const core::Annotation& a) {
+    return a.view != 0 && (a.kind == core::AnnotationKind::Radius || a.kind == core::AnnotationKind::Diameter);
+}
+
+}  // namespace
+
+void DrawingBuilder::anchorAnnotations(core::Drawing& drawing) {
+    std::map<core::ViewId, std::unique_ptr<SeenGeometry>> views;
+    for (core::Sheet& sheet : drawing.sheets) {
+        for (core::Annotation& a : sheet.annotations) {
+            if (!checkedPoints(a) || a.anchorsHold()) {
+                continue;
+            }
+            auto& seen = views[a.view];
+            if (!seen) {
+                const core::DrawingView* view = drawing.findView(a.view);
+                seen = std::make_unique<SeenGeometry>(view != nullptr ? viewProjection(drawing, *view) : nullptr);
+            }
+            if (seen->seen == nullptr) {
+                continue;
+            }
+            a.anchors.clear();
+            for (const core::Point2& p : a.points) {
+                a.anchors.push_back(seen->anchorOf(p));
+            }
+            a.anchored = a.points;
+        }
+    }
+}
+
+std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing& drawing, std::size_t sheetIndex) {
+    std::vector<LostAnnotation> out;
+    if (sheetIndex >= drawing.sheets.size()) {
+        return out;
+    }
+    const core::Sheet& sheet = drawing.sheets[sheetIndex];
+    std::map<core::ViewId, std::unique_ptr<SeenGeometry>> views;
+    for (const core::Annotation& a : sheet.annotations) {
+        const bool round = checkedCircle(a);
+        if (!checkedPoints(a) && !round) {
+            continue;
+        }
+        auto& slot = views[a.view];
+        if (!slot) {
+            const core::DrawingView* view = drawing.findView(a.view);
+            slot = std::make_unique<SeenGeometry>(view != nullptr ? viewProjection(drawing, *view) : nullptr);
+        }
+        const SeenGeometry* seen = slot.get();
+        if (seen->seen == nullptr) {
+            continue;
+        }
+        const auto nearestCircle = [&](const core::Point2& centre, double radius) -> std::pair<const ViewGeometry::Circle*, double> {
+            const ViewGeometry::Circle* best = nullptr;
+            double score = std::numeric_limits<double>::max();
+            for (const auto& c : seen->geometry.circles) {
+                const double d = std::hypot(c.centre.x - centre.x, c.centre.y - centre.y) + (radius > 0.0 ? std::fabs(c.radius - radius) : 0.0);
+                if (d < score) {
+                    score = d;
+                    best = &c;
+                }
+            }
+            return {best, score};
+        };
+        LostAnnotation lost;
+        lost.id = a.id;
+        lost.view = a.view;
+        if (round) {
+            // Still on a circle's centre: it follows that circle's size by itself.
+            if (seen->atCentre(a.centre)) {
+                continue;
+            }
+            const auto [circle, score] = nearestCircle(a.centre, a.radius);
+            lost.points.push_back(-1);
+            if (circle != nullptr && score <= seen->reach) {
+                core::Annotation fixed = a;
+                const double dx = circle->centre.x - a.centre.x, dy = circle->centre.y - a.centre.y;
+                fixed.centre = circle->centre;
+                fixed.radius = circle->radius;
+                fixed.place = {a.place.x + dx, a.place.y + dy};
+                for (core::Point2& p : fixed.points) {
+                    p = {p.x + dx, p.y + dy};
+                }
+                lost.moved = score;
+                lost.reattached = fixed;
+            }
+            out.push_back(std::move(lost));
+            continue;
+        }
+        // Each point where it was put: on a corner, a circle's centre or an edge (not known for
+        // dimensions from before: on any of them).
+        for (std::size_t i = 0; i < a.points.size(); ++i) {
+            const core::Point2& p = a.points[i];
+            const std::uint8_t was = a.anchorsHold() ? a.anchors[i] : 0;
+            const bool ok = was == 1   ? seen->atVertex(p)
+                            : was == 3 ? seen->atCentre(p)
+                            : was == 2 ? seen->grid->onEdge(p, seen->tol)
+                                       : seen->anchorOf(p) != 0;
+            if (!ok) {
+                lost.points.push_back(static_cast<int>(i));
+            }
+        }
+        if (lost.points.empty()) {
+            continue;
+        }
+        // Put back: each lost point onto the nearest corner or centre (a centre where it was on
+        // one) not taken by another of its points; the dimension line moves with them.
+        core::Annotation fixed = a;
+        if (!a.anchorsHold()) {
+            fixed.anchors.assign(a.points.size(), 0);
+        }
+        bool fixable = true;
+        double moved = 0.0, sx = 0.0, sy = 0.0;
+        for (const int i : lost.points) {
+            const std::size_t at = static_cast<std::size_t>(i);
+            const core::Point2 p = a.points[at];
+            const std::uint8_t was = a.anchorsHold() ? a.anchors[at] : 0;
+            std::vector<std::pair<core::Point2, std::uint8_t>> candidates;
+            if (was != 3) {
+                for (const auto& v : seen->geometry.vertices) candidates.push_back({v, 1});
+            }
+            if (was == 3 || was == 0) {
+                for (const auto& c : seen->geometry.circles) candidates.push_back({c.centre, 3});
+            }
+            const std::pair<core::Point2, std::uint8_t>* best = nullptr;
+            double nearest = seen->reach;
+            for (const auto& candidate : candidates) {
+                const core::Point2& q = candidate.first;
+                const double d = std::hypot(q.x - p.x, q.y - p.y);
+                bool taken = false;
+                for (std::size_t k = 0; k < fixed.points.size(); ++k) {
+                    if (k != at && std::hypot(fixed.points[k].x - q.x, fixed.points[k].y - q.y) < seen->tol) {
+                        taken = true;
+                    }
+                }
+                if (d < nearest && !taken) {
+                    nearest = d;
+                    best = &candidate;
+                }
+            }
+            if (best == nullptr) {
+                fixable = false;
+                break;
+            }
+            sx += best->first.x - p.x;
+            sy += best->first.y - p.y;
+            moved = std::max(moved, nearest);
+            fixed.points[at] = best->first;
+            fixed.anchors[at] = best->second;
+        }
+        if (fixable) {
+            const double n = static_cast<double>(lost.points.size());
+            fixed.place = {a.place.x + sx / n, a.place.y + sy / n};
+            fixed.anchored = fixed.points;
+            lost.reattached = fixed;
+            lost.moved = moved;
+        }
+        out.push_back(std::move(lost));
+    }
+    return out;
 }
 
 ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {

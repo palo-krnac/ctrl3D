@@ -206,6 +206,9 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
                                ctrl3d::core::AnnotationId hidden, ctrl3d::core::AnnotationId chosen,
                                const std::function<bool(const ctrl3d::geom::DrawingItem&)>& keep) {
     const QColor blue(0x1f, 0x6f, 0xc5);
+    // Dimensions that lost their edges in amber, on the screen only (not when printed).
+    const bool screen = painter.device() != nullptr && painter.device()->devType() != QInternal::Printer;
+    const QColor amber(0xd0, 0x80, 0x00);
     // Only what can show: the painter's window, a little wider for thick lines.
     const QRectF window = QRectF(painter.window()).adjusted(-8.0, -8.0, 8.0, 8.0);
     const bool cull = painter.worldTransform().isIdentity() && painter.viewport() == painter.window();
@@ -290,10 +293,12 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
         const int k = std::clamp(static_cast<int>(item.pen), 0, 6);
         const bool picked = chosen != 0 && item.annotation == chosen;
         const QPen* pen = picked ? &bluePens[k] : &pens[k];
-        if (!picked && (item.colour >= 0 || item.width > 0.0)) {
+        if (!picked && (item.colour >= 0 || item.width > 0.0 || (screen && item.lost))) {
             // Its own colour or width (or its layer's).
             QPen own = pens[k];
-            if (item.colour >= 0) {
+            if (screen && item.lost) {
+                own.setColor(amber);
+            } else if (item.colour >= 0) {
                 own.setColor(QColor((item.colour >> 16) & 0xFF, (item.colour >> 8) & 0xFF, item.colour & 0xFF));
             }
             if (item.width > 0.0) {
@@ -373,6 +378,7 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
             continue;
         }
         painter.setPen(QPen(chosen != 0 && item.annotation == chosen ? blue
+                            : screen && item.lost ? amber
                             : item.colour >= 0 ? QColor((item.colour >> 16) & 0xFF, (item.colour >> 8) & 0xFF, item.colour & 0xFF)
                                                : QColor(Qt::black),
                             1.0));

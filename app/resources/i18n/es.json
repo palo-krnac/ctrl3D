@@ -1631,5 +1631,18 @@
  "Origin Y:": "Origen Y:",
  "Read the file again (after it was changed), keeping where it is": "Volver a leer el archivo (tras cambiarlo), manteniendo su posición",
  "Rotation:": "Rotación:",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "El cajetín de la hoja no se dibuja: este dibujo (el cajetín de la empresa) lo sustituye"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "El cajetín de la hoja no se dibuja: este dibujo (el cajetín de la empresa) lo sustituye",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Cotas que perdieron sus aristas (el modelo cambió): %n – en ámbar, Comprobar dibujo las recoloca",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "Tras cambiar el modelo: las cotas que perdieron sus aristas, recolocadas en las más cercanas",
+ "Check Drawing": "Comprobar dibujo",
+ "Check Drawing...": "Comprobar dibujo...",
+ "Every dimension of this sheet lies on its edges.": "Todas las cotas de esta hoja están sobre sus aristas.",
+ "Moves by": "Se mueve",
+ "Now": "Ahora",
+ "Put Back": "Recolocar",
+ "Put back dimensions": "Recolocar cotas",
+ "Put back": "Recolocada",
+ "Remove dimensions": "Quitar cotas",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Estas cotas ya no están sobre las aristas de su vista: el modelo cambió. Recolóquelas en las esquinas y círculos más cercanos o quítelas.",
+ "nothing near": "nada cerca"
 }

@@ -1631,5 +1631,18 @@
  "Origin Y:": "Počátek Y:",
  "Read the file again (after it was changed), keeping where it is": "Znovu načíst soubor (po změně), poloha zůstane",
  "Rotation:": "Natočení:",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Razítko listu se nekreslí: nahrazuje ho tento výkres (firemní razítko)"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Razítko listu se nekreslí: nahrazuje ho tento výkres (firemní razítko)",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Kóty, které ztratily hrany (model se změnil): %n – jsou oranžové, Kontrola výkresu je vrátí",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "Po změně modelu: kóty, které ztratily své hrany, vrátit na nejbližší",
+ "Check Drawing": "Kontrola výkresu",
+ "Check Drawing...": "Kontrola výkresu...",
+ "Every dimension of this sheet lies on its edges.": "Všechny kóty tohoto listu sedí na svých hranách.",
+ "Moves by": "Posun",
+ "Now": "Nyní",
+ "Put Back": "Vrátit",
+ "Put back dimensions": "Vrácení kót",
+ "Put back": "Po vrácení",
+ "Remove dimensions": "Odstranění kót",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Tyto kóty už nesedí na hranách svého pohledu: model se změnil. Vraťte je na nejbližší rohy a kružnice nebo je odstraňte.",
+ "nothing near": "nic poblíž"
 }

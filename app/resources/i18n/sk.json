@@ -1631,5 +1631,18 @@
  "Origin Y:": "Počiatok Y:",
  "Read the file again (after it was changed), keeping where it is": "Znova načítať súbor (po zmene), poloha ostane",
  "Rotation:": "Natočenie:",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Pečiatka listu sa nekreslí: nahrádza ju tento výkres (firemná pečiatka)"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Pečiatka listu sa nekreslí: nahrádza ju tento výkres (firemná pečiatka)",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Kóty, ktoré stratili hrany (model sa zmenil): %n – sú oranžové, Kontrola výkresu ich vráti",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "Po zmene modelu: kóty, ktoré stratili svoje hrany, vrátiť na najbližšie",
+ "Check Drawing": "Kontrola výkresu",
+ "Check Drawing...": "Kontrola výkresu...",
+ "Every dimension of this sheet lies on its edges.": "Všetky kóty tohto listu sedia na svojich hranách.",
+ "Moves by": "Posun",
+ "Now": "Teraz",
+ "Put Back": "Vrátiť",
+ "Put back dimensions": "Vrátenie kót",
+ "Put back": "Po vrátení",
+ "Remove dimensions": "Odstránenie kót",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Tieto kóty už nesedia na hranách svojho pohľadu: model sa zmenil. Vráťte ich na najbližšie rohy a kružnice alebo ich odstráňte.",
+ "nothing near": "nič nablízku"
 }
