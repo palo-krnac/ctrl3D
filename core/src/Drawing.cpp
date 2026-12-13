@@ -601,6 +601,7 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::Chamfer: return "chamfer";
         case AnnotationKind::CentreLine: return "centre_line";
         case AnnotationKind::WeldBead: return "weld_bead";
+        case AnnotationKind::Sketch: return "sketch";
     }
     return "aligned";
 }
@@ -611,7 +612,8 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
           AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
           AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum, AnnotationKind::Weld,
-          AnnotationKind::RevisionMark, AnnotationKind::Chamfer, AnnotationKind::CentreLine, AnnotationKind::WeldBead}) {
+          AnnotationKind::RevisionMark, AnnotationKind::Chamfer, AnnotationKind::CentreLine, AnnotationKind::WeldBead,
+          AnnotationKind::Sketch}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -761,6 +763,7 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::RevisionMark:
         case AnnotationKind::CentreLine:
         case AnnotationKind::WeldBead:
+        case AnnotationKind::Sketch:
             break;
     }
     return std::nullopt;
@@ -972,6 +975,48 @@ std::string formatValue(double value, int decimals, DrawingStandard standard) {
         std::replace(text.begin(), text.end(), '.', ',');
     }
     return text;
+}
+
+const char* toString(SketchShape shape) {
+    switch (shape) {
+        case SketchShape::Line: return "line";
+        case SketchShape::Polyline: return "polyline";
+        case SketchShape::Rectangle: return "rectangle";
+        case SketchShape::Circle: return "circle";
+        case SketchShape::Arc: return "arc";
+        case SketchShape::Text: return "text";
+    }
+    return "line";
+}
+
+std::optional<SketchShape> sketchShapeFrom(const std::string& name) {
+    for (const SketchShape each : {SketchShape::Line, SketchShape::Polyline, SketchShape::Rectangle, SketchShape::Circle,
+                                   SketchShape::Arc, SketchShape::Text}) {
+        if (name == toString(each)) {
+            return each;
+        }
+    }
+    return std::nullopt;
+}
+
+const char* toString(PaperLine line) {
+    switch (line) {
+        case PaperLine::Visible: return "visible";
+        case PaperLine::Thin: return "thin";
+        case PaperLine::Hidden: return "hidden";
+        case PaperLine::Centre: return "centre";
+        case PaperLine::Phantom: return "phantom";
+    }
+    return "visible";
+}
+
+std::optional<PaperLine> paperLineFrom(const std::string& name) {
+    for (const PaperLine each : {PaperLine::Visible, PaperLine::Thin, PaperLine::Hidden, PaperLine::Centre, PaperLine::Phantom}) {
+        if (name == toString(each)) {
+            return each;
+        }
+    }
+    return std::nullopt;
 }
 
 const char* toString(FitDisplay display) {
@@ -1377,6 +1422,17 @@ const Annotation* Drawing::findAnnotation(AnnotationId id) const {
         }
     }
     return nullptr;
+}
+
+std::optional<std::size_t> Drawing::sheetOfAnnotation(AnnotationId id) const {
+    for (std::size_t i = 0; i < sheets.size(); ++i) {
+        for (const Annotation& annotation : sheets[i].annotations) {
+            if (annotation.id == id) {
+                return i;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 Annotation* Drawing::findAnnotation(AnnotationId id) {

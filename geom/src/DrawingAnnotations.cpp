@@ -270,14 +270,24 @@ private:
                 grow(p);
             }
         }
+        if (m_pen && item.pen != Pen::Text && !item.filled) {
+            item.pen = *m_pen;
+        }
         item.layer = m_annotation.kind == core::AnnotationKind::CentreLine ? "CENTER"
                      : m_annotation.kind == core::AnnotationKind::WeldBead ? "WELDS"
+                     : m_annotation.kind == core::AnnotationKind::Sketch   ? "SKETCH"
                                                                            : "DIMENSIONS";
         item.view = m_annotation.view;
         item.annotation = m_annotation.id;
         m_picture.items.push_back(std::move(item));
     }
 
+public:
+    // Lines drawn from here on in this pen instead of their own.
+    void usePen(Pen pen) { m_pen = pen; }
+
+private:
+    std::optional<Pen> m_pen;
     SheetPicture& m_picture;
     const Annotation& m_annotation;
     const core::DrawingStyle& m_style;
@@ -1111,6 +1121,81 @@ bool hiddenCentre(const core::DrawingView& view, const core::Point2& middle) {
 }
 
 // A centre line by hand: between two points, or along the middle of two edges, past them.
+// A sketch drawn by hand on the sheet or a view: in its own line; text in the sheet's lettering.
+void drawSketch(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    switch (a.line) {
+        case core::PaperLine::Visible: paint.usePen(Pen::Visible); break;
+        case core::PaperLine::Thin: paint.usePen(Pen::Thin); break;
+        case core::PaperLine::Hidden: paint.usePen(Pen::Hidden); break;
+        case core::PaperLine::Centre: paint.usePen(Pen::Centre); break;
+        case core::PaperLine::Phantom: paint.usePen(Pen::Phantom); break;
+    }
+    std::vector<Vec> points;
+    for (const Point2& p : a.points) {
+        points.push_back(frame.toPaper(p));
+    }
+    switch (a.shape) {
+        case core::SketchShape::Line:
+        case core::SketchShape::Polyline:
+            if (points.size() >= 3 && a.closed) {
+                paint.polygon(points, false);
+            } else {
+                for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+                    paint.line(points[i], points[i + 1]);
+                }
+            }
+            break;
+        case core::SketchShape::Rectangle:
+            if (points.size() >= 2) {
+                const Vec p = points[0], q = points[1];
+                paint.polygon({p, Vec{q[0], p[1]}, q, Vec{p[0], q[1]}}, false);
+            }
+            break;
+        case core::SketchShape::Circle:
+            if (a.radius > 0.0) {
+                paint.arc(frame.toPaper(a.centre), a.radius * frame.scale, 0.0, 2.0 * kPi);
+            }
+            break;
+        case core::SketchShape::Arc:
+            if (a.radius > 0.0) {
+                double from = a.upper * kPi / 180.0, to = a.lower * kPi / 180.0;
+                while (to <= from) {
+                    to += 2.0 * kPi;
+                }
+                paint.arc(frame.toPaper(a.centre), a.radius * frame.scale, from, to);
+            }
+            break;
+        case core::SketchShape::Text: {
+            const double height = a.radius > 0.0 ? a.radius : style.textHeight;
+            const Vec at = frame.toPaper(a.place);
+            // Lines of text one under the other.
+            std::vector<std::string> lines;
+            std::size_t start = 0;
+            while (true) {
+                const std::size_t end = a.text.find('\n', start);
+                lines.push_back(a.text.substr(start, end == std::string::npos ? std::string::npos : end - start));
+                if (end == std::string::npos) {
+                    break;
+                }
+                start = end + 1;
+            }
+            double wide = 0.0;
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                paint.text(Vec{at[0], at[1] - height * 1.6 * static_cast<double>(i)}, lines[i], height, 0, 0, 0.0);
+                wide = std::max(wide, textWidthOf(lines[i], height));
+            }
+            if (a.framed) {
+                paint.usePen(Pen::Thin);
+                const double low = at[1] - height * 1.6 * static_cast<double>(lines.size() - 1) - height * 0.6;
+                paint.polygon({Vec{at[0] - 1.5, low}, Vec{at[0] + wide + 1.5, low}, Vec{at[0] + wide + 1.5, at[1] + height * 1.6},
+                               Vec{at[0] - 1.5, at[1] + height * 1.6}},
+                              false);
+            }
+            break;
+        }
+    }
+}
+
 // A weld bead: seen cut, its outline filled; seen from the side, the toe line along the far
 // edge and half rings across the bead, one after another along its path like the ripples a
 // weld leaves.
@@ -1351,6 +1436,8 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
         }
     }
 
+    // What lies on the sheet itself (view 0) is in paper mm.
+    picture.frames.emplace(0, ViewFrame{});
     for (const Annotation& stored : sheet.annotations) {
         const auto frame = picture.frames.find(stored.view);
         if (frame == picture.frames.end()) {
@@ -1427,6 +1514,9 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::WeldBead:
                 drawWeldBead(paint, annotation, frame->second);
+                break;
+            case AnnotationKind::Sketch:
+                drawSketch(paint, style, annotation, frame->second);
                 break;
             case AnnotationKind::Chamfer: {
                 // A leader from the chamfer's middle to its value.

@@ -51,6 +51,7 @@ double penWidth(const DrawingStyle& style, Pen pen) {
         case Pen::Thin:
         case Pen::Hidden:
         case Pen::Centre:
+        case Pen::Phantom:
         case Pen::Text: break;
     }
     return style.thin;
@@ -62,6 +63,11 @@ std::vector<double> dashesOf(const DrawingStyle& style, Pen pen) {
     }
     if (pen == Pen::Centre) {
         return {style.centreDash[0], style.centreDash[1], style.centreDash[2], style.centreDash[3]};
+    }
+    if (pen == Pen::Phantom) {
+        // Long dash, double short dash (ISO 128-2, type 05).
+        const auto& d = style.centreDash;
+        return {d[0], d[1], d[2], d[1], d[2], d[3]};
     }
     return {};
 }
@@ -386,7 +392,7 @@ std::string drawingDxf(const SheetPicture& picture) {
     group(2, "TABLES");
     group(0, "TABLE");
     group(2, "LTYPE");
-    group(70, 3);
+    group(70, 4);
     const auto lineType = [&](const char* name, const char* description, const std::vector<double>& pattern) {
         group(0, "LTYPE");
         group(2, name);
@@ -407,6 +413,8 @@ std::string drawingDxf(const SheetPicture& picture) {
     lineType("CONTINUOUS", "Solid line", {});
     lineType("HIDDEN", "Hidden __ __ __", {style.hiddenDash[0], -style.hiddenDash[1]});
     lineType("CENTER", "Center ____ _ ____", {style.centreDash[0], -style.centreDash[1], style.centreDash[2], -style.centreDash[3]});
+    lineType("PHANTOM", "Phantom ____ _ _ ____",
+             {style.centreDash[0], -style.centreDash[1], style.centreDash[2], -style.centreDash[1], style.centreDash[2], -style.centreDash[3]});
     group(0, "ENDTAB");
     group(0, "TABLE");
     group(2, "LAYER");
@@ -457,7 +465,7 @@ std::string drawingDxf(const SheetPicture& picture) {
         return result;
     };
     const auto typeOf = [](Pen pen) -> const char* {
-        return pen == Pen::Hidden ? "HIDDEN" : pen == Pen::Centre ? "CENTER" : nullptr;
+        return pen == Pen::Hidden ? "HIDDEN" : pen == Pen::Centre ? "CENTER" : pen == Pen::Phantom ? "PHANTOM" : nullptr;
     };
     for (const Item& item : picture.items) {
         const char* type = typeOf(item.pen);

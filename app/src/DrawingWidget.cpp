@@ -225,6 +225,9 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
             dashes = {style.hiddenDash[0], style.hiddenDash[1]};
         } else if (pen == Pen::Centre) {
             dashes = {style.centreDash[0], style.centreDash[1], style.centreDash[2], style.centreDash[3]};
+        } else if (pen == Pen::Phantom) {
+            const auto& d = style.centreDash;
+            dashes = {d[0], d[1], d[2], d[1], d[2], d[3]};
         }
         if (!dashes.isEmpty()) {
             // Qt counts dashes in pen widths.
@@ -470,6 +473,43 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
     if (m_preview) {
         paintSheet(painter, previewOf(*m_preview), m_zoom, m_origin, 0, {}, {}, 0, -1);
     }
+    if (sketching() && !m_sketch.empty()) {
+        painter.setPen(QPen(QColor(40, 120, 220), 1.5, Qt::DashLine));
+        painter.setBrush(Qt::NoBrush);
+        const QPointF first = toScreen(m_sketch.front().x, m_sketch.front().y);
+        const QPointF mouse = toScreen(m_sketchMouse.x, m_sketchMouse.y);
+        const double radius = std::hypot(mouse.x() - first.x(), mouse.y() - first.y());
+        switch (m_tool) {
+            case Tool::SketchRectangle:
+                painter.drawRect(QRectF(first, mouse).normalized());
+                break;
+            case Tool::SketchCircle:
+                painter.drawEllipse(first, radius, radius);
+                break;
+            case Tool::SketchArc:
+                if (m_sketch.size() == 1) {
+                    painter.drawLine(first, mouse);
+                } else {
+                    const QPointF start = toScreen(m_sketch[1].x, m_sketch[1].y);
+                    const double r = std::hypot(start.x() - first.x(), start.y() - first.y());
+                    const double a0 = std::atan2(-(start.y() - first.y()), start.x() - first.x());
+                    double a1 = std::atan2(-(mouse.y() - first.y()), mouse.x() - first.x());
+                    while (a1 <= a0) a1 += 2.0 * kPi;
+                    painter.drawArc(QRectF(first.x() - r, first.y() - r, 2 * r, 2 * r), static_cast<int>(a0 * 180.0 / kPi * 16.0),
+                                    static_cast<int>((a1 - a0) * 180.0 / kPi * 16.0));
+                }
+                break;
+            default: {
+                QPolygonF line;
+                for (const Point2& p : m_sketch) {
+                    line << toScreen(p.x, p.y);
+                }
+                line << mouse;
+                painter.drawPolyline(line);
+                break;
+            }
+        }
+    }
     if (outlining() && !m_outline.empty()) {
         painter.setPen(QPen(QColor(40, 120, 220), 1.5, Qt::DashLine));
         QPolygonF line;
@@ -674,6 +714,35 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::RightButton && m_tool == Tool::OffsetSection && m_shapeStarted && !m_stepsDone) {
         finishSteps();
+        return;
+    }
+    if (sketching() && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)) {
+        if (event->button() == Qt::RightButton) {
+            if (m_tool == Tool::SketchPolyline && m_sketch.size() >= 2) {
+                finishSketch(false);
+            } else if (!m_sketch.empty()) {
+                m_sketch.clear();
+                update();
+            } else {
+                setTool(Tool::None);
+                emit toolFinished();
+            }
+            return;
+        }
+        const Point2 at = sketchPoint(event->position(), event->modifiers());
+        if (m_sketch.empty()) {
+            m_sketchView = viewAt(event->position());
+        } else if (m_tool == Tool::SketchPolyline && m_sketch.size() >= 3 &&
+                   std::hypot(at.x - m_sketch.front().x, at.y - m_sketch.front().y) * m_zoom < 8.0) {
+            finishSketch(true);  // back at the first point: closed
+            return;
+        }
+        m_sketch.push_back(at);
+        const std::size_t needed = m_tool == Tool::SketchText ? 1 : m_tool == Tool::SketchArc ? 3 : m_tool == Tool::SketchPolyline ? 0 : 2;
+        if (needed != 0 && m_sketch.size() >= needed) {
+            finishSketch(false);
+        }
+        update();
         return;
     }
     if (outlining() && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)) {
@@ -1087,6 +1156,13 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
+    if (sketching()) {
+        m_sketchMouse = sketchPoint(event->position(), event->modifiers());
+        if (!m_sketch.empty()) {
+            update();
+        }
+        return;
+    }
     if (outlining()) {
         m_shapeMouse = QPointF(paper.x, paper.y);
         if (!m_outline.empty()) {
@@ -1262,6 +1338,67 @@ void DrawingWidget::mouseReleaseEvent(QMouseEvent* event) {
     }
 }
 
+Point2 DrawingWidget::sketchPoint(const QPointF& point, Qt::KeyboardModifiers modifiers) const {
+    Point2 at = toPaper(point);
+    const double reach = 8.0 / std::max(m_zoom, 1e-6);
+    double best = reach;
+    bool snapped = false;
+    const Pick near = pickAt(point);
+    if (near.kind == Pick::Kind::Vertex) {
+        at = {near.a[0], near.a[1]};
+        snapped = true;
+        best = 0.0;
+    }
+    // The ends of shapes drawn before, and the middles of their circles.
+    for (const ctrl3d::geom::DrawingItem& item : m_picture.items) {
+        if (item.layer != "SKETCH" || best == 0.0) {
+            continue;
+        }
+        std::vector<std::array<double, 2>> ends = item.points;
+        if (item.kind == ctrl3d::geom::DrawingItem::Kind::Circle || item.kind == ctrl3d::geom::DrawingItem::Kind::Arc) {
+            ends.push_back(item.centre);
+            if (item.kind == ctrl3d::geom::DrawingItem::Kind::Arc) {
+                ends.push_back({item.centre[0] + item.radius * std::cos(item.from), item.centre[1] + item.radius * std::sin(item.from)});
+                ends.push_back({item.centre[0] + item.radius * std::cos(item.to), item.centre[1] + item.radius * std::sin(item.to)});
+            }
+        }
+        const Point2 mouse = toPaper(point);
+        for (const auto& end : ends) {
+            const double away = std::hypot(end[0] - mouse.x, end[1] - mouse.y);
+            if (away < best) {
+                best = away;
+                at = {end[0], end[1]};
+                snapped = true;
+            }
+        }
+    }
+    if (!snapped && (modifiers & Qt::ShiftModifier) && !m_sketch.empty()) {
+        const Point2& last = m_sketch.back();
+        if (std::abs(at.x - last.x) >= std::abs(at.y - last.y)) {
+            at.y = last.y;
+        } else {
+            at.x = last.x;
+        }
+    }
+    return at;
+}
+
+void DrawingWidget::finishSketch(bool closed) {
+    using ctrl3d::core::SketchShape;
+    const SketchShape shape = m_tool == Tool::SketchLine        ? SketchShape::Line
+                              : m_tool == Tool::SketchPolyline  ? SketchShape::Polyline
+                              : m_tool == Tool::SketchRectangle ? SketchShape::Rectangle
+                              : m_tool == Tool::SketchCircle    ? SketchShape::Circle
+                              : m_tool == Tool::SketchArc       ? SketchShape::Arc
+                                                                : SketchShape::Text;
+    std::vector<Point2> points = std::move(m_sketch);
+    m_sketch.clear();
+    const ctrl3d::core::ViewId view = m_sketchView;
+    update();
+    // One after another until Esc.
+    emit sketchRequested(shape, view, std::move(points), closed);
+}
+
 void DrawingWidget::finishOutline() {
     const auto frame = m_picture.frames.find(m_outlineView);
     const std::size_t least = m_tool == Tool::WeldBead ? 2 : 3;
@@ -1351,6 +1488,15 @@ void DrawingWidget::keyPressEvent(QKeyEvent* event) {
         finishOutline();
         return;
     }
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_tool == Tool::SketchPolyline && m_sketch.size() >= 2) {
+        finishSketch(false);
+        return;
+    }
+    if (event->key() == Qt::Key_Escape && sketching() && !m_sketch.empty()) {
+        m_sketch.clear();
+        update();
+        return;
+    }
     if (event->key() == Qt::Key_Escape && outlining() && !m_outline.empty()) {
         m_outline.clear();
         m_outlineView = 0;
@@ -1431,6 +1577,7 @@ void DrawingWidget::setTool(Tool tool) {
     m_setDone = false;
     m_outline.clear();
     m_outlineView = 0;
+    m_sketch.clear();
     if (tool != Tool::None) {
         setCursor(Qt::CrossCursor);
         setFocus();
@@ -1451,6 +1598,12 @@ void DrawingWidget::setTool(Tool tool) {
                       ? tr("Click the first point (the base); right-click or Enter when all are in. Esc ends.")
                   : tool == Tool::Detail ? tr("Click the middle of the circle around the detail.")
                   : tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                  : tool == Tool::SketchLine ? tr("Click where the line starts and where it ends (corners snap, Shift: level or plumb). Esc ends.")
+                  : tool == Tool::SketchPolyline ? tr("Click the points of the line (corners snap, Shift: level or plumb); the first point closes it, right-click or Enter ends it. Esc ends.")
+                  : tool == Tool::SketchRectangle ? tr("Click two opposite corners. Esc ends.")
+                  : tool == Tool::SketchCircle ? tr("Click the middle, then a point on the circle. Esc ends.")
+                  : tool == Tool::SketchArc ? tr("Click the middle, where the arc starts, then where it ends (counter-clockwise). Esc ends.")
+                  : tool == Tool::SketchText ? tr("Click where the text goes. Esc ends.")
                   : tool == Tool::WeldBead ? tr("Click along the joint (corners snap); right-click or Enter ends the bead. Esc ends.")
                   : tool == Tool::WeldSection ? tr("Click the corners of the weld seen cut (corners snap); the first corner, right-click or Enter closes it. Esc ends.")
                   : tool == Tool::CropView ? tr("Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.")
