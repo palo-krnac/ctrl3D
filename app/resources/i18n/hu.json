@@ -1299,5 +1299,8 @@
  "Click a point the second leg goes through.": "Kattintson a második szár egy pontjára.",
  "Click the axis the line turns at (a circle's middle snaps).": "Kattintson a tengelyre, ahol a vonal megtörik (kör középpontjára ugrik).",
  "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "Összeállítási rajz metszetében az alkatrész egészben látszik (ISO 128-50). A csavarok és más külső menetes alkatrészek így is egészben maradnak.",
- "Not cut in sections (shaft, pin, key)": "Metszetben nem metszett (tengely, csap, retesz)"
+ "Not cut in sections (shaft, pin, key)": "Metszetben nem metszett (tengely, csap, retesz)",
+ "Arrange Views": "Nézetek elrendezése",
+ "Arrange views": "Nézetek elrendezése",
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Újra elrendezi a lap nézeteit a szövegmező mellett, a legnagyobb szabványos léptékben, amelyben mind elfér"
 }

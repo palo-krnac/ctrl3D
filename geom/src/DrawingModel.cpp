@@ -724,7 +724,11 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         // Threads (ISO 6410): seen from the side, thin lines at the roots (a bolt's) or the crests
         // (a nut's, only where a section opens it) and a thick line where the thread ends; seen
         // end on, three quarters of a thin circle.
-        if (view.kind != core::ViewKind::Flat && view.kind != core::ViewKind::Detail && !view.aligned) {
+        const core::DrawingView* basis = &view;  // a detail draws its parent's threads
+        if (view.kind == core::ViewKind::Detail) {
+            basis = drawing.findView(view.parent);
+        }
+        if (view.kind != core::ViewKind::Flat && basis != nullptr && !basis->aligned) {
             const Model& shown = model(source);
             if (!shown.threads.empty()) {
                 const core::ViewOrientation looks = drawing.viewOrientation(view);
@@ -734,9 +738,9 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 };
                 // The depths of the planes a section cuts in.
                 std::vector<double> planes;
-                if (view.kind == core::ViewKind::Section) {
-                    if (const core::DrawingView* parent = drawing.findView(view.parent)) {
-                        const auto path = core::sectionPath3d(drawing.viewOrientation(*parent), view);
+                if (basis->kind == core::ViewKind::Section) {
+                    if (const core::DrawingView* parent = drawing.findView(basis->parent)) {
+                        const auto path = core::sectionPath3d(drawing.viewOrientation(*parent), *basis);
                         const std::array<double, 3> first{path[1][0] - path[0][0], path[1][1] - path[0][1], path[1][2] - path[0][2]};
                         for (std::size_t i = 0; i + 1 < path.size(); ++i) {
                             const std::array<double, 3> leg{path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1],
@@ -748,7 +752,29 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         }
                     }
                 }
-                const auto thin = [&](const std::array<double, 2>& a, const std::array<double, 2>& b, Pen pen) {
+                // A detail shows only what is in its circle.
+                const bool detail = view.kind == core::ViewKind::Detail;
+                const std::array<double, 2> ring{view.detailCentre.x, view.detailCentre.y};
+                const double reach = view.detailRadius;
+                const auto thin = [&](std::array<double, 2> a, std::array<double, 2> b, Pen pen) {
+                    if (detail) {
+                        // Clipped to the circle.
+                        const double dx = b[0] - a[0], dy = b[1] - a[1];
+                        const double fx = a[0] - ring[0], fy = a[1] - ring[1];
+                        const double qa = dx * dx + dy * dy, qb = 2.0 * (fx * dx + fy * dy), qc = fx * fx + fy * fy - reach * reach;
+                        const double disc = qb * qb - 4.0 * qa * qc;
+                        if (qa < 1e-18 || disc <= 0.0) {
+                            return;
+                        }
+                        const double t0 = std::max(0.0, (-qb - std::sqrt(disc)) / (2.0 * qa));
+                        const double t1 = std::min(1.0, (-qb + std::sqrt(disc)) / (2.0 * qa));
+                        if (t1 <= t0) {
+                            return;
+                        }
+                        const std::array<double, 2> from{a[0] + dx * t0, a[1] + dy * t0}, to{a[0] + dx * t1, a[1] + dy * t1};
+                        a = from;
+                        b = to;
+                    }
                     const auto pa = place(a), pb = place(b);
                     add(line(pa[0], pa[1], pb[0], pb[1], pen), "THREAD");
                 };
@@ -765,6 +791,9 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         }
                         if (!planes.empty() && depth - crest > *std::min_element(planes.begin(), planes.end())) {
                             continue;  // cut away
+                        }
+                        if (detail && std::hypot(at[0] - ring[0], at[1] - ring[1]) + (mark.internal ? crest : root) > reach) {
+                            continue;
                         }
                         Item arc;
                         arc.kind = Item::Kind::Arc;
@@ -1206,6 +1235,237 @@ std::vector<core::ViewId> layoutStandardViews(DrawingBuilder& builder, core::Dra
         sheet.views.push_back(isoView);
     }
     return made;
+}
+
+bool arrangeViews(DrawingBuilder& builder, core::Drawing& drawing, std::size_t sheetIndex) {
+    if (sheetIndex >= drawing.sheets.size() || drawing.sheets[sheetIndex].views.empty()) {
+        return false;
+    }
+    const SheetPicture picture = builder.draw(drawing, sheetIndex);
+    core::Sheet& sheet = drawing.sheets[sheetIndex];
+    // The groups: a view and every view projected from it, its box round all of theirs.
+    struct Group {
+        core::ViewId root = 0;
+        std::array<double, 4> box{1e300, 1e300, -1e300, -1e300};
+        core::Point2 middle;  // the root's middle now
+        bool fixed = false;   // a scale of its own: it keeps its size
+        std::vector<std::array<double, 4>> parts;  // each view's own box with its dimensions
+        std::vector<core::ViewId> partViews;
+    };
+    std::vector<Group> groups;
+    const auto rootOf = [&](const core::DrawingView& view) {
+        const core::DrawingView* at = &view;
+        for (int guard = 0; guard < 64 && at->projected(); ++guard) {
+            const core::DrawingView* up = drawing.findView(at->parent);
+            if (up == nullptr || up == at) {
+                break;
+            }
+            at = up;
+        }
+        return at->id;
+    };
+    const double label = 10.0;  // room for a view's letters over it or its name under it
+    for (const core::DrawingView& view : sheet.views) {
+        const auto box = picture.views.find(view.id);
+        if (box == picture.views.end()) {
+            continue;
+        }
+        const core::ViewId root = rootOf(view);
+        auto group = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return g.root == root; });
+        if (group == groups.end()) {
+            groups.push_back({});
+            group = std::prev(groups.end());
+            group->root = root;
+            if (const core::DrawingView* rootView = drawing.findView(root)) {
+                group->middle = drawing.viewPosition(*rootView);
+                group->fixed = rootView->scale > 0.0;
+            }
+        }
+        // Round each view: a little, more over one with letters above it (a section, a detail)
+        // and round one a section's line runs across (its ends, arrows and letters).
+        const bool lettered = view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Detail ||
+                              view.kind == core::ViewKind::Auxiliary;
+        const bool cutAcross = std::any_of(sheet.views.begin(), sheet.views.end(), [&](const core::DrawingView& other) {
+            return other.parent == view.id && (other.kind == core::ViewKind::Section || other.kind == core::ViewKind::Auxiliary);
+        });
+        const double side = cutAcross ? label : 4.0;
+        group->parts.push_back({box->second[0] - side, box->second[1] - side, box->second[2] + side,
+                                box->second[3] + std::max(side, lettered ? label : 4.0)});
+        group->partViews.push_back(view.id);
+        const auto& part = group->parts.back();
+        group->box[0] = std::min(group->box[0], part[0]);
+        group->box[1] = std::min(group->box[1], part[1]);
+        group->box[2] = std::max(group->box[2], part[2]);
+        group->box[3] = std::max(group->box[3], part[3]);
+    }
+    // A view's dimensions and notes go with it.
+    for (const core::Annotation& annotation : sheet.annotations) {
+        const auto box = picture.annotations.find(annotation.id);
+        const core::DrawingView* view = drawing.findView(annotation.view);
+        if (box == picture.annotations.end() || view == nullptr) {
+            continue;
+        }
+        const core::ViewId root = rootOf(*view);
+        const auto group = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return g.root == root; });
+        if (group != groups.end()) {
+            for (std::size_t k = 0; k < group->parts.size(); ++k) {
+                if (group->partViews[k] == annotation.view) {
+                    auto& part = group->parts[k];
+                    part[0] = std::min(part[0], box->second[0] - 2.0);
+                    part[1] = std::min(part[1], box->second[1] - 2.0);
+                    part[2] = std::max(part[2], box->second[2] + 2.0);
+                    part[3] = std::max(part[3], box->second[3] + 2.0);
+                }
+            }
+            group->box[0] = std::min(group->box[0], box->second[0] - 2.0);
+            group->box[1] = std::min(group->box[1], box->second[1] - 2.0);
+            group->box[2] = std::max(group->box[2], box->second[2] + 2.0);
+            group->box[3] = std::max(group->box[3], box->second[3] + 2.0);
+        }
+    }
+    if (groups.empty()) {
+        return false;
+    }
+    // The biggest first, in rows from the top left, each row as high as its tallest.
+    std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
+        return (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]) > (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]);
+    });
+    const core::DrawingStyle style = core::styleOf(sheet.standard);
+    const auto size = sheet.size();
+    const double gap = 10.0;
+    const double left = style.leftMargin + gap, right = size[0] - style.margin - gap;
+    const double top = size[1] - style.margin - gap, bottom = style.margin + gap;
+    // The title block (180 mm wide in the lower right corner) is in the way, the rest of the
+    // bottom is free.
+    const std::array<double, 4> titleBlock{size[0] - style.margin - 180.0 - gap, 0.0, size[0], style.margin + 36.0 + gap};
+    const double now = sheet.scale();
+    struct Spot {
+        double x, y;  // the lower left corner of a group's box
+    };
+    // Lays the groups out at 'factor' times their size now: where each goes, or nothing. Each in
+    // turn at the highest, then leftmost, free corner (beside or under one placed) it fits at.
+    const auto pack = [&](double factor) -> std::optional<std::vector<Spot>> {
+        std::vector<Spot> spots;
+        std::vector<std::array<double, 4>> placed{titleBlock};  // x0, y0, x1, y1 with the gap round them
+        std::vector<std::array<double, 2>> corners{{left, top}};  // top left corners to try
+        for (const Group& group : groups) {
+            const double f = group.fixed ? 1.0 : factor;
+            const double w = (group.box[2] - group.box[0]) * f, h = (group.box[3] - group.box[1]) * f;
+            // Its views' boxes with its top left corner at 'corner'.
+            const auto shifted = [&](const std::array<double, 2>& corner) {
+                std::vector<std::array<double, 4>> out;
+                for (const auto& part : group.parts) {
+                    out.push_back({corner[0] + (part[0] - group.box[0]) * f, corner[1] - h + (part[1] - group.box[1]) * f,
+                                   corner[0] + (part[2] - group.box[0]) * f, corner[1] - h + (part[3] - group.box[1]) * f});
+                }
+                return out;
+            };
+            bool found = false;
+            std::array<double, 2> best{};
+            for (const auto& corner : corners) {
+                if (corner[0] + w > right + 1e-9 || corner[1] - h < bottom - 1e-9 || corner[0] < left - 1e-9 ||
+                    corner[1] > top + 1e-9) {
+                    continue;
+                }
+                const auto mine = shifted(corner);
+                const bool clear = std::none_of(mine.begin(), mine.end(), [&](const std::array<double, 4>& m) {
+                    return std::any_of(placed.begin(), placed.end(), [&](const std::array<double, 4>& r) {
+                        return m[0] < r[2] - 1e-9 && m[2] > r[0] + 1e-9 && m[1] < r[3] - 1e-9 && m[3] > r[1] + 1e-9;
+                    });
+                });
+                if (clear && (!found || corner[1] > best[1] + 1e-6 || (std::abs(corner[1] - best[1]) <= 1e-6 && corner[0] < best[0]))) {
+                    best = corner;
+                    found = true;
+                }
+            }
+            if (!found) {
+                return std::nullopt;
+            }
+            spots.push_back({best[0], best[1] - h});
+            for (const auto& m : shifted(best)) {
+                placed.push_back({m[0], m[1] - gap, m[2] + gap, m[3]});
+                corners.push_back({m[2] + gap, m[3]});        // beside it
+                corners.push_back({m[0], m[1] - gap});        // under it
+                corners.push_back({left, m[1] - gap});        // a new row under it
+                // Beside it with the group's top level with its top.
+                corners.push_back({m[2] + gap, top});
+            }
+        }
+        return spots;
+    };
+    std::array<double, 2> chosen = core::standardScales().front();
+    std::optional<std::vector<Spot>> spots;
+    for (const auto& scale : core::standardScales()) {
+        if (auto fits = pack(scale[0] / scale[1] / now)) {
+            chosen = scale;
+            spots = std::move(fits);
+        }
+    }
+    if (!spots) {
+        spots = pack(chosen[0] / chosen[1] / now);
+        if (!spots) {
+            return false;
+        }
+    }
+    const double g = chosen[0] / chosen[1] / now;
+    // The whole layout in the middle of the room.
+    {
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            const double f = groups[i].fixed ? 1.0 : g;
+            x0 = std::min(x0, (*spots)[i].x);
+            y0 = std::min(y0, (*spots)[i].y);
+            x1 = std::max(x1, (*spots)[i].x + (groups[i].box[2] - groups[i].box[0]) * f);
+            y1 = std::max(y1, (*spots)[i].y + (groups[i].box[3] - groups[i].box[1]) * f);
+        }
+        const double dx = (left + right) / 2.0 - (x0 + x1) / 2.0, dy = (bottom + top) / 2.0 - (y0 + y1) / 2.0;
+        // As far towards the middle as keeps clear of the title block.
+        const auto clear = [&](double sx, double sy) {
+            for (std::size_t i = 0; i < groups.size(); ++i) {
+                const double f = groups[i].fixed ? 1.0 : g;
+                const double a0 = (*spots)[i].x + sx, b0 = (*spots)[i].y + sy;
+                const double a1 = a0 + (groups[i].box[2] - groups[i].box[0]) * f, b1 = b0 + (groups[i].box[3] - groups[i].box[1]) * f;
+                if (a0 < titleBlock[2] && a1 > titleBlock[0] && b0 < titleBlock[3] && b1 > titleBlock[1]) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        for (const auto& [sx, sy] : std::vector<std::pair<double, double>>{{dx, dy}, {dx, 0.0}, {0.0, dy}, {dx / 2.0, dy / 2.0}}) {
+            if (clear(sx, sy)) {
+                for (Spot& spot : *spots) {
+                    spot.x += sx;
+                    spot.y += sy;
+                }
+                break;
+            }
+        }
+    }
+    sheet.scaleNumerator = chosen[0];
+    sheet.scaleDenominator = chosen[1];
+    for (core::DrawingView& view : sheet.views) {
+        const core::ViewId root = rootOf(view);
+        const bool fixed = std::any_of(groups.begin(), groups.end(), [&](const Group& each) { return each.root == root && each.fixed; });
+        if (view.projected() && !fixed) {
+            view.offset *= g;
+        }
+    }
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        const Group& group = groups[i];
+        core::DrawingView* root = nullptr;
+        for (core::DrawingView& view : sheet.views) {
+            if (view.id == group.root) {
+                root = &view;
+            }
+        }
+        if (root == nullptr) {
+            continue;
+        }
+        const double f = group.fixed ? 1.0 : g;
+        root->position = {(*spots)[i].x + (group.middle.x - group.box[0]) * f,
+                          (*spots)[i].y + (group.middle.y - group.box[1]) * f};
+    }
+    return true;
 }
 
 const ProjectedView* DrawingBuilder::viewProjection(const core::Drawing& drawing, const core::DrawingView& view) {

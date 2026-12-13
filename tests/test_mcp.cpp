@@ -2431,6 +2431,22 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
                                                            {"aligned", true}, {"position", {300.0, 60.0}}});
     CHECK(aligned["sheets"][0]["views"].back()["aligned"] == true);
     CHECK(aligned["sheets"][0]["warnings"].empty());
+    // Laid out anew: every view on the paper, none over another, then back as it was.
+    const json arranged = call(server, "arrange_views", json::object());
+    const auto& laid = arranged["sheets"][0]["views"];
+    const auto paperSize = arranged["sheets"][0]["size"].get<std::vector<double>>();
+    for (std::size_t i = 0; i < laid.size(); ++i) {
+        const auto a = laid[i]["box"].get<std::vector<double>>();
+        CHECK(a[0] >= 0.0);
+        CHECK(a[1] >= 0.0);
+        CHECK(a[2] <= paperSize[0]);
+        CHECK(a[3] <= paperSize[1]);
+        for (std::size_t j = i + 1; j < laid.size(); ++j) {
+            const auto b = laid[j]["box"].get<std::vector<double>>();
+            CHECK_FALSE((a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]));
+        }
+    }
+    call(server, "undo");
     const json alignedWrong = rpc(server, "tools/call",
                                   {{"name", "add_section_view"},
                                    {"arguments", {{"parent", frontView}, {"cut", {{0.0, 0.0}, {1.0, 0.0}}}, {"aligned", true}}}});

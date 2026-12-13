@@ -1299,5 +1299,8 @@
  "Click a point the second leg goes through.": "Cliquez un point de la seconde branche.",
  "Click the axis the line turns at (a circle's middle snaps).": "Cliquez l'axe où la ligne tourne (centre de cercle accroché).",
  "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "Dans une coupe d'un dessin d'ensemble, la pièce est montrée entière (ISO 128-50). Les vis et autres pièces à filetage extérieur restent entières de toute façon.",
- "Not cut in sections (shaft, pin, key)": "Non coupé en coupe (arbre, goupille, clavette)"
+ "Not cut in sections (shaft, pin, key)": "Non coupé en coupe (arbre, goupille, clavette)",
+ "Arrange Views": "Disposer les vues",
+ "Arrange views": "Disposition des vues",
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Redispose les vues de la feuille autour du cartouche, à la plus grande échelle normalisée où toutes tiennent"
 }

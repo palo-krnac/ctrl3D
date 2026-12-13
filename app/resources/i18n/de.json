@@ -1299,5 +1299,8 @@
  "Click a point the second leg goes through.": "Auf einen Punkt des zweiten Schenkels klicken.",
  "Click the axis the line turns at (a circle's middle snaps).": "Auf die Achse klicken, an der die Linie abknickt (Kreismitten rasten ein).",
  "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "Im Schnitt einer Baugruppenzeichnung wird das Teil ungeschnitten gezeigt (ISO 128-50). Schrauben und andere Teile mit Außengewinde bleiben ohnehin ungeschnitten.",
- "Not cut in sections (shaft, pin, key)": "In Schnitten nicht schneiden (Welle, Stift, Passfeder)"
+ "Not cut in sections (shaft, pin, key)": "In Schnitten nicht schneiden (Welle, Stift, Passfeder)",
+ "Arrange Views": "Ansichten anordnen",
+ "Arrange views": "Ansichten anordnen",
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Ordnet die Ansichten des Blatts neu um das Schriftfeld an, im größten Normmaßstab, in dem alle passen"
 }
