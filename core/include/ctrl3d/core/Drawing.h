@@ -581,4 +581,13 @@ struct Drawing {
     std::string modelKey(const DrawingView& view) const;
 };
 
+// A drawing as a template for new ones: its sheets' paper, scale, standard, lines, title block
+// (layout, captions and what stays from drawing to drawing - the company, who draws, the
+// general tolerances, the material when written), parts list and fit table settings, and what
+// is drawn on the sheets themselves (frames of text, tables, shapes); no views, no annotations
+// on views, no revisions, and the title, drawing number and date left empty.
+Drawing templateOf(const Drawing& drawing);
+// A new drawing from a template: as it is, the views to be added.
+Drawing fromTemplate(const Drawing& templ);
+
 }  // namespace ctrl3d::core

@@ -532,6 +532,45 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
 }
 
+TEST_CASE("A template keeps a drawing's sheets and settings, without its views and what is on them") {
+    Drawing drawing;
+    Sheet& sheet = drawing.sheets.front();
+    sheet.format = SheetFormat::A2;
+    sheet.fitTable = true;
+    sheet.titleBlock.fields = {{"company", "inovaea"}, {"drawnBy", "P. K."}, {"title", "Plate"}, {"number", "D-1"}, {"date", "2026-12-13"}};
+    DrawingView view;
+    view.id = 4;
+    view.source = "plate.ctrl3d";
+    sheet.views.push_back(view);
+    Annotation onView;
+    onView.id = 1;
+    onView.view = 4;
+    onView.kind = AnnotationKind::Note;
+    sheet.annotations.push_back(onView);
+    Annotation onSheet = onView;
+    onSheet.id = 2;
+    onSheet.view = 0;
+    onSheet.kind = AnnotationKind::Sketch;
+    sheet.annotations.push_back(onSheet);
+    sheet.revisions.push_back({"A", "first", "2026-12-01", "PK"});
+    drawing.nextViewId = 5;
+    drawing.nextAnnotationId = 3;
+    const Drawing made = fromTemplate(templateOf(drawing));
+    REQUIRE(made.sheets.size() == 1);
+    const Sheet& kept = made.sheets.front();
+    CHECK(kept.format == SheetFormat::A2);
+    CHECK(kept.fitTable);
+    CHECK(kept.views.empty());
+    REQUIRE(kept.annotations.size() == 1);
+    CHECK(kept.annotations.front().view == 0);
+    CHECK(kept.revisions.empty());
+    CHECK(kept.titleBlock.fields.at("company") == "inovaea");
+    CHECK(kept.titleBlock.fields.at("drawnBy") == "P. K.");
+    CHECK(kept.titleBlock.fields.count("title") == 0);
+    CHECK(kept.titleBlock.fields.count("number") == 0);
+    CHECK(made.nextAnnotationId == 3);  // new ones do not take a kept one's id
+}
+
 TEST_CASE("A DWG goes through a converter, and without one the export says what is missing") {
     ctrl3d::geom::SheetPicture picture;
     picture.width = 420.0;

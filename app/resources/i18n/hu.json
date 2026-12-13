@@ -1583,5 +1583,17 @@
  "Model Dimensions": "Modellméretek",
  "Model dimensions": "Modellméretek",
  "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Nincs átvehető modellméret: a nézet összeállítást mutat, nincs szemből látott vázlat, vagy már megvannak.",
- "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Az alkatrész modellezési méretei a kiválasztott nézetben: a szemből látott vázlatok méretei és az oldalról látott kihúzások mélységei"
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Az alkatrész modellezési méretei a kiválasztott nézetben: a szemből látott vázlatok méretei és az oldalról látott kihúzások mélységei",
+ "Drawing Template": "Rajzsablon",
+ "Drawing templates (*.ctrl3ddrt)": "Rajzsablonok (*.ctrl3ddrt)",
+ "New drawings start from it: paper, title block, lines and what is drawn on the sheet. Make one with File › Save as Template.": "Az új rajzok ebből indulnak: papír, szövegmező, vonalak és ami a lapra van rajzolva. Készítés: Fájl › Mentés sablonként.",
+ "None (the settings above)": "Nincs (a fenti beállítások)",
+ "Open a drawing to make a template of it.": "Nyiss meg egy rajzot, hogy sablont készíts belőle.",
+ "Save as &Template…": "Mentés &sablonként…",
+ "Save as Template": "Mentés sablonként",
+ "Start new drawings from this template?": "Ebből a sablonból induljanak az új rajzok?",
+ "Template saved: %1": "Sablon mentve: %1",
+ "Template:": "Sablon:",
+ "The drawing template could not be read; the settings are used instead.": "A rajzsablon nem olvasható; a beállítások érvényesek.",
+ "The open drawing's sheets, title block and settings as a template for new drawings": "A megnyitott rajz lapjai, szövegmezője és beállításai sablonként új rajzokhoz"
 }

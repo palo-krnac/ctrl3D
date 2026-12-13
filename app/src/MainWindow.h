@@ -141,6 +141,7 @@ private:
     void editTable(int id);
     void editProperties();
     void modelDimensions();
+    void saveDrawingTemplate();
     QString sketchName(ctrl3d::core::SketchShape shape) const;
     void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.

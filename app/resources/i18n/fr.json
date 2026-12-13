@@ -1583,5 +1583,17 @@
  "Model Dimensions": "Cotes du modèle",
  "Model dimensions": "Cotes du modèle",
  "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Aucune cote du modèle à reprendre : la vue montre un assemblage, aucune esquisse de face, ou elle les a déjà.",
- "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Les cotes avec lesquelles la pièce a été modélisée, dans la vue choisie : celles des esquisses vues de face et les profondeurs des extrusions vues de côté"
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Les cotes avec lesquelles la pièce a été modélisée, dans la vue choisie : celles des esquisses vues de face et les profondeurs des extrusions vues de côté",
+ "Drawing Template": "Modèle de mise en plan",
+ "Drawing templates (*.ctrl3ddrt)": "Modèles de mise en plan (*.ctrl3ddrt)",
+ "New drawings start from it: paper, title block, lines and what is drawn on the sheet. Make one with File › Save as Template.": "Les nouvelles mises en plan en partent : papier, cartouche, traits et ce qui est dessiné sur la feuille. Créez-en un avec Fichier › Enregistrer comme modèle.",
+ "None (the settings above)": "Aucun (les réglages ci-dessus)",
+ "Open a drawing to make a template of it.": "Ouvrez une mise en plan pour en faire un modèle.",
+ "Save as &Template…": "Enregistrer comme &modèle…",
+ "Save as Template": "Enregistrer comme modèle",
+ "Start new drawings from this template?": "Commencer les nouvelles mises en plan avec ce modèle ?",
+ "Template saved: %1": "Modèle enregistré : %1",
+ "Template:": "Modèle :",
+ "The drawing template could not be read; the settings are used instead.": "Le modèle de mise en plan n'a pu être lu ; les réglages sont utilisés.",
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Les feuilles, le cartouche et les réglages de la mise en plan ouverte comme modèle pour les nouvelles"
 }
