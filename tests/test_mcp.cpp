@@ -2837,3 +2837,59 @@ TEST_CASE("broken-out sections through the server") {
     CHECK(removed["sheets"][0]["views"][0]["brokenOuts"] == 0);
     CHECK(removed["sheets"][0]["lines"].get<std::size_t>() == lines);
 }
+
+TEST_CASE("threads are drawn where broken-out and aligned sections open them") {
+    const auto threadLines = [](Server& server, const char* name) {
+        const std::string path = tempFile(name);
+        call(server, "export_drawing", {{"path", path}});
+        std::ifstream in(path);
+        std::string line;
+        std::size_t count = 0;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            count += line == "THREAD" ? 1 : 0;
+        }
+        return count;
+    };
+    {
+        Server server;
+        const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}}});
+        const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 30.0}});
+        if (!body["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const json holes = call(server, "add_sketch", {{"plane", "Top"}, {"offset", 30.0}, {"circles", {{50, 30, 1}}}});
+        call(server, "hole", {{"sketch", holes["id"]}, {"diameter", 10.0}, {"pitch", 1.5}, {"depth", 20.0}});
+        const std::string part = tempFile("ctrl3d_thread_open.ctrl3d");
+        call(server, "save_document", {{"path", part}});
+        const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+        const json& front = drawing["sheets"][0]["views"][0];
+        const std::size_t before = threadLines(server, "ctrl3d_thread_before.dxf");
+        // Down past the hole's axis (30 from the front): its thread lines and its end show.
+        call(server, "add_broken_out", {{"view", front["id"]}, {"outline", {{30, -5}, {70, -5}, {70, 35}, {30, 35}}}, {"depth", 32.0}});
+        CHECK(threadLines(server, "ctrl3d_thread_after.dxf") == before + 3);
+        // Not as deep as the hole: nothing opened.
+        call(server, "undo");
+        call(server, "add_broken_out", {{"view", front["id"]}, {"outline", {{30, -5}, {70, -5}, {70, 35}, {30, 35}}}, {"depth", 10.0}});
+        CHECK(threadLines(server, "ctrl3d_thread_shallow.dxf") == before);
+    }
+    {
+        // A flange with three tapped holes, cut through two of them by an aligned section.
+        Server server;
+        const json disc = call(server, "add_sketch", {{"plane", "Top"}, {"circles", {{0, 0, 60}}}});
+        call(server, "extrude", {{"sketch", disc["id"]}, {"depth", 15.0}});
+        const json holes = call(server, "add_sketch", {{"plane", "Top"}, {"offset", 15.0},
+                                                       {"circles", {{45, 0, 1}, {-22.5, 38.971, 1}, {-22.5, -38.971, 1}}}});
+        call(server, "hole", {{"sketch", holes["id"]}, {"diameter", 8.0}, {"pitch", 1.25}, {"depth", 12.0}});
+        const std::string part = tempFile("ctrl3d_thread_aligned.ctrl3d");
+        call(server, "save_document", {{"path", part}});
+        const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+        int top = 0;
+        for (const json& view : drawing["sheets"][0]["views"]) {
+            if (view["orientation"] == "top") top = view["id"].get<int>();
+        }
+        const std::size_t before = threadLines(server, "ctrl3d_aligned_before.dxf");
+        call(server, "add_section_view", {{"parent", top}, {"cut", {{60, 0}, {0, 0}, {-30, 51.96}}}, {"aligned", true}});
+        CHECK(threadLines(server, "ctrl3d_aligned_after.dxf") == before + 6);
+    }
+}
