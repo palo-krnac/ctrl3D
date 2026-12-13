@@ -237,6 +237,27 @@ std::string pdfString(const std::string& bytes) {
 
 }  // namespace
 
+// Bytes from base64 (whitespace and padding skipped).
+std::string fromBase64(const std::string& text) {
+    static const std::string letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    unsigned value = 0;
+    int bits = 0;
+    for (const char c : text) {
+        const auto at = letters.find(c);
+        if (at == std::string::npos) {
+            continue;
+        }
+        value = (value << 6) | static_cast<unsigned>(at);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out += static_cast<char>((value >> bits) & 0xFF);
+        }
+    }
+    return out;
+}
+
 std::string drawingSvg(const SheetPicture& picture) {
     const DrawingStyle& style = picture.style;
     const double H = picture.height;
@@ -307,6 +328,16 @@ std::string drawingSvg(const SheetPicture& picture) {
                     out << " transform=\"rotate(" << number(-item.angle) << ' ' << number(x) << ' ' << number(y) << ")\"";
                 }
                 out << ">" << xmlEscaped(item.text) << "</text>\n";
+                break;
+            }
+            case Item::Kind::Image: {
+                if (item.points.size() < 2 || item.text.empty()) {
+                    break;
+                }
+                const double x = item.points[0][0], y = H - item.points[1][1];
+                out << "<image x=\"" << number(x) << "\" y=\"" << number(y) << "\" width=\""
+                    << number(item.points[1][0] - item.points[0][0]) << "\" height=\"" << number(item.points[1][1] - item.points[0][1])
+                    << "\" preserveAspectRatio=\"none\" href=\"data:image/png;base64," << item.text << "\"/>\n";
                 break;
             }
         }
@@ -495,6 +526,8 @@ std::string drawingDxf(const SheetPicture& picture) {
                 group(51, degrees(item.to));
                 break;
             }
+            case Item::Kind::Image:
+                break;  // a DXF has no pictures of its own; the logo's box is drawn
             case Item::Kind::Text: {
                 common("TEXT");
                 group(10, item.points[0][0]);
@@ -526,6 +559,12 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
     const double toPoints = 72.0 / 25.4;
     CodePage page;
     std::vector<std::string> contents;
+    struct Placed {
+        std::size_t sheet;
+        std::string name;
+        const Item* item;
+    };
+    std::vector<Placed> images;
     for (const SheetPicture& picture : pictures) {
         const DrawingStyle& style = picture.style;
         std::ostringstream out;
@@ -556,6 +595,17 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
         };
         for (const Item& item : picture.items) {
             if (item.kind == Item::Kind::Text) {
+                continue;
+            }
+            if (item.kind == Item::Kind::Image) {
+                // Painted from its pixels, an XObject of the page's own.
+                if (item.points.size() >= 2 && !item.image.empty() && item.pixels[0] > 0 && item.pixels[1] > 0) {
+                    const std::string name = "Im" + std::to_string(images.size());
+                    images.push_back({contents.size(), name, &item});
+                    out << "q " << number(item.points[1][0] - item.points[0][0]) << " 0 0 "
+                        << number(item.points[1][1] - item.points[0][1]) << ' ' << number(item.points[0][0]) << ' '
+                        << number(item.points[0][1]) << " cm /" << name << " Do Q\n";
+                }
                 continue;
             }
             use(item.pen);
@@ -591,6 +641,7 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
                     break;
                 }
                 case Item::Kind::Text:
+                case Item::Kind::Image:
                     break;
             }
         }
@@ -626,11 +677,26 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
     objects.push_back("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding "
                       "/BaseEncoding /WinAnsiEncoding" +
                       (differences.empty() ? std::string() : " /Differences [" + differences + "]") + " >> >>");
+    // The pictures go after the pages: page i is object 4 + 2i, the pictures from 4 + 2n on.
+    const std::size_t firstImage = 4 + 2 * pictures.size();
     for (std::size_t i = 0; i < pictures.size(); ++i) {
+        std::string xobjects;
+        for (std::size_t k = 0; k < images.size(); ++k) {
+            if (images[k].sheet == i) {
+                xobjects += "/" + images[k].name + " " + std::to_string(firstImage + k) + " 0 R ";
+            }
+        }
         objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + number(pictures[i].width * toPoints) + " " +
-                          number(pictures[i].height * toPoints) + "] /Resources << /Font << /F1 3 0 R >> >> /Contents " +
+                          number(pictures[i].height * toPoints) + "] /Resources << /Font << /F1 3 0 R >>" +
+                          (xobjects.empty() ? std::string() : " /XObject << " + xobjects + ">>") + " >> /Contents " +
                           std::to_string(5 + 2 * i) + " 0 R >>");
         objects.push_back("<< /Length " + std::to_string(contents[i].size()) + " >>\nstream\n" + contents[i] + "endstream");
+    }
+    for (const Placed& placed : images) {
+        const std::string rgb = fromBase64(placed.item->image);
+        objects.push_back("<< /Type /XObject /Subtype /Image /Width " + std::to_string(placed.item->pixels[0]) + " /Height " +
+                          std::to_string(placed.item->pixels[1]) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length " +
+                          std::to_string(rgb.size()) + " >>\nstream\n" + rgb + "\nendstream");
     }
     std::string file = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
     std::vector<std::size_t> offsets;

@@ -622,7 +622,13 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
 
     const auto caption = [&](const std::string& key) {
         const auto own = sheet.titleBlock.captions.find(key);
-        return own != sheet.titleBlock.captions.end() && !own->second.empty() ? own->second : titleBlockCaptions().at(key);
+        if (own != sheet.titleBlock.captions.end() && !own->second.empty()) {
+            return own->second;
+        }
+        // A field of one's own is captioned by its key.
+        const auto& standard = titleBlockCaptions();
+        const auto found = standard.find(key);
+        return found != standard.end() ? found->second : key;
     };
     // The views.
     std::map<core::ViewId, const ProjectedView*> projections;
@@ -1182,58 +1188,55 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         if (fields["sheet"].empty()) {
             fields["sheet"] = std::to_string(sheetIndex + 1) + "/" + std::to_string(drawing.sheets.size());
         }
-        const double bw = 180.0, row = 9.0, bh = 4.0 * row;
+        // The layout: the sheet's own or its standard's (ISO 7200, ASME Y14.1).
+        const core::TitleLayout layout =
+            sheet.titleBlock.layout.cells.empty() ? core::defaultTitleLayout(sheet.standard) : sheet.titleBlock.layout;
+        const double row = 9.0, bw = layout.width, bh = layout.height;
         const double x0 = fx1 - bw, y0 = fy0;
         const double cap = style.captionHeight, val = style.textHeight;
+        const auto add = [&](Item item) {
+            item.layer = "TITLE";
+            items.push_back(std::move(item));
+        };
         rectangle(items, x0, y0, fx1, y0 + bh, Pen::Frame, "TITLE");
         const auto cell = [&](double cx0, double cy0, double cx1, double cy1, const std::string& key, double height = 0.0,
-                              bool centred = false) {
+                              bool centred = false, const std::string& own = {}) {
             rectangle(items, cx0, cy0, cx1, cy1, Pen::Thin, "TITLE");
-            items.push_back(text(cx0 + 1.0, cy1 - 1.0, caption(key), cap, 0, 2));
-            items.back().layer = "TITLE";
-            const std::string& value = fields[key];
+            const std::string written = own == "-" ? std::string() : !own.empty() ? own : key.empty() ? std::string() : caption(key);
+            if (!written.empty()) {
+                add(text(cx0 + 1.0, cy1 - 1.0, written, cap, 0, 2));
+            }
+            const auto found = fields.find(key);
+            const std::string value = found == fields.end() ? std::string() : found->second;
             if (!value.empty()) {
-                const double h = height > 0.0 ? height : val;
-                items.push_back(centred ? text((cx0 + cx1) / 2.0, cy0 + (cy1 - cy0 - cap - 1.0) / 2.0, value, h, 1, 1)
-                                        : text(cx0 + 1.5, cy0 + 1.5, value, h, 0, 0));
-                items.back().layer = "TITLE";
+                const double room = written.empty() ? 0.0 : cap + 1.0;
+                // Never over the caption: low boxes get smaller lettering.
+                const double fits = std::max(1.8, (cy1 - cy0) - room - (centred ? 1.0 : 1.8));
+                // Nor past its sides: about 0.72 of the height a letter.
+                std::size_t letters = 0;
+                for (const unsigned char c : value) {
+                    letters += (c & 0xC0) != 0x80 ? 1 : 0;
+                }
+                const double across = ((cx1 - cx0) - 3.0) / (0.72 * static_cast<double>(std::max<std::size_t>(letters, 1)));
+                const double h = std::max(1.0, std::min({height > 0.0 ? height : val, fits, across}));
+                add(centred ? text((cx0 + cx1) / 2.0, cy0 + (cy1 - cy0 - room) / 2.0, value, h, 1, 1)
+                            : text(cx0 + 1.5, cy0 + 1.5, value, h, 0, 0));
             }
         };
-        // Who: four rows on the left.
-        cell(x0, y0 + 3 * row, x0 + 50.0, y0 + 4 * row, "drawnBy");
-        cell(x0, y0 + 2 * row, x0 + 50.0, y0 + 3 * row, "checkedBy");
-        cell(x0, y0 + 1 * row, x0 + 50.0, y0 + 2 * row, "approvedBy");
-        cell(x0, y0, x0 + 50.0, y0 + row, "date");
-        // What: the company, the title over two rows, the number.
-        cell(x0 + 50.0, y0 + 3 * row, x0 + 130.0, y0 + 4 * row, "company");
-        cell(x0 + 50.0, y0 + row, x0 + 130.0, y0 + 3 * row, "title", style.titleHeight * 0.75, true);
-        cell(x0 + 50.0, y0, x0 + 130.0, y0 + row, "number", val * 1.2);
-        // Of what and how: material, mass and scale, projection and format, revision and sheet.
-        cell(x0 + 130.0, y0 + 3 * row, fx1, y0 + 4 * row, "material");
-        cell(x0 + 130.0, y0 + 2 * row, x0 + 155.0, y0 + 3 * row, "mass");
-        cell(x0 + 155.0, y0 + 2 * row, fx1, y0 + 3 * row, "scale");
-        cell(x0 + 130.0, y0 + row, x0 + 155.0, y0 + 2 * row, "projection");
-        cell(x0 + 155.0, y0 + row, fx1, y0 + 2 * row, "format");
-        cell(x0 + 130.0, y0, x0 + 145.0, y0 + row, "revision");
-        cell(x0 + 145.0, y0, fx1, y0 + row, "sheet");
         // The projection symbol (ISO 5456-2): a truncated cone seen from its side and its end.
         // First angle: its narrow end points away from the circles; third angle: towards them.
-        {
-            const double sx = x0 + 131.5, sy = y0 + row + 0.8, h = row - 4.6;  // below the caption
+        const auto projectionSymbol = [&](double cx0, double cy0, double cw, double ch, bool captioned) {
+            const double h = std::max(1.0, std::min(ch - (captioned ? cap + 2.8 : 1.6), (cw - 3.0) / 3.0));
+            const double sx = cx0 + 1.5, sy = cy0 + 0.8;
             const double big = h / 2.0, small = big * 0.5, mid = sy + big;
             const bool third = sheet.projection == core::Projection::ThirdAngle;
             const double t0 = sx, t1 = sx + h * 1.2;  // the side view, left
             const double nearEnd = third ? t1 : t0, farEnd = third ? t0 : t1;
-            const auto add = [&](Item item) {
-                item.layer = "TITLE";
-                items.push_back(std::move(item));
-            };
             add(line(farEnd, mid - big, farEnd, mid + big, Pen::Thin));
             add(line(nearEnd, mid - small, nearEnd, mid + small, Pen::Thin));
             add(line(farEnd, mid - big, nearEnd, mid - small, Pen::Thin));
             add(line(farEnd, mid + big, nearEnd, mid + small, Pen::Thin));
-            Item axis = line(t0 - 1.0, mid, t1 + h * 1.6 + 1.0, mid, Pen::Centre);
-            add(axis);
+            add(line(t0 - 1.0, mid, t1 + h * 1.6 + 1.0, mid, Pen::Centre));
             for (const double r : {big, small}) {
                 Item circle;
                 circle.kind = Item::Kind::Circle;
@@ -1244,11 +1247,49 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 circle.to = 2.0 * kPi;
                 add(circle);
             }
+        };
+        for (const core::TitleCell& box : layout.cells) {
+            const double cx0 = x0 + box.x, cy0 = y0 + box.y, cx1 = cx0 + box.width, cy1 = cy0 + box.height;
+            if (box.field == "logo") {
+                rectangle(items, cx0, cy0, cx1, cy1, Pen::Thin, "TITLE");
+                if (!layout.logoPng.empty() && layout.logoWidth > 0 && layout.logoHeight > 0) {
+                    // As big as fits, in the middle, its own proportions.
+                    const double fit = std::min((box.width - 2.0) / layout.logoWidth, (box.height - 2.0) / layout.logoHeight);
+                    const double w = layout.logoWidth * fit, h = layout.logoHeight * fit;
+                    Item picture;
+                    picture.kind = Item::Kind::Image;
+                    picture.pen = Pen::Thin;
+                    picture.points = {{(cx0 + cx1 - w) / 2.0, (cy0 + cy1 - h) / 2.0}, {(cx0 + cx1 + w) / 2.0, (cy0 + cy1 + h) / 2.0}};
+                    picture.text = layout.logoPng;
+                    picture.image = layout.logoRgb;
+                    picture.pixels = {layout.logoWidth, layout.logoHeight};
+                    add(picture);
+                }
+                continue;
+            }
+            cell(cx0, cy0, cx1, cy1, box.field == "projection" ? std::string("projection") : box.field, box.textHeight, box.centred,
+                 box.caption);
+            if (box.field == "projection") {
+                projectionSymbol(cx0, cy0, box.width, box.height, box.caption != "-");
+            }
         }
         // General tolerances and surface over the title block, when given.
-        if (!fields["tolerance"].empty() || !fields["surface"].empty()) {
-            cell(x0, y0 + bh, x0 + 90.0, y0 + bh + row, "tolerance");
-            cell(x0 + 90.0, y0 + bh, fx1, y0 + bh + row, "surface");
+        // (Those the layout has boxes for are in them.)
+        bool boxedTolerance = false, boxedSurface = false;
+        for (const core::TitleCell& box : layout.cells) {
+            boxedTolerance = boxedTolerance || box.field == "tolerance";
+            boxedSurface = boxedSurface || box.field == "surface";
+        }
+        const bool overTolerance = !boxedTolerance && !fields["tolerance"].empty();
+        const bool overSurface = !boxedSurface && !fields["surface"].empty();
+        if (overTolerance || overSurface) {
+            const bool both = !boxedTolerance && !boxedSurface;
+            if (!boxedTolerance) {
+                cell(x0, y0 + bh, both ? x0 + bw / 2.0 : fx1, y0 + bh + row, "tolerance");
+            }
+            if (!boxedSurface) {
+                cell(both ? x0 + bw / 2.0 : x0, y0 + bh, fx1, y0 + bh + row, "surface");
+            }
         }
         // The parts list (ISO 7573) on top of all that: its captions next to the title block,
         // the items above them from 1 up.
@@ -1256,9 +1297,10 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             const core::DrawingView* listed = drawing.findView(sheet.listView);
             const std::vector<PartsRow> parts =
                 partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()));
-            const double bottom = y0 + bh + ((!fields["tolerance"].empty() || !fields["surface"].empty()) ? row : 0.0);
+            const double bottom = y0 + bh + (overTolerance || overSurface ? row : 0.0);
             const double line = 7.0;
-            const std::array<double, 6> columns{x0, x0 + 14.0, x0 + 28.0, x0 + 98.0, x0 + 145.0, fx1};
+            const double k = bw / 180.0;
+            const std::array<double, 6> columns{x0, x0 + 14.0 * k, x0 + 28.0 * k, x0 + 98.0 * k, x0 + 145.0 * k, fx1};
             const auto writeRow = [&](double y, const std::array<std::string, 5>& words, double height, Pen pen) {
                 rectangle(items, x0, y, fx1, y + line, pen, "PARTS");
                 for (int c = 1; c < 5; ++c) {

@@ -123,6 +123,8 @@ private:
     void printDrawing();
     void openViewModel(ctrl3d::core::ViewId id);
     void autoDimension(bool ordinate = false);
+    // The title block editor for the shown sheet.
+    void editTitleBlock();
     void addFlatView();
     void placeNewView(const ctrl3d::core::DrawingView& view);
     void removeAnnotation(ctrl3d::core::AnnotationId id);

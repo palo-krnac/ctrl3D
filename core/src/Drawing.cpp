@@ -279,6 +279,75 @@ std::array<double, 2> fittingScale(double width, double height, double roomWidth
     return best;
 }
 
+namespace {
+TitleCell titleCell(double x, double y, double width, double height, const char* field, double textHeight = 0.0,
+                    bool centred = false) {
+    TitleCell cell;
+    cell.x = x;
+    cell.y = y;
+    cell.width = width;
+    cell.height = height;
+    cell.field = field;
+    cell.textHeight = textHeight;
+    cell.centred = centred;
+    return cell;
+}
+}  // namespace
+
+std::vector<TitleLayout> titleLayoutPresets() {
+    std::vector<TitleLayout> out;
+    {
+        // ISO 7200: 180 mm wide, who on the left, what in the middle, of what and how on the right.
+        TitleLayout iso;
+        iso.name = "ISO 7200";
+        iso.width = 180.0;
+        iso.height = 36.0;
+        iso.cells = {titleCell(0, 27, 50, 9, "drawnBy"),       titleCell(0, 18, 50, 9, "checkedBy"),
+                     titleCell(0, 9, 50, 9, "approvedBy"),     titleCell(0, 0, 50, 9, "date"),
+                     titleCell(50, 27, 80, 9, "company"),      titleCell(50, 9, 80, 18, "title", 5.25, true),
+                     titleCell(50, 0, 80, 9, "number", 4.2),   titleCell(130, 27, 50, 9, "material"),
+                     titleCell(130, 18, 25, 9, "mass"),        titleCell(155, 18, 25, 9, "scale"),
+                     titleCell(130, 9, 25, 9, "projection"),   titleCell(155, 9, 25, 9, "format"),
+                     titleCell(130, 0, 15, 9, "revision"),     titleCell(145, 0, 35, 9, "sheet")};
+        out.push_back(iso);
+    }
+    {
+        // ASME Y14.1: tolerances, material and the projection on the left, who and when next to
+        // them, the company, title and the size, number and revision row on the right.
+        TitleLayout asme;
+        asme.name = "ASME Y14.1";
+        asme.width = 178.0;
+        asme.height = 40.0;
+        asme.cells = {titleCell(0, 20, 40, 20, "tolerance"),  titleCell(0, 10, 40, 10, "material"),
+                      titleCell(0, 0, 40, 10, "projection"),  titleCell(40, 30, 24, 10, "drawnBy"),
+                      titleCell(40, 20, 24, 10, "checkedBy"), titleCell(40, 10, 24, 10, "approvedBy"),
+                      titleCell(40, 0, 24, 10, "date"),       titleCell(64, 28, 114, 12, "company", 0.0, true),
+                      titleCell(64, 14, 114, 14, "title", 5.0, true), titleCell(64, 7, 18, 7, "format"),
+                      titleCell(82, 7, 70, 7, "number", 4.2), titleCell(152, 7, 26, 7, "revision"),
+                      titleCell(64, 0, 38, 7, "scale"),       titleCell(102, 0, 38, 7, "mass"),
+                      titleCell(140, 0, 38, 7, "sheet")};
+        out.push_back(asme);
+    }
+    {
+        // Simple: a small block for workshop drawings.
+        TitleLayout simple;
+        simple.name = "Simple";
+        simple.width = 130.0;
+        simple.height = 27.0;
+        simple.cells = {titleCell(0, 9, 85, 18, "title", 5.0, true), titleCell(85, 18, 45, 9, "number"),
+                        titleCell(85, 9, 45, 9, "material"),         titleCell(0, 0, 35, 9, "drawnBy"),
+                        titleCell(35, 0, 25, 9, "date"),             titleCell(60, 0, 25, 9, "scale"),
+                        titleCell(85, 0, 25, 9, "projection"),       titleCell(110, 0, 20, 9, "sheet")};
+        out.push_back(simple);
+    }
+    return out;
+}
+
+TitleLayout defaultTitleLayout(DrawingStandard standard) {
+    const auto presets = titleLayoutPresets();
+    return standard == DrawingStandard::ASME ? presets[1] : presets[0];
+}
+
 void fitViewsToPaper(Sheet& sheet, const std::array<double, 2>& before) {
     const auto after = sheet.size();
     if (sheet.views.empty() || (std::abs(after[0] - before[0]) < 1e-9 && std::abs(after[1] - before[1]) < 1e-9)) {

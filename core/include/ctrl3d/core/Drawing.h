@@ -272,10 +272,37 @@ int nextBalloonNumber(const Sheet& sheet);
 // The fields of the title block, by key: title, number, material, mass, drawnBy, checkedBy,
 // approvedBy, date, company, revision, tolerance, surface. Empty material and mass are filled in
 // from the model of the first view.
+// A box of a title block: what it shows and where, in mm from the block's lower left corner.
+struct TitleCell {
+    double x = 0.0, y = 0.0, width = 30.0, height = 9.0;
+    // The key of what it shows: a field (title, number, drawnBy, ... or one of one's own), or
+    // "projection" (the symbol), "logo" (the picture) or empty for an empty box.
+    std::string field;
+    // Printed over the value; empty: the field's own caption, "-": none.
+    std::string caption;
+    double textHeight = 0.0;  // the value's lettering in mm; 0: the standard's
+    bool centred = false;     // the value in the middle of the box, else at its lower left
+};
+// How a title block is laid out (ISO 7200 and others, or one's own).
+struct TitleLayout {
+    std::string name;
+    double width = 180.0, height = 36.0;
+    std::vector<TitleCell> cells;
+    // The logo: a picture as PNG bytes, and as rows of RGB pixels for PDF (both base64).
+    std::string logoPng, logoRgb;
+    int logoWidth = 0, logoHeight = 0;
+};
+// Title block layouts after the standards: "ISO 7200", "ASME Y14.1", "Simple".
+std::vector<TitleLayout> titleLayoutPresets();
+// The layout a sheet of a standard has unless it has one of its own.
+TitleLayout defaultTitleLayout(DrawingStandard standard);
+
 struct TitleBlock {
     std::map<std::string, std::string> fields;
     // The captions printed over the fields, by the same keys; empty: the English ones.
     std::map<std::string, std::string> captions;
+    // One's own layout; no cells: the standard's.
+    TitleLayout layout;
 };
 
 struct Sheet {
