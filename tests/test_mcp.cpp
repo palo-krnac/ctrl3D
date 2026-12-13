@@ -2713,6 +2713,7 @@ TEST_CASE("weld beads are drawn along a path, and welds seen cut filled") {
         if (line == "ARC" && previous == "0") ++arcs;
         previous = line;
     }
+    in.close();  // Windows keeps an open file
     // A 100 mm bead 5 mm wide: a ripple every 2.25 mm, a toe line, and the filled outline.
     CHECK(onWelds >= 45);
     CHECK(arcs >= 44);
