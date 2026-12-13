@@ -2939,3 +2939,51 @@ TEST_CASE("section hatching by material and a view's own, through the server") {
     call(server, "set_hatch", {{"view", id}, {"reset", true}});
     CHECK(hatchLines(server, "ctrl3d_hatch_reset.dxf") == plastic);
 }
+
+TEST_CASE("centre lines by hand, centre marks taken away and brought back, through the server") {
+    const auto centreItems = [](Server& server, const char* name) {
+        const std::string path = tempFile(name);
+        call(server, "export_drawing", {{"path", path}});
+        std::ifstream in(path);
+        std::string line, previous;
+        std::size_t count = 0;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            count += line == "CENTER" && previous == "8" ? 1 : 0;
+            previous = line;
+        }
+        return count;
+    };
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                                                   {"circles", {{25, 30, 5}, {75, 30, 5}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 20.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_centres.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    int top = 0;
+    for (const json& view : drawing["sheets"][0]["views"]) {
+        if (view["orientation"] == "top") top = view["id"].get<int>();
+    }
+    REQUIRE(top != 0);
+    const std::size_t before = centreItems(server, "ctrl3d_centres_0.dxf");
+    // Between the two holes: one more line.
+    const json added = call(server, "add_centre_line", {{"view", top}, {"points", {{25, 30}, {75, 30}}}});
+    CHECK(added["added"].get<int>() > 0);
+    CHECK(centreItems(server, "ctrl3d_centres_1.dxf") == before + 1);
+    CHECK(rpc(server, "tools/call", {{"name", "add_centre_line"}, {"arguments", {{"view", top}, {"points", {{0, 0}, {1, 1}, {2, 2}}}}}})
+              .contains("error"));
+    // The mark of the first hole away (its two lines), then back.
+    const json hidden = call(server, "hide_centre", {{"view", top}, {"at", {26, 31}}});
+    int hiddenCount = 0;
+    for (const json& view : hidden["sheets"][0]["views"]) {
+        if (view["id"] == top) hiddenCount = view["hiddenCentres"].get<int>();
+    }
+    CHECK(hiddenCount == 1);
+    CHECK(centreItems(server, "ctrl3d_centres_2.dxf") == before + 1 - 2);
+    call(server, "show_centres", {{"view", top}});
+    CHECK(centreItems(server, "ctrl3d_centres_3.dxf") == before + 1);
+}

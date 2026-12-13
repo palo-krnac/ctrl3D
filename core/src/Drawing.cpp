@@ -578,6 +578,7 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::Weld: return "weld";
         case AnnotationKind::RevisionMark: return "revision_mark";
         case AnnotationKind::Chamfer: return "chamfer";
+        case AnnotationKind::CentreLine: return "centre_line";
     }
     return "aligned";
 }
@@ -588,7 +589,7 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
           AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
           AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum, AnnotationKind::Weld,
-          AnnotationKind::RevisionMark, AnnotationKind::Chamfer}) {
+          AnnotationKind::RevisionMark, AnnotationKind::Chamfer, AnnotationKind::CentreLine}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -736,6 +737,7 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::Datum:
         case AnnotationKind::Weld:
         case AnnotationKind::RevisionMark:
+        case AnnotationKind::CentreLine:
             break;
     }
     return std::nullopt;

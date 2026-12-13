@@ -1427,5 +1427,22 @@
  "Spacing on paper:": "Separación en el papel:",
  "Usual (45°, the next part 135°)": "Habitual (45°, la siguiente pieza 135°)",
  "Usual": "Habitual",
- "Wood": "Madera"
+ "Wood": "Madera",
+ "A centre line by hand: along the middle of two edges, or between two holes": "Eje a mano: en medio de dos aristas o entre dos agujeros",
+ "Centre Line": "Eje",
+ "Centre line": "Eje",
+ "Centre lines past:": "Ejes sobresalen:",
+ "Click automatic centre marks and centre lines to take them away; the view's panel brings them back": "Haz clic en marcas de centro y ejes automáticos para quitarlos; el panel de la vista los devuelve",
+ "Click centre marks and centre lines to take them away. Esc ends.": "Haz clic en las marcas de centro y ejes que quitar. Esc termina.",
+ "Click on a centre mark or centre line.": "Haz clic en una marca de centro o un eje.",
+ "Hide Centre Marks": "Ocultar marcas de centro",
+ "Hide centre": "Ocultar marca de centro",
+ "How far centre marks and centre lines reach past circles and outlines, on the paper": "Cuánto sobresalen las marcas de centro y ejes de círculos y contornos, en el papel",
+ "Past the ends:": "Más allá de los extremos:",
+ "Pick the second edge, hole or point.": "Elige la segunda arista, agujero o punto.",
+ "Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.": "Elige dos aristas (eje en su medio) o dos agujeros o puntos (eje entre ellos). Esc termina.",
+ "Pick two edges, or two holes or points, for the next centre line.": "Elige dos aristas o dos agujeros o puntos para el siguiente eje.",
+ "Show Hidden Centre Marks (%1)": "Mostrar marcas de centro ocultas (%1)",
+ "Show centres": "Mostrar marcas de centro",
+ "Those make no centre line; pick again.": "Con eso no hay eje; elige de nuevo."
 }

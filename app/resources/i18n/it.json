@@ -1427,5 +1427,22 @@
  "Spacing on paper:": "Passo sulla carta:",
  "Usual (45°, the next part 135°)": "Abituale (45°, la parte successiva 135°)",
  "Usual": "Abituale",
- "Wood": "Legno"
+ "Wood": "Legno",
+ "A centre line by hand: along the middle of two edges, or between two holes": "Asse a mano: in mezzo a due spigoli o tra due fori",
+ "Centre Line": "Asse",
+ "Centre line": "Asse",
+ "Centre lines past:": "Assi sporgono di:",
+ "Click automatic centre marks and centre lines to take them away; the view's panel brings them back": "Fai clic su segni di centro e assi automatici per toglierli; il pannello della vista li riporta",
+ "Click centre marks and centre lines to take them away. Esc ends.": "Fai clic sui segni di centro e assi da togliere. Esc termina.",
+ "Click on a centre mark or centre line.": "Fai clic su un segno di centro o un asse.",
+ "Hide Centre Marks": "Nascondi segni di centro",
+ "Hide centre": "Nascondi segno di centro",
+ "How far centre marks and centre lines reach past circles and outlines, on the paper": "Quanto sporgono segni di centro e assi oltre cerchi e contorni, sulla carta",
+ "Past the ends:": "Oltre le estremità:",
+ "Pick the second edge, hole or point.": "Scegli il secondo spigolo, foro o punto.",
+ "Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.": "Scegli due spigoli (asse nel mezzo) o due fori o punti (asse tra loro). Esc termina.",
+ "Pick two edges, or two holes or points, for the next centre line.": "Scegli due spigoli o due fori o punti per il prossimo asse.",
+ "Show Hidden Centre Marks (%1)": "Mostra segni di centro nascosti (%1)",
+ "Show centres": "Mostra segni di centro",
+ "Those make no centre line; pick again.": "Così non si ha un asse; scegli di nuovo."
 }

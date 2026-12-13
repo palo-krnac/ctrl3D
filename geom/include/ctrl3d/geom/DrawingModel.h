@@ -102,6 +102,14 @@ struct SheetPicture {
     std::map<core::ViewId, ViewFrame> frames;
     // The centre lines drawn on the axes of holes and shafts seen from the side, per view: x0, y0, x1, y1.
     std::map<core::ViewId, std::vector<std::array<double, 4>>> centreLines;
+    // Every automatic centre mark and line drawn: its view, its middle in the view's plane (what
+    // hides it) and its box on the paper.
+    struct Centre {
+        core::ViewId view = 0;
+        core::Point2 middle;
+        std::array<double, 4> box{};
+    };
+    std::vector<Centre> centres;
     // Where each dimension and note lies: x0, y0, x1, y1.
     std::map<core::AnnotationId, std::array<double, 4>> annotations;
     // Where the parts list lies, when it is shown.
