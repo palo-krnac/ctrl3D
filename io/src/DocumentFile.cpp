@@ -99,6 +99,14 @@ json drawingJson(const core::Drawing& drawing) {
                          {"hiddenLines", view.hiddenLines},
                          {"tangentLines", view.tangentLines},
                          {"centreMarks", view.centreMarks}, {"centreLines", view.centreLines}};
+        if (view.centreOvershoot > 0.0) {
+            item["centreOvershoot"] = view.centreOvershoot;
+        }
+        if (!view.hiddenCentres.empty()) {
+            json hidden = json::array();
+            for (const core::Point2& p : view.hiddenCentres) hidden.push_back({p.x, p.y});
+            item["hiddenCentres"] = std::move(hidden);
+        }
         if (!view.hatches.empty()) {
             json hatches = json::array();
             for (const core::HatchStyle& style : view.hatches) {
@@ -322,6 +330,10 @@ core::Drawing drawingFrom(const json& root) {
             view.tangentLines = entry.value("tangentLines", true);
             view.centreMarks = entry.value("centreMarks", true);
             view.centreLines = entry.value("centreLines", true);
+            view.centreOvershoot = entry.value("centreOvershoot", 0.0);
+            for (const json& p : entry.value("hiddenCentres", json::array())) {
+                if (p.is_array() && p.size() == 2) view.hiddenCentres.push_back({p[0].get<double>(), p[1].get<double>()});
+            }
             for (const json& each : entry.value("hatches", json::array())) {
                 core::HatchStyle style;
                 style.solid = each.value("solid", -1);

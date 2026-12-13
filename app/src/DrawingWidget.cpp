@@ -885,7 +885,29 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (event->button() == Qt::LeftButton && (m_tool == Tool::Dimension || m_tool == Tool::Chamfer)) {
+    if (event->button() == Qt::LeftButton && m_tool == Tool::HideCentre) {
+        const Point2 paper = toPaper(event->position());
+        const ctrl3d::geom::SheetPicture::Centre* best = nullptr;
+        double area = 1e300;
+        const double slack = 1.5 / std::max(m_zoom, 1e-9) * 4.0;
+        for (const auto& centre : m_picture.centres) {
+            const auto& b = centre.box;
+            if (paper.x >= b[0] - slack && paper.x <= b[2] + slack && paper.y >= b[1] - slack && paper.y <= b[3] + slack) {
+                const double size = (b[2] - b[0] + 0.1) * (b[3] - b[1] + 0.1);
+                if (size < area) {
+                    area = size;
+                    best = &centre;
+                }
+            }
+        }
+        if (best == nullptr) {
+            emit hint(tr("Click on a centre mark or centre line."));
+            return;
+        }
+        emit hideCentreRequested(best->view, best->middle);
+        return;
+    }
+    if (event->button() == Qt::LeftButton && (m_tool == Tool::Dimension || m_tool == Tool::Chamfer || m_tool == Tool::CentreLine)) {
         Pick pick = pickAt(event->position());
         if (m_tool == Tool::Chamfer && pick.kind != Pick::Kind::Line) {
             pick = Pick{};  // a chamfer is between two edges
@@ -895,6 +917,24 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         if (pick.kind != Pick::Kind::None && (m_picks.empty() || second)) {
             m_picks.push_back(pick);
             m_preview = dimensionFor(m_picks, toPaper(event->position()));
+            if (m_tool == Tool::CentreLine) {
+                if (m_preview) {
+                    ctrl3d::core::Annotation made = *m_preview;
+                    made.id = 0;
+                    m_picks.clear();
+                    m_preview.reset();
+                    emit annotationPlaced(made);
+                    emit hint(tr("Pick two edges, or two holes or points, for the next centre line."));
+                } else {
+                    emit hint(m_picks.size() == 1 ? tr("Pick the second edge, hole or point.")
+                                                  : tr("Those make no centre line; pick again."));
+                    if (m_picks.size() >= 2) {
+                        m_picks.clear();
+                    }
+                }
+                update();
+                return;
+            }
             if (m_tool == Tool::Chamfer) {
                 emit hint(m_preview ? tr("Click where the chamfer's value goes.")
                                     : tr("Pick the edge the chamfer cuts (an axis or a face's edge)."));
@@ -1044,7 +1084,7 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         }
         return;
     }
-    if (m_tool == Tool::Dimension || m_tool == Tool::Chamfer) {
+    if (m_tool == Tool::Dimension || m_tool == Tool::Chamfer || m_tool == Tool::CentreLine) {
         m_hoverPick = m_picks.size() < 2 ? pickAt(event->position()) : Pick{};
         if (m_tool == Tool::Chamfer && m_hoverPick.kind != Pick::Kind::Line) {
             m_hoverPick = Pick{};
@@ -1387,6 +1427,8 @@ void DrawingWidget::setTool(Tool tool) {
                       ? tr("Click the first point (the base); right-click or Enter when all are in. Esc ends.")
                   : tool == Tool::Detail ? tr("Click the middle of the circle around the detail.")
                   : tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                  : tool == Tool::CentreLine ? tr("Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.")
+                  : tool == Tool::HideCentre ? tr("Click centre marks and centre lines to take them away. Esc ends.")
                   : tool == Tool::BrokenOut ? tr("Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.")
                   : tool == Tool::Chamfer ? tr("Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.")
                   : tool == Tool::Surface ? tr("Click the edge of the surface the symbol is for. Esc ends.")
@@ -1555,6 +1597,41 @@ std::optional<ctrl3d::core::Annotation> DrawingWidget::dimensionFor(const std::v
     ctrl3d::core::Annotation made;
     made.view = picks.front().view;
     made.place = f.fromPaper(paper.x, paper.y);
+    if (m_tool == Tool::CentreLine) {
+        if (picks.size() < 2) {
+            return std::nullopt;
+        }
+        made.kind = AnnotationKind::CentreLine;
+        // A point in a hole or on its circle stands for the hole's middle.
+        const auto spot = [&](const Pick& p) {
+            std::array<double, 2> at = p.kind == Pick::Kind::Circle ? p.centre : p.a;
+            double best = 1e300;
+            for (const auto& item : m_picture.items) {
+                if (item.view != p.view || item.annotation != 0 || item.radius <= 0.0 ||
+                    (item.kind != ctrl3d::geom::DrawingItem::Kind::Circle && item.kind != ctrl3d::geom::DrawingItem::Kind::Arc)) {
+                    continue;
+                }
+                const double off = std::hypot(item.centre[0] - at[0], item.centre[1] - at[1]);
+                if (off <= item.radius * 1.05 + 1e-6 && item.radius < best) {
+                    best = item.radius;
+                    at = item.centre;
+                }
+            }
+            return at;
+        };
+        if (picks[0].kind == Pick::Kind::Line && picks[1].kind == Pick::Kind::Line) {
+            made.points = {plane(picks[0].a), plane(picks[0].b), plane(picks[1].a), plane(picks[1].b)};
+        } else if (picks[0].kind != Pick::Kind::Line && picks[1].kind != Pick::Kind::Line) {
+            made.points = {plane(spot(picks[0])), plane(spot(picks[1]))};
+            if (std::hypot(made.points[0].x - made.points[1].x, made.points[0].y - made.points[1].y) < 1e-9) {
+                return std::nullopt;
+            }
+        } else {
+            return std::nullopt;
+        }
+        made.place = made.points[0];
+        return made;
+    }
     if (m_tool == Tool::Chamfer) {
         if (picks.size() < 2 || picks[0].kind != Pick::Kind::Line || picks[1].kind != Pick::Kind::Line) {
             return std::nullopt;

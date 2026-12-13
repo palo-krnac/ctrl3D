@@ -1427,5 +1427,22 @@
  "Spacing on paper:": "Rozostup na papieri:",
  "Usual (45°, the next part 135°)": "Bežný (45°, ďalší diel 135°)",
  "Usual": "Bežný",
- "Wood": "Drevo"
+ "Wood": "Drevo",
+ "A centre line by hand: along the middle of two edges, or between two holes": "Os ručne: v strede medzi dvoma hranami alebo medzi dvoma dierami",
+ "Centre Line": "Os",
+ "Centre line": "Os",
+ "Centre lines past:": "Osi presahujú o:",
+ "Click automatic centre marks and centre lines to take them away; the view's panel brings them back": "Kliknutím odstrániš automatické stredové značky a osi; panel pohľadu ich vráti",
+ "Click centre marks and centre lines to take them away. Esc ends.": "Klikaj stredové značky a osi, ktoré sa majú odstrániť. Esc skončí.",
+ "Click on a centre mark or centre line.": "Klikni na stredovú značku alebo os.",
+ "Hide Centre Marks": "Skryť stredové značky",
+ "Hide centre": "Skryť stredovú značku",
+ "How far centre marks and centre lines reach past circles and outlines, on the paper": "O koľko stredové značky a osi presahujú kružnice a obrysy na papieri",
+ "Past the ends:": "Za koncami:",
+ "Pick the second edge, hole or point.": "Vyber druhú hranu, dieru alebo bod.",
+ "Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.": "Vyber dve hrany (os v strede medzi nimi) alebo dve diery či body (os medzi nimi). Esc skončí.",
+ "Pick two edges, or two holes or points, for the next centre line.": "Vyber dve hrany alebo dve diery či body pre ďalšiu os.",
+ "Show Hidden Centre Marks (%1)": "Ukázať skryté stredové značky (%1)",
+ "Show centres": "Ukázať stredové značky",
+ "Those make no centre line; pick again.": "Z toho os nevznikne; vyber znova."
 }

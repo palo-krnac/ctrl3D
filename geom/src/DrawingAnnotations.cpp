@@ -100,6 +100,15 @@ public:
         push(std::move(item));
     }
 
+    // A thin chain line (a centre line).
+    void centreLine(Vec a, Vec b) {
+        Item item;
+        item.kind = Item::Kind::Line;
+        item.pen = Pen::Centre;
+        item.points = {a, b};
+        push(std::move(item));
+    }
+
     // A dashed thin line (a welding symbol's identification line).
     void dashed(Vec a, Vec b) {
         Item item;
@@ -247,7 +256,7 @@ private:
                 grow(p);
             }
         }
-        item.layer = "DIMENSIONS";
+        item.layer = m_annotation.kind == core::AnnotationKind::CentreLine ? "CENTER" : "DIMENSIONS";
         item.view = m_annotation.view;
         item.annotation = m_annotation.id;
         m_picture.items.push_back(std::move(item));
@@ -1073,6 +1082,54 @@ void drawRevisionMark(Painter& paint, const core::DrawingStyle& style, const Ann
     }
 }
 
+// Whether an automatic centre mark or line of a view is one it does not draw.
+bool hiddenCentre(const core::DrawingView& view, const core::Point2& middle) {
+    for (const core::Point2& p : view.hiddenCentres) {
+        if (std::hypot(p.x - middle.x, p.y - middle.y) < 1e-3) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A centre line by hand: between two points, or along the middle of two edges, past them.
+void drawCentreLine(Painter& paint, const Annotation& a, const ViewFrame& frame) {
+    Vec from, to;
+    if (a.points.size() >= 4) {
+        Vec a0 = frame.toPaper(a.points[0]), a1 = frame.toPaper(a.points[1]);
+        Vec b0 = frame.toPaper(a.points[2]), b1 = frame.toPaper(a.points[3]);
+        if (length(sub(a1, a0)) < 1e-9 || length(sub(b1, b0)) < 1e-9) {
+            return;
+        }
+        // The second edge the same way round as the first.
+        if ((a1[0] - a0[0]) * (b1[0] - b0[0]) + (a1[1] - a0[1]) * (b1[1] - b0[1]) < 0.0) {
+            std::swap(b0, b1);
+        }
+        const Vec m0 = mul(add(a0, b0), 0.5), m1 = mul(add(a1, b1), 0.5);
+        const Vec way = unit(sub(m1, m0));
+        double t0 = 1e300, t1 = -1e300;
+        for (const Vec& p : {a0, a1, b0, b1}) {
+            const double t = (p[0] - m0[0]) * way[0] + (p[1] - m0[1]) * way[1];
+            t0 = std::min(t0, t);
+            t1 = std::max(t1, t);
+        }
+        from = add(m0, mul(way, t0));
+        to = add(m0, mul(way, t1));
+    } else if (a.points.size() >= 2) {
+        from = frame.toPaper(a.points[0]);
+        to = frame.toPaper(a.points[1]);
+    } else {
+        return;
+    }
+    const double run = length(sub(to, from));
+    if (run < 1e-9) {
+        return;
+    }
+    const Vec way = mul(sub(to, from), 1.0 / run);
+    const double past = a.upper > 0.0 ? a.upper : 2.5;
+    paint.centreLine(sub(from, mul(way, past)), add(to, mul(way, past)));
+}
+
 void drawDatum(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
     const Vec q = frame.toPaper(a.place);
     const double h = style.textHeight, H = 2.0 * h;
@@ -1136,8 +1193,12 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
             }
         }
         for (const auto& [c, r] : circles) {
+            const core::Point2 middle = frame->second.fromPaper(c[0], c[1]);
+            if (hiddenCentre(view, middle)) {
+                continue;
+            }
             const bool small = r < 3.0;
-            const double reach = small ? r + 1.0 : r + 2.5;
+            const double reach = r + (view.centreOvershoot > 0.0 ? view.centreOvershoot : small ? 1.0 : 2.5);
             for (const Vec& d : {Vec{1.0, 0.0}, Vec{0.0, 1.0}}) {
                 Item item;
                 item.kind = Item::Kind::Line;
@@ -1147,6 +1208,7 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 item.view = view.id;
                 picture.items.push_back(std::move(item));
             }
+            picture.centres.push_back({view.id, middle, {c[0] - reach, c[1] - reach, c[0] + reach, c[1] + reach}});
         }
     }
 
@@ -1202,8 +1264,12 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 continue;
             }
             const Vec along = mul(sub(to, from), 1.0 / paperRun);
+            const core::Point2 middle{(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0};
+            if (hiddenCentre(view, middle)) {
+                continue;
+            }
             const bool small = axis.radius * frame->second.scale < 3.0;
-            const double past = small ? 1.5 : 2.5;
+            const double past = view.centreOvershoot > 0.0 ? view.centreOvershoot : small ? 1.5 : 2.5;
             Item item;
             item.kind = Item::Kind::Line;
             item.pen = small && paperRun < 15.0 ? Pen::Thin : Pen::Centre;
@@ -1211,6 +1277,9 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
             item.layer = "CENTER";
             item.view = view.id;
             picture.centreLines[view.id].push_back({item.points[0][0], item.points[0][1], item.points[1][0], item.points[1][1]});
+            picture.centres.push_back({view.id, middle,
+                                       {std::min(item.points[0][0], item.points[1][0]) - 1.0, std::min(item.points[0][1], item.points[1][1]) - 1.0,
+                                        std::max(item.points[0][0], item.points[1][0]) + 1.0, std::max(item.points[0][1], item.points[1][1]) + 1.0}});
             picture.items.push_back(std::move(item));
         }
     }
@@ -1285,6 +1354,9 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::RevisionMark:
                 drawRevisionMark(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::CentreLine:
+                drawCentreLine(paint, annotation, frame->second);
                 break;
             case AnnotationKind::Chamfer: {
                 // A leader from the chamfer's middle to its value.
