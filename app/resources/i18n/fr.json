@@ -1567,5 +1567,16 @@
  "Section": "Coupe",
  "Shows:": "Montre :",
  "The cut face turned onto the view (revolved section)": "La face coupée rabattue sur la vue (section rabattue)",
- "The section and what lies behind it": "La coupe et ce qui est derrière"
+ "The section and what lies behind it": "La coupe et ce qui est derrière",
+ "A sub-assembly as one line": "Un sous-assemblage sur une ligne",
+ "A sub-assembly's line, then its parts as 2.1, 2.2": "La ligne du sous-assemblage, puis ses pièces en 2.1, 2.2",
+ "Item numbers stacked beside this balloon on its one leader (ISO 6433)": "Numéros de repère empilés à côté de cette bulle sur sa seule ligne de rappel (ISO 6433)",
+ "Stacked balloons": "Bulles empilées",
+ "Stacked towards:": "Vers :",
+ "Stacked:": "Empilées :",
+ "Sub-assemblies:": "Sous-assemblages :",
+ "The parts of sub-assemblies instead (numbered anew)": "Les pièces des sous-assemblages à la place (renumérotées)",
+ "To the left": "Vers la gauche",
+ "To the right": "Vers la droite",
+ "e.g. 5, 6": "p. ex. 5, 6"
 }

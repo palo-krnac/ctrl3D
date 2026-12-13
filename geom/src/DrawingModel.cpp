@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <list>
 #include <sstream>
 
@@ -478,13 +479,84 @@ DrawingBuilder::PartsTable DrawingBuilder::partsTable(const core::Drawing& drawi
         std::map<std::string, std::string> cells;
         std::string file;
         int item = 0;  // as the assembly numbers it; 0 for a line of its own
+        std::string label;  // an indented line's own item
     };
     std::vector<Line> lines;
+    // Sub-assemblies opened up as the sheet asks: their parts counted with them.
+    std::vector<PartsRow> rows;
+    std::vector<std::string> labels;  // an indented line's item ("2.1"), else empty
+    const std::function<void(const std::string&, int, std::vector<PartsRow>&, int)> inside =
+        [&](const std::string& file, int times, std::vector<PartsRow>& into, int depth) {
+            core::Document assembly;
+            std::string ignored;
+            if (depth > 8 || !m_loader || !m_loader(file, assembly, ignored) || assembly.type() != core::DocumentType::Assembly) {
+                return;
+            }
+            for (const core::Component& component : assembly.components()) {
+                if (extensionOf(component.path) == "ctrl3dasm") {
+                    inside(component.path, times, into, depth + 1);
+                    continue;
+                }
+                auto known = std::find_if(into.begin(), into.end(), [&](const PartsRow& r) { return r.file == component.path; });
+                if (known != into.end()) {
+                    known->quantity += times;
+                    continue;
+                }
+                PartsRow added;
+                added.file = component.path;
+                added.quantity = times;
+                const std::filesystem::path path(std::u8string(component.path.begin(), component.path.end()));
+                const std::u8string stem = path.stem().u8string();
+                added.name = std::string(stem.begin(), stem.end());
+                core::Document part;
+                if (m_loader(component.path, part, ignored)) {
+                    if (const core::Material* material = core::findMaterial(part.appearance().material)) {
+                        added.material = material->name;
+                    }
+                    added.properties = part.properties();
+                }
+                into.push_back(std::move(added));
+            }
+        };
     for (const PartsRow& part : partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()))) {
+        const bool sub = extensionOf(part.file) == "ctrl3dasm";
+        if (!sub || sheet.partsLevel == core::PartsLevel::TopLevel) {
+            rows.push_back(part);
+            labels.emplace_back();
+            continue;
+        }
+        std::vector<PartsRow> within;
+        inside(part.file, sheet.partsLevel == core::PartsLevel::Indented ? 1 : part.quantity, within, 0);
+        if (sheet.partsLevel == core::PartsLevel::Indented) {
+            rows.push_back(part);
+            labels.emplace_back();
+            for (std::size_t k = 0; k < within.size(); ++k) {
+                within[k].item = 0;
+                rows.push_back(within[k]);
+                labels.push_back(std::to_string(part.item) + "." + std::to_string(k + 1));
+            }
+            continue;
+        }
+        for (PartsRow& each : within) {
+            auto known = std::find_if(rows.begin(), rows.end(), [&](const PartsRow& r) { return r.file == each.file; });
+            if (known != rows.end()) {
+                known->quantity += each.quantity;
+            } else {
+                each.item = 0;
+                rows.push_back(each);
+                labels.emplace_back();
+            }
+        }
+    }
+    // Opened up, the parts are numbered anew in order; the balloons follow.
+    const bool numberAnew = sheet.partsLevel == core::PartsLevel::PartsOnly;
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        const PartsRow& part = rows[r];
         Line line;
         line.file = part.file;
         line.item = part.item;
-        line.cells = {{"item", std::to_string(part.item)}, {"quantity", std::to_string(part.quantity)},
+        line.label = labels[r];
+        line.cells = {{"item", labels[r].empty() ? std::to_string(part.item) : labels[r]}, {"quantity", std::to_string(part.quantity)},
                       {"name", part.name},                 {"file", baseName(part.file)},
                       {"material", part.material}};
         for (const auto& [key, value] : part.properties) {
@@ -539,10 +611,13 @@ DrawingBuilder::PartsTable DrawingBuilder::partsTable(const core::Drawing& drawi
             next = std::max(next, line.item);
         }
     }
+    int counted = 0;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         Line& line = lines[i];
-        if (sheet.partsRenumber) {
-            const int shown = static_cast<int>(i) + 1;
+        if (!line.label.empty()) {
+            // An indented part keeps its "2.1".
+        } else if (sheet.partsRenumber || numberAnew) {
+            const int shown = ++counted;
             if (line.item > 0) {
                 table.renumbered[line.item] = shown;
             }
@@ -897,7 +972,8 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
     for (const PartsRow& row : found.parts) {
         const std::string item = std::to_string(row.item);
         const bool has = std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [&](const core::Annotation& a) {
-            return a.kind == core::AnnotationKind::Balloon && a.view == viewId && a.text == item;
+            return a.kind == core::AnnotationKind::Balloon && a.view == viewId &&
+                   (a.text == item || std::find(a.stack.begin(), a.stack.end(), item) != a.stack.end());
         });
         const auto shape = found.rowShapes.find(row.file);
         if (has || shape == found.rowShapes.end() || shape->second.isNull()) {
@@ -1980,21 +2056,30 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         return all;
     };
     // Balloons follow a parts list numbered anew.
-    const std::map<int, int> renumbered = sheet.partsRenumber ? partsTable(drawing, sheet).renumbered : std::map<int, int>{};
-    const auto balloonNumber = [&](const core::Annotation& a) -> std::optional<std::string> {
-        if (a.kind != core::AnnotationKind::Balloon || renumbered.empty()) {
-            return std::nullopt;
-        }
+    const std::map<int, int> renumbered =
+        sheet.partsList && (sheet.partsRenumber || sheet.partsLevel != core::PartsLevel::TopLevel) ? partsTable(drawing, sheet).renumbered
+                                                                                                    : std::map<int, int>{};
+    const auto shownNumber = [&](const std::string& text) -> std::optional<std::string> {
         try {
             std::size_t used = 0;
-            const int number = std::stoi(a.text, &used);
+            const int number = std::stoi(text, &used);
             const auto found = renumbered.find(number);
-            if (used == a.text.size() && found != renumbered.end()) {
+            if (used == text.size() && found != renumbered.end()) {
                 return std::to_string(found->second);
             }
         } catch (...) {
         }
         return std::nullopt;
+    };
+    const auto balloonNumber = [&](const core::Annotation& a) -> std::optional<std::string> {
+        if (a.kind != core::AnnotationKind::Balloon || renumbered.empty()) {
+            return std::nullopt;
+        }
+        bool changed = static_cast<bool>(shownNumber(a.text));
+        for (const std::string& each : a.stack) {
+            changed = changed || static_cast<bool>(shownNumber(each));
+        }
+        return changed ? std::optional<std::string>(shownNumber(a.text).value_or(a.text)) : std::nullopt;
     };
     if (std::any_of(sheet.annotations.begin(), sheet.annotations.end(),
                     [&](const core::Annotation& a) { return core::linksProperties(a.text) || balloonNumber(a); })) {
@@ -2002,6 +2087,9 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         for (core::Annotation& annotation : written.annotations) {
             if (const auto number = balloonNumber(annotation)) {
                 annotation.text = *number;
+                for (std::string& each : annotation.stack) {
+                    each = shownNumber(each).value_or(each);
+                }
             } else if (core::linksProperties(annotation.text)) {
                 annotation.text = core::expandProperties(annotation.text, linked(annotation.view));
             }

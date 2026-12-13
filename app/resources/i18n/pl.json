@@ -1567,5 +1567,16 @@
  "Section": "Przekrój",
  "Shows:": "Pokazuje:",
  "The cut face turned onto the view (revolved section)": "Powierzchnia przekroju obrócona na widok (kład miejscowy)",
- "The section and what lies behind it": "Przekrój i to, co za nim"
+ "The section and what lies behind it": "Przekrój i to, co za nim",
+ "A sub-assembly as one line": "Podzespół jako jeden wiersz",
+ "A sub-assembly's line, then its parts as 2.1, 2.2": "Wiersz podzespołu, potem jego części jako 2.1, 2.2",
+ "Item numbers stacked beside this balloon on its one leader (ISO 6433)": "Numery pozycji ułożone obok tego odnośnika na jednej linii (ISO 6433)",
+ "Stacked balloons": "Odnośniki ułożone",
+ "Stacked towards:": "W kierunku:",
+ "Stacked:": "Kolejne pozycje:",
+ "Sub-assemblies:": "Podzespoły:",
+ "The parts of sub-assemblies instead (numbered anew)": "Zamiast nich części podzespołów (numerowane od nowa)",
+ "To the left": "W lewo",
+ "To the right": "W prawo",
+ "e.g. 5, 6": "np. 5, 6"
 }
