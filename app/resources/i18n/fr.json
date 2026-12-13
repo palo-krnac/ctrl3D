@@ -1397,5 +1397,17 @@
  "Chamfer Dimension": "Cote de chanfrein",
  "Click where the chamfer's value goes.": "Cliquez où va la valeur du chanfrein.",
  "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Choisissez l'arête du chanfrein, puis celle qu'il coupe, puis où va la valeur. Échap termine.",
- "Pick the edge the chamfer cuts (an axis or a face's edge).": "Choisissez l'arête que coupe le chanfrein (un axe ou l'arête d'une face)."
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Choisissez l'arête que coupe le chanfrein (un axe ou l'arête d'une face).",
+ "A broken-out section goes on a model view, not a section or a detail.": "Une coupe partielle se place sur une vue du modèle, pas sur une coupe ni un détail.",
+ "An outline takes three corners or more.": "Un contour demande trois coins ou plus.",
+ "Broken-out Section": "Coupe partielle",
+ "Broken-out section": "Coupe partielle",
+ "Click on a view to start the outline.": "Cliquez sur une vue pour commencer le contour.",
+ "Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.": "Cliquez les coins de la zone à ouvrir sur une vue ; le premier coin, le clic droit ou Entrée la ferme. Échap termine.",
+ "Click the next corner of the outline.": "Cliquez le coin suivant du contour.",
+ "Click the next corner; the first one, right-click or Enter closes the outline.": "Cliquez le coin suivant ; le premier, le clic droit ou Entrée ferme le contour.",
+ "Cut a view open inside an outline you draw, down to a depth, to show what is inside (ISO 128-44)": "Ouvre une vue dans un contour dessiné jusqu'à une profondeur pour montrer l'intérieur (ISO 128-44)",
+ "Depth from the front of the model (mm):": "Profondeur depuis l'avant du modèle (mm) :",
+ "Remove Broken-out Section (%1)": "Supprimer la coupe partielle (%1)",
+ "Remove broken-out section": "Supprimer la coupe partielle"
 }

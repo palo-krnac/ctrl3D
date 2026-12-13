@@ -98,6 +98,15 @@ json drawingJson(const core::Drawing& drawing) {
                          {"hiddenLines", view.hiddenLines},
                          {"tangentLines", view.tangentLines},
                          {"centreMarks", view.centreMarks}, {"centreLines", view.centreLines}};
+        if (!view.brokenOuts.empty()) {
+            json cuts = json::array();
+            for (const core::BrokenOut& cut : view.brokenOuts) {
+                json outline = json::array();
+                for (const core::Point2& p : cut.outline) outline.push_back({p.x, p.y});
+                cuts.push_back({{"outline", std::move(outline)}, {"depth", cut.depth}});
+            }
+            item["brokenOuts"] = std::move(cuts);
+        }
             if (!view.source.empty()) {
                 item["source"] = view.source;
             }
@@ -298,6 +307,14 @@ core::Drawing drawingFrom(const json& root) {
             view.tangentLines = entry.value("tangentLines", true);
             view.centreMarks = entry.value("centreMarks", true);
             view.centreLines = entry.value("centreLines", true);
+            for (const json& cut : entry.value("brokenOuts", json::array())) {
+                core::BrokenOut made;
+                made.depth = cut.value("depth", 10.0);
+                for (const json& p : cut.value("outline", json::array())) {
+                    if (p.is_array() && p.size() == 2) made.outline.push_back({p[0].get<double>(), p[1].get<double>()});
+                }
+                if (made.outline.size() >= 3) view.brokenOuts.push_back(std::move(made));
+            }
             view.parent = entry.value("parent", 0);
             if (const auto side = core::viewSideFrom(entry.value("side", std::string("right")))) {
                 view.side = *side;

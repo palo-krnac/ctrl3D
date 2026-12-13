@@ -2801,6 +2801,7 @@ struct Server::Impl {
                      {"scale", scale >= 1.0 ? core::scaleText(scale, 1.0) : core::scaleText(1.0, 1.0 / scale)},
                      {"ownScale", view.scale > 0.0},
                      {"hiddenLines", view.hiddenLines},
+                     {"brokenOuts", view.brokenOuts.size()},
                      {"tangentLines", view.tangentLines}};
         if (view.projected()) {
             item["parent"] = view.parent;
@@ -4100,6 +4101,59 @@ struct Server::Impl {
                         throw ToolError("the sheet has no views to arrange");
                     }
                     return commitDrawing(std::move(drawing), "Arrange views");
+                });
+            add("add_broken_out",
+                "Adds a broken-out (partial) section to a model view (ISO 128-44): what lies inside the closed 'outline' "
+                "(three or more points, in the view's plane unless 'paper') is cut away from the model's front down to "
+                "'depth' mm behind it; the faces cut are hatched and the outline is drawn thin where it crosses the part. "
+                "Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"outline", {{"type", "array"}}},
+                              {"depth", {{"type", "number"}}},
+                              {"paper", {{"type", "boolean"}}}},
+                             {"view", "outline", "depth"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    core::DrawingView* view = drawing.findView(viewId);
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    if (view->kind != core::ViewKind::Model && view->kind != core::ViewKind::Auxiliary) {
+                        throw ParamError("a broken-out section goes on a model view");
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    const bool paper = args.value("paper", false);
+                    core::BrokenOut cut;
+                    cut.depth = args["depth"].get<double>();
+                    if (!(cut.depth > 0.0)) {
+                        throw ParamError("'depth' is more than 0");
+                    }
+                    if (!args["outline"].is_array() || args["outline"].size() < 3) {
+                        throw ParamError("'outline' takes three points or more");
+                    }
+                    for (const json& p : args["outline"]) {
+                        cut.outline.push_back(annotationPoint(p, frame, paper, "outline"));
+                    }
+                    view->brokenOuts.push_back(std::move(cut));
+                    json answer = commitDrawing(std::move(drawing), "Broken-out section");
+                    answer["added"] = view->brokenOuts.size();
+                    return answer;
+                });
+            add("remove_broken_out", "Takes a broken-out section off a view: 'index' from 1 (the last when not given). Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}}, {"index", {{"type", "integer"}}}}, {"view"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::DrawingView* view = drawing.findView(args["view"].get<int>());
+                    if (view == nullptr || view->brokenOuts.empty()) {
+                        throw ParamError("the view has no broken-out section");
+                    }
+                    const int index = args.value("index", static_cast<int>(view->brokenOuts.size()));
+                    if (index < 1 || index > static_cast<int>(view->brokenOuts.size())) {
+                        throw ParamError("'index' is from 1 to " + std::to_string(view->brokenOuts.size()));
+                    }
+                    view->brokenOuts.erase(view->brokenOuts.begin() + (index - 1));
+                    return commitDrawing(std::move(drawing), "Remove broken-out section");
                 });
             add("add_hole_callout",
                 "Writes the callout of a hole seen end on in a view, from the model: its size and depth (none when "

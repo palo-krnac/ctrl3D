@@ -15,6 +15,7 @@
     <file alias="revision-mark.svg">icons/revision-mark.svg</file>
     <file alias="hole-callout.svg">icons/hole-callout.svg</file>
     <file alias="chamfer-dimension.svg">icons/chamfer-dimension.svg</file>
+    <file alias="broken-out-section.svg">icons/broken-out-section.svg</file>
     <file alias="detail-view.svg">icons/detail-view.svg</file>
     <file alias="nesting.svg">icons/nesting.svg</file>
     <file alias="surface-finish.svg">icons/surface-finish.svg</file>
