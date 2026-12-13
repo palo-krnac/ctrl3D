@@ -511,6 +511,7 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     view.brokenOuts.push_back({{{0.0, 0.0}, {10.0, 0.0}, {10.0, 5.0}}, 12.5});
     view.centreOvershoot = 4.0;
     view.hiddenCentres = {{3.0, 4.0}};
+    view.crop = {{0.0, 0.0}, {20.0, 0.0}, {20.0, 20.0}, {0.0, 20.0}};
     drawing.sheets.front().views.push_back(view);
     Document document(DocumentType::Drawing, "B");
     document.setDrawing(drawing);
@@ -525,6 +526,8 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().centreOvershoot == Approx(4.0));
     REQUIRE(back.drawing().sheets.front().views.front().hiddenCentres.size() == 1);
     CHECK(back.drawing().sheets.front().views.front().hiddenCentres[0].y == Approx(4.0));
+    REQUIRE(back.drawing().sheets.front().views.front().crop.size() == 4);
+    CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
 }
 
 TEST_CASE("A chamfer dimension writes its length along the edge it cuts and its angle to it") {

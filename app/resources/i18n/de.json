@@ -1444,5 +1444,10 @@
  "Pick two edges, or two holes or points, for the next centre line.": "Zwei Kanten oder zwei Bohrungen bzw. Punkte für die nächste Mittellinie wählen.",
  "Show Hidden Centre Marks (%1)": "Ausgeblendete Mittelpunktkreuze zeigen (%1)",
  "Show centres": "Mittelpunktkreuze zeigen",
- "Those make no centre line; pick again.": "Daraus wird keine Mittellinie; erneut wählen."
+ "Those make no centre line; pick again.": "Daraus wird keine Mittellinie; erneut wählen.",
+ "Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.": "Die Ecken des Teils der Ansicht klicken, der bleiben soll; die erste Ecke, Rechtsklick oder Enter schließt ihn. Esc beendet.",
+ "Crop View": "Ansicht zuschneiden",
+ "Crop view": "Ansicht zuschneiden",
+ "Keep only the part of a view inside an outline you draw": "Nur den Teil einer Ansicht innerhalb eines gezeichneten Umrisses behalten",
+ "Remove Crop": "Zuschnitt entfernen"
 }
