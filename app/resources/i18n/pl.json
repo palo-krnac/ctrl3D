@@ -1583,5 +1583,17 @@
  "Model Dimensions": "Wymiary z modelu",
  "Model dimensions": "Wymiary z modelu",
  "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Brak wymiarów z modelu do przeniesienia: widok pokazuje złożenie, żaden szkic nie jest widziany na wprost lub już je ma.",
- "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Wymiary, z którymi część została zamodelowana, w wybranym widoku: szkiców widzianych na wprost i głębokości wyciągnięć widzianych z boku"
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Wymiary, z którymi część została zamodelowana, w wybranym widoku: szkiców widzianych na wprost i głębokości wyciągnięć widzianych z boku",
+ "Drawing Template": "Szablon rysunku",
+ "Drawing templates (*.ctrl3ddrt)": "Szablony rysunków (*.ctrl3ddrt)",
+ "New drawings start from it: paper, title block, lines and what is drawn on the sheet. Make one with File › Save as Template.": "Nowe rysunki zaczynają od niego: papier, tabliczka, linie i to, co narysowano na arkuszu. Tworzy się przez Plik › Zapisz jako szablon.",
+ "None (the settings above)": "Brak (ustawienia powyżej)",
+ "Open a drawing to make a template of it.": "Otwórz rysunek, aby zrobić z niego szablon.",
+ "Save as &Template…": "Zapisz jako sza&blon…",
+ "Save as Template": "Zapisz jako szablon",
+ "Start new drawings from this template?": "Zaczynać nowe rysunki od tego szablonu?",
+ "Template saved: %1": "Szablon zapisany: %1",
+ "Template:": "Szablon:",
+ "The drawing template could not be read; the settings are used instead.": "Nie udało się odczytać szablonu rysunku; użyto ustawień.",
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Arkusze, tabliczka i ustawienia otwartego rysunku jako szablon nowych rysunków"
 }

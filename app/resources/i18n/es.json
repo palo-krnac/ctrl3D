@@ -1583,5 +1583,17 @@
  "Model Dimensions": "Cotas del modelo",
  "Model dimensions": "Cotas del modelo",
  "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "No hay cotas del modelo que traer: la vista muestra un ensamblaje, ningún croquis de frente, o ya las tiene.",
- "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Las cotas con que se modeló la pieza, en la vista elegida: las de los croquis vistos de frente y las profundidades de las extrusiones vistas de lado"
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Las cotas con que se modeló la pieza, en la vista elegida: las de los croquis vistos de frente y las profundidades de las extrusiones vistas de lado",
+ "Drawing Template": "Plantilla de plano",
+ "Drawing templates (*.ctrl3ddrt)": "Plantillas de plano (*.ctrl3ddrt)",
+ "New drawings start from it: paper, title block, lines and what is drawn on the sheet. Make one with File › Save as Template.": "Los planos nuevos parten de ella: papel, cajetín, líneas y lo dibujado en la hoja. Se crea con Archivo › Guardar como plantilla.",
+ "None (the settings above)": "Ninguna (los ajustes de arriba)",
+ "Open a drawing to make a template of it.": "Abre un plano para hacer una plantilla de él.",
+ "Save as &Template…": "Guardar como &plantilla…",
+ "Save as Template": "Guardar como plantilla",
+ "Start new drawings from this template?": "¿Empezar los planos nuevos con esta plantilla?",
+ "Template saved: %1": "Plantilla guardada: %1",
+ "Template:": "Plantilla:",
+ "The drawing template could not be read; the settings are used instead.": "No se pudo leer la plantilla de plano; se usan los ajustes.",
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Las hojas, el cajetín y los ajustes del plano abierto como plantilla para planos nuevos"
 }
