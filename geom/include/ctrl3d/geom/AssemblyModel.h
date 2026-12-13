@@ -58,6 +58,7 @@ public:
     // parts a section does not cut (screws, pins, shafts: ISO 128-50) kept apart. No meshes.
     struct DrawingSolids {
         Shape cut;                // the parts a section cuts, side by side
+        std::vector<std::string> cutMaterials;  // the material id of each solid of 'cut', in order
         std::vector<Shape> whole; // each part it leaves whole, in its place
         std::vector<BuildResult::ThreadMark> threads;  // placed
         // Each top-level component's solids in its place (a sub-assembly's together), for
@@ -97,6 +98,8 @@ private:
         std::vector<BuildResult::ThreadMark> threads;
         bool whole = false;
         long long stamp = 0;
+        std::string material;  // its material's id
+        int solids = 1;        // how many solids its shape is
     };
     std::map<std::string, DrawingPart> m_drawingParts;
     void collectDrawing(const core::Document& assembly, const core::Transform& parent, int depth, std::vector<Shape>& cut,

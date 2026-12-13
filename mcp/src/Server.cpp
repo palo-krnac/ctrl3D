@@ -2802,6 +2802,7 @@ struct Server::Impl {
                      {"ownScale", view.scale > 0.0},
                      {"hiddenLines", view.hiddenLines},
                      {"brokenOuts", view.brokenOuts.size()},
+                     {"hatches", view.hatches.size()},
                      {"tangentLines", view.tangentLines}};
         if (view.projected()) {
             item["parent"] = view.parent;
@@ -2899,6 +2900,7 @@ struct Server::Impl {
                               {"scale", core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator)},
                               {"projection", core::toString(sheet.projection)},
                               {"standard", core::toString(sheet.standard)},
+                              {"hatchByMaterial", sheet.hatchByMaterial},
                               {"titleBlock", fields},
                               {"revisions", revisionsJson(sheet)},
                               {"titleLayout", sheet.titleBlock.layout.cells.empty() ? core::defaultTitleLayout(sheet.standard).name
@@ -3114,6 +3116,9 @@ struct Server::Impl {
             }
             sheet.format = *format;
         }
+        if (args.contains("hatch_by_material")) {
+            sheet.hatchByMaterial = args["hatch_by_material"].get<bool>();
+        }
         if (args.contains("landscape")) {
             sheet.landscape = args["landscape"].get<bool>();
         }
@@ -3286,6 +3291,7 @@ struct Server::Impl {
         const json sheetProperties = {
             {"format", {{"type", "string"}, {"description", "A4, A3, A2, A1, A0 or Custom (with width and height)"}}},
             {"landscape", {{"type", "boolean"}}},
+            {"hatch_by_material", {{"type", "boolean"}, {"description", "cut faces hatched by material (steel, non-ferrous, light metal, plastic, rubber, wood) instead of all alike"}}},
             {"parts_list", {{"type", "boolean"}, {"description", "a parts list over the title block"}}},
             {"line_thick", {{"type", "number"}, {"description", "mm of visible edges; 0: the standard's"}}},
             {"line_thin", {{"type", "number"}, {"description", "mm of thin lines; 0: the standard's"}}},
@@ -4101,6 +4107,46 @@ struct Server::Impl {
                         throw ToolError("the sheet has no views to arrange");
                     }
                     return commitDrawing(std::move(drawing), "Arrange views");
+                });
+            add("set_hatch",
+                "Sets how a view's cut faces are hatched (sections, broken-out sections): for the part 'solid' (0 the "
+                "first cut, 1 the next ...; all when not given) the 'angle' in degrees, 'spacing' in mm on the paper and "
+                "'pattern' (general, steel, non-ferrous, light-metal, plastic, rubber, wood). 'reset' takes the view's "
+                "own hatching away. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"solid", {{"type", "integer"}}},
+                              {"angle", {{"type", "number"}}},
+                              {"spacing", {{"type", "number"}}},
+                              {"pattern", {{"type", "string"}}},
+                              {"reset", {{"type", "boolean"}}}},
+                             {"view"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::DrawingView* view = drawing.findView(args["view"].get<int>());
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(args["view"].get<int>()));
+                    }
+                    if (args.value("reset", false)) {
+                        view->hatches.clear();
+                        return commitDrawing(std::move(drawing), "Hatching");
+                    }
+                    core::HatchStyle style;
+                    style.solid = args.value("solid", -1);
+                    if (args.contains("angle")) style.angle = args["angle"].get<double>();
+                    if (args.contains("spacing")) {
+                        style.spacing = args["spacing"].get<double>();
+                        if (!(style.spacing > 0.2) || style.spacing > 50.0) {
+                            throw ParamError("'spacing' is from 0.2 to 50 mm");
+                        }
+                    }
+                    style.pattern = args.value("pattern", std::string());
+                    const auto& known = core::hatchPatterns();
+                    if (!style.pattern.empty() && std::find(known.begin(), known.end(), style.pattern) == known.end()) {
+                        throw ParamError("'pattern' is general, steel, non-ferrous, light-metal, plastic, rubber or wood");
+                    }
+                    std::erase_if(view->hatches, [&](const core::HatchStyle& each) { return each.solid == style.solid; });
+                    view->hatches.push_back(style);
+                    return commitDrawing(std::move(drawing), "Hatching");
                 });
             add("add_broken_out",
                 "Adds a broken-out (partial) section to a model view (ISO 128-44): what lies inside the closed 'outline' "

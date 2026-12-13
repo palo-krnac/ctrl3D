@@ -465,6 +465,44 @@ TEST_CASE("Dimensions are saved with the drawing and go with their view") {
     CHECK(less.sheets.front().annotations.empty());
 }
 
+TEST_CASE("Hatch patterns by material, a view's own hatching saved and read back") {
+    CHECK(hatchPatternOf("steel") == "steel");
+    CHECK(hatchPatternOf("bronze") == "non-ferrous");
+    CHECK(hatchPatternOf("aluminium") == "light-metal");
+    CHECK(hatchPatternOf("pom") == "plastic");
+    CHECK(hatchPatternOf("rubber") == "rubber");
+    CHECK(hatchPatternOf("wood") == "wood");
+    CHECK(hatchPatternOf("cast-iron") == "general");
+    CHECK(hatchPatternOf("") == "general");
+    Drawing drawing;
+    drawing.sheets.front().hatchByMaterial = true;
+    DrawingView view;
+    view.id = 1;
+    view.source = "x.ctrl3d";
+    HatchStyle own;
+    own.solid = 2;
+    own.angle = 30.0;
+    own.spacing = 1.5;
+    own.pattern = "rubber";
+    view.hatches = {own, HatchStyle{}};
+    drawing.sheets.front().views.push_back(view);
+    Document document(DocumentType::Drawing, "H");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    CHECK(back.drawing().sheets.front().hatchByMaterial);
+    const auto& read = back.drawing().sheets.front().views.front().hatches;
+    REQUIRE(read.size() == 2);
+    CHECK(read[0].solid == 2);
+    CHECK(read[0].angle == Approx(30.0));
+    CHECK(read[0].spacing == Approx(1.5));
+    CHECK(read[0].pattern == "rubber");
+    CHECK(read[1].solid == -1);
+    CHECK(std::isnan(read[1].angle));
+    CHECK(read[1].pattern.empty());
+}
+
 TEST_CASE("Broken-out sections of a view are saved and read back") {
     Drawing drawing;
     DrawingView view;

@@ -181,7 +181,7 @@ std::vector<std::vector<std::array<double, 2>>> clipOut(const std::vector<std::a
 
 // Parallel lines at 'angle' every 'spacing' clipped to the inside of the loops (even-odd).
 std::vector<std::array<std::array<double, 2>, 2>> hatch(const std::vector<std::vector<std::array<double, 2>>>& loops,
-                                                        double angle, double spacing) {
+                                                        double angle, double spacing, double phase = 0.5) {
     std::vector<std::array<std::array<double, 2>, 2>> out;
     const double c = std::cos(angle), s = std::sin(angle);
     // In turned coordinates: u along the lines, v across them.
@@ -197,7 +197,7 @@ std::vector<std::array<std::array<double, 2>, 2>> hatch(const std::vector<std::v
         return out;
     }
     std::vector<double> hits;
-    for (double v = std::floor(v0 / spacing) * spacing + spacing / 2.0; v < v1; v += spacing) {
+    for (double v = std::floor(v0 / spacing) * spacing + spacing * phase; v < v1; v += spacing) {
         hits.clear();
         for (const auto& loop : loops) {
             for (std::size_t i = 0; i < loop.size(); ++i) {
@@ -329,6 +329,7 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 std::erase_if(all, [](const Shape& each) { return each.isNull(); });
                 made.shape = all.empty() ? Shape{} : m_kernel.compound(all);
                 made.cutShape = solids.cut;
+                made.cutMaterials = solids.cutMaterials;
                 made.whole = std::move(solids.whole);
                 made.threads = std::move(solids.threads);
                 for (const core::Component& component : document.components()) {
@@ -371,6 +372,8 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 made.shape = built.shape;
                 made.threads = measuredThreads(m_kernel, made.shape, built.threads);
                 made.part = std::make_shared<core::Document>(document);
+                made.cutMaterials.assign(static_cast<std::size_t>(std::max(1, m_kernel.solids(made.shape))),
+                                         document.appearance().material);
                 if (const core::Material* material = core::findMaterial(document.appearance().material)) {
                     made.material = material->name;
                 }
@@ -1040,16 +1043,68 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         };
         const bool asme = sheet.standard == core::DrawingStandard::ASME;
         double below = hh;  // how far under the middle the view's own things reach
+        // The cut face of the k-th part hatched (ISO 128-50): thin lines at 45 degrees, the next
+        // part the other way and wider apart; by its material when the sheet says so; as the view
+        // says for that part when it does.
+        const std::vector<std::string>& materials = model(source).cutMaterials;
+        const auto hatchFace = [&](std::size_t k, const std::vector<std::vector<std::array<double, 2>>>& loops) {
+            double angle = k % 2 == 0 ? 45.0 : 135.0;
+            double spacing = k % 4 < 2 ? 2.5 : 3.5;
+            std::string pattern = sheet.hatchByMaterial ? core::hatchPatternOf(k < materials.size() ? materials[k] : std::string())
+                                                        : std::string("general");
+            for (const core::HatchStyle& own : view.hatches) {
+                if (own.solid >= 0 && static_cast<std::size_t>(own.solid) != k) {
+                    continue;
+                }
+                if (!std::isnan(own.angle)) angle = own.angle;
+                if (own.spacing > 0.0) spacing = own.spacing;
+                if (!own.pattern.empty()) pattern = own.pattern;
+            }
+            const double a = angle * kPi / 180.0, d = spacing / scale;
+            const auto lines = [&](double turn, double every, double phase, Pen pen) {
+                for (const auto& segment : hatch(loops, turn, every, phase)) {
+                    add(line(place(segment[0])[0], place(segment[0])[1], place(segment[1])[0], place(segment[1])[1], pen), "HATCH");
+                }
+            };
+            if (pattern == "steel") {
+                lines(a, d * 1.5, 0.5, Pen::Thin);
+                lines(a, d * 1.5, 0.75, Pen::Thin);
+            } else if (pattern == "non-ferrous") {
+                lines(a, d * 1.5, 0.5, Pen::Thin);
+                lines(a, d * 1.5, 1.0, Pen::Hidden);
+            } else if (pattern == "light-metal") {
+                lines(a, d * 2.0, 0.5, Pen::Thin);
+                lines(a, d * 2.0, 0.65, Pen::Thin);
+                lines(a, d * 2.0, 1.0, Pen::Hidden);
+            } else if (pattern == "plastic") {
+                lines(a, d * 1.4, 0.5, Pen::Thin);
+                lines(a + kPi / 2.0, d * 1.4, 0.5, Pen::Thin);
+            } else if (pattern == "rubber") {
+                lines(a, d * 0.8, 0.5, Pen::Thin);
+                lines(a + kPi / 2.0, d * 0.8, 0.5, Pen::Thin);
+            } else if (pattern == "wood") {
+                // Grain with short ticks across it.
+                const double every = d * 1.2;
+                for (const auto& segment : hatch(loops, a, every, 0.5)) {
+                    const auto p = place(segment[0]), q = place(segment[1]);
+                    add(line(p[0], p[1], q[0], q[1], Pen::Thin), "HATCH");
+                    const double length = std::hypot(q[0] - p[0], q[1] - p[1]);
+                    const double ux = (q[0] - p[0]) / std::max(length, 1e-9), uy = (q[1] - p[1]) / std::max(length, 1e-9);
+                    const double tick = spacing * 0.35;
+                    for (double t = spacing * 1.5; t < length - spacing; t += spacing * 3.0) {
+                        const double x = p[0] + ux * t, y = p[1] + uy * t;
+                        add(line(x - uy * tick, y + ux * tick, x + uy * tick, y - ux * tick, Pen::Thin), "HATCH");
+                    }
+                }
+            } else {
+                lines(a, d, 0.5, Pen::Thin);
+            }
+        };
         if (!view.brokenOuts.empty() && (view.kind == core::ViewKind::Model || view.kind == core::ViewKind::Auxiliary)) {
             // The faces a broken-out section cut, hatched as a section's.
             if (const Cut* cut = brokenOutOf(source, drawing.viewOrientation(view), view.brokenOuts)) {
                 for (std::size_t k = 0; k < cut->faces.size(); ++k) {
-                    const double angle = (k % 2 == 0 ? 45.0 : 135.0) * kPi / 180.0;
-                    const double spacing = (k % 4 < 2 ? 2.5 : 3.5) / scale;
-                    for (const auto& segment : hatch(cut->faces[k], angle, spacing)) {
-                        add(line(place(segment[0])[0], place(segment[0])[1], place(segment[1])[0], place(segment[1])[1], Pen::Thin),
-                            "HATCH");
-                    }
+                    hatchFace(k, cut->faces[k]);
                 }
             }
         }
@@ -1062,12 +1117,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                                                : sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view), view.aligned);
             if (cut != nullptr) {
                 for (std::size_t k = 0; k < cut->faces.size(); ++k) {
-                    const double angle = (k % 2 == 0 ? 45.0 : 135.0) * kPi / 180.0;
-                    const double spacing = (k % 4 < 2 ? 2.5 : 3.5) / scale;
-                    for (const auto& segment : hatch(cut->faces[k], angle, spacing)) {
-                        add(line(place(segment[0])[0], place(segment[0])[1], place(segment[1])[0], place(segment[1])[1], Pen::Thin),
-                            "HATCH");
-                    }
+                    hatchFace(k, cut->faces[k]);
                     // The cut's outline, visible, but not where the line steps.
                     const double near = 1e-3 + 1e-4 * std::max(hw, hh) / scale;
                     const auto onStep = [&](const std::array<double, 2>& p, const std::array<double, 2>& q) {

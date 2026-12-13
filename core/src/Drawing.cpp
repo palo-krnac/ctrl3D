@@ -810,6 +810,21 @@ std::string nextDatumLetter(const Sheet& sheet) {
     return "A";
 }
 
+const std::vector<std::string>& hatchPatterns() {
+    static const std::vector<std::string> patterns{"general", "steel", "non-ferrous", "light-metal", "plastic", "rubber", "wood"};
+    return patterns;
+}
+
+std::string hatchPatternOf(const std::string& material) {
+    if (material == "steel" || material == "stainless" || material == "titanium") return "steel";
+    if (material == "brass" || material == "bronze" || material == "copper") return "non-ferrous";
+    if (material == "aluminium") return "light-metal";
+    if (material == "abs" || material == "pla" || material == "petg" || material == "nylon" || material == "pom") return "plastic";
+    if (material == "rubber") return "rubber";
+    if (material == "wood") return "wood";
+    return "general";
+}
+
 std::optional<std::array<double, 2>> chamferSize(const Annotation& annotation) {
     if (annotation.kind != AnnotationKind::Chamfer || annotation.points.size() < 4) {
         return std::nullopt;
