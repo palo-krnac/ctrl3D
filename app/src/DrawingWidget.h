@@ -48,7 +48,7 @@ public:
     // the mouse until a click puts it down. A note: a click on what it points at, then one where
     // its text goes.
     enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection,
-                      Baseline, Chain, Ordinate };
+                      Baseline, Chain, Ordinate, Geometric, Datum, AlignedSection };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
@@ -84,7 +84,8 @@ signals:
     // A section's line drawn on a view (in its plane), looked at to the left of a→b unless 'flip'.
     void sectionRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 a, ctrl3d::core::Point2 b, bool flip);
     // An offset or a half section's line drawn on a view (in its plane): its corners in order.
-    void sectionPathRequested(ctrl3d::core::ViewId parent, std::vector<ctrl3d::core::Point2> points, bool flip, bool half);
+    void sectionPathRequested(ctrl3d::core::ViewId parent, std::vector<ctrl3d::core::Point2> points, bool flip, bool half,
+                              bool aligned);
     // A detail's circle drawn on a view (in its plane).
     void detailRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 centre, double radius);
     // An auxiliary view square to the edge a→b of a view (in its plane), looking to its left unless 'flip'.

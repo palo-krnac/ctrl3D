@@ -2343,6 +2343,23 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(changed["sheets"][0]["annotations"][3].contains("box"));
     const json note = call(server, "add_note", {{"view", topView}, {"text", "Break edges"}, {"at", centre}, {"place", {80.0, 10.0}}});
     CHECK(note["sheets"][0]["annotations"].size() == 5);
+    // A datum and a geometric tolerance against it; form tolerances take no datums.
+    const json datum = call(server, "add_symbol", {{"view", topView}, {"kind", "datum"}, {"at", {50.0, -60.0}}, {"place", {50.0, -75.0}}});
+    CHECK(datum["sheets"][0]["annotations"].back()["text"] == "A");
+    const json geometric = call(server, "add_symbol", {{"view", topView}, {"kind", "geometric"}, {"characteristic", "parallelism"},
+                                                       {"value", 0.05}, {"datums", {"A"}}, {"at", {50.0, 0.0}}, {"place", {60.0, 15.0}}});
+    CHECK(geometric["sheets"][0]["annotations"].back()["text"] == "\u2225 | 0,05 | A");
+    const json formWithDatum = rpc(server, "tools/call",
+                                   {{"name", "add_symbol"},
+                                    {"arguments", {{"view", topView}, {"kind", "geometric"}, {"characteristic", "flatness"}, {"value", 0.02},
+                                                   {"datums", {"A"}}, {"place", {0.0, 0.0}}}}});
+    CHECK(formWithDatum.dump().find("form tolerance") != std::string::npos);
+    const json noValue = rpc(server, "tools/call",
+                             {{"name", "add_symbol"},
+                              {"arguments", {{"view", topView}, {"kind", "geometric"}, {"characteristic", "position"}, {"place", {0.0, 0.0}}}}});
+    CHECK(noValue.dump().find("value") != std::string::npos);
+    call(server, "undo");
+    call(server, "undo");
     // Ordinates along the bottom edge, and a chain and a baseline at once.
     const json ordinate = call(server, "add_dimension", {{"view", topView}, {"kind", "ordinate_horizontal"},
                                                          {"points", {{0.0, -60.0}, {50.0, -30.0}, {100.0, -60.0}}},
@@ -2409,6 +2426,16 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(half["sheets"][0]["views"].back()["half"] == true);
     CHECK(half["sheets"][0]["views"].back()["cut"].size() == 3);
     CHECK(half["sheets"][0]["warnings"].empty());
+    const json aligned = call(server, "add_section_view", {{"parent", frontView},
+                                                           {"cut", {{110.0, 15.0}, {50.0, 15.0}, {20.0, 40.0}}},
+                                                           {"aligned", true}, {"position", {300.0, 60.0}}});
+    CHECK(aligned["sheets"][0]["views"].back()["aligned"] == true);
+    CHECK(aligned["sheets"][0]["warnings"].empty());
+    const json alignedWrong = rpc(server, "tools/call",
+                                  {{"name", "add_section_view"},
+                                   {"arguments", {{"parent", frontView}, {"cut", {{0.0, 0.0}, {1.0, 0.0}}}, {"aligned", true}}}});
+    CHECK(alignedWrong.dump().find("three points") != std::string::npos);
+    call(server, "undo");
     const json halfWrong = rpc(server, "tools/call",
                                {{"name", "add_section_view"},
                                 {"arguments", {{"parent", frontView}, {"cut", {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}}}, {"half", true}}}});

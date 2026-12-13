@@ -129,6 +129,9 @@ struct DrawingView {
     // A half section: the cut goes from the first point to the second (the axis) and turns there
     // towards the arrows' tails, so a quarter comes off and the other half is seen whole.
     bool half = false;
+    // An aligned section: the line runs from the first point to the axis (the one jog) and on to
+    // the second at an angle; the part along the second leg is turned into line with the first.
+    bool aligned = false;
     // A detail: the circle on the parent it enlarges.
     Point2 detailCentre{};
     double detailRadius = 0.0;
@@ -177,7 +180,25 @@ enum class AnnotationKind {
     // points[0] (written 0) along the paper's x, each value at the end of a line out to 'place'.
     OrdinateHorizontal,
     OrdinateVertical,  // ... along its y
+    // A geometric tolerance (ISO 1101): its frame at 'place' with a leader to points[0] (none
+    // without points) - the characteristic, the tolerance ('upper'), its zone and the datums.
+    Geometric,
+    // A datum feature (ISO 5459): its letter ('text') in a square at 'place', joined to a filled
+    // triangle on the feature at points[0].
+    Datum,
 };
+// What a geometric tolerance holds a feature to (ISO 1101).
+enum class GeometricCharacteristic {
+    Straightness, Flatness, Circularity, Cylindricity, LineProfile, SurfaceProfile,
+    Parallelism, Perpendicularity, Angularity,
+    Position, Concentricity, Symmetry, CircularRunout, TotalRunout,
+};
+const char* toString(GeometricCharacteristic characteristic);
+std::optional<GeometricCharacteristic> geometricCharacteristicFrom(const std::string& name);
+// Its sign as a character (for lists and tool answers; the drawing draws it).
+const char* signOf(GeometricCharacteristic characteristic);
+// Whether it needs datums (form tolerances stand alone; profiles may have them).
+bool takesDatums(GeometricCharacteristic characteristic);
 // What a surface symbol asks of how the surface is made.
 enum class SurfaceProcess { Any, RemoveMaterial, KeepMaterial };
 const char* toString(AnnotationKind kind);
@@ -214,6 +235,12 @@ struct Annotation {
     std::string fit;                  // "H7", "g6", "H7/g6"
     int decimals = -1;                // -1: as many as the value needs, at most two
     SurfaceProcess process = SurfaceProcess::RemoveMaterial;  // a surface symbol's
+    // A geometric tolerance's: what it holds, a cylindrical zone (⌀ before the value), the
+    // material condition after it ("M", "L" or none) and up to three datums ("A", "B", "C(M)").
+    GeometricCharacteristic characteristic = GeometricCharacteristic::Position;
+    bool zoneDiameter = false;
+    std::string modifier;
+    std::vector<std::string> datums;
 };
 
 // The measured value of a dimension: mm, or degrees for an angle; nullopt for a note or when its
@@ -237,6 +264,8 @@ std::vector<Annotation> dimensionSet(bool chain, bool vertical, std::vector<Poin
 bool isOrdinate(AnnotationKind kind);
 
 struct Sheet;
+// The letter a new datum on a sheet gets: the first not taken (skipping I, O and Q).
+std::string nextDatumLetter(const Sheet& sheet);
 // The number a new balloon on a sheet gets: one past the highest there.
 int nextBalloonNumber(const Sheet& sheet);
 

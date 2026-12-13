@@ -2801,6 +2801,9 @@ struct Server::Impl {
             if (view.half) {
                 item["half"] = true;
             }
+            if (view.aligned) {
+                item["aligned"] = true;
+            }
         }
         if (!view.letter.empty()) {
             item["letter"] = view.letter;
@@ -2851,6 +2854,11 @@ struct Server::Impl {
                 }
                 if (annotation.tolerance != core::ToleranceKind::None) {
                     item["tolerance"] = core::toString(annotation.tolerance);
+                }
+                if (annotation.kind == core::AnnotationKind::Geometric) {
+                    item["characteristic"] = core::toString(annotation.characteristic);
+                    item["value"] = annotation.upper;
+                    item["datums"] = annotation.datums;
                 }
                 if (const auto box = picture.annotations.find(annotation.id); box != picture.annotations.end()) {
                     item["box"] = {box->second[0], box->second[1], box->second[2], box->second[3]};
@@ -2970,6 +2978,54 @@ struct Server::Impl {
             !(annotation.radius > 0.0)) {
             throw ParamError("a radius or a diameter takes 'centre' and 'radius' of the circle");
         }
+        if (args.contains("characteristic")) {
+            const auto characteristic = args["characteristic"].is_string()
+                                            ? core::geometricCharacteristicFrom(args["characteristic"].get<std::string>())
+                                            : std::nullopt;
+            if (!characteristic) {
+                throw ParamError("'characteristic' is straightness, flatness, circularity, cylindricity, line_profile, "
+                                 "surface_profile, parallelism, perpendicularity, angularity, position, concentricity, "
+                                 "symmetry, circular_runout or total_runout");
+            }
+            annotation.characteristic = *characteristic;
+        }
+        if (args.contains("value")) annotation.upper = args["value"].get<double>();
+        if (args.contains("zone_diameter")) annotation.zoneDiameter = args["zone_diameter"].get<bool>();
+        if (args.contains("modifier")) {
+            const std::string modifier = args["modifier"].is_string() ? args["modifier"].get<std::string>() : std::string("?");
+            if (modifier != "" && modifier != "M" && modifier != "L") {
+                throw ParamError("'modifier' is M (maximum material), L (least material) or empty");
+            }
+            annotation.modifier = modifier;
+        }
+        if (args.contains("datums")) {
+            if (!args["datums"].is_array()) {
+                throw ParamError("'datums' is a list of letters, e.g. [\"A\", \"B\"]");
+            }
+            annotation.datums.clear();
+            for (const json& datum : args["datums"]) {
+                if (!datum.is_string()) {
+                    throw ParamError("'datums' is a list of letters, e.g. [\"A\", \"B\"]");
+                }
+                if (!datum.get<std::string>().empty()) {
+                    annotation.datums.push_back(datum.get<std::string>());
+                }
+            }
+            if (annotation.datums.size() > 3) {
+                throw ParamError("a geometric tolerance takes at most three datums");
+            }
+        }
+        if (annotation.kind == core::AnnotationKind::Geometric) {
+            if (!(annotation.upper > 0.0)) {
+                throw ParamError("a geometric tolerance takes its 'value' (mm, more than 0)");
+            }
+            if (!core::takesDatums(annotation.characteristic) && !annotation.datums.empty()) {
+                throw ParamError(std::string(core::toString(annotation.characteristic)) + " is a form tolerance: it takes no datums");
+            }
+        }
+        if (annotation.kind == core::AnnotationKind::Datum && annotation.text.empty()) {
+            throw ParamError("a datum takes its letter in 'text'");
+        }
         if (args.contains("process")) {
             const std::string process = args["process"].is_string() ? args["process"].get<std::string>() : std::string();
             if (process == "any") annotation.process = core::SurfaceProcess::Any;
@@ -2978,7 +3034,8 @@ struct Server::Impl {
             else throw ParamError("'process' is any, remove or keep");
         }
         const bool symbol = annotation.kind == core::AnnotationKind::Note || annotation.kind == core::AnnotationKind::Surface ||
-                            annotation.kind == core::AnnotationKind::Balloon || annotation.kind == core::AnnotationKind::HoleTable;
+                            annotation.kind == core::AnnotationKind::Balloon || annotation.kind == core::AnnotationKind::HoleTable ||
+                            annotation.kind == core::AnnotationKind::Geometric || annotation.kind == core::AnnotationKind::Datum;
         if (!symbol && !core::measuredValue(annotation)) {
             throw ParamError("the points give no value: two at the same place, or two lines that are parallel");
         }
@@ -3386,12 +3443,15 @@ struct Server::Impl {
                 "arrows point to the left of the line from its first point to its second; 'flip' turns them. More than "
                 "two points: an offset section stepping through them (the stretches running the way the first one does "
                 "cut, the steps across them are not drawn). 'half': a half section, cut from the first point to the "
-                "second (the axis) and turning there towards the arrows' tails, the other half seen whole. Undoable.",
+                "second (the axis) and turning there towards the arrows' tails, the other half seen whole. 'aligned' with "
+                "three points: an aligned section from the first point to the axis (the second) and on to the third at an "
+                "angle, the part along the second leg turned about the axis into line with the first. Undoable.",
                 objectSchema({{"parent", {{"type", "integer"}}},
                               {"cut", {{"type", "array"}}},
                               {"paper", {{"type", "boolean"}}},
                               {"flip", {{"type", "boolean"}}},
                               {"half", {{"type", "boolean"}}},
+                              {"aligned", {{"type", "boolean"}}},
                               {"letter", {{"type", "string"}}},
                               {"position", {{"type", "array"}}}},
                              {"parent", "cut"}),
@@ -3423,11 +3483,15 @@ struct Server::Impl {
                     if (view.half && points.size() != 2) {
                         throw ParamError("a half section's cut is two points: from outside to the axis");
                     }
+                    view.aligned = args.value("aligned", false);
+                    if (view.aligned && (points.size() != 3 || view.half)) {
+                        throw ParamError("an aligned section's cut is three points: an end, the axis and the other end");
+                    }
                     view.cut = {points.front(), points.back()};
                     view.jogs.assign(points.begin() + 1, points.end() - 1);
                     view.flip = args.value("flip", false);
                     view.letter = args.value("letter", core::nextViewLetter(drawing));
-                    view.name = std::string(view.half ? "Half section " : view.jogs.empty() ? "Section " : "Offset section ") +
+                    view.name = std::string(view.half ? "Half section " : view.aligned ? "Aligned section " : view.jogs.empty() ? "Section " : "Offset section ") +
                                 view.letter + "-" + view.letter;
                     placeOf(drawing, view, *sheet, args);
                     drawing.sheets[*sheet].views.push_back(view);
@@ -3761,11 +3825,20 @@ struct Server::Impl {
                 "remove or keep material) standing at 'place', or a balloon (ISO 6433: 'text' the item number of the "
                 "parts list; the next free number when not given) at 'place' with a leader to 'at', or a hole table "
                 "(every hole of the view tagged A1, A2 ... by size, a table of their X and Y from 'at' and their "
-                "diameters with its top left corner at 'place'). Undoable.",
+                "diameters with its top left corner at 'place'), or a geometric tolerance (ISO 1101: its frame at 'place' "
+                "with a leader to 'at' on the feature - 'characteristic', 'value' in mm, 'zone_diameter' for a cylindrical "
+                "zone, 'modifier' M or L, up to three 'datums'), or a datum feature (ISO 5459: the letter in a square at "
+                "'place' joined to a filled triangle on the feature at 'at'; 'text' the letter, the next free one when "
+                "not given). Undoable.",
                 objectSchema({{"view", {{"type", "integer"}}},
-                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon", "hole_table"}}}},
+                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon", "hole_table", "geometric", "datum"}}}},
                               {"text", {{"type", "string"}}},
                               {"process", {{"type", "string"}, {"enum", {"any", "remove", "keep"}}}},
+                              {"characteristic", {{"type", "string"}}},
+                              {"value", {{"type", "number"}}},
+                              {"zone_diameter", {{"type", "boolean"}}},
+                              {"modifier", {{"type", "string"}, {"enum", {"", "M", "L"}}}},
+                              {"datums", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                               {"at", {{"type", "array"}}},
                               {"place", {{"type", "array"}}},
                               {"paper", {{"type", "boolean"}}}},
@@ -3781,15 +3854,20 @@ struct Server::Impl {
                     core::Annotation symbol;
                     symbol.view = viewId;
                     const std::string kind = args["kind"].get<std::string>();
-                    if (kind != "surface" && kind != "balloon" && kind != "hole_table") {
-                        throw ParamError("'kind' is surface, balloon or hole_table");
+                    if (kind != "surface" && kind != "balloon" && kind != "hole_table" && kind != "geometric" && kind != "datum") {
+                        throw ParamError("'kind' is surface, balloon, hole_table, geometric or datum");
                     }
-                    symbol.kind = kind == "surface"   ? core::AnnotationKind::Surface
-                                  : kind == "balloon" ? core::AnnotationKind::Balloon
-                                                      : core::AnnotationKind::HoleTable;
+                    symbol.kind = kind == "surface"     ? core::AnnotationKind::Surface
+                                  : kind == "balloon"   ? core::AnnotationKind::Balloon
+                                  : kind == "geometric" ? core::AnnotationKind::Geometric
+                                  : kind == "datum"     ? core::AnnotationKind::Datum
+                                                        : core::AnnotationKind::HoleTable;
                     json rest = args;
                     rest.erase("kind");
                     rest.erase("at");
+                    if (symbol.kind == core::AnnotationKind::Datum && !rest.contains("text")) {
+                        rest["text"] = core::nextDatumLetter(drawing.sheets[*sheet]);
+                    }
                     applyAnnotationArgs(symbol, rest, frame);
                     if (args.contains("at")) {
                         symbol.points = {annotationPoint(args["at"], frame, args.value("paper", false), "at")};

@@ -183,7 +183,7 @@ private:
         core::FlatDrawing drawing;
     };
     const Cut* sectionOf(const std::string& source, const core::ViewOrientation& orientation,
-                         const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path);
+                         const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path, bool aligned = false);
     const Flat* flatOf(const std::string& source);
     const ProjectedView* detailOf(const std::string& source, const core::ViewOrientation& orientation,
                                   const core::Point2& centre, double radius);

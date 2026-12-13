@@ -1661,6 +1661,95 @@ public:
         }
     }
 
+    std::optional<SectionCut> sectionCutAligned(const Shape& shape, const std::array<double, 3>& firstEnd,
+                                                const std::array<double, 3>& centre, const std::array<double, 3>& secondEnd,
+                                                const std::array<double, 3>& depth, const std::array<double, 3>& eye,
+                                                const std::array<double, 3>& right, double tolerance) override {
+        if (shape.isNull()) {
+            return std::nullopt;
+        }
+        try {
+            const TopoDS_Shape occ = unwrap(shape);
+            const gp_Pnt c(centre[0], centre[1], centre[2]);
+            const gp_Vec toFirst(c, gp_Pnt(firstEnd[0], firstEnd[1], firstEnd[2]));
+            const gp_Vec toSecond(c, gp_Pnt(secondEnd[0], secondEnd[1], secondEnd[2]));
+            if (toFirst.Magnitude() < 1e-9 || toSecond.Magnitude() < 1e-9) {
+                return std::nullopt;
+            }
+            const gp_Vec a = toFirst.Normalized(), b = toSecond.Normalized();
+            if (a.Dot(b) < -1.0 + 1e-9 || a.Dot(b) > 1.0 - 1e-9) {
+                // In one line: a plain section.
+                return sectionCut(shape, centre, eye, right, tolerance);
+            }
+            const gp_Dir deepDir(depth[0], depth[1], depth[2]);
+            const gp_Vec deep(deepDir);
+            const gp_Dir normal(eye[0], eye[1], eye[2]);
+            const gp_Dir across(right[0], right[1], right[2]);
+            const gp_Dir up = normal.Crossed(across);
+            const gp_Vec look1 = gp_Vec(normal) * -1.0;
+            // The turn taking the second leg into line with the first (b onto -a) about the axis.
+            const gp_Vec minusA = a * -1.0;
+            const double turn = std::atan2(minusA.Crossed(b).Dot(deep), minusA.Dot(b));
+            gp_Trsf back;
+            back.SetRotation(gp_Ax1(c, deepDir), -turn);
+            gp_Trsf forth;
+            forth.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), deepDir), turn);
+            const gp_Vec look2 = look1.Transformed(forth);
+            Bnd_Box box;
+            BRepBndLib::Add(occ, box);
+            if (box.IsVoid()) {
+                return std::nullopt;
+            }
+            const gp_Pnt low = box.CornerMin(), high = box.CornerMax();
+            const double reach = std::max({gp_Vec(gp_Pnt(0, 0, 0), c).Magnitude(), gp_Vec(gp_Pnt(0, 0, 0), low).Magnitude(),
+                                           gp_Vec(gp_Pnt(0, 0, 0), high).Magnitude()});
+            const double size = (low.Distance(high) + reach) * 2.0 + 10.0;
+            // Each leg keeps what lies beyond it on its side of the line halving the angle.
+            const gp_Vec middle = (a + b).Normalized();
+            const auto piece = [&](const gp_Vec& leg, const gp_Vec& look) -> TopoDS_Shape {
+                const gp_Vec ray = middle.Dot(look) >= 0.0 ? middle : middle * -1.0;
+                BRepBuilderAPI_MakePolygon polygon;
+                for (const gp_Vec& corner : {gp_Vec(0, 0, 0), leg * size, (leg + ray) * size, ray * size}) {
+                    polygon.Add(c.Translated(corner + deep * -size));
+                }
+                polygon.Close();
+                const TopoDS_Shape block =
+                    BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(polygon.Wire(), true).Face(), deep * (2.0 * size)).Shape();
+                BRepAlgoAPI_Common kept(occ, block);
+                return kept.IsDone() ? kept.Shape() : TopoDS_Shape();
+            };
+            const TopoDS_Shape one = piece(a, look1);
+            const TopoDS_Shape two = BRepBuilderAPI_Transform(piece(b, look2), back, true).Shape();
+            BRep_Builder builder;
+            TopoDS_Compound both;
+            builder.MakeCompound(both);
+            for (const TopoDS_Shape& part : {one, two}) {
+                if (!part.IsNull()) {
+                    builder.Add(both, part);
+                }
+            }
+            SectionCut out;
+            out.rest = wrap(both);
+            const auto flat = [&](const gp_Pnt& p) {
+                const gp_Vec v(gp_Pnt(0, 0, 0), p);
+                return std::array<double, 2>{v.Dot(gp_Vec(across)), v.Dot(gp_Vec(up))};
+            };
+            const auto flatTurned = [&](const gp_Pnt& p) { return flat(p.Transformed(back)); };
+            const TopoDS_Face cutter1 = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(c, gp_Dir(look1 * -1.0), gp_Dir(a))), 0.0, size, -size, size).Face();
+            const TopoDS_Face cutter2 = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(c, gp_Dir(look2 * -1.0), gp_Dir(b))), 0.0, size, -size, size).Face();
+            const double step = std::max(tolerance, 1e-3);
+            for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
+                std::vector<std::vector<std::array<double, 2>>> loops;
+                cutLoops(solids.Current(), cutter1, flat, step, loops);
+                cutLoops(solids.Current(), cutter2, flatTurned, step, loops);
+                out.faces.push_back(std::move(loops));
+            }
+            return out;
+        } catch (const Standard_Failure&) {
+            return std::nullopt;
+        }
+    }
+
     std::optional<SectionCut> sectionCut(const Shape& shape, const std::array<double, 3>& point,
                                          const std::array<double, 3>& eye, const std::array<double, 3>& right,
                                          double tolerance) override {

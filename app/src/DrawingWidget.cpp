@@ -360,7 +360,7 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
             }
         }
     }
-    if (m_shapeStarted && (m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection)) {
+    if (m_shapeStarted && (m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection || m_tool == Tool::AlignedSection)) {
         std::vector<std::array<double, 2>> path;
         bool flip = false;
         if (sectionPath(path, flip) && path.size() >= 2) {
@@ -382,9 +382,17 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
                 if (m_tool != Tool::HalfSection) {
                     ends.push_back(path.back());
                 }
-                for (const auto& end : ends) {
+                for (std::size_t e = 0; e < ends.size(); ++e) {
+                    const auto& end = ends[e];
+                    QPointF sees = look;
+                    if (e == 1) {
+                        // The last leg looks its own way (an aligned section's second leg).
+                        const auto& before = path[path.size() - 2];
+                        const double ex = end[0] - before[0], ey = end[1] - before[1], el = std::max(1e-9, std::hypot(ex, ey));
+                        sees = QPointF(-ey / el * side, ex / el * side);
+                    }
                     const QPointF from = toScreen(end[0], end[1]);
-                    const QPointF to = toScreen(end[0] + look.x() * 8.0, end[1] + look.y() * 8.0);
+                    const QPointF to = toScreen(end[0] + sees.x() * 8.0, end[1] + sees.y() * 8.0);
                     painter.drawLine(from, to);
                     painter.setBrush(blue);
                     painter.drawEllipse(to, 3.0, 3.0);
@@ -516,7 +524,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::LeftButton &&
         (m_tool == Tool::Section || m_tool == Tool::Detail || m_tool == Tool::Auxiliary || m_tool == Tool::Break ||
-         m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection)) {
+         m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection || m_tool == Tool::AlignedSection)) {
         const Pick pick = pickAt(event->position());
         const Point2 paper = toPaper(event->position());
         if (!m_shapeStarted) {
@@ -550,10 +558,12 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
             m_shapeStarted = true;
             m_shapeStart = QPointF(at[0], at[1]);
             m_shapeMouse = QPointF(paper.x, paper.y);
-            if (m_tool == Tool::OffsetSection) {
+            if (m_tool == Tool::OffsetSection || m_tool == Tool::AlignedSection) {
                 m_stepPoints = {m_shapeStart};
                 m_stepsDone = false;
-                emit hint(tr("Click the next point the section goes through; right-click or Enter when all are in."));
+                emit hint(m_tool == Tool::AlignedSection
+                              ? tr("Click the axis the line turns at (a circle's middle snaps).")
+                              : tr("Click the next point the section goes through; right-click or Enter when all are in."));
                 update();
                 return;
             }
@@ -563,7 +573,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
             update();
             return;
         }
-        if (m_tool == Tool::OffsetSection && !m_stepsDone) {
+        if ((m_tool == Tool::OffsetSection || m_tool == Tool::AlignedSection) && !m_stepsDone) {
             std::array<double, 2> at{paper.x, paper.y};
             if (pick.kind == Pick::Kind::Vertex) {
                 at = pick.a;
@@ -571,6 +581,14 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
                 at = pick.centre;
             }
             m_stepPoints.emplace_back(at[0], at[1]);
+            if (m_tool == Tool::AlignedSection) {
+                if (m_stepPoints.size() == 2) {
+                    emit hint(tr("Click a point the second leg goes through."));
+                } else {
+                    m_stepsDone = true;
+                    emit hint(tr("Move to the side to look from and click."));
+                }
+            }
             update();
             return;
         }
@@ -599,11 +617,12 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
             if (to - from > 1e-6) {
                 emit breakRequested(view, alongY, from, to);
             }
-        } else if (m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection) {
+        } else if (m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection || m_tool == Tool::AlignedSection) {
             std::vector<std::array<double, 2>> path;
             bool flip = false;
             const bool half = m_tool == Tool::HalfSection;
-            if (sectionPath(path, flip)) {
+            const bool aligned = m_tool == Tool::AlignedSection;
+            if (sectionPath(path, flip) && (!aligned || path.size() == 3)) {
                 if (half) {
                     path.pop_back();
                 }
@@ -615,7 +634,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
                 m_stepsDone = false;
                 setTool(Tool::None);
                 emit toolFinished();
-                emit sectionPathRequested(view, points, flip, half);
+                emit sectionPathRequested(view, points, flip, half, aligned);
             }
         } else if (m_tool == Tool::Section) {
             std::array<double, 2> a{}, b{};
@@ -699,7 +718,8 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         return;
     }
     if (event->button() == Qt::LeftButton &&
-        (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable)) {
+        (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable ||
+        m_tool == Tool::Geometric || m_tool == Tool::Datum)) {
         const Pick pick = pickAt(event->position());
         const Point2 paper = toPaper(event->position());
         if (!m_noteHasTip) {
@@ -727,6 +747,10 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
             } else {
                 if (m_tool == Tool::Balloon) {
                     emit hint(tr("Click an edge or a corner of the part the balloon points at."));
+                    return;
+                }
+                if (m_tool == Tool::Datum) {
+                    emit hint(tr("Click the edge of the datum feature."));
                     return;
                 }
                 emit symbolRequested(m_tool, view, false, {}, frame->second.fromPaper(paper.x, paper.y));
@@ -798,7 +822,7 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     if (m_tool == Tool::Section || m_tool == Tool::Detail || m_tool == Tool::Auxiliary || m_tool == Tool::Break ||
-        m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection) {
+        m_tool == Tool::OffsetSection || m_tool == Tool::HalfSection || m_tool == Tool::AlignedSection) {
         m_hoverPick = m_shapeStarted ? Pick{} : pickAt(event->position());
         m_shapeMouse = QPointF(paper.x, paper.y);
         update();
@@ -816,7 +840,8 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable) {
+    if (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable ||
+        m_tool == Tool::Geometric || m_tool == Tool::Datum) {
         m_hoverPick = m_noteHasTip ? Pick{} : pickAt(event->position());
         if (m_noteHasTip) {
             if (const auto frame = m_picture.frames.find(m_noteView); frame != m_picture.frames.end()) {
@@ -827,6 +852,13 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
                 note.points = {m_noteTip};
                 note.place = frame->second.fromPaper(paper.x, paper.y);
                 note.text = balloon ? "?" : "...";
+                if (m_tool == Tool::Datum) {
+                    note.kind = ctrl3d::core::AnnotationKind::Datum;
+                    note.text = "?";
+                } else if (m_tool == Tool::Geometric) {
+                    note.kind = ctrl3d::core::AnnotationKind::Geometric;
+                    note.upper = 0.05;
+                }
                 m_preview = note;
             }
         }
@@ -1082,8 +1114,11 @@ void DrawingWidget::setTool(Tool tool) {
         setFocus();
         emit hint(tool == Tool::Auxiliary   ? tr("Click a straight edge: the view looks square to it.")
                   : tool == Tool::Break     ? tr("Click one end of the stretch of the view to leave out.")
+                  : tool == Tool::Geometric ? tr("Click the feature the tolerance is for (an edge or a circle), then where the frame goes. Esc ends.")
+                  : tool == Tool::Datum ? tr("Click the edge of the datum feature, then where its letter goes. Esc ends.")
                   : tool == Tool::HoleTable ? tr("Click the origin the holes are measured from (a corner snaps), then where the table goes.")
                   : tool == Tool::Section  ? tr("Click a point the section goes through (a corner or a circle's middle snaps).")
+                  : tool == Tool::AlignedSection ? tr("Click a point the first leg goes through (a hole's middle snaps).")
                   : tool == Tool::OffsetSection ? tr("Click the first point the section goes through (a corner or a circle's middle snaps).")
                   : tool == Tool::HalfSection ? tr("Click the axis the part is alike about (a circle's middle snaps).")
                   : tool == Tool::Chain ? tr("Click the points in a row; right-click or Enter when all are in. Esc ends.")
@@ -1487,6 +1522,47 @@ bool DrawingWidget::sectionPath(std::vector<std::array<double, 2>>& path, bool& 
         flip = nx * dx + ny * dy < 0.0;
         const double side = flip ? -1.0 : 1.0;
         path = {edge, {c.x(), c.y()}, {c.x() - nx * side * ul, c.y() - ny * side * ul}};
+        return true;
+    }
+    if (m_tool == Tool::AlignedSection) {
+        // From past the view through the first point to the axis, and out through the third.
+        std::vector<QPointF> points = m_stepPoints;
+        if (!m_stepsDone) {
+            points.push_back(m_shapeMouse);
+        }
+        if (points.size() < 2) {
+            return false;
+        }
+        if (points.size() == 2) {
+            path = {{points[0].x(), points[0].y()}, {points[1].x(), points[1].y()}};
+            return true;
+        }
+        const QPointF c = points[1];
+        double reach = 0.0;
+        for (const double x : {b[0], b[2]}) {
+            for (const double y : {b[1], b[3]}) {
+                reach = std::max(reach, std::hypot(x - c.x(), y - c.y()));
+            }
+        }
+        reach += past;
+        const auto out = [&](const QPointF& through) -> std::array<double, 2> {
+            const double dx = through.x() - c.x(), dy = through.y() - c.y(), l = std::hypot(dx, dy);
+            if (l < 1e-9) {
+                return {through.x(), through.y()};
+            }
+            // To the view's edge along the leg, and a little past it.
+            double t = reach;
+            if (std::abs(dx) > 1e-9) t = std::min(t, ((dx > 0.0 ? b[2] : b[0]) - c.x()) / (dx / l));
+            if (std::abs(dy) > 1e-9) t = std::min(t, ((dy > 0.0 ? b[3] : b[1]) - c.y()) / (dy / l));
+            t = std::max(t, l) + past;
+            return {c.x() + dx / l * t, c.y() + dy / l * t};
+        };
+        path = {out(points[0]), {c.x(), c.y()}, out(points[2])};
+        if (m_stepsDone) {
+            const double dx = path[1][0] - path[0][0], dy = path[1][1] - path[0][1];
+            const double mx = m_shapeMouse.x() - c.x(), my = m_shapeMouse.y() - c.y();
+            flip = -dy * mx + dx * my < 0.0;
+        }
         return true;
     }
     // An offset section: through the points in order across the view, stepping halfway between them.
