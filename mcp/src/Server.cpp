@@ -3263,10 +3263,17 @@ struct Server::Impl {
         {
             json properties = sheetProperties;
             properties["sheet"] = {{"type", "integer"}, {"description", "from 1; the first by default"}};
-            add("set_sheet", "Changes a sheet of the open drawing: its size, standard, projection, scale and title block. Undoable.",
+            add("set_sheet", "Changes a sheet of the open drawing: its size, standard, projection, scale and title block. On new paper the views move to the same places in the frame, and to a smaller standard scale when the paper is smaller (unless 'scale' is given). Undoable.",
                 objectSchema(properties), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();
-                    applySheetArgs(drawing.sheets[sheetIndex(args, drawing)], args);
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    const auto before = sheet.size();
+                    applySheetArgs(sheet, args);
+                    // New paper: the views go along to the same places in the frame (and to a
+                    // smaller scale when it is smaller), unless a scale was given too.
+                    if (!args.contains("scale")) {
+                        core::fitViewsToPaper(sheet, before);
+                    }
                     return commitDrawing(std::move(drawing), "Change sheet");
                 });
             properties.erase("sheet");

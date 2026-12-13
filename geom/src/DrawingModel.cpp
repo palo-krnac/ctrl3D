@@ -1496,6 +1496,27 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
             const Shape rest = shown.size() == 1 ? shown.front() : m_kernel.compound(shown);
             made.view = m_kernel.projectEdges(rest, orientation.eye, orientation.right, true, true, tolerance);
         }
+        // Where an aligned section split the body: those edges are not drawn.
+        if (cut && !cut->seams.empty()) {
+            const double near = std::max(tolerance * 5.0, 1e-3);
+            const auto onSeam = [&](const std::array<double, 2>& p) {
+                for (const auto& seam : cut->seams) {
+                    for (std::size_t i = 0; i + 1 < seam.size(); ++i) {
+                        const double ex = seam[i + 1][0] - seam[i][0], ey = seam[i + 1][1] - seam[i][1];
+                        const double ll = ex * ex + ey * ey;
+                        const double t = ll < 1e-18 ? 0.0
+                                                    : std::clamp(((p[0] - seam[i][0]) * ex + (p[1] - seam[i][1]) * ey) / ll, 0.0, 1.0);
+                        if (std::hypot(p[0] - seam[i][0] - t * ex, p[1] - seam[i][1] - t * ey) < near) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            std::erase_if(made.view.edges, [&](const ProjectedEdge& edge) {
+                return !edge.points.empty() && std::all_of(edge.points.begin(), edge.points.end(), onSeam);
+            });
+        }
         // Where the line steps (square to the cut, so seen edge on as an upright line in the
         // section) nothing is drawn (ISO 128-40): the edges standing there are left out.
         const auto dot = [](const core::Vec3d& a, const core::Vec3d& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };

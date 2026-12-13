@@ -319,6 +319,11 @@ std::string scaleText(double numerator, double denominator);
 // The largest standard scale at which something 'width' x 'height' (model mm) fits into
 // 'roomWidth' x 'roomHeight' (paper mm).
 std::array<double, 2> fittingScale(double width, double height, double roomWidth, double roomHeight);
+struct Sheet;
+// After a sheet's paper changed from 'before' (width, height in mm): its views moved to the same
+// places in the frame, and when the paper is smaller, the sheet's scale (and the views' own ones)
+// brought down to the standard scale that keeps them on it.
+void fitViewsToPaper(Sheet& sheet, const std::array<double, 2>& before);
 
 struct Drawing {
     std::vector<Sheet> sheets{Sheet{}};

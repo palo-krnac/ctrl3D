@@ -279,6 +279,50 @@ std::array<double, 2> fittingScale(double width, double height, double roomWidth
     return best;
 }
 
+void fitViewsToPaper(Sheet& sheet, const std::array<double, 2>& before) {
+    const auto after = sheet.size();
+    if (sheet.views.empty() || (std::abs(after[0] - before[0]) < 1e-9 && std::abs(after[1] - before[1]) < 1e-9)) {
+        return;
+    }
+    const DrawingStyle style = styleOf(sheet.standard);
+    const double left = style.leftMargin, bottom = style.margin;
+    const double oldWidth = before[0] - left - style.margin, oldHeight = before[1] - 2.0 * style.margin;
+    const double newWidth = after[0] - left - style.margin, newHeight = after[1] - 2.0 * style.margin;
+    if (oldWidth <= 0.0 || oldHeight <= 0.0 || newWidth <= 0.0 || newHeight <= 0.0) {
+        return;
+    }
+    const double fx = newWidth / oldWidth, fy = newHeight / oldHeight;
+    // Smaller paper: down to the standard scale under what keeps the layout in it.
+    double g = 1.0;
+    const double shrink = std::min(fx, fy);
+    if (shrink < 1.0 - 1e-9) {
+        const double now = sheet.scale();
+        const double wanted = now * shrink;
+        std::array<double, 2> chosen = standardScales().front();
+        for (const auto& scale : standardScales()) {
+            if (scale[0] / scale[1] <= wanted * 1.05) {  // a few per cent over still keeps clear
+                chosen = scale;
+            }
+        }
+        sheet.scaleNumerator = chosen[0];
+        sheet.scaleDenominator = chosen[1];
+        g = sheet.scale() / now;
+    }
+    // The views' middles to the same places in the frame; the gaps of projected views and the
+    // sizes of views with a scale of their own with the scale.
+    for (DrawingView& view : sheet.views) {
+        if (view.projected()) {
+            view.offset *= g;
+        } else {
+            view.position.x = left + (view.position.x - left) * fx;
+            view.position.y = bottom + (view.position.y - bottom) * fy;
+        }
+        if (view.scale > 0.0) {
+            view.scale *= g;
+        }
+    }
+}
+
 void Sheet::setProjection(Projection to) {
     if (to == projection) {
         return;
