@@ -116,6 +116,7 @@ struct SheetPicture {
     std::optional<std::array<double, 4>> partsList;
     // The revision table's box, when the sheet has revisions.
     std::optional<std::array<double, 4>> revisionTable;
+    std::optional<std::array<double, 4>> fitTable;  // the sheet's fit table, when it has one
     std::vector<std::string> warnings;
 };
 

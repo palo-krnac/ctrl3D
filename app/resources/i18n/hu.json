@@ -1459,5 +1459,18 @@
  "Spread Apart": "Széthúzás",
  "Collapse": "Összecsukás",
  "Automatic:": "Automatikus:",
- "Explode lines (from where each part sits)": "Robbantási vonalak (az alkatrészek helyétől)"
+ "Explode lines (from where each part sits)": "Robbantási vonalak (az alkatrészek helyétől)",
+ "%1: not in ISO 286": "%1: nincs az ISO 286-ban",
+ "A table of the fits (ISO 286) of the sheet's dimensions with their limit deviations": "A lap méreteinek illesztései (ISO 286) a határeltéréseikkel, táblázatban",
+ "A tolerance class of ISO 286 (H7 for a hole, g6 for a shaft) or a fit of two (H7/g6)": "ISO 286 tűrésosztály (H7 furatra, g6 tengelyre) vagy kettő illesztése (H7/g6)",
+ "Code (H7)": "Jel (H7)",
+ "Code and deviations": "Jel és eltérések",
+ "Deviations and limits are taken from ISO 286 for a fit of one class": "Az eltérések és határméretek az ISO 286-ból jönnek, egy osztályra",
+ "Fit table": "Illesztési táblázat",
+ "Fit": "Illesztés",
+ "ISO 286:": "ISO 286:",
+ "Limits of size": "Határméretek",
+ "Lower dev.": "Alsó elt.",
+ "Shown as:": "Megjelenítés:",
+ "Upper dev.": "Felső elt."
 }

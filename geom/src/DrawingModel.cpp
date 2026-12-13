@@ -272,6 +272,9 @@ const std::map<std::string, std::string>& titleBlockCaptions() {
         // The revision table.
         {"revLetter", "Rev."},       {"revDescription", "Description"}, {"revDate", "Date"},
         {"revBy", "Approved"},
+        // The fit table.
+        {"fitSize", "Size"},         {"fitClass", "Fit"},          {"fitUpper", "Upper dev."},
+        {"fitLower", "Lower dev."},
     };
     return captions;
 }
@@ -1923,6 +1926,68 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 y += line;
             }
             picture.partsList = std::array<double, 4>{x0, bottom, fx1, y};
+        }
+        // The fit table (ISO 286): each class the sheet's dimensions carry with its limit
+        // deviations, over the parts list or the title block, half as wide, on the right.
+        if (sheet.fitTable) {
+            struct FitRow {
+                std::string size, name, upper, lower;
+            };
+            std::vector<FitRow> rows;
+            const core::DrawingStandard numbers = sheet.numbers();
+            for (const core::Annotation& annotation : sheet.annotations) {
+                if (annotation.tolerance != core::ToleranceKind::Fit || annotation.fit.empty()) {
+                    continue;
+                }
+                const auto value = core::measuredValue(annotation);
+                if (!value || annotation.kind == core::AnnotationKind::Angle) {
+                    continue;
+                }
+                const double size = std::abs(*value);
+                const std::string written = (annotation.kind == core::AnnotationKind::Diameter ? "\xE2\x8C\x80"
+                                             : annotation.kind == core::AnnotationKind::Radius ? "R" : "") +
+                                            core::formatValue(size, annotation.decimals, numbers);
+                const auto slash = annotation.fit.find('/');
+                for (const std::string& name : slash == std::string::npos
+                                                   ? std::vector<std::string>{annotation.fit}
+                                                   : std::vector<std::string>{annotation.fit.substr(0, slash), annotation.fit.substr(slash + 1)}) {
+                    const auto deviations = core::isoDeviations(size, name);
+                    if (!deviations || std::any_of(rows.begin(), rows.end(), [&](const FitRow& r) { return r.size == written && r.name == name; })) {
+                        continue;
+                    }
+                    rows.push_back({written, name, core::formatDeviation((*deviations)[0], numbers),
+                                    core::formatDeviation((*deviations)[1], numbers)});
+                }
+            }
+            if (!rows.empty()) {
+                const double line = 6.0;
+                const double left = fx1 - bw / 2.0;
+                const double w = fx1 - left;
+                const std::array<double, 5> columns{left, left + w * 0.3, left + w * 0.52, left + w * 0.76, fx1};
+                double y = picture.partsList ? (*picture.partsList)[3] : y0 + bh + (overTolerance || overSurface ? row : 0.0);
+                const double base = y;
+                const auto writeRow = [&](const std::array<std::string, 4>& words, double height, Pen pen) {
+                    rectangle(items, left, y, fx1, y + line, pen, "PARTS");
+                    for (int c = 1; c < 4; ++c) {
+                        Item divide = line_(columns[c], y, columns[c], y + line);
+                        divide.layer = "PARTS";
+                        items.push_back(divide);
+                    }
+                    for (int c = 0; c < 4; ++c) {
+                        Item word = text((columns[c] + columns[c + 1]) / 2.0, y + line / 2.0, words[c], height, 1, 1);
+                        word.layer = "PARTS";
+                        items.push_back(word);
+                    }
+                    y += line;
+                };
+                // Read from the bottom up like the parts list: captions at its foot.
+                writeRow({caption("fitSize"), caption("fitClass"), caption("fitUpper"), caption("fitLower")}, style.captionHeight * 1.2,
+                         Pen::Frame);
+                for (const FitRow& r : rows) {
+                    writeRow({r.size, r.name, r.upper, r.lower}, std::min(style.textHeight, 2.5), Pen::Thin);
+                }
+                picture.fitTable = std::array<double, 4>{left, base, fx1, y};
+            }
         }
         // The revision table in the upper right corner of the frame, as wide as the title block:
         // its captions under the frame's edge, the revisions under them, oldest first.

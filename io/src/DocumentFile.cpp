@@ -212,6 +212,7 @@ json drawingJson(const core::Drawing& drawing) {
                 item["upper"] = annotation.upper;
                 item["lower"] = annotation.lower;
                 if (!annotation.fit.empty()) item["fit"] = annotation.fit;
+                if (annotation.fitDisplay != core::FitDisplay::Code) item["fitDisplay"] = core::toString(annotation.fitDisplay);
             }
             if (annotation.decimals >= 0) item["decimals"] = annotation.decimals;
             if (annotation.kind == core::AnnotationKind::Surface) item["process"] = static_cast<int>(annotation.process);
@@ -266,6 +267,9 @@ json drawingJson(const core::Drawing& drawing) {
         }
         if (sheet.hatchByMaterial) {
             item["hatchByMaterial"] = true;
+        }
+        if (sheet.fitTable) {
+            item["fitTable"] = true;
         }
         if (sheet.partsList) {
             item["partsList"] = {{"view", sheet.listView}};
@@ -441,6 +445,7 @@ core::Drawing drawingFrom(const json& root) {
             }
         }
         sheet.hatchByMaterial = item.value("hatchByMaterial", false);
+        sheet.fitTable = item.value("fitTable", false);
         if (item.contains("partsList") && item.at("partsList").is_object()) {
             sheet.partsList = true;
             sheet.listView = item.at("partsList").value("view", 0);
@@ -474,6 +479,7 @@ core::Drawing drawingFrom(const json& root) {
             annotation.upper = entry.value("upper", 0.0);
             annotation.lower = entry.value("lower", 0.0);
             annotation.fit = entry.value("fit", std::string());
+            annotation.fitDisplay = core::fitDisplayFrom(entry.value("fitDisplay", std::string("code"))).value_or(core::FitDisplay::Code);
             annotation.decimals = entry.value("decimals", -1);
             annotation.process = static_cast<core::SurfaceProcess>(std::clamp(entry.value("process", 1), 0, 2));
             if (const auto characteristic = core::geometricCharacteristicFrom(entry.value("characteristic", std::string()))) {

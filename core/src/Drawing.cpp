@@ -972,6 +972,238 @@ std::string formatValue(double value, int decimals, DrawingStandard standard) {
     return text;
 }
 
+const char* toString(FitDisplay display) {
+    switch (display) {
+        case FitDisplay::Code: return "code";
+        case FitDisplay::CodeAndDeviations: return "code_and_deviations";
+        case FitDisplay::Deviations: return "deviations";
+        case FitDisplay::Limits: return "limits";
+    }
+    return "code";
+}
+
+std::optional<FitDisplay> fitDisplayFrom(const std::string& name) {
+    for (const FitDisplay each : {FitDisplay::Code, FitDisplay::CodeAndDeviations, FitDisplay::Deviations, FitDisplay::Limits}) {
+        if (name == toString(each)) {
+            return each;
+        }
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// ISO 286-1 sizes: the upper end of each range, the finer steps some deviations take.
+constexpr std::array<double, 25> kFitSteps{3, 6, 10, 14, 18, 24, 30, 40, 50, 65, 80, 100, 120,
+                                           140, 160, 180, 200, 225, 250, 280, 315, 355, 400, 450, 500};
+// Which of the 13 main ranges each fine step lies in (for the standard tolerances).
+constexpr std::array<int, 25> kMainOf{0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 11, 11, 12, 12};
+// Standard tolerances IT1 to IT11 in µm by main range (IT12 to IT18 are ten times IT7 to IT13 in µm... as below).
+constexpr double kIt[18][13] = {
+    {0.8, 1, 1, 1.2, 1.5, 1.5, 2, 2.5, 3.5, 4.5, 6, 7, 8},
+    {1.2, 1.5, 1.5, 2, 2.5, 2.5, 3, 4, 5, 7, 8, 9, 10},
+    {2, 2.5, 2.5, 3, 4, 4, 5, 6, 8, 10, 12, 13, 15},
+    {3, 4, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20},
+    {4, 5, 6, 8, 9, 11, 13, 15, 18, 20, 23, 25, 27},
+    {6, 8, 9, 11, 13, 16, 19, 22, 25, 29, 32, 36, 40},
+    {10, 12, 15, 18, 21, 25, 30, 35, 40, 46, 52, 57, 63},
+    {14, 18, 22, 27, 33, 39, 46, 54, 63, 72, 81, 89, 97},
+    {25, 30, 36, 43, 52, 62, 74, 87, 100, 115, 130, 140, 155},
+    {40, 48, 58, 70, 84, 100, 120, 140, 160, 185, 210, 230, 250},
+    {60, 75, 90, 110, 130, 160, 190, 220, 250, 290, 320, 360, 400},
+    {100, 120, 150, 180, 210, 250, 300, 350, 400, 460, 520, 570, 630},
+    {140, 180, 220, 270, 330, 390, 460, 540, 630, 720, 810, 890, 970},
+    {250, 300, 360, 430, 520, 620, 740, 870, 1000, 1150, 1300, 1400, 1550},
+    {400, 480, 580, 700, 840, 1000, 1200, 1400, 1600, 1850, 2100, 2300, 2500},
+    {600, 750, 900, 1100, 1300, 1600, 1900, 2200, 2500, 2900, 3200, 3600, 4000},
+    {1000, 1200, 1500, 1800, 2100, 2500, 3000, 3500, 4000, 4600, 5200, 5700, 6300},
+    {1400, 1800, 2200, 2700, 3300, 3900, 4600, 5400, 6300, 7200, 8100, 8900, 9700},
+};
+// Shafts' fundamental deviations in µm by fine step: the upper (es, a to h, as written:
+// negative) and the lower (ei, k to z, positive).
+struct Deviation {
+    const char* letter;
+    bool upper;  // es: the upper deviation; else ei
+    std::array<double, 25> values;
+};
+const std::array<Deviation, 18> kShaft{{
+    {"a", true, {-270, -270, -280, -290, -290, -300, -300, -310, -320, -340, -360, -380, -410, -460, -520, -580, -660, -740, -820, -920, -1050, -1200, -1350, -1500, -1650}},
+    {"b", true, {-140, -140, -150, -150, -150, -160, -160, -170, -180, -190, -200, -220, -240, -260, -280, -310, -340, -380, -420, -480, -540, -600, -680, -760, -840}},
+    {"c", true, {-60, -70, -80, -95, -95, -110, -110, -120, -130, -140, -150, -170, -180, -200, -210, -230, -240, -260, -280, -300, -330, -360, -400, -440, -480}},
+    {"d", true, {-20, -30, -40, -50, -50, -65, -65, -80, -80, -100, -100, -120, -120, -145, -145, -145, -170, -170, -170, -190, -190, -210, -210, -230, -230}},
+    {"e", true, {-14, -20, -25, -32, -32, -40, -40, -50, -50, -60, -60, -72, -72, -85, -85, -85, -100, -100, -100, -110, -110, -125, -125, -135, -135}},
+    {"f", true, {-6, -10, -13, -16, -16, -20, -20, -25, -25, -30, -30, -36, -36, -43, -43, -43, -50, -50, -50, -56, -56, -62, -62, -68, -68}},
+    {"g", true, {-2, -4, -5, -6, -6, -7, -7, -9, -9, -10, -10, -12, -12, -14, -14, -14, -15, -15, -15, -17, -17, -18, -18, -20, -20}},
+    {"h", true, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+    {"k", false, {0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 5, 5}},
+    {"m", false, {2, 4, 6, 7, 7, 8, 8, 9, 9, 11, 11, 13, 13, 15, 15, 15, 17, 17, 17, 20, 20, 21, 21, 23, 23}},
+    {"n", false, {4, 8, 10, 12, 12, 15, 15, 17, 17, 20, 20, 23, 23, 27, 27, 27, 31, 31, 31, 34, 34, 37, 37, 40, 40}},
+    {"p", false, {6, 12, 15, 18, 18, 22, 22, 26, 26, 32, 32, 37, 37, 43, 43, 43, 50, 50, 50, 56, 56, 62, 62, 68, 68}},
+    {"r", false, {10, 15, 19, 23, 23, 28, 28, 34, 34, 41, 43, 51, 54, 63, 65, 68, 77, 80, 84, 94, 98, 108, 114, 126, 132}},
+    {"s", false, {14, 19, 23, 28, 28, 35, 35, 43, 43, 53, 59, 71, 79, 92, 100, 108, 122, 130, 140, 158, 170, 190, 208, 232, 252}},
+    {"t", false, {NAN, NAN, NAN, NAN, NAN, NAN, 41, 48, 54, 66, 75, 91, 104, 122, 134, 146, 166, 180, 196, 218, 240, 268, 294, 330, 360}},
+    {"u", false, {18, 23, 28, 33, 33, 41, 48, 60, 70, 87, 102, 124, 144, 170, 190, 210, 236, 258, 284, 315, 350, 390, 435, 490, 540}},
+    {"x", false, {20, 28, 34, 40, 45, 54, 64, 80, 97, 122, 146, 178, 210, 248, 280, 310, 350, 385, 425, 475, 525, 590, 660, 740, 820}},
+    {"z", false, {26, 35, 42, 50, 60, 73, 88, 112, 136, 172, 210, 258, 310, 365, 415, 465, 520, 575, 640, 710, 790, 900, 1000, 1100, 1250}},
+}};
+// A shaft j's lower deviation (IT5 and IT6, IT7) and a hole J's upper one (IT6, IT7, IT8), µm.
+constexpr std::array<double, 25> kShaftJ56{-2, -2, -2, -3, -3, -4, -4, -5, -5, -7, -7, -9, -9, -11, -11, -11, -13, -13, -13, -16, -16, -18, -18, -20, -20};
+constexpr std::array<double, 25> kShaftJ7{-4, -4, -5, -6, -6, -8, -8, -10, -10, -12, -12, -15, -15, -18, -18, -18, -21, -21, -21, -26, -26, -28, -28, -32, -32};
+constexpr std::array<double, 25> kHoleJ6{2, 5, 5, 6, 6, 8, 8, 10, 10, 13, 13, 16, 16, 18, 18, 18, 22, 22, 22, 25, 25, 29, 29, 33, 33};
+constexpr std::array<double, 25> kHoleJ7{4, 6, 8, 10, 10, 12, 12, 14, 14, 18, 18, 22, 22, 26, 26, 26, 30, 30, 30, 36, 36, 39, 39, 43, 43};
+constexpr std::array<double, 25> kHoleJ8{6, 10, 12, 15, 15, 20, 20, 24, 24, 28, 28, 34, 34, 41, 41, 41, 47, 47, 47, 55, 55, 60, 60, 66, 66};
+
+int fitStep(double nominal) {
+    if (!(nominal > 0.0) || nominal > 500.0 + 1e-9) {
+        return -1;
+    }
+    for (std::size_t i = 0; i < kFitSteps.size(); ++i) {
+        if (nominal <= kFitSteps[i] + 1e-9) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+}  // namespace
+
+double standardTolerance(double nominal, int grade) {
+    const int step = fitStep(nominal);
+    if (step < 0 || grade < 1 || grade > 18) {
+        return 0.0;
+    }
+    return kIt[grade - 1][kMainOf[step]] / 1000.0;
+}
+
+std::optional<std::array<double, 2>> isoDeviations(double nominal, const std::string& toleranceClass) {
+    const int step = fitStep(nominal);
+    std::size_t split = 0;
+    while (split < toleranceClass.size() && std::isalpha(static_cast<unsigned char>(toleranceClass[split]))) {
+        ++split;
+    }
+    if (step < 0 || split == 0 || split == toleranceClass.size()) {
+        return std::nullopt;
+    }
+    std::string letters = toleranceClass.substr(0, split);
+    int grade = 0;
+    try {
+        std::size_t used = 0;
+        grade = std::stoi(toleranceClass.substr(split), &used);
+        if (used != toleranceClass.size() - split) {
+            return std::nullopt;
+        }
+    } catch (...) {
+        return std::nullopt;
+    }
+    if (grade < 1 || grade > 18) {
+        return std::nullopt;
+    }
+    const bool hole = std::isupper(static_cast<unsigned char>(letters[0])) != 0;
+    for (char& c : letters) {
+        if ((std::isupper(static_cast<unsigned char>(c)) != 0) != hole) {
+            return std::nullopt;  // "Js7"
+        }
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const double it = kIt[grade - 1][kMainOf[step]];
+    const auto out = [&](double upper, double lower) { return std::array<double, 2>{upper / 1000.0 + 0.0, lower / 1000.0 + 0.0}; };
+    if (letters == "js") {
+        // ±IT/2, an odd IT in µm first made the even one below it.
+        double half = it / 2.0;
+        if (it == std::floor(it) && static_cast<long long>(it) % 2 == 1) {
+            half = (it - 1.0) / 2.0;
+        }
+        return out(half, -half);
+    }
+    if (letters == "j") {
+        if (hole) {
+            const std::array<double, 25>* table = grade == 6 ? &kHoleJ6 : grade == 7 ? &kHoleJ7 : grade == 8 ? &kHoleJ8 : nullptr;
+            if (table == nullptr) {
+                return std::nullopt;
+            }
+            return out((*table)[step], (*table)[step] - it);
+        }
+        if (grade < 5 || grade > 7) {
+            return std::nullopt;
+        }
+        const double ei = grade == 7 ? kShaftJ7[step] : kShaftJ56[step];
+        return out(ei + it, ei);
+    }
+    const auto found = std::find_if(kShaft.begin(), kShaft.end(), [&](const Deviation& d) { return letters == d.letter; });
+    if (found == kShaft.end()) {
+        return std::nullopt;
+    }
+    double fundamental = found->values[step];
+    if (std::isnan(fundamental)) {
+        return std::nullopt;
+    }
+    if (!hole) {
+        if (letters == "k" && (grade < 4 || grade > 7)) {
+            fundamental = 0.0;  // k up to IT3 and from IT8 on
+        }
+        return found->upper ? out(fundamental, fundamental - it) : out(fundamental + it, fundamental);
+    }
+    // Holes mirror the shafts (ISO 286-1): A to H by the general rule, EI = -es.
+    if (found->upper) {
+        return out(-fundamental + it, -fundamental);
+    }
+    // K to Z: ES = -ei, with Δ = ITn - IT(n-1) added for K, M, N up to IT8 and P to Z up to IT7.
+    const double delta = (step == 0 || grade < 2) ? 0.0 : it - kIt[grade - 2][kMainOf[step]];
+    double es = -fundamental;
+    if (letters == "k" || letters == "m" || letters == "n") {
+        if (step == 0) {
+            es = letters == "k" ? 0.0 : letters == "m" ? -2.0 : -4.0;  // up to 3 mm
+        } else if (grade <= 8) {
+            es += delta;
+        } else if (letters != "m") {
+            es = 0.0;  // K and N from IT9 on
+        }
+    } else if (grade <= 7) {
+        es += delta;
+    }
+    return out(es, es - it);
+}
+
+const std::vector<std::string>& preferredFits() {
+    static const std::vector<std::string> fits{
+        "H7/g6", "H7/h6", "H7/js6", "H7/k6", "H7/n6", "H7/p6", "H7/r6", "H7/s6", "H8/f7", "H8/h7", "H9/d9", "H11/c11",
+        "H11/h11", "G7/h6", "F8/h7", "K7/h6", "N7/h6", "P7/h6",
+        "H6", "H7", "H8", "H9", "H11", "G7", "F7", "F8", "E9", "D10", "JS7", "K7", "M7", "N7", "P7",
+        "g6", "h6", "h7", "h9", "h11", "f7", "e8", "d9", "js6", "k6", "m6", "n6", "p6", "r6", "s6"};
+    return fits;
+}
+
+std::optional<std::array<double, 2>> fitDeviations(const Annotation& annotation) {
+    if (annotation.tolerance != ToleranceKind::Fit || annotation.fit.empty() ||
+        annotation.fit.find('/') != std::string::npos || annotation.kind == AnnotationKind::Angle) {
+        return std::nullopt;
+    }
+    const auto value = measuredValue(annotation);
+    if (!value) {
+        return std::nullopt;
+    }
+    return isoDeviations(std::abs(*value), annotation.fit);
+}
+
+std::optional<std::array<std::string, 2>> dimensionStack(const Annotation& annotation, DrawingStandard standard) {
+    if (annotation.tolerance == ToleranceKind::Deviation) {
+        return std::array<std::string, 2>{formatDeviation(annotation.upper, standard), formatDeviation(annotation.lower, standard)};
+    }
+    if (annotation.tolerance != ToleranceKind::Fit || annotation.fitDisplay == FitDisplay::Code) {
+        return std::nullopt;
+    }
+    const auto deviations = fitDeviations(annotation);
+    if (!deviations) {
+        return std::nullopt;
+    }
+    if (annotation.fitDisplay == FitDisplay::Limits) {
+        const double size = std::abs(*measuredValue(annotation));
+        return std::array<std::string, 2>{formatValue(size + (*deviations)[0], 3, standard),
+                                          formatValue(size + (*deviations)[1], 3, standard)};
+    }
+    return std::array<std::string, 2>{formatDeviation((*deviations)[0], standard), formatDeviation((*deviations)[1], standard)};
+}
+
 std::string formatDeviation(double value, DrawingStandard standard) {
     if (std::abs(value) < 1e-12) {
         return "0";
@@ -1066,7 +1298,15 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
             text += " \xC2\xB1" + formatValue(std::abs(annotation.upper), -1, standard);
             break;
         case ToleranceKind::Fit:
-            if (!annotation.fit.empty()) {
+            if (!annotation.fit.empty() && annotation.fitDisplay != FitDisplay::Code && fitDeviations(annotation)) {
+                if (annotation.fitDisplay == FitDisplay::CodeAndDeviations) {
+                    text += " " + annotation.fit;
+                } else if (annotation.fitDisplay == FitDisplay::Limits) {
+                    // The limits are written in the value's place.
+                    text = annotation.prefix + (annotation.kind == AnnotationKind::Diameter ? "\xE2\x8C\x80"
+                                                : annotation.kind == AnnotationKind::Radius ? "R" : "") + annotation.suffix;
+                }
+            } else if (!annotation.fit.empty()) {
                 text += " " + annotation.fit;
             }
             break;
