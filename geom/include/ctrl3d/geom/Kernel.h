@@ -82,6 +82,7 @@ struct ProjectedEdge {
     bool round = false;
     std::array<double, 2> centre{};
     double radius = 0.0, from = 0.0, to = 0.0;
+    bool thin = false;  // a broken-out section's boundary: drawn thin
 };
 
 struct ProjectedView {
@@ -316,6 +317,15 @@ public:
     virtual std::optional<SectionCut> sectionCut(const Shape& /*shape*/, const std::array<double, 3>& /*point*/,
                                                  const std::array<double, 3>& /*eye*/,
                                                  const std::array<double, 3>& /*right*/, double /*tolerance*/) {
+        return std::nullopt;
+    }
+
+    // A broken-out section: what lies inside 'outline' (a closed polygon in the view's plane,
+    // x along 'right', y along eye × right) from the shape's front down to 'depth' behind it is
+    // taken away; the faces cut at that depth (per solid) and the rest.
+    virtual std::optional<SectionCut> brokenOutCut(const Shape& /*shape*/, const std::vector<std::array<double, 2>>& /*outline*/,
+                                                   double /*depth*/, const std::array<double, 3>& /*eye*/,
+                                                   const std::array<double, 3>& /*right*/, double /*tolerance*/) {
         return std::nullopt;
     }
 

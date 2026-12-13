@@ -1397,5 +1397,17 @@
  "Chamfer Dimension": "Cota de chaflán",
  "Click where the chamfer's value goes.": "Haz clic donde va el valor del chaflán.",
  "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Elige la arista del chaflán, luego la que corta y después donde va el valor. Esc termina.",
- "Pick the edge the chamfer cuts (an axis or a face's edge).": "Elige la arista que corta el chaflán (un eje o la arista de una cara)."
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Elige la arista que corta el chaflán (un eje o la arista de una cara).",
+ "A broken-out section goes on a model view, not a section or a detail.": "Una sección parcial va en una vista del modelo, no en una sección ni en un detalle.",
+ "An outline takes three corners or more.": "Un contorno necesita tres esquinas o más.",
+ "Broken-out Section": "Sección parcial",
+ "Broken-out section": "Sección parcial",
+ "Click on a view to start the outline.": "Haz clic en una vista para empezar el contorno.",
+ "Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.": "Haz clic en las esquinas de la zona a abrir en una vista; la primera esquina, el botón derecho o Enter la cierran. Esc termina.",
+ "Click the next corner of the outline.": "Haz clic en la siguiente esquina del contorno.",
+ "Click the next corner; the first one, right-click or Enter closes the outline.": "Haz clic en la siguiente esquina; la primera, el botón derecho o Enter cierran el contorno.",
+ "Cut a view open inside an outline you draw, down to a depth, to show what is inside (ISO 128-44)": "Abre una vista dentro de un contorno dibujado hasta una profundidad para mostrar el interior (ISO 128-44)",
+ "Depth from the front of the model (mm):": "Profundidad desde el frente del modelo (mm):",
+ "Remove Broken-out Section (%1)": "Quitar sección parcial (%1)",
+ "Remove broken-out section": "Quitar sección parcial"
 }

@@ -1397,5 +1397,17 @@
  "Chamfer Dimension": "Élletörés méretezése",
  "Click where the chamfer's value goes.": "Kattints, ahová az élletörés értéke kerül.",
  "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Válaszd ki az élletörés élét, majd a levágott élt, végül az érték helyét. Esc befejezi.",
- "Pick the edge the chamfer cuts (an axis or a face's edge).": "Válaszd ki az élt, amelyet az élletörés levág (tengely vagy lapél)."
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Válaszd ki az élt, amelyet az élletörés levág (tengely vagy lapél).",
+ "A broken-out section goes on a model view, not a section or a detail.": "A részmetszet modellnézetre kerül, nem metszetre vagy részletre.",
+ "An outline takes three corners or more.": "A körvonalhoz legalább három sarok kell.",
+ "Broken-out Section": "Részmetszet",
+ "Broken-out section": "Részmetszet",
+ "Click on a view to start the outline.": "Kattints egy nézetre a körvonal kezdéséhez.",
+ "Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.": "Kattints a nézeten megnyitandó terület sarkaira; az első sarok, a jobb gomb vagy az Enter lezárja. Esc befejezi.",
+ "Click the next corner of the outline.": "Kattints a körvonal következő sarkára.",
+ "Click the next corner; the first one, right-click or Enter closes the outline.": "Kattints a következő sarokra; az első, a jobb gomb vagy az Enter lezárja a körvonalat.",
+ "Cut a view open inside an outline you draw, down to a depth, to show what is inside (ISO 128-44)": "A rajzolt körvonalon belül adott mélységig megnyitja a nézetet, és megmutatja a belsejét (ISO 128-44)",
+ "Depth from the front of the model (mm):": "Mélység a modell elejétől (mm):",
+ "Remove Broken-out Section (%1)": "Részmetszet eltávolítása (%1)",
+ "Remove broken-out section": "Részmetszet eltávolítása"
 }

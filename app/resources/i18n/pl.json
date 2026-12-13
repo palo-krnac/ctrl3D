@@ -1397,5 +1397,17 @@
  "Chamfer Dimension": "Wymiar fazy",
  "Click where the chamfer's value goes.": "Kliknij, gdzie idzie wartość fazy.",
  "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Wybierz krawędź fazy, potem krawędź, którą ścina, potem miejsce wartości. Esc kończy.",
- "Pick the edge the chamfer cuts (an axis or a face's edge).": "Wybierz krawędź, którą ścina faza (oś lub krawędź ściany)."
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Wybierz krawędź, którą ścina faza (oś lub krawędź ściany).",
+ "A broken-out section goes on a model view, not a section or a detail.": "Przekrój częściowy umieszcza się na widoku modelu, nie na przekroju ani szczególe.",
+ "An outline takes three corners or more.": "Obrys wymaga co najmniej trzech narożników.",
+ "Broken-out Section": "Przekrój częściowy",
+ "Broken-out section": "Przekrój częściowy",
+ "Click on a view to start the outline.": "Kliknij widok, aby zacząć obrys.",
+ "Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.": "Klikaj narożniki obszaru do otwarcia na widoku; pierwszy narożnik, prawy przycisk lub Enter go zamyka. Esc kończy.",
+ "Click the next corner of the outline.": "Kliknij następny narożnik obrysu.",
+ "Click the next corner; the first one, right-click or Enter closes the outline.": "Kliknij następny narożnik; pierwszy, prawy przycisk lub Enter zamyka obrys.",
+ "Cut a view open inside an outline you draw, down to a depth, to show what is inside (ISO 128-44)": "Otwiera widok wewnątrz narysowanego obrysu do zadanej głębokości, pokazując wnętrze (ISO 128-44)",
+ "Depth from the front of the model (mm):": "Głębokość od przodu modelu (mm):",
+ "Remove Broken-out Section (%1)": "Usuń przekrój częściowy (%1)",
+ "Remove broken-out section": "Usuń przekrój częściowy"
 }
