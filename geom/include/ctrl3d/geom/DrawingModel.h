@@ -221,6 +221,7 @@ private:
         // its place; 'shape' has the others.
         std::vector<Shape> whole;
         Shape cutShape;  // an assembly's parts a section cuts (with 'whole': all of 'shape')
+        std::vector<std::string> cutMaterials;  // the material id of each solid a section cuts, in order
         std::map<std::string, Shape> rowShapes;  // an assembly: the first component of each parts list row, placed
     };
     // A section: the projection of what lies behind the cutting plane and the faces the cut makes.

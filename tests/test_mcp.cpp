@@ -2893,3 +2893,49 @@ TEST_CASE("threads are drawn where broken-out and aligned sections open them") {
         CHECK(threadLines(server, "ctrl3d_aligned_after.dxf") == before + 6);
     }
 }
+
+TEST_CASE("section hatching by material and a view's own, through the server") {
+    const auto hatchLines = [](Server& server, const char* name) {
+        const std::string path = tempFile(name);
+        call(server, "export_drawing", {{"path", path}});
+        std::ifstream in(path);
+        std::string line, previous;
+        std::size_t count = 0;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            count += line == "HATCH" && previous == "8" ? 1 : 0;
+            previous = line;
+        }
+        return count;
+    };
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 20.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    call(server, "set_appearance", {{"material", "pom"}});
+    const std::string part = tempFile("ctrl3d_hatch.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    int top = 0;
+    for (const json& view : drawing["sheets"][0]["views"]) {
+        if (view["orientation"] == "top") top = view["id"].get<int>();
+    }
+    const json section = call(server, "add_section_view", {{"parent", top}, {"cut", {{-10, 30}, {110, 30}}}});
+    const int id = section["added"].get<int>();
+    const std::size_t general = hatchLines(server, "ctrl3d_hatch_general.dxf");
+    CHECK(general > 10);
+    // Plastic: crossed, wider apart: more lines all the same.
+    CHECK(call(server, "set_sheet", {{"hatch_by_material", true}})["sheets"][0]["hatchByMaterial"].get<bool>());
+    const std::size_t plastic = hatchLines(server, "ctrl3d_hatch_plastic.dxf");
+    CHECK(plastic > general);
+    // The view's own: general, twice as far apart.
+    call(server, "set_hatch", {{"view", id}, {"pattern", "general"}, {"spacing", 5.0}});
+    const std::size_t sparse = hatchLines(server, "ctrl3d_hatch_sparse.dxf");
+    CHECK(sparse < general);
+    CHECK(sparse > 0);
+    CHECK(rpc(server, "tools/call", {{"name", "set_hatch"}, {"arguments", {{"view", id}, {"pattern", "brick"}}}}).contains("error"));
+    call(server, "set_hatch", {{"view", id}, {"reset", true}});
+    CHECK(hatchLines(server, "ctrl3d_hatch_reset.dxf") == plastic);
+}

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <map>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -106,6 +107,22 @@ struct BrokenOut {
     double depth = 10.0;
 };
 
+// How the cut faces of one part of a view are hatched, instead of by the sheet: 'solid' the
+// part's place among them (0 the first; -1 all), the angle in degrees (NaN: the usual 45°,
+// the next part the other way), the spacing in mm on the paper (0: the usual), the pattern
+// ("" by the sheet: general or by material; else one of hatchPatterns()).
+struct HatchStyle {
+    int solid = -1;
+    double angle = std::numeric_limits<double>::quiet_NaN();
+    double spacing = 0.0;
+    std::string pattern;
+};
+// The hatch patterns (ISO 128-50 general, and the usual ones by material).
+const std::vector<std::string>& hatchPatterns();
+// The pattern of a material (an id of the material library): steel, non-ferrous, light metal,
+// plastic, rubber, wood; general for cast iron and no material.
+std::string hatchPatternOf(const std::string& material);
+
 struct DrawingView {
     ViewId id = 0;
     std::string name;
@@ -127,6 +144,7 @@ struct DrawingView {
     bool centreMarks = true;    // a cross of centre lines on every whole circle
     bool centreLines = true;    // the axes of holes and shafts seen from their side
     std::vector<BrokenOut> brokenOuts;  // partial sections of a model view
+    std::vector<HatchStyle> hatches;    // its cut faces' own hatching
     std::string label;          // written under the view; empty: none
     ViewKind kind = ViewKind::Model;
     // A section: the cutting line in the parent's plane, looked at the way its arrows point (to
@@ -375,6 +393,8 @@ struct Sheet {
     std::vector<Annotation> annotations;
     // The parts list (ISO 7573) over the title block: the parts of the model of 'listView' (0: the
     // first view's), numbered from the bottom up.
+    // Cut faces hatched by their material (steel, bronze, plastic ...), not all alike (ISO 128-50).
+    bool hatchByMaterial = false;
     bool partsList = false;
     ViewId listView = 0;
     // The revision table in the upper right corner of the frame, oldest first.

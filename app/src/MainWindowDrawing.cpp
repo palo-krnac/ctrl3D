@@ -18,6 +18,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QSpinBox>
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -1628,6 +1629,13 @@ void MainWindow::drawingProperties() {
         connect(axes, &QCheckBox::toggled, this, [edit, later](bool on) {
             later(edit([on](DrawingView& each) { each.centreLines = on; }), tr("Centre lines"));
         });
+        if (view->kind == ctrl3d::core::ViewKind::Section || !view->brokenOuts.empty()) {
+            auto* hatching = new QPushButton(tr("Hatching..."), parent);
+            hatching->setObjectName(QStringLiteral("hatching"));
+            m_properties->addRow(hatching);
+            const ViewId id = view->id;
+            connect(hatching, &QPushButton::clicked, this, [this, id] { editHatching(id); });
+        }
         if (!view->brokenOuts.empty()) {
             auto* broken = new QPushButton(tr("Remove Broken-out Section (%1)").arg(view->brokenOuts.size()), parent);
             m_properties->addRow(broken);
@@ -1807,6 +1815,14 @@ void MainWindow::drawingProperties() {
     m_properties->addRow(tr("Dimension line ends:"), arrows);
     connect(arrows, &QComboBox::currentIndexChanged, this, [onSheet, later](int index) {
         later(onSheet([index](Sheet& each) { each.arrowKind = index; }), tr("Dimension line ends"));
+    });
+    auto* byMaterial = new QCheckBox(tr("Hatch by material"), parent);
+    byMaterial->setChecked(sheet.hatchByMaterial);
+    byMaterial->setToolTip(tr("Cut faces hatched by their material (steel, bronze, aluminium, plastic, rubber, wood) "
+                              "instead of all alike (ISO 128-50)"));
+    m_properties->addRow(byMaterial);
+    connect(byMaterial, &QCheckBox::toggled, this, [onSheet, later](bool on) {
+        later(onSheet([on](Sheet& each) { each.hatchByMaterial = on; }), tr("Hatching"));
     });
     auto* partsList = new QCheckBox(tr("Parts list"), parent);
     partsList->setChecked(sheet.partsList);
@@ -2106,6 +2122,92 @@ bool MainWindow::askGeometricTolerance(ctrl3d::core::Annotation& tolerance) {
     tolerance.modifier = modifier->currentData().toString().toStdString();
     tolerance.datums = datumField->isEnabled() ? splitDatums(datumField->text().toStdString()) : std::vector<std::string>{};
     return true;
+}
+
+void MainWindow::editHatching(ViewId id) {
+    const DrawingView* view = m_document.drawing().findView(id);
+    if (view == nullptr) {
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Hatching"));
+    auto* form = new QFormLayout(&dialog);
+    auto* part = new QSpinBox(&dialog);
+    part->setRange(0, 99);
+    part->setSpecialValueText(tr("All parts"));
+    part->setPrefix(tr("Part "));
+    form->addRow(tr("For:"), part);
+    auto* pattern = new QComboBox(&dialog);
+    pattern->addItem(tr("By the sheet"), QString());
+    const std::vector<std::pair<QString, QString>> names{
+        {tr("General (ISO 128-50)"), "general"}, {tr("Steel"), "steel"},     {tr("Non-ferrous metal"), "non-ferrous"},
+        {tr("Light metal"), "light-metal"},       {tr("Plastic"), "plastic"}, {tr("Rubber"), "rubber"},
+        {tr("Wood"), "wood"}};
+    for (const auto& [label, key] : names) {
+        pattern->addItem(label, key);
+    }
+    form->addRow(tr("Pattern:"), pattern);
+    auto* angle = new QDoubleSpinBox(&dialog);
+    angle->setRange(-1.0, 180.0);
+    angle->setDecimals(1);
+    angle->setSuffix(QStringLiteral("°"));
+    angle->setSpecialValueText(tr("Usual (45°, the next part 135°)"));
+    angle->setValue(-1.0);
+    form->addRow(tr("Angle:"), angle);
+    auto* spacing = new QDoubleSpinBox(&dialog);
+    spacing->setRange(0.0, 50.0);
+    spacing->setDecimals(2);
+    spacing->setSingleStep(0.5);
+    spacing->setSuffix(QStringLiteral(" mm"));
+    spacing->setSpecialValueText(tr("Usual"));
+    form->addRow(tr("Spacing on paper:"), spacing);
+    const auto show = [&] {
+        // What the view already has for that part.
+        const int solid = part->value() - 1;
+        pattern->setCurrentIndex(0);
+        angle->setValue(-1.0);
+        spacing->setValue(0.0);
+        for (const auto& own : view->hatches) {
+            if (own.solid == solid) {
+                pattern->setCurrentIndex(std::max(0, pattern->findData(QString::fromStdString(own.pattern))));
+                angle->setValue(std::isnan(own.angle) ? -1.0 : own.angle);
+                spacing->setValue(own.spacing);
+            }
+        }
+    };
+    show();
+    connect(part, &QSpinBox::valueChanged, &dialog, show);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Reset, &dialog);
+    form->addRow(buttons);
+    bool reset = false;
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::Reset), &QPushButton::clicked, &dialog, [&] {
+        reset = true;
+        dialog.accept();
+    });
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    DrawingView* changed = drawing.findView(id);
+    if (changed == nullptr) {
+        return;
+    }
+    if (reset) {
+        changed->hatches.clear();
+    } else {
+        ctrl3d::core::HatchStyle style;
+        style.solid = part->value() - 1;
+        if (angle->value() >= 0.0) style.angle = angle->value();
+        style.spacing = spacing->value() >= 0.2 ? spacing->value() : 0.0;
+        style.pattern = pattern->currentData().toString().toStdString();
+        std::erase_if(changed->hatches, [&](const ctrl3d::core::HatchStyle& each) { return each.solid == style.solid; });
+        if (!std::isnan(style.angle) || style.spacing > 0.0 || !style.pattern.empty()) {
+            changed->hatches.push_back(style);
+        }
+    }
+    commitDrawing(std::move(drawing), tr("Hatching"));
 }
 
 bool MainWindow::askWeld(ctrl3d::core::Annotation& weld) {
