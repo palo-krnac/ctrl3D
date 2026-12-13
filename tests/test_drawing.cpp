@@ -530,6 +530,41 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
 }
 
+TEST_CASE("A weld bead keeps its width, side and whether it is seen cut") {
+    CHECK(toString(AnnotationKind::WeldBead) == std::string("weld_bead"));
+    CHECK(annotationKindFrom("weld_bead") == AnnotationKind::WeldBead);
+    Drawing drawing;
+    DrawingView view;
+    view.id = 1;
+    view.source = "x.ctrl3d";
+    drawing.sheets.front().views.push_back(view);
+    Annotation bead;
+    bead.id = 1;
+    bead.view = 1;
+    bead.kind = AnnotationKind::WeldBead;
+    bead.points = {{0.0, 0.0}, {10.0, 0.0}};
+    bead.upper = 6.0;
+    bead.flip = true;
+    drawing.sheets.front().annotations.push_back(bead);
+    bead.id = 2;
+    bead.weldSection = true;
+    bead.flip = false;
+    bead.points.push_back({0.0, 5.0});
+    drawing.sheets.front().annotations.push_back(bead);
+    Document document(DocumentType::Drawing, "W");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    const auto& read = back.drawing().sheets.front().annotations;
+    REQUIRE(read.size() == 2);
+    CHECK(read[0].upper == Approx(6.0));
+    CHECK(read[0].flip);
+    CHECK_FALSE(read[0].weldSection);
+    CHECK(read[1].weldSection);
+    CHECK(read[1].points.size() == 3);
+}
+
 TEST_CASE("A parts list's own columns, edits and lines and tables of one's own are saved and read back") {
     Drawing drawing;
     DrawingView view;

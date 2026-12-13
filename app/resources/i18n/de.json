@@ -1516,5 +1516,17 @@
  "Width (mm)": "Breite (mm)",
  "Write over a cell to change it on the drawing only; the part's files stay as they are.": "Eine Zelle überschreiben ändert sie nur auf der Zeichnung; die Dateien der Teile bleiben, wie sie sind.",
  "item, quantity, name, file, material, prop:Name for a property of the parts, or a name of your own for a column filled in by hand": "item, quantity, name, file, material, prop:Name für eine Eigenschaft der Teile oder ein eigener Name für eine von Hand gefüllte Spalte",
- "own": "eigen"
+ "own": "eigen",
+ "A weld bead drawn on a view: ripples along the joint you click": "Eine Schweißnaht in einer Ansicht: Schuppen entlang der angeklickten Fuge",
+ "A weld bead takes two points or more.": "Eine Schweißnaht braucht zwei Punkte oder mehr.",
+ "A weld seen cut in a section: the outline you click, filled black": "Eine Schweißnaht im Schnitt: der angeklickte Umriss schwarz gefüllt",
+ "Click along the joint (corners snap); right-click or Enter ends the bead. Esc ends.": "Entlang der Fuge klicken (Ecken rasten ein); Rechtsklick oder Enter beendet die Naht. Esc beendet.",
+ "Click the corners of the weld seen cut (corners snap); the first corner, right-click or Enter closes it. Esc ends.": "Die Ecken der Naht im Schnitt anklicken (Ecken rasten ein); die erste Ecke, Rechtsklick oder Enter schließt. Esc beendet.",
+ "How wide the bead is on the part (it is drawn to the view's scale)": "Wie breit die Naht am Teil ist (im Maßstab der Ansicht gezeichnet)",
+ "On the other side": "Auf der anderen Seite",
+ "Seen cut (filled)": "Im Schnitt (gefüllt)",
+ "Weld Bead": "Schweißnaht",
+ "Weld Seen Cut": "Naht im Schnitt",
+ "Weld bead": "Schweißnaht",
+ "Weld seen cut": "Naht im Schnitt"
 }

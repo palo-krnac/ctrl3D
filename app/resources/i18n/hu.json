@@ -1516,5 +1516,17 @@
  "Width (mm)": "Szélesség (mm)",
  "Write over a cell to change it on the drawing only; the part's files stay as they are.": "Egy cellát átírva csak a rajzon változik; az alkatrészek fájljai változatlanok maradnak.",
  "item, quantity, name, file, material, prop:Name for a property of the parts, or a name of your own for a column filled in by hand": "item, quantity, name, file, material, prop:Név az alkatrészek tulajdonságához, vagy saját név kézzel kitöltött oszlophoz",
- "own": "saját"
+ "own": "saját",
+ "A weld bead drawn on a view: ripples along the joint you click": "Varrat a nézetben: pikkelyek a kattintott illesztés mentén",
+ "A weld bead takes two points or more.": "A varrathoz legalább két pont kell.",
+ "A weld seen cut in a section: the outline you click, filled black": "Metszetben látott varrat: a kattintott körvonal feketével kitöltve",
+ "Click along the joint (corners snap); right-click or Enter ends the bead. Esc ends.": "Kattints az illesztés mentén (a sarkok illeszkednek); jobb klikk vagy Enter befejezi a varratot. Esc kilép.",
+ "Click the corners of the weld seen cut (corners snap); the first corner, right-click or Enter closes it. Esc ends.": "Kattints a metszetben látott varrat sarkaira (illeszkednek); az első sarok, jobb klikk vagy Enter lezárja. Esc kilép.",
+ "How wide the bead is on the part (it is drawn to the view's scale)": "Milyen széles a varrat az alkatrészen (a nézet léptékében rajzolva)",
+ "On the other side": "A másik oldalon",
+ "Seen cut (filled)": "Metszetben (kitöltve)",
+ "Weld Bead": "Varrat",
+ "Weld Seen Cut": "Varrat metszetben",
+ "Weld bead": "Varrat",
+ "Weld seen cut": "Varrat metszetben"
 }

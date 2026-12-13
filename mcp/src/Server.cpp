@@ -4307,6 +4307,52 @@ struct Server::Impl {
                     answer["added"] = line.id;
                     return answer;
                 });
+            add("add_weld_bead",
+                "Draws a weld bead on a view: seen from the side, ripples 'width' mm wide (model mm, 4 when not given) "
+                "along the path of 'points' (two or more), on its left or with 'flip' its right; with 'section', the weld "
+                "seen cut - the closed outline of 'points' (three or more) filled black. Points in the view's plane unless "
+                "'paper'. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"points", {{"type", "array"}}},
+                              {"width", {{"type", "number"}}},
+                              {"flip", {{"type", "boolean"}}},
+                              {"section", {{"type", "boolean"}}},
+                              {"paper", {{"type", "boolean"}}}},
+                             {"view", "points"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    const bool paper = args.value("paper", false);
+                    core::Annotation bead;
+                    bead.view = viewId;
+                    bead.kind = core::AnnotationKind::WeldBead;
+                    bead.weldSection = args.value("section", false);
+                    bead.flip = args.value("flip", false);
+                    const std::size_t least = bead.weldSection ? 3 : 2;
+                    if (!args["points"].is_array() || args["points"].size() < least) {
+                        throw ParamError(bead.weldSection ? "a weld seen cut takes three 'points' or more"
+                                                          : "a weld bead takes two 'points' or more");
+                    }
+                    for (const json& p : args["points"]) {
+                        bead.points.push_back(annotationPoint(p, frame, paper, "points"));
+                    }
+                    bead.place = bead.points[0];
+                    const double width = args.value("width", 4.0);
+                    if (!(width > 0.0) || width > 100.0) {
+                        throw ParamError("'width' runs from above 0 to 100 mm");
+                    }
+                    bead.upper = width;
+                    bead.id = drawing.nextAnnotationId++;
+                    drawing.sheets[*sheet].annotations.push_back(bead);
+                    json answer = commitDrawing(std::move(drawing), "Weld bead");
+                    answer["added"] = bead.id;
+                    return answer;
+                });
             add("hide_centre",
                 "Takes away an automatic centre mark or centre line of a view: the one nearest 'at' (in the view's plane "
                 "unless 'paper'). show_centres brings them all back. Undoable.",

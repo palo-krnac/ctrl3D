@@ -270,7 +270,9 @@ private:
                 grow(p);
             }
         }
-        item.layer = m_annotation.kind == core::AnnotationKind::CentreLine ? "CENTER" : "DIMENSIONS";
+        item.layer = m_annotation.kind == core::AnnotationKind::CentreLine ? "CENTER"
+                     : m_annotation.kind == core::AnnotationKind::WeldBead ? "WELDS"
+                                                                           : "DIMENSIONS";
         item.view = m_annotation.view;
         item.annotation = m_annotation.id;
         m_picture.items.push_back(std::move(item));
@@ -1109,6 +1111,55 @@ bool hiddenCentre(const core::DrawingView& view, const core::Point2& middle) {
 }
 
 // A centre line by hand: between two points, or along the middle of two edges, past them.
+// A weld bead: seen cut, its outline filled; seen from the side, the toe line along the far
+// edge and half rings across the bead, one after another along its path like the ripples a
+// weld leaves.
+void drawWeldBead(Painter& paint, const Annotation& a, const ViewFrame& frame) {
+    std::vector<Vec> path;
+    for (const Point2& p : a.points) {
+        const Vec at = frame.toPaper(p);
+        if (path.empty() || length(sub(at, path.back())) > 1e-9) {
+            path.push_back(at);
+        }
+    }
+    if (a.weldSection) {
+        if (path.size() >= 3) {
+            paint.polygon(path, true);
+        }
+        return;
+    }
+    if (path.size() < 2) {
+        return;
+    }
+    const double width = std::max(1.0, (a.upper > 0.0 ? a.upper : 4.0) * frame.scale);
+    const double half = width / 2.0, step = std::max(0.6, width * 0.45);
+    double carried = 0.0;  // how far along the path the next ripple lies past a corner
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+        const Vec from = path[i], to = path[i + 1];
+        const double run = length(sub(to, from));
+        const Vec d = unit(sub(to, from));
+        Vec n = normal(d);
+        if (a.flip) {
+            n = mul(n, -1.0);
+        }
+        // The toe on the far side.
+        paint.line(add(from, mul(n, width)), add(to, mul(n, width)));
+        double t = carried;
+        const double start = std::atan2(-n[1], -n[0]);
+        // From the path round the way it runs to the toe: a half circle facing forwards.
+        const bool counter = (d[0] * n[1] - d[1] * n[0]) > 0.0;
+        for (; t <= run + 1e-9; t += step) {
+            const Vec centre = add(add(from, mul(d, t)), mul(n, half));
+            if (counter) {
+                paint.arc(centre, half, start, start + kPi);
+            } else {
+                paint.arc(centre, half, start - kPi, start);
+            }
+        }
+        carried = t - run;
+    }
+}
+
 void drawCentreLine(Painter& paint, const Annotation& a, const ViewFrame& frame) {
     Vec from, to;
     if (a.points.size() >= 4) {
@@ -1373,6 +1424,9 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::CentreLine:
                 drawCentreLine(paint, annotation, frame->second);
+                break;
+            case AnnotationKind::WeldBead:
+                drawWeldBead(paint, annotation, frame->second);
                 break;
             case AnnotationKind::Chamfer: {
                 // A leader from the chamfer's middle to its value.

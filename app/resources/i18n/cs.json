@@ -1516,5 +1516,17 @@
  "Width (mm)": "Šířka (mm)",
  "Write over a cell to change it on the drawing only; the part's files stay as they are.": "Přepiš buňku a změní se jen na výkresu; soubory dílů zůstanou, jak jsou.",
  "item, quantity, name, file, material, prop:Name for a property of the parts, or a name of your own for a column filled in by hand": "item, quantity, name, file, material, prop:Název pro vlastnost dílů, nebo vlastní název pro sloupec vyplňovaný ručně",
- "own": "vlastní"
+ "own": "vlastní",
+ "A weld bead drawn on a view: ripples along the joint you click": "Svar nakreslený v pohledu: šupiny podél spoje, který naklikáš",
+ "A weld bead takes two points or more.": "Svar potřebuje dva body nebo více.",
+ "A weld seen cut in a section: the outline you click, filled black": "Svar v řezu: naklikaný obrys vyplněný černou",
+ "Click along the joint (corners snap); right-click or Enter ends the bead. Esc ends.": "Klikej podél spoje (rohy se přichytí); pravé tlačítko nebo Enter svar ukončí. Esc končí.",
+ "Click the corners of the weld seen cut (corners snap); the first corner, right-click or Enter closes it. Esc ends.": "Klikni rohy svaru v řezu (rohy se přichytí); první roh, pravé tlačítko nebo Enter jej uzavře. Esc končí.",
+ "How wide the bead is on the part (it is drawn to the view's scale)": "Jak široký je svar na dílu (kreslí se v měřítku pohledu)",
+ "On the other side": "Na druhé straně",
+ "Seen cut (filled)": "V řezu (vyplněný)",
+ "Weld Bead": "Svar",
+ "Weld Seen Cut": "Svar v řezu",
+ "Weld bead": "Svar",
+ "Weld seen cut": "Svar v řezu"
 }

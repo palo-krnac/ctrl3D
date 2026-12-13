@@ -450,6 +450,9 @@ private:
     QAction* m_drawingChamferAction = nullptr;
     QAction* m_drawingBrokenOutAction = nullptr;
     QAction* m_drawingCentreLineAction = nullptr;
+    QAction* m_drawingWeldBeadAction = nullptr;
+    QAction* m_drawingWeldSectionAction = nullptr;
+    double m_lastWeldWidth = 4.0;  // a new weld bead is as wide as the last one set
     QAction* m_drawingHideCentreAction = nullptr;
     QAction* m_drawingCropAction = nullptr;
     double m_lastBrokenOutDepth = 10.0;

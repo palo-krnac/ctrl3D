@@ -2685,6 +2685,48 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("weld beads are drawn along a path, and welds seen cut filled") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 10}, {100, 10, 0, 10}, {0, 10, 0, 0}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 60.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_weld_bead.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    const json bead = call(server, "add_weld_bead", {{"view", 1}, {"points", {{0.0, 60.0}, {100.0, 60.0}}}, {"width", 5.0}});
+    const json cut = call(server, "add_weld_bead", {{"view", 1}, {"points", {{100.0, 0.0}, {106.0, 0.0}, {100.0, 6.0}}}, {"section", true}});
+    CHECK(cut["added"].get<int>() > bead["added"].get<int>());
+    CHECK(cut["sheets"][0]["annotations"].back()["kind"] == "weld_bead");
+    CHECK(rpc(server, "tools/call", {{"name", "add_weld_bead"}, {"arguments", {{"view", 1}, {"points", {{0.0, 0.0}, {1.0, 1.0}}}, {"section", true}}}})
+              .contains("error"));
+    CHECK(rpc(server, "tools/call", {{"name", "add_weld_bead"}, {"arguments", {{"view", 1}, {"points", {{0.0, 0.0}}}}}}).contains("error"));
+    const std::string dxf = tempFile("ctrl3d_weld_bead.dxf");
+    call(server, "export_drawing", {{"path", dxf}});
+    std::ifstream in(dxf);
+    std::string line, previous;
+    int arcs = 0, onWelds = 0;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line == "WELDS" && previous == "8") ++onWelds;
+        if (line == "ARC" && previous == "0") ++arcs;
+        previous = line;
+    }
+    // A 100 mm bead 5 mm wide: a ripple every 2.25 mm, a toe line, and the filled outline.
+    CHECK(onWelds >= 45);
+    CHECK(arcs >= 44);
+    // Saved and read back.
+    const std::string drawing = tempFile("ctrl3d_weld_bead.ctrl3ddrw");
+    call(server, "save_document", {{"path", drawing}});
+    call(server, "open_document", {{"path", drawing}});
+    const json again = call(server, "get_drawing", {});
+    CHECK(again["sheets"][0]["annotations"].size() == 2);
+    std::filesystem::remove(part);
+    std::filesystem::remove(dxf);
+    std::filesystem::remove(drawing);
+}
+
 TEST_CASE("parts lists take columns, order, edits and lines of their own, and sheets tables of their own") {
     Server server;
     const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});

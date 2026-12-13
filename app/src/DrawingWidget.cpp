@@ -470,7 +470,7 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
     if (m_preview) {
         paintSheet(painter, previewOf(*m_preview), m_zoom, m_origin, 0, {}, {}, 0, -1);
     }
-    if ((m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && !m_outline.empty()) {
+    if (outlining() && !m_outline.empty()) {
         painter.setPen(QPen(QColor(40, 120, 220), 1.5, Qt::DashLine));
         QPolygonF line;
         for (const QPointF& p : m_outline) {
@@ -478,8 +478,10 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
         }
         line << toScreen(m_shapeMouse.x(), m_shapeMouse.y());
         painter.drawPolyline(line);
-        painter.setPen(QPen(QColor(40, 120, 220), 1.0, Qt::DotLine));
-        painter.drawLine(line.back(), line.front());
+        if (m_tool != Tool::WeldBead) {
+            painter.setPen(QPen(QColor(40, 120, 220), 1.0, Qt::DotLine));
+            painter.drawLine(line.back(), line.front());
+        }
     }
     if (makingSet() && !m_setPoints.empty()) {
         if (m_setDone) {
@@ -674,7 +676,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         finishSteps();
         return;
     }
-    if ((m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)) {
+    if (outlining() && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)) {
         const Point2 paper = toPaper(event->position());
         if (event->button() == Qt::RightButton) {
             if (!m_outline.empty()) {
@@ -689,7 +691,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
                     emit hint(tr("Click on a view to start the outline."));
                     return;
                 }
-            } else if (m_outline.size() >= 3) {
+            } else if (m_outline.size() >= 3 && m_tool != Tool::WeldBead) {
                 // Back at the first point: the outline is closed.
                 const QPointF first = toScreen(m_outline.front().x(), m_outline.front().y());
                 if (std::hypot(first.x() - event->position().x(), first.y() - event->position().y()) < 8.0) {
@@ -697,7 +699,15 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
                     return;
                 }
             }
-            m_outline.emplace_back(paper.x, paper.y);
+            // A weld follows the model: a corner of it snaps.
+            Point2 at = paper;
+            if (m_tool == Tool::WeldBead || m_tool == Tool::WeldSection) {
+                const Pick near = pickAt(event->position());  // on the paper
+                if (near.kind == Pick::Kind::Vertex && near.view == m_outlineView) {
+                    at = {near.a[0], near.a[1]};
+                }
+            }
+            m_outline.emplace_back(at.x, at.y);
             m_shapeMouse = QPointF(paper.x, paper.y);
             emit hint(m_outline.size() < 3 ? tr("Click the next corner of the outline.")
                                            : tr("Click the next corner; the first one, right-click or Enter closes the outline."));
@@ -1077,7 +1087,7 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) {
+    if (outlining()) {
         m_shapeMouse = QPointF(paper.x, paper.y);
         if (!m_outline.empty()) {
             update();
@@ -1254,8 +1264,9 @@ void DrawingWidget::mouseReleaseEvent(QMouseEvent* event) {
 
 void DrawingWidget::finishOutline() {
     const auto frame = m_picture.frames.find(m_outlineView);
-    if (m_outline.size() < 3 || frame == m_picture.frames.end()) {
-        emit hint(tr("An outline takes three corners or more."));
+    const std::size_t least = m_tool == Tool::WeldBead ? 2 : 3;
+    if (m_outline.size() < least || frame == m_picture.frames.end()) {
+        emit hint(least == 2 ? tr("A weld bead takes two points or more.") : tr("An outline takes three corners or more."));
         return;
     }
     std::vector<Point2> outline;
@@ -1263,9 +1274,16 @@ void DrawingWidget::finishOutline() {
         outline.push_back(frame->second.fromPaper(p.x(), p.y()));
     }
     const ViewId view = m_outlineView;
+    const Tool used = m_tool;
     const bool crop = m_tool == Tool::CropView;
     m_outline.clear();
     m_outlineView = 0;
+    if (used == Tool::WeldBead || used == Tool::WeldSection) {
+        // One weld after another until Esc.
+        emit weldBeadRequested(view, std::move(outline), used == Tool::WeldSection);
+        update();
+        return;
+    }
     setTool(Tool::None);
     emit toolFinished();
     if (crop) {
@@ -1277,7 +1295,7 @@ void DrawingWidget::finishOutline() {
 }
 
 void DrawingWidget::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton && (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && m_outline.size() >= 3) {
+    if (event->button() == Qt::LeftButton && outlining() && m_outline.size() >= 3) {
         finishOutline();
         return;
     }
@@ -1328,12 +1346,12 @@ void DrawingWidget::keyPressEvent(QKeyEvent* event) {
         finishSteps();
         return;
     }
-    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) &&
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && outlining() &&
         !m_outline.empty()) {
         finishOutline();
         return;
     }
-    if (event->key() == Qt::Key_Escape && (m_tool == Tool::BrokenOut || m_tool == Tool::CropView) && !m_outline.empty()) {
+    if (event->key() == Qt::Key_Escape && outlining() && !m_outline.empty()) {
         m_outline.clear();
         m_outlineView = 0;
         update();
@@ -1433,6 +1451,8 @@ void DrawingWidget::setTool(Tool tool) {
                       ? tr("Click the first point (the base); right-click or Enter when all are in. Esc ends.")
                   : tool == Tool::Detail ? tr("Click the middle of the circle around the detail.")
                   : tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                  : tool == Tool::WeldBead ? tr("Click along the joint (corners snap); right-click or Enter ends the bead. Esc ends.")
+                  : tool == Tool::WeldSection ? tr("Click the corners of the weld seen cut (corners snap); the first corner, right-click or Enter closes it. Esc ends.")
                   : tool == Tool::CropView ? tr("Click the corners of the part of a view to keep; the first corner, right-click or Enter closes it. Esc ends.")
                   : tool == Tool::CentreLine ? tr("Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.")
                   : tool == Tool::HideCentre ? tr("Click centre marks and centre lines to take them away. Esc ends.")

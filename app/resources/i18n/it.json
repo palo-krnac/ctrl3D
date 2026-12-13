@@ -1516,5 +1516,17 @@
  "Width (mm)": "Larghezza (mm)",
  "Write over a cell to change it on the drawing only; the part's files stay as they are.": "Riscrivi una cella per cambiarla solo sulla tavola; i file delle parti restano come sono.",
  "item, quantity, name, file, material, prop:Name for a property of the parts, or a name of your own for a column filled in by hand": "item, quantity, name, file, material, prop:Nome per una proprietà delle parti, o un nome proprio per una colonna compilata a mano",
- "own": "propria"
+ "own": "propria",
+ "A weld bead drawn on a view: ripples along the joint you click": "Un cordone di saldatura su una vista: squame lungo il giunto cliccato",
+ "A weld bead takes two points or more.": "Un cordone richiede due punti o più.",
+ "A weld seen cut in a section: the outline you click, filled black": "Una saldatura vista in sezione: il contorno cliccato, riempito di nero",
+ "Click along the joint (corners snap); right-click or Enter ends the bead. Esc ends.": "Clicca lungo il giunto (gli angoli si agganciano); tasto destro o Invio termina il cordone. Esc termina.",
+ "Click the corners of the weld seen cut (corners snap); the first corner, right-click or Enter closes it. Esc ends.": "Clicca gli angoli della saldatura in sezione (si agganciano); il primo angolo, tasto destro o Invio la chiude. Esc termina.",
+ "How wide the bead is on the part (it is drawn to the view's scale)": "Quanto è largo il cordone sulla parte (disegnato alla scala della vista)",
+ "On the other side": "Dall'altro lato",
+ "Seen cut (filled)": "In sezione (riempito)",
+ "Weld Bead": "Cordone di saldatura",
+ "Weld Seen Cut": "Saldatura in sezione",
+ "Weld bead": "Cordone di saldatura",
+ "Weld seen cut": "Saldatura in sezione"
 }
