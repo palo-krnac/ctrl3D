@@ -217,6 +217,38 @@ json drawingJson(const core::Drawing& drawing) {
                 item["stack"] = annotation.stack;
                 item["stackSide"] = annotation.stackSide;
             }
+            if (annotation.kind == core::AnnotationKind::Underlay && annotation.underlay) {
+                const core::Underlay& u = *annotation.underlay;
+                json paths = json::array(), texts = json::array();
+                for (const core::Underlay::Path& path : u.paths) {
+                    json flat = json::array();
+                    for (const core::Point2& p : path.points) {
+                        flat.push_back(p.x);
+                        flat.push_back(p.y);
+                    }
+                    json entry = {{"p", std::move(flat)}};
+                    if (path.closed) entry["closed"] = true;
+                    if (path.filled) entry["filled"] = true;
+                    if (!path.layer.empty()) entry["layer"] = path.layer;
+                    if (path.colour >= 0) entry["colour"] = path.colour;
+                    if (path.line != 1) entry["line"] = path.line;
+                    if (path.width > 0.0) entry["width"] = path.width;
+                    paths.push_back(std::move(entry));
+                }
+                for (const core::Underlay::Text& text : u.texts) {
+                    json entry = {{"at", json::array({text.at.x, text.at.y})}, {"height", text.height}, {"text", text.text}};
+                    if (text.angle != 0.0) entry["angle"] = text.angle;
+                    if (text.align != 0) entry["align"] = text.align;
+                    if (text.valign != 0) entry["valign"] = text.valign;
+                    if (!text.layer.empty()) entry["layer"] = text.layer;
+                    if (text.colour >= 0) entry["colour"] = text.colour;
+                    texts.push_back(std::move(entry));
+                }
+                item["underlay"] = {{"source", u.source}, {"paths", std::move(paths)}, {"texts", std::move(texts)}};
+                item["scale"] = annotation.radius;
+                item["rotation"] = annotation.upper;
+                if (annotation.framed) item["titleBlock"] = true;
+            }
             if (annotation.kind == core::AnnotationKind::Sketch) {
                 item["shape"] = core::toString(annotation.shape);
                 item["line"] = core::toString(annotation.line);
@@ -577,6 +609,43 @@ core::Drawing drawingFrom(const json& root) {
             annotation.lineWidth = entry.value("lineWidth", 0.0);
             annotation.stack = entry.value("stack", std::vector<std::string>{});
             annotation.stackSide = std::clamp(entry.value("stackSide", 0), 0, 3);
+            if (annotation.kind == core::AnnotationKind::Underlay && entry.contains("underlay") && entry["underlay"].is_object()) {
+                const json& data = entry["underlay"];
+                auto u = std::make_shared<core::Underlay>();
+                u->source = data.value("source", std::string());
+                for (const json& path : data.value("paths", json::array())) {
+                    core::Underlay::Path own;
+                    const json flat = path.value("p", json::array());
+                    for (std::size_t k = 0; k + 1 < flat.size(); k += 2) {
+                        own.points.push_back({flat[k].get<double>(), flat[k + 1].get<double>()});
+                    }
+                    own.closed = path.value("closed", false);
+                    own.filled = path.value("filled", false);
+                    own.layer = path.value("layer", std::string());
+                    own.colour = path.value("colour", -1);
+                    own.line = std::clamp(path.value("line", 1), 1, 4);
+                    own.width = path.value("width", 0.0);
+                    u->paths.push_back(std::move(own));
+                }
+                for (const json& text : data.value("texts", json::array())) {
+                    core::Underlay::Text own;
+                    const json at = text.value("at", json::array({0.0, 0.0}));
+                    if (at.size() == 2) own.at = {at[0].get<double>(), at[1].get<double>()};
+                    own.height = text.value("height", 2.5);
+                    own.text = text.value("text", std::string());
+                    own.angle = text.value("angle", 0.0);
+                    own.align = text.value("align", 0);
+                    own.valign = text.value("valign", 0);
+                    own.layer = text.value("layer", std::string());
+                    own.colour = text.value("colour", -1);
+                    u->texts.push_back(std::move(own));
+                }
+                u->measure();
+                annotation.underlay = std::move(u);
+                annotation.radius = entry.value("scale", 1.0);
+                annotation.upper = entry.value("rotation", 0.0);
+                annotation.framed = entry.value("titleBlock", false);
+            }
             if (annotation.kind == core::AnnotationKind::Sketch) {
                 annotation.shape = core::sketchShapeFrom(entry.value("shape", std::string("line"))).value_or(core::SketchShape::Line);
                 annotation.line = core::paperLineFrom(entry.value("line", std::string("visible"))).value_or(core::PaperLine::Visible);

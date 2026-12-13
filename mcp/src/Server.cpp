@@ -22,6 +22,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/DrawingModel.h"
+#include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/geom/Nesting.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
@@ -3053,6 +3054,16 @@ struct Server::Impl {
                 if (!annotation.layer.empty()) item["layer"] = annotation.layer;
                 if (annotation.colour >= 0) item["colour"] = colourText(annotation.colour);
                 if (annotation.lineWidth > 0.0) item["lineWidth"] = annotation.lineWidth;
+                if (annotation.kind == core::AnnotationKind::Underlay && annotation.underlay) {
+                    const core::Underlay& u = *annotation.underlay;
+                    item["source"] = u.source;
+                    item["scale"] = annotation.radius;
+                    item["rotation"] = annotation.upper;
+                    item["titleBlock"] = annotation.framed;
+                    item["paths"] = u.paths.size();
+                    item["texts"] = u.texts.size();
+                    item["size"] = json::array({(u.high.x - u.low.x) * annotation.radius, (u.high.y - u.low.y) * annotation.radius});
+                }
                 if (annotation.kind == core::AnnotationKind::Sketch) {
                     item["text"] = annotation.text;
                     item["shape"] = core::toString(annotation.shape);
@@ -4605,6 +4616,93 @@ struct Server::Impl {
                     drawing.sheets[sheet].annotations.push_back(shape);
                     json answer = commitDrawing(std::move(drawing), "Draw shape");
                     answer["added"] = shape.id;
+                    return answer;
+                });
+            add("add_underlay",
+                "Lays a DXF or DWG drawing on a sheet - a company's title block, an old drawing to redraw over: its "
+                "lines, arcs, curves, texts and blocks kept in the drawing, each on its own layer in its colour. 'path' "
+                "the file (a DWG goes through the ODA File Converter or LibreDWG's dwg2dxf); 'sheet' (0 the first); "
+                "'place' [x, y] paper mm where its origin goes, 'scale' (1: as drawn in mm), 'rotation' degrees; "
+                "without them a small one goes into the frame's lower right corner and a big one in the middle, made "
+                "to fit (with 'fit' always made to fit the frame). 'title_block' true: it stands in for the sheet's own title "
+                "block (not drawn then). 'colour' \"#000000\" draws it all black. With 'id' "
+                "it changes that one, 'reload' reading its file again. Undoable.",
+                objectSchema({{"id", {{"type", "integer"}}},
+                              {"path", {{"type", "string"}}},
+                              {"sheet", {{"type", "integer"}}},
+                              {"place", {{"type", "array"}}},
+                              {"scale", {{"type", "number"}}},
+                              {"rotation", {{"type", "number"}}},
+                              {"fit", {{"type", "boolean"}}},
+                              {"reload", {{"type", "boolean"}}},
+                              {"title_block", {{"type", "boolean"}}},
+                              {"layer", {{"type", "string"}}},
+                              {"colour", {{"type", "string"}}},
+                              {"line_width", {{"type", "number"}}}},
+                             {}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Annotation underlay;
+                    std::size_t sheet = 0;
+                    const bool changing = args.contains("id");
+                    if (changing) {
+                        const core::Annotation* found = drawing.findAnnotation(args["id"].get<int>());
+                        if (found == nullptr || found->kind != core::AnnotationKind::Underlay) {
+                            throw ParamError("there is no underlay " + std::to_string(args["id"].get<int>()));
+                        }
+                        underlay = *found;
+                        sheet = *drawing.sheetOfAnnotation(underlay.id);
+                    } else {
+                        underlay.kind = core::AnnotationKind::Underlay;
+                        underlay.view = 0;
+                        sheet = sheetIndex(args, drawing);
+                        if (!args.contains("path") || !args["path"].is_string()) {
+                            throw ParamError("'path' names the DXF or DWG file");
+                        }
+                    }
+                    const bool reading = !changing || args.value("reload", false) || args.contains("path");
+                    if (reading) {
+                        const std::string path = args.contains("path") ? args["path"].get<std::string>()
+                                                                       : (underlay.underlay ? underlay.underlay->source : std::string());
+                        std::string error;
+                        auto read = geom::readUnderlay(path, error);
+                        if (!read) {
+                            throw ToolError("cannot lay " + path + " on the sheet: " + error);
+                        }
+                        underlay.underlay = std::move(read);
+                    }
+                    if (!changing || args.value("fit", false)) {
+                        geom::placeUnderlay(underlay, drawing.sheets[sheet], args.value("fit", false));
+                    }
+                    if (args.contains("scale")) {
+                        const double scale = args["scale"].get<double>();
+                        if (!(scale > 0.0)) {
+                            throw ParamError("'scale' is above 0");
+                        }
+                        underlay.radius = scale;
+                    }
+                    if (args.contains("rotation")) underlay.upper = args["rotation"].get<double>();
+                    if (args.contains("title_block")) underlay.framed = args["title_block"].get<bool>();
+                    if (args.contains("place")) {
+                        const json& p = args["place"];
+                        if (!p.is_array() || p.size() != 2) {
+                            throw ParamError("'place' is [x, y]");
+                        }
+                        underlay.place = {p[0].get<double>(), p[1].get<double>()};
+                    }
+                    if (args.contains("layer")) underlay.layer = args["layer"].is_string() ? args["layer"].get<std::string>() : std::string();
+                    if (args.contains("colour")) underlay.colour = colourFrom(args["colour"]);
+                    if (args.contains("line_width")) underlay.lineWidth = std::clamp(args["line_width"].get<double>(), 0.0, 5.0);
+                    if (changing) {
+                        *drawing.findAnnotation(underlay.id) = underlay;
+                        return commitDrawing(std::move(drawing), "Change underlay");
+                    }
+                    underlay.id = drawing.nextAnnotationId++;
+                    drawing.sheets[sheet].annotations.push_back(underlay);
+                    json answer = commitDrawing(std::move(drawing), "Insert DXF");
+                    answer["added"] = underlay.id;
+                    answer["paths"] = underlay.underlay->paths.size();
+                    answer["texts"] = underlay.underlay->texts.size();
                     return answer;
                 });
             add("add_weld_bead",

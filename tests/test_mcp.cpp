@@ -2686,6 +2686,59 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("a DXF laid on a sheet stands in for the title block, is moved and reloaded") {
+    Server server;
+    call(server, "new_drawing", {});
+    // A DXF of the sheet itself, to lay on a new drawing.
+    const std::string folder = tempFile("ctrl3d_underlay_mcp");
+    std::filesystem::create_directories(folder);
+    const std::string dxf = (std::filesystem::path(folder) / "block.dxf").string();
+    call(server, "add_drawing_shape", {{"shape", "rectangle"}, {"points", {{100.0, 100.0}, {200.0, 150.0}}}});
+    call(server, "export_drawing", {{"path", dxf}});
+    call(server, "new_drawing", {});
+    const json added = call(server, "add_underlay", {{"path", dxf}, {"title_block", true}});
+    const int id = added["added"].get<int>();
+    CHECK(added["paths"].get<int>() > 10);
+    json drawing = call(server, "get_drawing", {});
+    json laid;
+    for (const json& a : drawing["sheets"][0]["annotations"]) {
+        if (a["id"] == id) laid = a;
+    }
+    REQUIRE(laid["kind"] == "underlay");
+    CHECK(laid["titleBlock"] == true);
+    CHECK(laid["scale"].get<double>() < 1.0);  // made to fit the frame
+    CHECK(laid["text"] == "block.dxf");
+    // Moved, scaled, turned.
+    call(server, "add_underlay", {{"id", id}, {"place", {10.0, 10.0}}, {"scale", 0.5}, {"rotation", 90.0}, {"colour", "#000000"}});
+    drawing = call(server, "get_drawing", {});
+    for (const json& a : drawing["sheets"][0]["annotations"]) {
+        if (a["id"] == id) laid = a;
+    }
+    CHECK(laid["scale"].get<double>() == Catch::Approx(0.5));
+    CHECK(laid["rotation"].get<double>() == Catch::Approx(90.0));
+    CHECK(laid["size"][0].get<double>() == Catch::Approx(210.0).margin(1.0));
+    // Its texts and lines are in what is exported; the sheet's own title block is not.
+    const std::string svg = (std::filesystem::path(folder) / "laid.svg").string();
+    call(server, "export_drawing", {{"path", svg}});
+    std::string text;
+    {
+        std::ifstream in(svg);
+        text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    CHECK(text.find("Drawn by") != std::string::npos);  // from the DXF's title block
+    // Saved and opened again with it.
+    const std::string file = (std::filesystem::path(folder) / "laid.ctrl3ddrw").string();
+    call(server, "save_document", {{"path", file}});
+    call(server, "open_document", {{"path", file}});
+    CHECK(call(server, "get_drawing", {})["sheets"][0]["annotations"][0]["paths"] == added["paths"]);
+    call(server, "add_underlay", {{"id", id}, {"reload", true}});
+    // A DWG without a converter, or a file that is not there, says why.
+    const json missing = rpc(server, "tools/call", {{"name", "add_underlay"}, {"arguments", {{"path", folder + "/none.dxf"}}}});
+    CHECK(missing["result"]["isError"] == true);
+    CHECK(rpc(server, "tools/call", {{"name", "add_underlay"}, {"arguments", json::object()}}).contains("error"));
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("layers colour, widen, hide and keep from print what is on them") {
     Server server;
     call(server, "new_drawing", {});

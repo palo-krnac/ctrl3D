@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <sstream>
 #include <string>
 
 #include "ctrl3d/core/Document.h"
@@ -12,6 +13,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/DrawingModel.h"
+#include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/io/DocumentFile.h"
 
 using namespace ctrl3d::core;
@@ -1411,4 +1413,106 @@ TEST_CASE("Views go along when the paper changes") {
     fitViewsToPaper(sheet, small);
     CHECK(sheet.scale() == Approx(0.1));
     CHECK(sheet.views[0].position.x == Approx(400.0).margin(1.0));
+}
+
+namespace {
+std::string group(int code, const std::string& value) { return std::to_string(code) + "\n" + value + "\n"; }
+std::string group(int code, double value) {
+    std::ostringstream out;
+    out << value;
+    return group(code, out.str());
+}
+}  // namespace
+
+TEST_CASE("a DXF is read for the sheet: arcs of polylines, blocks, texts, layers and units") {
+    std::string dxf = group(0, "SECTION") + group(2, "HEADER") + group(9, "$INSUNITS") + group(70, 1.0) + group(9, "$DWGCODEPAGE") +
+                      group(3, "ANSI_1250") + group(0, "ENDSEC");
+    dxf += group(0, "SECTION") + group(2, "TABLES") + group(0, "TABLE") + group(2, "LAYER") + group(0, "LAYER") + group(2, "A") +
+           group(62, 1.0) + group(6, "CONTINUOUS") + group(0, "LAYER") + group(2, "OFF") + group(62, -7.0) + group(0, "LAYER") +
+           group(2, "AXES") + group(62, 5.0) + group(6, "CENTER") + group(0, "ENDTAB") + group(0, "ENDSEC");
+    dxf += group(0, "SECTION") + group(2, "BLOCKS") + group(0, "BLOCK") + group(2, "B") + group(10, 1.0) + group(20, 0.0) +
+           group(0, "LINE") + group(8, "0") + group(10, 1.0) + group(20, 0.0) + group(11, 2.0) + group(21, 0.0) + group(0, "ENDBLK") +
+           group(0, "ENDSEC");
+    dxf += group(0, "SECTION") + group(2, "ENTITIES");
+    // A half circle below the chord from (0,0) to (2,0): bulge 1, counter-clockwise.
+    dxf += group(0, "LWPOLYLINE") + group(8, "A") + group(90, 2.0) + group(70, 0.0) + group(10, 0.0) + group(20, 0.0) +
+           group(42, 1.0) + group(10, 2.0) + group(20, 0.0);
+    dxf += group(0, "LINE") + group(8, "OFF") + group(10, 0.0) + group(20, 0.0) + group(11, 9.0) + group(21, 9.0);
+    // The block turned 90 degrees at (5,5): its line from its base one inch up.
+    dxf += group(0, "INSERT") + group(8, "AXES") + group(2, "B") + group(10, 5.0) + group(20, 5.0) + group(50, 90.0);
+    dxf += group(0, "TEXT") + group(8, "A") + group(10, 1.0) + group(20, 2.0) + group(40, 0.5) + group(1, "\xe8\xed %%c5");
+    dxf += group(0, "MTEXT") + group(8, "A") + group(10, 0.0) + group(20, 4.0) + group(40, 0.25) + group(1, "{\\fArial;one}\\Ptwo");
+    dxf += group(0, "ENDSEC") + group(0, "EOF");
+    std::string error;
+    const auto read = ctrl3d::geom::parseDxf(dxf, error);
+    REQUIRE(read != nullptr);
+    REQUIRE(read->paths.size() == 2);  // the line on the layer turned off is left out
+    const auto& arc = read->paths[0];
+    CHECK(arc.layer == "A");
+    CHECK(arc.colour == 0xFF0000);
+    double lowest = 0.0;
+    for (const auto& p : arc.points) {
+        lowest = std::min(lowest, p.y);
+        CHECK(std::hypot(p.x - 25.4, p.y) == Catch::Approx(25.4).margin(1e-6));  // inches to mm
+    }
+    CHECK(lowest == Catch::Approx(-25.4).margin(1e-3));
+    const auto& line = read->paths[1];
+    CHECK(line.layer == "AXES");  // layer 0 in a block takes the insert's
+    CHECK(line.line == 3);
+    REQUIRE(line.points.size() == 2);
+    CHECK(line.points[0].x == Catch::Approx(127.0));
+    CHECK(line.points[0].y == Catch::Approx(127.0));
+    CHECK(line.points[1].x == Catch::Approx(127.0).margin(1e-9));
+    CHECK(line.points[1].y == Catch::Approx(152.4));
+    REQUIRE(read->texts.size() == 3);
+    CHECK(read->texts[0].text == "čí ⌀5");  // code page 1250, %%c
+    CHECK(read->texts[0].height == Catch::Approx(12.7));
+    CHECK(read->texts[1].text == "one");
+    CHECK(read->texts[2].text == "two");
+    CHECK(read->texts[2].at.y < read->texts[1].at.y);
+    CHECK(read->high.x > read->low.x);
+    CHECK(ctrl3d::geom::parseDxf("hello\nworld\n", error) == nullptr);
+}
+
+TEST_CASE("a drawing's own DXF is read back and an underlay is saved with the drawing") {
+    ctrl3d::core::Drawing drawing;
+    ctrl3d::core::Annotation box;
+    box.id = drawing.nextAnnotationId++;
+    box.kind = ctrl3d::core::AnnotationKind::Sketch;
+    box.shape = ctrl3d::core::SketchShape::Rectangle;
+    box.points = {{50.0, 50.0}, {150.0, 100.0}};
+    drawing.sheets[0].annotations.push_back(box);
+    auto kernel = ctrl3d::geom::createKernel();
+    ctrl3d::geom::DrawingBuilder builder(*kernel, {});
+    const auto picture = builder.draw(drawing, 0);
+    std::string error;
+    const auto read = ctrl3d::geom::parseDxf(ctrl3d::geom::drawingDxf(picture), error);
+    REQUIRE(read != nullptr);
+    CHECK(read->paths.size() > 10);  // the frame, the title block, the box
+    CHECK(!read->texts.empty());
+    CHECK(read->high.x == Catch::Approx(420.0).margin(1.0));
+
+    ctrl3d::core::Annotation laid;
+    laid.id = drawing.nextAnnotationId++;
+    laid.kind = ctrl3d::core::AnnotationKind::Underlay;
+    laid.underlay = read;
+    laid.framed = true;
+    ctrl3d::geom::placeUnderlay(laid, drawing.sheets[0], true);
+    CHECK(laid.radius < 1.0);
+    drawing.sheets[0].annotations.push_back(laid);
+    ctrl3d::core::Document document(ctrl3d::core::DocumentType::Drawing, "Underlay");
+    document.setDrawing(drawing);
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_underlay_test.ctrl3ddrw").string();
+    std::string saveError;
+    REQUIRE(ctrl3d::io::save(document, path, saveError));
+    ctrl3d::core::Document again;
+    REQUIRE(ctrl3d::io::load(path, again, saveError));
+    std::filesystem::remove(path);
+    const auto* back = again.drawing().findAnnotation(laid.id);
+    REQUIRE(back != nullptr);
+    REQUIRE(back->underlay != nullptr);
+    CHECK(back->underlay->paths.size() == read->paths.size());
+    CHECK(back->underlay->texts.size() == read->texts.size());
+    CHECK(back->framed);
+    CHECK(back->radius == Catch::Approx(laid.radius));
 }
