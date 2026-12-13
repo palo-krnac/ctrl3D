@@ -1562,5 +1562,10 @@
  "Text (properties: $PRP:\"Name\"):": "Text (vlastnosti: $PRP:\"Názov\"):",
  "Text on the sheet, in a frame if you like; properties linked in by $PRP": "Text na liste, aj v rámčeku; vlastnosti cez $PRP",
  "Text": "Text",
- "Wide (visible edges)": "Hrubá (viditeľné hrany)"
+ "Wide (visible edges)": "Hrubá (viditeľné hrany)",
+ "Only the cut face (removed section)": "Len plocha rezu (vysunutý prierez)",
+ "Section": "Rez",
+ "Shows:": "Ukazuje:",
+ "The cut face turned onto the view (revolved section)": "Plocha rezu otočená do pohľadu (otočený prierez)",
+ "The section and what lies behind it": "Rez aj to, čo je za ním"
 }

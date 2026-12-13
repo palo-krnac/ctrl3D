@@ -1734,6 +1734,31 @@ void MainWindow::drawingProperties() {
                 later(edit([on](DrawingView& each) { each.flip = on; }), tr("Section direction"));
             });
         }
+        if (view->kind == ctrl3d::core::ViewKind::Section && !view->half && !view->aligned) {
+            // Whole, its cut face alone (removed), or that face turned onto the parent (revolved).
+            auto* shows = new QComboBox(parent);
+            shows->addItem(tr("The section and what lies behind it"));
+            shows->addItem(tr("Only the cut face (removed section)"));
+            if (view->jogs.empty()) {
+                shows->addItem(tr("The cut face turned onto the view (revolved section)"));
+            }
+            shows->setCurrentIndex(view->revolved ? 2 : view->profileOnly ? 1 : 0);
+            m_properties->addRow(tr("Shows:"), shows);
+            connect(shows, &QComboBox::currentIndexChanged, this, [this, edit, later](int index) {
+                const std::string next = ctrl3d::core::nextViewLetter(m_document.drawing());
+                later(edit([index, next](DrawingView& each) {
+                          each.profileOnly = index >= 1;
+                          const bool revolved = index == 2;
+                          if (revolved && !each.revolved) {
+                              each.letter.clear();
+                          } else if (!revolved && each.revolved && each.letter.empty()) {
+                              each.letter = next;
+                          }
+                          each.revolved = revolved;
+                      }),
+                      tr("Section"));
+            });
+        }
         if (view->kind == ctrl3d::core::ViewKind::Detail) {
             auto* radius = new QDoubleSpinBox(parent);
             radius->setRange(0.1, 10000.0);
