@@ -122,7 +122,7 @@ private:
     void exportDrawing(const QString& kind);
     void printDrawing();
     void openViewModel(ctrl3d::core::ViewId id);
-    void autoDimension();
+    void autoDimension(bool ordinate = false);
     void addFlatView();
     void placeNewView(const ctrl3d::core::DrawingView& view);
     void removeAnnotation(ctrl3d::core::AnnotationId id);

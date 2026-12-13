@@ -124,6 +124,11 @@ ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden);
 // Those already there ('existing', same kind and value in the same view) are not made again.
 std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
                                              const std::vector<core::Annotation>& existing = {});
+// Ordinate dimensions for a whole view (ISO 129-1 coordinate dimensioning): from its lower left
+// corner the middles of its holes and its far edge, along x under the view and along y left of
+// it. None when the view already has ordinates.
+std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
+                                            const std::vector<core::Annotation>& existing = {});
 
 // Draws the dimensions and notes of a sheet and the centre marks of its views onto 'picture',
 // whose frames are already worked out; 'seen' are the views' projections (for centre marks and

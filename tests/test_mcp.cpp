@@ -2361,6 +2361,15 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(noValue.dump().find("value") != std::string::npos);
     call(server, "undo");
     call(server, "undo");
+    // Ordinates for the whole view: the hole's middle and the far edges from the lower left corner.
+    const json ordinates = call(server, "auto_ordinate", {{"view", topView}});
+    REQUIRE(ordinates["added"].size() == 2);
+    const auto& written = ordinates["sheets"][0]["annotations"];
+    CHECK(written[written.size() - 2]["text"] == "0  50  100");
+    CHECK(written[written.size() - 1]["text"] == "0  30  60");
+    CHECK(rpc(server, "tools/call", {{"name", "auto_ordinate"}, {"arguments", {{"view", topView}}}}).dump().find("already") !=
+          std::string::npos);
+    call(server, "undo");
     // Ordinates along the bottom edge, and a chain and a baseline at once.
     const json ordinate = call(server, "add_dimension", {{"view", topView}, {"kind", "ordinate_horizontal"},
                                                          {"points", {{0.0, -60.0}, {50.0, -30.0}, {100.0, -60.0}}},

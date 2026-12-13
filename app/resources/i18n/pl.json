@@ -1306,5 +1306,7 @@
  "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Numer pozycji na każdej części wybranego widoku złożenia, która go jeszcze nie ma, w rzędach i kolumnach wokół widoku",
  "Auto Balloons": "Automatyczne pozycje",
  "Auto balloons": "Automatyczne pozycje",
- "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Wybierz widok złożenia: każda część ma już pozycję albo nie pokazuje żadnej."
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Wybierz widok złożenia: każda część ma już pozycję albo nie pokazuje żadnej.",
+ "Auto Ordinate": "Wymiary współrzędnych widoku",
+ "Ordinate dimensions for the chosen view: its holes and far edges from its lower left corner": "Wymiary współrzędnych wybranego widoku: otwory i przeciwległe krawędzie od lewego dolnego narożnika"
 }
