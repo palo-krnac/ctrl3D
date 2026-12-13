@@ -1387,5 +1387,10 @@
  "Revision:": "Změna:",
  "Revisions": "Změny",
  "The letter of a revision in a triangle, with a leader to where the drawing was changed": "Písmeno změny v trojúhelníku s odkazem na místo, kde se výkres změnil",
- "What was changed:": "Co se změnilo:"
+ "What was changed:": "Co se změnilo:",
+ "Click a hole seen end on, then where its callout goes. Esc ends.": "Klikni na díru viděnou zepředu, potom kam jde její popis. Esc ukončí.",
+ "Hole Callout": "Popis díry",
+ "Hole callout": "Popis díry",
+ "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Průměr, hloubka, závit, válcové nebo kuželové zahloubení a počet stejných děr, načtené z modelu (4× M10 ↧15)",
+ "There is no hole seen end on there.": "Tam není díra viděná zepředu."
 }

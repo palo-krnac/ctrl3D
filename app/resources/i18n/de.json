@@ -1387,5 +1387,10 @@
  "Revision:": "Änderung:",
  "Revisions": "Änderungen",
  "The letter of a revision in a triangle, with a leader to where the drawing was changed": "Der Buchstabe einer Änderung im Dreieck, mit Hinweislinie zur geänderten Stelle",
- "What was changed:": "Was wurde geändert:"
+ "What was changed:": "Was wurde geändert:",
+ "Click a hole seen end on, then where its callout goes. Esc ends.": "Eine Bohrung in Draufsicht klicken, dann wohin ihre Angabe kommt. Esc beendet.",
+ "Hole Callout": "Bohrungsangabe",
+ "Hole callout": "Bohrungsangabe",
+ "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Durchmesser, Tiefe, Gewinde, Senkung und Anzahl gleicher Bohrungen, aus dem Modell gelesen (4× M10 ↧15)",
+ "There is no hole seen end on there.": "Dort ist keine Bohrung in Draufsicht."
 }

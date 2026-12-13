@@ -440,6 +440,7 @@ private:
     QAction* m_drawingGeometricAction = nullptr;
     QAction* m_drawingWeldAction = nullptr;
     QAction* m_drawingRevisionMarkAction = nullptr;
+    QAction* m_drawingHoleCalloutAction = nullptr;
     QAction* m_drawingDatumAction = nullptr;
     QAction* m_drawingBalloonAction = nullptr;
     QString m_lastSurface = QStringLiteral("Ra 3,2");

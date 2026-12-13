@@ -397,6 +397,21 @@ void MainWindow::connectDrawingWidget() {
                     symbol.points = {at};
                 }
                 QString name;
+                if (tool == DrawingWidget::Tool::HoleCallout) {
+                    if (!m_drawingBuilder) {
+                        refreshDrawingBuilder();
+                    }
+                    auto note = m_drawingBuilder->holeCalloutNote(drawing, view, {at.x, at.y}, place);
+                    if (!note) {
+                        statusBar()->showMessage(tr("There is no hole seen end on there."), 4000);
+                        return;
+                    }
+                    note->id = drawing.nextAnnotationId++;
+                    drawing.sheets[*sheet].annotations.push_back(*note);
+                    m_drawingAnnotation = note->id;
+                    commitDrawing(std::move(drawing), tr("Hole callout"));
+                    return;
+                }
                 if (tool == DrawingWidget::Tool::HoleTable) {
                     symbol.kind = ctrl3d::core::AnnotationKind::HoleTable;
                     name = tr("Hole table");
@@ -513,7 +528,8 @@ void MainWindow::connectDrawingWidget() {
                                 m_drawingSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction, m_drawingBreakAction,
                                 m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
                                 m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
-                                m_drawingWeldAction, m_drawingRevisionMarkAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
+                                m_drawingWeldAction, m_drawingRevisionMarkAction, m_drawingHoleCalloutAction,
+                                m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -668,6 +684,10 @@ void MainWindow::buildDrawingTab() {
     m_drawingRevisionMarkAction = makeAction("drawing-revision-mark", "revision-mark", tr("Revision Mark"),
                                              tr("The letter of a revision in a triangle, with a leader to where the drawing was changed"));
     m_drawingRevisionMarkAction->setCheckable(true);
+    m_drawingHoleCalloutAction = makeAction("drawing-hole-callout", "hole-callout", tr("Hole Callout"),
+                                            tr("The size, depth, thread, counterbore or countersink of a hole and how many "
+                                               "alike, read from the model (4× M10 ↧15)"));
+    m_drawingHoleCalloutAction->setCheckable(true);
     QAction* autoBalloons = makeAction("drawing-auto-balloons", "auto-balloons", tr("Auto Balloons"),
                                        tr("A balloon on every part of the chosen assembly view that has none yet, "
                                           "in rows and columns round the view"));
@@ -701,8 +721,8 @@ void MainWindow::buildDrawingTab() {
         }
         commitDrawing(std::move(drawing), tr("Auto balloons"));
     });
-    group(m_drawingNoteAction, {m_drawingSurfaceAction, m_drawingGeometricAction, m_drawingDatumAction, m_drawingWeldAction,
-                                m_drawingRevisionMarkAction,
+    group(m_drawingNoteAction, {m_drawingHoleCalloutAction, m_drawingSurfaceAction, m_drawingGeometricAction,
+                                m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
                                 m_drawingBalloonAction,
                                 autoBalloons,
                                 m_drawingHoleTableAction});
@@ -730,6 +750,7 @@ void MainWindow::buildDrawingTab() {
         {m_drawingDatumAction, DrawingWidget::Tool::Datum},
         {m_drawingWeldAction, DrawingWidget::Tool::Weld},
         {m_drawingRevisionMarkAction, DrawingWidget::Tool::RevisionMark},
+        {m_drawingHoleCalloutAction, DrawingWidget::Tool::HoleCallout},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
@@ -802,7 +823,8 @@ void MainWindow::buildDrawingTab() {
     m_drawingActions = {standard, arrange, autoBalloons, autoOrdinate, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
-                        m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
+                        m_drawingHoleCalloutAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.

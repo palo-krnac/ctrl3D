@@ -447,6 +447,101 @@ void drawAngle(Painter& paint, const core::DrawingStyle& style, const Annotation
     }
 }
 
+// Widths of Helvetica (thousandths of the font size) for ASCII 32..126, to set text and drawn
+// signs side by side.
+const int kHelveticaWidths[95] = {278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+                                  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+                                  1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+                                  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+                                  333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+                                  556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584};
+
+// How wide text of capital height 'h' is set (the font size about h / 0.7).
+double setWidth(const std::string& text, double h) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if ((c & 0xC0) == 0x80) {
+            continue;
+        }
+        sum += c >= 32 && c < 127 ? kHelveticaWidths[c - 32] : 667;
+    }
+    return sum / 1000.0 * h / 0.7;
+}
+
+// The signs of hole callouts no font of the exports has, drawn: depth (↧), counterbore (⌴),
+// countersink (⌵). A line of text with them: its pieces and the signs one after another.
+bool drawnSign(const std::string& text, std::size_t at, int& sign) {
+    static const char* const signs[] = {"\xE2\x86\xA7", "\xE2\x8C\xB4", "\xE2\x8C\xB5"};
+    for (int i = 0; i < 3; ++i) {
+        if (text.compare(at, 3, signs[i]) == 0) {
+            sign = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+void signedLine(Painter& paint, Vec at, const std::string& line, double h, int align) {
+    struct Piece {
+        std::string text;
+        int sign = -1;
+    };
+    std::vector<Piece> pieces(1);
+    for (std::size_t i = 0; i < line.size();) {
+        int sign = -1;
+        if (drawnSign(line, i, sign)) {
+            pieces.push_back({std::string(), sign});
+            pieces.push_back({});
+            i += 3;
+        } else {
+            pieces.back().text += line[i];
+            ++i;
+        }
+    }
+    const double signWidth = 0.95 * h;
+    double total = 0.0;
+    for (const Piece& piece : pieces) {
+        total += piece.sign >= 0 ? signWidth : setWidth(piece.text, h);
+    }
+    double x = align == 2 ? at[0] - total : align == 1 ? at[0] - total / 2.0 : at[0];
+    const double y = at[1];
+    for (const Piece& piece : pieces) {
+        if (piece.sign < 0) {
+            if (!piece.text.empty()) {
+                paint.text({x, y}, piece.text, h, 0, 0, 0.0);
+            }
+            x += setWidth(piece.text, h);
+            continue;
+        }
+        const auto p = [&](double u, double v) { return Vec{x + u * h, y + v * h}; };
+        if (piece.sign == 0) {  // depth: a bar and an arrow down from it
+            paint.line(p(0.15, 1.0), p(0.75, 1.0));
+            paint.line(p(0.45, 1.0), p(0.45, 0.0));
+            paint.line(p(0.45, 0.0), p(0.2, 0.35));
+            paint.line(p(0.45, 0.0), p(0.7, 0.35));
+        } else if (piece.sign == 1) {  // counterbore: a cup
+            paint.line(p(0.1, 0.85), p(0.1, 0.1));
+            paint.line(p(0.1, 0.1), p(0.8, 0.1));
+            paint.line(p(0.8, 0.1), p(0.8, 0.85));
+        } else {  // countersink: a V
+            paint.line(p(0.05, 0.9), p(0.45, 0.05));
+            paint.line(p(0.45, 0.05), p(0.85, 0.9));
+        }
+        x += signWidth;
+    }
+}
+
+bool hasDrawnSign(const std::string& line) {
+    int sign = -1;
+    for (std::size_t i = 0; i + 2 < line.size(); ++i) {
+        if (drawnSign(line, i, sign)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void drawNote(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
     const Vec q = frame.toPaper(a.place);
     std::vector<std::string> lines;
@@ -475,7 +570,12 @@ void drawNote(Painter& paint, const core::DrawingStyle& style, const Annotation&
     }
     // The first line level with the shoulder, the others below it.
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        paint.text(add(at, Vec{0.0, -h / 2.0 - pitch * static_cast<double>(i)}), lines[i], h, align, 0, 0.0);
+        const Vec where = add(at, Vec{0.0, -h / 2.0 - pitch * static_cast<double>(i)});
+        if (hasDrawnSign(lines[i])) {
+            signedLine(paint, where, lines[i], h, align);
+        } else {
+            paint.text(where, lines[i], h, align, 0, 0.0);
+        }
     }
     (void)width;
 }
