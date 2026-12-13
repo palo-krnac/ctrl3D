@@ -1136,6 +1136,9 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
     std::map<core::ViewId, const ProjectedView*> projections;
     std::list<ProjectedView> broken;  // views with stretches left out, as drawn
     for (const core::DrawingView& view : sheet.views) {
+        if (view.kind == core::ViewKind::Section && view.revolved) {
+            continue;  // drawn on its parent, below
+        }
         const std::string source = drawing.modelKey(view);
         const ProjectedView* seen = seenOf(drawing, view);
         const core::Point2 middle = drawing.viewPosition(view);
@@ -1413,7 +1416,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         }
                         return false;
                     };
-                    for (const auto& loop : cut->faces[k]) {
+                    for (const auto& loop : view.profileOnly ? decltype(cut->faces[k]){} : cut->faces[k]) {
                         Item outline;
                         outline.kind = Item::Kind::Polyline;
                         outline.pen = Pen::Visible;
@@ -1804,6 +1807,76 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             add(std::move(head));
             if (!view.letter.empty()) {
                 add(text(tail[0] - look[0] * 3.0, tail[1] - look[1] * 3.0, view.letter, style.textHeight * 1.4, 1, 1));
+            }
+            continue;
+        }
+        if (view.revolved) {
+            // A revolved section (ISO 128-44): the cut face turned about the cutting line into the
+            // parent's plane, drawn there in narrow lines and hatched.
+            const core::DrawingView* parent = drawing.findView(view.parent);
+            if (parent == nullptr) {
+                continue;
+            }
+            const core::ViewOrientation above = drawing.viewOrientation(*parent);
+            const core::ViewOrientation looks = drawing.viewOrientation(view);
+            const Cut* cut = sectionOf(drawing.modelKey(*parent), looks, above, core::sectionPath3d(above, view), false);
+            if (cut == nullptr || cut->faces.empty()) {
+                picture.warnings.push_back((view.name.empty() ? "a revolved section" : view.name) + ": its line cuts nothing");
+                continue;
+            }
+            const auto dot3 = [](const core::Vec3d& a, const core::Vec3d& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+            const core::Vec3d pUp = above.up(), sUp = looks.up();
+            double dx = view.cut[1].x - view.cut[0].x, dy = view.cut[1].y - view.cut[0].y;
+            const double dl = std::hypot(dx, dy);
+            if (dl < 1e-9) {
+                continue;
+            }
+            dx /= dl;
+            dy /= dl;
+            const core::Vec3d d3{above.right[0] * dx + pUp[0] * dy, above.right[1] * dx + pUp[1] * dy, above.right[2] * dx + pUp[2] * dy};
+            const core::Point2 mid{(view.cut[0].x + view.cut[1].x) / 2.0, (view.cut[0].y + view.cut[1].y) / 2.0};
+            const double midAlong = mid.x * dx + mid.y * dy;  // the line's middle along it, in the parent's plane
+            // Along the line and along the parent's eye, from the section's own plane.
+            const double ax = dot3(looks.right, d3), ay = dot3(sUp, d3);
+            const double bx = dot3(looks.right, above.eye), by = dot3(sUp, above.eye);
+            double low = 1e300, high = -1e300;
+            for (const auto& face : cut->faces) {
+                for (const auto& loop : face) {
+                    for (const auto& p : loop) {
+                        const double b = p[0] * bx + p[1] * by;
+                        low = std::min(low, b);
+                        high = std::max(high, b);
+                    }
+                }
+            }
+            const double centre = (low + high) / 2.0, side = view.flip ? -1.0 : 1.0;
+            const auto turned = [&](const std::array<double, 2>& p) {
+                const double a = p[0] * ax + p[1] * ay - midAlong, b = (p[0] * bx + p[1] * by - centre) * side;
+                return frame->second.toPaper({mid.x + a * dx - b * dy, mid.y + a * dy + b * dx});
+            };
+            std::vector<std::vector<std::array<double, 2>>> all;
+            for (const auto& face : cut->faces) {
+                for (const auto& loop : face) {
+                    std::vector<std::array<double, 2>> paper;
+                    for (const auto& p : loop) {
+                        paper.push_back(turned(p));
+                    }
+                    if (paper.size() >= 2) {
+                        Item outline;
+                        outline.kind = Item::Kind::Polyline;
+                        outline.pen = Pen::Thin;
+                        outline.points = paper;
+                        outline.points.push_back(paper.front());
+                        add(std::move(outline));
+                    }
+                    all.push_back(std::move(paper));
+                }
+            }
+            for (const auto& segment : hatch(all, kPi / 4.0, 2.5, 0.5)) {
+                Item stroke = line(segment[0][0], segment[0][1], segment[1][0], segment[1][1], Pen::Thin);
+                stroke.view = view.parent;
+                stroke.layer = "HATCH";
+                items.push_back(std::move(stroke));
             }
             continue;
         }
@@ -3099,6 +3172,28 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
                 return false;
             });
         }
+        // The cut faces' outlines alone, for a removed section.
+        bool none = true;
+        for (const auto& face : made.faces) {
+            for (const auto& loop : face) {
+                for (std::size_t i = 0; i < loop.size(); ++i) {
+                    const auto& p = loop[i];
+                    const auto& q = loop[(i + 1) % loop.size()];
+                    if (std::hypot(q[0] - p[0], q[1] - p[1]) < 1e-9) {
+                        continue;
+                    }
+                    ProjectedEdge edge;
+                    edge.points = {p, q};
+                    made.profile.edges.push_back(std::move(edge));
+                    if (none) {
+                        made.profile.box = {p[0], p[1], p[0], p[1]};
+                        none = false;
+                    }
+                    made.profile.box = {std::min(made.profile.box[0], p[0]), std::min(made.profile.box[1], p[1]),
+                                        std::max(made.profile.box[2], p[0]), std::max(made.profile.box[3], p[1])};
+                }
+            }
+        }
         at = m_cuts.emplace(key, std::move(made)).first;
     }
     return &at->second;
@@ -3294,6 +3389,9 @@ const ProjectedView* DrawingBuilder::seenOf(const core::Drawing& drawing, const 
             }
             const core::ViewOrientation above = drawing.viewOrientation(*parent);
             const Cut* cut = sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view), view.aligned);
+            if (cut != nullptr && view.profileOnly) {
+                return cut->profile.edges.empty() ? nullptr : &cut->profile;
+            }
             return cut != nullptr && !cut->view.edges.empty() ? &cut->view : nullptr;
         }
         case core::ViewKind::Detail:

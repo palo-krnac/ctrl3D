@@ -264,6 +264,7 @@ private:
         std::vector<std::vector<std::vector<std::array<double, 2>>>> faces;
         std::vector<double> steps;  // where an offset or half section's line steps, along the view's x
         std::vector<double> levels;  // a broken-out cut's bottom along the eye, one a cut (0 when it failed)
+        ProjectedView profile;       // a section's cut faces alone (a removed section)
     };
     struct Flat {
         ProjectedView view;

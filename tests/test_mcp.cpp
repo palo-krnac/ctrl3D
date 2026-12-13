@@ -2685,6 +2685,52 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("removed sections show the cut face alone and revolved ones turn it onto the parent") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 0, 200, 0}, {200, 0, 200, 20}, {200, 20, 0, 20}, {0, 20, 0, 0}}},
+                                                    {"circles", {{40, 10, 5}}}});
+    const json body = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 10.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_removed_section.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    const json whole = call(server, "add_section_view", {{"parent", 1}, {"cut", {{120.0, -5.0}, {120.0, 25.0}}}, {"position", {60.0, 60.0}}});
+    const json removed = call(server, "add_section_view", {{"parent", 1}, {"cut", {{40.0, -5.0}, {40.0, 25.0}}}, {"profile_only", true},
+                                                           {"position", {200.0, 60.0}}});
+    const auto viewOf = [](const json& drawing, int id) {
+        for (const json& v : drawing["sheets"][0]["views"]) {
+            if (v["id"] == id) return v;
+        }
+        return json();
+    };
+    const json removedView = viewOf(removed, removed["added"].get<int>());
+    CHECK(removedView["profileOnly"].get<bool>());
+    const json box = removedView["box"];
+    // Cut through the hole: two pieces 10 by 5, 20 high in all.
+    CHECK(box[3].get<double>() - box[1].get<double>() == Catch::Approx(20.0).margin(0.01));
+    CHECK(box[2].get<double>() - box[0].get<double>() == Catch::Approx(10.0).margin(0.01));
+    CHECK(viewOf(removed, whole["added"].get<int>())["box"].is_array());
+    // Revolved: no view of its own, the face hatched on the parent.
+    const std::size_t before = removed["sheets"][0]["lines"].get<std::size_t>();
+    const json revolved = call(server, "add_section_view", {{"parent", 1}, {"cut", {{160.0, -5.0}, {160.0, 25.0}}}, {"revolved", true}});
+    const json shown = viewOf(revolved, revolved["added"].get<int>());
+    CHECK(shown["revolved"].get<bool>());
+    CHECK_FALSE(shown.contains("letter"));
+    CHECK(revolved["sheets"][0]["lines"].get<std::size_t>() > before + 4);  // its outline and hatching
+    CHECK(rpc(server, "tools/call", {{"name", "add_section_view"}, {"arguments", {{"parent", 1}, {"cut", {{10.0, -5.0}, {20.0, 5.0}, {10.0, 25.0}}}, {"revolved", true}}}})
+              .contains("error"));
+    const std::string drawing = tempFile("ctrl3d_removed_section.ctrl3ddrw");
+    call(server, "save_document", {{"path", drawing}});
+    call(server, "open_document", {{"path", drawing}});
+    const json again = call(server, "get_drawing", {});
+    CHECK(viewOf(again, revolved["added"].get<int>())["revolved"].get<bool>());
+    CHECK(viewOf(again, removed["added"].get<int>())["profileOnly"].get<bool>());
+    std::filesystem::remove(part);
+    std::filesystem::remove(drawing);
+}
+
 TEST_CASE("shapes are drawn by hand on the sheet and on views") {
     Server server;
     const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 10}, {100, 10, 0, 10}, {0, 10, 0, 0}}}});

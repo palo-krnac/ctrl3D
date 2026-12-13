@@ -1562,5 +1562,10 @@
  "Text (properties: $PRP:\"Name\"):": "Testo (proprietà: $PRP:\"Nome\"):",
  "Text on the sheet, in a frame if you like; properties linked in by $PRP": "Testo sul foglio, anche in cornice; proprietà con $PRP",
  "Text": "Testo",
- "Wide (visible edges)": "Grossa (spigoli in vista)"
+ "Wide (visible edges)": "Grossa (spigoli in vista)",
+ "Only the cut face (removed section)": "Solo la faccia tagliata (sezione estratta)",
+ "Section": "Sezione",
+ "Shows:": "Mostra:",
+ "The cut face turned onto the view (revolved section)": "La faccia tagliata ribaltata sulla vista (sezione ribaltata)",
+ "The section and what lies behind it": "La sezione e ciò che sta dietro"
 }

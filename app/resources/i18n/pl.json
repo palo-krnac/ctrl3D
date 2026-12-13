@@ -1562,5 +1562,10 @@
  "Text (properties: $PRP:\"Name\"):": "Tekst (właściwości: $PRP:\"Nazwa\"):",
  "Text on the sheet, in a frame if you like; properties linked in by $PRP": "Tekst na arkuszu, także w ramce; właściwości przez $PRP",
  "Text": "Tekst",
- "Wide (visible edges)": "Gruba (krawędzie widoczne)"
+ "Wide (visible edges)": "Gruba (krawędzie widoczne)",
+ "Only the cut face (removed section)": "Tylko powierzchnia przekroju (kład wyniesiony)",
+ "Section": "Przekrój",
+ "Shows:": "Pokazuje:",
+ "The cut face turned onto the view (revolved section)": "Powierzchnia przekroju obrócona na widok (kład miejscowy)",
+ "The section and what lies behind it": "Przekrój i to, co za nim"
 }
