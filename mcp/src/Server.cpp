@@ -2914,6 +2914,12 @@ struct Server::Impl {
             if (view.aligned) {
                 item["aligned"] = true;
             }
+            if (view.profileOnly) {
+                item["profileOnly"] = true;
+            }
+            if (view.revolved) {
+                item["revolved"] = true;
+            }
         }
         if (!view.letter.empty()) {
             item["letter"] = view.letter;
@@ -3800,13 +3806,18 @@ struct Server::Impl {
                 "cut, the steps across them are not drawn). 'half': a half section, cut from the first point to the "
                 "second (the axis) and turning there towards the arrows' tails, the other half seen whole. 'aligned' with "
                 "three points: an aligned section from the first point to the axis (the second) and on to the third at an "
-                "angle, the part along the second leg turned about the axis into line with the first. Undoable.",
+                "angle, the part along the second leg turned about the axis into line with the first. 'profile_only': a "
+                "removed section (ISO 128-44), the cut face alone without what lies behind it. 'revolved': that face turned "
+                "about the cutting line and drawn on the parent itself in narrow lines (no line, letters or view of its "
+                "own). Undoable.",
                 objectSchema({{"parent", {{"type", "integer"}}},
                               {"cut", {{"type", "array"}}},
                               {"paper", {{"type", "boolean"}}},
                               {"flip", {{"type", "boolean"}}},
                               {"half", {{"type", "boolean"}}},
                               {"aligned", {{"type", "boolean"}}},
+                              {"profile_only", {{"type", "boolean"}}},
+                              {"revolved", {{"type", "boolean"}}},
                               {"letter", {{"type", "string"}}},
                               {"position", {{"type", "array"}}}},
                              {"parent", "cut"}),
@@ -3845,8 +3856,14 @@ struct Server::Impl {
                     view.cut = {points.front(), points.back()};
                     view.jogs.assign(points.begin() + 1, points.end() - 1);
                     view.flip = args.value("flip", false);
-                    view.letter = args.value("letter", core::nextViewLetter(drawing));
-                    view.name = std::string(view.half ? "Half section " : view.aligned ? "Aligned section " : view.jogs.empty() ? "Section " : "Offset section ") +
+                    view.revolved = args.value("revolved", false);
+                    view.profileOnly = view.revolved || args.value("profile_only", false);
+                    if (view.revolved && (points.size() != 2 || view.half)) {
+                        throw ParamError("a revolved section's cut is one straight line: two points");
+                    }
+                    view.letter = view.revolved ? std::string() : args.value("letter", core::nextViewLetter(drawing));
+                    view.name = view.revolved ? std::string("Revolved section")
+                                : std::string(view.half ? "Half section " : view.aligned ? "Aligned section " : view.profileOnly ? "Removed section " : view.jogs.empty() ? "Section " : "Offset section ") +
                                 view.letter + "-" + view.letter;
                     placeOf(drawing, view, *sheet, args);
                     drawing.sheets[*sheet].views.push_back(view);

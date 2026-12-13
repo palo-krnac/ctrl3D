@@ -1562,5 +1562,10 @@
  "Text (properties: $PRP:\"Name\"):": "Texte (propriétés : $PRP:\"Nom\") :",
  "Text on the sheet, in a frame if you like; properties linked in by $PRP": "Texte sur la feuille, encadré si vous voulez ; propriétés par $PRP",
  "Text": "Texte",
- "Wide (visible edges)": "Forte (arêtes vues)"
+ "Wide (visible edges)": "Forte (arêtes vues)",
+ "Only the cut face (removed section)": "Seulement la face coupée (section sortie)",
+ "Section": "Coupe",
+ "Shows:": "Montre :",
+ "The cut face turned onto the view (revolved section)": "La face coupée rabattue sur la vue (section rabattue)",
+ "The section and what lies behind it": "La coupe et ce qui est derrière"
 }

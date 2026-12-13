@@ -178,6 +178,9 @@ struct DrawingView {
     // An aligned section: the line runs from the first point to the axis (the one jog) and on to
     // the second at an angle; the part along the second leg is turned into line with the first.
     bool aligned = false;
+    // A removed section (ISO 128-44): only the cut face, nothing behind it. A revolved one:
+    // that face turned about the cutting line and drawn on the parent in narrow lines.
+    bool profileOnly = false, revolved = false;
     // A detail: the circle on the parent it enlarges.
     Point2 detailCentre{};
     double detailRadius = 0.0;
