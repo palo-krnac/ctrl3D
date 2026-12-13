@@ -1631,5 +1631,18 @@
  "Origin Y:": "Początek Y:",
  "Read the file again (after it was changed), keeping where it is": "Wczytaj plik ponownie (po zmianie), zachowując położenie",
  "Rotation:": "Obrót:",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Tabliczka arkusza nie jest rysowana: zastępuje ją ten rysunek (firmowa tabliczka)"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Tabliczka arkusza nie jest rysowana: zastępuje ją ten rysunek (firmowa tabliczka)",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Wymiary, które straciły krawędzie (model się zmienił): %n – na pomarańczowo, Sprawdź rysunek je przywróci",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "Po zmianie modelu: wymiary, które straciły krawędzie, przywrócone na najbliższe",
+ "Check Drawing": "Sprawdź rysunek",
+ "Check Drawing...": "Sprawdź rysunek...",
+ "Every dimension of this sheet lies on its edges.": "Wszystkie wymiary tego arkusza leżą na swoich krawędziach.",
+ "Moves by": "Przesunięcie",
+ "Now": "Teraz",
+ "Put Back": "Przywróć",
+ "Put back dimensions": "Przywrócenie wymiarów",
+ "Put back": "Po przywróceniu",
+ "Remove dimensions": "Usunięcie wymiarów",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Te wymiary nie leżą już na krawędziach swojego widoku: model się zmienił. Przywróć je na najbliższe narożniki i okręgi lub usuń.",
+ "nothing near": "nic w pobliżu"
 }

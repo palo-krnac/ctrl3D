@@ -144,6 +144,8 @@ private:
     void saveDrawingTemplate();
     void editLayers();
     void insertUnderlay();
+    void checkDrawing();
+    QString annotationName(const ctrl3d::core::Annotation& annotation) const;
     QString sketchName(ctrl3d::core::SketchShape shape) const;
     void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.

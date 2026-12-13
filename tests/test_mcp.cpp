@@ -2686,6 +2686,53 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("dimensions lost when the model changes are found and put back") {
+    const std::string folder = tempFile("ctrl3d_check_drawing");
+    std::filesystem::create_directories(folder);
+    const std::string part = (std::filesystem::path(folder) / "bar.ctrl3d").string();
+    const std::string drawingFile = (std::filesystem::path(folder) / "bar.ctrl3ddrw").string();
+    const auto makeBar = [&](double length, double hole, double radius) {
+        Server server;
+        const json sketch = call(server, "add_sketch",
+                                 {{"plane", "Front"},
+                                  {"lines", json::array({json::array({0.0, 0.0, length, 0.0}), json::array({length, 0.0, length, 20.0}),
+                                                         json::array({length, 20.0, 0.0, 20.0}), json::array({0.0, 20.0, 0.0, 0.0})})},
+                                  {"circles", json::array({json::array({hole, 10.0, radius})})}});
+        call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 10.0}});
+        call(server, "save_document", {{"path", part}});
+        return call(server, "get_model", {})["exactKernel"].get<bool>();
+    };
+    if (!makeBar(200.0, 40.0, 5.0)) {
+        std::filesystem::remove_all(folder);
+        return;
+    }
+    {
+        Server server;
+        const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+        const int view = drawing["sheets"][0]["views"][0]["id"].get<int>();
+        call(server, "auto_dimension", {{"view", view}});
+        CHECK(call(server, "check_drawing", {})["lost"].empty());
+        call(server, "save_document", {{"path", drawingFile}});
+    }
+    makeBar(220.0, 50.0, 6.0);
+    Server server;
+    call(server, "open_document", {{"path", drawingFile}});
+    const json lost = call(server, "check_drawing", {})["lost"];
+    REQUIRE(lost.size() == 3);
+    for (const json& each : lost) {
+        CHECK(each["reattachable"] == true);
+    }
+    CHECK(lost[0]["text"] == "200");
+    CHECK(lost[0]["textAfter"] == "220");
+    CHECK(lost[2]["textAfter"] == "⌀12");
+    const json put = call(server, "reattach_annotations", {});
+    CHECK(put["reattached"].size() == 3);
+    CHECK(call(server, "check_drawing", {})["lost"].empty());
+    // Saved with what each point lies on; nothing left to put back.
+    CHECK(rpc(server, "tools/call", {{"name", "reattach_annotations"}, {"arguments", json::object()}})["result"]["isError"] == true);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("a DXF laid on a sheet stands in for the title block, is moved and reloaded") {
     Server server;
     call(server, "new_drawing", {});

@@ -1534,10 +1534,7 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                     }
                 }
             }
-            if (!found) {
-                picture.warnings.push_back("dimension " + std::to_string(annotation.id) +
-                                           ": the circle it was on is no longer in the view");
-            }
+            (void)found;  // one whose circle is gone is listed as lost (lostAnnotations)
         }
         const bool linear = annotation.kind == AnnotationKind::Horizontal || annotation.kind == AnnotationKind::Vertical ||
                             annotation.kind == AnnotationKind::Aligned;
