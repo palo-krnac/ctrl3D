@@ -299,6 +299,19 @@ void SetAppearanceCommand::undo(Document& document) {
     document.setAppearance(m_old);
 }
 
+bool SetPropertiesCommand::redo(Document& document) {
+    if (document.type() == DocumentType::Drawing) {
+        return false;
+    }
+    m_old = document.properties();
+    document.setProperties(m_properties);
+    return true;
+}
+
+void SetPropertiesCommand::undo(Document& document) {
+    document.setProperties(m_old);
+}
+
 bool SetDrawingCommand::redo(Document& document) {
     if (document.type() != DocumentType::Drawing) {
         return false;

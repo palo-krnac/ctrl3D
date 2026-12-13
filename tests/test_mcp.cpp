@@ -2685,6 +2685,40 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("a part's properties go into drawing notes and the title block") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 20.0}});
+    const json set = call(server, "set_properties", {{"properties", {{"Description", "Base plate"}, {"Part number", "INO-1001"}, {"Finish", "Zinc"}}}});
+    CHECK(set["properties"].size() == 3);
+    const json removed = call(server, "set_properties", {{"properties", {{"Finish", ""}}}});
+    CHECK(removed["properties"].size() == 2);
+    call(server, "set_properties", {{"properties", {{"Finish", "Zinc plated"}}}});
+    CHECK(call(server, "get_properties", {})["properties"]["Finish"] == "Zinc plated");
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_props.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    call(server, "new_drawing", {{"model", part}});
+    CHECK(rpc(server, "tools/call", {{"name", "set_properties"}, {"arguments", {{"properties", {{"A", "b"}}}}}})["result"]["isError"].get<bool>());
+    const json linked = call(server, "get_properties", {});
+    CHECK(linked["views"][0]["properties"]["Size"] == "100 \xC3\x97 60 \xC3\x97 20");
+    CHECK(linked["views"][0]["properties"]["Name"] == "ctrl3d_props");
+    call(server, "add_note", {{"view", 1}, {"text", "FINISH: $PRP:\"finish\""}, {"place", {60.0, 60.0}}, {"paper", true}});
+    const std::string dxf = tempFile("ctrl3d_props.dxf");
+    call(server, "export_drawing", {{"path", dxf}});
+    std::ifstream in(dxf);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("FINISH: Zinc plated") != std::string::npos);
+    CHECK(text.find("$PRP") == std::string::npos);
+    CHECK(text.find("Base plate") != std::string::npos);  // the title, from Description
+    CHECK(text.find("INO-1001") != std::string::npos);    // the drawing number, from Part number
+    in.close();  // Windows keeps an open file
+    std::filesystem::remove(part);
+    std::filesystem::remove(dxf);
+}
+
 TEST_CASE("fit tolerances with ISO 286 deviations and the fit table through the server") {
     Server server;
     const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},

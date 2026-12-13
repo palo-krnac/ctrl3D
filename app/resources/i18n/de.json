@@ -1472,5 +1472,15 @@
  "Limits of size": "Grenzmaße",
  "Lower dev.": "Unteres Abm.",
  "Shown as:": "Angezeigt als:",
- "Upper dev.": "Oberes Abm."
+ "Upper dev.": "Oberes Abm.",
+ "A drawing writes the properties of the part or assembly it shows: open that one and set them there.": "Eine Zeichnung schreibt die Eigenschaften des Teils oder der Baugruppe, die sie zeigt: Öffne diese und lege sie dort fest.",
+ "Add": "Hinzufügen",
+ "Drawings write a property where a note or a title block field has $PRP:\"Name\". Title or Description and Number or Part number fill an empty title and drawing number.": "Zeichnungen schreiben eine Eigenschaft dort, wo eine Notiz oder ein Schriftfeld $PRP:\"Name\" enthält. Title oder Description und Number oder Part number füllen eine leere Benennung und Zeichnungsnummer.",
+ "Insert model property...": "Modelleigenschaft einfügen...",
+ "P&roperties…": "&Eigenschaften…",
+ "Part number, description and other properties drawings can write": "Teilenummer, Beschreibung und weitere Eigenschaften für Zeichnungen",
+ "Properties": "Eigenschaften",
+ "Puts $PRP:\"Name\" in the text: the note writes the property's value and follows it": "Fügt $PRP:\"Name\" in den Text ein: die Notiz schreibt den Wert der Eigenschaft und folgt ihm",
+ "Sheet: %1": "Blatt: %1",
+ "Value": "Wert"
 }

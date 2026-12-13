@@ -351,6 +351,12 @@ std::string formatDeviation(double value, DrawingStandard standard);
 std::optional<std::array<std::string, 2>> dimensionStack(const Annotation& annotation, DrawingStandard standard);
 // The limit deviations of a dimension's fit when it is of one class and its size is known.
 std::optional<std::array<double, 2>> fitDeviations(const Annotation& annotation);
+// Text with properties linked in: each $PRP:"Key" (the key in any case) is replaced by that
+// property's value, or nothing when there is none.
+std::string expandProperties(const std::string& text, const std::map<std::string, std::string>& properties);
+// Whether a text links any property in.
+bool linksProperties(const std::string& text);
+
 // The two rays of an angle dimension, from where its lines meet towards the sector its place lies
 // in, and that point. nullopt when the lines are parallel.
 std::optional<std::array<Point2, 2>> angleRays(const Annotation& annotation, Point2* vertex = nullptr);

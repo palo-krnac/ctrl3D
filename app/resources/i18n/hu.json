@@ -1472,5 +1472,15 @@
  "Limits of size": "Határméretek",
  "Lower dev.": "Alsó elt.",
  "Shown as:": "Megjelenítés:",
- "Upper dev.": "Felső elt."
+ "Upper dev.": "Felső elt.",
+ "A drawing writes the properties of the part or assembly it shows: open that one and set them there.": "A rajz annak az alkatrésznek vagy összeállításnak a tulajdonságait írja, amelyet mutat: nyisd meg azt, és ott állítsd be őket.",
+ "Add": "Hozzáadás",
+ "Drawings write a property where a note or a title block field has $PRP:\"Name\". Title or Description and Number or Part number fill an empty title and drawing number.": "A rajzok ott írják ki a tulajdonságot, ahol egy megjegyzésben vagy szövegmezőben $PRP:\"Név\" áll. A Title vagy Description és a Number vagy Part number kitölti az üres címet és rajzszámot.",
+ "Insert model property...": "Modelltulajdonság beszúrása...",
+ "P&roperties…": "&Tulajdonságok…",
+ "Part number, description and other properties drawings can write": "Cikkszám, leírás és más tulajdonságok, amelyeket a rajzok kiírhatnak",
+ "Properties": "Tulajdonságok",
+ "Puts $PRP:\"Name\" in the text: the note writes the property's value and follows it": "$PRP:\"Név\" kerül a szövegbe: a megjegyzés kiírja a tulajdonság értékét és követi",
+ "Sheet: %1": "Lap: %1",
+ "Value": "Érték"
 }

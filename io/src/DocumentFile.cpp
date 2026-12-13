@@ -1021,6 +1021,9 @@ std::string toJson(const Document& document) {
         }
         root["appearance"] = std::move(look);
     }
+    if (!document.properties().empty()) {
+        root["properties"] = document.properties();
+    }
     if (!document.faceColors().empty()) {
         json colors = json::array();
         for (const auto& [face, color] : document.faceColors()) {
@@ -1208,6 +1211,15 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
             }
             appearance.wholeInSections = look.value("whole_in_sections", false);
             loaded.setAppearance(std::move(appearance));
+        }
+        if (root.contains("properties") && root.at("properties").is_object()) {
+            std::map<std::string, std::string> properties;
+            for (const auto& [key, value] : root.at("properties").items()) {
+                if (value.is_string()) {
+                    properties[key] = value.get<std::string>();
+                }
+            }
+            loaded.setProperties(std::move(properties));
         }
         if (root.contains("faceColors") && root.at("faceColors").is_array()) {
             std::map<int, std::uint32_t> colors;

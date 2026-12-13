@@ -159,6 +159,7 @@ struct PartsRow {
     int item = 0;
     std::string name, file, material;
     int quantity = 0;
+    std::map<std::string, std::string> properties;  // the part's own (part number, description...)
 };
 
 // Works out the views of a drawing from its models. Models and their projections are kept
@@ -195,6 +196,9 @@ public:
     // What the title block fills in by itself from a model: its material and mass (kg, 0 when
     // unknown).
     std::pair<std::string, double> modelMaterial(const std::string& source);
+    // What a model's drawing can link in by $PRP:"Key": its own properties and Name, File,
+    // Material, Mass and Size (its bounding box, the longest side first).
+    std::map<std::string, std::string> modelProperties(const std::string& source);
     // Forgets every model, to read them all again.
     void clear();
     // What a view shows, in its own plane (model mm); null when its model cannot be shown.
@@ -238,6 +242,7 @@ private:
         std::vector<std::array<core::Vec3d, 2>> trails;  // an exploded view's: each moved part's middle, from and to
         std::map<std::string, Shape> rowShapes;  // an assembly: the first component of each parts list row, placed
         std::map<core::ComponentId, Shape> components;  // an assembly: each top-level component, placed
+        std::map<std::string, std::string> properties;  // its document's own
     };
     // A section: the projection of what lies behind the cutting plane and the faces the cut makes.
     struct Cut {

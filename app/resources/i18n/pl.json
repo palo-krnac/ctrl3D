@@ -1472,5 +1472,15 @@
  "Limits of size": "Wymiary graniczne",
  "Lower dev.": "Odch. dolna",
  "Shown as:": "Pokaż jako:",
- "Upper dev.": "Odch. górna"
+ "Upper dev.": "Odch. górna",
+ "A drawing writes the properties of the part or assembly it shows: open that one and set them there.": "Rysunek pisze właściwości części lub złożenia, które pokazuje: otwórz je i ustaw je tam.",
+ "Add": "Dodaj",
+ "Drawings write a property where a note or a title block field has $PRP:\"Name\". Title or Description and Number or Part number fill an empty title and drawing number.": "Rysunki wpisują właściwość tam, gdzie notatka lub pole tabliczki zawiera $PRP:\"Nazwa\". Title lub Description oraz Number lub Part number wypełniają pusty tytuł i numer rysunku.",
+ "Insert model property...": "Wstaw właściwość modelu...",
+ "P&roperties…": "&Właściwości…",
+ "Part number, description and other properties drawings can write": "Numer części, opis i inne właściwości, które mogą pisać rysunki",
+ "Properties": "Właściwości",
+ "Puts $PRP:\"Name\" in the text: the note writes the property's value and follows it": "Wstawia $PRP:\"Nazwa\" do tekstu: notatka pisze wartość właściwości i za nią podąża",
+ "Sheet: %1": "Arkusz: %1",
+ "Value": "Wartość"
 }
