@@ -1595,5 +1595,22 @@
  "Template saved: %1": "Plantilla guardada: %1",
  "Template:": "Plantilla:",
  "The drawing template could not be read; the settings are used instead.": "No se pudo leer la plantilla de plano; se usan los ajustes.",
- "The open drawing's sheets, title block and settings as a template for new drawings": "Las hojas, el cajetín y los ajustes del plano abierto como plantilla para planos nuevos"
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Las hojas, el cajetín y los ajustes del plano abierto como plantilla para planos nuevos",
+ "Black": "Negro",
+ "By Layer": "Por capa",
+ "By its kind": "Según su tipo",
+ "By layer": "Por capa",
+ "Colour": "Color",
+ "Double-click a colour to change it.": "Haga doble clic en un color para cambiarlo.",
+ "LAYER%1": "CAPA%1",
+ "Layer": "Capa",
+ "Layer:": "Capa:",
+ "Layers": "Capas",
+ "Layers...": "Capas...",
+ "Line width": "Grosor de línea",
+ "Line width:": "Grosor de línea:",
+ "New Layer": "Nueva capa",
+ "Printed": "Se imprime",
+ "The drawing's layers: colour, line width, shown, printed; layers of your own": "Capas del dibujo: color, grosor, visibles, impresas; capas propias",
+ "The program's own layers and layers of your own (put annotations on them in their panel). A layer not printed shows on the screen only.": "Las capas del programa y capas propias (asigne anotaciones en su panel). Una capa no impresa solo se ve en pantalla."
 }

@@ -242,8 +242,8 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
     };
     painter.setRenderHint(QPainter::Antialiasing, true);
     // One pen of each kind, black and blue.
-    std::array<QPen, 6> pens, bluePens;
-    for (int k = 0; k < 6; ++k) {
+    std::array<QPen, 7> pens, bluePens;
+    for (int k = 0; k < 7; ++k) {
         pens[k] = penFor(static_cast<Item::Pen>(k));
         bluePens[k] = pens[k];
         bluePens[k].setColor(blue);
@@ -287,9 +287,21 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
             outside(item)) {
             continue;
         }
-        const int k = std::clamp(static_cast<int>(item.pen), 0, 5);
-        const QPen* pen = chosen != 0 && item.annotation == chosen ? &bluePens[k] : &pens[k];
-        if (pen != last) {
+        const int k = std::clamp(static_cast<int>(item.pen), 0, 6);
+        const bool picked = chosen != 0 && item.annotation == chosen;
+        const QPen* pen = picked ? &bluePens[k] : &pens[k];
+        if (!picked && (item.colour >= 0 || item.width > 0.0)) {
+            // Its own colour or width (or its layer's).
+            QPen own = pens[k];
+            if (item.colour >= 0) {
+                own.setColor(QColor((item.colour >> 16) & 0xFF, (item.colour >> 8) & 0xFF, item.colour & 0xFF));
+            }
+            if (item.width > 0.0) {
+                own.setWidthF(std::max(item.width * scale, 1.0));
+            }
+            painter.setPen(own);
+            last = nullptr;
+        } else if (pen != last) {
             painter.setPen(*pen);
             last = pen;
         }
@@ -360,7 +372,10 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
             (keep && !keep(item)) || outside(item)) {
             continue;
         }
-        painter.setPen(QPen(chosen != 0 && item.annotation == chosen ? blue : QColor(Qt::black), 1.0));
+        painter.setPen(QPen(chosen != 0 && item.annotation == chosen ? blue
+                            : item.colour >= 0 ? QColor((item.colour >> 16) & 0xFF, (item.colour >> 8) & 0xFF, item.colour & 0xFF)
+                                               : QColor(Qt::black),
+                            1.0));
         const double pixels = std::max(item.height * scale, 1.0);
         QFont sized = font;
         sized.setPixelSize(std::max(1, static_cast<int>(std::lround(pixels / 0.72))));

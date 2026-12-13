@@ -1595,5 +1595,22 @@
  "Template saved: %1": "Šablona uložena: %1",
  "Template:": "Šablona:",
  "The drawing template could not be read; the settings are used instead.": "Šablonu výkresu se nepodařilo přečíst; použijí se nastavení.",
- "The open drawing's sheets, title block and settings as a template for new drawings": "Listy, razítko a nastavení otevřeného výkresu jako šablona pro nové výkresy"
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Listy, razítko a nastavení otevřeného výkresu jako šablona pro nové výkresy",
+ "Black": "Černá",
+ "By Layer": "Podle hladiny",
+ "By its kind": "Podle druhu",
+ "By layer": "Podle hladiny",
+ "Colour": "Barva",
+ "Double-click a colour to change it.": "Barvu změníte dvojklikem.",
+ "LAYER%1": "HLADINA%1",
+ "Layer": "Hladina",
+ "Layer:": "Hladina:",
+ "Layers": "Hladiny",
+ "Layers...": "Hladiny...",
+ "Line width": "Tloušťka čáry",
+ "Line width:": "Tloušťka čáry:",
+ "New Layer": "Nová hladina",
+ "Printed": "Tiskne se",
+ "The drawing's layers: colour, line width, shown, printed; layers of your own": "Hladiny výkresu: barva, tloušťka čáry, zobrazení, tisk; vlastní hladiny",
+ "The program's own layers and layers of your own (put annotations on them in their panel). A layer not printed shows on the screen only.": "Hladiny programu a vlastní hladiny (poznámky na ně dáte v jejich panelu). Netištěná hladina je jen na obrazovce."
 }
