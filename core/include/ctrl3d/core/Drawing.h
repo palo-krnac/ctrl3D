@@ -98,6 +98,14 @@ enum class ViewKind { Model, Section, Detail, Flat, Auxiliary };
 const char* toString(ViewKind kind);
 std::optional<ViewKind> viewKindFrom(const std::string& name);
 
+// A broken-out section (ISO 128-44, partial section): what lies inside a closed outline drawn on
+// a view (in its plane) is cut away from the front down to 'depth' mm behind the model's nearest
+// point, the cut faces hatched, the outline drawn thin where it crosses the part.
+struct BrokenOut {
+    std::vector<Point2> outline;
+    double depth = 10.0;
+};
+
 struct DrawingView {
     ViewId id = 0;
     std::string name;
@@ -118,6 +126,7 @@ struct DrawingView {
     bool tangentLines = true;   // edges between faces that meet smoothly, thin
     bool centreMarks = true;    // a cross of centre lines on every whole circle
     bool centreLines = true;    // the axes of holes and shafts seen from their side
+    std::vector<BrokenOut> brokenOuts;  // partial sections of a model view
     std::string label;          // written under the view; empty: none
     ViewKind kind = ViewKind::Model;
     // A section: the cutting line in the parent's plane, looked at the way its arrows point (to

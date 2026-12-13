@@ -2809,3 +2809,31 @@ TEST_CASE("chamfer dimensions through the server") {
                                                     {"place", {40, 75}}}}})
               .contains("error"));
 }
+
+TEST_CASE("broken-out sections through the server") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                                                   {"circles", {{50, 30, 8}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 20.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_broken_out.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    const json& front = drawing["sheets"][0]["views"][0];
+    REQUIRE(front["orientation"] == "front");
+    const std::size_t lines = drawing["sheets"][0]["lines"].get<std::size_t>();
+    // Cut open round the hole down past its middle: its walls show, the cut is hatched.
+    const json cut = call(server, "add_broken_out", {{"view", front["id"]}, {"outline", {{20, -5}, {80, -5}, {80, 25}, {20, 25}}},
+                                                     {"depth", 35.0}});
+    CHECK(cut["added"] == 1);
+    CHECK(cut["sheets"][0]["views"][0]["brokenOuts"] == 1);
+    CHECK(cut["sheets"][0]["lines"].get<std::size_t>() > lines + 10);
+    CHECK(cut["sheets"][0]["warnings"].empty());
+    CHECK(rpc(server, "tools/call", {{"name", "add_broken_out"}, {"arguments", {{"view", front["id"]}, {"outline", {{0, 0}, {1, 1}}}, {"depth", 5.0}}}})
+              .contains("error"));
+    const json removed = call(server, "remove_broken_out", {{"view", front["id"]}});
+    CHECK(removed["sheets"][0]["views"][0]["brokenOuts"] == 0);
+    CHECK(removed["sheets"][0]["lines"].get<std::size_t>() == lines);
+}

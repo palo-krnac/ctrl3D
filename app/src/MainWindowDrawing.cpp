@@ -341,6 +341,28 @@ void MainWindow::connectDrawingWidget() {
             commitDrawing(std::move(drawing), tr("Break view"));
         }
     });
+    connect(m_drawingWidget, &DrawingWidget::brokenOutRequested, this, [this](ViewId id, std::vector<ctrl3d::core::Point2> outline) {
+        Drawing drawing = m_document.drawing();
+        DrawingView* view = drawing.findView(id);
+        if (view == nullptr) {
+            return;
+        }
+        if (view->kind != ctrl3d::core::ViewKind::Model && view->kind != ctrl3d::core::ViewKind::Auxiliary) {
+            statusBar()->showMessage(tr("A broken-out section goes on a model view, not a section or a detail."), 5000);
+            return;
+        }
+        bool ok = false;
+        const double depth = QInputDialog::getDouble(this, tr("Broken-out Section"),
+                                                     tr("Depth from the front of the model (mm):"), m_lastBrokenOutDepth, 0.01,
+                                                     100000.0, 2, &ok);
+        if (!ok) {
+            return;
+        }
+        m_lastBrokenOutDepth = depth;
+        view->brokenOuts.push_back({std::move(outline), depth});
+        m_drawingView = id;
+        commitDrawing(std::move(drawing), tr("Broken-out section"));
+    });
     connect(m_drawingWidget, &DrawingWidget::detailRequested, this,
             [this](ViewId parent, ctrl3d::core::Point2 centre, double radius) {
                 DrawingView view;
@@ -529,7 +551,7 @@ void MainWindow::connectDrawingWidget() {
                                 m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
                                 m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
                                 m_drawingWeldAction, m_drawingRevisionMarkAction, m_drawingHoleCalloutAction,
-                                m_drawingChamferAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
+                                m_drawingChamferAction, m_drawingBrokenOutAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -616,6 +638,10 @@ void MainWindow::buildDrawingTab() {
                                                tr("A section along two legs at an angle through an axis, the second turned "
                                                   "into line with the first: holes round a flange in one cut"));
     m_drawingAlignedSectionAction->setCheckable(true);
+    m_drawingBrokenOutAction = makeAction("drawing-broken-out", "broken-out-section", tr("Broken-out Section"),
+                                          tr("Cut a view open inside an outline you draw, down to a depth, to show "
+                                             "what is inside (ISO 128-44)"));
+    m_drawingBrokenOutAction->setCheckable(true);
     m_drawingDetailAction = makeAction("drawing-detail-view", "detail-view", tr("Detail View"),
                                        tr("What lies in a circle drawn on a view, larger"));
     m_drawingDetailAction->setCheckable(true);
@@ -627,7 +653,7 @@ void MainWindow::buildDrawingTab() {
     m_drawingBreakAction->setCheckable(true);
     // The kinds of view made from another one under one button.
     group(m_drawingSectionAction, {m_drawingOffsetSectionAction, m_drawingHalfSectionAction, m_drawingAlignedSectionAction,
-                                   m_drawingDetailAction,
+                                   m_drawingBrokenOutAction, m_drawingDetailAction,
                                    m_drawingAuxiliaryAction, m_drawingBreakAction});
     QAction* flatView = makeAction("drawing-flat-view", "flat-pattern", tr("Flat Pattern"),
                                    tr("The flat sheet of a sheet-metal part with its bend lines and a table of the bends"));
@@ -756,6 +782,7 @@ void MainWindow::buildDrawingTab() {
         {m_drawingRevisionMarkAction, DrawingWidget::Tool::RevisionMark},
         {m_drawingHoleCalloutAction, DrawingWidget::Tool::HoleCallout},
         {m_drawingChamferAction, DrawingWidget::Tool::Chamfer},
+        {m_drawingBrokenOutAction, DrawingWidget::Tool::BrokenOut},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
@@ -829,7 +856,7 @@ void MainWindow::buildDrawingTab() {
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
                         m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
-                        m_drawingHoleCalloutAction, m_drawingChamferAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingHoleCalloutAction, m_drawingChamferAction, m_drawingBrokenOutAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
@@ -1601,6 +1628,18 @@ void MainWindow::drawingProperties() {
         connect(axes, &QCheckBox::toggled, this, [edit, later](bool on) {
             later(edit([on](DrawingView& each) { each.centreLines = on; }), tr("Centre lines"));
         });
+        if (!view->brokenOuts.empty()) {
+            auto* broken = new QPushButton(tr("Remove Broken-out Section (%1)").arg(view->brokenOuts.size()), parent);
+            m_properties->addRow(broken);
+            connect(broken, &QPushButton::clicked, this, [edit, later] {
+                later(edit([](DrawingView& each) {
+                          if (!each.brokenOuts.empty()) {
+                              each.brokenOuts.pop_back();
+                          }
+                      }),
+                      tr("Remove broken-out section"));
+            });
+        }
         auto* remove = new QPushButton(Icons::get("trash"), tr("Delete View"), parent);
         m_properties->addRow(remove);
         connect(remove, &QPushButton::clicked, this, [this, id] {

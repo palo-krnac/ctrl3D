@@ -442,6 +442,8 @@ private:
     QAction* m_drawingRevisionMarkAction = nullptr;
     QAction* m_drawingHoleCalloutAction = nullptr;
     QAction* m_drawingChamferAction = nullptr;
+    QAction* m_drawingBrokenOutAction = nullptr;
+    double m_lastBrokenOutDepth = 10.0;
     QAction* m_drawingDatumAction = nullptr;
     QAction* m_drawingBalloonAction = nullptr;
     QString m_lastSurface = QStringLiteral("Ra 3,2");

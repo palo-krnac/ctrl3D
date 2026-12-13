@@ -918,6 +918,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                     for (auto& piece : pieces) {
                         ProjectedEdge cut;
                         cut.kind = edge.kind;
+                        cut.thin = edge.thin;
                         cut.points = std::move(piece);
                         shown.edges.push_back(std::move(cut));
                     }
@@ -942,8 +943,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 continue;
             }
             Item item;
-            item.pen = hidden ? Pen::Hidden : smooth ? Pen::Thin : Pen::Visible;
-            item.layer = hidden ? "HIDDEN" : smooth ? "TANGENT" : "VISIBLE";
+            item.pen = hidden ? Pen::Hidden : smooth || edge.thin ? Pen::Thin : Pen::Visible;
+            item.layer = hidden ? "HIDDEN" : smooth ? "TANGENT" : edge.thin ? "HATCH" : "VISIBLE";
             item.view = view.id;
             if (edge.round) {
                 const bool whole = edge.to - edge.from > 2.0 * kPi - 1e-9;
@@ -994,6 +995,19 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         };
         const bool asme = sheet.standard == core::DrawingStandard::ASME;
         double below = hh;  // how far under the middle the view's own things reach
+        if (!view.brokenOuts.empty() && (view.kind == core::ViewKind::Model || view.kind == core::ViewKind::Auxiliary)) {
+            // The faces a broken-out section cut, hatched as a section's.
+            if (const Cut* cut = brokenOutOf(source, drawing.viewOrientation(view), view.brokenOuts)) {
+                for (std::size_t k = 0; k < cut->faces.size(); ++k) {
+                    const double angle = (k % 2 == 0 ? 45.0 : 135.0) * kPi / 180.0;
+                    const double spacing = (k % 4 < 2 ? 2.5 : 3.5) / scale;
+                    for (const auto& segment : hatch(cut->faces[k], angle, spacing)) {
+                        add(line(place(segment[0])[0], place(segment[0])[1], place(segment[1])[0], place(segment[1])[1], Pen::Thin),
+                            "HATCH");
+                    }
+                }
+            }
+        }
         if (view.kind == core::ViewKind::Section) {
             // The cut faces hatched (ISO 128-50): thin lines at 45 degrees, the next part of an
             // assembly the other way and wider apart.
@@ -2403,6 +2417,91 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
     return &at->second;
 }
 
+const DrawingBuilder::Cut* DrawingBuilder::brokenOutOf(const std::string& source, const core::ViewOrientation& orientation,
+                                                        const std::vector<core::BrokenOut>& cuts) {
+    const Model& found = model(source);
+    if (found.shape.isNull() || cuts.empty()) {
+        return nullptr;
+    }
+    std::string key = keyOf(source, orientation) + "|broken";
+    for (const core::BrokenOut& cut : cuts) {
+        key += "|" + std::to_string(cut.depth);
+        for (const core::Point2& p : cut.outline) {
+            key += ":" + std::to_string(p.x) + "," + std::to_string(p.y);
+        }
+    }
+    auto at = m_cuts.find(key);
+    if (at == m_cuts.end()) {
+        Cut made;
+        const double extent = std::max(m_kernel.extent(found.shape), 1.0);
+        const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
+        // Screws and pins of an assembly stay whole, as in sections.
+        const bool apart = !found.whole.empty();
+        Shape rest = apart ? found.cutShape : found.shape;
+        for (const core::BrokenOut& cut : cuts) {
+            std::vector<std::array<double, 2>> outline;
+            for (const core::Point2& p : cut.outline) {
+                outline.push_back({p.x, p.y});
+            }
+            if (rest.isNull() || outline.size() < 3) {
+                continue;
+            }
+            const auto done = m_kernel.brokenOutCut(rest, outline, cut.depth, orientation.eye, orientation.right, tolerance);
+            if (!done) {
+                continue;
+            }
+            for (std::size_t k = 0; k < done->faces.size(); ++k) {
+                if (made.faces.size() <= k) {
+                    made.faces.resize(k + 1);
+                }
+                for (const auto& loop : done->faces[k]) {
+                    made.faces[k].push_back(loop);
+                }
+            }
+            rest = done->rest;
+        }
+        std::vector<Shape> shown;
+        if (!rest.isNull()) {
+            shown.push_back(rest);
+        }
+        for (const Shape& part : found.whole) {
+            shown.push_back(part);
+        }
+        if (!shown.empty()) {
+            made.view = m_kernel.projectEdges(shown.size() == 1 ? shown.front() : m_kernel.compound(shown), orientation.eye,
+                                              orientation.right, true, true, tolerance);
+        }
+        // The walls of the cut-out, seen edge on along its outline, are its boundary: thin.
+        const double near = std::max(tolerance * 5.0, 1e-3);
+        const auto onOutline = [&](const std::array<double, 2>& p) {
+            for (const core::BrokenOut& cut : cuts) {
+                const auto& o = cut.outline;
+                for (std::size_t i = 0; i < o.size(); ++i) {
+                    const core::Point2& a = o[i];
+                    const core::Point2& b = o[(i + 1) % o.size()];
+                    const double ex = b.x - a.x, ey = b.y - a.y, ll = ex * ex + ey * ey;
+                    const double t = ll < 1e-18 ? 0.0 : std::clamp(((p[0] - a.x) * ex + (p[1] - a.y) * ey) / ll, 0.0, 1.0);
+                    if (std::hypot(p[0] - a.x - t * ex, p[1] - a.y - t * ey) < near) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        for (ProjectedEdge& edge : made.view.edges) {
+            if (!edge.points.empty() && std::all_of(edge.points.begin(), edge.points.end(), onOutline)) {
+                edge.thin = true;
+            }
+        }
+        // Hidden edges of what was cut away are gone; the boundary's hidden ones are not drawn.
+        std::erase_if(made.view.edges, [](const ProjectedEdge& edge) {
+            return edge.thin && edge.kind != ProjectedEdge::Kind::Visible;
+        });
+        at = m_cuts.emplace(key, std::move(made)).first;
+    }
+    return &at->second;
+}
+
 const DrawingBuilder::Flat* DrawingBuilder::flatOf(const std::string& source) {
     const Model& found = model(source);
     if (!found.part) {
@@ -2512,6 +2611,12 @@ const ProjectedView* DrawingBuilder::seenOf(const core::Drawing& drawing, const 
             return detailOf(source, drawing.viewOrientation(view), view.detailCentre, view.detailRadius);
         case core::ViewKind::Model:
         case core::ViewKind::Auxiliary:
+            if (!view.brokenOuts.empty()) {
+                const Cut* cut = brokenOutOf(source, drawing.viewOrientation(view), view.brokenOuts);
+                if (cut != nullptr && !cut->view.edges.empty()) {
+                    return &cut->view;
+                }
+            }
             break;
     }
     return projection(source, drawing.viewOrientation(view));

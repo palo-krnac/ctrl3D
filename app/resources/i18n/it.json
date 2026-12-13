@@ -1397,5 +1397,17 @@
  "Chamfer Dimension": "Quota smusso",
  "Click where the chamfer's value goes.": "Fai clic dove va il valore dello smusso.",
  "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Scegli lo spigolo dello smusso, poi quello che taglia, poi dove va il valore. Esc termina.",
- "Pick the edge the chamfer cuts (an axis or a face's edge).": "Scegli lo spigolo che lo smusso taglia (un asse o lo spigolo di una faccia)."
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Scegli lo spigolo che lo smusso taglia (un asse o lo spigolo di una faccia).",
+ "A broken-out section goes on a model view, not a section or a detail.": "Una sezione parziale va su una vista del modello, non su una sezione o un dettaglio.",
+ "An outline takes three corners or more.": "Un contorno richiede tre angoli o più.",
+ "Broken-out Section": "Sezione parziale",
+ "Broken-out section": "Sezione parziale",
+ "Click on a view to start the outline.": "Fai clic su una vista per iniziare il contorno.",
+ "Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.": "Fai clic sugli angoli dell'area da aprire su una vista; il primo angolo, il clic destro o Invio la chiudono. Esc termina.",
+ "Click the next corner of the outline.": "Fai clic sull'angolo successivo del contorno.",
+ "Click the next corner; the first one, right-click or Enter closes the outline.": "Fai clic sull'angolo successivo; il primo, il clic destro o Invio chiudono il contorno.",
+ "Cut a view open inside an outline you draw, down to a depth, to show what is inside (ISO 128-44)": "Apre una vista dentro un contorno disegnato fino a una profondità per mostrarne l'interno (ISO 128-44)",
+ "Depth from the front of the model (mm):": "Profondità dal fronte del modello (mm):",
+ "Remove Broken-out Section (%1)": "Rimuovi sezione parziale (%1)",
+ "Remove broken-out section": "Rimuovi sezione parziale"
 }

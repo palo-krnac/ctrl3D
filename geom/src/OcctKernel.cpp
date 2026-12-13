@@ -1828,6 +1828,71 @@ public:
         }
     }
 
+    std::optional<SectionCut> brokenOutCut(const Shape& shape, const std::vector<std::array<double, 2>>& outline, double depth,
+                                           const std::array<double, 3>& eye, const std::array<double, 3>& right,
+                                           double tolerance) override {
+        if (shape.isNull() || outline.size() < 3) {
+            return std::nullopt;
+        }
+        try {
+            const TopoDS_Shape occ = unwrap(shape);
+            const gp_Dir normal(eye[0], eye[1], eye[2]);
+            const gp_Dir across(right[0], right[1], right[2]);
+            const gp_Dir up = normal.Crossed(across);
+            Bnd_Box box;
+            BRepBndLib::Add(occ, box);
+            if (box.IsVoid()) {
+                return std::nullopt;
+            }
+            // The front: the nearest corner of the box along the eye.
+            double front = -1e300, back = 1e300;
+            double x0, y0, z0, x1, y1, z1;
+            box.Get(x0, y0, z0, x1, y1, z1);
+            for (int i = 0; i < 8; ++i) {
+                const gp_Pnt c(i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0);
+                const double along = gp_Vec(c.XYZ()).Dot(gp_Vec(normal));
+                front = std::max(front, along);
+                back = std::min(back, along);
+            }
+            const double at = front - std::max(depth, 1e-3);
+            const auto point = [&](const std::array<double, 2>& p, double level) {
+                return gp_Pnt(gp_XYZ(across.XYZ() * p[0] + up.XYZ() * p[1] + normal.XYZ() * level));
+            };
+            BRepBuilderAPI_MakePolygon polygon;
+            for (const auto& p : outline) {
+                polygon.Add(point(p, at));
+            }
+            polygon.Close();
+            if (!polygon.IsDone()) {
+                return std::nullopt;
+            }
+            BRepBuilderAPI_MakeFace bottom(polygon.Wire(), true);
+            if (!bottom.IsDone()) {
+                return std::nullopt;
+            }
+            const double reach = front - at + 10.0 + (front - back);
+            const TopoDS_Shape prism = BRepPrimAPI_MakePrism(bottom.Face(), gp_Vec(normal) * reach).Shape();
+            BRepAlgoAPI_Cut rest(occ, prism);
+            if (!rest.IsDone()) {
+                return std::nullopt;
+            }
+            SectionCut out;
+            out.rest = wrap(rest.Shape());
+            const auto flat = [&](const gp_Pnt& p) {
+                return std::array<double, 2>{gp_Vec(p.XYZ()).Dot(gp_Vec(across)), gp_Vec(p.XYZ()).Dot(gp_Vec(up))};
+            };
+            const double step = std::max(tolerance, 1e-3);
+            for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
+                std::vector<std::vector<std::array<double, 2>>> loops;
+                cutLoops(solids.Current(), bottom.Face(), flat, step, loops);
+                out.faces.push_back(std::move(loops));
+            }
+            return out;
+        } catch (const Standard_Failure&) {
+            return std::nullopt;
+        }
+    }
+
     HoleProbe holeAlong(const Shape& shape, const std::array<double, 3>& point,
                         const std::array<double, 3>& direction) override {
         HoleProbe probe;
