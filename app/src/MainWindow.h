@@ -137,6 +137,7 @@ private:
     // The hatching of a view's cut faces, part by part.
     void editHatching(ctrl3d::core::ViewId view);
     void editExplode(ctrl3d::core::ViewId view);
+    void editProperties();
     void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.
     QString modelFileForDrawing();

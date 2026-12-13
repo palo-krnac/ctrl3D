@@ -801,6 +801,52 @@ struct Server::Impl {
                 return documentJson();
             });
 
+        add("set_properties",
+            "Sets custom properties of the open part or assembly (part number, description, supplier, finish...): "
+            "'properties' is an object of texts; an empty text removes one; 'replace' drops all the others first. "
+            "Drawings write them where a note or a title block field has $PRP:\"Key\"; Title or Description and "
+            "Number or Part number fill an empty title and drawing number. Undoable.",
+            objectSchema({{"properties", {{"type", "object"}}}, {"replace", {{"type", "boolean"}}}}, {"properties"}),
+            [this](const json& args) {
+                if (document.type() == core::DocumentType::Drawing) {
+                    throw ToolError("a drawing has no properties of its own; open its part or assembly");
+                }
+                if (!args["properties"].is_object()) {
+                    throw ParamError("'properties' is an object of texts");
+                }
+                std::map<std::string, std::string> properties =
+                    args.value("replace", false) ? std::map<std::string, std::string>{} : document.properties();
+                for (const auto& [key, value] : args["properties"].items()) {
+                    if (!value.is_string()) {
+                        throw ParamError("property '" + key + "' must be a text");
+                    }
+                    if (key.find('"') != std::string::npos) {
+                        throw ParamError("a property's name cannot have a \" in it");
+                    }
+                    properties[key] = value.get<std::string>();
+                }
+                history.execute(document, std::make_unique<core::SetPropertiesCommand>(std::move(properties)));
+                json result = documentJson();
+                result["properties"] = document.properties();
+                return result;
+            });
+        add("get_properties",
+            "The custom properties of the open part or assembly; for a drawing, what each view's model can link in "
+            "($PRP:\"Key\"): its own and Name, File, Material, Mass and Size.",
+            objectSchema({}, {}), [this](const json&) {
+                if (document.type() != core::DocumentType::Drawing) {
+                    return json{{"properties", document.properties()}};
+                }
+                json views = json::array();
+                const core::Drawing& drawing = document.drawing();
+                for (const core::Sheet& sheet : drawing.sheets) {
+                    for (const core::DrawingView& view : sheet.views) {
+                        views.push_back({{"view", view.id}, {"properties", drawingBuilder.modelProperties(drawing.viewSource(view))}});
+                    }
+                }
+                return json{{"views", views}};
+            });
+
         add("rename_feature", "Renames a feature. Undoable.",
             objectSchema({{"id", {{"type", "integer"}}}, {"name", {{"type", "string"}}}},
                          {"id", "name"}),

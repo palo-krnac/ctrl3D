@@ -251,6 +251,20 @@ private:
     Appearance m_old;
 };
 
+// The custom properties of a part or an assembly, all at once.
+class SetPropertiesCommand final : public Command {
+public:
+    explicit SetPropertiesCommand(std::map<std::string, std::string> properties) : m_properties(std::move(properties)) {}
+
+    std::string name() const override { return "Set properties"; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    std::map<std::string, std::string> m_properties;
+    std::map<std::string, std::string> m_old;
+};
+
 // Any change of a drawing's sheets and views: the drawing as it is to be, with a name for the
 // Undo menu ("Add view", "Move view", ...).
 class SetDrawingCommand final : public Command {

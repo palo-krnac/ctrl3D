@@ -1472,5 +1472,15 @@
  "Limits of size": "Medidas límite",
  "Lower dev.": "Dif. inferior",
  "Shown as:": "Mostrar como:",
- "Upper dev.": "Dif. superior"
+ "Upper dev.": "Dif. superior",
+ "A drawing writes the properties of the part or assembly it shows: open that one and set them there.": "Un plano escribe las propiedades de la pieza o el ensamblaje que muestra: ábrelo y defínelas allí.",
+ "Add": "Añadir",
+ "Drawings write a property where a note or a title block field has $PRP:\"Name\". Title or Description and Number or Part number fill an empty title and drawing number.": "Los planos escriben una propiedad donde una nota o un campo del cajetín tiene $PRP:\"Nombre\". Title o Description y Number o Part number rellenan un título y un número de plano vacíos.",
+ "Insert model property...": "Insertar propiedad del modelo...",
+ "P&roperties…": "P&ropiedades…",
+ "Part number, description and other properties drawings can write": "Número de pieza, descripción y otras propiedades que pueden escribir los planos",
+ "Properties": "Propiedades",
+ "Puts $PRP:\"Name\" in the text: the note writes the property's value and follows it": "Pone $PRP:\"Nombre\" en el texto: la nota escribe el valor de la propiedad y lo sigue",
+ "Sheet: %1": "Hoja: %1",
+ "Value": "Valor"
 }

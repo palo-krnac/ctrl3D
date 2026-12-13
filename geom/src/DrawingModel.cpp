@@ -367,6 +367,7 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 made.whole = std::move(solids.whole);
                 made.threads = std::move(solids.threads);
                 made.components = solids.components;
+                made.properties = document.properties();
                 for (const core::Component& component : document.components()) {
                     const auto shape = solids.components.find(component.id);
                     if (shape != solids.components.end() && made.rowShapes.find(component.path) == made.rowShapes.end()) {
@@ -396,6 +397,7 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                             if (const core::Material* material = core::findMaterial(part.appearance().material)) {
                                 added.material = material->name;
                             }
+                            added.properties = part.properties();
                         }
                     }
                     made.parts.push_back(std::move(added));
@@ -420,7 +422,9 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 const std::u8string stem = path.stem().u8string();
                 self.name = std::string(stem.begin(), stem.end());
                 self.material = made.material;
+                self.properties = document.properties();
                 made.parts.push_back(self);
+                made.properties = document.properties();
                 const double density = core::densityOf(document.appearance());
                 if (density > 0.0 && !made.shape.isNull()) {
                     made.massKg = m_kernel.volume(made.shape) * density * 1e-9;
@@ -901,6 +905,35 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
 std::pair<std::string, double> DrawingBuilder::modelMaterial(const std::string& source) {
     const Model& found = model(source);
     return {found.material, found.massKg};
+}
+
+std::map<std::string, std::string> DrawingBuilder::modelProperties(const std::string& source) {
+    const Model& found = model(source);
+    std::map<std::string, std::string> all;
+    const std::string path = source.substr(0, source.find("#explode:"));
+    const std::filesystem::path file(std::u8string(path.begin(), path.end()));
+    const std::u8string stem = file.stem().u8string(), name = file.filename().u8string();
+    all["Name"] = std::string(stem.begin(), stem.end());
+    all["File"] = std::string(name.begin(), name.end());
+    if (!found.material.empty()) {
+        all["Material"] = found.material;
+    }
+    if (found.massKg > 0.0) {
+        all["Mass"] = massText(found.massKg);
+    }
+    if (const auto box = found.shape.isNull() ? std::nullopt : m_kernel.boundingBox(found.shape)) {
+        std::array<double, 3> sides{(*box)[3] - (*box)[0], (*box)[4] - (*box)[1], (*box)[5] - (*box)[2]};
+        std::sort(sides.begin(), sides.end(), std::greater<>());
+        std::string size;
+        for (const double side : sides) {
+            size += (size.empty() ? "" : " \xC3\x97 ") + core::formatValue(side, -1, core::DrawingStandard::ISO);
+        }
+        all["Size"] = size;
+    }
+    for (const auto& [key, value] : found.properties) {
+        all[key] = value;
+    }
+    return all;
 }
 
 std::optional<std::array<double, 2>> DrawingBuilder::modelSize(const std::string& source,
@@ -1756,14 +1789,45 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         }
     }
 
-    drawAnnotations(picture, sheet, projections);
+    // Notes linking properties in: those of the model of their view (the first view's for a
+    // note on the sheet), then the title block's.
+    std::map<std::string, std::string> sheetFields = sheet.titleBlock.fields;
+    sheetFields["scale"] = core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator);
+    sheetFields["sheet"] = std::to_string(sheetIndex + 1) + "/" + std::to_string(drawing.sheets.size());
+    sheetFields["format"] = sheet.format == core::SheetFormat::Custom ? std::string("-") : core::toString(sheet.format);
+    const auto linked = [&](core::ViewId viewId) {
+        std::map<std::string, std::string> all = sheetFields;
+        const core::DrawingView* view = drawing.findView(viewId);
+        if (view == nullptr && !sheet.views.empty()) {
+            view = &sheet.views.front();
+        }
+        if (view != nullptr) {
+            for (const auto& [key, value] : modelProperties(drawing.viewSource(*view))) {
+                all[key] = value;
+            }
+        }
+        return all;
+    };
+    if (std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [](const core::Annotation& a) { return core::linksProperties(a.text); })) {
+        core::Sheet written = sheet;
+        for (core::Annotation& annotation : written.annotations) {
+            if (core::linksProperties(annotation.text)) {
+                annotation.text = core::expandProperties(annotation.text, linked(annotation.view));
+            }
+        }
+        drawAnnotations(picture, written, projections);
+    } else {
+        drawAnnotations(picture, sheet, projections);
+    }
 
     // The title block (ISO 7200): 180 mm wide in the lower right corner of the frame.
     {
         const auto& defaults = titleBlockCaptions();
 
         std::map<std::string, std::string> fields = sheet.titleBlock.fields;
-        // Material and mass from the model of the first view, when not given.
+        // Material and mass from the model of the first view, when not given; the title and the
+        // number from its properties (Title or Description, Number or Part number); properties
+        // linked in by $PRP:"Key".
         if (!sheet.views.empty()) {
             const auto [material, kg] = modelMaterial(drawing.viewSource(sheet.views.front()));
             if (fields["material"].empty() && !material.empty()) {
@@ -1771,6 +1835,27 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             }
             if (fields["mass"].empty() && kg > 0.0) {
                 fields["mass"] = massText(kg);
+            }
+            const auto own = linked(sheet.views.front().id);
+            const auto first = [&](std::initializer_list<const char*> keys) {
+                for (const char* key : keys) {
+                    const std::string value = core::expandProperties(std::string("$PRP:\"") + key + "\"", own);
+                    if (!value.empty()) {
+                        return value;
+                    }
+                }
+                return std::string();
+            };
+            if (fields["title"].empty()) {
+                fields["title"] = first({"Title", "Description"});
+            }
+            if (fields["number"].empty()) {
+                fields["number"] = first({"Number", "Part number", "PartNumber", "Drawing number"});
+            }
+            for (auto& [key, value] : fields) {
+                if (core::linksProperties(value)) {
+                    value = core::expandProperties(value, own);
+                }
             }
         }
         fields["scale"] = core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator);
