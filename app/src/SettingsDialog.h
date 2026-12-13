@@ -93,6 +93,7 @@ private:
     QCheckBox* m_drawingIsometric = nullptr;
     QLineEdit* m_drawingCompany = nullptr;
     QLineEdit* m_dwgConverter = nullptr;
+    QComboBox* m_drawingTemplate = nullptr;
     QLineEdit* m_drawingAuthor = nullptr;
     QLineEdit* m_drawingTolerance = nullptr;
     QDoubleSpinBox* m_drawingThick = nullptr;

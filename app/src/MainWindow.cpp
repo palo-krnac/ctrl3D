@@ -1538,6 +1538,10 @@ void MainWindow::buildMenus() {
                                      tr("Part number, description and other properties drawings can write"));
     connect(properties, &QAction::triggered, this, &MainWindow::editProperties);
     file->addAction(properties);
+    QAction* asTemplate = makeAction("drawing-save-template", QString(), tr("Save as &Template…"),
+                                     tr("The open drawing's sheets, title block and settings as a template for new drawings"));
+    connect(asTemplate, &QAction::triggered, this, &MainWindow::saveDrawingTemplate);
+    file->addAction(asTemplate);
     file->addSeparator();
 
     QAction* importAction = makeAction("import-step", "file", tr("&Import STEP…"));

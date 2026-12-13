@@ -3524,14 +3524,28 @@ struct Server::Impl {
                                                    "isometric one are laid out at a standard scale that fits"}};
             properties["isometric"] = {{"type", "boolean"}, {"description", "with model: add the isometric view (default true)"}};
             properties["front"] = {{"type", "string"}, {"description", "with model: which orientation is the front view"}};
+            properties["template"] = {{"type", "string"}, {"description", "a drawing template (*.ctrl3ddrt) to start from"}};
             add("new_drawing",
                 "Discards the current document and starts a drawing: one sheet (A3 landscape, ISO, first angle by "
                 "default) with a frame, grid zones and a title block. Given 'model', lays out its standard views. Views "
                 "are added with add_drawing_view and add_projected_view, written with export_drawing (PDF, DXF, SVG) and "
-                "saved with save_document as *.ctrl3ddrw.",
+                "saved with save_document as *.ctrl3ddrw. 'template': a drawing template (*.ctrl3ddrt, made by "
+                "save_template) to start from; what else is given changes its first sheet.",
                 objectSchema(properties), [this](const json& args) {
                     Document made(DocumentType::Drawing, args.value("name", std::string("Drawing1")));
                     core::Drawing drawing;
+                    if (args.contains("template")) {
+                        // Its sheets, title block and settings as a template keeps them.
+                        Document templ;
+                        std::string error;
+                        if (!args["template"].is_string() || !io::load(args["template"].get<std::string>(), templ, error)) {
+                            throw ToolError("The template could not be read: " + error);
+                        }
+                        if (templ.type() != DocumentType::Drawing) {
+                            throw ToolError("the template is not a drawing");
+                        }
+                        drawing = core::fromTemplate(templ.drawing());
+                    }
                     applySheetArgs(drawing.sheets.front(), args);
                     if (args.contains("model")) {
                         if (!args["model"].is_string() || args["model"].get<std::string>().empty()) {
@@ -3558,6 +3572,29 @@ struct Server::Impl {
                     return drawingJson();
                 });
         }
+        add("save_template",
+            "Saves the open drawing as a template for new drawings (*.ctrl3ddrt): its sheets' paper, scale, standard, "
+            "lines, title block (layout, captions, the company, who draws, general tolerances), parts list and fit "
+            "table settings and what is drawn on the sheets themselves (text, tables, shapes) - without views, "
+            "annotations on views, revisions, title, number and date. new_drawing takes it as 'template'.",
+            objectSchema({{"path", {{"type", "string"}}}}, {"path"}), [this](const json& args) {
+                const core::Drawing& drawing = requireDrawingDocument();
+                if (!args["path"].is_string() || args["path"].get<std::string>().empty()) {
+                    throw ParamError("'path' must be a non-empty string");
+                }
+                Document templ(DocumentType::Drawing, document.name());
+                templ.setDrawing(core::templateOf(drawing));
+                std::string error;
+                const std::string path = args["path"].get<std::string>();
+                if (!io::save(templ, path, error)) {
+                    throw ToolError("The template could not be written: " + error);
+                }
+                std::size_t kept = 0;
+                for (const core::Sheet& sheet : templ.drawing().sheets) {
+                    kept += sheet.annotations.size() + sheet.tables.size();
+                }
+                return json{{"path", path}, {"sheets", templ.drawing().sheets.size()}, {"onSheets", kept}};
+            });
         add("get_drawing",
             "The open drawing: its sheets (size, scale, standard, projection, title block) and their views (model, "
             "orientation, position and box on the sheet in mm from its lower left corner, scale), with what could not "

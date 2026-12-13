@@ -3,7 +3,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDoubleSpinBox>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -279,6 +281,39 @@ QWidget* SettingsDialog::drawingPage() {
     m_drawingTolerance->setPlaceholderText(QStringLiteral("ISO 2768-mK"));
     form->addRow(tr("General tolerances:"), m_drawingTolerance);
     form->addRow(QString(), hint(tr("What the title block of a new drawing starts with."), page));
+    {
+        // The templates in the user's folder for them, and one chosen elsewhere.
+        auto* row = new QWidget(page);
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        m_drawingTemplate = new QComboBox(row);
+        m_drawingTemplate->addItem(tr("None (the settings above)"), QString());
+        const QDir folder(Settings::templatesFolder());
+        for (const QFileInfo& file : folder.entryInfoList({QStringLiteral("*.ctrl3ddrt")}, QDir::Files, QDir::Name)) {
+            m_drawingTemplate->addItem(file.completeBaseName(), file.absoluteFilePath());
+        }
+        if (!m_settings.drawingTemplate.isEmpty() && m_drawingTemplate->findData(m_settings.drawingTemplate) < 0) {
+            m_drawingTemplate->addItem(QFileInfo(m_settings.drawingTemplate).completeBaseName(), m_settings.drawingTemplate);
+        }
+        m_drawingTemplate->setCurrentIndex(std::max(0, m_drawingTemplate->findData(m_settings.drawingTemplate)));
+        auto* browse = new QPushButton(tr("Browse..."), row);
+        line->addWidget(m_drawingTemplate, 1);
+        line->addWidget(browse);
+        connect(browse, &QPushButton::clicked, this, [this] {
+            const QString chosen = QFileDialog::getOpenFileName(this, tr("Drawing Template"), Settings::templatesFolder(),
+                                                                tr("Drawing templates (*.ctrl3ddrt)"));
+            if (!chosen.isEmpty()) {
+                if (m_drawingTemplate->findData(chosen) < 0) {
+                    m_drawingTemplate->addItem(QFileInfo(chosen).completeBaseName(), chosen);
+                }
+                m_drawingTemplate->setCurrentIndex(m_drawingTemplate->findData(chosen));
+            }
+        });
+        form->addRow(tr("Template:"), row);
+        form->addRow(QString(), hint(tr("New drawings start from it: paper, title block, lines and what is drawn on the sheet. "
+                                        "Make one with File › Save as Template."),
+                                     page));
+    }
     {
         auto* row = new QWidget(page);
         auto* line = new QHBoxLayout(row);
@@ -568,6 +603,7 @@ Settings SettingsDialog::result() const {
     settings.drawingIsometric = m_drawingIsometric->isChecked();
     settings.drawingCompany = m_drawingCompany->text().trimmed();
     settings.dwgConverter = m_dwgConverter->text().trimmed();
+    settings.drawingTemplate = m_drawingTemplate->currentData().toString();
     settings.drawingAuthor = m_drawingAuthor->text().trimmed();
     settings.drawingTolerance = m_drawingTolerance->text().trimmed();
     settings.drawingLineThick = m_drawingThick->value();

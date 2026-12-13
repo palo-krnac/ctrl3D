@@ -1592,4 +1592,25 @@ std::string nextViewLetter(const Drawing& drawing) {
     return "Z";
 }
 
+Drawing templateOf(const Drawing& drawing) {
+    Drawing out = drawing;
+    for (Sheet& sheet : out.sheets) {
+        sheet.views.clear();
+        std::erase_if(sheet.annotations, [](const Annotation& a) { return a.view != 0; });
+        sheet.revisions.clear();
+        sheet.listView = 0;
+        sheet.partsEdits.clear();
+        for (const char* key : {"title", "number", "date", "revision", "mass"}) {
+            sheet.titleBlock.fields.erase(key);
+        }
+    }
+    out.nextViewId = 1;
+    return out;
+}
+
+Drawing fromTemplate(const Drawing& templ) {
+    Drawing out = templateOf(templ);
+    return out;
+}
+
 }  // namespace ctrl3d::core

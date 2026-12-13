@@ -1255,32 +1255,50 @@ void MainWindow::newDrawing() {
     ++m_drawingCounter;
     Document made(DocumentType::Drawing, (tr("Drawing") + QString::number(m_drawingCounter)).toStdString());
     Drawing drawing;
-    Sheet& sheet = drawing.sheets.front();
-    sheet.name = tr("Sheet%1").arg(1).toStdString();
-    const auto standard = static_cast<DrawingStandard>(std::clamp(m_settings.drawingStandard, 0, 4));
-    sheet.standard = standard;
-    sheet.projection = m_settings.drawingProjection == 1   ? Projection::FirstAngle
-                       : m_settings.drawingProjection == 2 ? Projection::ThirdAngle
-                                                           : ctrl3d::core::defaultProjection(standard);
-    sheet.format = static_cast<SheetFormat>(std::clamp(m_settings.drawingFormat, 0, 4));
-    sheet.landscape = m_settings.drawingLandscape;
-    sheet.titleBlock.captions = titleCaptions();
-    if (!m_settings.drawingTitleLayout.isEmpty()) {
+    // From the chosen template, else from the settings.
+    bool templated = false;
+    if (!m_settings.drawingTemplate.isEmpty()) {
+        Document templ;
         std::string error;
-        ctrl3d::io::titleLayoutFromJson(m_settings.drawingTitleLayout.toStdString(), sheet.titleBlock.layout, error);
+        if (ctrl3d::io::load(m_settings.drawingTemplate.toStdString(), templ, error) && templ.type() == DocumentType::Drawing) {
+            drawing = ctrl3d::core::fromTemplate(templ.drawing());
+            templated = true;
+        } else {
+            statusBar()->showMessage(tr("The drawing template could not be read; the settings are used instead."), 6000);
+        }
     }
-    sheet.lineThick = m_settings.drawingLineThick;
-    sheet.lineThin = m_settings.drawingLineThin;
-    sheet.textHeight = m_settings.drawingTextHeight;
-    sheet.decimalSign = m_settings.drawingDecimal;
-    sheet.arrowKind = m_settings.drawingArrows;
-    auto& fields = sheet.titleBlock.fields;
-    fields["date"] = QDate::currentDate().toString(Qt::ISODate).toStdString();
-    if (!m_settings.drawingCompany.isEmpty()) fields["company"] = m_settings.drawingCompany.toStdString();
-    if (!m_settings.drawingAuthor.isEmpty()) fields["drawnBy"] = m_settings.drawingAuthor.toStdString();
-    if (!m_settings.drawingTolerance.isEmpty()) fields["tolerance"] = m_settings.drawingTolerance.toStdString();
-    {
+    Sheet& sheet = drawing.sheets.front();
+    if (templated) {
+        sheet.titleBlock.fields["date"] = QDate::currentDate().toString(Qt::ISODate).toStdString();
+        sheet.titleBlock.fields["title"] = QFileInfo(source).completeBaseName().toStdString();
+    }
+    if (!templated) {
+        sheet.name = tr("Sheet%1").arg(1).toStdString();
+        const auto standard = static_cast<DrawingStandard>(std::clamp(m_settings.drawingStandard, 0, 4));
+        sheet.standard = standard;
+        sheet.projection = m_settings.drawingProjection == 1   ? Projection::FirstAngle
+                           : m_settings.drawingProjection == 2 ? Projection::ThirdAngle
+                                                               : ctrl3d::core::defaultProjection(standard);
+        sheet.format = static_cast<SheetFormat>(std::clamp(m_settings.drawingFormat, 0, 4));
+        sheet.landscape = m_settings.drawingLandscape;
+        sheet.titleBlock.captions = titleCaptions();
+        if (!m_settings.drawingTitleLayout.isEmpty()) {
+            std::string error;
+            ctrl3d::io::titleLayoutFromJson(m_settings.drawingTitleLayout.toStdString(), sheet.titleBlock.layout, error);
+        }
+        sheet.lineThick = m_settings.drawingLineThick;
+        sheet.lineThin = m_settings.drawingLineThin;
+        sheet.textHeight = m_settings.drawingTextHeight;
+        sheet.decimalSign = m_settings.drawingDecimal;
+        sheet.arrowKind = m_settings.drawingArrows;
+        auto& fields = sheet.titleBlock.fields;
+        fields["date"] = QDate::currentDate().toString(Qt::ISODate).toStdString();
+        if (!m_settings.drawingCompany.isEmpty()) fields["company"] = m_settings.drawingCompany.toStdString();
+        if (!m_settings.drawingAuthor.isEmpty()) fields["drawnBy"] = m_settings.drawingAuthor.toStdString();
+        if (!m_settings.drawingTolerance.isEmpty()) fields["tolerance"] = m_settings.drawingTolerance.toStdString();
         fields["title"] = QFileInfo(source).completeBaseName().toStdString();
+    }
+    {
         if (!m_drawingBuilder) {
             refreshDrawingBuilder();
         }
@@ -2461,6 +2479,34 @@ QString MainWindow::sketchName(ctrl3d::core::SketchShape shape) const {
         case ctrl3d::core::SketchShape::Text: return tr("Text");
     }
     return tr("Line");
+}
+
+void MainWindow::saveDrawingTemplate() {
+    if (!isDrawing()) {
+        QMessageBox::information(this, tr("Save as Template"), tr("Open a drawing to make a template of it."));
+        return;
+    }
+    QString path = QFileDialog::getSaveFileName(this, tr("Save as Template"),
+                                                Settings::templatesFolder() + QLatin1Char('/') + QString::fromStdString(m_document.name()),
+                                                tr("Drawing templates (*.ctrl3ddrt)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (!path.endsWith(QStringLiteral(".ctrl3ddrt"), Qt::CaseInsensitive)) {
+        path += QStringLiteral(".ctrl3ddrt");
+    }
+    Document templ(DocumentType::Drawing, m_document.name());
+    templ.setDrawing(ctrl3d::core::templateOf(m_document.drawing()));
+    std::string error;
+    if (!ctrl3d::io::save(templ, path.toStdString(), error)) {
+        QMessageBox::warning(this, tr("Save as Template"), QString::fromStdString(error));
+        return;
+    }
+    if (QMessageBox::question(this, tr("Save as Template"), tr("Start new drawings from this template?")) == QMessageBox::Yes) {
+        m_settings.drawingTemplate = path;
+        m_settings.save();
+    }
+    statusBar()->showMessage(tr("Template saved: %1").arg(QDir::toNativeSeparators(path)), 6000);
 }
 
 void MainWindow::editPartsList(int sheetIndex) {

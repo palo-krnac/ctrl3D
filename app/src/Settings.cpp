@@ -1,5 +1,9 @@
 #include "Settings.h"
 
+#include <QStandardPaths>
+
+#include <QDir>
+
 #include <algorithm>
 
 #include <QSettings>
@@ -29,6 +33,12 @@ void saveBinding(QSettings& store, const QString& key, const MouseBinding& bindi
 
 }  // namespace
 
+QString Settings::templatesFolder() {
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/templates");
+    QDir().mkpath(folder);
+    return folder;
+}
+
 Settings Settings::load() {
     QSettings store;
     Settings settings;
@@ -56,6 +66,7 @@ Settings Settings::load() {
     settings.drawingIsometric = store.value("drawing/isometric", true).toBool();
     settings.drawingCompany = store.value("drawing/company").toString();
     settings.dwgConverter = store.value("drawing/dwgConverter").toString();
+    settings.drawingTemplate = store.value("drawing/template").toString();
     settings.drawingAuthor = store.value("drawing/author").toString();
     settings.drawingTolerance = store.value("drawing/tolerance").toString();
     settings.drawingTitleLayout = store.value("drawing/titleLayout").toString();
@@ -104,6 +115,7 @@ void Settings::save() const {
     store.setValue("drawing/isometric", drawingIsometric);
     store.setValue("drawing/company", drawingCompany);
     store.setValue("drawing/dwgConverter", dwgConverter);
+    store.setValue("drawing/template", drawingTemplate);
     store.setValue("drawing/author", drawingAuthor);
     store.setValue("drawing/tolerance", drawingTolerance);
     store.setValue("drawing/titleLayout", drawingTitleLayout);
