@@ -2343,6 +2343,27 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(changed["sheets"][0]["annotations"][3].contains("box"));
     const json note = call(server, "add_note", {{"view", topView}, {"text", "Break edges"}, {"at", centre}, {"place", {80.0, 10.0}}});
     CHECK(note["sheets"][0]["annotations"].size() == 5);
+    // Ordinates along the bottom edge, and a chain and a baseline at once.
+    const json ordinate = call(server, "add_dimension", {{"view", topView}, {"kind", "ordinate_horizontal"},
+                                                         {"points", {{0.0, -60.0}, {50.0, -30.0}, {100.0, -60.0}}},
+                                                         {"place", {50.0, -75.0}}});
+    CHECK(ordinate["sheets"][0]["annotations"].back()["kind"] == "ordinate_horizontal");
+    CHECK(ordinate["sheets"][0]["annotations"].back()["text"] == "0  50  100");
+    const json chain = call(server, "add_dimension_set", {{"view", topView}, {"kind", "chain"},
+                                                          {"points", {{0.0, 0.0}, {50.0, -30.0}, {100.0, 0.0}}},
+                                                          {"place", {50.0, 10.0}}});
+    CHECK(chain["added"].size() == 2);
+    const json baseline = call(server, "add_dimension_set", {{"view", topView}, {"kind", "baseline"}, {"direction", "vertical"},
+                                                             {"points", {{100.0, -60.0}, {50.0, -30.0}, {100.0, 0.0}}},
+                                                             {"place", {115.0, -30.0}}});
+    CHECK(baseline["added"].size() == 2);
+    const json lonely = rpc(server, "tools/call",
+                            {{"name", "add_dimension"},
+                             {"arguments", {{"view", topView}, {"kind", "ordinate_vertical"}, {"points", {{0.0, 0.0}}}, {"place", {0.0, 0.0}}}}});
+    CHECK(lonely.dump().find("origin") != std::string::npos);
+    call(server, "undo");
+    call(server, "undo");
+    call(server, "undo");
     const json oneEnd = rpc(server, "tools/call",
                             {{"name", "add_dimension"},
                              {"arguments", {{"view", topView}, {"kind", "horizontal"}, {"points", {{0.0, 0.0}}}, {"place", {0.0, 0.0}}}}});
@@ -2375,6 +2396,25 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(sectionBox[2] - sectionBox[0] == Catch::Approx(100.0).margin(0.1));
     CHECK(sectionBox[3] - sectionBox[1] == Catch::Approx(60.0).margin(0.1));
     CHECK(section["sheets"][0]["warnings"].empty());
+    // An offset section stepping through the hole, and a half section: both cut the block, the
+    // half one's line turns at its axis towards the viewer.
+    const json offset = call(server, "add_section_view", {{"parent", frontView},
+                                                          {"cut", {{-10.0, 10.0}, {50.0, 10.0}, {50.0, 30.0}, {110.0, 30.0}}},
+                                                          {"position", {300.0, 330.0}}});
+    CHECK(offset["sheets"][0]["views"].back()["cut"].size() == 4);
+    const auto offsetBox = offset["sheets"][0]["views"].back()["box"].get<std::vector<double>>();
+    CHECK(offsetBox[2] - offsetBox[0] == Catch::Approx(100.0).margin(0.1));
+    const json half = call(server, "add_section_view", {{"parent", frontView}, {"cut", {{-10.0, 20.0}, {50.0, 20.0}}},
+                                                        {"half", true}, {"position", {300.0, 30.0}}});
+    CHECK(half["sheets"][0]["views"].back()["half"] == true);
+    CHECK(half["sheets"][0]["views"].back()["cut"].size() == 3);
+    CHECK(half["sheets"][0]["warnings"].empty());
+    const json halfWrong = rpc(server, "tools/call",
+                               {{"name", "add_section_view"},
+                                {"arguments", {{"parent", frontView}, {"cut", {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}}}, {"half", true}}}});
+    CHECK(halfWrong.dump().find("half") != std::string::npos);
+    call(server, "undo");
+    call(server, "undo");
     const json detail = call(server, "add_detail_view", {{"parent", topView}, {"centre", centre}, {"radius", 15.0},
                                                          {"scale", "5:1"}, {"position", {320.0, 100.0}}});
     const json& detailView = detail["sheets"][0]["views"].back();

@@ -590,6 +590,66 @@ void drawHoleTable(Painter& paint, const core::DrawingStyle& style, const Annota
 
 }  // namespace
 
+// Ordinate dimensions: a line from each point out to the place's level with its distance from the
+// first point written along it; values too close together are moved apart on a jogged line.
+void drawOrdinate(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame,
+                  core::DrawingStandard numbers) {
+    const bool vertical = a.kind == AnnotationKind::OrdinateVertical;
+    const int along = vertical ? 1 : 0, across = vertical ? 0 : 1;
+    const Vec q = frame.toPaper(a.place);
+    struct Mark {
+        Vec at;
+        double value;
+        double shown;  // where the value goes along the row
+    };
+    std::vector<Mark> marks;
+    double middle = 0.0;
+    for (const auto& point : a.points) {
+        const Vec p = frame.toPaper(point);
+        const double v = vertical ? point.y - a.points[0].y : point.x - a.points[0].x;
+        marks.push_back({p, std::abs(v) < 1e-9 ? 0.0 : v, p[along]});
+        middle += p[across];
+    }
+    if (marks.empty()) {
+        return;
+    }
+    middle /= static_cast<double>(marks.size());
+    const double level = q[across];
+    const double d = level >= middle ? 1.0 : -1.0;
+    std::vector<std::size_t> order(marks.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::sort(order.begin(), order.end(), [&](std::size_t i, std::size_t j) { return marks[i].shown < marks[j].shown; });
+    const double gap = style.textHeight + 1.5;
+    for (std::size_t k = 1; k < order.size(); ++k) {
+        Mark& m = marks[order[k]];
+        m.shown = std::max(m.shown, marks[order[k - 1]].shown + gap);
+    }
+    const auto at = [&](double a1, double a2) { return vertical ? Vec{a2, a1} : Vec{a1, a2}; };
+    for (const Mark& m : marks) {
+        const Vec end = at(m.shown, level);
+        if (std::abs(m.shown - m.at[along]) < 1e-6) {
+            extensionLine(paint, style, m.at, at(m.at[along], level - d * style.extensionOver));
+        } else {
+            const Vec knee = at(m.at[along], level - d * 5.0);
+            extensionLine(paint, style, m.at, at(m.at[along], level - d * (5.0 + style.extensionOver)));
+            paint.line(knee, at(m.shown, level - d * 2.5));
+            paint.line(at(m.shown, level - d * 2.5), end);
+        }
+        const std::string words = core::formatValue(m.value, a.decimals, numbers);
+        // The origin's value past its small circle.
+        const Vec foot = at(m.shown, level + d * (&m == &marks.front() ? 3.0 : 1.0));
+        if (vertical) {
+            paint.text(foot, words, style.textHeight, d > 0.0 ? 0 : 2, 1, 0.0);
+        } else {
+            paint.text(foot, words, style.textHeight, d > 0.0 ? 0 : 2, 1, 90.0);
+        }
+    }
+    // The origin: a small circle where its line meets the row.
+    paint.arc(at(marks.front().shown, level), 1.0, 0.0, 2.0 * kPi);
+}
+
 void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                      const std::map<core::ViewId, const ProjectedView*>& seen) {
     const core::DrawingStyle& style = picture.style;
@@ -693,6 +753,12 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::Balloon:
                 drawBalloon(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::OrdinateHorizontal:
+            case AnnotationKind::OrdinateVertical:
+                if (annotation.points.size() >= 2) {
+                    drawOrdinate(paint, style, annotation, frame->second, sheet.numbers());
+                }
                 break;
             case AnnotationKind::HoleTable: {
                 const auto projection = seen.find(annotation.view);

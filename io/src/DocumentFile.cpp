@@ -64,6 +64,16 @@ json drawingJson(const core::Drawing& drawing) {
             if (view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Auxiliary) {
                 item["cut"] = json::array({json::array({view.cut[0].x, view.cut[0].y}), json::array({view.cut[1].x, view.cut[1].y})});
                 item["flip"] = view.flip;
+                if (!view.jogs.empty()) {
+                    json jogs = json::array();
+                    for (const auto& p : view.jogs) {
+                        jogs.push_back(json::array({p.x, p.y}));
+                    }
+                    item["jogs"] = std::move(jogs);
+                }
+                if (view.half) {
+                    item["half"] = true;
+                }
             }
             if (view.kind == core::ViewKind::Detail) {
                 item["detail"] = {{"centre", json::array({view.detailCentre.x, view.detailCentre.y})}, {"radius", view.detailRadius}};
@@ -219,6 +229,10 @@ core::Drawing drawingFrom(const json& root) {
                 view.cut = {two(entry.at("cut")[0]), two(entry.at("cut")[1])};
             }
             view.flip = entry.value("flip", false);
+            for (const json& p : entry.value("jogs", json::array())) {
+                view.jogs.push_back(two(p));
+            }
+            view.half = entry.value("half", false);
             if (entry.contains("detail")) {
                 const json& detail = entry.at("detail");
                 if (detail.contains("centre")) view.detailCentre = two(detail.at("centre"));

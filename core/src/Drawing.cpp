@@ -403,7 +403,8 @@ ViewOrientation Drawing::viewOrientation(const DrawingView& view) const {
         return viewOrientation(*parent);
     }
     if (parent != nullptr && parent != &view && (view.kind == ViewKind::Section || view.kind == ViewKind::Auxiliary)) {
-        return sectionOrientation(viewOrientation(*parent), view.cut, view.flip);
+        const auto path = sectionPath(view);
+        return sectionOrientation(viewOrientation(*parent), {path[0], path[1]}, view.flip);
     }
     // A view lies on its parent's sheet (one still being placed is not on any yet).
     const auto sheet = sheetOf(view.parent);
@@ -436,6 +437,8 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::Surface: return "surface";
         case AnnotationKind::Balloon: return "balloon";
         case AnnotationKind::HoleTable: return "hole_table";
+        case AnnotationKind::OrdinateHorizontal: return "ordinate_horizontal";
+        case AnnotationKind::OrdinateVertical: return "ordinate_vertical";
     }
     return "aligned";
 }
@@ -444,7 +447,8 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
     for (const AnnotationKind kind :
          {AnnotationKind::Horizontal, AnnotationKind::Vertical, AnnotationKind::Aligned, AnnotationKind::Angle,
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
-          AnnotationKind::Balloon, AnnotationKind::HoleTable}) {
+          AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
+          AnnotationKind::OrdinateVertical}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -544,6 +548,15 @@ std::optional<double> measuredValue(const Annotation& annotation) {
             return annotation.radius > 1e-9 ? std::optional<double>(annotation.radius) : std::nullopt;
         case AnnotationKind::Diameter:
             return annotation.radius > 1e-9 ? std::optional<double>(2.0 * annotation.radius) : std::nullopt;
+        case AnnotationKind::OrdinateHorizontal:
+        case AnnotationKind::OrdinateVertical: {
+            // The farthest point's: an ordinate set with all its points on the origin gives none.
+            double far = 0.0;
+            for (std::size_t i = 1; i < p.size(); ++i) {
+                far = std::max(far, std::abs(annotation.kind == AnnotationKind::OrdinateHorizontal ? p[i].x - p[0].x : p[i].y - p[0].y));
+            }
+            return far > 1e-9 ? std::optional<double>(far) : std::nullopt;
+        }
         case AnnotationKind::Note:
         case AnnotationKind::Surface:
         case AnnotationKind::Balloon:
@@ -551,6 +564,61 @@ std::optional<double> measuredValue(const Annotation& annotation) {
             break;
     }
     return std::nullopt;
+}
+
+bool isOrdinate(AnnotationKind kind) {
+    return kind == AnnotationKind::OrdinateHorizontal || kind == AnnotationKind::OrdinateVertical;
+}
+
+std::vector<Annotation> dimensionSet(bool chain, bool vertical, std::vector<Point2> points, Point2 place, double spacing) {
+    std::vector<Annotation> out;
+    if (points.size() < 2) {
+        return out;
+    }
+    const auto along = [vertical](const Point2& p) { return vertical ? p.y : p.x; };
+    const auto across = [vertical](const Point2& p) { return vertical ? p.x : p.y; };
+    // Which way the lines stack: away from the points.
+    double middle = 0.0;
+    for (const Point2& p : points) {
+        middle += across(p);
+    }
+    middle /= static_cast<double>(points.size());
+    const double away = across(place) >= middle ? 1.0 : -1.0;
+    const auto make = [&](const Point2& a, const Point2& b, double level) {
+        Annotation dimension;
+        dimension.kind = vertical ? AnnotationKind::Vertical : AnnotationKind::Horizontal;
+        dimension.points = {a, b};
+        const double mid = (along(a) + along(b)) / 2.0;
+        dimension.place = vertical ? Point2{level, mid} : Point2{mid, level};
+        return dimension;
+    };
+    if (chain) {
+        std::sort(points.begin(), points.end(), [&](const Point2& a, const Point2& b) { return along(a) < along(b); });
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            if (std::abs(along(points[i + 1]) - along(points[i])) > 1e-9) {
+                out.push_back(make(points[i], points[i + 1], across(place)));
+            }
+        }
+        return out;
+    }
+    const Point2 base = points.front();
+    std::vector<Point2> others(points.begin() + 1, points.end());
+    std::stable_sort(others.begin(), others.end(), [&](const Point2& a, const Point2& b) {
+        return std::abs(along(a) - along(base)) < std::abs(along(b) - along(base));
+    });
+    double level = across(place);
+    std::vector<double> done;
+    for (const Point2& p : others) {
+        // Once for each distance: points level with one dimensioned already need none.
+        const bool again = std::any_of(done.begin(), done.end(), [&](double d) { return std::abs(d - along(p)) <= 1e-9; });
+        if (std::abs(along(p) - along(base)) <= 1e-9 || again) {
+            continue;
+        }
+        done.push_back(along(p));
+        out.push_back(make(base, p, level));
+        level += away * spacing;
+    }
+    return out;
 }
 
 std::string formatValue(double value, int decimals, DrawingStandard standard) {
@@ -599,6 +667,16 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
     if (annotation.kind == AnnotationKind::Note || annotation.kind == AnnotationKind::Surface ||
         annotation.kind == AnnotationKind::Balloon || annotation.kind == AnnotationKind::HoleTable) {
         return annotation.text;
+    }
+    if (isOrdinate(annotation.kind) && annotation.points.size() >= 2) {
+        // The values one after another, as they are written at their lines.
+        std::string all;
+        for (std::size_t i = 0; i < annotation.points.size(); ++i) {
+            const double v = annotation.kind == AnnotationKind::OrdinateHorizontal ? annotation.points[i].x - annotation.points[0].x
+                                                                                    : annotation.points[i].y - annotation.points[0].y;
+            all += (i == 0 ? "" : "  ") + formatValue(std::abs(v) < 1e-9 ? 0.0 : v, annotation.decimals, standard);
+        }
+        return all;
     }
     const auto value = measuredValue(annotation);
     std::string number = value ? formatValue(*value, annotation.decimals, standard) : std::string("?");
@@ -751,6 +829,31 @@ ViewOrientation sectionOrientation(const ViewOrientation& parent, const std::arr
 
 Vec3d sectionPoint(const ViewOrientation& parent, const std::array<Point2, 2>& cut) {
     return combine(parent.right, cut[0].x, parent.up(), cut[0].y);
+}
+
+std::vector<Point2> sectionPath(const DrawingView& view) {
+    std::vector<Point2> path{view.cut[0]};
+    if (view.kind == ViewKind::Section) {
+        path.insert(path.end(), view.jogs.begin(), view.jogs.end());
+    }
+    path.push_back(view.cut[1]);
+    if (view.kind == ViewKind::Section && view.half) {
+        const Point2& a = path[path.size() - 2];
+        const Point2& b = path.back();
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        const auto frame = cutFrame({path[0], path[1]}, view.flip);
+        path.push_back({b.x - frame[1].x * length, b.y - frame[1].y * length});
+    }
+    return path;
+}
+
+std::vector<Vec3d> sectionPath3d(const ViewOrientation& parent, const DrawingView& view) {
+    std::vector<Vec3d> out;
+    const Vec3d up = parent.up();
+    for (const Point2& p : sectionPath(view)) {
+        out.push_back(combine(parent.right, p.x, up, p.y));
+    }
+    return out;
 }
 
 std::string nextViewLetter(const Drawing& drawing) {

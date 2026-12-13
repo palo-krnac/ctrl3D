@@ -479,6 +479,41 @@ TEST_CASE("Surface symbols, balloons and the parts list are kept and drawn") {
     CHECK(picture.annotations.count(balloon.id) == 1);
 }
 
+TEST_CASE("Baseline, chain and ordinate dimensions measure from where they should") {
+    const std::vector<Point2> points{{0.0, 0.0}, {30.0, 5.0}, {10.0, 2.0}, {50.0, 0.0}};
+    // Baseline: from the first point, the nearest first, each line further out.
+    const auto baseline = dimensionSet(false, false, points, {20.0, -10.0}, 7.0);
+    REQUIRE(baseline.size() == 3);
+    CHECK(*measuredValue(baseline[0]) == Approx(10.0));
+    CHECK(*measuredValue(baseline[1]) == Approx(30.0));
+    CHECK(*measuredValue(baseline[2]) == Approx(50.0));
+    CHECK(baseline[0].place.y == Approx(-10.0));
+    CHECK(baseline[2].place.y == Approx(-24.0));
+    // A point as far along as one dimensioned already gets none of its own.
+    std::vector<Point2> twice = points;
+    twice.push_back({30.0, -8.0});
+    CHECK(dimensionSet(false, false, twice, {20.0, -10.0}, 7.0).size() == 3);
+    // Chain: one after another along x, on one line.
+    const auto chain = dimensionSet(true, false, points, {20.0, 15.0}, 7.0);
+    REQUIRE(chain.size() == 3);
+    CHECK(*measuredValue(chain[0]) == Approx(10.0));
+    CHECK(*measuredValue(chain[1]) == Approx(20.0));
+    CHECK(*measuredValue(chain[2]) == Approx(20.0));
+    for (const Annotation& dimension : chain) {
+        CHECK(dimension.place.y == Approx(15.0));
+        CHECK(dimension.kind == AnnotationKind::Horizontal);
+    }
+    // Vertical: along y, the two level points one.
+    CHECK(dimensionSet(true, true, points, {-10.0, 0.0}, 7.0).size() == 2);
+    // Ordinates: each from the first, written in turn.
+    Annotation ordinate;
+    ordinate.kind = AnnotationKind::OrdinateHorizontal;
+    ordinate.points = points;
+    CHECK(*measuredValue(ordinate) == Approx(50.0));
+    CHECK(dimensionText(ordinate, DrawingStandard::ISO) == "0  30  10  50");
+    CHECK(annotationKindFrom("ordinate_vertical") == AnnotationKind::OrdinateVertical);
+}
+
 TEST_CASE("A section looks the way its arrows point and keeps its line's way on the paper") {
     const ViewOrientation front = *namedOrientation("front");
     // A level line through the front view, looked at from above (the arrows down): the view from above.
@@ -494,6 +529,22 @@ TEST_CASE("A section looks the way its arrows point and keeps its line's way on 
     const Vec3d through = sectionPoint(front, {Point2{3.0, 4.0}, Point2{9.0, 4.0}});
     CHECK(through[0] == Approx(3.0));
     CHECK(through[1] == Approx(4.0));
+    // An offset section's line goes through its steps; a half section's turns at its axis towards
+    // the arrows' tails (looked at from above: up).
+    DrawingView stepped;
+    stepped.kind = ViewKind::Section;
+    stepped.cut = {Point2{-10.0, 0.0}, Point2{10.0, 5.0}};
+    stepped.jogs = {Point2{0.0, 0.0}, Point2{0.0, 5.0}};
+    CHECK(sectionPath(stepped).size() == 4);
+    DrawingView halfCut;
+    halfCut.kind = ViewKind::Section;
+    halfCut.cut = {Point2{-10.0, 0.0}, Point2{10.0, 0.0}};
+    halfCut.flip = true;
+    halfCut.half = true;
+    const auto turned = sectionPath(halfCut);
+    REQUIRE(turned.size() == 3);
+    CHECK(turned[2].x == Approx(10.0));
+    CHECK(turned[2].y == Approx(20.0));
 
     Drawing drawing;
     DrawingView parent;
