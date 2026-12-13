@@ -13,6 +13,51 @@
 namespace ctrl3d::geom {
 namespace {
 
+// The pieces of a segment inside a closed polygon (even-odd).
+std::vector<std::array<std::array<double, 2>, 2>> clipToPolygon(const std::array<double, 2>& a, const std::array<double, 2>& b,
+                                                                 const std::vector<core::Point2>& polygon) {
+    std::vector<double> ts{0.0, 1.0};
+    const double dx = b[0] - a[0], dy = b[1] - a[1];
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+        const core::Point2& p = polygon[i];
+        const core::Point2& q = polygon[(i + 1) % polygon.size()];
+        const double ex = q.x - p.x, ey = q.y - p.y;
+        const double den = dx * ey - dy * ex;
+        if (std::abs(den) < 1e-15) {
+            continue;
+        }
+        const double t = ((p.x - a[0]) * ey - (p.y - a[1]) * ex) / den;
+        const double s = ((p.x - a[0]) * dy - (p.y - a[1]) * dx) / den;
+        if (t > 0.0 && t < 1.0 && s >= 0.0 && s <= 1.0) {
+            ts.push_back(t);
+        }
+    }
+    std::sort(ts.begin(), ts.end());
+    const auto inside = [&](double x, double y) {
+        bool in = false;
+        for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+            const core::Point2& p = polygon[i];
+            const core::Point2& q = polygon[j];
+            if ((p.y > y) != (q.y > y) && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) {
+                in = !in;
+            }
+        }
+        return in;
+    };
+    std::vector<std::array<std::array<double, 2>, 2>> pieces;
+    for (std::size_t i = 0; i + 1 < ts.size(); ++i) {
+        if (ts[i + 1] - ts[i] < 1e-12) {
+            continue;
+        }
+        const double m = (ts[i] + ts[i + 1]) / 2.0;
+        if (inside(a[0] + dx * m, a[1] + dy * m)) {
+            pieces.push_back({{{a[0] + dx * ts[i], a[1] + dy * ts[i]}, {a[0] + dx * ts[i + 1], a[1] + dy * ts[i + 1]}}});
+        }
+    }
+    return pieces;
+}
+
+
 using Item = DrawingItem;
 using Pen = DrawingItem::Pen;
 constexpr double kPi = 3.14159265358979323846;
@@ -1135,7 +1180,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         if (view.kind == core::ViewKind::Detail) {
             basis = drawing.findView(view.parent);
         }
-        if (view.kind != core::ViewKind::Flat && basis != nullptr && !basis->aligned) {
+        if (view.kind != core::ViewKind::Flat && basis != nullptr) {
             const Model& shown = model(source);
             if (!shown.threads.empty()) {
                 const core::ViewOrientation looks = drawing.viewOrientation(view);
@@ -1143,6 +1188,52 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 const auto dot = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
                     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
                 };
+                std::vector<BuildResult::ThreadMark> marks = shown.threads;
+                // An aligned section's second leg is turned into line with the first: so are its threads.
+                if (basis->kind == core::ViewKind::Section && basis->aligned) {
+                    if (const core::DrawingView* parent = drawing.findView(basis->parent)) {
+                        const core::ViewOrientation above = drawing.viewOrientation(*parent);
+                        const auto path = core::sectionPath3d(above, *basis);
+                        if (path.size() == 3) {
+                            const std::array<double, 3> k{above.eye[0], above.eye[1], above.eye[2]};
+                            const auto flat = [&](std::array<double, 3> v) {
+                                const double along = dot(v, k);
+                                v = {v[0] - k[0] * along, v[1] - k[1] * along, v[2] - k[2] * along};
+                                const double l = std::sqrt(dot(v, v));
+                                return l < 1e-12 ? v : std::array<double, 3>{v[0] / l, v[1] / l, v[2] / l};
+                            };
+                            const std::array<double, 3> c{path[1][0], path[1][1], path[1][2]};
+                            const auto d1 = flat({path[0][0] - c[0], path[0][1] - c[1], path[0][2] - c[2]});
+                            const auto d2 = flat({path[2][0] - c[0], path[2][1] - c[1], path[2][2] - c[2]});
+                            const std::array<double, 3> to{-d1[0], -d1[1], -d1[2]};
+                            const std::array<double, 3> cr{d2[1] * to[2] - d2[2] * to[1], d2[2] * to[0] - d2[0] * to[2],
+                                                           d2[0] * to[1] - d2[1] * to[0]};
+                            const double angle = std::atan2(dot(cr, k), dot(d2, to));
+                            const auto turn = [&](const std::array<double, 3>& v) {
+                                // Rodrigues about k.
+                                const double cs = std::cos(angle), sn = std::sin(angle), kv = dot(k, v);
+                                const std::array<double, 3> kx{k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+                                return std::array<double, 3>{v[0] * cs + kx[0] * sn + k[0] * kv * (1 - cs),
+                                                             v[1] * cs + kx[1] * sn + k[1] * kv * (1 - cs),
+                                                             v[2] * cs + kx[2] * sn + k[2] * kv * (1 - cs)};
+                            };
+                            for (auto& mark : marks) {
+                                const std::array<double, 3> rel{mark.origin[0] - c[0], mark.origin[1] - c[1], mark.origin[2] - c[2]};
+                                const auto dir = flat(rel);
+                                if (dot(dir, d2) > dot(dir, d1)) {
+                                    const auto moved = turn(rel);
+                                    mark.origin = {c[0] + moved[0], c[1] + moved[1], c[2] + moved[2]};
+                                    mark.axis = turn(mark.axis);
+                                }
+                            }
+                        }
+                    }
+                }
+                // A model view's broken-out cuts: each opens what its outline holds, down to its level.
+                const Cut* opened = nullptr;
+                if (!view.brokenOuts.empty() && (view.kind == core::ViewKind::Model || view.kind == core::ViewKind::Auxiliary)) {
+                    opened = brokenOutOf(source, looks, view.brokenOuts);
+                }
                 // The depths of the planes a section cuts in.
                 std::vector<double> planes;
                 if (basis->kind == core::ViewKind::Section) {
@@ -1185,7 +1276,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                     const auto pa = place(a), pb = place(b);
                     add(line(pa[0], pa[1], pb[0], pb[1], pen), "THREAD");
                 };
-                for (const auto& mark : shown.threads) {
+                for (const auto& mark : marks) {
                     const double ax = dot(mark.axis, looks.right), ay = dot(mark.axis, upward), ad = dot(mark.axis, looks.eye);
                     const std::array<double, 2> at{dot(mark.origin, looks.right), dot(mark.origin, upward)};
                     const double depth = dot(mark.origin, looks.eye);
@@ -1218,6 +1309,30 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                     }
                     if (across < 0.95) {
                         continue;  // slanting: not drawn
+                    }
+                    if (mark.internal && opened != nullptr) {
+                        // Opened by a broken-out cut whose bottom lies in the hole: inside its outline.
+                        const std::array<double, 2> u{ax / across, ay / across}, n{-u[1], u[0]};
+                        const std::array<double, 2> end{at[0] + u[0] * mark.length, at[1] + u[1] * mark.length};
+                        for (std::size_t b = 0; b < view.brokenOuts.size() && b < opened->levels.size(); ++b) {
+                            const double level = opened->levels[b];
+                            if (std::isnan(level) || level >= depth + root || level <= depth - crest) {
+                                continue;
+                            }
+                            const auto& outline = view.brokenOuts[b].outline;
+                            const auto within = [&](std::array<double, 2> a, std::array<double, 2> c, Pen pen) {
+                                for (const auto& piece : clipToPolygon(a, c, outline)) {
+                                    thin(piece[0], piece[1], pen);
+                                }
+                            };
+                            for (const double k : {-1.0, 1.0}) {
+                                within({at[0] + n[0] * crest * k, at[1] + n[1] * crest * k},
+                                       {end[0] + n[0] * crest * k, end[1] + n[1] * crest * k}, Pen::Thin);
+                            }
+                            within({end[0] - n[0] * crest, end[1] - n[1] * crest}, {end[0] + n[0] * crest, end[1] + n[1] * crest},
+                                   Pen::Visible);
+                        }
+                        continue;
                     }
                     if (mark.internal) {
                         // Inside the material: seen only where a section runs along the axis.
@@ -2444,9 +2559,11 @@ const DrawingBuilder::Cut* DrawingBuilder::brokenOutOf(const std::string& source
                 outline.push_back({p.x, p.y});
             }
             if (rest.isNull() || outline.size() < 3) {
+                made.levels.push_back(std::nan(""));
                 continue;
             }
             const auto done = m_kernel.brokenOutCut(rest, outline, cut.depth, orientation.eye, orientation.right, tolerance);
+            made.levels.push_back(done ? done->level : std::nan(""));
             if (!done) {
                 continue;
             }

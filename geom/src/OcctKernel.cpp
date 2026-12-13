@@ -1878,6 +1878,7 @@ public:
             }
             SectionCut out;
             out.rest = wrap(rest.Shape());
+            out.level = at;
             const auto flat = [&](const gp_Pnt& p) {
                 return std::array<double, 2>{gp_Vec(p.XYZ()).Dot(gp_Vec(across)), gp_Vec(p.XYZ()).Dot(gp_Vec(up))};
             };
