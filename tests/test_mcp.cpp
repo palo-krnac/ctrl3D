@@ -2714,6 +2714,7 @@ TEST_CASE("a part's properties go into drawing notes and the title block") {
     CHECK(text.find("$PRP") == std::string::npos);
     CHECK(text.find("Base plate") != std::string::npos);  // the title, from Description
     CHECK(text.find("INO-1001") != std::string::npos);    // the drawing number, from Part number
+    in.close();  // Windows keeps an open file
     std::filesystem::remove(part);
     std::filesystem::remove(dxf);
 }
