@@ -54,9 +54,11 @@ public:
     // its text goes.
     enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection,
                       Baseline, Chain, Ordinate, Geometric, Datum, AlignedSection, Weld, RevisionMark, HoleCallout, Chamfer,
-                      BrokenOut, CentreLine, HideCentre, CropView, WeldBead, WeldSection };
+                      BrokenOut, CentreLine, HideCentre, CropView, WeldBead, WeldSection,
+                      SketchLine, SketchPolyline, SketchRectangle, SketchCircle, SketchArc, SketchText };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
+    const ctrl3d::geom::SheetPicture& picture() const { return m_picture; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
     ctrl3d::core::AnnotationId selectedAnnotation() const { return m_selectedAnnotation; }
 
@@ -106,6 +108,11 @@ signals:
     void hideCentreRequested(ctrl3d::core::ViewId view, ctrl3d::core::Point2 middle);
     // A view's crop outline drawn (in its plane).
     void cropRequested(ctrl3d::core::ViewId view, std::vector<ctrl3d::core::Point2> outline);
+    // A shape drawn by hand: its points on the paper - a line's or a polyline's (closed when the
+    // last is the first again), a rectangle's corners, a circle's middle and a point on it, an
+    // arc's middle, start and end, where text goes - and the view it was begun in (0: the sheet).
+    void sketchRequested(ctrl3d::core::SketchShape shape, ctrl3d::core::ViewId view, std::vector<ctrl3d::core::Point2> points,
+                         bool closed);
     void hint(const QString& text);
 
 protected:
@@ -139,6 +146,14 @@ private:
         bool operator==(const Pick& other) const;
     };
     Pick pickAt(const QPointF& point) const;
+    bool sketching() const { return m_tool >= Tool::SketchLine && m_tool <= Tool::SketchText; }
+    // Where a sketch's next point goes for the mouse: a corner of a view or an end of a shape
+    // drawn before snaps; with Shift, level or plumb from the last point.
+    ctrl3d::core::Point2 sketchPoint(const QPointF& point, Qt::KeyboardModifiers modifiers) const;
+    void finishSketch(bool closed);
+    std::vector<ctrl3d::core::Point2> m_sketch;
+    ctrl3d::core::ViewId m_sketchView = 0;
+    ctrl3d::core::Point2 m_sketchMouse{};
     bool outlining() const {
         return m_tool == Tool::BrokenOut || m_tool == Tool::CropView || m_tool == Tool::WeldBead || m_tool == Tool::WeldSection;
     }

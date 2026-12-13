@@ -394,6 +394,76 @@ void MainWindow::connectDrawingWidget() {
                 drawing.sheets[*sheet].annotations.push_back(bead);
                 commitDrawing(std::move(drawing), tr("Weld bead"));
             });
+    connect(m_drawingWidget, &DrawingWidget::sketchRequested, this,
+            [this](ctrl3d::core::SketchShape shape, ViewId view, std::vector<ctrl3d::core::Point2> points, bool closed) {
+                using ctrl3d::core::SketchShape;
+                Drawing drawing = m_document.drawing();
+                if (points.empty() || static_cast<std::size_t>(m_sheet) >= drawing.sheets.size()) {
+                    return;
+                }
+                // On a view: in its plane, moving with it.
+                const auto frame = m_drawingWidget->picture().frames.find(view);
+                if (view == 0 || drawing.sheetOf(view) != static_cast<std::size_t>(m_sheet) ||
+                    frame == m_drawingWidget->picture().frames.end()) {
+                    view = 0;
+                }
+                const auto plane = [&](const ctrl3d::core::Point2& p) {
+                    return view == 0 ? p : frame->second.fromPaper(p.x, p.y);
+                };
+                const double scale = view == 0 ? 1.0 : frame->second.scale;
+                ctrl3d::core::Annotation made;
+                made.kind = ctrl3d::core::AnnotationKind::Sketch;
+                made.view = view;
+                made.shape = shape;
+                made.line = m_lastSketchLine;
+                made.closed = closed;
+                switch (shape) {
+                    case SketchShape::Line:
+                    case SketchShape::Polyline:
+                    case SketchShape::Rectangle:
+                        for (const auto& p : points) {
+                            made.points.push_back(plane(p));
+                        }
+                        if (std::hypot(points.back().x - points.front().x, points.back().y - points.front().y) < 1e-6 && !closed) {
+                            return;  // nothing drawn
+                        }
+                        made.place = made.points.front();
+                        break;
+                    case SketchShape::Circle:
+                    case SketchShape::Arc: {
+                        if (points.size() < 2) {
+                            return;
+                        }
+                        made.centre = plane(points[0]);
+                        made.place = made.centre;
+                        const double r = std::hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+                        if (r < 1e-6) {
+                            return;
+                        }
+                        made.radius = r / scale;
+                        if (shape == SketchShape::Arc && points.size() >= 3) {
+                            made.upper = std::atan2(points[1].y - points[0].y, points[1].x - points[0].x) * 180.0 / 3.14159265358979323846;
+                            made.lower = std::atan2(points[2].y - points[0].y, points[2].x - points[0].x) * 180.0 / 3.14159265358979323846;
+                        }
+                        break;
+                    }
+                    case SketchShape::Text: {
+                        bool ok = false;
+                        const QString text = QInputDialog::getMultiLineText(this, tr("Text"), tr("Text (properties: $PRP:\"Name\"):"),
+                                                                            QString(), &ok);
+                        if (!ok || text.trimmed().isEmpty()) {
+                            return;
+                        }
+                        made.text = text.toStdString();
+                        made.place = plane(points[0]);
+                        made.line = ctrl3d::core::PaperLine::Thin;
+                        break;
+                    }
+                }
+                made.id = drawing.nextAnnotationId++;
+                drawing.sheets[static_cast<std::size_t>(m_sheet)].annotations.push_back(made);
+                commitDrawing(std::move(drawing), tr("Draw"));
+            });
     connect(m_drawingWidget, &DrawingWidget::hideCentreRequested, this, [this](ViewId id, ctrl3d::core::Point2 middle) {
         Drawing drawing = m_document.drawing();
         if (DrawingView* view = drawing.findView(id)) {
@@ -813,6 +883,33 @@ void MainWindow::buildDrawingTab() {
                                 m_drawingBalloonAction,
                                 autoBalloons,
                                 m_drawingHoleTableAction});
+    // Drawing by hand on the sheet or a view.
+    struct SketchTool {
+        const char* id;
+        const char* icon;
+        QString name, tip;
+        DrawingWidget::Tool tool;
+    };
+    const std::vector<SketchTool> sketchTools{
+        {"drawing-sketch-line", "line", tr("Line"), tr("A line drawn by hand: on a view it moves with the view, else on the sheet"),
+         DrawingWidget::Tool::SketchLine},
+        {"drawing-sketch-polyline", "polyline", tr("Polyline"), tr("Lines through the points you click, open or closed"),
+         DrawingWidget::Tool::SketchPolyline},
+        {"drawing-sketch-rectangle", "rectangle", tr("Rectangle"), tr("A rectangle by two opposite corners"),
+         DrawingWidget::Tool::SketchRectangle},
+        {"drawing-sketch-circle", "circle", tr("Circle"), tr("A circle by its middle and a point on it"), DrawingWidget::Tool::SketchCircle},
+        {"drawing-sketch-arc", "arc", tr("Arc"), tr("An arc by its middle, its start and its end"), DrawingWidget::Tool::SketchArc},
+        {"drawing-sketch-text", "text-tool", tr("Text"), tr("Text on the sheet, in a frame if you like; properties linked in by $PRP"),
+         DrawingWidget::Tool::SketchText},
+    };
+    std::vector<QAction*> sketchActions;
+    for (const SketchTool& each : sketchTools) {
+        QAction* action = makeAction(each.id, each.icon, each.name, each.tip);
+        action->setCheckable(true);
+        sketchActions.push_back(action);
+        m_drawingSketchTools.push_back({action, static_cast<int>(each.tool)});
+    }
+    group(sketchActions.front(), {sketchActions.begin() + 1, sketchActions.end()});
     QAction* parts = makeAction("drawing-parts-list", "parts-list", tr("Parts List"),
                                 tr("Shows or hides the parts list of the sheet over its title block: the parts of the "
                                    "model, alike ones counted"));
@@ -858,7 +955,7 @@ void MainWindow::buildDrawingTab() {
     });
     group(parts, {editParts, table});
     // One tool at a time: checking one unchecks the others.
-    const std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
+    std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
         {m_drawingDimensionAction, DrawingWidget::Tool::Dimension}, {m_drawingNoteAction, DrawingWidget::Tool::Note},
         {m_drawingSurfaceAction, DrawingWidget::Tool::Surface}, {m_drawingBalloonAction, DrawingWidget::Tool::Balloon},
         {m_drawingSectionAction, DrawingWidget::Tool::Section}, {m_drawingDetailAction, DrawingWidget::Tool::Detail},
@@ -882,6 +979,9 @@ void MainWindow::buildDrawingTab() {
         {m_drawingBaselineAction, DrawingWidget::Tool::Baseline},
         {m_drawingChainAction, DrawingWidget::Tool::Chain},
         {m_drawingOrdinateAction, DrawingWidget::Tool::Ordinate}};
+    for (const auto& [action, tool] : m_drawingSketchTools) {
+        tools.push_back({action, static_cast<DrawingWidget::Tool>(tool)});
+    }
     for (const auto& [action, tool] : tools) {
         connect(action, &QAction::toggled, this, [this, tools, action, tool](bool on) {
             if (on) {
@@ -1061,10 +1161,21 @@ void MainWindow::refreshDrawingTree() {
                     note->setText(0, annotation.kind == ctrl3d::core::AnnotationKind::HoleTable ? tr("Hole table")
                                      : annotation.kind == ctrl3d::core::AnnotationKind::WeldBead
                                          ? (annotation.weldSection ? tr("Weld seen cut") : tr("Weld bead"))
+                                     : annotation.kind == ctrl3d::core::AnnotationKind::Sketch
+                                         ? (annotation.shape == ctrl3d::core::SketchShape::Text
+                                                ? QString::fromStdString(annotation.text).section(QLatin1Char('\n'), 0, 0)
+                                                : sketchName(annotation.shape))
                                          : written);
                     note->setIcon(0, Icons::forTree(annotation.kind == ctrl3d::core::AnnotationKind::Note       ? "note"
                                                     : annotation.kind == ctrl3d::core::AnnotationKind::WeldBead
                                                         ? (annotation.weldSection ? "weld-section" : "weld-bead")
+                                                    : annotation.kind == ctrl3d::core::AnnotationKind::Sketch
+                                                        ? (annotation.shape == ctrl3d::core::SketchShape::Text        ? "text-tool"
+                                                           : annotation.shape == ctrl3d::core::SketchShape::Circle    ? "circle"
+                                                           : annotation.shape == ctrl3d::core::SketchShape::Arc       ? "arc"
+                                                           : annotation.shape == ctrl3d::core::SketchShape::Rectangle ? "rectangle"
+                                                           : annotation.shape == ctrl3d::core::SketchShape::Polyline  ? "polyline"
+                                                                                                                      : "line")
                                                     : annotation.kind == ctrl3d::core::AnnotationKind::Surface  ? "surface-finish"
                                                     : annotation.kind == ctrl3d::core::AnnotationKind::Balloon  ? "balloon"
                                                     : annotation.kind == ctrl3d::core::AnnotationKind::HoleTable ? "parts-list"
@@ -2278,6 +2389,18 @@ bool MainWindow::askGeometricTolerance(ctrl3d::core::Annotation& tolerance) {
     return true;
 }
 
+QString MainWindow::sketchName(ctrl3d::core::SketchShape shape) const {
+    switch (shape) {
+        case ctrl3d::core::SketchShape::Line: return tr("Line");
+        case ctrl3d::core::SketchShape::Polyline: return tr("Polyline");
+        case ctrl3d::core::SketchShape::Rectangle: return tr("Rectangle");
+        case ctrl3d::core::SketchShape::Circle: return tr("Circle");
+        case ctrl3d::core::SketchShape::Arc: return tr("Arc");
+        case ctrl3d::core::SketchShape::Text: return tr("Text");
+    }
+    return tr("Line");
+}
+
 void MainWindow::editPartsList(int sheetIndex) {
     const Drawing& current = m_document.drawing();
     if (sheetIndex < 0 || static_cast<std::size_t>(sheetIndex) >= current.sheets.size() || current.sheets[sheetIndex].views.empty()) {
@@ -3016,7 +3139,7 @@ void MainWindow::annotationProperties() {
             },
             Qt::QueuedConnection);
     };
-    const auto standard = drawing.sheets[*drawing.sheetOf(annotation->view)].numbers();
+    const auto standard = drawing.sheets[drawing.sheetOfAnnotation(annotation->id).value_or(0)].numbers();
     QString kind;
     switch (annotation->kind) {
         case AnnotationKind::Horizontal: kind = tr("Horizontal distance"); break;
@@ -3038,6 +3161,7 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::Chamfer: kind = tr("Chamfer"); break;
         case AnnotationKind::CentreLine: kind = tr("Centre line"); break;
         case AnnotationKind::WeldBead: kind = annotation->weldSection ? tr("Weld seen cut") : tr("Weld bead"); break;
+        case AnnotationKind::Sketch: kind = sketchName(annotation->shape); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -3073,7 +3197,7 @@ void MainWindow::annotationProperties() {
             });
         } else {
             // The parts list's names, to see which number is which.
-            const ctrl3d::core::Sheet& sheet = drawing.sheets[*drawing.sheetOf(annotation->view)];
+            const ctrl3d::core::Sheet& sheet = drawing.sheets[drawing.sheetOfAnnotation(annotation->id).value_or(0)];
             if (!sheet.views.empty()) {
                 const DrawingView* listed = drawing.findView(sheet.listView);
                 for (const auto& row : m_drawingBuilder->partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()))) {
@@ -3116,6 +3240,70 @@ void MainWindow::annotationProperties() {
             const double value = past->value();
             later([value](ctrl3d::core::Annotation& each) { each.upper = value; }, tr("Centre line"));
         });
+    } else if (annotation->kind == AnnotationKind::Sketch) {
+        if (annotation->shape != ctrl3d::core::SketchShape::Text) {
+            auto* line = new QComboBox(parent);
+            line->addItem(tr("Wide (visible edges)"));
+            line->addItem(tr("Narrow"));
+            line->addItem(tr("Dashed (hidden)"));
+            line->addItem(tr("Chain (centre)"));
+            line->addItem(tr("Double chain (other position)"));
+            line->setCurrentIndex(static_cast<int>(annotation->line));
+            m_properties->addRow(tr("Line:"), line);
+            connect(line, &QComboBox::currentIndexChanged, this, [this, later](int index) {
+                const auto chosen = static_cast<ctrl3d::core::PaperLine>(index);
+                m_lastSketchLine = chosen;
+                later([chosen](ctrl3d::core::Annotation& each) { each.line = chosen; }, tr("Draw"));
+            });
+        }
+        if (annotation->shape == ctrl3d::core::SketchShape::Polyline) {
+            auto* closed = new QCheckBox(tr("Closed"), parent);
+            closed->setChecked(annotation->closed);
+            m_properties->addRow(closed);
+            connect(closed, &QCheckBox::toggled, this, [later](bool on) {
+                later([on](ctrl3d::core::Annotation& each) { each.closed = on; }, tr("Draw"));
+            });
+        }
+        if (annotation->shape == ctrl3d::core::SketchShape::Circle || annotation->shape == ctrl3d::core::SketchShape::Arc) {
+            auto* radius = new QDoubleSpinBox(parent);
+            radius->setRange(0.01, 100000.0);
+            radius->setDecimals(2);
+            radius->setSuffix(QStringLiteral(" mm"));
+            radius->setValue(annotation->radius);
+            m_properties->addRow(tr("Radius:"), radius);
+            connect(radius, &QDoubleSpinBox::editingFinished, this, [radius, later] {
+                const double value = radius->value();
+                later([value](ctrl3d::core::Annotation& each) { each.radius = value; }, tr("Draw"));
+            });
+        }
+        if (annotation->shape == ctrl3d::core::SketchShape::Text) {
+            auto* text = new QPlainTextEdit(QString::fromStdString(annotation->text), parent);
+            text->setMaximumHeight(90);
+            m_properties->addRow(tr("Text:"), text);
+            auto* apply = new QPushButton(tr("Apply"), parent);
+            m_properties->addRow(apply);
+            connect(apply, &QPushButton::clicked, this, [text, later] {
+                const std::string written = text->toPlainText().toStdString();
+                later([written](ctrl3d::core::Annotation& each) { each.text = written; }, tr("Text"));
+            });
+            auto* height = new QDoubleSpinBox(parent);
+            height->setRange(0.0, 100.0);
+            height->setDecimals(1);
+            height->setSuffix(QStringLiteral(" mm"));
+            height->setSpecialValueText(tr("As the sheet's"));
+            height->setValue(annotation->radius);
+            m_properties->addRow(tr("Height:"), height);
+            connect(height, &QDoubleSpinBox::editingFinished, this, [height, later] {
+                const double value = height->value();
+                later([value](ctrl3d::core::Annotation& each) { each.radius = value; }, tr("Text"));
+            });
+            auto* framed = new QCheckBox(tr("In a frame"), parent);
+            framed->setChecked(annotation->framed);
+            m_properties->addRow(framed);
+            connect(framed, &QCheckBox::toggled, this, [later](bool on) {
+                later([on](ctrl3d::core::Annotation& each) { each.framed = on; }, tr("Text"));
+            });
+        }
     } else if (annotation->kind == AnnotationKind::WeldBead) {
         auto* section = new QCheckBox(tr("Seen cut (filled)"), parent);
         section->setChecked(annotation->weldSection);
