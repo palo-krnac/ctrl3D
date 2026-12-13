@@ -2653,6 +2653,35 @@ void MainWindow::annotationProperties() {
         text->setObjectName(QStringLiteral("annotationText"));
         text->setFixedHeight(80);
         m_properties->addRow(tr("Text:"), text);
+        // Properties of the model to link in: written as they are now, and anew when they change.
+        {
+            const Drawing& drawing = m_document.drawing();
+            const DrawingView* shown = drawing.findView(annotation->view);
+            if (shown == nullptr && !drawing.sheets.empty() && !drawing.sheets[static_cast<std::size_t>(std::max(0, m_sheet))].views.empty()) {
+                shown = &drawing.sheets[static_cast<std::size_t>(std::max(0, m_sheet))].views.front();
+            }
+            if (shown != nullptr) {
+                auto* insert = new QComboBox(parent);
+                insert->setObjectName(QStringLiteral("insertProperty"));
+                insert->addItem(tr("Insert model property..."));
+                for (const auto& [key, value] : m_drawingBuilder->modelProperties(drawing.viewSource(*shown))) {
+                    insert->addItem(QStringLiteral("%1 (%2)").arg(QString::fromStdString(key), QString::fromStdString(value)),
+                                    QString::fromStdString(key));
+                }
+                for (const char* key : {"scale", "sheet", "title", "number", "drawnBy", "date"}) {
+                    insert->addItem(tr("Sheet: %1").arg(QString::fromLatin1(key)), QString::fromLatin1(key));
+                }
+                insert->setToolTip(tr("Puts $PRP:\"Name\" in the text: the note writes the property's value and follows it"));
+                m_properties->addRow(insert);
+                connect(insert, &QComboBox::activated, this, [insert, text](int index) {
+                    if (index > 0) {
+                        text->insertPlainText(QStringLiteral("$PRP:\"%1\"").arg(insert->itemData(index).toString()));
+                        insert->setCurrentIndex(0);
+                        text->setFocus();
+                    }
+                });
+            }
+        }
         auto* apply = new QPushButton(tr("Apply"), parent);
         m_properties->addRow(apply);
         connect(apply, &QPushButton::clicked, this, [text, later] {

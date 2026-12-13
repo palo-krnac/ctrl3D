@@ -381,6 +381,14 @@ void Document::setFaceColors(std::map<int, std::uint32_t> colors) {
     }
 }
 
+void Document::setProperties(std::map<std::string, std::string> properties) {
+    std::erase_if(properties, [](const auto& each) { return each.first.empty() || each.second.empty(); });
+    if (properties != m_properties) {
+        m_properties = std::move(properties);
+        m_modified = true;
+    }
+}
+
 void Document::setAppearance(Appearance appearance) {
     if (!(appearance == m_appearance)) {
         m_appearance = std::move(appearance);
