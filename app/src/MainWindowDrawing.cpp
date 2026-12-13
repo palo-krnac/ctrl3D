@@ -799,8 +799,12 @@ void MainWindow::buildDrawingTab() {
     QAction* automatic = makeAction("drawing-auto-dimension", "auto-dimension", tr("Auto Dimension"),
                                     tr("The overall width and height of the chosen view and the diameter of each kind "
                                        "of hole in it"));
-    connect(automatic, &QAction::triggered, this, &MainWindow::autoDimension);
-    bar->addAction(automatic);
+    connect(automatic, &QAction::triggered, this, [this] { autoDimension(false); });
+    QAction* fromModel = makeAction("drawing-model-dimensions", "auto-dimension", tr("Model Dimensions"),
+                                    tr("The dimensions the part was modelled with, in the chosen view: those of the "
+                                       "sketches seen square on and the depths of extrusions seen from the side"));
+    connect(fromModel, &QAction::triggered, this, &MainWindow::modelDimensions);
+    group(automatic, {fromModel});
     m_drawingNoteAction = makeAction("drawing-note", "note", tr("Note"),
                                      tr("Text with a leader pointing at an edge, a circle or a corner"));
     m_drawingNoteAction->setCheckable(true);
@@ -2341,6 +2345,38 @@ void MainWindow::autoDimension(bool ordinate) {
     }
     commitDrawing(std::move(drawing), ordinate ? tr("Ordinate dimensions") : tr("Auto dimension"));
     statusBar()->showMessage(tr("%1 dimensions added; drag them where they read best.").arg(added), 6000);
+}
+
+void MainWindow::modelDimensions() {
+    if (!isDrawing()) {
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    std::vector<ViewId> views;
+    if (drawing.findView(m_drawingView) != nullptr) {
+        views.push_back(m_drawingView);
+    } else if (static_cast<std::size_t>(m_sheet) < drawing.sheets.size()) {
+        // No view chosen: every view of the sheet.
+        for (const DrawingView& view : drawing.sheets[static_cast<std::size_t>(m_sheet)].views) {
+            views.push_back(view.id);
+        }
+    }
+    int added = 0;
+    for (const ViewId id : views) {
+        for (ctrl3d::core::Annotation annotation : m_drawingBuilder->modelDimensions(drawing, id)) {
+            annotation.id = drawing.nextAnnotationId++;
+            drawing.sheets[*drawing.sheetOf(id)].annotations.push_back(annotation);
+            ++added;
+        }
+    }
+    if (added == 0) {
+        statusBar()->showMessage(tr("No dimensions of the model to bring in: the view shows an assembly, no sketch square on, "
+                                    "or has them already."),
+                                 6000);
+        return;
+    }
+    commitDrawing(std::move(drawing), tr("Model dimensions"));
+    statusBar()->showMessage(tr("%1 dimensions of the model added; drag them where they read best.").arg(added), 6000);
 }
 
 std::vector<std::pair<ctrl3d::core::GeometricCharacteristic, QString>> MainWindow::geometricCharacteristics() const {

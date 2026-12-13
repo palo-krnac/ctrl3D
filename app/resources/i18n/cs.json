@@ -1578,5 +1578,10 @@
  "The parts of sub-assemblies instead (numbered anew)": "Místo nich díly podsestav (nové číslování)",
  "To the left": "Doleva",
  "To the right": "Doprava",
- "e.g. 5, 6": "např. 5, 6"
+ "e.g. 5, 6": "např. 5, 6",
+ "%1 dimensions of the model added; drag them where they read best.": "Přidáno %1 kót z modelu; posuň je, kde se nejlépe čtou.",
+ "Model Dimensions": "Kóty z modelu",
+ "Model dimensions": "Kóty z modelu",
+ "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Žádné kóty z modelu k přenesení: pohled ukazuje sestavu, žádný náčrt není kolmo k pohledu, nebo je už má.",
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Kóty, se kterými byl díl vymodelován, ve zvoleném pohledu: kóty náčrtů viděných kolmo a hloubky vysunutí viděných z boku"
 }
