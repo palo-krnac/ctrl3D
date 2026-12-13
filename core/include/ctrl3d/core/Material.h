@@ -23,6 +23,9 @@ const Material* findMaterial(const std::string& id);
 struct Appearance {
     std::string material;     // id from the library; empty when none is set
     std::uint32_t color = 0;  // 0xFFRRGGBB chosen by the user; 0 = the material's colour
+    // Not cut in a section of an assembly drawing (ISO 128-50): a shaft, a screw, a pin, a key.
+    // Parts with a thread on their outside are left whole anyway.
+    bool wholeInSections = false;
 
     bool operator==(const Appearance&) const = default;
 };

@@ -11,6 +11,7 @@
 #include "ctrl3d/core/Drawing.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Model.h"
 
 // A sheet of a drawing as lines, arcs and lettering on the paper (mm, origin at its lower left
 // corner, y up): what the drawing window shows and what PDF, DXF and SVG files are written from.
@@ -171,6 +172,13 @@ private:
         long long stamp = -1;
         std::vector<PartsRow> parts;
         std::shared_ptr<core::Document> part;  // a part's document, for its flat sheet
+        // Its threads, drawn by ISO 6410 (the shape has them left out); 'length' is how far each
+        // really runs in the body.
+        std::vector<BuildResult::ThreadMark> threads;
+        // An assembly's parts not cut in a section (screws, pins, shafts: ISO 128-50), each in
+        // its place; 'shape' has the others.
+        std::vector<Shape> whole;
+        Shape cutShape;  // an assembly's parts a section cuts (with 'whole': all of 'shape')
     };
     // A section: the projection of what lies behind the cutting plane and the faces the cut makes.
     struct Cut {

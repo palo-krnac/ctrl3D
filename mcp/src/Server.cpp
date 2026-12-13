@@ -757,8 +757,11 @@ struct Server::Impl {
         add("set_appearance",
             "Sets the material and/or the colour of the part. 'material' is an id from "
             "list_materials, or an empty string for none; 'color' is \"#RRGGBB\", or an empty "
-            "string to use the material's colour. Fields left out stay as they are. Undoable.",
-            objectSchema({{"material", {{"type", "string"}}}, {"color", {{"type", "string"}}}}, {}),
+            "string to use the material's colour. 'whole_in_sections': the part is not cut in a section of an "
+            "assembly drawing (a shaft, a pin, a key; screws are left whole anyway). Fields left out stay as they "
+            "are. Undoable.",
+            objectSchema({{"material", {{"type", "string"}}}, {"color", {{"type", "string"}}},
+                          {"whole_in_sections", {{"type", "boolean"}}}}, {}),
             [this](const json& args) {
                 core::Appearance appearance = document.appearance();
                 if (args.contains("material")) {
@@ -786,6 +789,12 @@ struct Server::Impl {
                         appearance.color =
                             0xFF000000u | static_cast<std::uint32_t>(std::stoul(text.substr(1), nullptr, 16));
                     }
+                }
+                if (args.contains("whole_in_sections")) {
+                    if (!args["whole_in_sections"].is_boolean()) {
+                        throw ParamError("'whole_in_sections' is true or false");
+                    }
+                    appearance.wholeInSections = args["whole_in_sections"].get<bool>();
                 }
                 history.execute(document,
                                 std::make_unique<core::SetAppearanceCommand>(std::move(appearance)));
