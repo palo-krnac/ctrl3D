@@ -20,6 +20,8 @@
     <file alias="hide-centre.svg">icons/hide-centre.svg</file>
     <file alias="crop-view.svg">icons/crop-view.svg</file>
     <file alias="table.svg">icons/table.svg</file>
+    <file alias="weld-bead.svg">icons/weld-bead.svg</file>
+    <file alias="weld-section.svg">icons/weld-section.svg</file>
     <file alias="detail-view.svg">icons/detail-view.svg</file>
     <file alias="nesting.svg">icons/nesting.svg</file>
     <file alias="surface-finish.svg">icons/surface-finish.svg</file>
