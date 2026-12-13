@@ -1486,6 +1486,16 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
             break;
         }
     }
+    // Screws, nuts, washers, pins and keys are not cut in sections (ISO 128-50).
+    if (const auto entry = std::find_if(toolboxKinds().begin(), toolboxKinds().end(),
+                                        [kind](const ToolboxEntry& each) { return each.kind == kind; });
+        entry != toolboxKinds().end() &&
+        (entry->group == ToolboxGroup::Screws || entry->group == ToolboxGroup::Nuts ||
+         entry->group == ToolboxGroup::Washers || entry->group == ToolboxGroup::Pins)) {
+        Appearance appearance = part.appearance();
+        appearance.wholeInSections = true;
+        part.setAppearance(appearance);
+    }
     return part;
 }
 

@@ -643,6 +643,107 @@ Shape AssemblyBuilder::solids(const core::Document& assembly, std::vector<std::s
     return solidsOf(assembly, 0, &errors);
 }
 
+namespace {
+// A part a section leaves whole: one marked so, or one with a thread on its outside (a screw,
+// a threaded rod, a stud).
+bool wholeInSections(const core::Document& part) {
+    if (part.appearance().wholeInSections) {
+        return true;
+    }
+    for (const core::Feature& feature : part.features()) {
+        if (feature.type == core::FeatureType::Thread && part.isActive(feature.id)) {
+            const auto inside = feature.params.find(kParamInternal);
+            if (inside == feature.params.end() || inside->second == 0.0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+long long fileStamp(const std::string& path) {
+    std::error_code error;
+    const std::filesystem::path file(std::u8string(path.begin(), path.end()));
+    const auto time = std::filesystem::last_write_time(file, error);
+    return error ? -1 : static_cast<long long>(time.time_since_epoch().count());
+}
+}  // namespace
+
+void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core::Transform& parent, int depth,
+                                     std::vector<Shape>& cut, DrawingSolids& out, std::vector<std::string>& errors) {
+    for (const core::Component& component : assembly.components()) {
+        if (component.hidden) {
+            continue;
+        }
+        const core::Transform placement = parent * component.placement;
+        const core::ComponentKind kind = core::componentKind(component.path);
+        if (kind == core::ComponentKind::Assembly) {
+            core::Document nested;
+            std::string error;
+            if (depth >= kMaxDepth || !m_loader || !m_loader(component.path, nested, error)) {
+                errors.push_back(component.name + ": " + (error.empty() ? std::string("could not be read") : error));
+                continue;
+            }
+            collectDrawing(nested, placement, depth + 1, cut, out, errors);
+            continue;
+        }
+        DrawingPart& part = m_drawingParts[component.path];
+        const long long stamp = fileStamp(component.path);
+        if (part.stamp != stamp || (part.shape.isNull() && stamp != -1)) {
+            part = DrawingPart{};
+            part.stamp = stamp;
+            if (kind == core::ComponentKind::Part) {
+                core::Document document;
+                std::string error;
+                if (m_loader && m_loader(component.path, document, error)) {
+                    BuildOptions options;
+                    options.cosmeticThreads = true;
+                    BuildResult built = buildModel(m_kernel, document, 0, nullptr, options);
+                    part.shape = built.shape;
+                    part.threads = measuredThreads(m_kernel, part.shape, std::move(built.threads));
+                    part.whole = wholeInSections(document);
+                } else {
+                    errors.push_back(component.name + ": " + (error.empty() ? std::string("could not be read") : error));
+                }
+            } else if (kind == core::ComponentKind::Solid) {
+                const std::size_t dot = component.path.find_last_of('.');
+                const char first = dot + 1 < component.path.size() ? component.path[dot + 1] : ' ';
+                part.shape = first == 'b' || first == 'B' ? m_kernel.importBrep(component.path) : m_kernel.importStep(component.path);
+            }
+        }
+        if (part.shape.isNull()) {
+            continue;
+        }
+        const Shape moved = m_kernel.transformed(part.shape, placement);
+        if (moved.isNull()) {
+            errors.push_back(component.name + ": could not be placed");
+            continue;
+        }
+        if (part.whole) {
+            out.whole.push_back(moved);
+        } else {
+            cut.push_back(moved);
+        }
+        const std::array<double, 3> zero = placement.apply({0.0, 0.0, 0.0});
+        for (BuildResult::ThreadMark mark : part.threads) {
+            const std::array<double, 3> tip = placement.apply(mark.axis);
+            mark.origin = placement.apply(mark.origin);
+            mark.axis = {tip[0] - zero[0], tip[1] - zero[1], tip[2] - zero[2]};
+            out.threads.push_back(mark);
+        }
+    }
+}
+
+AssemblyBuilder::DrawingSolids AssemblyBuilder::drawingSolids(const core::Document& assembly, std::vector<std::string>& errors) {
+    DrawingSolids out;
+    std::vector<Shape> cut;
+    collectDrawing(assembly, core::Transform{}, 0, cut, out, errors);
+    if (!cut.empty()) {
+        out.cut = m_kernel.compound(cut);
+    }
+    return out;
+}
+
 AssemblyResult AssemblyBuilder::build(const core::Document& assembly, const MeshQuality& quality) {
     m_quality = quality;
     AssemblyResult result;

@@ -1297,5 +1297,7 @@
  "Aligned Section": "Elforgatott metszet",
  "Click a point the first leg goes through (a hole's middle snaps).": "Kattintson az első szár egy pontjára (furat középpontjára ugrik).",
  "Click a point the second leg goes through.": "Kattintson a második szár egy pontjára.",
- "Click the axis the line turns at (a circle's middle snaps).": "Kattintson a tengelyre, ahol a vonal megtörik (kör középpontjára ugrik)."
+ "Click the axis the line turns at (a circle's middle snaps).": "Kattintson a tengelyre, ahol a vonal megtörik (kör középpontjára ugrik).",
+ "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "Összeállítási rajz metszetében az alkatrész egészben látszik (ISO 128-50). A csavarok és más külső menetes alkatrészek így is egészben maradnak.",
+ "Not cut in sections (shaft, pin, key)": "Metszetben nem metszett (tengely, csap, retesz)"
 }

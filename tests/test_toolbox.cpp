@@ -274,3 +274,29 @@ TEST_CASE("Motors mount as their flange says and tell what they can do", "[toolb
     REQUIRE(servoPart);
     CHECK(ctrl3d::geom::buildModel(*kernel, *servoPart).errors.empty());
 }
+
+TEST_CASE("A drawing's build leaves threads out and notes them") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    const auto bolt = toolboxPart(Standard::Iso, ToolboxKind::HexBolt, "M8", 40);
+    REQUIRE(bolt);
+    // Screws, nuts, washers and pins stay whole in sections; bearings do not.
+    CHECK(bolt->appearance().wholeInSections);
+    CHECK_FALSE(toolboxPart(Standard::Iso, ToolboxKind::BallBearing, "6204", 0)->appearance().wholeInSections);
+    if (!kernel->isExact()) {
+        return;
+    }
+    ctrl3d::geom::BuildOptions options;
+    options.cosmeticThreads = true;
+    const auto built = ctrl3d::geom::buildModel(*kernel, *bolt, 0, nullptr, options);
+    REQUIRE(built.threads.size() == 1);
+    const auto& mark = built.threads.front();
+    CHECK_FALSE(mark.internal);
+    CHECK(mark.major == Approx(8.0));
+    CHECK(mark.minor == Approx(8.0 - 1.2269 * 1.25));
+    // Plain: more material than the threaded one, and the thread runs as far as the shank does.
+    const double threaded = kernel->volume(ctrl3d::geom::buildModel(*kernel, *bolt).shape);
+    CHECK(kernel->volume(built.shape) > threaded);
+    const auto measured = ctrl3d::geom::measuredThreads(*kernel, built.shape, built.threads);
+    REQUIRE(measured.size() == 1);
+    CHECK(measured.front().length == Approx(mark.length).epsilon(0.02));
+}
