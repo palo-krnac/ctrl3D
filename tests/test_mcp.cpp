@@ -2685,6 +2685,79 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("parts lists take columns, order, edits and lines of their own, and sheets tables of their own") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});
+    const json block = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 20.0}});
+    if (!block["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    call(server, "set_properties", {{"properties", {{"Part number", "P-100"}}}});
+    const std::string plate = tempFile("ctrl3d_bom_plate.ctrl3d");
+    call(server, "save_document", {{"path", plate}});
+    call(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 40.0}});
+    const std::string bolt = tempFile("ctrl3d_bom_bolt.ctrl3d");
+    call(server, "save_document", {{"path", bolt}});
+    call(server, "new_assembly", {{"name", "Pair"}});
+    call(server, "add_component", {{"path", plate}});
+    call(server, "add_component", {{"path", bolt}, {"position", {30.0, 60.0, 20.0}}});
+    const std::string assembly = tempFile("ctrl3d_bom_pair.ctrl3dasm");
+    call(server, "save_document", {{"path", assembly}});
+    call(server, "new_drawing", {{"model", assembly}});
+    const json balloons = call(server, "auto_balloons", {{"view", 1}});
+    std::map<int, std::string> before;  // balloon id -> number
+    for (const json& a : balloons["sheets"][0]["annotations"]) {
+        before[a["id"].get<int>()] = a["text"].get<std::string>();
+    }
+    // The plate first by the assembly; sorted by name falling and numbered anew, the bolt comes first.
+    const json shaped = call(server, "set_parts_list", {{"columns", {"item", "quantity", "name", {{"key", "prop:Part number"}, {"caption", "Part No."}}, "note"}},
+                                                         {"sort", "name"}, {"descending", true}, {"renumber", true},
+                                                         {"edits", {{{"file", "ctrl3d_bom_bolt.ctrl3d"}, {"cells", {{"note", "DIN 933"}}}}}},
+                                                         {"extra", {{{"name", "Loctite 243"}, {"quantity", "1"}}}}});
+    const json rows = shaped["sheets"][0]["partsList"];
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0]["item"] == 1);
+    CHECK(rows[0]["name"] == "Loctite 243");  // falling, by letters whatever their case
+    CHECK(rows[1]["name"] == "ctrl3d_bom_plate");
+    CHECK(rows[1]["prop:Part number"] == "P-100");
+    CHECK(rows[2]["name"] == "ctrl3d_bom_bolt");
+    CHECK(rows[2]["note"] == "DIN 933");
+    CHECK(rows[2]["item"] == 3);
+    // The balloons show the new numbers.
+    for (const json& a : shaped["sheets"][0]["annotations"]) {
+        const std::string was = before[a["id"].get<int>()];
+        const std::string file = was == "1" ? "plate" : "bolt";
+        CHECK(a["text"] == (file == "plate" ? "2" : "3"));
+    }
+    const json hidden = call(server, "set_parts_list", {{"edits", {{{"file", "ctrl3d_bom_bolt.ctrl3d"}, {"hidden", true}}}}});
+    CHECK(hidden["sheets"][0]["partsList"].size() == 2);
+    const json usual = call(server, "set_parts_list", {{"reset", true}});
+    CHECK(usual["sheets"][0]["partsList"].size() == 2);
+    CHECK(usual["sheets"][0]["partsList"][0].contains("material"));
+    // A table of one's own.
+    const json table = call(server, "add_table", {{"at", {30.0, 30.0}}, {"cells", json::array({json::array({"Pos", "Operation"}), json::array({"1", "$PRP:\"Name\""})})}, {"widths", {15.0, 40.0}}});
+    const int id = table["added"].get<int>();
+    REQUIRE(table["sheets"][0]["tables"].size() == 1);
+    const json box = table["sheets"][0]["tables"][0]["box"];
+    CHECK(box[2].get<double>() - box[0].get<double>() == Catch::Approx(55.0));
+    CHECK(box[3].get<double>() - box[1].get<double>() == Catch::Approx(14.0));
+    const json changed = call(server, "set_table", {{"id", id}, {"row", 2}, {"column", 1}, {"text", "Paint"}});
+    CHECK(changed["sheets"][0]["tables"][0]["cells"].size() == 3);
+    const std::string dxf = tempFile("ctrl3d_bom.dxf");
+    call(server, "export_drawing", {{"path", dxf}});
+    std::ifstream in(dxf);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("ctrl3d_bom_pair") != std::string::npos);  // the property linked in
+    CHECK(text.find("Paint") != std::string::npos);
+    const json gone = call(server, "remove_table", {{"id", id}});
+    CHECK(gone["sheets"][0]["tables"].empty());
+    CHECK(rpc(server, "tools/call", {{"name", "remove_table"}, {"arguments", {{"id", id}}}}).contains("error"));
+    std::filesystem::remove(plate);
+    std::filesystem::remove(bolt);
+    std::filesystem::remove(assembly);
+    std::filesystem::remove(dxf);
+}
+
 TEST_CASE("a part's properties go into drawing notes and the title block") {
     Server server;
     const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}}});

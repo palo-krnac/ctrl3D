@@ -800,7 +800,38 @@ void MainWindow::buildDrawingTab() {
         }
         commitDrawing(std::move(drawing), tr("Parts list"));
     });
-    bar->addAction(parts);
+    QAction* editParts = makeAction("drawing-edit-parts-list", "parts-list", tr("Edit Parts List..."),
+                                    tr("The parts list's columns (properties of the parts, columns of one's own), its order "
+                                       "and numbering, its lines written over or left out and lines of its own"));
+    connect(editParts, &QAction::triggered, this, [this] {
+        if (isDrawing()) {
+            editPartsList(m_sheet);
+        }
+    });
+    QAction* table = makeAction("drawing-table", "table", tr("Table"),
+                                tr("A table of one's own on the sheet: rows and columns of text, properties linked in"));
+    connect(table, &QAction::triggered, this, [this] {
+        if (!isDrawing()) {
+            return;
+        }
+        Drawing drawing = m_document.drawing();
+        Sheet& sheet = drawing.sheets[static_cast<std::size_t>(m_sheet)];
+        int next = 1;
+        for (const Sheet& each : drawing.sheets) {
+            for (const auto& other : each.tables) {
+                next = std::max(next, other.id + 1);
+            }
+        }
+        ctrl3d::core::DrawingTable made;
+        made.id = next;
+        made.at = {25.0, 20.0 + 25.0 * static_cast<double>(sheet.tables.size())};
+        made.widths = {25.0, 40.0, 40.0};
+        made.cells = {{tr("No.").toStdString(), tr("Description").toStdString(), tr("Note").toStdString()}, {"1", "", ""}, {"2", "", ""}};
+        sheet.tables.push_back(made);
+        commitDrawing(std::move(drawing), tr("Add table"));
+        editTable(next);
+    });
+    group(parts, {editParts, table});
     // One tool at a time: checking one unchecks the others.
     const std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
         {m_drawingDimensionAction, DrawingWidget::Tool::Dimension}, {m_drawingNoteAction, DrawingWidget::Tool::Note},
@@ -1906,6 +1937,17 @@ void MainWindow::drawingProperties() {
     connect(partsList, &QCheckBox::toggled, this, [onSheet, later](bool on) {
         later(onSheet([on](Sheet& each) { each.partsList = on; }), tr("Parts list"));
     });
+    if (sheet.partsList) {
+        auto* edit = new QPushButton(tr("Edit Parts List..."), parent);
+        m_properties->addRow(edit);
+        connect(edit, &QPushButton::clicked, this, [this, sheetIndex] { editPartsList(static_cast<int>(sheetIndex)); });
+    }
+    for (const auto& table : sheet.tables) {
+        auto* edit = new QPushButton(tr("Table %1...").arg(table.id), parent);
+        m_properties->addRow(edit);
+        const int id = table.id;
+        connect(edit, &QPushButton::clicked, this, [this, id] { editTable(id); });
+    }
     auto* heading = new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Title block")), parent);
     m_properties->addRow(heading);
     {
@@ -2198,6 +2240,454 @@ bool MainWindow::askGeometricTolerance(ctrl3d::core::Annotation& tolerance) {
     tolerance.modifier = modifier->currentData().toString().toStdString();
     tolerance.datums = datumField->isEnabled() ? splitDatums(datumField->text().toStdString()) : std::vector<std::string>{};
     return true;
+}
+
+void MainWindow::editPartsList(int sheetIndex) {
+    const Drawing& current = m_document.drawing();
+    if (sheetIndex < 0 || static_cast<std::size_t>(sheetIndex) >= current.sheets.size() || current.sheets[sheetIndex].views.empty()) {
+        return;
+    }
+    const Sheet& sheet = current.sheets[static_cast<std::size_t>(sheetIndex)];
+    const DrawingView* listed = current.findView(sheet.listView);
+    const auto parts = m_drawingBuilder->partsList(current.viewSource(listed != nullptr ? *listed : sheet.views.front()));
+    const auto baseName = [](const std::string& file) {
+        const auto slash = file.find_last_of("/\\");
+        return slash == std::string::npos ? file : file.substr(slash + 1);
+    };
+    // Each part's own cells, before any edit.
+    std::vector<std::map<std::string, std::string>> base;
+    std::set<std::string> propertyKeys;
+    for (const auto& part : parts) {
+        std::map<std::string, std::string> cells{{"item", std::to_string(part.item)}, {"quantity", std::to_string(part.quantity)},
+                                                 {"name", part.name}, {"file", baseName(part.file)}, {"material", part.material}};
+        for (const auto& [key, value] : part.properties) {
+            cells["prop:" + key] = value;
+            propertyKeys.insert("prop:" + key);
+        }
+        base.push_back(std::move(cells));
+    }
+    std::map<std::string, std::map<std::string, std::string>> edits;
+    std::set<std::string> hidden;
+    for (const auto& edit : sheet.partsEdits) {
+        for (const auto& part : parts) {
+            if (edit.file == part.file || edit.file == baseName(part.file)) {
+                for (const auto& [key, value] : edit.cells) {
+                    edits[part.file][key] = value;
+                }
+                if (edit.hidden) {
+                    hidden.insert(part.file);
+                }
+            }
+        }
+    }
+    std::vector<std::map<std::string, std::string>> extra = sheet.partsExtra;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Parts List"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* tabs = new QTabWidget(&dialog);
+    layout->addWidget(tabs);
+    // The columns.
+    auto* columnsPage = new QWidget(&dialog);
+    auto* columnsLayout = new QVBoxLayout(columnsPage);
+    auto* columns = new QTableWidget(0, 3, columnsPage);
+    columns->setHorizontalHeaderLabels({tr("Shows"), tr("Caption"), tr("Width (mm)")});
+    columns->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    columns->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    columns->verticalHeader()->hide();
+    QStringList keys{QStringLiteral("item"), QStringLiteral("quantity"), QStringLiteral("name"), QStringLiteral("file"),
+                     QStringLiteral("material")};
+    for (const std::string& key : propertyKeys) {
+        keys << QString::fromStdString(key);
+    }
+    const auto addColumn = [&](const ctrl3d::core::PartsColumn& column) {
+        const int row = columns->rowCount();
+        columns->insertRow(row);
+        auto* key = new QComboBox(columns);
+        key->setEditable(true);
+        key->addItems(keys);
+        key->setCurrentText(QString::fromStdString(column.key));
+        key->setToolTip(tr("item, quantity, name, file, material, prop:Name for a property of the parts, or a name of "
+                           "your own for a column filled in by hand"));
+        columns->setCellWidget(row, 0, key);
+        columns->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(column.caption)));
+        columns->setItem(row, 2, new QTableWidgetItem(column.width > 0.0 ? QString::number(column.width) : QString()));
+    };
+    for (const auto& column : sheet.partsColumns.empty() ? ctrl3d::core::defaultPartsColumns() : sheet.partsColumns) {
+        addColumn(column);
+    }
+    columnsLayout->addWidget(columns);
+    auto* columnButtons = new QHBoxLayout;
+    auto* addCol = new QPushButton(tr("Add Column"), columnsPage);
+    auto* removeCol = new QPushButton(tr("Remove"), columnsPage);
+    auto* upCol = new QPushButton(tr("Up"), columnsPage);
+    auto* downCol = new QPushButton(tr("Down"), columnsPage);
+    for (QPushButton* each : {addCol, removeCol, upCol, downCol}) {
+        columnButtons->addWidget(each);
+    }
+    columnButtons->addStretch();
+    columnsLayout->addLayout(columnButtons);
+    const auto readColumns = [&] {
+        std::vector<ctrl3d::core::PartsColumn> read;
+        for (int r = 0; r < columns->rowCount(); ++r) {
+            auto* key = qobject_cast<QComboBox*>(columns->cellWidget(r, 0));
+            ctrl3d::core::PartsColumn column;
+            column.key = key != nullptr ? key->currentText().trimmed().toStdString() : std::string();
+            column.caption = columns->item(r, 1) != nullptr ? columns->item(r, 1)->text().trimmed().toStdString() : std::string();
+            column.width = columns->item(r, 2) != nullptr ? columns->item(r, 2)->text().replace(QLatin1Char(','), QLatin1Char('.')).toDouble() : 0.0;
+            if (!column.key.empty()) {
+                read.push_back(column);
+            }
+        }
+        return read;
+    };
+    const auto moveColumn = [&](int by) {
+        const int from = columns->currentRow();
+        const int to = from + by;
+        if (from < 0 || to < 0 || to >= columns->rowCount()) {
+            return;
+        }
+        auto all = readColumns();
+        if (static_cast<std::size_t>(std::max(from, to)) >= all.size()) {
+            return;
+        }
+        std::swap(all[static_cast<std::size_t>(from)], all[static_cast<std::size_t>(to)]);
+        columns->setRowCount(0);
+        for (const auto& column : all) {
+            addColumn(column);
+        }
+        columns->setCurrentCell(to, 1);
+    };
+    connect(addCol, &QPushButton::clicked, &dialog, [&] { addColumn({"note", "", 0.0}); });
+    connect(removeCol, &QPushButton::clicked, &dialog, [&] {
+        if (columns->currentRow() >= 0) columns->removeRow(columns->currentRow());
+    });
+    connect(upCol, &QPushButton::clicked, &dialog, [&] { moveColumn(-1); });
+    connect(downCol, &QPushButton::clicked, &dialog, [&] { moveColumn(1); });
+    auto* order = new QFormLayout;
+    auto* sort = new QComboBox(columnsPage);
+    sort->setEditable(true);
+    sort->addItem(tr("As in the assembly"), QString());
+    for (const QString& key : keys) {
+        sort->addItem(key, key);
+    }
+    sort->setCurrentIndex(std::max(0, sort->findData(QString::fromStdString(sheet.partsSort))));
+    if (!sheet.partsSort.empty() && sort->currentIndex() == 0) {
+        sort->setCurrentText(QString::fromStdString(sheet.partsSort));
+    }
+    order->addRow(tr("Sorted by:"), sort);
+    auto* descending = new QCheckBox(tr("Descending"), columnsPage);
+    descending->setChecked(sheet.partsDescending);
+    order->addRow(descending);
+    auto* renumber = new QCheckBox(tr("Number the items in the order shown (balloons follow)"), columnsPage);
+    renumber->setChecked(sheet.partsRenumber);
+    order->addRow(renumber);
+    columnsLayout->addLayout(order);
+    tabs->addTab(columnsPage, tr("Columns and order"));
+    // The lines.
+    auto* linesPage = new QWidget(&dialog);
+    auto* linesLayout = new QVBoxLayout(linesPage);
+    linesLayout->addWidget(new QLabel(tr("Write over a cell to change it on the drawing only; the part's files stay as they are."), linesPage));
+    auto* lines = new QTableWidget(linesPage);
+    lines->verticalHeader()->hide();
+    linesLayout->addWidget(lines);
+    std::vector<ctrl3d::core::PartsColumn> shown;
+    bool filling = false;
+    const auto fillLines = [&] {
+        filling = true;
+        shown = readColumns();
+        lines->clear();
+        lines->setColumnCount(static_cast<int>(shown.size()) + 1);
+        QStringList headers{tr("Shown")};
+        for (const auto& column : shown) {
+            headers << QString::fromStdString(column.caption.empty() ? column.key : column.caption);
+        }
+        lines->setHorizontalHeaderLabels(headers);
+        lines->setRowCount(static_cast<int>(parts.size() + extra.size()));
+        for (std::size_t r = 0; r < parts.size() + extra.size(); ++r) {
+            const bool own = r >= parts.size();
+            auto* on = new QTableWidgetItem;
+            on->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
+            on->setCheckState(own || hidden.count(parts[r].file) == 0 ? Qt::Checked : Qt::Unchecked);
+            if (own) {
+                on->setFlags(Qt::ItemIsEnabled);
+                on->setText(tr("own"));
+            }
+            lines->setItem(static_cast<int>(r), 0, on);
+            for (std::size_t c = 0; c < shown.size(); ++c) {
+                const std::string& key = shown[c].key;
+                std::string value;
+                QFont font = lines->font();
+                if (own) {
+                    const auto found = extra[r - parts.size()].find(key);
+                    value = found == extra[r - parts.size()].end() ? std::string() : found->second;
+                } else {
+                    const auto& changed = edits[parts[r].file];
+                    const auto edited = changed.find(key);
+                    const auto found = base[r].find(key);
+                    value = edited != changed.end() ? edited->second : found == base[r].end() ? std::string() : found->second;
+                    font.setBold(edited != changed.end());
+                }
+                auto* cell = new QTableWidgetItem(QString::fromStdString(value));
+                cell->setFont(font);
+                lines->setItem(static_cast<int>(r), static_cast<int>(c) + 1, cell);
+            }
+        }
+        lines->resizeColumnsToContents();
+        filling = false;
+    };
+    connect(lines, &QTableWidget::itemChanged, &dialog, [&](QTableWidgetItem* item) {
+        if (filling) {
+            return;
+        }
+        const std::size_t r = static_cast<std::size_t>(item->row());
+        if (item->column() == 0) {
+            if (r < parts.size()) {
+                if (item->checkState() == Qt::Checked) hidden.erase(parts[r].file);
+                else hidden.insert(parts[r].file);
+            }
+            return;
+        }
+        const std::string& key = shown[static_cast<std::size_t>(item->column() - 1)].key;
+        const std::string value = item->text().toStdString();
+        if (r >= parts.size()) {
+            extra[r - parts.size()][key] = value;
+            return;
+        }
+        const auto found = base[r].find(key);
+        const std::string original = found == base[r].end() ? std::string() : found->second;
+        if (value == original) {
+            edits[parts[r].file].erase(key);
+        } else {
+            edits[parts[r].file][key] = value;
+        }
+    });
+    auto* lineButtons = new QHBoxLayout;
+    auto* addLine = new QPushButton(tr("Add Line of Its Own"), linesPage);
+    auto* removeLine = new QPushButton(tr("Remove Line"), linesPage);
+    auto* resetLine = new QPushButton(tr("Undo Changes of the Line"), linesPage);
+    lineButtons->addWidget(addLine);
+    lineButtons->addWidget(removeLine);
+    lineButtons->addWidget(resetLine);
+    lineButtons->addStretch();
+    linesLayout->addLayout(lineButtons);
+    connect(addLine, &QPushButton::clicked, &dialog, [&] {
+        extra.push_back({{"quantity", "1"}});
+        fillLines();
+        lines->setCurrentCell(lines->rowCount() - 1, 1);
+    });
+    connect(removeLine, &QPushButton::clicked, &dialog, [&] {
+        const int r = lines->currentRow();
+        if (r >= static_cast<int>(parts.size()) && r < static_cast<int>(parts.size() + extra.size())) {
+            extra.erase(extra.begin() + (r - static_cast<int>(parts.size())));
+            fillLines();
+        }
+    });
+    connect(resetLine, &QPushButton::clicked, &dialog, [&] {
+        const int r = lines->currentRow();
+        if (r >= 0 && r < static_cast<int>(parts.size())) {
+            edits.erase(parts[static_cast<std::size_t>(r)].file);
+            hidden.erase(parts[static_cast<std::size_t>(r)].file);
+            fillLines();
+        }
+    });
+    tabs->addTab(linesPage, tr("Lines"));
+    connect(tabs, &QTabWidget::currentChanged, &dialog, [&](int index) {
+        if (index == 1) fillLines();
+    });
+    fillLines();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Reset, &dialog);
+    layout->addWidget(buttons);
+    bool reset = false;
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::Reset), &QPushButton::clicked, &dialog, [&] {
+        reset = true;
+        dialog.accept();
+    });
+    dialog.resize(720, 480);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    if (static_cast<std::size_t>(sheetIndex) >= drawing.sheets.size()) {
+        return;
+    }
+    Sheet& changed = drawing.sheets[static_cast<std::size_t>(sheetIndex)];
+    changed.partsList = true;
+    if (reset) {
+        changed.partsColumns.clear();
+        changed.partsSort.clear();
+        changed.partsDescending = changed.partsRenumber = false;
+        changed.partsEdits.clear();
+        changed.partsExtra.clear();
+    } else {
+        auto read = readColumns();
+        const auto standard = ctrl3d::core::defaultPartsColumns();
+        const bool usual = read.size() == standard.size() &&
+                           std::equal(read.begin(), read.end(), standard.begin(), [](const auto& a, const auto& b) {
+                               return a.key == b.key && a.caption.empty() && (a.width == b.width || a.width == 0.0);
+                           });
+        changed.partsColumns = usual ? std::vector<ctrl3d::core::PartsColumn>{} : read;
+        {
+            const QString text = sort->currentText().trimmed();
+            const int index = sort->findText(text);
+            changed.partsSort = index == 0 || text.isEmpty() ? std::string()
+                                : index > 0             ? sort->itemData(index).toString().toStdString()
+                                                        : text.toStdString();
+        }
+        changed.partsDescending = descending->isChecked();
+        changed.partsRenumber = renumber->isChecked();
+        changed.partsEdits.clear();
+        for (const auto& part : parts) {
+            const auto found = edits.find(part.file);
+            const bool off = hidden.count(part.file) > 0;
+            if ((found != edits.end() && !found->second.empty()) || off) {
+                ctrl3d::core::PartsEdit edit;
+                edit.file = part.file;
+                if (found != edits.end()) edit.cells = found->second;
+                edit.hidden = off;
+                changed.partsEdits.push_back(std::move(edit));
+            }
+        }
+        changed.partsExtra.clear();
+        for (auto& line : extra) {
+            std::erase_if(line, [](const auto& each) { return each.second.empty(); });
+            if (!line.empty()) changed.partsExtra.push_back(line);
+        }
+    }
+    commitDrawing(std::move(drawing), tr("Parts list"));
+}
+
+void MainWindow::editTable(int id) {
+    const ctrl3d::core::DrawingTable* found = nullptr;
+    for (const Sheet& sheet : m_document.drawing().sheets) {
+        for (const auto& table : sheet.tables) {
+            if (table.id == id) found = &table;
+        }
+    }
+    if (found == nullptr) {
+        return;
+    }
+    const ctrl3d::core::DrawingTable original = *found;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Table %1").arg(id));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout;
+    auto* x = new QDoubleSpinBox(&dialog);
+    auto* y = new QDoubleSpinBox(&dialog);
+    for (QDoubleSpinBox* each : {x, y}) {
+        each->setRange(0.0, 2000.0);
+        each->setDecimals(1);
+        each->setSuffix(QStringLiteral(" mm"));
+    }
+    x->setValue(original.at.x);
+    y->setValue(original.at.y);
+    auto* where = new QWidget(&dialog);
+    auto* whereLayout = new QHBoxLayout(where);
+    whereLayout->setContentsMargins(0, 0, 0, 0);
+    whereLayout->addWidget(x);
+    whereLayout->addWidget(y);
+    form->addRow(tr("Lower left corner:"), where);
+    auto* height = new QDoubleSpinBox(&dialog);
+    height->setRange(3.0, 50.0);
+    height->setSuffix(QStringLiteral(" mm"));
+    height->setValue(original.rowHeight);
+    form->addRow(tr("Row height:"), height);
+    auto* header = new QCheckBox(tr("First row is the header"), &dialog);
+    header->setChecked(original.header);
+    form->addRow(header);
+    layout->addLayout(form);
+    std::size_t n = 0;
+    for (const auto& row : original.cells) {
+        n = std::max(n, row.size());
+    }
+    // The first row of the grid holds the columns' widths.
+    auto* grid = new QTableWidget(static_cast<int>(original.cells.size()) + 1, static_cast<int>(std::max<std::size_t>(n, 1)), &dialog);
+    QStringList rows{tr("Width")};
+    for (std::size_t r = 0; r < original.cells.size(); ++r) {
+        rows << QString::number(r + 1);
+    }
+    grid->setVerticalHeaderLabels(rows);
+    for (int c = 0; c < grid->columnCount(); ++c) {
+        const double width = static_cast<std::size_t>(c) < original.widths.size() ? original.widths[static_cast<std::size_t>(c)] : 25.0;
+        grid->setItem(0, c, new QTableWidgetItem(QString::number(width)));
+        for (std::size_t r = 0; r < original.cells.size(); ++r) {
+            const auto& cells = original.cells[r];
+            grid->setItem(static_cast<int>(r) + 1, c,
+                          new QTableWidgetItem(static_cast<std::size_t>(c) < cells.size() ? QString::fromStdString(cells[static_cast<std::size_t>(c)]) : QString()));
+        }
+    }
+    grid->setMinimumSize(560, 240);
+    layout->addWidget(grid);
+    layout->addWidget(new QLabel(tr("$PRP:\"Name\" in a cell writes a property of the sheet's model."), &dialog));
+    auto* edit = new QHBoxLayout;
+    auto* addRow = new QPushButton(tr("Add Row"), &dialog);
+    auto* removeRow = new QPushButton(tr("Remove Row"), &dialog);
+    auto* addColumn = new QPushButton(tr("Add Column"), &dialog);
+    auto* removeColumn = new QPushButton(tr("Remove Column"), &dialog);
+    for (QPushButton* each : {addRow, removeRow, addColumn, removeColumn}) {
+        edit->addWidget(each);
+    }
+    edit->addStretch();
+    layout->addLayout(edit);
+    connect(addRow, &QPushButton::clicked, &dialog, [grid] {
+        grid->insertRow(grid->rowCount());
+        grid->setVerticalHeaderItem(grid->rowCount() - 1, new QTableWidgetItem(QString::number(grid->rowCount() - 1)));
+    });
+    connect(removeRow, &QPushButton::clicked, &dialog, [grid] {
+        if (grid->currentRow() > 0 && grid->rowCount() > 2) grid->removeRow(grid->currentRow());
+    });
+    connect(addColumn, &QPushButton::clicked, &dialog, [grid] {
+        grid->insertColumn(grid->columnCount());
+        grid->setItem(0, grid->columnCount() - 1, new QTableWidgetItem(QStringLiteral("25")));
+    });
+    connect(removeColumn, &QPushButton::clicked, &dialog, [grid] {
+        if (grid->currentColumn() >= 0 && grid->columnCount() > 1) grid->removeColumn(grid->currentColumn());
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    auto* remove = buttons->addButton(tr("Delete Table"), QDialogButtonBox::DestructiveRole);
+    layout->addWidget(buttons);
+    bool removed = false;
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(remove, &QPushButton::clicked, &dialog, [&] {
+        removed = true;
+        dialog.accept();
+    });
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    for (Sheet& sheet : drawing.sheets) {
+        if (removed) {
+            std::erase_if(sheet.tables, [id](const auto& t) { return t.id == id; });
+            continue;
+        }
+        for (auto& table : sheet.tables) {
+            if (table.id != id) {
+                continue;
+            }
+            table.at = {x->value(), y->value()};
+            table.rowHeight = height->value();
+            table.header = header->isChecked();
+            table.widths.clear();
+            table.cells.clear();
+            for (int c = 0; c < grid->columnCount(); ++c) {
+                const QTableWidgetItem* cell = grid->item(0, c);
+                table.widths.push_back(cell != nullptr ? std::max(3.0, cell->text().replace(QLatin1Char(','), QLatin1Char('.')).toDouble()) : 25.0);
+            }
+            for (int r = 1; r < grid->rowCount(); ++r) {
+                std::vector<std::string> cells;
+                for (int c = 0; c < grid->columnCount(); ++c) {
+                    const QTableWidgetItem* cell = grid->item(r, c);
+                    cells.push_back(cell != nullptr ? cell->text().toStdString() : std::string());
+                }
+                table.cells.push_back(std::move(cells));
+            }
+        }
+    }
+    commitDrawing(std::move(drawing), removed ? tr("Remove table") : tr("Change table"));
 }
 
 void MainWindow::editExplode(ViewId id) {
