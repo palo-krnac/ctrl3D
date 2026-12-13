@@ -3920,6 +3920,31 @@ struct Server::Impl {
                     }
                     return commitDrawing(std::move(drawing), "Arrange views");
                 });
+            add("auto_balloons",
+                "Puts a balloon on every part of an assembly's view that has none there yet: its number in the "
+                "parts list, the leader on an edge of that part the view shows, the balloons in rows and columns "
+                "round the view in the order of their leaders. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}}}, {"view"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const auto balloons = drawingBuilder.autoBalloons(drawing, viewId);
+                    if (balloons.empty()) {
+                        throw ToolError("no part of an assembly is left without a balloon in that view");
+                    }
+                    json added = json::array();
+                    for (core::Annotation balloon : balloons) {
+                        balloon.id = drawing.nextAnnotationId++;
+                        added.push_back(balloon.id);
+                        drawing.sheets[*sheet].annotations.push_back(balloon);
+                    }
+                    json answer = commitDrawing(std::move(drawing), "Auto balloons");
+                    answer["added"] = added;
+                    return answer;
+                });
             add("auto_dimension",
                 "Dimensions a view by itself: its overall width and height and the diameter of each different hole "
                 "(\"4× ⌀10\" for four alike). Undoable.",

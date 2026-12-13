@@ -1302,5 +1302,9 @@
  "Not cut in sections (shaft, pin, key)": "No cortar en secciones (eje, pasador, chaveta)",
  "Arrange Views": "Ordenar vistas",
  "Arrange views": "Ordenar vistas",
- "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Vuelve a ordenar las vistas de la hoja junto al cuadro de rotulación, a la mayor escala normalizada en que caben todas"
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Vuelve a ordenar las vistas de la hoja junto al cuadro de rotulación, a la mayor escala normalizada en que caben todas",
+ "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Una marca en cada pieza de la vista de conjunto elegida que aún no la tiene, en filas y columnas alrededor de la vista",
+ "Auto Balloons": "Marcas automáticas",
+ "Auto balloons": "Marcas automáticas",
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Elija una vista de conjunto: cada pieza ya tiene marca, o no muestra ninguna."
 }

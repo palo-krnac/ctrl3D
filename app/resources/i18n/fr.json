@@ -1302,5 +1302,9 @@
  "Not cut in sections (shaft, pin, key)": "Non coupé en coupe (arbre, goupille, clavette)",
  "Arrange Views": "Disposer les vues",
  "Arrange views": "Disposition des vues",
- "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Redispose les vues de la feuille autour du cartouche, à la plus grande échelle normalisée où toutes tiennent"
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Redispose les vues de la feuille autour du cartouche, à la plus grande échelle normalisée où toutes tiennent",
+ "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Un repère sur chaque pièce de la vue d'ensemble choisie qui n'en a pas encore, en lignes et colonnes autour de la vue",
+ "Auto Balloons": "Repères automatiques",
+ "Auto balloons": "Repères automatiques",
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Choisissez une vue d'ensemble : chaque pièce a déjà un repère, ou elle n'en montre aucune."
 }

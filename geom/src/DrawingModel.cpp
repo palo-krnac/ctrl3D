@@ -283,6 +283,12 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 made.cutShape = solids.cut;
                 made.whole = std::move(solids.whole);
                 made.threads = std::move(solids.threads);
+                for (const core::Component& component : document.components()) {
+                    const auto shape = solids.components.find(component.id);
+                    if (shape != solids.components.end() && made.rowShapes.find(component.path) == made.rowShapes.end()) {
+                        made.rowShapes[component.path] = shape->second;
+                    }
+                }
                 // Its parts list: one line for each file, counted.
                 for (const core::Component& component : document.components()) {
                     auto row = std::find_if(made.parts.begin(), made.parts.end(),
@@ -366,6 +372,160 @@ const ProjectedView* DrawingBuilder::projection(const std::string& source, const
 std::string DrawingBuilder::modelError(const std::string& source) { return model(source).error; }
 
 std::vector<PartsRow> DrawingBuilder::partsList(const std::string& source) { return model(source).parts; }
+
+std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& drawing, core::ViewId viewId) {
+    std::vector<core::Annotation> made;
+    const core::DrawingView* view = drawing.findView(viewId);
+    const auto sheetIndex = drawing.sheetOf(viewId);
+    if (view == nullptr || !sheetIndex) {
+        return made;
+    }
+    const Model& found = model(drawing.viewSource(*view));
+    if (found.rowShapes.empty()) {
+        return made;
+    }
+    const SheetPicture picture = draw(drawing, *sheetIndex);
+    const auto frame = picture.frames.find(viewId);
+    const auto box = picture.views.find(viewId);
+    const ProjectedView* seen = viewProjection(drawing, *view);
+    if (frame == picture.frames.end() || box == picture.views.end() || seen == nullptr) {
+        return made;
+    }
+    const core::Sheet& sheet = drawing.sheets[*sheetIndex];
+    const core::ViewOrientation looks = drawing.viewOrientation(*view);
+    const double scale = frame->second.scale;
+    const double extent = std::max(m_kernel.extent(found.shape), 1.0);
+    const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
+    const double near = 0.3 / scale;  // in the view's plane
+    // The visible edges of the whole view: a point of a part on one of them is seen.
+    const auto onView = [&](const std::array<double, 2>& p) {
+        for (const ProjectedEdge& edge : seen->edges) {
+            if (edge.kind != ProjectedEdge::Kind::Visible) {
+                continue;
+            }
+            for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
+                const auto& a = edge.points[i];
+                const auto& b = edge.points[i + 1];
+                const double ex = b[0] - a[0], ey = b[1] - a[1], ll = ex * ex + ey * ey;
+                const double t = ll < 1e-18 ? 0.0 : std::clamp(((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / ll, 0.0, 1.0);
+                if (std::hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey) < near) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    const core::DrawingStyle style = sheet.style();
+    struct Pending {
+        std::string item;
+        std::array<double, 2> tip;  // on the paper
+    };
+    std::vector<Pending> pending;
+    for (const PartsRow& row : found.parts) {
+        const std::string item = std::to_string(row.item);
+        const bool has = std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [&](const core::Annotation& a) {
+            return a.kind == core::AnnotationKind::Balloon && a.view == viewId && a.text == item;
+        });
+        const auto shape = found.rowShapes.find(row.file);
+        if (has || shape == found.rowShapes.end() || shape->second.isNull()) {
+            continue;
+        }
+        const ProjectedView alone = m_kernel.projectEdges(shape->second, looks.eye, looks.right, false, false, tolerance);
+        std::vector<std::array<double, 2>> candidates;
+        for (const ProjectedEdge& edge : alone.edges) {
+            if (edge.kind != ProjectedEdge::Kind::Visible) {
+                continue;
+            }
+            for (std::size_t i = 0; i < edge.points.size(); ++i) {
+                candidates.push_back(edge.points[i]);
+                if (i + 1 < edge.points.size()) {
+                    candidates.push_back({(edge.points[i][0] + edge.points[i + 1][0]) / 2.0,
+                                          (edge.points[i][1] + edge.points[i + 1][1]) / 2.0});
+                }
+            }
+        }
+        if (candidates.empty()) {
+            continue;
+        }
+        std::array<double, 2> middle{0.0, 0.0};
+        for (const auto& c : candidates) {
+            middle[0] += c[0] / static_cast<double>(candidates.size());
+            middle[1] += c[1] / static_cast<double>(candidates.size());
+        }
+        // The seen point nearest the middle of the part.
+        double best = 1e300;
+        std::optional<std::array<double, 2>> tip;
+        for (const auto& c : candidates) {
+            const double d = std::hypot(c[0] - middle[0], c[1] - middle[1]);
+            if (d < best && onView(c)) {
+                best = d;
+                tip = c;
+            }
+        }
+        if (tip) {
+            pending.push_back({item, frame->second.toPaper({(*tip)[0], (*tip)[1]})});
+        }
+    }
+    if (pending.empty()) {
+        return made;
+    }
+    // Round the view, a balloon's width and a little away, on the side its leader comes from;
+    // along a side in the order of the leaders, at least a balloon and a gap apart.
+    const double r = std::max(2.0 * style.textHeight, 4.0);
+    const double away = r + 8.0, spacing = 2.0 * r + 2.0;
+    const double x0 = box->second[0] - away, y0 = box->second[1] - away, x1 = box->second[2] + away, y1 = box->second[3] + away;
+    const double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
+    std::array<std::vector<std::size_t>, 4> sides;  // left, right, below, above
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const double dx = (pending[i].tip[0] - cx) / std::max(1e-9, x1 - cx), dy = (pending[i].tip[1] - cy) / std::max(1e-9, y1 - cy);
+        const int side = std::abs(dx) >= std::abs(dy) ? (dx < 0.0 ? 0 : 1) : (dy < 0.0 ? 2 : 3);
+        sides[side].push_back(i);
+    }
+    std::vector<std::array<double, 2>> places(pending.size());
+    for (int side = 0; side < 4; ++side) {
+        auto& list = sides[side];
+        const bool upright = side < 2;  // balloons in a column
+        std::sort(list.begin(), list.end(), [&](std::size_t a, std::size_t b) {
+            return upright ? pending[a].tip[1] < pending[b].tip[1] : pending[a].tip[0] < pending[b].tip[0];
+        });
+        std::vector<double> along;
+        for (const std::size_t i : list) {
+            along.push_back(upright ? pending[i].tip[1] : pending[i].tip[0]);
+        }
+        for (std::size_t k = 1; k < along.size(); ++k) {
+            along[k] = std::max(along[k], along[k - 1] + spacing);
+        }
+        // Pushed past the side's end: back the whole run up.
+        const double end = upright ? y1 : x1;
+        if (!along.empty() && along.back() > end) {
+            const double back = along.back() - end;
+            for (double& a : along) {
+                a -= back;
+            }
+        }
+        for (std::size_t k = 0; k < list.size(); ++k) {
+            places[list[k]] = upright ? std::array<double, 2>{side == 0 ? x0 : x1, along[k]}
+                                      : std::array<double, 2>{along[k], side == 2 ? y0 : y1};
+        }
+    }
+    // Inside the frame.
+    const double inLeft = style.leftMargin + r + 2.0, inRight = picture.width - style.margin - r - 2.0;
+    const double inBottom = style.margin + r + 2.0, inTop = picture.height - style.margin - r - 2.0;
+    for (auto& place : places) {
+        place[0] = std::clamp(place[0], inLeft, std::max(inLeft, inRight));
+        place[1] = std::clamp(place[1], inBottom, std::max(inBottom, inTop));
+    }
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        core::Annotation balloon;
+        balloon.kind = core::AnnotationKind::Balloon;
+        balloon.view = viewId;
+        balloon.text = pending[i].item;
+        balloon.points = {frame->second.fromPaper(pending[i].tip[0], pending[i].tip[1])};
+        balloon.place = frame->second.fromPaper(places[i][0], places[i][1]);
+        made.push_back(balloon);
+    }
+    return made;
+}
 
 std::pair<std::string, double> DrawingBuilder::modelMaterial(const std::string& source) {
     const Model& found = model(source);
@@ -1337,7 +1497,17 @@ bool arrangeViews(DrawingBuilder& builder, core::Drawing& drawing, std::size_t s
     const double top = size[1] - style.margin - gap, bottom = style.margin + gap;
     // The title block (180 mm wide in the lower right corner) is in the way, the rest of the
     // bottom is free.
-    const std::array<double, 4> titleBlock{size[0] - style.margin - 180.0 - gap, 0.0, size[0], style.margin + 36.0 + gap};
+    // Its height from what is drawn of it and of the parts list over it.
+    double blockTop = style.margin + 36.0, blockLeft = size[0] - style.margin - 180.0;
+    for (const DrawingItem& item : picture.items) {
+        if (item.view == 0 && (item.layer == "TITLE" || item.layer == "PARTS")) {
+            for (const auto& p : item.points) {
+                blockTop = std::max(blockTop, p[1]);
+                blockLeft = std::min(blockLeft, p[0]);
+            }
+        }
+    }
+    const std::array<double, 4> titleBlock{blockLeft - gap, 0.0, size[0], blockTop + gap};
     const double now = sheet.scale();
     struct Spot {
         double x, y;  // the lower left corner of a group's box
