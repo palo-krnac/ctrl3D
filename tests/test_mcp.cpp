@@ -2787,6 +2787,7 @@ TEST_CASE("a part's properties go into drawing notes and the title block") {
     CHECK(text.find("$PRP") == std::string::npos);
     CHECK(text.find("Base plate") != std::string::npos);  // the title, from Description
     CHECK(text.find("INO-1001") != std::string::npos);    // the drawing number, from Part number
+    in.close();  // Windows keeps an open file
     std::filesystem::remove(part);
     std::filesystem::remove(dxf);
 }
@@ -2833,6 +2834,7 @@ TEST_CASE("fit tolerances with ISO 286 deviations and the fit table through the 
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK(text.find("Upper dev.") != std::string::npos);
     CHECK(text.find("+0,021") != std::string::npos);
+    in.close();  // Windows keeps an open file
     std::filesystem::remove(part);
     std::filesystem::remove(dxf);
 }
