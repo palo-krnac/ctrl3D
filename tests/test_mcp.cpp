@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/mcp/Server.h"
 
 using json = nlohmann::json;
@@ -2683,6 +2684,86 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
     // Every part has one now.
     CHECK(rpc(server, "tools/call", {{"name", "auto_balloons"}, {"arguments", {{"view", 1}}}}).dump().find("no part") !=
           std::string::npos);
+}
+
+TEST_CASE("a part's own dimensions are brought into the views that show them") {
+    using namespace ctrl3d::core;
+    Document part(DocumentType::Part, "Plate");
+    Feature plate;
+    plate.type = FeatureType::Sketch;
+    plate.sketch = Sketch{};
+    plate.sketch->plane = SketchPlane::Front;
+    plate.sketch->lines = {{{0, 0}, {100, 0}}, {{100, 0}, {100, 60}}, {{100, 60}, {0, 60}}, {{0, 60}, {0, 0}}};
+    plate.sketch->circles.push_back({{30, 30}, 10});
+    SketchConstraint width;
+    width.type = ConstraintType::Length;
+    width.entity = 0;
+    width.value = 100.0;
+    width.label = {50.0, -12.0};
+    plate.sketch->constraints.push_back(width);
+    SketchConstraint height = width;
+    height.entity = 1;
+    height.value = 60.0;
+    height.label = {115.0, 30.0};
+    plate.sketch->constraints.push_back(height);
+    SketchConstraint bore;
+    bore.type = ConstraintType::Diameter;
+    bore.entity = 0;
+    bore.value = 20.0;
+    bore.label = {50.0, 50.0};
+    plate.sketch->constraints.push_back(bore);
+    SketchConstraint across;
+    across.type = ConstraintType::DistanceX;
+    across.a = {PointKind::Origin, -1};
+    across.b = {PointKind::CircleCenter, 0};
+    across.value = 30.0;
+    across.label = {15.0, 70.0};
+    plate.sketch->constraints.push_back(across);
+    SketchConstraint driven = across;
+    driven.type = ConstraintType::DistanceY;
+    driven.driven = true;  // shows, holds nothing: left out
+    plate.sketch->constraints.push_back(driven);
+    const FeatureId sketchId = part.addFeature(plate);
+    Feature extrude;
+    extrude.type = FeatureType::Extrude;
+    extrude.sketches = {sketchId};
+    extrude.params = {{"depth", 15.0}};
+    part.addFeature(extrude);
+    const std::string path = tempFile("ctrl3d_model_dims.ctrl3d");
+    std::string error;
+    REQUIRE(ctrl3d::io::save(part, path, error));
+
+    Server server;
+    call(server, "open_document", {{"path", path}});
+    if (!call(server, "get_model", {})["exactKernel"].get<bool>()) {
+        std::filesystem::remove(path);
+        return;
+    }
+    const json drawing = call(server, "new_drawing", {{"model", path}, {"scale", "1:1"}});
+    int front = 0, top = 0;
+    for (const json& view : drawing["sheets"][0]["views"]) {
+        if (view["orientation"] == "front") front = view["id"].get<int>();
+        if (view["orientation"] == "top") top = view["id"].get<int>();
+    }
+    const json brought = call(server, "model_dimensions", {{"view", front}});
+    std::map<std::string, int> kinds;
+    std::set<long> values;
+    for (const json& a : brought["sheets"][0]["annotations"]) {
+        ++kinds[a["kind"].get<std::string>()];
+        if (a.contains("value")) values.insert(std::lround(a["value"].get<double>()));
+    }
+    CHECK(brought["added"].size() == 4);
+    CHECK(kinds["horizontal"] == 2);
+    CHECK(kinds["vertical"] == 1);
+    CHECK(kinds["diameter"] == 1);
+    CHECK(values == std::set<long>{100, 60, 20, 30});
+    // Again: all there already.
+    CHECK(rpc(server, "tools/call", {{"name", "model_dimensions"}, {"arguments", {{"view", front}}}})["result"]["isError"].get<bool>());
+    // From the side: the extrusion's depth.
+    const json side = call(server, "model_dimensions", {{"view", top}});
+    REQUIRE(side["added"].size() == 1);
+    CHECK(side["sheets"][0]["annotations"].back()["value"].get<double>() == Catch::Approx(15.0));
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("balloons stack on one leader and parts lists open sub-assemblies up") {

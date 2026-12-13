@@ -1578,5 +1578,10 @@
  "The parts of sub-assemblies instead (numbered anew)": "Las piezas de los subensamblajes en su lugar (numeradas de nuevo)",
  "To the left": "A la izquierda",
  "To the right": "A la derecha",
- "e.g. 5, 6": "p. ej. 5, 6"
+ "e.g. 5, 6": "p. ej. 5, 6",
+ "%1 dimensions of the model added; drag them where they read best.": "%1 cotas del modelo añadidas; arrástralas donde se lean mejor.",
+ "Model Dimensions": "Cotas del modelo",
+ "Model dimensions": "Cotas del modelo",
+ "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "No hay cotas del modelo que traer: la vista muestra un ensamblaje, ningún croquis de frente, o ya las tiene.",
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Las cotas con que se modeló la pieza, en la vista elegida: las de los croquis vistos de frente y las profundidades de las extrusiones vistas de lado"
 }
