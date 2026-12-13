@@ -2685,6 +2685,95 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("fit tolerances with ISO 286 deviations and the fit table through the server") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                                                   {"circles", {{30, 30, 10}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 20.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_fit.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    int top = 0;
+    for (const json& view : drawing["sheets"][0]["views"]) {
+        if (view["orientation"] == "top") {
+            top = view["id"].get<int>();
+        }
+    }
+    const json geometry = call(server, "get_view_geometry", {{"view", top}});
+    REQUIRE_FALSE(geometry["circles"].empty());
+    const json circle = geometry["circles"][0];
+    const json hole = call(server, "add_dimension", {{"view", top}, {"kind", "diameter"}, {"centre", circle["centre"]},
+                                                     {"radius", circle["radius"]}, {"place", {60.0, 80.0}}, {"tolerance", "fit"},
+                                                     {"fit", "H7"}, {"fit_display", "code_and_deviations"}});
+    const json written = hole["sheets"][0]["annotations"].back();
+    CHECK(written["fitDisplay"] == "code_and_deviations");
+    REQUIRE(written.contains("deviations"));
+    CHECK(written["deviations"][0].get<double>() == Catch::Approx(0.021));  // ⌀20 H7
+    CHECK(written["deviations"][1].get<double>() == Catch::Approx(0.0));
+    CHECK(rpc(server, "tools/call", {{"name", "add_dimension"}, {"arguments", {{"view", top}, {"kind", "horizontal"},
+                                                                               {"points", {{0, 0}, {100, 0}}}, {"place", {50, -10}},
+                                                                               {"tolerance", "fit"}, {"fit", "X9q"}}}})
+              .contains("error"));
+    const std::size_t lines = hole["sheets"][0]["lines"].get<std::size_t>();
+    const json table = call(server, "set_sheet", {{"fit_table", true}});
+    CHECK(table["sheets"][0]["fitTable"].get<bool>());
+    CHECK(table["sheets"][0]["lines"].get<std::size_t>() == lines);  // the table is not part of a view
+    const std::string dxf = tempFile("ctrl3d_fit.dxf");
+    call(server, "export_drawing", {{"path", dxf}});
+    std::ifstream in(dxf);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("Upper dev.") != std::string::npos);
+    CHECK(text.find("+0,021") != std::string::npos);
+    in.close();  // Windows keeps an open file
+    std::filesystem::remove(part);
+    std::filesystem::remove(dxf);
+}
+
+TEST_CASE("an assembly's view is exploded in the drawing only, with trails and balloons on the moved parts") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});
+    const json block = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 20.0}});
+    if (!block["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string plate = tempFile("ctrl3d_explode_plate.ctrl3d");
+    call(server, "save_document", {{"path", plate}});
+    call(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 40.0}});
+    const std::string bolt = tempFile("ctrl3d_explode_bolt.ctrl3d");
+    call(server, "save_document", {{"path", bolt}});
+    call(server, "new_assembly", {{"name", "Pair"}});
+    call(server, "add_component", {{"path", plate}});
+    call(server, "add_component", {{"path", bolt}, {"position", {30.0, 20.0, -20.0}}});  // through the plate's middle
+    const std::string assembly = tempFile("ctrl3d_explode_pair.ctrl3dasm");
+    call(server, "save_document", {{"path", assembly}});
+    const json drawing = call(server, "new_drawing", {{"model", assembly}, {"scale", "1:1"}});
+    const json before = drawing["sheets"][0]["views"][0];
+    const auto height = [](const json& view) { return view["box"][3].get<double>() - view["box"][1].get<double>(); };
+    // Spread apart: the bolt leaves the plate, the view grows, a trail is drawn.
+    const json spread = call(server, "explode_view", {{"view", before["id"]}, {"auto", true}});
+    const json after = spread["sheets"][0]["views"][0];
+    CHECK(after["exploded"].get<std::size_t>() == 1);
+    CHECK(height(after) > height(before) + 10.0);
+    const std::size_t withTrail = spread["sheets"][0]["lines"].get<std::size_t>();
+    const json plain = call(server, "explode_view", {{"view", before["id"]}, {"lines", false}});
+    CHECK(plain["sheets"][0]["lines"].get<std::size_t>() < withTrail);
+    // The balloons follow the parts where they are drawn.
+    const json balloons = call(server, "auto_balloons", {{"view", before["id"]}});
+    CHECK(balloons["added"].size() == 2);
+    // A move of a part by hand, then all back.
+    const json moved = call(server, "explode_view", {{"view", before["id"]}, {"steps", {{{"component", 2}, {"offset", {0.0, 100.0, 0.0}}}}}});
+    CHECK(height(moved["sheets"][0]["views"][0]) > height(after));
+    const json collapsed = call(server, "explode_view", {{"view", before["id"]}, {"collapse", true}});
+    CHECK(collapsed["sheets"][0]["views"][0]["exploded"].get<std::size_t>() == 0);
+    CHECK(height(collapsed["sheets"][0]["views"][0]) == Catch::Approx(height(before)));
+    std::filesystem::remove(plate);
+    std::filesystem::remove(bolt);
+    std::filesystem::remove(assembly);
+}
+
 TEST_CASE("drawings get centre lines on the axes of holes and shafts seen from the side, not on fillets") {
     const auto lengthOf = [](const json& line) {
         return std::hypot(line[2].get<double>() - line[0].get<double>(), line[3].get<double>() - line[1].get<double>());

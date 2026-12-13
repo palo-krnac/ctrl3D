@@ -357,6 +357,8 @@ public:
     }
 
     virtual double volume(const Shape& shape) = 0;
+    // The box round a shape: x0, y0, z0, x1, y1, z1; nothing for an empty one or without a kernel.
+    virtual std::optional<std::array<double, 6>> boundingBox(const Shape& /*shape*/) { return std::nullopt; }
     virtual ShapeProperties properties(const Shape& shape) = 0;
     // The deflection follows the size of the shape, which keeps large
     // imported assemblies light.

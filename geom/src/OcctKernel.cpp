@@ -1894,6 +1894,20 @@ public:
         }
     }
 
+    std::optional<std::array<double, 6>> boundingBox(const Shape& shape) override {
+        if (shape.isNull()) {
+            return std::nullopt;
+        }
+        Bnd_Box box;
+        BRepBndLib::Add(unwrap(shape), box);
+        if (box.IsVoid()) {
+            return std::nullopt;
+        }
+        std::array<double, 6> out{};
+        box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+        return out;
+    }
+
     HoleProbe holeAlong(const Shape& shape, const std::array<double, 3>& point,
                         const std::array<double, 3>& direction) override {
         HoleProbe probe;

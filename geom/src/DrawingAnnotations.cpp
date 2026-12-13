@@ -31,15 +31,23 @@ Vec normal(Vec a) { return {-a[1], a[0]}; }
 // The width of a text on the paper, near enough for placing it: lettering is about as wide as
 // three quarters of its height a character.
 double textWidth(const std::string& text, double height) {
+    // Helvetica's widths (thousandths of its size; the size is the height / 0.718, as written out),
+    // from the space to the tilde; others as a wide letter.
+    static constexpr short kWidths[95] = {
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556,
+        556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778,
+        722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278,
+        278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+        556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584};
     double width = 0.0;
     for (std::size_t i = 0; i < text.size(); ++i) {
         const unsigned char c = static_cast<unsigned char>(text[i]);
         if ((c & 0xC0) == 0x80) {
             continue;  // inside a character of more bytes
         }
-        width += c == ' ' ? 0.35 : c == '1' || c == '.' || c == ',' || c == '(' || c == ')' ? 0.5 : 0.75;
+        width += (c >= 32 && c < 127 ? kWidths[c - 32] : 778) / 1000.0;
     }
-    return width * height;
+    return width / 0.718 * height;
 }
 
 // Text turned with a line so that it reads from below or from the right: degrees in (-90, 90].
@@ -190,24 +198,31 @@ public:
     void value(Vec at, double angle, int valign) {
         const double h = m_style.textHeight;
         const std::string main = core::dimensionText(m_annotation, m_standard);
-        const bool deviation = m_annotation.tolerance == core::ToleranceKind::Deviation;
-        const std::string upper = deviation ? core::formatDeviation(m_annotation.upper, m_standard) : std::string();
-        const std::string lower = deviation ? core::formatDeviation(m_annotation.lower, m_standard) : std::string();
-        const double small = h * 0.7;
-        const double wMain = textWidth(main, h);
-        const double wTol = deviation ? std::max(textWidth(upper, small), textWidth(lower, small)) + 0.8 : 0.0;
+        const auto stack = core::dimensionStack(m_annotation, m_standard);
+        const bool deviation = stack.has_value();
+        const bool limits = deviation && m_annotation.tolerance == core::ToleranceKind::Fit &&
+                            m_annotation.fitDisplay == core::FitDisplay::Limits;
+        const std::string upper = deviation ? (*stack)[0] : std::string();
+        const std::string lower = deviation ? (*stack)[1] : std::string();
+        const double small = h * (limits ? 0.8 : 0.7);
+        const double wMain = main.empty() ? 0.0 : textWidth(main, h);
+        const double gap = main.empty() ? 0.0 : 0.8;
+        const double wTol = deviation ? std::max(textWidth(upper, small), textWidth(lower, small)) + gap : 0.0;
         const double total = wMain + wTol;
         const double a = angle * kPi / 180.0;
         const Vec along{std::cos(a), std::sin(a)}, up = normal(along);
         // valign 0: the foot on 'at'; 1: the middle on it.
         const double lift = valign == 1 ? -h / 2.0 : 0.0;
         const Vec start = add(at, add(mul(along, -total / 2.0), mul(up, lift)));
-        text(start, main, h, 0, 0, angle);
+        if (!main.empty()) {
+            text(start, main, h, 0, 0, angle);
+        }
         if (deviation) {
-            const Vec tol = add(start, mul(along, wMain + 0.8));
-            // The lower deviation a little under the value's foot, the upper over it (ISO 129-1).
-            text(add(tol, mul(up, h * 0.6)), upper, small, 0, 0, angle);
-            text(add(tol, mul(up, -h * 0.35)), lower, small, 0, 0, angle);
+            const Vec tol = add(start, mul(along, wMain + gap));
+            // The lower deviation a little under the value's foot, the upper over it (ISO 129-1);
+            // limits of size one over the other (ISO 14405-1).
+            text(add(tol, mul(up, limits ? h * 0.55 : h * 0.6)), upper, small, 0, 0, angle);
+            text(add(tol, mul(up, limits ? -h * 0.45 : -h * 0.35)), lower, small, 0, 0, angle);
         }
         if (m_annotation.tolerance == core::ToleranceKind::Basic) {
             const Vec p0 = add(start, add(mul(along, -1.0), mul(up, -1.0)));
@@ -225,11 +240,11 @@ public:
     // How wide and high the value is written.
     std::array<double, 2> valueSize() const {
         const double h = m_style.textHeight;
-        double w = textWidth(core::dimensionText(m_annotation, m_standard), h);
-        if (m_annotation.tolerance == core::ToleranceKind::Deviation) {
-            w += std::max(textWidth(core::formatDeviation(m_annotation.upper, m_standard), h * 0.7),
-                          textWidth(core::formatDeviation(m_annotation.lower, m_standard), h * 0.7)) +
-                 0.8;
+        const std::string main = core::dimensionText(m_annotation, m_standard);
+        double w = main.empty() ? 0.0 : textWidth(main, h);
+        if (const auto stack = core::dimensionStack(m_annotation, m_standard)) {
+            const double small = h * (m_annotation.tolerance == core::ToleranceKind::Fit && m_annotation.fitDisplay == core::FitDisplay::Limits ? 0.8 : 0.7);
+            w += std::max(textWidth((*stack)[0], small), textWidth((*stack)[1], small)) + (main.empty() ? 0.0 : 0.8);
         }
         return {w + (m_annotation.tolerance == core::ToleranceKind::Basic ? 2.0 : 0.0), h};
     }

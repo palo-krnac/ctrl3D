@@ -99,6 +99,14 @@ json drawingJson(const core::Drawing& drawing) {
                          {"hiddenLines", view.hiddenLines},
                          {"tangentLines", view.tangentLines},
                          {"centreMarks", view.centreMarks}, {"centreLines", view.centreLines}};
+        if (!view.explode.empty()) {
+            json moves = json::array();
+            for (const core::Explode& step : view.explode) {
+                moves.push_back({{"component", step.component}, {"offset", vecJson(step.offset)}});
+            }
+            item["explode"] = std::move(moves);
+            if (!view.explodeLines) item["explodeLines"] = false;
+        }
         if (view.crop.size() >= 3) {
             json crop = json::array();
             for (const core::Point2& p : view.crop) crop.push_back({p.x, p.y});
@@ -204,6 +212,7 @@ json drawingJson(const core::Drawing& drawing) {
                 item["upper"] = annotation.upper;
                 item["lower"] = annotation.lower;
                 if (!annotation.fit.empty()) item["fit"] = annotation.fit;
+                if (annotation.fitDisplay != core::FitDisplay::Code) item["fitDisplay"] = core::toString(annotation.fitDisplay);
             }
             if (annotation.decimals >= 0) item["decimals"] = annotation.decimals;
             if (annotation.kind == core::AnnotationKind::Surface) item["process"] = static_cast<int>(annotation.process);
@@ -258,6 +267,9 @@ json drawingJson(const core::Drawing& drawing) {
         }
         if (sheet.hatchByMaterial) {
             item["hatchByMaterial"] = true;
+        }
+        if (sheet.fitTable) {
+            item["fitTable"] = true;
         }
         if (sheet.partsList) {
             item["partsList"] = {{"view", sheet.listView}};
@@ -335,6 +347,15 @@ core::Drawing drawingFrom(const json& root) {
             view.tangentLines = entry.value("tangentLines", true);
             view.centreMarks = entry.value("centreMarks", true);
             view.centreLines = entry.value("centreLines", true);
+            for (const json& move : entry.value("explode", json::array())) {
+                core::Explode step;
+                step.component = move.value("component", std::uint64_t{0});
+                if (move.contains("offset") && move["offset"].is_array() && move["offset"].size() == 3) {
+                    step.offset = {move["offset"][0].get<double>(), move["offset"][1].get<double>(), move["offset"][2].get<double>()};
+                }
+                if (step.component != 0) view.explode.push_back(step);
+            }
+            view.explodeLines = entry.value("explodeLines", true);
             for (const json& p : entry.value("crop", json::array())) {
                 if (p.is_array() && p.size() == 2) view.crop.push_back({p[0].get<double>(), p[1].get<double>()});
             }
@@ -424,6 +445,7 @@ core::Drawing drawingFrom(const json& root) {
             }
         }
         sheet.hatchByMaterial = item.value("hatchByMaterial", false);
+        sheet.fitTable = item.value("fitTable", false);
         if (item.contains("partsList") && item.at("partsList").is_object()) {
             sheet.partsList = true;
             sheet.listView = item.at("partsList").value("view", 0);
@@ -457,6 +479,7 @@ core::Drawing drawingFrom(const json& root) {
             annotation.upper = entry.value("upper", 0.0);
             annotation.lower = entry.value("lower", 0.0);
             annotation.fit = entry.value("fit", std::string());
+            annotation.fitDisplay = core::fitDisplayFrom(entry.value("fitDisplay", std::string("code"))).value_or(core::FitDisplay::Code);
             annotation.decimals = entry.value("decimals", -1);
             annotation.process = static_cast<core::SurfaceProcess>(std::clamp(entry.value("process", 1), 0, 2));
             if (const auto characteristic = core::geometricCharacteristicFrom(entry.value("characteristic", std::string()))) {

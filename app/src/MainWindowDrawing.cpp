@@ -173,6 +173,10 @@ std::map<std::string, std::string> titleCaptions() {
     captions["revDescription"] = MainWindow::tr("Description").toStdString();
     captions["revDate"] = MainWindow::tr("Date").toStdString();
     captions["revBy"] = MainWindow::tr("Approved").toStdString();
+    captions["fitSize"] = MainWindow::tr("Size").toStdString();
+    captions["fitClass"] = MainWindow::tr("Fit").toStdString();
+    captions["fitUpper"] = MainWindow::tr("Upper dev.").toStdString();
+    captions["fitLower"] = MainWindow::tr("Lower dev.").toStdString();
     return captions;
 }
 
@@ -1687,6 +1691,13 @@ void MainWindow::drawingProperties() {
             const ViewId id = view->id;
             connect(hatching, &QPushButton::clicked, this, [this, id] { editHatching(id); });
         }
+        if (view->kind == ctrl3d::core::ViewKind::Model && m_document.drawing().viewSource(*view).ends_with(".ctrl3dasm")) {
+            auto* explode = new QPushButton(view->explode.empty() ? tr("Explode...") : tr("Explode (%1)...").arg(view->explode.size()), parent);
+            explode->setObjectName(QStringLiteral("explode"));
+            m_properties->addRow(explode);
+            const ViewId id = view->id;
+            connect(explode, &QPushButton::clicked, this, [this, id] { editExplode(id); });
+        }
         if (view->crop.size() >= 3) {
             auto* uncrop = new QPushButton(tr("Remove Crop"), parent);
             m_properties->addRow(uncrop);
@@ -1873,6 +1884,13 @@ void MainWindow::drawingProperties() {
     m_properties->addRow(tr("Dimension line ends:"), arrows);
     connect(arrows, &QComboBox::currentIndexChanged, this, [onSheet, later](int index) {
         later(onSheet([index](Sheet& each) { each.arrowKind = index; }), tr("Dimension line ends"));
+    });
+    auto* fits = new QCheckBox(tr("Fit table"), parent);
+    fits->setChecked(sheet.fitTable);
+    fits->setToolTip(tr("A table of the fits (ISO 286) of the sheet's dimensions with their limit deviations"));
+    m_properties->addRow(fits);
+    connect(fits, &QCheckBox::toggled, this, [onSheet, later](bool on) {
+        later(onSheet([on](Sheet& each) { each.fitTable = on; }), tr("Fit table"));
     });
     auto* byMaterial = new QCheckBox(tr("Hatch by material"), parent);
     byMaterial->setChecked(sheet.hatchByMaterial);
@@ -2180,6 +2198,95 @@ bool MainWindow::askGeometricTolerance(ctrl3d::core::Annotation& tolerance) {
     tolerance.modifier = modifier->currentData().toString().toStdString();
     tolerance.datums = datumField->isEnabled() ? splitDatums(datumField->text().toStdString()) : std::vector<std::string>{};
     return true;
+}
+
+void MainWindow::editExplode(ViewId id) {
+    const DrawingView* view = m_document.drawing().findView(id);
+    if (view == nullptr) {
+        return;
+    }
+    const std::string source = m_document.drawing().viewSource(*view);
+    ctrl3d::core::Document assembly;
+    std::string error;
+    if (!ctrl3d::io::load(source, assembly, error)) {
+        QMessageBox::warning(this, tr("Explode"), QString::fromStdString(error));
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Explode"));
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(tr("How far each component is moved in this view, in mm (the assembly stays as it is):"), &dialog));
+    const auto& components = assembly.components();
+    auto* table = new QTableWidget(static_cast<int>(components.size()), 4, &dialog);
+    table->setHorizontalHeaderLabels({tr("Component"), QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("Z")});
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    const auto fill = [&](const std::vector<ctrl3d::core::Explode>& steps) {
+        for (int r = 0; r < table->rowCount(); ++r) {
+            ctrl3d::core::Vec3d offset{0, 0, 0};
+            for (const auto& step : steps) {
+                if (step.component == components[r].id) {
+                    offset = step.offset;
+                }
+            }
+            for (int k = 0; k < 3; ++k) {
+                table->setItem(r, k + 1, new QTableWidgetItem(QString::number(offset[k], 'g', 6)));
+            }
+        }
+    };
+    for (int r = 0; r < table->rowCount(); ++r) {
+        auto* name = new QTableWidgetItem(QString::fromStdString(components[r].name));
+        name->setFlags(name->flags() & ~Qt::ItemIsEditable);
+        table->setItem(r, 0, name);
+    }
+    fill(view->explode);
+    table->setMinimumSize(420, 220);
+    layout->addWidget(table);
+    auto* row = new QHBoxLayout;
+    auto* factor = new QDoubleSpinBox(&dialog);
+    factor->setRange(0.1, 10.0);
+    factor->setSingleStep(0.25);
+    factor->setValue(1.0);
+    factor->setPrefix(QStringLiteral("× "));
+    factor->setToolTip(tr("How far apart: times each part's own size"));
+    auto* spread = new QPushButton(tr("Spread Apart"), &dialog);
+    auto* collapse = new QPushButton(tr("Collapse"), &dialog);
+    row->addWidget(new QLabel(tr("Automatic:"), &dialog));
+    row->addWidget(factor);
+    row->addWidget(spread);
+    row->addStretch();
+    row->addWidget(collapse);
+    layout->addLayout(row);
+    auto* lines = new QCheckBox(tr("Explode lines (from where each part sits)"), &dialog);
+    lines->setChecked(view->explodeLines);
+    layout->addWidget(lines);
+    connect(spread, &QPushButton::clicked, &dialog, [&] { fill(m_drawingBuilder->autoExplode(m_document.drawing(), id, factor->value())); });
+    connect(collapse, &QPushButton::clicked, &dialog, [&] { fill({}); });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    DrawingView* changed = drawing.findView(id);
+    if (changed == nullptr) {
+        return;
+    }
+    changed->explode.clear();
+    for (int r = 0; r < table->rowCount(); ++r) {
+        ctrl3d::core::Explode step{components[r].id, {0, 0, 0}};
+        for (int k = 0; k < 3; ++k) {
+            const QTableWidgetItem* cell = table->item(r, k + 1);
+            step.offset[k] = cell != nullptr ? cell->text().replace(QLatin1Char(','), QLatin1Char('.')).toDouble() : 0.0;
+        }
+        if (step.offset[0] != 0.0 || step.offset[1] != 0.0 || step.offset[2] != 0.0) {
+            changed->explode.push_back(step);
+        }
+    }
+    changed->explodeLines = lines->isChecked();
+    commitDrawing(std::move(drawing), tr("Explode"));
 }
 
 void MainWindow::editHatching(ViewId id) {
@@ -2620,8 +2727,53 @@ void MainWindow::annotationProperties() {
             spin(tr("Upper:"), annotation->upper, [](ctrl3d::core::Annotation& a, double v) { a.upper = v; });
             spin(tr("Lower:"), annotation->lower, [](ctrl3d::core::Annotation& a, double v) { a.lower = v; });
         } else if (annotation->tolerance == ToleranceKind::Fit) {
-            lineField(tr("Fit:"), annotation->fit, [](ctrl3d::core::Annotation& a, const std::string& t) { a.fit = t; },
-                      tr("Tolerance"), QStringLiteral("H7"));
+            auto* fit = new QComboBox(parent);
+            fit->setEditable(true);
+            for (const std::string& each : ctrl3d::core::preferredFits()) {
+                fit->addItem(QString::fromStdString(each));
+            }
+            fit->setCurrentText(QString::fromStdString(annotation->fit));
+            fit->setToolTip(tr("A tolerance class of ISO 286 (H7 for a hole, g6 for a shaft) or a fit of two (H7/g6)"));
+            m_properties->addRow(tr("Fit:"), fit);
+            connect(fit->lineEdit(), &QLineEdit::editingFinished, this, [fit, later] {
+                const std::string text = fit->currentText().trimmed().toStdString();
+                later([text](ctrl3d::core::Annotation& a) { a.fit = text; }, tr("Tolerance"));
+            });
+            connect(fit, &QComboBox::activated, this, [fit, later] {
+                const std::string text = fit->currentText().toStdString();
+                later([text](ctrl3d::core::Annotation& a) { a.fit = text; }, tr("Tolerance"));
+            });
+            auto* shown = new QComboBox(parent);
+            shown->addItem(tr("Code (H7)"));
+            shown->addItem(tr("Code and deviations"));
+            shown->addItem(tr("Deviations"));
+            shown->addItem(tr("Limits of size"));
+            shown->setCurrentIndex(static_cast<int>(annotation->fitDisplay));
+            shown->setToolTip(tr("Deviations and limits are taken from ISO 286 for a fit of one class"));
+            m_properties->addRow(tr("Shown as:"), shown);
+            connect(shown, &QComboBox::currentIndexChanged, this, [later](int index) {
+                later([index](ctrl3d::core::Annotation& a) { a.fitDisplay = static_cast<ctrl3d::core::FitDisplay>(index); },
+                      tr("Tolerance"));
+            });
+            // What ISO 286 gives for it.
+            const auto value = ctrl3d::core::measuredValue(*annotation);
+            QStringList found;
+            const std::string& code = annotation->fit;
+            const auto slash = code.find('/');
+            for (const std::string& each : slash == std::string::npos ? std::vector<std::string>{code}
+                                                                       : std::vector<std::string>{code.substr(0, slash), code.substr(slash + 1)}) {
+                if (const auto d = value ? ctrl3d::core::isoDeviations(std::abs(*value), each) : std::nullopt) {
+                    found << QStringLiteral("%1: %2 / %3 µm")
+                                 .arg(QString::fromStdString(each))
+                                 .arg((*d)[0] * 1000.0, 0, 'f', 0)
+                                 .arg((*d)[1] * 1000.0, 0, 'f', 0);
+                } else if (!each.empty()) {
+                    found << tr("%1: not in ISO 286").arg(QString::fromStdString(each));
+                }
+            }
+            if (!found.isEmpty()) {
+                m_properties->addRow(tr("ISO 286:"), new QLabel(found.join(QStringLiteral("\n")), parent));
+            }
         }
         m_properties->addRow(tr("Written:"), new QLabel(QString::fromStdString(ctrl3d::core::dimensionText(*annotation, standard)), parent));
     }
