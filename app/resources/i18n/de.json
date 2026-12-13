@@ -1583,5 +1583,17 @@
  "Model Dimensions": "Modellmaße",
  "Model dimensions": "Modellmaße",
  "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Keine Modellmaße zu übernehmen: die Ansicht zeigt eine Baugruppe, keine Skizze liegt senkrecht zum Blick, oder sie hat sie schon.",
- "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Die Maße, mit denen das Teil modelliert wurde, in der gewählten Ansicht: die der senkrecht gesehenen Skizzen und die Tiefen der von der Seite gesehenen Extrusionen"
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Die Maße, mit denen das Teil modelliert wurde, in der gewählten Ansicht: die der senkrecht gesehenen Skizzen und die Tiefen der von der Seite gesehenen Extrusionen",
+ "Drawing Template": "Zeichnungsvorlage",
+ "Drawing templates (*.ctrl3ddrt)": "Zeichnungsvorlagen (*.ctrl3ddrt)",
+ "New drawings start from it: paper, title block, lines and what is drawn on the sheet. Make one with File › Save as Template.": "Neue Zeichnungen beginnen damit: Papier, Schriftfeld, Linien und was auf dem Blatt gezeichnet ist. Erstellt über Datei › Als Vorlage speichern.",
+ "None (the settings above)": "Keine (die Einstellungen oben)",
+ "Open a drawing to make a template of it.": "Öffne eine Zeichnung, um eine Vorlage daraus zu machen.",
+ "Save as &Template…": "Als &Vorlage speichern…",
+ "Save as Template": "Als Vorlage speichern",
+ "Start new drawings from this template?": "Neue Zeichnungen mit dieser Vorlage beginnen?",
+ "Template saved: %1": "Vorlage gespeichert: %1",
+ "Template:": "Vorlage:",
+ "The drawing template could not be read; the settings are used instead.": "Die Zeichnungsvorlage konnte nicht gelesen werden; die Einstellungen werden verwendet.",
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Blätter, Schriftfeld und Einstellungen der offenen Zeichnung als Vorlage für neue Zeichnungen"
 }

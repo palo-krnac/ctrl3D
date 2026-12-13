@@ -2686,6 +2686,23 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("drawing templates are saved from a drawing and new drawings start from them") {
+    Server server;
+    call(server, "new_drawing", {{"format", "A2"}, {"title_block", {{"company", "inovaea"}, {"title", "Old"}}}});
+    call(server, "add_drawing_shape", {{"shape", "text"}, {"place", {30.0, 30.0}}, {"text", "Edges broken 0.5"}});
+    const std::string templ = tempFile("ctrl3d_firm.ctrl3ddrt");
+    const json saved = call(server, "save_template", {{"path", templ}});
+    CHECK(saved["onSheets"] == 1);
+    const json made = call(server, "new_drawing", {{"template", templ}});
+    const json sheet = made["sheets"][0];
+    CHECK(sheet["format"] == "A2");
+    CHECK(sheet["annotations"].size() == 1);
+    CHECK(sheet["titleBlock"]["company"] == "inovaea");
+    CHECK_FALSE(sheet["titleBlock"].contains("title"));
+    CHECK(rpc(server, "tools/call", {{"name", "new_drawing"}, {"arguments", {{"template", tempFile("ctrl3d_no_such.ctrl3ddrt")}}}})["result"]["isError"].get<bool>());
+    std::filesystem::remove(templ);
+}
+
 TEST_CASE("a part's own dimensions are brought into the views that show them") {
     using namespace ctrl3d::core;
     Document part(DocumentType::Part, "Plate");

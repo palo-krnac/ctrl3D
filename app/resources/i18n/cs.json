@@ -1583,5 +1583,17 @@
  "Model Dimensions": "Kóty z modelu",
  "Model dimensions": "Kóty z modelu",
  "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Žádné kóty z modelu k přenesení: pohled ukazuje sestavu, žádný náčrt není kolmo k pohledu, nebo je už má.",
- "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Kóty, se kterými byl díl vymodelován, ve zvoleném pohledu: kóty náčrtů viděných kolmo a hloubky vysunutí viděných z boku"
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Kóty, se kterými byl díl vymodelován, ve zvoleném pohledu: kóty náčrtů viděných kolmo a hloubky vysunutí viděných z boku",
+ "Drawing Template": "Šablona výkresu",
+ "Drawing templates (*.ctrl3ddrt)": "Šablony výkresů (*.ctrl3ddrt)",
+ "New drawings start from it: paper, title block, lines and what is drawn on the sheet. Make one with File › Save as Template.": "Nové výkresy z ní vycházejí: papír, razítko, čáry a to, co je nakresleno na listu. Vytvoří se přes Soubor › Uložit jako šablonu.",
+ "None (the settings above)": "Žádná (nastavení výše)",
+ "Open a drawing to make a template of it.": "Otevři výkres, ze kterého se má udělat šablona.",
+ "Save as &Template…": "Uložit jako ša&blonu…",
+ "Save as Template": "Uložit jako šablonu",
+ "Start new drawings from this template?": "Začínat nové výkresy z této šablony?",
+ "Template saved: %1": "Šablona uložena: %1",
+ "Template:": "Šablona:",
+ "The drawing template could not be read; the settings are used instead.": "Šablonu výkresu se nepodařilo přečíst; použijí se nastavení.",
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Listy, razítko a nastavení otevřeného výkresu jako šablona pro nové výkresy"
 }

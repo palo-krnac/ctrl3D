@@ -50,6 +50,8 @@ struct Settings {
     QString drawingTolerance;
     // The program that turns DXF into DWG (ODA File Converter, dxf2dwg); empty: looked for.
     QString dwgConverter;
+    // The template new drawings start from (*.ctrl3ddrt); empty: the settings above.
+    QString drawingTemplate;
     // The title block layout new drawings get (JSON of a template); empty: the standard's.
     QString drawingTitleLayout;
     // One's own over the standard's in new drawings: 0 keeps the standard's.
@@ -71,6 +73,8 @@ struct Settings {
     std::map<QString, QKeySequence> shortcuts;
 
     static Settings load();
+    // Where drawing templates are kept by default (made when missing).
+    static QString templatesFolder();
     void save() const;
 
     // Tessellation fineness for the chosen display quality.

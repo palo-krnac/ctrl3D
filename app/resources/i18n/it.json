@@ -1583,5 +1583,17 @@
  "Model Dimensions": "Quote del modello",
  "Model dimensions": "Quote del modello",
  "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Nessuna quota del modello da portare: la vista mostra un assieme, nessuno schizzo di fronte, o le ha già.",
- "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Le quote con cui è stata modellata la parte, nella vista scelta: quelle degli schizzi visti di fronte e le profondità delle estrusioni viste di lato"
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Le quote con cui è stata modellata la parte, nella vista scelta: quelle degli schizzi visti di fronte e le profondità delle estrusioni viste di lato",
+ "Drawing Template": "Modello di tavola",
+ "Drawing templates (*.ctrl3ddrt)": "Modelli di tavola (*.ctrl3ddrt)",
+ "New drawings start from it: paper, title block, lines and what is drawn on the sheet. Make one with File › Save as Template.": "Le nuove tavole partono da esso: carta, cartiglio, linee e ciò che è disegnato sul foglio. Si crea con File › Salva come modello.",
+ "None (the settings above)": "Nessuno (le impostazioni sopra)",
+ "Open a drawing to make a template of it.": "Apri una tavola per farne un modello.",
+ "Save as &Template…": "Salva come &modello…",
+ "Save as Template": "Salva come modello",
+ "Start new drawings from this template?": "Iniziare le nuove tavole da questo modello?",
+ "Template saved: %1": "Modello salvato: %1",
+ "Template:": "Modello:",
+ "The drawing template could not be read; the settings are used instead.": "Impossibile leggere il modello di tavola; si usano le impostazioni.",
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Fogli, cartiglio e impostazioni della tavola aperta come modello per nuove tavole"
 }
