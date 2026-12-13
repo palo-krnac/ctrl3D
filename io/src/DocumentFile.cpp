@@ -1,6 +1,7 @@
 #include "ctrl3d/io/DocumentFile.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -98,6 +99,17 @@ json drawingJson(const core::Drawing& drawing) {
                          {"hiddenLines", view.hiddenLines},
                          {"tangentLines", view.tangentLines},
                          {"centreMarks", view.centreMarks}, {"centreLines", view.centreLines}};
+        if (!view.hatches.empty()) {
+            json hatches = json::array();
+            for (const core::HatchStyle& style : view.hatches) {
+                json each = {{"solid", style.solid}};
+                if (!std::isnan(style.angle)) each["angle"] = style.angle;
+                if (style.spacing > 0.0) each["spacing"] = style.spacing;
+                if (!style.pattern.empty()) each["pattern"] = style.pattern;
+                hatches.push_back(std::move(each));
+            }
+            item["hatches"] = std::move(hatches);
+        }
         if (!view.brokenOuts.empty()) {
             json cuts = json::array();
             for (const core::BrokenOut& cut : view.brokenOuts) {
@@ -231,6 +243,9 @@ json drawingJson(const core::Drawing& drawing) {
             }
             item["revisions"] = std::move(revisions);
         }
+        if (sheet.hatchByMaterial) {
+            item["hatchByMaterial"] = true;
+        }
         if (sheet.partsList) {
             item["partsList"] = {{"view", sheet.listView}};
         }
@@ -307,6 +322,14 @@ core::Drawing drawingFrom(const json& root) {
             view.tangentLines = entry.value("tangentLines", true);
             view.centreMarks = entry.value("centreMarks", true);
             view.centreLines = entry.value("centreLines", true);
+            for (const json& each : entry.value("hatches", json::array())) {
+                core::HatchStyle style;
+                style.solid = each.value("solid", -1);
+                if (each.contains("angle") && each["angle"].is_number()) style.angle = each["angle"].get<double>();
+                style.spacing = each.value("spacing", 0.0);
+                style.pattern = each.value("pattern", std::string());
+                view.hatches.push_back(style);
+            }
             for (const json& cut : entry.value("brokenOuts", json::array())) {
                 core::BrokenOut made;
                 made.depth = cut.value("depth", 10.0);
@@ -379,6 +402,7 @@ core::Drawing drawingFrom(const json& root) {
                                            entry.value("date", std::string()), entry.value("by", std::string())});
             }
         }
+        sheet.hatchByMaterial = item.value("hatchByMaterial", false);
         if (item.contains("partsList") && item.at("partsList").is_object()) {
             sheet.partsList = true;
             sheet.listView = item.at("partsList").value("view", 0);
