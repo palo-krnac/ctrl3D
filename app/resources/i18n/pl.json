@@ -1449,5 +1449,15 @@
  "Crop View": "Przytnij widok",
  "Crop view": "Przytnij widok",
  "Keep only the part of a view inside an outline you draw": "Zachowuje tylko część widoku wewnątrz narysowanego obrysu",
- "Remove Crop": "Usuń przycięcie"
+ "Remove Crop": "Usuń przycięcie",
+ "Explode...": "Rozstrzel...",
+ "Explode (%1)...": "Rozstrzel (%1)...",
+ "Explode": "Rozstrzel",
+ "How far each component is moved in this view, in mm (the assembly stays as it is):": "O ile każdy komponent jest przesunięty w tym widoku, w mm (złożenie pozostaje bez zmian):",
+ "Component": "Komponent",
+ "How far apart: times each part's own size": "Odstęp: wielokrotność rozmiaru każdej części",
+ "Spread Apart": "Rozsuń",
+ "Collapse": "Złóż",
+ "Automatic:": "Automatycznie:",
+ "Explode lines (from where each part sits)": "Linie rozstrzelenia (od miejsca każdej części)"
 }

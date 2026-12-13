@@ -99,6 +99,14 @@ json drawingJson(const core::Drawing& drawing) {
                          {"hiddenLines", view.hiddenLines},
                          {"tangentLines", view.tangentLines},
                          {"centreMarks", view.centreMarks}, {"centreLines", view.centreLines}};
+        if (!view.explode.empty()) {
+            json moves = json::array();
+            for (const core::Explode& step : view.explode) {
+                moves.push_back({{"component", step.component}, {"offset", vecJson(step.offset)}});
+            }
+            item["explode"] = std::move(moves);
+            if (!view.explodeLines) item["explodeLines"] = false;
+        }
         if (view.crop.size() >= 3) {
             json crop = json::array();
             for (const core::Point2& p : view.crop) crop.push_back({p.x, p.y});
@@ -335,6 +343,15 @@ core::Drawing drawingFrom(const json& root) {
             view.tangentLines = entry.value("tangentLines", true);
             view.centreMarks = entry.value("centreMarks", true);
             view.centreLines = entry.value("centreLines", true);
+            for (const json& move : entry.value("explode", json::array())) {
+                core::Explode step;
+                step.component = move.value("component", std::uint64_t{0});
+                if (move.contains("offset") && move["offset"].is_array() && move["offset"].size() == 3) {
+                    step.offset = {move["offset"][0].get<double>(), move["offset"][1].get<double>(), move["offset"][2].get<double>()};
+                }
+                if (step.component != 0) view.explode.push_back(step);
+            }
+            view.explodeLines = entry.value("explodeLines", true);
             for (const json& p : entry.value("crop", json::array())) {
                 if (p.is_array() && p.size() == 2) view.crop.push_back({p[0].get<double>(), p[1].get<double>()});
             }

@@ -2803,6 +2803,7 @@ struct Server::Impl {
                      {"hiddenLines", view.hiddenLines},
                      {"brokenOuts", view.brokenOuts.size()},
                      {"cropped", view.crop.size() >= 3},
+                     {"exploded", view.explode.size()},
                      {"hatches", view.hatches.size()},
                      {"hiddenCentres", view.hiddenCentres.size()},
                      {"tangentLines", view.tangentLines}};
@@ -4229,6 +4230,72 @@ struct Server::Impl {
                     std::erase_if(view->hatches, [&](const core::HatchStyle& each) { return each.solid == style.solid; });
                     view->hatches.push_back(style);
                     return commitDrawing(std::move(drawing), "Hatching");
+                });
+            add("explode_view",
+                "Explodes an assembly's model view (ISO 128-style exploded drawing): 'steps' moves top-level components "
+                "[{component, offset:[x,y,z] mm}] in the view only (the assembly is left as it is; an offset of 0 puts one back); or 'auto' spreads every "
+                "top-level component away from the middle of them all by 'factor' (default 1) times its distance from it. "
+                "'lines' (default true) draws thin chain lines from where each part sits to where it is drawn. 'collapse' "
+                "puts all back. Balloons and the parts list follow. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"steps", {{"type", "array"}}},
+                              {"auto", {{"type", "boolean"}}},
+                              {"factor", {{"type", "number"}}},
+                              {"lines", {{"type", "boolean"}}},
+                              {"collapse", {{"type", "boolean"}}}},
+                             {"view"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    core::DrawingView* view = drawing.findView(viewId);
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    if (view->kind != core::ViewKind::Model) {
+                        throw ParamError("only a model view can be exploded");
+                    }
+                    if (args.contains("lines")) {
+                        view->explodeLines = args["lines"].get<bool>();
+                    }
+                    if (args.value("collapse", false)) {
+                        view->explode.clear();
+                    } else if (args.value("auto", false)) {
+                        const double factor = args.value("factor", 1.0);
+                        if (!(factor > 0.0) || factor > 100.0) {
+                            throw ParamError("'factor' runs from above 0 to 100");
+                        }
+                        auto steps = drawingBuilder.autoExplode(drawing, viewId, factor);
+                        if (steps.empty()) {
+                            throw ToolError("that view does not show an assembly of two components or more");
+                        }
+                        view = drawing.findView(viewId);
+                        view->explode = std::move(steps);
+                    } else if (args.contains("steps")) {
+                        if (!args["steps"].is_array()) {
+                            throw ParamError("'steps' is a list of {component, offset}");
+                        }
+                        std::vector<core::Explode> steps = view->explode;
+                        for (const json& step : args["steps"]) {
+                            if (!step.is_object() || !step.contains("component") || !step.contains("offset") ||
+                                !step["offset"].is_array() || step["offset"].size() != 3) {
+                                throw ParamError("each step takes 'component' and 'offset' [x, y, z]");
+                            }
+                            core::Explode one;
+                            one.component = step["component"].get<std::uint64_t>();
+                            for (int k = 0; k < 3; ++k) {
+                                one.offset[k] = step["offset"][k].get<double>();
+                            }
+                            std::erase_if(steps, [&](const core::Explode& e) { return e.component == one.component; });
+                            if (one.offset[0] != 0.0 || one.offset[1] != 0.0 || one.offset[2] != 0.0) {
+                                steps.push_back(one);
+                            }
+                        }
+                        view->explode = std::move(steps);
+                    } else if (!args.contains("lines")) {
+                        throw ParamError("give 'steps', 'auto', 'collapse' or 'lines'");
+                    }
+                    json result = commitDrawing(std::move(drawing), "Explode view");
+                    return result;
                 });
             add("crop_view",
                 "Crops a view: only what lies inside the closed 'outline' (three or more points, in the view's plane "

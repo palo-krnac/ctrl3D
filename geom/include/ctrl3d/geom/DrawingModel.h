@@ -208,6 +208,10 @@ public:
     // mm): its size and depth, thread, counterbore or countersink, and how many holes alike the
     // view shows ("4× M10 ↧15"); nothing when there is no hole there.
     std::optional<std::string> holeCallout(const core::Drawing& drawing, core::ViewId view, const std::array<double, 2>& centre);
+    // An exploded view of an assembly: each top-level component moved away from the middle of
+    // them all, along the line from that middle to its own, by 'factor' times that distance (with
+    // at least 'least' mm); one that sits in the middle moves along the view's up. Empty for a part.
+    std::vector<core::Explode> autoExplode(const core::Drawing& drawing, core::ViewId view, double factor, double least = 10.0);
     // A note with that callout, its leader's arrow on the hole's outermost circle towards 'place'
     // (both in the view's plane); nothing when there is no hole there.
     std::optional<core::Annotation> holeCalloutNote(const core::Drawing& drawing, core::ViewId view,
@@ -230,7 +234,9 @@ private:
         std::vector<Shape> whole;
         Shape cutShape;  // an assembly's parts a section cuts (with 'whole': all of 'shape')
         std::vector<std::string> cutMaterials;  // the material id of each solid a section cuts, in order
+        std::vector<std::array<core::Vec3d, 2>> trails;  // an exploded view's: each moved part's middle, from and to
         std::map<std::string, Shape> rowShapes;  // an assembly: the first component of each parts list row, placed
+        std::map<core::ComponentId, Shape> components;  // an assembly: each top-level component, placed
     };
     // A section: the projection of what lies behind the cutting plane and the faces the cut makes.
     struct Cut {

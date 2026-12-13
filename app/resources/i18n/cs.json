@@ -1449,5 +1449,15 @@
  "Crop View": "Oříznout pohled",
  "Crop view": "Oříznout pohled",
  "Keep only the part of a view inside an outline you draw": "Ponechá jen část pohledu uvnitř nakresleného obrysu",
- "Remove Crop": "Zrušit oříznutí"
+ "Remove Crop": "Zrušit oříznutí",
+ "Explode...": "Rozložit...",
+ "Explode (%1)...": "Rozložit (%1)...",
+ "Explode": "Rozložit",
+ "How far each component is moved in this view, in mm (the assembly stays as it is):": "O kolik se každá komponenta v tomto pohledu posune, v mm (sestava zůstane, jak je):",
+ "Component": "Komponenta",
+ "How far apart: times each part's own size": "Jak daleko od sebe: násobek velikosti každého dílu",
+ "Spread Apart": "Rozestoupit",
+ "Collapse": "Složit",
+ "Automatic:": "Automaticky:",
+ "Explode lines (from where each part sits)": "Čáry rozložení (od místa každého dílu)"
 }

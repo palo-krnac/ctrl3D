@@ -1449,5 +1449,15 @@
  "Crop View": "Nézet vágása",
  "Crop view": "Nézet vágása",
  "Keep only the part of a view inside an outline you draw": "Csak a rajzolt körvonalon belüli nézetrész marad",
- "Remove Crop": "Vágás megszüntetése"
+ "Remove Crop": "Vágás megszüntetése",
+ "Explode...": "Robbantás...",
+ "Explode (%1)...": "Robbantás (%1)...",
+ "Explode": "Robbantás",
+ "How far each component is moved in this view, in mm (the assembly stays as it is):": "Mennyivel mozdul el az egyes alkatrészek ebben a nézetben, mm-ben (az összeállítás változatlan marad):",
+ "Component": "Alkatrész",
+ "How far apart: times each part's own size": "Távolság: az egyes alkatrészek méretének többszöröse",
+ "Spread Apart": "Széthúzás",
+ "Collapse": "Összecsukás",
+ "Automatic:": "Automatikus:",
+ "Explode lines (from where each part sits)": "Robbantási vonalak (az alkatrészek helyétől)"
 }
