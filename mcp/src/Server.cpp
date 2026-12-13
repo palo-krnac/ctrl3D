@@ -2994,6 +2994,10 @@ struct Server::Impl {
         if (annotation.kind == core::AnnotationKind::Angle && annotation.points.size() != 4) {
             throw ParamError("an angle takes four 'points': two on each line");
         }
+        if (annotation.kind == core::AnnotationKind::Chamfer &&
+            (annotation.points.size() != 4 || !core::chamferSize(annotation))) {
+            throw ParamError("a chamfer takes four 'points': two on its edge, then two on the edge it cuts, at an angle to it");
+        }
         if (core::isOrdinate(annotation.kind) && annotation.points.size() < 2) {
             throw ParamError("ordinate dimensions take the origin and at least one point");
         }
@@ -3805,7 +3809,7 @@ struct Server::Impl {
             json properties = {
                 {"view", {{"type", "integer"}}},
                 {"kind", {{"type", "string"}, {"enum", {"horizontal", "vertical", "aligned", "angle", "radius", "diameter",
-                                                       "ordinate_horizontal", "ordinate_vertical"}}}},
+                                                       "ordinate_horizontal", "ordinate_vertical", "chamfer"}}}},
                 {"points", {{"type", "array"}, {"description", "horizontal, vertical, aligned: two [x, y]; angle: four, two on each line; "
                                                                "ordinate: the origin first, then the points measured from it"}}},
                 {"centre", {{"type", "array"}, {"description", "radius, diameter: the circle's centre [x, y]"}}},
@@ -3860,8 +3864,9 @@ struct Server::Impl {
             add("add_dimension",
                 "Adds a dimension to a view of the open drawing: a distance (horizontal, vertical, aligned) between two "
                 "points, an angle between two lines, the radius or diameter of a circle, or ordinate dimensions (how far "
-                "each point lies from the first along x or y, each value at the end of a line out to 'place'); its value "
-                "is measured on the model and written by the sheet's standard. Points are in the view's plane (see get_view_geometry) "
+                "each point lies from the first along x or y, each value at the end of a line out to 'place'), or a chamfer "
+                "(four points: two on the chamfer's edge, two on the edge it cuts; written \"2 × 45°\" by a leader to "
+                "'place'); its value is measured on the model and written by the sheet's standard. Points are in the view's plane (see get_view_geometry) "
                 "unless 'paper'. Undoable.",
                 objectSchema(properties, {"view", "kind", "place"}), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();

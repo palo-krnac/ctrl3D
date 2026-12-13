@@ -529,7 +529,7 @@ void MainWindow::connectDrawingWidget() {
                                 m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
                                 m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
                                 m_drawingWeldAction, m_drawingRevisionMarkAction, m_drawingHoleCalloutAction,
-                                m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
+                                m_drawingChamferAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -652,7 +652,11 @@ void MainWindow::buildDrawingTab() {
                                        tr("Ordinate dimensions for the chosen view: its holes and far edges from its lower "
                                           "left corner"));
     connect(autoOrdinate, &QAction::triggered, this, [this] { autoDimension(true); });
-    group(m_drawingDimensionAction, {m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction, autoOrdinate});
+    m_drawingChamferAction = makeAction("drawing-chamfer", "chamfer-dimension", tr("Chamfer Dimension"),
+                                        tr("A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts"));
+    m_drawingChamferAction->setCheckable(true);
+    group(m_drawingDimensionAction, {m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction, autoOrdinate,
+                                     m_drawingChamferAction});
     QAction* automatic = makeAction("drawing-auto-dimension", "auto-dimension", tr("Auto Dimension"),
                                     tr("The overall width and height of the chosen view and the diameter of each kind "
                                        "of hole in it"));
@@ -751,6 +755,7 @@ void MainWindow::buildDrawingTab() {
         {m_drawingWeldAction, DrawingWidget::Tool::Weld},
         {m_drawingRevisionMarkAction, DrawingWidget::Tool::RevisionMark},
         {m_drawingHoleCalloutAction, DrawingWidget::Tool::HoleCallout},
+        {m_drawingChamferAction, DrawingWidget::Tool::Chamfer},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
@@ -824,7 +829,7 @@ void MainWindow::buildDrawingTab() {
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
                         m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
-                        m_drawingHoleCalloutAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingHoleCalloutAction, m_drawingChamferAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
@@ -2198,6 +2203,7 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::Datum: kind = tr("Datum"); break;
         case AnnotationKind::Weld: kind = tr("Welding symbol"); break;
         case AnnotationKind::RevisionMark: kind = tr("Revision mark"); break;
+        case AnnotationKind::Chamfer: kind = tr("Chamfer"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -2339,7 +2345,10 @@ void MainWindow::annotationProperties() {
         if (const auto value = ctrl3d::core::measuredValue(*annotation)) {
             m_properties->addRow(tr("Measured:"),
                                  new QLabel(QString::number(*value, 'g', 10) +
-                                                (annotation->kind == AnnotationKind::Angle ? QStringLiteral("°") : QStringLiteral(" mm")),
+                                                (annotation->kind == AnnotationKind::Angle ? QStringLiteral("°") : QStringLiteral(" mm")) +
+                                                (annotation->kind == AnnotationKind::Chamfer && ctrl3d::core::chamferSize(*annotation)
+                                                     ? QStringLiteral(" × %1°").arg((*ctrl3d::core::chamferSize(*annotation))[1])
+                                                     : QString()),
                                             parent));
         }
         lineField(tr("Text:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; },

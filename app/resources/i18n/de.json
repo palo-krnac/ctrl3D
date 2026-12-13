@@ -1392,5 +1392,10 @@
  "Hole Callout": "Bohrungsangabe",
  "Hole callout": "Bohrungsangabe",
  "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Durchmesser, Tiefe, Gewinde, Senkung und Anzahl gleicher Bohrungen, aus dem Modell gelesen (4× M10 ↧15)",
- "There is no hole seen end on there.": "Dort ist keine Bohrung in Draufsicht."
+ "There is no hole seen end on there.": "Dort ist keine Bohrung in Draufsicht.",
+ "A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts": "Länge und Winkel einer Fase (2 × 45°): ihre Kante wählen, dann die Kante, die sie schneidet",
+ "Chamfer Dimension": "Fasenbemaßung",
+ "Click where the chamfer's value goes.": "Klicken, wohin der Wert der Fase kommt.",
+ "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Die Kante der Fase wählen, dann die Kante, die sie schneidet, dann wohin der Wert kommt. Esc beendet.",
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Die Kante wählen, die die Fase schneidet (eine Achse oder Flächenkante)."
 }

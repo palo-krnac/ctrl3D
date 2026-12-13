@@ -843,15 +843,23 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (event->button() == Qt::LeftButton && m_tool == Tool::Dimension) {
-        const Pick pick = pickAt(event->position());
+    if (event->button() == Qt::LeftButton && (m_tool == Tool::Dimension || m_tool == Tool::Chamfer)) {
+        Pick pick = pickAt(event->position());
+        if (m_tool == Tool::Chamfer && pick.kind != Pick::Kind::Line) {
+            pick = Pick{};  // a chamfer is between two edges
+        }
         const bool second = m_picks.size() == 1 && pick.kind != Pick::Kind::None && pick.view == m_picks.front().view &&
                             !(pick == m_picks.front());
         if (pick.kind != Pick::Kind::None && (m_picks.empty() || second)) {
             m_picks.push_back(pick);
             m_preview = dimensionFor(m_picks, toPaper(event->position()));
-            emit hint(m_preview ? tr("Click where the dimension goes, or pick a second edge or point.")
-                                : tr("Pick a second point, edge or circle."));
+            if (m_tool == Tool::Chamfer) {
+                emit hint(m_preview ? tr("Click where the chamfer's value goes.")
+                                    : tr("Pick the edge the chamfer cuts (an axis or a face's edge)."));
+            } else {
+                emit hint(m_preview ? tr("Click where the dimension goes, or pick a second edge or point.")
+                                    : tr("Pick a second point, edge or circle."));
+            }
         } else if (m_preview) {
             ctrl3d::core::Annotation made = *m_preview;
             made.id = 0;
@@ -987,8 +995,11 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
-    if (m_tool == Tool::Dimension) {
+    if (m_tool == Tool::Dimension || m_tool == Tool::Chamfer) {
         m_hoverPick = m_picks.size() < 2 ? pickAt(event->position()) : Pick{};
+        if (m_tool == Tool::Chamfer && m_hoverPick.kind != Pick::Kind::Line) {
+            m_hoverPick = Pick{};
+        }
         m_preview = m_picks.empty() ? std::nullopt : dimensionFor(m_picks, paper);
         update();
         return;
@@ -1292,6 +1303,7 @@ void DrawingWidget::setTool(Tool tool) {
                       ? tr("Click the first point (the base); right-click or Enter when all are in. Esc ends.")
                   : tool == Tool::Detail ? tr("Click the middle of the circle around the detail.")
                   : tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                  : tool == Tool::Chamfer ? tr("Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.")
                   : tool == Tool::Surface ? tr("Click the edge of the surface the symbol is for. Esc ends.")
                   : tool == Tool::Balloon ? tr("Click the part the balloon points at, then where the balloon goes. Esc ends.")
                                           : tr("Click what the note points at, or in a view for a note without a leader."));
@@ -1458,6 +1470,17 @@ std::optional<ctrl3d::core::Annotation> DrawingWidget::dimensionFor(const std::v
     ctrl3d::core::Annotation made;
     made.view = picks.front().view;
     made.place = f.fromPaper(paper.x, paper.y);
+    if (m_tool == Tool::Chamfer) {
+        if (picks.size() < 2 || picks[0].kind != Pick::Kind::Line || picks[1].kind != Pick::Kind::Line) {
+            return std::nullopt;
+        }
+        made.kind = AnnotationKind::Chamfer;
+        made.points = {plane(picks[0].a), plane(picks[0].b), plane(picks[1].a), plane(picks[1].b)};
+        if (!ctrl3d::core::chamferSize(made)) {
+            return std::nullopt;
+        }
+        return made;
+    }
     // Horizontal, vertical or aligned by where the mouse is against the two points (paper).
     const auto linear = [&](std::array<double, 2> a, std::array<double, 2> b) {
         made.points = {plane(a), plane(b)};

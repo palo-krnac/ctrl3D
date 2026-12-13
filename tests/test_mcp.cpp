@@ -2780,3 +2780,32 @@ TEST_CASE("hole callouts through the server: tapped, counterbored, countersunk, 
     CHECK(rpc(server, "tools/call", {{"name", "add_hole_callout"}, {"arguments", {{"view", top}, {"at", {70, 40}}, {"place", {0, 0}}}}})
               ["result"]["isError"].get<bool>());
 }
+
+TEST_CASE("chamfer dimensions through the server") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Front"},
+                                                    {"lines", {{0, 0, 20, 0}, {20, 0, 20, 58}, {20, 58, 18, 60}, {18, 60, 0, 60}, {0, 60, 0, 0}}}});
+    const json shaft = call(server, "revolve", {{"sketch", sketch["id"]}});
+    if (!shaft["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_chamfer.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}});
+    const int front = drawing["sheets"][0]["views"][0]["id"].get<int>();
+    const json added = call(server, "add_dimension", {{"view", front}, {"kind", "chamfer"},
+                                                      {"points", {{20, 58}, {18, 60}, {20, 0}, {20, 58}}}, {"place", {40, 75}}});
+    bool found = false;
+    for (const json& a : added["sheets"][0]["annotations"]) {
+        if (a["id"] == added["added"]) {
+            found = true;
+            CHECK(a["kind"] == "chamfer");
+            CHECK(a["text"] == "2 \xC3\x97 45\xC2\xB0");
+        }
+    }
+    CHECK(found);
+    CHECK(rpc(server, "tools/call", {{"name", "add_dimension"},
+                                     {"arguments", {{"view", front}, {"kind", "chamfer"}, {"points", {{20, 0}, {20, 58}, {20, 0}, {20, 30}}},
+                                                    {"place", {40, 75}}}}})
+              .contains("error"));
+}

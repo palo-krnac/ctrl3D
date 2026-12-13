@@ -465,6 +465,31 @@ TEST_CASE("Dimensions are saved with the drawing and go with their view") {
     CHECK(less.sheets.front().annotations.empty());
 }
 
+TEST_CASE("A chamfer dimension writes its length along the edge it cuts and its angle to it") {
+    Annotation chamfer;
+    chamfer.kind = AnnotationKind::Chamfer;
+    chamfer.points = {{20.0, 58.0}, {18.0, 60.0}, {20.0, 2.0}, {20.0, 58.0}};
+    auto size = chamferSize(chamfer);
+    REQUIRE(size.has_value());
+    CHECK((*size)[0] == Approx(2.0));
+    CHECK((*size)[1] == Approx(45.0));
+    CHECK(dimensionText(chamfer, DrawingStandard::ISO) == "2 \xC3\x97 45\xC2\xB0");
+    CHECK(dimensionText(chamfer, DrawingStandard::ASME) == "2 X 45\xC2\xB0");
+    // 30° to the axis, 2 along it; the reference picked either way round.
+    chamfer.points = {{18.8452994616, 0.0}, {20.0, 2.0}, {20.0, 58.0}, {20.0, 2.0}};
+    size = chamferSize(chamfer);
+    REQUIRE(size.has_value());
+    CHECK((*size)[0] == Approx(2.0));
+    CHECK((*size)[1] == Approx(30.0));
+    chamfer.decimals = 1;
+    CHECK(dimensionText(chamfer, DrawingStandard::ISO) == "2,0 \xC3\x97 30\xC2\xB0");
+    // Along or square to the reference: none.
+    chamfer.points = {{20.0, 0.0}, {20.0, 5.0}, {20.0, 10.0}, {20.0, 20.0}};
+    CHECK_FALSE(chamferSize(chamfer).has_value());
+    chamfer.points = {{0.0, 0.0}, {5.0, 0.0}, {20.0, 10.0}, {20.0, 20.0}};
+    CHECK_FALSE(chamferSize(chamfer).has_value());
+}
+
 TEST_CASE("Hole callouts are read from a hole's round faces and written by the standard") {
     using ctrl3d::geom::Kernel;
     // A counterbored through hole, its counterbore at the far end of the probe: entered from there.
