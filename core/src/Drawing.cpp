@@ -577,6 +577,7 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::Datum: return "datum";
         case AnnotationKind::Weld: return "weld";
         case AnnotationKind::RevisionMark: return "revision_mark";
+        case AnnotationKind::Chamfer: return "chamfer";
     }
     return "aligned";
 }
@@ -587,7 +588,7 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
           AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
           AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum, AnnotationKind::Weld,
-          AnnotationKind::RevisionMark}) {
+          AnnotationKind::RevisionMark, AnnotationKind::Chamfer}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -710,6 +711,10 @@ std::optional<double> measuredValue(const Annotation& annotation) {
             const double dot = (*rays)[0].x * (*rays)[1].x + (*rays)[0].y * (*rays)[1].y;
             return std::acos(std::clamp(dot, -1.0, 1.0)) * 180.0 / 3.14159265358979323846;
         }
+        case AnnotationKind::Chamfer: {
+            const auto c = chamferSize(annotation);
+            return c ? std::optional<double>((*c)[0]) : std::nullopt;
+        }
         case AnnotationKind::Radius:
             return annotation.radius > 1e-9 ? std::optional<double>(annotation.radius) : std::nullopt;
         case AnnotationKind::Diameter:
@@ -803,6 +808,28 @@ std::string nextDatumLetter(const Sheet& sheet) {
         }
     }
     return "A";
+}
+
+std::optional<std::array<double, 2>> chamferSize(const Annotation& annotation) {
+    if (annotation.kind != AnnotationKind::Chamfer || annotation.points.size() < 4) {
+        return std::nullopt;
+    }
+    const auto& p = annotation.points;
+    const double cx = p[1].x - p[0].x, cy = p[1].y - p[0].y, rx = p[3].x - p[2].x, ry = p[3].y - p[2].y;
+    const double lc = std::hypot(cx, cy), lr = std::hypot(rx, ry);
+    if (lc < 1e-9 || lr < 1e-9) {
+        return std::nullopt;
+    }
+    const double along = std::abs(cx * rx + cy * ry) / lr;
+    if (along < 1e-9) {
+        return std::nullopt;  // square to the reference: no chamfer
+    }
+    const double angle = std::acos(std::clamp(along / lc, 0.0, 1.0)) * 180.0 / 3.14159265358979323846;
+    if (angle < 1e-6) {
+        return std::nullopt;  // along it
+    }
+    // The angle to a tenth of a degree, as a chamfer is made.
+    return std::array<double, 2>{along, std::round(angle * 10.0) / 10.0};
 }
 
 std::string nextRevisionLetter(const Sheet& sheet) {
@@ -981,6 +1008,10 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
         number = "R" + number;
     } else if (annotation.kind == AnnotationKind::Angle) {
         number += "\xC2\xB0";
+    } else if (annotation.kind == AnnotationKind::Chamfer) {
+        if (const auto c = chamferSize(annotation)) {
+            number += (standard == DrawingStandard::ASME ? " X " : " \xC3\x97 ") + formatValue((*c)[1], -1, standard) + "\xC2\xB0";
+        }
     }
     std::string body;
     if (annotation.text.empty()) {

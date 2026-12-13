@@ -1392,5 +1392,10 @@
  "Hole Callout": "Annotation de trou",
  "Hole callout": "Annotation de trou",
  "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Diamètre, profondeur, filetage, lamage ou fraisure et nombre de trous identiques, lus dans le modèle (4× M10 ↧15)",
- "There is no hole seen end on there.": "Il n'y a pas de trou vu de face ici."
+ "There is no hole seen end on there.": "Il n'y a pas de trou vu de face ici.",
+ "A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts": "Longueur et angle d'un chanfrein (2 × 45°) : choisissez son arête, puis l'arête qu'il coupe",
+ "Chamfer Dimension": "Cote de chanfrein",
+ "Click where the chamfer's value goes.": "Cliquez où va la valeur du chanfrein.",
+ "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Choisissez l'arête du chanfrein, puis celle qu'il coupe, puis où va la valeur. Échap termine.",
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Choisissez l'arête que coupe le chanfrein (un axe ou l'arête d'une face)."
 }
