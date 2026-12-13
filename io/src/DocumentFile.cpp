@@ -210,6 +210,9 @@ json drawingJson(const core::Drawing& drawing) {
                 item["centre"] = json::array({annotation.centre.x, annotation.centre.y});
                 item["radius"] = annotation.radius;
             }
+            if (!annotation.layer.empty()) item["layer"] = annotation.layer;
+            if (annotation.colour >= 0) item["colour"] = annotation.colour;
+            if (annotation.lineWidth > 0.0) item["lineWidth"] = annotation.lineWidth;
             if (!annotation.stack.empty()) {
                 item["stack"] = annotation.stack;
                 item["stackSide"] = annotation.stackSide;
@@ -333,8 +336,16 @@ json drawingJson(const core::Drawing& drawing) {
         }
         sheets.push_back(std::move(item));
     }
-    return {{"sheets", std::move(sheets)}, {"nextViewId", drawing.nextViewId},
-            {"nextAnnotationId", drawing.nextAnnotationId}};
+    json out = {{"sheets", std::move(sheets)}, {"nextViewId", drawing.nextViewId}, {"nextAnnotationId", drawing.nextAnnotationId}};
+    if (!drawing.layers.empty()) {
+        json layers = json::array();
+        for (const core::DrawingLayer& layer : drawing.layers) {
+            layers.push_back({{"name", layer.name}, {"colour", layer.colour}, {"width", layer.width}, {"shown", layer.shown},
+                              {"printed", layer.printed}});
+        }
+        out["layers"] = std::move(layers);
+    }
+    return out;
 }
 
 core::Drawing drawingFrom(const json& root) {
@@ -561,6 +572,9 @@ core::Drawing drawingFrom(const json& root) {
             annotation.fit = entry.value("fit", std::string());
             annotation.fitDisplay = core::fitDisplayFrom(entry.value("fitDisplay", std::string("code"))).value_or(core::FitDisplay::Code);
             annotation.decimals = entry.value("decimals", -1);
+            annotation.layer = entry.value("layer", std::string());
+            annotation.colour = entry.value("colour", -1);
+            annotation.lineWidth = entry.value("lineWidth", 0.0);
             annotation.stack = entry.value("stack", std::vector<std::string>{});
             annotation.stackSide = std::clamp(entry.value("stackSide", 0), 0, 3);
             if (annotation.kind == core::AnnotationKind::Sketch) {
@@ -643,6 +657,17 @@ core::Drawing drawingFrom(const json& root) {
         }
     }
     drawing.nextAnnotationId = std::max(root.value("nextAnnotationId", 1), highestAnnotation + 1);
+    for (const json& entry : root.value("layers", json::array())) {
+        core::DrawingLayer layer;
+        layer.name = entry.value("name", std::string());
+        layer.colour = entry.value("colour", -1);
+        layer.width = entry.value("width", 0.0);
+        layer.shown = entry.value("shown", true);
+        layer.printed = entry.value("printed", true);
+        if (!layer.name.empty()) {
+            drawing.layers.push_back(std::move(layer));
+        }
+    }
     return drawing;
 }
 

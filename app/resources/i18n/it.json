@@ -1595,5 +1595,22 @@
  "Template saved: %1": "Modello salvato: %1",
  "Template:": "Modello:",
  "The drawing template could not be read; the settings are used instead.": "Impossibile leggere il modello di tavola; si usano le impostazioni.",
- "The open drawing's sheets, title block and settings as a template for new drawings": "Fogli, cartiglio e impostazioni della tavola aperta come modello per nuove tavole"
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Fogli, cartiglio e impostazioni della tavola aperta come modello per nuove tavole",
+ "Black": "Nero",
+ "By Layer": "Da layer",
+ "By its kind": "Secondo il tipo",
+ "By layer": "Da layer",
+ "Colour": "Colore",
+ "Double-click a colour to change it.": "Fare doppio clic su un colore per cambiarlo.",
+ "LAYER%1": "LAYER%1",
+ "Layer": "Layer",
+ "Layer:": "Layer:",
+ "Layers": "Layer",
+ "Layers...": "Layer...",
+ "Line width": "Spessore linea",
+ "Line width:": "Spessore linea:",
+ "New Layer": "Nuovo layer",
+ "Printed": "Stampato",
+ "The drawing's layers: colour, line width, shown, printed; layers of your own": "Layer del disegno: colore, spessore, visibili, stampati; layer propri",
+ "The program's own layers and layers of your own (put annotations on them in their panel). A layer not printed shows on the screen only.": "I layer del programma e layer propri (assegnare le annotazioni nel loro pannello). Un layer non stampato appare solo a schermo."
 }

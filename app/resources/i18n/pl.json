@@ -1595,5 +1595,22 @@
  "Template saved: %1": "Szablon zapisany: %1",
  "Template:": "Szablon:",
  "The drawing template could not be read; the settings are used instead.": "Nie udało się odczytać szablonu rysunku; użyto ustawień.",
- "The open drawing's sheets, title block and settings as a template for new drawings": "Arkusze, tabliczka i ustawienia otwartego rysunku jako szablon nowych rysunków"
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Arkusze, tabliczka i ustawienia otwartego rysunku jako szablon nowych rysunków",
+ "Black": "Czarny",
+ "By Layer": "Wg warstwy",
+ "By its kind": "Wg rodzaju",
+ "By layer": "Wg warstwy",
+ "Colour": "Kolor",
+ "Double-click a colour to change it.": "Kliknij dwukrotnie kolor, aby go zmienić.",
+ "LAYER%1": "WARSTWA%1",
+ "Layer": "Warstwa",
+ "Layer:": "Warstwa:",
+ "Layers": "Warstwy",
+ "Layers...": "Warstwy...",
+ "Line width": "Grubość linii",
+ "Line width:": "Grubość linii:",
+ "New Layer": "Nowa warstwa",
+ "Printed": "Drukowana",
+ "The drawing's layers: colour, line width, shown, printed; layers of your own": "Warstwy rysunku: kolor, grubość, widoczne, drukowane; własne warstwy",
+ "The program's own layers and layers of your own (put annotations on them in their panel). A layer not printed shows on the screen only.": "Warstwy programu i własne warstwy (adnotacje przypisz w ich panelu). Warstwa niedrukowana jest widoczna tylko na ekranie."
 }

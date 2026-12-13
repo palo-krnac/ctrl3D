@@ -355,6 +355,11 @@ struct Annotation {
     std::vector<std::string> datums;
     // A weld bead's: seen cut (a filled outline) instead of from the side; on the other side of its path.
     bool weldSection = false, flip = false;
+    // Its own layer (empty: the one its kind goes on), colour (0xRRGGBB, -1: the layer's) and
+    // line width (mm on the paper, 0: the standard's for each line).
+    std::string layer;
+    int colour = -1;
+    double lineWidth = 0.0;
     // A balloon's: more item numbers stacked beside it on the one leader (a bolt, its washer
     // and nut), towards 'stackSide' - 0 right, 1 down, 2 left, 3 up.
     std::vector<std::string> stack;
@@ -551,8 +556,26 @@ struct Sheet;
 // brought down to the standard scale that keeps them on it.
 void fitViewsToPaper(Sheet& sheet, const std::array<double, 2>& before);
 
+// A layer of a drawing: one the program draws on (VISIBLE, HIDDEN, CENTER, HATCH, DIMENSIONS,
+// SKETCH, TITLE...) or one of one's own; its colour (0xRRGGBB, -1: as drawn, black), its line
+// width (mm, 0: the standard's), whether it is shown and whether it goes into what is printed
+// and exported.
+struct DrawingLayer {
+    std::string name;
+    int colour = -1;
+    double width = 0.0;
+    bool shown = true, printed = true;
+};
+
 struct Drawing {
     std::vector<Sheet> sheets{Sheet{}};
+    std::vector<DrawingLayer> layers;
+    const DrawingLayer* findLayer(const std::string& name) const {
+        for (const DrawingLayer& layer : layers) {
+            if (layer.name == name) return &layer;
+        }
+        return nullptr;
+    }
     ViewId nextViewId = 1;
     AnnotationId nextAnnotationId = 1;
 

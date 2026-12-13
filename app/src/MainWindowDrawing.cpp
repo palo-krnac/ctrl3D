@@ -9,6 +9,7 @@
 #include <set>
 
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDate>
 #include <QDialog>
@@ -958,7 +959,10 @@ void MainWindow::buildDrawingTab() {
         commitDrawing(std::move(drawing), tr("Add table"));
         editTable(next);
     });
-    group(parts, {editParts, table});
+    QAction* layers = makeAction("drawing-layers", "stack-2", tr("Layers..."),
+                                 tr("The drawing's layers: colour, line width, shown, printed; layers of your own"));
+    connect(layers, &QAction::triggered, this, &MainWindow::editLayers);
+    group(parts, {editParts, table, layers});
     // One tool at a time: checking one unchecks the others.
     std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
         {m_drawingDimensionAction, DrawingWidget::Tool::Dimension}, {m_drawingNoteAction, DrawingWidget::Tool::Note},
@@ -3687,11 +3691,172 @@ void MainWindow::annotationProperties() {
         }
         m_properties->addRow(tr("Written:"), new QLabel(QString::fromStdString(ctrl3d::core::dimensionText(*annotation, standard)), parent));
     }
+    // Its layer, colour and line width, for any kind.
+    {
+        auto* layer = new QComboBox(parent);
+        layer->setEditable(true);
+        layer->addItem(QString());
+        for (const auto& each : drawing.layers) {
+            layer->addItem(QString::fromStdString(each.name));
+        }
+        layer->setCurrentText(QString::fromStdString(annotation->layer));
+        layer->lineEdit()->setPlaceholderText(tr("By its kind"));
+        m_properties->addRow(tr("Layer:"), layer);
+        const auto setLayer = [layer, later] {
+            const std::string name = layer->currentText().trimmed().toStdString();
+            later([name](ctrl3d::core::Annotation& each) { each.layer = name; }, tr("Layer"));
+        };
+        connect(layer->lineEdit(), &QLineEdit::editingFinished, this, setLayer);
+        connect(layer, &QComboBox::activated, this, setLayer);
+        auto* colour = new QPushButton(parent);
+        const auto showColour = [colour](int value) {
+            if (value < 0) {
+                colour->setText(tr("By layer"));
+                colour->setStyleSheet(QString());
+            } else {
+                const QColor c((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF);
+                colour->setText(c.name());
+                colour->setStyleSheet(QStringLiteral("QPushButton { color: %1; }").arg(c.name()));
+            }
+        };
+        showColour(annotation->colour);
+        m_properties->addRow(tr("Colour:"), colour);
+        const int was = annotation->colour;
+        connect(colour, &QPushButton::clicked, this, [this, was, later] {
+            QColorDialog dialog(was < 0 ? QColor(Qt::black) : QColor((was >> 16) & 0xFF, (was >> 8) & 0xFF, was & 0xFF), this);
+            dialog.setWindowTitle(tr("Colour"));
+            auto* byLayer = new QPushButton(tr("By Layer"), &dialog);
+            int chosen = -2;
+            connect(byLayer, &QPushButton::clicked, &dialog, [&] {
+                chosen = -1;
+                dialog.reject();
+            });
+            if (auto* box = dialog.findChild<QDialogButtonBox*>()) {
+                box->addButton(byLayer, QDialogButtonBox::ResetRole);
+            }
+            if (dialog.exec() == QDialog::Accepted) {
+                const QColor c = dialog.selectedColor();
+                chosen = (c.red() << 16) | (c.green() << 8) | c.blue();
+            }
+            if (chosen != -2) {
+                later([chosen](ctrl3d::core::Annotation& each) { each.colour = chosen; }, tr("Colour"));
+            }
+        });
+        auto* width = new QDoubleSpinBox(parent);
+        width->setRange(0.0, 5.0);
+        width->setDecimals(2);
+        width->setSingleStep(0.05);
+        width->setSuffix(QStringLiteral(" mm"));
+        width->setSpecialValueText(tr("By the standard"));
+        width->setValue(annotation->lineWidth);
+        m_properties->addRow(tr("Line width:"), width);
+        connect(width, &QDoubleSpinBox::editingFinished, this, [width, later] {
+            const double value = width->value();
+            later([value](ctrl3d::core::Annotation& each) { each.lineWidth = value; }, tr("Line width"));
+        });
+    }
     auto* remove = new QPushButton(Icons::get("trash"), tr("Delete"), parent);
     m_properties->addRow(remove);
     connect(remove, &QPushButton::clicked, this, [this, id] {
         QMetaObject::invokeMethod(this, [this, id] { removeAnnotation(id); }, Qt::QueuedConnection);
     });
+}
+
+void MainWindow::editLayers() {
+    if (!isDrawing()) {
+        return;
+    }
+    const Drawing& current = m_document.drawing();
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Layers"));
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(tr("The program's own layers and layers of your own (put annotations on them in their panel). "
+                                    "A layer not printed shows on the screen only."),
+                                 &dialog));
+    auto* table = new QTableWidget(0, 5, &dialog);
+    table->setHorizontalHeaderLabels({tr("Layer"), tr("Colour"), tr("Width (mm)"), tr("Shown"), tr("Printed")});
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    std::vector<int> colours;
+    const auto addRow = [&](const ctrl3d::core::DrawingLayer& layer) {
+        const int row = table->rowCount();
+        table->insertRow(row);
+        table->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(layer.name)));
+        colours.push_back(layer.colour);
+        auto* swatch = new QTableWidgetItem(layer.colour < 0 ? tr("Black") : QColor((layer.colour >> 16) & 0xFF, (layer.colour >> 8) & 0xFF, layer.colour & 0xFF).name());
+        swatch->setFlags(swatch->flags() & ~Qt::ItemIsEditable);
+        if (layer.colour >= 0) {
+            swatch->setForeground(QColor((layer.colour >> 16) & 0xFF, (layer.colour >> 8) & 0xFF, layer.colour & 0xFF));
+        }
+        table->setItem(row, 1, swatch);
+        table->setItem(row, 2, new QTableWidgetItem(layer.width > 0.0 ? QString::number(layer.width) : QString()));
+        for (int c : {3, 4}) {
+            auto* check = new QTableWidgetItem;
+            check->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
+            check->setCheckState((c == 3 ? layer.shown : layer.printed) ? Qt::Checked : Qt::Unchecked);
+            table->setItem(row, c, check);
+        }
+    };
+    // The program's layers first, then one's own.
+    std::vector<std::string> names{"VISIBLE", "HIDDEN", "TANGENT", "CENTER", "HATCH", "THREAD", "DIMENSIONS", "SKETCH",
+                                   "WELDS", "VIEWS", "TITLE", "PARTS", "TABLES"};
+    for (const auto& layer : current.layers) {
+        if (std::find(names.begin(), names.end(), layer.name) == names.end()) {
+            names.push_back(layer.name);
+        }
+    }
+    for (const std::string& name : names) {
+        const ctrl3d::core::DrawingLayer* set = current.findLayer(name);
+        addRow(set != nullptr ? *set : ctrl3d::core::DrawingLayer{name});
+    }
+    table->setMinimumSize(520, 360);
+    layout->addWidget(table);
+    connect(table, &QTableWidget::cellDoubleClicked, &dialog, [&](int row, int column) {
+        if (column != 1) {
+            return;
+        }
+        const int was = colours[static_cast<std::size_t>(row)];
+        const QColor picked = QColorDialog::getColor(was < 0 ? QColor(Qt::black) : QColor((was >> 16) & 0xFF, (was >> 8) & 0xFF, was & 0xFF), &dialog);
+        if (picked.isValid()) {
+            const int value = (picked.red() << 16) | (picked.green() << 8) | picked.blue();
+            colours[static_cast<std::size_t>(row)] = value == 0 ? -1 : value;
+            table->item(row, 1)->setText(value == 0 ? tr("Black") : picked.name());
+            table->item(row, 1)->setForeground(picked);
+        }
+    });
+    auto* row = new QHBoxLayout;
+    auto* add = new QPushButton(tr("New Layer"), &dialog);
+    row->addWidget(add);
+    row->addWidget(new QLabel(tr("Double-click a colour to change it."), &dialog));
+    row->addStretch();
+    layout->addLayout(row);
+    connect(add, &QPushButton::clicked, &dialog, [&] {
+        addRow({tr("LAYER%1").arg(table->rowCount() + 1).toStdString()});
+        table->editItem(table->item(table->rowCount() - 1, 0));
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    drawing.layers.clear();
+    for (int r = 0; r < table->rowCount(); ++r) {
+        ctrl3d::core::DrawingLayer layer;
+        layer.name = table->item(r, 0)->text().trimmed().toStdString();
+        layer.colour = colours[static_cast<std::size_t>(r)];
+        layer.width = table->item(r, 2) != nullptr ? table->item(r, 2)->text().replace(QLatin1Char(','), QLatin1Char('.')).toDouble() : 0.0;
+        layer.shown = table->item(r, 3)->checkState() == Qt::Checked;
+        layer.printed = table->item(r, 4)->checkState() == Qt::Checked;
+        const bool plain = layer.colour < 0 && layer.width <= 0.0 && layer.shown && layer.printed;
+        const bool own = r >= 13;
+        if (!layer.name.empty() && (!plain || own)) {
+            drawing.layers.push_back(layer);
+        }
+    }
+    commitDrawing(std::move(drawing), tr("Layers"));
 }
 
 // ---------------------------------------------------------------------------
@@ -3795,7 +3960,8 @@ void MainWindow::printDrawing() {
         // than the paper in the printer is shrunk to fit it.
         const QRectF area = printer.pageLayout().fullRectPixels(printer.resolution());
         const double dots = std::min(area.width() / picture.width, area.height() / picture.height);
-        DrawingWidget::paintSheet(painter, picture, dots, QPointF(0.0, picture.height * dots));
+        DrawingWidget::paintSheet(painter, picture, dots, QPointF(0.0, picture.height * dots), 0, {}, {}, 0, 0,
+                                  [](const ctrl3d::geom::DrawingItem& item) { return item.printed; });
     }
     painter.end();
     statusBar()->showMessage(tr("Sent to the printer."), 4000);

@@ -2753,6 +2753,33 @@ struct Server::Impl {
         return out;
     }
 
+    // "#rrggbb" (or "rrggbb") as 0xRRGGBB; "" for none (-1).
+    static int colourFrom(const json& value) {
+        if (!value.is_string()) {
+            throw ParamError("a colour is \"#rrggbb\", or \"\" for none");
+        }
+        std::string text = value.get<std::string>();
+        if (text.empty()) {
+            return -1;
+        }
+        if (text.front() == '#') {
+            text.erase(0, 1);
+        }
+        if (text.size() != 6 || text.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+            throw ParamError("a colour is \"#rrggbb\", or \"\" for none");
+        }
+        return static_cast<int>(std::stoul(text, nullptr, 16));
+    }
+
+    static std::string colourText(int colour) {
+        if (colour < 0) {
+            return {};
+        }
+        char text[8];
+        std::snprintf(text, sizeof text, "#%06x", colour & 0xFFFFFF);
+        return text;
+    }
+
     static core::DrawingTable* findTable(core::Drawing& drawing, int id) {
         for (core::Sheet& sheet : drawing.sheets) {
             for (core::DrawingTable& table : sheet.tables) {
@@ -3023,6 +3050,9 @@ struct Server::Impl {
                 if (annotation.tolerance != core::ToleranceKind::None) {
                     item["tolerance"] = core::toString(annotation.tolerance);
                 }
+                if (!annotation.layer.empty()) item["layer"] = annotation.layer;
+                if (annotation.colour >= 0) item["colour"] = colourText(annotation.colour);
+                if (annotation.lineWidth > 0.0) item["lineWidth"] = annotation.lineWidth;
                 if (annotation.kind == core::AnnotationKind::Sketch) {
                     item["text"] = annotation.text;
                     item["shape"] = core::toString(annotation.shape);
@@ -3071,7 +3101,12 @@ struct Server::Impl {
                               {"lines", lines},
                               {"warnings", picture.warnings}});
         }
-        return {{"name", document.name()}, {"type", "Drawing"}, {"sheets", sheets}, {"canUndo", history.canUndo()},
+        json layers = json::array();
+        for (const core::DrawingLayer& layer : drawing.layers) {
+            layers.push_back({{"name", layer.name}, {"colour", colourText(layer.colour)}, {"width", layer.width},
+                              {"shown", layer.shown}, {"printed", layer.printed}});
+        }
+        return {{"name", document.name()}, {"type", "Drawing"}, {"sheets", sheets}, {"layers", layers}, {"canUndo", history.canUndo()},
                 {"canRedo", history.canRedo()}};
     }
 
@@ -3208,6 +3243,15 @@ struct Server::Impl {
                 throw ParamError("'modifier' is M (maximum material), L (least material) or empty");
             }
             annotation.modifier = modifier;
+        }
+        if (args.contains("layer")) {
+            annotation.layer = args["layer"].is_string() ? args["layer"].get<std::string>() : std::string();
+        }
+        if (args.contains("colour")) {
+            annotation.colour = colourFrom(args["colour"]);
+        }
+        if (args.contains("line_width")) {
+            annotation.lineWidth = std::clamp(args["line_width"].get<double>(), 0.0, 5.0);
         }
         if (args.contains("stack")) {
             if (!args["stack"].is_array()) {
@@ -4252,6 +4296,9 @@ struct Server::Impl {
             for (const char* key : {"arrow_side", "other_side"}) changes[key] = {{"type", "object"}};
             for (const char* key : {"all_around", "field_weld"}) changes[key] = {{"type", "boolean"}};
             changes["stack"] = {{"type", "array"}, {"items", {{"type", "string"}}}};
+            changes["layer"] = {{"type", "string"}, {"description", "its own layer; empty: the one its kind goes on"}};
+            changes["colour"] = {{"type", "string"}, {"description", "#rrggbb; empty: the layer's"}};
+            changes["line_width"] = {{"type", "number"}, {"description", "mm on the paper; 0: the standard's"}};
             changes["stack_side"] = {{"type", "string"}, {"enum", {"right", "down", "left", "up"}}};
             add("set_annotation", "Changes a dimension or a note: any of what add_dimension or add_note take. Undoable.",
                 objectSchema(changes, {"id"}), [this](const json& args) {
@@ -4402,6 +4449,42 @@ struct Server::Impl {
                     answer["added"] = line.id;
                     return answer;
                 });
+            add("set_layer",
+                "Sets a layer of the drawing - one the program draws on (VISIBLE, HIDDEN, TANGENT, CENTER, HATCH, "
+                "THREAD, DIMENSIONS, SKETCH, WELDS, TITLE, PARTS, TABLES, VIEWS...) or one of one's own that annotations "
+                "are put on with 'layer': its 'colour' (#rrggbb, \"\" black), line 'width' (mm, 0 the standard's), "
+                "whether it is 'shown' and whether it is 'printed' (and exported). 'remove' takes the settings away. "
+                "Undoable.",
+                objectSchema({{"name", {{"type", "string"}}},
+                              {"colour", {{"type", "string"}}},
+                              {"width", {{"type", "number"}}},
+                              {"shown", {{"type", "boolean"}}},
+                              {"printed", {{"type", "boolean"}}},
+                              {"remove", {{"type", "boolean"}}}},
+                             {"name"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const std::string name = args["name"].is_string() ? args["name"].get<std::string>() : std::string();
+                    if (name.empty()) {
+                        throw ParamError("'name' is the layer's name");
+                    }
+                    auto at = std::find_if(drawing.layers.begin(), drawing.layers.end(), [&](const core::DrawingLayer& l) { return l.name == name; });
+                    if (args.value("remove", false)) {
+                        if (at != drawing.layers.end()) {
+                            drawing.layers.erase(at);
+                        }
+                        return commitDrawing(std::move(drawing), "Layer");
+                    }
+                    if (at == drawing.layers.end()) {
+                        drawing.layers.push_back({name});
+                        at = drawing.layers.end() - 1;
+                    }
+                    if (args.contains("colour")) at->colour = colourFrom(args["colour"]);
+                    if (args.contains("width")) at->width = std::clamp(args["width"].get<double>(), 0.0, 5.0);
+                    if (args.contains("shown")) at->shown = args["shown"].get<bool>();
+                    if (args.contains("printed")) at->printed = args["printed"].get<bool>();
+                    return commitDrawing(std::move(drawing), "Layer");
+                });
             add("add_drawing_shape",
                 "Draws by hand on a sheet ('view' 0, the default: in paper mm on the sheet 'sheet') or on a view (in its "
                 "plane, moving with it; 'paper' for paper mm): 'shape' line or polyline through 'points' ('closed' back to "
@@ -4424,6 +4507,9 @@ struct Server::Impl {
                               {"framed", {{"type", "boolean"}}},
                               {"closed", {{"type", "boolean"}}},
                               {"line", {{"type", "string"}, {"enum", {"visible", "thin", "hidden", "centre", "phantom"}}}},
+                              {"layer", {{"type", "string"}}},
+                              {"colour", {{"type", "string"}}},
+                              {"line_width", {{"type", "number"}}},
                               {"paper", {{"type", "boolean"}}}},
                              {}),
                 [this](const json& args) {
@@ -4475,6 +4561,9 @@ struct Server::Impl {
                     if (args.contains("end")) shape.lower = args["end"].get<double>();
                     if (args.contains("text")) shape.text = args["text"].get<std::string>();
                     if (args.contains("framed")) shape.framed = args["framed"].get<bool>();
+                    if (args.contains("layer")) shape.layer = args["layer"].is_string() ? args["layer"].get<std::string>() : std::string();
+                    if (args.contains("colour")) shape.colour = colourFrom(args["colour"]);
+                    if (args.contains("line_width")) shape.lineWidth = std::clamp(args["line_width"].get<double>(), 0.0, 5.0);
                     if (args.contains("closed")) shape.closed = args["closed"].get<bool>();
                     if (args.contains("line")) {
                         const auto line = core::paperLineFrom(args["line"].get<std::string>());
