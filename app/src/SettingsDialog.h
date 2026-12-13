@@ -92,6 +92,7 @@ private:
     QCheckBox* m_drawingTangent = nullptr;
     QCheckBox* m_drawingIsometric = nullptr;
     QLineEdit* m_drawingCompany = nullptr;
+    QLineEdit* m_dwgConverter = nullptr;
     QLineEdit* m_drawingAuthor = nullptr;
     QLineEdit* m_drawingTolerance = nullptr;
     QDoubleSpinBox* m_drawingThick = nullptr;

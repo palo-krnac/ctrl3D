@@ -1528,5 +1528,14 @@
  "Weld Bead": "Spoina",
  "Weld Seen Cut": "Spoina w przekroju",
  "Weld bead": "Spoina",
- "Weld seen cut": "Spoina w przekroju"
+ "Weld seen cut": "Spoina w przekroju",
+ "Browse...": "Przeglądaj...",
+ "DWG Converter": "Konwerter DWG",
+ "DWG converter:": "Konwerter DWG:",
+ "DWG is a closed format: ctrl3D writes it through a converter, and none was found.\n\nInstall the free ODA File Converter (opendesign.com) or LibreDWG (dxf2dwg), or choose the converter in Tools › Settings › Drawings. A DXF opens in every CAD program as it is.": "DWG to format zamknięty: ctrl3D zapisuje go przez konwerter, a żadnego nie znaleziono.\n\nZainstaluj darmowy ODA File Converter (opendesign.com) lub LibreDWG (dxf2dwg) albo wybierz konwerter w Narzędzia › Ustawienia › Rysunki. DXF otwiera się w każdym programie CAD taki, jaki jest.",
+ "DWG is written through the free ODA File Converter or LibreDWG's dxf2dwg; empty looks for them where they are usually installed.": "DWG zapisuje się przez darmowy ODA File Converter lub dxf2dwg z LibreDWG; puste szuka ich tam, gdzie zwykle są instalowane.",
+ "DWG…": "DWG…",
+ "PDF, DXF, DWG or SVG of the drawing, or print it": "PDF, DXF, DWG lub SVG rysunku albo wydruk",
+ "Writes the sheet shown into a DWG for AutoCAD, through the ODA File Converter or LibreDWG": "Zapisuje pokazany arkusz do DWG dla AutoCAD przez ODA File Converter lub LibreDWG",
+ "none found": "nie znaleziono"
 }
