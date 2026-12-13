@@ -8,6 +8,7 @@
 #include <functional>
 #include <set>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -51,6 +52,7 @@
 #include "TitleBlockDialog.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/io/DocumentFile.h"
 
 namespace {
@@ -962,7 +964,10 @@ void MainWindow::buildDrawingTab() {
     QAction* layers = makeAction("drawing-layers", "stack-2", tr("Layers..."),
                                  tr("The drawing's layers: colour, line width, shown, printed; layers of your own"));
     connect(layers, &QAction::triggered, this, &MainWindow::editLayers);
-    group(parts, {editParts, table, layers});
+    QAction* underlay = makeAction("drawing-underlay", "file-import", tr("Insert DXF/DWG..."),
+                                   tr("Lay a DXF or DWG drawing on the sheet: a company's title block, an old drawing"));
+    connect(underlay, &QAction::triggered, this, &MainWindow::insertUnderlay);
+    group(parts, {editParts, table, layers, underlay});
     // One tool at a time: checking one unchecks the others.
     std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
         {m_drawingDimensionAction, DrawingWidget::Tool::Dimension}, {m_drawingNoteAction, DrawingWidget::Tool::Note},
@@ -3282,6 +3287,7 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::CentreLine: kind = tr("Centre line"); break;
         case AnnotationKind::WeldBead: kind = annotation->weldSection ? tr("Weld seen cut") : tr("Weld bead"); break;
         case AnnotationKind::Sketch: kind = sketchName(annotation->shape); break;
+        case AnnotationKind::Underlay: kind = tr("DXF/DWG drawing"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -3447,6 +3453,86 @@ void MainWindow::annotationProperties() {
                 later([on](ctrl3d::core::Annotation& each) { each.framed = on; }, tr("Text"));
             });
         }
+    } else if (annotation->kind == AnnotationKind::Underlay) {
+        if (annotation->underlay) {
+            const auto& u = *annotation->underlay;
+            auto* source = new QLabel(QFileInfo(QString::fromStdString(u.source)).fileName(), parent);
+            source->setToolTip(QString::fromStdString(u.source));
+            m_properties->addRow(tr("File:"), source);
+            m_properties->addRow(tr("Contents:"), new QLabel(tr("%1 lines, %2 texts, %3 × %4 mm")
+                                                                 .arg(u.paths.size())
+                                                                 .arg(u.texts.size())
+                                                                 .arg((u.high.x - u.low.x) * annotation->radius, 0, 'f', 1)
+                                                                 .arg((u.high.y - u.low.y) * annotation->radius, 0, 'f', 1),
+                                                             parent));
+        }
+        const auto spin = [&](const QString& label, double value, double low, double high, int decimals, const QString& suffix,
+                              auto apply) {
+            auto* box = new QDoubleSpinBox(parent);
+            box->setRange(low, high);
+            box->setDecimals(decimals);
+            box->setSuffix(suffix);
+            box->setValue(value);
+            m_properties->addRow(label, box);
+            connect(box, &QDoubleSpinBox::editingFinished, this, [box, value, apply, later] {
+                const double now = box->value();
+                if (std::fabs(now - value) > 1e-9) {
+                    later([apply, now](ctrl3d::core::Annotation& each) { apply(each, now); }, tr("DXF/DWG drawing"));
+                }
+            });
+        };
+        spin(tr("Origin X:"), annotation->place.x, -10000.0, 10000.0, 2, QStringLiteral(" mm"),
+             [](ctrl3d::core::Annotation& a, double v) { a.place.x = v; });
+        spin(tr("Origin Y:"), annotation->place.y, -10000.0, 10000.0, 2, QStringLiteral(" mm"),
+             [](ctrl3d::core::Annotation& a, double v) { a.place.y = v; });
+        spin(tr("Scale:"), annotation->radius > 0.0 ? annotation->radius : 1.0, 0.0001, 10000.0, 4, QString(),
+             [](ctrl3d::core::Annotation& a, double v) { a.radius = v; });
+        spin(tr("Rotation:"), annotation->upper, -360.0, 360.0, 2, QStringLiteral("°"),
+             [](ctrl3d::core::Annotation& a, double v) { a.upper = v; });
+        auto* title = new QCheckBox(tr("Instead of the title block"), parent);
+        title->setToolTip(tr("The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it"));
+        title->setChecked(annotation->framed);
+        m_properties->addRow(title);
+        connect(title, &QCheckBox::toggled, this, [later](bool on) {
+            later([on](ctrl3d::core::Annotation& each) { each.framed = on; }, tr("DXF/DWG drawing"));
+        });
+        auto* fit = new QPushButton(tr("Fit the Frame"), parent);
+        auto* corner = new QPushButton(tr("Into the Corner"), parent);
+        corner->setToolTip(tr("Its lower right corner into the frame's, where a title block goes"));
+        auto* reload = new QPushButton(tr("Reload"), parent);
+        reload->setToolTip(tr("Read the file again (after it was changed), keeping where it is"));
+        m_properties->addRow(fit);
+        m_properties->addRow(corner);
+        m_properties->addRow(reload);
+        const ctrl3d::core::Sheet sheetCopy = drawing.sheets[drawing.sheetOfAnnotation(annotation->id).value_or(0)];
+        connect(fit, &QPushButton::clicked, this, [later, sheetCopy] {
+            later([sheetCopy](ctrl3d::core::Annotation& each) { ctrl3d::geom::placeUnderlay(each, sheetCopy, true); }, tr("DXF/DWG drawing"));
+        });
+        connect(corner, &QPushButton::clicked, this, [later, sheetCopy] {
+            later(
+                [sheetCopy](ctrl3d::core::Annotation& each) {
+                    if (!each.underlay) {
+                        return;
+                    }
+                    const auto style = ctrl3d::core::styleOf(sheetCopy.standard);
+                    const auto size = sheetCopy.size();
+                    const double scale = each.radius > 0.0 ? each.radius : 1.0;
+                    each.upper = 0.0;
+                    each.place = {size[0] - style.margin - each.underlay->high.x * scale, style.margin - each.underlay->low.y * scale};
+                },
+                tr("DXF/DWG drawing"));
+        });
+        const std::string source = annotation->underlay ? annotation->underlay->source : std::string();
+        connect(reload, &QPushButton::clicked, this, [this, later, source] {
+            std::string error;
+            auto read = ctrl3d::geom::readUnderlay(source, error);
+            if (!read) {
+                QMessageBox::warning(this, tr("Reload"), QString::fromStdString(error));
+                return;
+            }
+            std::shared_ptr<const ctrl3d::core::Underlay> shared = std::move(read);
+            later([shared](ctrl3d::core::Annotation& each) { each.underlay = shared; }, tr("Reload"));
+        });
     } else if (annotation->kind == AnnotationKind::WeldBead) {
         auto* section = new QCheckBox(tr("Seen cut (filled)"), parent);
         section->setChecked(annotation->weldSection);
@@ -3762,6 +3848,41 @@ void MainWindow::annotationProperties() {
     });
 }
 
+void MainWindow::insertUnderlay() {
+    if (!isDrawing()) {
+        return;
+    }
+    const QString path = QFileDialog::getOpenFileName(this, tr("Insert DXF/DWG"), QString(),
+                                                      tr("Drawings (*.dxf *.dwg);;DXF (*.dxf);;DWG (*.dwg)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    std::string error;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    auto read = ctrl3d::geom::readUnderlay(path.toStdString(), error);
+    QApplication::restoreOverrideCursor();
+    if (!read) {
+        QMessageBox::warning(this, tr("Insert DXF/DWG"), tr("Cannot read %1:\n%2").arg(QFileInfo(path).fileName(), QString::fromStdString(error)));
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    const std::size_t sheet = static_cast<std::size_t>(std::clamp(m_sheet, 0, static_cast<int>(drawing.sheets.size()) - 1));
+    ctrl3d::core::Annotation made;
+    made.kind = ctrl3d::core::AnnotationKind::Underlay;
+    made.view = 0;
+    made.underlay = std::move(read);
+    ctrl3d::geom::placeUnderlay(made, drawing.sheets[sheet]);
+    made.id = drawing.nextAnnotationId++;
+    drawing.sheets[sheet].annotations.push_back(made);
+    m_drawingAnnotation = made.id;
+    commitDrawing(std::move(drawing), tr("Insert DXF/DWG"));
+    statusBar()->showMessage(tr("%1: %2 lines and %3 texts laid on the sheet")
+                                 .arg(QFileInfo(path).fileName())
+                                 .arg(made.underlay->paths.size())
+                                 .arg(made.underlay->texts.size()),
+                             6000);
+}
+
 void MainWindow::editLayers() {
     if (!isDrawing()) {
         return;
@@ -3803,6 +3924,23 @@ void MainWindow::editLayers() {
     for (const auto& layer : current.layers) {
         if (std::find(names.begin(), names.end(), layer.name) == names.end()) {
             names.push_back(layer.name);
+        }
+    }
+    // The layers of DXF and DWG drawings laid on the sheets, and annotations' own.
+    for (const Sheet& sheet : current.sheets) {
+        for (const ctrl3d::core::Annotation& a : sheet.annotations) {
+            std::vector<std::string> used;
+            if (!a.layer.empty()) {
+                used.push_back(a.layer);
+            } else if (a.underlay) {
+                for (const auto& path : a.underlay->paths) used.push_back(path.layer.empty() ? "UNDERLAY" : path.layer);
+                for (const auto& text : a.underlay->texts) used.push_back(text.layer.empty() ? "UNDERLAY" : text.layer);
+            }
+            for (const std::string& name : used) {
+                if (std::find(names.begin(), names.end(), name) == names.end()) {
+                    names.push_back(name);
+                }
+            }
         }
     }
     for (const std::string& name : names) {
