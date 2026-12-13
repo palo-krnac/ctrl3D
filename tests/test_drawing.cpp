@@ -465,6 +465,51 @@ TEST_CASE("Dimensions are saved with the drawing and go with their view") {
     CHECK(less.sheets.front().annotations.empty());
 }
 
+TEST_CASE("Hole callouts are read from a hole's round faces and written by the standard") {
+    using ctrl3d::geom::Kernel;
+    // A counterbored through hole, its counterbore at the far end of the probe: entered from there.
+    Kernel::HoleProbe probe;
+    probe.steps = {{0.0, 21.0, 4.5, 4.5, false}, {21.0, 30.0, 7.5, 7.5, false}};
+    probe.openStart = probe.openEnd = true;
+    auto hole = ctrl3d::geom::holeCalloutOf(probe);
+    REQUIRE(hole.has_value());
+    CHECK(hole->diameter == Approx(9.0));
+    CHECK(hole->depth == 0.0);
+    CHECK(hole->counterbore == Approx(15.0));
+    CHECK(hole->counterboreDepth == Approx(9.0));
+    hole->count = 2;
+    CHECK(ctrl3d::geom::holeCalloutText(*hole, DrawingStandard::ISO) == "2\xC3\x97 \xE2\x8C\x80" "9\n\xE2\x8C\xB4\xE2\x8C\x80" "15 \xE2\x86\xA7" "9");
+    CHECK(ctrl3d::geom::holeCalloutText(*hole, DrawingStandard::ASME) == "2X \xE2\x8C\x80" "9 THRU\n\xE2\x8C\xB4\xE2\x8C\x80" "15 \xE2\x86\xA7" "9");
+    // A blind drilled hole with its point: the bore's depth, not the point's.
+    probe.steps = {{0.0, 12.0, 4.0, 4.0, false}, {12.0, 14.4, 4.0, 0.0, true}};
+    probe.openStart = true;
+    probe.openEnd = false;
+    hole = ctrl3d::geom::holeCalloutOf(probe);
+    REQUIRE(hole.has_value());
+    CHECK(hole->depth == Approx(12.0));
+    CHECK(ctrl3d::geom::holeCalloutText(*hole, DrawingStandard::ISO) == "\xE2\x8C\x80" "8 \xE2\x86\xA7" "12");
+    // A countersink of 90°.
+    probe.steps = {{0.0, 3.2, 6.5, 3.3, true}, {3.2, 20.0, 3.3, 3.3, false}};
+    probe.openStart = probe.openEnd = true;
+    hole = ctrl3d::geom::holeCalloutOf(probe);
+    REQUIRE(hole.has_value());
+    CHECK(hole->countersink == Approx(13.0));
+    CHECK(hole->countersinkAngle == Approx(90.0));
+    CHECK(ctrl3d::geom::holeCalloutText(*hole, DrawingStandard::ISO) == "\xE2\x8C\x80" "6,6\n\xE2\x8C\xB5\xE2\x8C\x80" "13 \xC3\x97 90\xC2\xB0");
+    // A threaded hole.
+    ctrl3d::geom::HoleCallout tapped;
+    tapped.thread = 10.0;
+    tapped.threadDepth = 15.0;
+    tapped.diameter = 8.5;
+    tapped.depth = 18.0;
+    tapped.count = 4;
+    CHECK(ctrl3d::geom::holeCalloutText(tapped, DrawingStandard::ISO) == "4\xC3\x97 M10 \xE2\x86\xA7" "15\n\xE2\x8C\x80" "8,5 \xE2\x86\xA7" "18");
+    // No wall, or closed at both ends: no hole.
+    probe.openStart = probe.openEnd = false;
+    CHECK_FALSE(ctrl3d::geom::holeCalloutOf(probe).has_value());
+    CHECK_FALSE(ctrl3d::geom::holeCalloutOf(Kernel::HoleProbe{}).has_value());
+}
+
 TEST_CASE("The revision table lists a sheet's revisions in the upper right corner and the title block shows the last") {
     Sheet letters;
     CHECK(nextRevisionLetter(letters) == "A");

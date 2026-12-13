@@ -376,6 +376,230 @@ std::string DrawingBuilder::modelError(const std::string& source) { return model
 
 std::vector<PartsRow> DrawingBuilder::partsList(const std::string& source) { return model(source).parts; }
 
+std::optional<HoleCallout> holeCalloutOf(const Kernel::HoleProbe& given) {
+    if (given.steps.empty() || (!given.openStart && !given.openEnd)) {
+        return std::nullopt;
+    }
+    // From the entry: the open end; of two, the one with the wider step (a counterbore's).
+    Kernel::HoleProbe probe = given;
+    const auto widest = [](const Kernel::HoleStep& s) { return std::max(s.radiusFrom, s.radiusTo); };
+    bool fromEnd = given.openEnd && !given.openStart;
+    if (given.openEnd && given.openStart) {
+        fromEnd = widest(given.steps.back()) > widest(given.steps.front()) + 1e-6;
+    }
+    if (fromEnd) {
+        for (Kernel::HoleStep& s : probe.steps) {
+            s = {-s.to, -s.from, s.radiusTo, s.radiusFrom, s.cone};
+        }
+        std::sort(probe.steps.begin(), probe.steps.end(),
+                  [](const Kernel::HoleStep& a, const Kernel::HoleStep& b) { return a.from < b.from; });
+    }
+    const double entry = probe.steps.front().from;
+    HoleCallout hole;
+    const Kernel::HoleStep* bore = nullptr;
+    for (const Kernel::HoleStep& s : probe.steps) {
+        if (!s.cone && (bore == nullptr || s.radiusFrom < bore->radiusFrom - 1e-6)) {
+            bore = &s;
+        }
+    }
+    if (bore == nullptr) {
+        return std::nullopt;
+    }
+    hole.diameter = 2.0 * bore->radiusFrom;
+    const bool through = given.openStart && given.openEnd;
+    if (!through) {
+        // The bore's own depth, not its drill point's.
+        double bottom = bore->to;
+        for (const Kernel::HoleStep& s : probe.steps) {
+            if (!s.cone && std::abs(s.radiusFrom - bore->radiusFrom) < 1e-6) {
+                bottom = std::max(bottom, s.to);
+            }
+        }
+        hole.depth = bottom - entry;
+    }
+    const Kernel::HoleStep& first = probe.steps.front();
+    if (std::abs(first.from - entry) < 1e-6 && &first != bore) {
+        if (first.cone && first.radiusFrom > first.radiusTo + 1e-6 && first.to > first.from) {
+            hole.countersink = 2.0 * first.radiusFrom;
+            hole.countersinkAngle =
+                std::round(2.0 * std::atan((first.radiusFrom - first.radiusTo) / (first.to - first.from)) * 180.0 / 3.14159265358979323846);
+        } else if (!first.cone && first.radiusFrom > bore->radiusFrom + 1e-6) {
+            hole.counterbore = 2.0 * first.radiusFrom;
+            hole.counterboreDepth = first.to - entry;
+        }
+    }
+    return hole;
+}
+
+std::string holeCalloutText(const HoleCallout& hole, core::DrawingStandard standard, std::optional<core::DrawingStandard> numbers) {
+    const bool asme = standard == core::DrawingStandard::ASME;
+    const core::DrawingStandard decimals = numbers.value_or(standard);
+    const std::string diameter = "\xE2\x8C\x80", depth = "\xE2\x86\xA7", counterbore = "\xE2\x8C\xB4", countersink = "\xE2\x8C\xB5";
+    const auto n = [&](double value) { return core::formatValue(value, -1, decimals); };
+    std::vector<std::string> lines;
+    const std::string many = hole.count > 1 ? std::to_string(hole.count) + (asme ? "X " : "\xC3\x97 ") : std::string();
+    if (hole.thread > 0.0) {
+        std::string line = "M" + n(hole.thread);
+        if (hole.threadDepth > 0.0) {
+            line += " " + depth + n(hole.threadDepth);
+        } else if (asme) {
+            line += " THRU";
+        }
+        lines.push_back(line);
+        if (hole.depth > 0.0) {
+            lines.push_back(diameter + n(hole.diameter) + " " + depth + n(hole.depth));
+        }
+    } else {
+        std::string line = diameter + n(hole.diameter);
+        if (hole.depth > 0.0) {
+            line += " " + depth + n(hole.depth);
+        } else if (asme) {
+            line += " THRU";
+        }
+        lines.push_back(line);
+    }
+    if (hole.counterbore > 0.0) {
+        lines.push_back(counterbore + diameter + n(hole.counterbore) + " " + depth + n(hole.counterboreDepth));
+    }
+    if (hole.countersink > 0.0) {
+        lines.push_back(countersink + diameter + n(hole.countersink) + " \xC3\x97 " + n(hole.countersinkAngle) + "\xC2\xB0");
+    }
+    std::string text = many;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        text += (i ? "\n" : "") + lines[i];
+    }
+    return text;
+}
+
+std::optional<std::string> DrawingBuilder::holeCallout(const core::Drawing& drawing, core::ViewId viewId,
+                                                       const std::array<double, 2>& centre) {
+    const core::DrawingView* view = drawing.findView(viewId);
+    if (view == nullptr) {
+        return std::nullopt;
+    }
+    const Model& found = model(drawing.viewSource(*view));
+    const ProjectedView* seen = viewProjection(drawing, *view);
+    if (found.shape.isNull() || seen == nullptr) {
+        return std::nullopt;
+    }
+    const core::ViewOrientation looks = drawing.viewOrientation(*view);
+    const core::Vec3d up = looks.up();
+    const auto calloutAt = [&](const std::array<double, 2>& c) -> std::optional<HoleCallout> {
+        const std::array<double, 3> point{c[0] * looks.right[0] + c[1] * up[0], c[0] * looks.right[1] + c[1] * up[1],
+                                          c[0] * looks.right[2] + c[1] * up[2]};
+        const std::array<double, 3> into{-looks.eye[0], -looks.eye[1], -looks.eye[2]};
+        const Kernel::HoleProbe probe = m_kernel.holeAlong(found.shape, point, into);
+        auto hole = holeCalloutOf(probe);
+        if (!hole) {
+            return hole;
+        }
+        // Its thread: a cosmetic one on the same axis.
+        for (const BuildResult::ThreadMark& thread : found.threads) {
+            if (!thread.internal) {
+                continue;
+            }
+            const double along = thread.axis[0] * into[0] + thread.axis[1] * into[1] + thread.axis[2] * into[2];
+            if (std::abs(std::abs(along) - 1.0) > 1e-6) {
+                continue;
+            }
+            const std::array<double, 3> off{thread.origin[0] - point[0], thread.origin[1] - point[1], thread.origin[2] - point[2]};
+            const double t = off[0] * into[0] + off[1] * into[1] + off[2] * into[2];
+            const double side = std::hypot(off[0] - t * into[0], off[1] - t * into[1], off[2] - t * into[2]);
+            if (side > 1e-3) {
+                continue;
+            }
+            hole->thread = thread.major;
+            hole->threadDepth = thread.through ? 0.0 : thread.length;
+            if (hole->depth > 0.0 && hole->threadDepth > 0.0 && hole->threadDepth >= hole->depth - 1e-6) {
+                hole->threadDepth = hole->depth;  // threaded to the bottom
+            }
+        }
+        return hole;
+    };
+    auto hole = calloutAt(centre);
+    if (!hole) {
+        return std::nullopt;
+    }
+    const core::Sheet* sheet = nullptr;
+    if (const auto index = drawing.sheetOf(viewId)) {
+        sheet = &drawing.sheets[*index];
+    }
+    const core::DrawingStandard numbers = sheet ? sheet->numbers() : core::DrawingStandard::ISO;
+    const core::DrawingStandard standard = sheet ? sheet->standard : core::DrawingStandard::ISO;
+    // Holes alike: the other middles of whole circles the view shows with the same callout.
+    const std::string mine = holeCalloutText(*hole, standard, numbers);
+    std::vector<std::array<double, 2>> centres;
+    for (const ProjectedEdge& edge : seen->edges) {
+        if (!edge.round || edge.to - edge.from < 2.0 * 3.14159265358979323846 - 1e-6 || edge.kind != ProjectedEdge::Kind::Visible) {
+            continue;
+        }
+        if (std::none_of(centres.begin(), centres.end(),
+                         [&](const auto& c) { return std::hypot(c[0] - edge.centre[0], c[1] - edge.centre[1]) < 1e-6; })) {
+            centres.push_back(edge.centre);
+        }
+    }
+    int count = 0;
+    for (const auto& c : centres) {
+        if (std::hypot(c[0] - centre[0], c[1] - centre[1]) < 1e-6) {
+            ++count;
+            continue;
+        }
+        const auto other = calloutAt(c);
+        if (other && holeCalloutText(*other, standard, numbers) == mine) {
+            ++count;
+        }
+    }
+    hole->count = std::max(1, count);
+    return holeCalloutText(*hole, standard, numbers);
+}
+
+std::optional<core::Annotation> DrawingBuilder::holeCalloutNote(const core::Drawing& drawing, core::ViewId viewId,
+                                                                 const std::array<double, 2>& near, const core::Point2& place) {
+    const core::DrawingView* view = drawing.findView(viewId);
+    const ProjectedView* seen = view ? viewProjection(drawing, *view) : nullptr;
+    if (seen == nullptr) {
+        return std::nullopt;
+    }
+    // The middle of the circle the point lies in (the smallest round it), or on.
+    std::array<double, 2> centre = near;
+    double best = 1e300;
+    for (const ProjectedEdge& edge : seen->edges) {
+        if (!edge.round || edge.to - edge.from < 2.0 * 3.14159265358979323846 - 1e-6 || edge.kind != ProjectedEdge::Kind::Visible) {
+            continue;
+        }
+        const double off = std::hypot(edge.centre[0] - near[0], edge.centre[1] - near[1]);
+        if (off <= edge.radius * 1.05 && off < best) {
+            best = off;
+            centre = edge.centre;
+        }
+    }
+    const auto text = holeCallout(drawing, viewId, centre);
+    if (!text) {
+        return std::nullopt;
+    }
+    double radius = 0.0;
+    for (const ProjectedEdge& edge : seen->edges) {
+        if (edge.round && edge.kind == ProjectedEdge::Kind::Visible &&
+            std::hypot(edge.centre[0] - centre[0], edge.centre[1] - centre[1]) < 1e-6) {
+            radius = std::max(radius, edge.radius);
+        }
+    }
+    core::Annotation note;
+    note.view = viewId;
+    note.kind = core::AnnotationKind::Note;
+    note.text = *text;
+    note.place = place;
+    double dx = place.x - centre[0], dy = place.y - centre[1];
+    const double far = std::hypot(dx, dy);
+    if (far < 1e-9) {
+        dx = 1.0;
+        dy = 1.0;
+    }
+    const double k = radius / std::hypot(dx, dy);
+    note.points = {{centre[0] + dx * k, centre[1] + dy * k}};
+    return note;
+}
+
 std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& drawing, core::ViewId viewId) {
     std::vector<core::Annotation> made;
     const core::DrawingView* view = drawing.findView(viewId);

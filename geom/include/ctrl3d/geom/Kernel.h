@@ -244,6 +244,23 @@ public:
                         Shape& /*rest*/) {
         return false;
     }
+    // The round faces of a hole along a line (a point on it and its unit direction): each
+    // cylinder or cone round the line, from where to where along it (in mm from the point, along
+    // the direction) with its radius at both ends; and whether there is no material just past
+    // each end of them all (an open end: where a hole goes in or comes out).
+    struct HoleStep {
+        double from = 0.0, to = 0.0;
+        double radiusFrom = 0.0, radiusTo = 0.0;
+        bool cone = false;
+    };
+    struct HoleProbe {
+        std::vector<HoleStep> steps;  // in order along the line
+        bool openStart = false, openEnd = false;
+    };
+    virtual HoleProbe holeAlong(const Shape& /*shape*/, const std::array<double, 3>& /*point*/,
+                                const std::array<double, 3>& /*direction*/) {
+        return {};
+    }
     // How many separate solids a shape is made of; 0 when the kernel cannot tell.
     virtual int solids(const Shape& /*shape*/) { return 0; }
     // The diagonal of the box around a shape, mm; 0 for a null shape.
