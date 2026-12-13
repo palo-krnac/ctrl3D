@@ -154,6 +154,23 @@ struct PartsRow {
 
 // Works out the views of a drawing from its models. Models and their projections are kept
 // between calls and read again only when their files change, so redrawing is quick.
+// A hole as a callout writes it (mm, degrees): the hole, its thread, its counterbore or
+// countersink, how many alike.
+struct HoleCallout {
+    double diameter = 0.0, depth = 0.0;  // depth 0: through
+    double thread = 0.0, threadDepth = 0.0;  // the thread's nominal diameter; depth 0: all the way
+    double counterbore = 0.0, counterboreDepth = 0.0;
+    double countersink = 0.0, countersinkAngle = 0.0;
+    int count = 1;
+};
+// A hole's callout from its round faces along its axis, the entry first (the probe's steps from
+// where the hole goes in); nothing when there is no hole (no wall round the axis, or no open end).
+std::optional<HoleCallout> holeCalloutOf(const Kernel::HoleProbe& probe);
+// Its lines: ISO "4× ⌀8 ↧12" / "⌴⌀14 ↧8"; ASME "4X ⌀8 THRU". The numbers with the decimal sign
+// of 'numbers' (the standard's when not given).
+std::string holeCalloutText(const HoleCallout& hole, core::DrawingStandard standard,
+                            std::optional<core::DrawingStandard> numbers = std::nullopt);
+
 class DrawingBuilder {
 public:
     DrawingBuilder(Kernel& kernel, DocumentLoader loader);
@@ -179,6 +196,14 @@ public:
     // edge of its part that the view shows, the balloons in rows and columns round the view in
     // the order of their leaders so that these do not cross. Empty for a part's view.
     std::vector<core::Annotation> autoBalloons(const core::Drawing& drawing, core::ViewId view);
+    // The callout of the hole seen end on round a point of a view (in the view's plane, model
+    // mm): its size and depth, thread, counterbore or countersink, and how many holes alike the
+    // view shows ("4× M10 ↧15"); nothing when there is no hole there.
+    std::optional<std::string> holeCallout(const core::Drawing& drawing, core::ViewId view, const std::array<double, 2>& centre);
+    // A note with that callout, its leader's arrow on the hole's outermost circle towards 'place'
+    // (both in the view's plane); nothing when there is no hole there.
+    std::optional<core::Annotation> holeCalloutNote(const core::Drawing& drawing, core::ViewId view,
+                                                    const std::array<double, 2>& centre, const core::Point2& place);
 
 private:
     struct Model {

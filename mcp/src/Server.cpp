@@ -4096,6 +4096,41 @@ struct Server::Impl {
                     }
                     return commitDrawing(std::move(drawing), "Arrange views");
                 });
+            add("add_hole_callout",
+                "Writes the callout of a hole seen end on in a view, from the model: its size and depth (none when "
+                "through; ASME writes THRU), thread (M10 ↧15, from its cosmetic thread), counterbore (⌴⌀14 ↧8) or "
+                "countersink (⌵⌀16 × 90°) and how many holes alike the view shows (4× ...), as a note whose leader's "
+                "arrow is on the hole's circle. 'at' is in the hole (its middle or anywhere inside), 'place' where the "
+                "note goes. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"at", {{"type", "array"}}},
+                              {"place", {{"type", "array"}}},
+                              {"paper", {{"type", "boolean"}, {"description", "points in mm on the sheet"}}}},
+                             {"view", "at", "place"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    const bool paper = args.value("paper", false);
+                    const core::Point2 at = annotationPoint(args["at"], frame, paper, "at");
+                    const core::Point2 place = annotationPoint(args["place"], frame, paper, "place");
+                    auto note = drawingBuilder.holeCalloutNote(drawing, viewId, {at.x, at.y}, place);
+                    if (!note) {
+                        throw ToolError("there is no hole seen end on there");
+                    }
+                    note->id = drawing.nextAnnotationId++;
+                    const core::AnnotationId id = note->id;
+                    const std::string text = note->text;
+                    drawing.sheets[*sheet].annotations.push_back(*note);
+                    json answer = commitDrawing(std::move(drawing), "Hole callout");
+                    answer["added"] = id;
+                    answer["text"] = text;
+                    return answer;
+                });
             add("auto_balloons",
                 "Puts a balloon on every part of an assembly's view that has none there yet: its number in the "
                 "parts list, the leader on an edge of that part the view shows, the balloons in rows and columns "
