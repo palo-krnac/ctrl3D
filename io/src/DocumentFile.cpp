@@ -274,6 +274,29 @@ json drawingJson(const core::Drawing& drawing) {
         if (sheet.partsList) {
             item["partsList"] = {{"view", sheet.listView}};
         }
+        if (!sheet.partsColumns.empty() || !sheet.partsSort.empty() || sheet.partsRenumber || !sheet.partsEdits.empty() ||
+            !sheet.partsExtra.empty()) {
+            json columns = json::array();
+            for (const core::PartsColumn& column : sheet.partsColumns) {
+                columns.push_back({{"key", column.key}, {"caption", column.caption}, {"width", column.width}});
+            }
+            json edits = json::array();
+            for (const core::PartsEdit& edit : sheet.partsEdits) {
+                json one = {{"file", edit.file}, {"cells", edit.cells}};
+                if (edit.hidden) one["hidden"] = true;
+                edits.push_back(std::move(one));
+            }
+            item["partsTable"] = {{"columns", std::move(columns)}, {"sort", sheet.partsSort}, {"descending", sheet.partsDescending},
+                                  {"renumber", sheet.partsRenumber}, {"edits", std::move(edits)}, {"extra", sheet.partsExtra}};
+        }
+        if (!sheet.tables.empty()) {
+            json tables = json::array();
+            for (const core::DrawingTable& table : sheet.tables) {
+                tables.push_back({{"id", table.id}, {"at", {table.at.x, table.at.y}}, {"widths", table.widths}, {"cells", table.cells},
+                                  {"header", table.header}, {"rowHeight", table.rowHeight}});
+            }
+            item["tables"] = std::move(tables);
+        }
         if (sheet.lineThick > 0.0 || sheet.lineThin > 0.0 || sheet.textHeight > 0.0 || sheet.decimalSign != 0 ||
             sheet.arrowKind != 0) {
             item["style"] = {{"lineThick", sheet.lineThick}, {"lineThin", sheet.lineThin}, {"textHeight", sheet.textHeight},
@@ -449,6 +472,34 @@ core::Drawing drawingFrom(const json& root) {
         if (item.contains("partsList") && item.at("partsList").is_object()) {
             sheet.partsList = true;
             sheet.listView = item.at("partsList").value("view", 0);
+        }
+        if (item.contains("partsTable") && item.at("partsTable").is_object()) {
+            const json& parts = item.at("partsTable");
+            for (const json& column : parts.value("columns", json::array())) {
+                sheet.partsColumns.push_back({column.value("key", std::string()), column.value("caption", std::string()), column.value("width", 0.0)});
+            }
+            sheet.partsSort = parts.value("sort", std::string());
+            sheet.partsDescending = parts.value("descending", false);
+            sheet.partsRenumber = parts.value("renumber", false);
+            for (const json& edit : parts.value("edits", json::array())) {
+                core::PartsEdit one;
+                one.file = edit.value("file", std::string());
+                one.cells = edit.value("cells", std::map<std::string, std::string>{});
+                one.hidden = edit.value("hidden", false);
+                sheet.partsEdits.push_back(std::move(one));
+            }
+            sheet.partsExtra = parts.value("extra", std::vector<std::map<std::string, std::string>>{});
+        }
+        for (const json& entry : item.value("tables", json::array())) {
+            core::DrawingTable table;
+            table.id = entry.value("id", 0);
+            const auto at = entry.value("at", std::array<double, 2>{20.0, 20.0});
+            table.at = {at[0], at[1]};
+            table.widths = entry.value("widths", std::vector<double>{});
+            table.cells = entry.value("cells", std::vector<std::vector<std::string>>{});
+            table.header = entry.value("header", true);
+            table.rowHeight = entry.value("rowHeight", 7.0);
+            sheet.tables.push_back(std::move(table));
         }
         const auto pointFrom = [](const json& item) {
             if (!item.is_array() || item.size() != 2) {

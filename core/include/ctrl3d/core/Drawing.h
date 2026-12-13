@@ -422,6 +422,36 @@ struct TitleBlock {
     TitleLayout layout;
 };
 
+// A column of a parts list: what it shows - "item", "quantity", "name", "file", "material",
+// "prop:Key" (a property of the part) or a key of one's own filled in by hand - its caption
+// (empty: the usual one, or the key) and its width on the paper (0: a share of what is left).
+struct PartsColumn {
+    std::string key;
+    std::string caption;
+    double width = 0.0;
+};
+// The usual columns: item, quantity, name, file, material.
+std::vector<PartsColumn> defaultPartsColumns();
+// A line of a parts list changed by hand: the part's (by its file) cells written over or added,
+// by column key, or the line left out.
+struct PartsEdit {
+    std::string file;
+    std::map<std::string, std::string> cells;
+    bool hidden = false;
+};
+
+// A table of one's own on the sheet: its lower left corner on the paper, its columns' widths
+// and its rows of cells from the top (the first row its header when 'header'). Cells may link
+// properties in ($PRP:"Key").
+struct DrawingTable {
+    int id = 0;
+    Point2 at{20.0, 20.0};
+    std::vector<double> widths;
+    std::vector<std::vector<std::string>> cells;
+    bool header = true;
+    double rowHeight = 7.0;
+};
+
 struct Sheet {
     std::string name = "Sheet1";
     SheetFormat format = SheetFormat::A3;
@@ -447,6 +477,16 @@ struct Sheet {
     bool partsList = false;
     bool fitTable = false;  // a table of the fits of its dimensions with their limit deviations (ISO 286)
     ViewId listView = 0;
+    // The parts list's own columns (none: the usual ones), the column it is sorted by (empty: as
+    // the assembly has them), falling, items numbered anew in the order shown (balloons follow),
+    // lines changed by hand and lines of its own (bought items, glue...: cells by column key).
+    std::vector<PartsColumn> partsColumns;
+    std::string partsSort;
+    bool partsDescending = false;
+    bool partsRenumber = false;
+    std::vector<PartsEdit> partsEdits;
+    std::vector<std::map<std::string, std::string>> partsExtra;
+    std::vector<DrawingTable> tables;
     // The revision table in the upper right corner of the frame, oldest first.
     std::vector<Revision> revisions;
 

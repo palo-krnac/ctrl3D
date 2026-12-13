@@ -28,8 +28,7 @@ Vec unit(Vec a) {
 }
 Vec normal(Vec a) { return {-a[1], a[0]}; }
 
-// The width of a text on the paper, near enough for placing it: lettering is about as wide as
-// three quarters of its height a character.
+// The width of a text on the paper, near enough for placing it: by the font's widths.
 double textWidth(const std::string& text, double height) {
     // Helvetica's widths (thousandths of its size; the size is the height / 0.718, as written out),
     // from the space to the tilde; others as a wide letter.
@@ -736,6 +735,8 @@ void drawHoleTable(Painter& paint, const core::DrawingStyle& style, const Annota
 }
 
 }  // namespace
+
+double textWidthOf(const std::string& text, double height) { return textWidth(text, height); }
 
 // Ordinate dimensions: a line from each point out to the place's level with its distance from the
 // first point written along it; values too close together are moved apart on a jogged line.
