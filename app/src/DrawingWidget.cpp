@@ -865,7 +865,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::LeftButton &&
         (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable ||
-        m_tool == Tool::Geometric || m_tool == Tool::Datum || m_tool == Tool::Weld)) {
+        m_tool == Tool::Geometric || m_tool == Tool::Datum || m_tool == Tool::Weld || m_tool == Tool::RevisionMark)) {
         const Pick pick = pickAt(event->position());
         const Point2 paper = toPaper(event->position());
         if (!m_noteHasTip) {
@@ -991,7 +991,7 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     if (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable ||
-        m_tool == Tool::Geometric || m_tool == Tool::Datum || m_tool == Tool::Weld) {
+        m_tool == Tool::Geometric || m_tool == Tool::Datum || m_tool == Tool::Weld || m_tool == Tool::RevisionMark) {
         m_hoverPick = m_noteHasTip ? Pick{} : pickAt(event->position());
         if (m_noteHasTip) {
             if (const auto frame = m_picture.frames.find(m_noteView); frame != m_picture.frames.end()) {
@@ -1008,6 +1008,9 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
                 } else if (m_tool == Tool::Geometric) {
                     note.kind = ctrl3d::core::AnnotationKind::Geometric;
                     note.upper = 0.05;
+                } else if (m_tool == Tool::RevisionMark) {
+                    note.kind = ctrl3d::core::AnnotationKind::RevisionMark;
+                    note.text = "?";
                 } else if (m_tool == Tool::Weld) {
                     note.kind = ctrl3d::core::AnnotationKind::Weld;
                     note.text.clear();
@@ -1270,6 +1273,7 @@ void DrawingWidget::setTool(Tool tool) {
                   : tool == Tool::Break     ? tr("Click one end of the stretch of the view to leave out.")
                   : tool == Tool::Geometric ? tr("Click the feature the tolerance is for (an edge or a circle), then where the frame goes. Esc ends.")
                   : tool == Tool::Datum ? tr("Click the edge of the datum feature, then where its letter goes. Esc ends.")
+                  : tool == Tool::RevisionMark ? tr("Click where the drawing was changed (or empty paper for no leader), then where the mark goes. Esc ends.")
                   : tool == Tool::Weld ? tr("Click the joint the arrow points at, then where the reference line starts. Esc ends.")
                   : tool == Tool::HoleTable ? tr("Click the origin the holes are measured from (a corner snaps), then where the table goes.")
                   : tool == Tool::Section  ? tr("Click a point the section goes through (a corner or a circle's middle snaps).")

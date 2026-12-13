@@ -53,7 +53,7 @@ public:
     // the mouse until a click puts it down. A note: a click on what it points at, then one where
     // its text goes.
     enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection,
-                      Baseline, Chain, Ordinate, Geometric, Datum, AlignedSection, Weld };
+                      Baseline, Chain, Ordinate, Geometric, Datum, AlignedSection, Weld, RevisionMark };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);

@@ -1374,5 +1374,18 @@
  "Welding symbol": "Hegesztési jel",
  "e.g. 135, 111 ISO 5817-C": "pl. 135, 111 ISO 5817-C",
  "e.g. 50, 4×50 (100)": "pl. 50, 4×50 (100)",
- "e.g. a5, z6, s8": "pl. a5, z6, s8"
+ "e.g. a5, z6, s8": "pl. a5, z6, s8",
+ "Add Revision": "Módosítás hozzáadása",
+ "Add revision": "Módosítás hozzáadása",
+ "Approved": "Jóváhagyta",
+ "Click where the drawing was changed (or empty paper for no leader), then where the mark goes. Esc ends.": "Kattints, ahol a rajz változott (vagy üres papírra mutatóvonal nélkül), majd ahová a jel kerül. Esc befejezi.",
+ "Description": "Leírás",
+ "Remove revision": "Módosítás eltávolítása",
+ "Rev.": "Mód.",
+ "Revision Mark": "Módosítási jel",
+ "Revision mark": "Módosítási jel",
+ "Revision:": "Módosítás:",
+ "Revisions": "Módosítások",
+ "The letter of a revision in a triangle, with a leader to where the drawing was changed": "A módosítás betűje háromszögben, mutatóvonallal a változás helyére",
+ "What was changed:": "Mi változott:"
 }
