@@ -48,6 +48,8 @@ struct Settings {
     QString drawingCompany;
     QString drawingAuthor;
     QString drawingTolerance;
+    // The program that turns DXF into DWG (ODA File Converter, dxf2dwg); empty: looked for.
+    QString dwgConverter;
     // The title block layout new drawings get (JSON of a template); empty: the standard's.
     QString drawingTitleLayout;
     // One's own over the standard's in new drawings: 0 keeps the standard's.

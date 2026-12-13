@@ -4990,9 +4990,10 @@ struct Server::Impl {
                 return answer;
             });
         add("export_drawing",
-            "Writes the open drawing: .pdf (every sheet, one page each, or the one given), .dxf or .svg (one sheet, the "
-            "first unless given). Vector files at the sheet's real size in mm.",
-            objectSchema({{"path", {{"type", "string"}}}, {"sheet", {{"type", "integer"}}}}, {"path"}),
+            "Writes the open drawing: .pdf (every sheet, one page each, or the one given), .dxf, .dwg or .svg (one sheet, "
+            "the first unless given). Vector files at the sheet's real size in mm. DWG goes through a converter: "
+            "'dwg_converter', else CTRL3D_DWG_CONVERTER, the ODA File Converter or LibreDWG's dxf2dwg when installed.",
+            objectSchema({{"path", {{"type", "string"}}}, {"sheet", {{"type", "integer"}}}, {"dwg_converter", {{"type", "string"}}}}, {"path"}),
             [this](const json& args) {
                 const core::Drawing& drawing = requireDrawingDocument();
                 if (!args["path"].is_string() || args["path"].get<std::string>().empty()) {
@@ -5014,7 +5015,10 @@ struct Server::Impl {
                 }
                 std::string error;
                 const std::string path = args["path"].get<std::string>();
-                if (!geom::writeDrawing(pictures, path, error)) {
+                const std::string converter = args.value("dwg_converter", std::string());
+                const bool dwg = path.size() > 4 && (path.substr(path.size() - 4) == ".dwg" || path.substr(path.size() - 4) == ".DWG");
+                if (dwg && !pictures.empty() ? !geom::writeDwg(pictures.front(), path, error, converter)
+                                             : !geom::writeDrawing(pictures, path, error)) {
                     throw ToolError("Writing the drawing failed: " + error);
                 }
                 return json{{"path", path}, {"sheets", pictures.size()}, {"warnings", warnings}};

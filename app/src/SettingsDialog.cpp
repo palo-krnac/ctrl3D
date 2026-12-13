@@ -4,6 +4,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -22,6 +23,7 @@
 #include "Icons.h"
 #include "Theme.h"
 #include "Translator.h"
+#include "ctrl3d/geom/DrawingExport.h"
 
 namespace {
 
@@ -277,6 +279,27 @@ QWidget* SettingsDialog::drawingPage() {
     m_drawingTolerance->setPlaceholderText(QStringLiteral("ISO 2768-mK"));
     form->addRow(tr("General tolerances:"), m_drawingTolerance);
     form->addRow(QString(), hint(tr("What the title block of a new drawing starts with."), page));
+    {
+        auto* row = new QWidget(page);
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        m_dwgConverter = new QLineEdit(m_settings.dwgConverter, row);
+        const QString found = QString::fromStdString(ctrl3d::geom::dwgConverter());
+        m_dwgConverter->setPlaceholderText(found.isEmpty() || !m_settings.dwgConverter.isEmpty() ? tr("none found") : found);
+        auto* browse = new QPushButton(tr("Browse..."), row);
+        line->addWidget(m_dwgConverter, 1);
+        line->addWidget(browse);
+        connect(browse, &QPushButton::clicked, this, [this] {
+            const QString chosen = QFileDialog::getOpenFileName(this, tr("DWG Converter"));
+            if (!chosen.isEmpty()) {
+                m_dwgConverter->setText(chosen);
+            }
+        });
+        form->addRow(tr("DWG converter:"), row);
+        form->addRow(QString(), hint(tr("DWG is written through the free ODA File Converter or LibreDWG's dxf2dwg; "
+                                        "empty looks for them where they are usually installed."),
+                                     page));
+    }
     return page;
 }
 
@@ -544,6 +567,7 @@ Settings SettingsDialog::result() const {
     settings.drawingTangentLines = m_drawingTangent->isChecked();
     settings.drawingIsometric = m_drawingIsometric->isChecked();
     settings.drawingCompany = m_drawingCompany->text().trimmed();
+    settings.dwgConverter = m_dwgConverter->text().trimmed();
     settings.drawingAuthor = m_drawingAuthor->text().trimmed();
     settings.drawingTolerance = m_drawingTolerance->text().trimmed();
     settings.drawingLineThick = m_drawingThick->value();
