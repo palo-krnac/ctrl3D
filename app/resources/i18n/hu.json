@@ -1567,5 +1567,16 @@
  "Section": "Metszet",
  "Shows:": "Mutat:",
  "The cut face turned onto the view (revolved section)": "A metszett felület a nézetbe forgatva (befordított szelvény)",
- "The section and what lies behind it": "A metszet és ami mögötte van"
+ "The section and what lies behind it": "A metszet és ami mögötte van",
+ "A sub-assembly as one line": "Részösszeállítás egy sorként",
+ "A sub-assembly's line, then its parts as 2.1, 2.2": "A részösszeállítás sora, majd alkatrészei 2.1, 2.2 számmal",
+ "Item numbers stacked beside this balloon on its one leader (ISO 6433)": "Tételszámok e tételjel mellett, egy mutatóvonalon (ISO 6433)",
+ "Stacked balloons": "Egymás melletti tételjelek",
+ "Stacked towards:": "Irány:",
+ "Stacked:": "További tételek:",
+ "Sub-assemblies:": "Részösszeállítások:",
+ "The parts of sub-assemblies instead (numbered anew)": "Helyettük a részösszeállítások alkatrészei (új számozással)",
+ "To the left": "Balra",
+ "To the right": "Jobbra",
+ "e.g. 5, 6": "pl. 5, 6"
 }

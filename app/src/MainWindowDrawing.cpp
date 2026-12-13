@@ -35,6 +35,7 @@
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -2563,6 +2564,12 @@ void MainWindow::editPartsList(int sheetIndex) {
     auto* descending = new QCheckBox(tr("Descending"), columnsPage);
     descending->setChecked(sheet.partsDescending);
     order->addRow(descending);
+    auto* level = new QComboBox(columnsPage);
+    level->addItem(tr("A sub-assembly as one line"));
+    level->addItem(tr("The parts of sub-assemblies instead (numbered anew)"));
+    level->addItem(tr("A sub-assembly's line, then its parts as 2.1, 2.2"));
+    level->setCurrentIndex(static_cast<int>(sheet.partsLevel));
+    order->addRow(tr("Sub-assemblies:"), level);
     auto* renumber = new QCheckBox(tr("Number the items in the order shown (balloons follow)"), columnsPage);
     renumber->setChecked(sheet.partsRenumber);
     order->addRow(renumber);
@@ -2703,6 +2710,7 @@ void MainWindow::editPartsList(int sheetIndex) {
         changed.partsColumns.clear();
         changed.partsSort.clear();
         changed.partsDescending = changed.partsRenumber = false;
+        changed.partsLevel = ctrl3d::core::PartsLevel::TopLevel;
         changed.partsEdits.clear();
         changed.partsExtra.clear();
     } else {
@@ -2722,6 +2730,7 @@ void MainWindow::editPartsList(int sheetIndex) {
         }
         changed.partsDescending = descending->isChecked();
         changed.partsRenumber = renumber->isChecked();
+        changed.partsLevel = static_cast<ctrl3d::core::PartsLevel>(level->currentIndex());
         changed.partsEdits.clear();
         for (const auto& part : parts) {
             const auto found = edits.find(part.file);
@@ -3231,6 +3240,29 @@ void MainWindow::annotationProperties() {
                     }
                 }
             }
+            // More items on the same leader (a bolt with its washer and nut).
+            QStringList stacked;
+            for (const std::string& each : annotation->stack) {
+                stacked << QString::fromStdString(each);
+            }
+            auto* stack = new QLineEdit(stacked.join(QStringLiteral(", ")), parent);
+            stack->setPlaceholderText(tr("e.g. 5, 6"));
+            stack->setToolTip(tr("Item numbers stacked beside this balloon on its one leader (ISO 6433)"));
+            m_properties->addRow(tr("Stacked:"), stack);
+            connect(stack, &QLineEdit::editingFinished, this, [stack, later] {
+                std::vector<std::string> numbers;
+                for (const QString& each : stack->text().split(QRegularExpression(QStringLiteral("[,;\\s]+")), Qt::SkipEmptyParts)) {
+                    numbers.push_back(each.toStdString());
+                }
+                later([numbers](ctrl3d::core::Annotation& each) { each.stack = numbers; }, tr("Stacked balloons"));
+            });
+            auto* side = new QComboBox(parent);
+            side->addItems({tr("To the right"), tr("Down"), tr("To the left"), tr("Up")});
+            side->setCurrentIndex(annotation->stackSide);
+            m_properties->addRow(tr("Stacked towards:"), side);
+            connect(side, &QComboBox::currentIndexChanged, this, [later](int index) {
+                later([index](ctrl3d::core::Annotation& each) { each.stackSide = index; }, tr("Stacked balloons"));
+            });
         }
     } else if (annotation->kind == AnnotationKind::Weld) {
         m_properties->addRow(tr("Written:"), new QLabel(QString::fromStdString(ctrl3d::core::dimensionText(*annotation, standard)), parent));
