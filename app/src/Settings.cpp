@@ -57,6 +57,7 @@ Settings Settings::load() {
     settings.drawingCompany = store.value("drawing/company").toString();
     settings.drawingAuthor = store.value("drawing/author").toString();
     settings.drawingTolerance = store.value("drawing/tolerance").toString();
+    settings.drawingTitleLayout = store.value("drawing/titleLayout").toString();
     settings.drawingLineThick = store.value("drawing/lineThick", 0.0).toDouble();
     settings.drawingLineThin = store.value("drawing/lineThin", 0.0).toDouble();
     settings.drawingTextHeight = store.value("drawing/textHeight", 0.0).toDouble();
@@ -103,6 +104,7 @@ void Settings::save() const {
     store.setValue("drawing/company", drawingCompany);
     store.setValue("drawing/author", drawingAuthor);
     store.setValue("drawing/tolerance", drawingTolerance);
+    store.setValue("drawing/titleLayout", drawingTitleLayout);
     store.setValue("drawing/lineThick", drawingLineThick);
     store.setValue("drawing/lineThin", drawingLineThin);
     store.setValue("drawing/textHeight", drawingTextHeight);

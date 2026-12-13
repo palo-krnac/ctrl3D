@@ -29,6 +29,61 @@ core::Vec3d vecFrom(const json& item, const core::Vec3d& fallback) {
     return {item[0].get<double>(), item[1].get<double>(), item[2].get<double>()};
 }
 
+json layoutJson(const core::TitleLayout& layout) {
+    json cells = json::array();
+    for (const core::TitleCell& cell : layout.cells) {
+        json item = {{"box", json::array({cell.x, cell.y, cell.width, cell.height})}, {"field", cell.field}};
+        if (!cell.caption.empty()) item["caption"] = cell.caption;
+        if (cell.textHeight > 0.0) item["textHeight"] = cell.textHeight;
+        if (cell.centred) item["centred"] = true;
+        cells.push_back(std::move(item));
+    }
+    json result = {{"name", layout.name}, {"size", json::array({layout.width, layout.height})}, {"cells", std::move(cells)}};
+    if (!layout.logoPng.empty()) {
+        result["logo"] = {{"png", layout.logoPng}, {"rgb", layout.logoRgb}, {"pixels", json::array({layout.logoWidth, layout.logoHeight})}};
+    }
+    return result;
+}
+
+core::TitleLayout layoutFrom(const json& item) {
+    core::TitleLayout layout;
+    layout.name = item.value("name", std::string());
+    if (item.contains("size") && item.at("size").is_array() && item.at("size").size() == 2) {
+        layout.width = item.at("size")[0].get<double>();
+        layout.height = item.at("size")[1].get<double>();
+    }
+    if (!(layout.width > 0.0) || !(layout.height > 0.0)) {
+        throw FormatError("a title block has no size");
+    }
+    for (const json& entry : item.value("cells", json::array())) {
+        core::TitleCell cell;
+        const json box = entry.value("box", json::array());
+        if (!box.is_array() || box.size() != 4) {
+            throw FormatError("a box of a title block has no place");
+        }
+        cell.x = box[0].get<double>();
+        cell.y = box[1].get<double>();
+        cell.width = box[2].get<double>();
+        cell.height = box[3].get<double>();
+        cell.field = entry.value("field", std::string());
+        cell.caption = entry.value("caption", std::string());
+        cell.textHeight = entry.value("textHeight", 0.0);
+        cell.centred = entry.value("centred", false);
+        layout.cells.push_back(std::move(cell));
+    }
+    if (item.contains("logo") && item.at("logo").is_object()) {
+        const json& logo = item.at("logo");
+        layout.logoPng = logo.value("png", std::string());
+        layout.logoRgb = logo.value("rgb", std::string());
+        const json pixels = logo.value("pixels", json::array());
+        if (pixels.is_array() && pixels.size() == 2) {
+            layout.logoWidth = pixels[0].get<int>();
+            layout.logoHeight = pixels[1].get<int>();
+        }
+    }
+    return layout;
+}
+
 json drawingJson(const core::Drawing& drawing) {
     json sheets = json::array();
     for (const core::Sheet& sheet : drawing.sheets) {
@@ -143,6 +198,9 @@ json drawingJson(const core::Drawing& drawing) {
                      {"titleBlock", {{"fields", std::move(fields)}, {"captions", std::move(captions)}}},
                      {"views", std::move(views)},
                      {"annotations", std::move(annotations)}};
+        if (!sheet.titleBlock.layout.cells.empty()) {
+            item["titleBlock"]["layout"] = layoutJson(sheet.titleBlock.layout);
+        }
         if (sheet.partsList) {
             item["partsList"] = {{"view", sheet.listView}};
         }
@@ -199,6 +257,9 @@ core::Drawing drawingFrom(const json& root) {
             }
             for (const auto& [key, value] : captions.items()) {
                 sheet.titleBlock.captions[key] = value.get<std::string>();
+            }
+            if (block.contains("layout") && block.at("layout").is_object()) {
+                sheet.titleBlock.layout = layoutFrom(block.at("layout"));
             }
         }
         for (const json& entry : item.value("views", json::array())) {
@@ -845,6 +906,28 @@ std::string toJson(const Document& document) {
         root["drawing"] = drawingJson(document.drawing());
     }
     return root.dump(2) + "\n";
+}
+
+std::string titleLayoutToJson(const core::TitleLayout& layout) {
+    json root = layoutJson(layout);
+    root["format"] = "ctrl3d-title-block";
+    return root.dump(1) + "\n";
+}
+
+bool titleLayoutFromJson(const std::string& text, core::TitleLayout& layout, std::string& error) {
+    try {
+        const json root = json::parse(text);
+        if (!root.is_object() || !root.contains("cells")) {
+            throw FormatError("this is not a title block");
+        }
+        layout = layoutFrom(root);
+        return true;
+    } catch (const FormatError& failure) {
+        error = failure.what();
+    } catch (const json::exception& failure) {
+        error = std::string("broken file: ") + failure.what();
+    }
+    return false;
 }
 
 bool fromJson(const std::string& text, Document& document, std::string& error) {
