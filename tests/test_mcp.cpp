@@ -2685,6 +2685,65 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("shapes are drawn by hand on the sheet and on views") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 10}, {100, 10, 0, 10}, {0, 10, 0, 0}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 60.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_sheet_sketch.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    const json line = call(server, "add_drawing_shape", {{"shape", "line"}, {"points", {{30.0, 30.0}, {120.0, 30.0}}}});
+    call(server, "add_drawing_shape", {{"shape", "polyline"}, {"points", {{30.0, 40.0}, {60.0, 60.0}, {90.0, 40.0}}}, {"closed", true}, {"line", "phantom"}});
+    call(server, "add_drawing_shape", {{"shape", "rectangle"}, {"points", {{130.0, 25.0}, {180.0, 60.0}}}, {"line", "thin"}});
+    call(server, "add_drawing_shape", {{"shape", "circle"}, {"centre", {210.0, 45.0}}, {"radius", 15.0}, {"line", "hidden"}});
+    call(server, "add_drawing_shape", {{"shape", "arc"}, {"centre", {260.0, 45.0}}, {"radius", 15.0}, {"start", 0.0}, {"end", 180.0}, {"line", "centre"}});
+    call(server, "add_drawing_shape", {{"shape", "text"}, {"place", {30.0, 80.0}}, {"text", "NOTE:\nBreak edges $PRP:\"Name\""}, {"framed", true}});
+    const json onView = call(server, "add_drawing_shape", {{"view", 1}, {"shape", "line"}, {"points", {{0.0, 0.0}, {100.0, 60.0}}}});
+    CHECK(onView["sheets"][0]["annotations"].back()["view"] == 1);
+    CHECK(line["sheets"][0]["annotations"].back()["view"] == 0);
+    // Wrong shapes.
+    CHECK(rpc(server, "tools/call", {{"name", "add_drawing_shape"}, {"arguments", {{"shape", "circle"}, {"centre", {1.0, 1.0}}}}}).contains("error"));
+    CHECK(rpc(server, "tools/call", {{"name", "add_drawing_shape"}, {"arguments", {{"shape", "blob"}}}}).contains("error"));
+    // Changed by its id.
+    const json changed = call(server, "add_drawing_shape", {{"id", line["added"]}, {"line", "centre"}});
+    bool found = false;
+    for (const json& a : changed["sheets"][0]["annotations"]) {
+        if (a["id"] == line["added"]) {
+            CHECK(a["line"] == "centre");
+            found = true;
+        }
+    }
+    CHECK(found);
+    const std::string dxf = tempFile("ctrl3d_sheet_sketch.dxf");
+    call(server, "export_drawing", {{"path", dxf}});
+    std::ifstream in(dxf);
+    std::string row, previous;
+    int onSketch = 0, phantom = 0;
+    bool named = false;
+    while (std::getline(in, row)) {
+        if (!row.empty() && row.back() == '\r') row.pop_back();
+        if (row == "SKETCH" && previous == "8") ++onSketch;
+        if (row == "PHANTOM" && previous == "6") ++phantom;
+        if (row.find("Break edges ctrl3d_sheet_sketch") != std::string::npos) named = true;
+        previous = row;
+    }
+    in.close();
+    CHECK(onSketch >= 9);
+    CHECK(phantom >= 1);
+    CHECK(named);
+    // Saved and read back, the sheet's own shapes too.
+    const std::string drawing = tempFile("ctrl3d_sheet_sketch.ctrl3ddrw");
+    call(server, "save_document", {{"path", drawing}});
+    call(server, "open_document", {{"path", drawing}});
+    CHECK(call(server, "get_drawing", {})["sheets"][0]["annotations"].size() == 7);
+    std::filesystem::remove(part);
+    std::filesystem::remove(dxf);
+    std::filesystem::remove(drawing);
+}
+
 TEST_CASE("weld beads are drawn along a path, and welds seen cut filled") {
     Server server;
     const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 10}, {100, 10, 0, 10}, {0, 10, 0, 0}}}});

@@ -20,7 +20,7 @@ namespace ctrl3d::geom {
 struct DrawingItem {
     enum class Kind { Line, Polyline, Arc, Circle, Text, Image };
     // What the item is drawn with; its width and dashes come from the sheet's standard.
-    enum class Pen { Visible, Thin, Hidden, Centre, Frame, Text };
+    enum class Pen { Visible, Thin, Hidden, Centre, Frame, Text, Phantom };
     Kind kind = Kind::Line;
     Pen pen = Pen::Visible;
     // Line: two points; Polyline: the points in order; Text: where it stands.

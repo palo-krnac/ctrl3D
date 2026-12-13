@@ -140,6 +140,7 @@ private:
     void editPartsList(int sheet);
     void editTable(int id);
     void editProperties();
+    QString sketchName(ctrl3d::core::SketchShape shape) const;
     void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.
     QString modelFileForDrawing();
@@ -453,6 +454,8 @@ private:
     QAction* m_drawingWeldBeadAction = nullptr;
     QAction* m_drawingWeldSectionAction = nullptr;
     double m_lastWeldWidth = 4.0;
+    std::vector<std::pair<QAction*, int>> m_drawingSketchTools;  // drawing by hand (DrawingWidget::Tool)
+    ctrl3d::core::PaperLine m_lastSketchLine = ctrl3d::core::PaperLine::Visible;
     bool m_ownDwgConverter = false;  // CTRL3D_DWG_CONVERTER was set from the settings  // a new weld bead is as wide as the last one set
     QAction* m_drawingHideCentreAction = nullptr;
     QAction* m_drawingCropAction = nullptr;
