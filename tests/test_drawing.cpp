@@ -530,6 +530,110 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
 }
 
+TEST_CASE("Fit tolerances take their limit deviations from ISO 286") {
+    struct Known {
+        double size;
+        const char* name;
+        double upper, lower;  // µm
+    };
+    // Values from the ISO 286-2 tables: holes and shafts, both sides of the Δ rule, the smallest
+    // and the larger sizes, js and J.
+    const Known known[] = {
+        {20, "H7", 21, 0},     {20, "g6", -7, -20},   {20, "h6", 0, -13},   {20, "k6", 15, 2},      {20, "n6", 28, 15},
+        {20, "p6", 35, 22},    {20, "s6", 48, 35},    {20, "K7", 6, -15},   {20, "M7", 0, -21},     {20, "N7", -7, -28},
+        {20, "P7", -14, -35},  {20, "F8", 53, 20},    {20, "G7", 28, 7},    {50, "f7", -25, -50},   {50, "js6", 8, -8},
+        {50, "H11", 160, 0},   {50, "c11", -130, -290}, {50, "d9", -80, -142}, {100, "r6", 73, 51}, {100, "u6", 146, 124},
+        {10, "js7", 7, -7},    {25, "JS7", 10, -10},  {80, "S7", -48, -78}, {80, "R7", -32, -62},   {2, "N7", -4, -14},
+        {2, "K7", 0, -10},     {30, "e8", -40, -73},  {40, "t6", 64, 48},   {18, "j6", 8, -3},      {18, "J7", 10, -8},
+        {120, "N9", 0, -87},   {6, "M6", -1, -9},     {10, "m6", 15, 6},    {250, "g6", -15, -44},
+    };
+    for (const Known& each : known) {
+        INFO(each.size << " " << each.name);
+        const auto found = isoDeviations(each.size, each.name);
+        REQUIRE(found.has_value());
+        CHECK((*found)[0] * 1000.0 == Approx(each.upper).margin(1e-6));
+        CHECK((*found)[1] * 1000.0 == Approx(each.lower).margin(1e-6));
+    }
+    CHECK(standardTolerance(20.0, 7) == Approx(0.021));
+    CHECK_FALSE(isoDeviations(20.0, "Q7"));
+    CHECK_FALSE(isoDeviations(20.0, "H"));
+    CHECK_FALSE(isoDeviations(600.0, "H7"));
+    CHECK_FALSE(isoDeviations(10.0, "t6"));  // no t under 24 mm
+    CHECK_FALSE(isoDeviations(20.0, "Js7"));
+
+    Annotation width;
+    width.kind = AnnotationKind::Horizontal;
+    width.points = {{0.0, 0.0}, {20.0, 0.0}};
+    width.tolerance = ToleranceKind::Fit;
+    width.fit = "H7";
+    CHECK(dimensionText(width, DrawingStandard::ISO) == "20 H7");
+    CHECK_FALSE(dimensionStack(width, DrawingStandard::ISO));
+    width.fitDisplay = FitDisplay::CodeAndDeviations;
+    CHECK(dimensionText(width, DrawingStandard::ISO) == "20 H7");
+    auto stack = dimensionStack(width, DrawingStandard::ISO);
+    REQUIRE(stack);
+    CHECK((*stack)[0] == "+0,021");
+    CHECK((*stack)[1] == "0");
+    width.fitDisplay = FitDisplay::Deviations;
+    CHECK(dimensionText(width, DrawingStandard::ISO) == "20");
+    width.fitDisplay = FitDisplay::Limits;
+    width.fit = "g6";
+    CHECK(dimensionText(width, DrawingStandard::ASME).empty());
+    stack = dimensionStack(width, DrawingStandard::ASME);
+    REQUIRE(stack);
+    CHECK((*stack)[0] == "19.993");
+    CHECK((*stack)[1] == "19.980");
+    // A fit of two classes is written by its code alone.
+    width.fit = "H7/g6";
+    CHECK(dimensionText(width, DrawingStandard::ISO) == "20 H7/g6");
+    CHECK_FALSE(dimensionStack(width, DrawingStandard::ISO));
+
+    Drawing drawing;
+    drawing.sheets.front().fitTable = true;
+    DrawingView view;
+    view.id = 1;
+    view.source = "x.ctrl3d";
+    drawing.sheets.front().views.push_back(view);
+    Annotation saved = width;
+    saved.id = 1;
+    saved.view = 1;
+    saved.fit = "H7";
+    saved.fitDisplay = FitDisplay::CodeAndDeviations;
+    drawing.sheets.front().annotations.push_back(saved);
+    Document document(DocumentType::Drawing, "F");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    INFO(error);
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    CHECK(back.drawing().sheets.front().fitTable);
+    CHECK(back.drawing().sheets.front().annotations.front().fitDisplay == FitDisplay::CodeAndDeviations);
+}
+
+TEST_CASE("An exploded view keeps its moves, saved and read back, and draws from another model key") {
+    Drawing drawing;
+    DrawingView view;
+    view.id = 1;
+    view.source = "a.ctrl3dasm";
+    const std::string plain = drawing.modelKey(view);
+    view.explode.push_back({7, {0.0, 0.0, 40.0}});
+    view.explodeLines = false;
+    CHECK(plain == drawing.viewSource(view));
+    CHECK(drawing.modelKey(view) != plain);
+    CHECK(drawing.modelKey(view).starts_with(plain + "#explode:"));
+    drawing.sheets.front().views.push_back(view);
+    Document document(DocumentType::Drawing, "E");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    const auto& read = back.drawing().sheets.front().views.front();
+    REQUIRE(read.explode.size() == 1);
+    CHECK(read.explode[0].component == 7);
+    CHECK(read.explode[0].offset[2] == Approx(40.0));
+    CHECK_FALSE(read.explodeLines);
+}
+
 TEST_CASE("A chamfer dimension writes its length along the edge it cuts and its angle to it") {
     Annotation chamfer;
     chamfer.kind = AnnotationKind::Chamfer;

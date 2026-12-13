@@ -272,6 +272,9 @@ const std::map<std::string, std::string>& titleBlockCaptions() {
         // The revision table.
         {"revLetter", "Rev."},       {"revDescription", "Description"}, {"revDate", "Date"},
         {"revBy", "Approved"},
+        // The fit table.
+        {"fitSize", "Size"},         {"fitClass", "Fit"},          {"fitUpper", "Upper dev."},
+        {"fitLower", "Lower dev."},
     };
     return captions;
 }
@@ -287,7 +290,7 @@ void DrawingBuilder::clear() {
 }
 
 const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
-    const long long stamp = stampOf(source);
+    const long long stamp = stampOf(source.substr(0, source.find("#explode:")));
     auto found = m_models.find(source);
     if (found != m_models.end() && found->second.stamp == stamp) {
         return found->second;
@@ -305,23 +308,45 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
     m_flats.erase(source);
     Model made;
     made.stamp = stamp;
+    // An exploded view's: the file, and the moves of its parts.
+    const std::string path = source.substr(0, source.find("#explode:"));
+    std::map<core::ComponentId, core::Vec3d> moves;
+    if (path.size() != source.size()) {
+        std::istringstream list(source.substr(path.size() + 9));
+        std::string step;
+        while (std::getline(list, step, ';')) {
+            unsigned long long id = 0;
+            double x = 0.0, y = 0.0, z = 0.0;
+            if (std::sscanf(step.c_str(), "%llu=%lf,%lf,%lf", &id, &x, &y, &z) == 4) {
+                moves[id] = {x, y, z};
+            }
+        }
+    }
     if (source.empty()) {
         made.error = "the view shows no model";
     } else if (stamp == -2) {
-        made.error = "the model file is not there: " + source;
+        made.error = "the model file is not there: " + path;
     } else {
-        const std::string extension = extensionOf(source);
+        const std::string extension = extensionOf(path);
         if (extension == "step" || extension == "stp") {
-            made.shape = m_kernel.importStep(source);
+            made.shape = m_kernel.importStep(path);
         } else if (extension == "brep" || extension == "brp") {
-            made.shape = m_kernel.importBrep(source);
+            made.shape = m_kernel.importBrep(path);
         } else {
             core::Document document;
             std::string error;
-            if (!m_loader || !m_loader(source, document, error)) {
+            if (!m_loader || !m_loader(path, document, error)) {
                 made.error = error.empty() ? "the model file could not be read" : error;
             } else if (document.type() == core::DocumentType::Assembly) {
                 std::vector<std::string> errors;
+                // Exploded: each part moved, a trail from where it was.
+                for (const auto& [id, offset] : moves) {
+                    if (const core::Component* moved = document.findComponent(id)) {
+                        core::Component placed = *moved;
+                        placed.placement = core::Transform::translation(offset[0], offset[1], offset[2]) * placed.placement;
+                        document.setComponent(id, placed);
+                    }
+                }
                 AssemblyBuilder assembly(m_kernel, m_loader);
                 AssemblyBuilder::DrawingSolids solids = assembly.drawingSolids(document, errors);
                 std::vector<Shape> all{solids.cut};
@@ -330,8 +355,18 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 made.shape = all.empty() ? Shape{} : m_kernel.compound(all);
                 made.cutShape = solids.cut;
                 made.cutMaterials = solids.cutMaterials;
+                for (const auto& [id, offset] : moves) {
+                    const auto shape = solids.components.find(id);
+                    const auto box = shape == solids.components.end() ? std::nullopt : m_kernel.boundingBox(shape->second);
+                    if (box) {
+                        const core::Vec3d to{((*box)[0] + (*box)[3]) / 2.0, ((*box)[1] + (*box)[4]) / 2.0, ((*box)[2] + (*box)[5]) / 2.0};
+                        const core::Vec3d from{to[0] - offset[0], to[1] - offset[1], to[2] - offset[2]};
+                        made.trails.push_back(std::array<core::Vec3d, 2>{from, to});
+                    }
+                }
                 made.whole = std::move(solids.whole);
                 made.threads = std::move(solids.threads);
+                made.components = solids.components;
                 for (const core::Component& component : document.components()) {
                     const auto shape = solids.components.find(component.id);
                     if (shape != solids.components.end() && made.rowShapes.find(component.path) == made.rowShapes.end()) {
@@ -379,7 +414,7 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 }
                 PartsRow self;
                 self.item = 1;
-                self.file = source;
+                self.file = path;
                 self.quantity = 1;
                 const std::filesystem::path path(std::u8string(source.begin(), source.end()));
                 const std::u8string stem = path.stem().u8string();
@@ -519,13 +554,74 @@ std::string holeCalloutText(const HoleCallout& hole, core::DrawingStandard stand
     return text;
 }
 
+std::vector<core::Explode> DrawingBuilder::autoExplode(const core::Drawing& drawing, core::ViewId viewId, double factor, double least) {
+    std::vector<core::Explode> steps;
+    const core::DrawingView* view = drawing.findView(viewId);
+    if (view == nullptr) {
+        return steps;
+    }
+    const Model& found = model(drawing.viewSource(*view));
+    struct Part {
+        core::ComponentId id;
+        core::Vec3d middle, half;
+    };
+    std::vector<Part> parts;
+    for (const auto& [id, shape] : found.components) {
+        if (const auto box = m_kernel.boundingBox(shape)) {
+            const auto& b = *box;
+            parts.push_back({id, {(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0},
+                             {(b[3] - b[0]) / 2.0, (b[4] - b[1]) / 2.0, (b[5] - b[2]) / 2.0}});
+        }
+    }
+    if (parts.size() < 2) {
+        return steps;
+    }
+    // The biggest part stays; each other moves straight away from it along the axis it lies
+    // furthest out on, clear of it and then 'factor' times its own size (at least 'least') more.
+    const auto bulk = [](const Part& p) { return p.half[0] * p.half[1] * p.half[2]; };
+    const Part anchor = *std::max_element(parts.begin(), parts.end(), [&](const Part& a, const Part& b) { return bulk(a) < bulk(b); });
+    const core::Vec3d up = drawing.viewOrientation(*view).up();
+    for (const Part& part : parts) {
+        if (part.id == anchor.id) {
+            continue;
+        }
+        core::Vec3d away{part.middle[0] - anchor.middle[0], part.middle[1] - anchor.middle[1], part.middle[2] - anchor.middle[2]};
+        // How far out it lies on each axis, beside the anchor's own size.
+        int axis = 0;
+        double best = -1e300;
+        for (int k = 0; k < 3; ++k) {
+            const double out = std::abs(away[k]) / std::max(anchor.half[k] + part.half[k], 1e-9);
+            if (out > best + 1e-9) {
+                best = out;
+                axis = k;
+            }
+        }
+        double sign = away[axis] >= 0.0 ? 1.0 : -1.0;
+        if (std::abs(away[axis]) < 1e-6) {
+            // In the middle: along the view's up, on its biggest axis.
+            axis = 0;
+            for (int k = 1; k < 3; ++k) {
+                if (std::abs(up[k]) > std::abs(up[axis])) {
+                    axis = k;
+                }
+            }
+            sign = up[axis] >= 0.0 ? 1.0 : -1.0;
+        }
+        const double clear = std::max(0.0, anchor.half[axis] + part.half[axis] - std::abs(away[axis]));
+        core::Explode step{part.id, {0.0, 0.0, 0.0}};
+        step.offset[axis] = sign * (clear + factor * std::max(least, 2.0 * part.half[axis]));
+        steps.push_back(step);
+    }
+    return steps;
+}
+
 std::optional<std::string> DrawingBuilder::holeCallout(const core::Drawing& drawing, core::ViewId viewId,
                                                        const std::array<double, 2>& centre) {
     const core::DrawingView* view = drawing.findView(viewId);
     if (view == nullptr) {
         return std::nullopt;
     }
-    const Model& found = model(drawing.viewSource(*view));
+    const Model& found = model(drawing.modelKey(*view));
     const ProjectedView* seen = viewProjection(drawing, *view);
     if (found.shape.isNull() || seen == nullptr) {
         return std::nullopt;
@@ -655,7 +751,7 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
     if (view == nullptr || !sheetIndex) {
         return made;
     }
-    const Model& found = model(drawing.viewSource(*view));
+    const Model& found = model(drawing.modelKey(*view));
     if (found.rowShapes.empty()) {
         return made;
     }
@@ -909,7 +1005,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
     std::map<core::ViewId, const ProjectedView*> projections;
     std::list<ProjectedView> broken;  // views with stretches left out, as drawn
     for (const core::DrawingView& view : sheet.views) {
-        const std::string source = drawing.viewSource(view);
+        const std::string source = drawing.modelKey(view);
         const ProjectedView* seen = seenOf(drawing, view);
         const core::Point2 middle = drawing.viewPosition(view);
         const double scale = drawing.viewScale(view);
@@ -1278,6 +1374,26 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         }
                     }
                     below = hh + 8.0 + all.size() * rowHeight;
+                }
+            }
+        }
+        // An exploded view's trails: thin chain lines from where each part sat to where it is drawn.
+        const core::DrawingView* exploded = &view;  // a projected view's from its parent
+        while (exploded != nullptr && exploded->explode.empty() && exploded->projected()) {
+            exploded = drawing.findView(exploded->parent);
+        }
+        if (view.kind == core::ViewKind::Model && exploded != nullptr && exploded->explodeLines && !exploded->explode.empty()) {
+            const Model& shown = model(source);
+            const core::ViewOrientation looks = drawing.viewOrientation(view);
+            const core::Vec3d upward = looks.up();
+            const auto flat = [&](const core::Vec3d& p) {
+                return std::array<double, 2>{p[0] * looks.right[0] + p[1] * looks.right[1] + p[2] * looks.right[2],
+                                             p[0] * upward[0] + p[1] * upward[1] + p[2] * upward[2]};
+            };
+            for (const auto& trail : shown.trails) {
+                const auto a = place(flat(trail[0])), b = place(flat(trail[1]));
+                if (std::hypot(b[0] - a[0], b[1] - a[1]) > 0.5) {
+                    add(line(a[0], a[1], b[0], b[1], Pen::Centre), "CENTER");
                 }
             }
         }
@@ -1810,6 +1926,68 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 y += line;
             }
             picture.partsList = std::array<double, 4>{x0, bottom, fx1, y};
+        }
+        // The fit table (ISO 286): each class the sheet's dimensions carry with its limit
+        // deviations, over the parts list or the title block, half as wide, on the right.
+        if (sheet.fitTable) {
+            struct FitRow {
+                std::string size, name, upper, lower;
+            };
+            std::vector<FitRow> rows;
+            const core::DrawingStandard numbers = sheet.numbers();
+            for (const core::Annotation& annotation : sheet.annotations) {
+                if (annotation.tolerance != core::ToleranceKind::Fit || annotation.fit.empty()) {
+                    continue;
+                }
+                const auto value = core::measuredValue(annotation);
+                if (!value || annotation.kind == core::AnnotationKind::Angle) {
+                    continue;
+                }
+                const double size = std::abs(*value);
+                const std::string written = (annotation.kind == core::AnnotationKind::Diameter ? "\xE2\x8C\x80"
+                                             : annotation.kind == core::AnnotationKind::Radius ? "R" : "") +
+                                            core::formatValue(size, annotation.decimals, numbers);
+                const auto slash = annotation.fit.find('/');
+                for (const std::string& name : slash == std::string::npos
+                                                   ? std::vector<std::string>{annotation.fit}
+                                                   : std::vector<std::string>{annotation.fit.substr(0, slash), annotation.fit.substr(slash + 1)}) {
+                    const auto deviations = core::isoDeviations(size, name);
+                    if (!deviations || std::any_of(rows.begin(), rows.end(), [&](const FitRow& r) { return r.size == written && r.name == name; })) {
+                        continue;
+                    }
+                    rows.push_back({written, name, core::formatDeviation((*deviations)[0], numbers),
+                                    core::formatDeviation((*deviations)[1], numbers)});
+                }
+            }
+            if (!rows.empty()) {
+                const double line = 6.0;
+                const double left = fx1 - bw / 2.0;
+                const double w = fx1 - left;
+                const std::array<double, 5> columns{left, left + w * 0.3, left + w * 0.52, left + w * 0.76, fx1};
+                double y = picture.partsList ? (*picture.partsList)[3] : y0 + bh + (overTolerance || overSurface ? row : 0.0);
+                const double base = y;
+                const auto writeRow = [&](const std::array<std::string, 4>& words, double height, Pen pen) {
+                    rectangle(items, left, y, fx1, y + line, pen, "PARTS");
+                    for (int c = 1; c < 4; ++c) {
+                        Item divide = line_(columns[c], y, columns[c], y + line);
+                        divide.layer = "PARTS";
+                        items.push_back(divide);
+                    }
+                    for (int c = 0; c < 4; ++c) {
+                        Item word = text((columns[c] + columns[c + 1]) / 2.0, y + line / 2.0, words[c], height, 1, 1);
+                        word.layer = "PARTS";
+                        items.push_back(word);
+                    }
+                    y += line;
+                };
+                // Read from the bottom up like the parts list: captions at its foot.
+                writeRow({caption("fitSize"), caption("fitClass"), caption("fitUpper"), caption("fitLower")}, style.captionHeight * 1.2,
+                         Pen::Frame);
+                for (const FitRow& r : rows) {
+                    writeRow({r.size, r.name, r.upper, r.lower}, std::min(style.textHeight, 2.5), Pen::Thin);
+                }
+                picture.fitTable = std::array<double, 4>{left, base, fx1, y};
+            }
         }
         // The revision table in the upper right corner of the frame, as wide as the title block:
         // its captions under the frame's edge, the revisions under them, oldest first.
@@ -2827,7 +3005,7 @@ const ProjectedView* DrawingBuilder::detailOf(const std::string& source, const c
 }
 
 const ProjectedView* DrawingBuilder::seenOf(const core::Drawing& drawing, const core::DrawingView& view) {
-    const std::string source = drawing.viewSource(view);
+    const std::string source = drawing.modelKey(view);
     switch (view.kind) {
         case core::ViewKind::Flat: {
             const Flat* flat = flatOf(source);
