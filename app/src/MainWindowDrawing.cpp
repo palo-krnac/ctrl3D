@@ -364,6 +364,14 @@ void MainWindow::connectDrawingWidget() {
         m_drawingView = id;
         commitDrawing(std::move(drawing), tr("Broken-out section"));
     });
+    connect(m_drawingWidget, &DrawingWidget::cropRequested, this, [this](ViewId id, std::vector<ctrl3d::core::Point2> outline) {
+        Drawing drawing = m_document.drawing();
+        if (DrawingView* view = drawing.findView(id)) {
+            view->crop = std::move(outline);
+            m_drawingView = id;
+            commitDrawing(std::move(drawing), tr("Crop view"));
+        }
+    });
     connect(m_drawingWidget, &DrawingWidget::hideCentreRequested, this, [this](ViewId id, ctrl3d::core::Point2 middle) {
         Drawing drawing = m_document.drawing();
         if (DrawingView* view = drawing.findView(id)) {
@@ -560,7 +568,7 @@ void MainWindow::connectDrawingWidget() {
                                 m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
                                 m_drawingWeldAction, m_drawingRevisionMarkAction, m_drawingHoleCalloutAction,
                                 m_drawingChamferAction, m_drawingBrokenOutAction, m_drawingCentreLineAction,
-                                m_drawingHideCentreAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
+                                m_drawingHideCentreAction, m_drawingCropAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -651,6 +659,9 @@ void MainWindow::buildDrawingTab() {
                                           tr("Cut a view open inside an outline you draw, down to a depth, to show "
                                              "what is inside (ISO 128-44)"));
     m_drawingBrokenOutAction->setCheckable(true);
+    m_drawingCropAction = makeAction("drawing-crop-view", "crop-view", tr("Crop View"),
+                                     tr("Keep only the part of a view inside an outline you draw"));
+    m_drawingCropAction->setCheckable(true);
     m_drawingDetailAction = makeAction("drawing-detail-view", "detail-view", tr("Detail View"),
                                        tr("What lies in a circle drawn on a view, larger"));
     m_drawingDetailAction->setCheckable(true);
@@ -662,7 +673,7 @@ void MainWindow::buildDrawingTab() {
     m_drawingBreakAction->setCheckable(true);
     // The kinds of view made from another one under one button.
     group(m_drawingSectionAction, {m_drawingOffsetSectionAction, m_drawingHalfSectionAction, m_drawingAlignedSectionAction,
-                                   m_drawingBrokenOutAction, m_drawingDetailAction,
+                                   m_drawingBrokenOutAction, m_drawingCropAction, m_drawingDetailAction,
                                    m_drawingAuxiliaryAction, m_drawingBreakAction});
     QAction* flatView = makeAction("drawing-flat-view", "flat-pattern", tr("Flat Pattern"),
                                    tr("The flat sheet of a sheet-metal part with its bend lines and a table of the bends"));
@@ -802,6 +813,7 @@ void MainWindow::buildDrawingTab() {
         {m_drawingBrokenOutAction, DrawingWidget::Tool::BrokenOut},
         {m_drawingCentreLineAction, DrawingWidget::Tool::CentreLine},
         {m_drawingHideCentreAction, DrawingWidget::Tool::HideCentre},
+        {m_drawingCropAction, DrawingWidget::Tool::CropView},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
@@ -876,7 +888,7 @@ void MainWindow::buildDrawingTab() {
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
                         m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
                         m_drawingHoleCalloutAction, m_drawingChamferAction, m_drawingBrokenOutAction,
-                        m_drawingCentreLineAction, m_drawingHideCentreAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingCentreLineAction, m_drawingHideCentreAction, m_drawingCropAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
@@ -1674,6 +1686,13 @@ void MainWindow::drawingProperties() {
             m_properties->addRow(hatching);
             const ViewId id = view->id;
             connect(hatching, &QPushButton::clicked, this, [this, id] { editHatching(id); });
+        }
+        if (view->crop.size() >= 3) {
+            auto* uncrop = new QPushButton(tr("Remove Crop"), parent);
+            m_properties->addRow(uncrop);
+            connect(uncrop, &QPushButton::clicked, this, [edit, later] {
+                later(edit([](DrawingView& each) { each.crop.clear(); }), tr("Crop view"));
+            });
         }
         if (!view->brokenOuts.empty()) {
             auto* broken = new QPushButton(tr("Remove Broken-out Section (%1)").arg(view->brokenOuts.size()), parent);

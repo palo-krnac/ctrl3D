@@ -2802,6 +2802,7 @@ struct Server::Impl {
                      {"ownScale", view.scale > 0.0},
                      {"hiddenLines", view.hiddenLines},
                      {"brokenOuts", view.brokenOuts.size()},
+                     {"cropped", view.crop.size() >= 3},
                      {"hatches", view.hatches.size()},
                      {"hiddenCentres", view.hiddenCentres.size()},
                      {"tangentLines", view.tangentLines}};
@@ -4228,6 +4229,37 @@ struct Server::Impl {
                     std::erase_if(view->hatches, [&](const core::HatchStyle& each) { return each.solid == style.solid; });
                     view->hatches.push_back(style);
                     return commitDrawing(std::move(drawing), "Hatching");
+                });
+            add("crop_view",
+                "Crops a view: only what lies inside the closed 'outline' (three or more points, in the view's plane "
+                "unless 'paper') is drawn; the view keeps its place. 'remove' shows it whole again. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"outline", {{"type", "array"}}},
+                              {"paper", {{"type", "boolean"}}},
+                              {"remove", {{"type", "boolean"}}}},
+                             {"view"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    core::DrawingView* view = drawing.findView(viewId);
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    if (args.value("remove", false)) {
+                        view->crop.clear();
+                        return commitDrawing(std::move(drawing), "Crop view");
+                    }
+                    if (!args.contains("outline") || !args["outline"].is_array() || args["outline"].size() < 3) {
+                        throw ParamError("'outline' takes three points or more");
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    const bool paper = args.value("paper", false);
+                    std::vector<core::Point2> outline;
+                    for (const json& p : args["outline"]) {
+                        outline.push_back(annotationPoint(p, frame, paper, "outline"));
+                    }
+                    view->crop = std::move(outline);
+                    return commitDrawing(std::move(drawing), "Crop view");
                 });
             add("add_broken_out",
                 "Adds a broken-out (partial) section to a model view (ISO 128-44): what lies inside the closed 'outline' "

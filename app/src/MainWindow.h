@@ -447,6 +447,7 @@ private:
     QAction* m_drawingBrokenOutAction = nullptr;
     QAction* m_drawingCentreLineAction = nullptr;
     QAction* m_drawingHideCentreAction = nullptr;
+    QAction* m_drawingCropAction = nullptr;
     double m_lastBrokenOutDepth = 10.0;
     QAction* m_drawingDatumAction = nullptr;
     QAction* m_drawingBalloonAction = nullptr;
