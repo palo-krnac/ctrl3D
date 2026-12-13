@@ -1567,5 +1567,16 @@
  "Section": "Řez",
  "Shows:": "Ukazuje:",
  "The cut face turned onto the view (revolved section)": "Plocha řezu otočená do pohledu (otočený průřez)",
- "The section and what lies behind it": "Řez i to, co je za ním"
+ "The section and what lies behind it": "Řez i to, co je za ním",
+ "A sub-assembly as one line": "Podsestava jako jeden řádek",
+ "A sub-assembly's line, then its parts as 2.1, 2.2": "Řádek podsestavy a pak její díly jako 2.1, 2.2",
+ "Item numbers stacked beside this balloon on its one leader (ISO 6433)": "Čísla pozic poskládaná vedle této pozice na jedné odkazové čáře (ISO 6433)",
+ "Stacked balloons": "Pozice pod sebou",
+ "Stacked towards:": "Směrem:",
+ "Stacked:": "Další pozice:",
+ "Sub-assemblies:": "Podsestavy:",
+ "The parts of sub-assemblies instead (numbered anew)": "Místo nich díly podsestav (nové číslování)",
+ "To the left": "Doleva",
+ "To the right": "Doprava",
+ "e.g. 5, 6": "např. 5, 6"
 }

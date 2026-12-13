@@ -1567,5 +1567,16 @@
  "Section": "Schnitt",
  "Shows:": "Zeigt:",
  "The cut face turned onto the view (revolved section)": "Die Schnittfläche in die Ansicht gedreht (eingeklappter Schnitt)",
- "The section and what lies behind it": "Der Schnitt und was dahinter liegt"
+ "The section and what lies behind it": "Der Schnitt und was dahinter liegt",
+ "A sub-assembly as one line": "Eine Unterbaugruppe als eine Zeile",
+ "A sub-assembly's line, then its parts as 2.1, 2.2": "Die Zeile der Unterbaugruppe, dann ihre Teile als 2.1, 2.2",
+ "Item numbers stacked beside this balloon on its one leader (ISO 6433)": "Positionsnummern neben dieser auf der einen Hinweislinie (ISO 6433)",
+ "Stacked balloons": "Gestapelte Positionen",
+ "Stacked towards:": "Richtung:",
+ "Stacked:": "Weitere Positionen:",
+ "Sub-assemblies:": "Unterbaugruppen:",
+ "The parts of sub-assemblies instead (numbered anew)": "Stattdessen die Teile der Unterbaugruppen (neu nummeriert)",
+ "To the left": "Nach links",
+ "To the right": "Nach rechts",
+ "e.g. 5, 6": "z. B. 5, 6"
 }

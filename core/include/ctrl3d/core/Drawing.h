@@ -355,6 +355,10 @@ struct Annotation {
     std::vector<std::string> datums;
     // A weld bead's: seen cut (a filled outline) instead of from the side; on the other side of its path.
     bool weldSection = false, flip = false;
+    // A balloon's: more item numbers stacked beside it on the one leader (a bolt, its washer
+    // and nut), towards 'stackSide' - 0 right, 1 down, 2 left, 3 up.
+    std::vector<std::string> stack;
+    int stackSide = 0;
     // A sketch's.
     SketchShape shape = SketchShape::Line;
     PaperLine line = PaperLine::Visible;
@@ -457,6 +461,9 @@ struct PartsColumn {
     std::string caption;
     double width = 0.0;
 };
+enum class PartsLevel { TopLevel, PartsOnly, Indented };
+const char* toString(PartsLevel level);
+std::optional<PartsLevel> partsLevelFrom(const std::string& name);
 // The usual columns: item, quantity, name, file, material.
 std::vector<PartsColumn> defaultPartsColumns();
 // A line of a parts list changed by hand: the part's (by its file) cells written over or added,
@@ -508,6 +515,9 @@ struct Sheet {
     // the assembly has them), falling, items numbered anew in the order shown (balloons follow),
     // lines changed by hand and lines of its own (bought items, glue...: cells by column key).
     std::vector<PartsColumn> partsColumns;
+    // What lines a parts list has for a sub-assembly: one for it (the top level), the parts in
+    // it instead (counted with it), or its line and then its parts numbered 2.1, 2.2...
+    PartsLevel partsLevel = PartsLevel::TopLevel;
     std::string partsSort;
     bool partsDescending = false;
     bool partsRenumber = false;

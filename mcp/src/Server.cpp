@@ -2988,20 +2988,33 @@ struct Server::Impl {
             }
             json annotations = json::array();
             const std::map<int, int> renumbered =
-                sheet.partsRenumber ? drawingBuilder.partsTable(drawing, sheet).renumbered : std::map<int, int>{};
+                sheet.partsList && (sheet.partsRenumber || sheet.partsLevel != core::PartsLevel::TopLevel)
+                    ? drawingBuilder.partsTable(drawing, sheet).renumbered
+                    : std::map<int, int>{};
+            const auto shown = [&](const std::string& text) {
+                try {
+                    const auto found = renumbered.find(std::stoi(text));
+                    if (found != renumbered.end()) {
+                        return std::to_string(found->second);
+                    }
+                } catch (...) {
+                }
+                return text;
+            };
             for (const core::Annotation& annotation : sheet.annotations) {
                 json item = {{"id", annotation.id},
                              {"view", annotation.view},
                              {"kind", core::toString(annotation.kind)},
                              {"text", core::dimensionText(annotation, sheet.numbers())}};
-                if (annotation.kind == core::AnnotationKind::Balloon && !renumbered.empty()) {
-                    // As shown: the parts list numbers its items anew.
-                    try {
-                        const auto found = renumbered.find(std::stoi(annotation.text));
-                        if (found != renumbered.end()) {
-                            item["text"] = std::to_string(found->second);
+                if (annotation.kind == core::AnnotationKind::Balloon) {
+                    // As shown: the parts list may number its items anew.
+                    item["text"] = shown(annotation.text);
+                    if (!annotation.stack.empty()) {
+                        json stack = json::array();
+                        for (const std::string& each : annotation.stack) {
+                            stack.push_back(shown(each));
                         }
-                    } catch (...) {
+                        item["stack"] = std::move(stack);
                     }
                 }
                 if (const auto value = core::measuredValue(annotation)) {
@@ -3195,6 +3208,22 @@ struct Server::Impl {
                 throw ParamError("'modifier' is M (maximum material), L (least material) or empty");
             }
             annotation.modifier = modifier;
+        }
+        if (args.contains("stack")) {
+            if (!args["stack"].is_array()) {
+                throw ParamError("'stack' is the item numbers stacked beside a balloon");
+            }
+            annotation.stack.clear();
+            for (const json& each : args["stack"]) {
+                annotation.stack.push_back(each.is_string() ? each.get<std::string>() : each.dump());
+            }
+        }
+        if (args.contains("stack_side")) {
+            const std::string side = args["stack_side"].is_string() ? args["stack_side"].get<std::string>() : std::string();
+            annotation.stackSide = side == "down" ? 1 : side == "left" ? 2 : side == "up" ? 3 : side == "right" ? 0 : -1;
+            if (annotation.stackSide < 0) {
+                throw ParamError("'stack_side' is right, down, left or up");
+            }
         }
         if (args.contains("datums")) {
             if (!args["datums"].is_array()) {
@@ -4185,6 +4214,8 @@ struct Server::Impl {
             changes["kind"] = {{"type", "string"}};
             for (const char* key : {"arrow_side", "other_side"}) changes[key] = {{"type", "object"}};
             for (const char* key : {"all_around", "field_weld"}) changes[key] = {{"type", "boolean"}};
+            changes["stack"] = {{"type", "array"}, {"items", {{"type", "string"}}}};
+            changes["stack_side"] = {{"type", "string"}, {"enum", {"right", "down", "left", "up"}}};
             add("set_annotation", "Changes a dimension or a note: any of what add_dimension or add_note take. Undoable.",
                 objectSchema(changes, {"id"}), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();
@@ -4225,6 +4256,8 @@ struct Server::Impl {
                               {"zone_diameter", {{"type", "boolean"}}},
                               {"modifier", {{"type", "string"}, {"enum", {"", "M", "L"}}}},
                               {"datums", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+                              {"stack", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+                              {"stack_side", {{"type", "string"}, {"enum", {"right", "down", "left", "up"}}}},
                               {"at", {{"type", "array"}}},
                               {"place", {{"type", "array"}}},
                               {"paper", {{"type", "boolean"}}}},
@@ -4646,13 +4679,16 @@ struct Server::Impl {
                 "name, file, material, prop:Key (a property of the part) or a key of one's own filled in by hand; 'sort' by a "
                 "column key (empty: as the assembly has them), 'descending'; 'renumber' numbers the items in the order shown "
                 "(balloons follow); 'edits' [{file, cells:{key: text}, hidden}] write over a part's cells or leave it out; "
-                "'extra' [{key: text}] lines of its own (bought items, glue). Each given list replaces the one there. "
+                "'extra' [{key: text}] lines of its own (bought items, glue). 'level': a sub-assembly as one line "
+                "(top_level), its parts instead counted with it (parts_only, numbered anew), or its line and then its "
+                "parts as 2.1, 2.2 (indented). Each given list replaces the one there. "
                 "'reset' goes back to the usual parts list. Undoable.",
                 objectSchema({{"sheet", {{"type", "integer"}}},
                               {"columns", {{"type", "array"}}},
                               {"sort", {{"type", "string"}}},
                               {"descending", {{"type", "boolean"}}},
                               {"renumber", {{"type", "boolean"}}},
+                              {"level", {{"type", "string"}, {"enum", {"top_level", "parts_only", "indented"}}}},
                               {"edits", {{"type", "array"}}},
                               {"extra", {{"type", "array"}}},
                               {"reset", {{"type", "boolean"}}}},
@@ -4665,6 +4701,7 @@ struct Server::Impl {
                         sheet.partsColumns.clear();
                         sheet.partsSort.clear();
                         sheet.partsDescending = sheet.partsRenumber = false;
+                        sheet.partsLevel = core::PartsLevel::TopLevel;
                         sheet.partsEdits.clear();
                         sheet.partsExtra.clear();
                     }
@@ -4701,6 +4738,13 @@ struct Server::Impl {
                     if (args.contains("sort")) sheet.partsSort = args["sort"].get<std::string>();
                     if (args.contains("descending")) sheet.partsDescending = args["descending"].get<bool>();
                     if (args.contains("renumber")) sheet.partsRenumber = args["renumber"].get<bool>();
+                    if (args.contains("level")) {
+                        const auto level = core::partsLevelFrom(args["level"].is_string() ? args["level"].get<std::string>() : std::string());
+                        if (!level) {
+                            throw ParamError("'level' is top_level, parts_only or indented");
+                        }
+                        sheet.partsLevel = *level;
+                    }
                     if (args.contains("edits")) {
                         if (!args["edits"].is_array()) {
                             throw ParamError("'edits' is a list");

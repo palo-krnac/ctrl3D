@@ -2685,6 +2685,77 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("balloons stack on one leader and parts lists open sub-assemblies up") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});
+    const json block = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 20.0}});
+    if (!block["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string plate = tempFile("ctrl3d_stack_plate.ctrl3d");
+    call(server, "save_document", {{"path", plate}});
+    call(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 40.0}});
+    const std::string bolt = tempFile("ctrl3d_stack_bolt.ctrl3d");
+    call(server, "save_document", {{"path", bolt}});
+    call(server, "toolbox_part", {{"kind", "hex_nut"}, {"size", "M8"}});
+    const std::string nut = tempFile("ctrl3d_stack_nut.ctrl3d");
+    call(server, "save_document", {{"path", nut}});
+    call(server, "new_assembly", {{"name", "Fastener"}});
+    call(server, "add_component", {{"path", bolt}});
+    call(server, "add_component", {{"path", nut}, {"position", {0.0, 0.0, 30.0}}});
+    const std::string fastener = tempFile("ctrl3d_stack_fastener.ctrl3dasm");
+    call(server, "save_document", {{"path", fastener}});
+    call(server, "new_assembly", {{"name", "Clamp"}});
+    call(server, "add_component", {{"path", plate}});
+    call(server, "add_component", {{"path", fastener}, {"position", {15.0, 20.0, 0.0}}});
+    call(server, "add_component", {{"path", fastener}, {"position", {45.0, 20.0, 0.0}}});
+    const std::string clamp = tempFile("ctrl3d_stack_clamp.ctrl3dasm");
+    call(server, "save_document", {{"path", clamp}});
+    call(server, "new_drawing", {{"model", clamp}});
+    // The top level: the plate and the fastener twice.
+    json list = call(server, "set_parts_list", {{"level", "top_level"}})["sheets"][0]["partsList"];
+    REQUIRE(list.size() == 2);
+    CHECK(list[1]["quantity"] == 2);
+    // Its parts instead: the bolt and the nut twice each, numbered anew.
+    list = call(server, "set_parts_list", {{"level", "parts_only"}})["sheets"][0]["partsList"];
+    REQUIRE(list.size() == 3);
+    CHECK(list[1]["name"] == "ctrl3d_stack_bolt");
+    CHECK(list[1]["quantity"] == 2);
+    CHECK(list[2]["item"] == 3);
+    CHECK(list[2]["quantity"] == 2);
+    // Indented: the fastener's line, then its parts as 2.1 and 2.2, one each.
+    list = call(server, "set_parts_list", {{"level", "indented"}})["sheets"][0]["partsList"];
+    REQUIRE(list.size() == 4);
+    CHECK(list[2]["item"] == "2.1");
+    CHECK(list[3]["item"] == "2.2");
+    CHECK(list[3]["quantity"] == 1);
+    // A balloon with the others stacked under it.
+    const json stacked = call(server, "add_symbol", {{"view", 1}, {"kind", "balloon"}, {"text", "2"}, {"stack", {"3", "4"}}, {"stack_side", "down"},
+                                                     {"at", {15.0, 20.0}}, {"place", {80.0, 60.0}}});
+    const json balloon = stacked["sheets"][0]["annotations"].back();
+    REQUIRE(balloon["stack"].size() == 2);
+    CHECK(balloon["stack"][1] == "4");
+    CHECK(call(server, "add_symbol", {{"view", 1}, {"kind", "balloon"}, {"at", {45.0, 20.0}}, {"place", {100.0, 60.0}}})["sheets"][0]["annotations"]
+              .back()["text"] == "5");  // past the stacked ones
+    // Three circles one over the other: well over three times a balloon's height.
+    const json box = balloon["box"];
+    CHECK(box[3].get<double>() - box[1].get<double>() > 30.0);
+    CHECK(rpc(server, "tools/call", {{"name", "set_annotation"}, {"arguments", {{"id", balloon["id"]}, {"stack_side", "sideways"}}}}).contains("error"));
+    const std::string drawing = tempFile("ctrl3d_stack.ctrl3ddrw");
+    call(server, "save_document", {{"path", drawing}});
+    call(server, "open_document", {{"path", drawing}});
+    const json again = call(server, "get_drawing", {});
+    CHECK(again["sheets"][0]["partsList"].size() == 4);
+    bool kept = false;
+    for (const json& a : again["sheets"][0]["annotations"]) {
+        kept = kept || (a.contains("stack") && a["stack"].size() == 2);
+    }
+    CHECK(kept);
+    for (const std::string& file : {plate, bolt, nut, fastener, clamp, drawing}) {
+        std::filesystem::remove(file);
+    }
+}
+
 TEST_CASE("removed sections show the cut face alone and revolved ones turn it onto the parent") {
     Server server;
     const json sketch = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 0, 200, 0}, {200, 0, 200, 20}, {200, 20, 0, 20}, {0, 20, 0, 0}}},

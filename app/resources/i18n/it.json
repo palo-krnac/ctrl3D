@@ -1567,5 +1567,16 @@
  "Section": "Sezione",
  "Shows:": "Mostra:",
  "The cut face turned onto the view (revolved section)": "La faccia tagliata ribaltata sulla vista (sezione ribaltata)",
- "The section and what lies behind it": "La sezione e ciò che sta dietro"
+ "The section and what lies behind it": "La sezione e ciò che sta dietro",
+ "A sub-assembly as one line": "Un sottoassieme come una riga",
+ "A sub-assembly's line, then its parts as 2.1, 2.2": "La riga del sottoassieme, poi le sue parti come 2.1, 2.2",
+ "Item numbers stacked beside this balloon on its one leader (ISO 6433)": "Numeri di posizione impilati accanto a questo palloncino sulla sua unica linea di richiamo (ISO 6433)",
+ "Stacked balloons": "Palloncini impilati",
+ "Stacked towards:": "Verso:",
+ "Stacked:": "Impilati:",
+ "Sub-assemblies:": "Sottoassiemi:",
+ "The parts of sub-assemblies instead (numbered anew)": "Le parti dei sottoassiemi al loro posto (rinumerate)",
+ "To the left": "A sinistra",
+ "To the right": "A destra",
+ "e.g. 5, 6": "es. 5, 6"
 }
