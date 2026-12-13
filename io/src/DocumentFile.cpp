@@ -174,6 +174,12 @@ json drawingJson(const core::Drawing& drawing) {
                 if (view.aligned) {
                     item["aligned"] = true;
                 }
+                if (view.profileOnly) {
+                    item["profileOnly"] = true;
+                }
+                if (view.revolved) {
+                    item["revolved"] = true;
+                }
             }
             if (view.kind == core::ViewKind::Detail) {
                 item["detail"] = {{"centre", json::array({view.detailCentre.x, view.detailCentre.y})}, {"radius", view.detailRadius}};
@@ -446,6 +452,8 @@ core::Drawing drawingFrom(const json& root) {
             }
             view.half = entry.value("half", false);
             view.aligned = entry.value("aligned", false);
+            view.profileOnly = entry.value("profileOnly", false);
+            view.revolved = entry.value("revolved", false);
             if (entry.contains("detail")) {
                 const json& detail = entry.at("detail");
                 if (detail.contains("centre")) view.detailCentre = two(detail.at("centre"));
