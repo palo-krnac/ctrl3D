@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Arrange Views (under Standard Views): lays a sheet's views out anew, each view with those projected from it kept together and the sections, details and the rest fitted round them and the title block, at the largest standard scale at which all fit, with their dimensions. In MCP: `arrange_views`.
+- Threads are drawn in detail views too (cut to the circle).
 - When a sheet gets other paper (size, orientation, width or height of one's own), its views move to the same places in the frame, and on smaller paper the sheet goes down to the standard scale that keeps them on it; before, they stayed where they were and could run off the sheet. In MCP the same in `set_sheet` unless `scale` is given.
 - Aligned sections no longer show the lines where the part was split between the two legs.
 - Drawings of large assemblies are quick: the sheet is kept as a picture, so zooming and moving stretch and shift it at once and it is drawn sharp again when the wheel or the mouse rests; only what is in the window is drawn; dragging a view draws only that view. Threads are not modelled for drawings (a part is built with plain bores and shanks), which makes the views of parts and assemblies with screws many times quicker.
