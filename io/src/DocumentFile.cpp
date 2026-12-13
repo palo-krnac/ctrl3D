@@ -214,6 +214,14 @@ json drawingJson(const core::Drawing& drawing) {
         if (!sheet.titleBlock.layout.cells.empty()) {
             item["titleBlock"]["layout"] = layoutJson(sheet.titleBlock.layout);
         }
+        if (!sheet.revisions.empty()) {
+            json revisions = json::array();
+            for (const core::Revision& revision : sheet.revisions) {
+                revisions.push_back({{"letter", revision.letter}, {"description", revision.description},
+                                     {"date", revision.date}, {"by", revision.by}});
+            }
+            item["revisions"] = std::move(revisions);
+        }
         if (sheet.partsList) {
             item["partsList"] = {{"view", sheet.listView}};
         }
@@ -347,6 +355,12 @@ core::Drawing drawingFrom(const json& root) {
             sheet.textHeight = std::max(0.0, style.value("textHeight", 0.0));
             sheet.decimalSign = std::clamp(style.value("decimalSign", 0), 0, 2);
             sheet.arrowKind = std::clamp(style.value("arrows", 0), 0, 4);
+        }
+        for (const json& entry : item.value("revisions", json::array())) {
+            if (entry.is_object()) {
+                sheet.revisions.push_back({entry.value("letter", std::string()), entry.value("description", std::string()),
+                                           entry.value("date", std::string()), entry.value("by", std::string())});
+            }
         }
         if (item.contains("partsList") && item.at("partsList").is_object()) {
             sheet.partsList = true;

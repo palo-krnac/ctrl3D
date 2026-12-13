@@ -1374,5 +1374,18 @@
  "Welding symbol": "Symbol spoiny",
  "e.g. 135, 111 ISO 5817-C": "np. 135, 111 ISO 5817-C",
  "e.g. 50, 4×50 (100)": "np. 50, 4×50 (100)",
- "e.g. a5, z6, s8": "np. a5, z6, s8"
+ "e.g. a5, z6, s8": "np. a5, z6, s8",
+ "Add Revision": "Dodaj zmianę",
+ "Add revision": "Dodaj zmianę",
+ "Approved": "Zatwierdził",
+ "Click where the drawing was changed (or empty paper for no leader), then where the mark goes. Esc ends.": "Kliknij, gdzie rysunek się zmienił (lub puste miejsce bez odnośnika), potem gdzie idzie znak. Esc kończy.",
+ "Description": "Opis",
+ "Remove revision": "Usuń zmianę",
+ "Rev.": "Zm.",
+ "Revision Mark": "Znak zmiany",
+ "Revision mark": "Znak zmiany",
+ "Revision:": "Zmiana:",
+ "Revisions": "Zmiany",
+ "The letter of a revision in a triangle, with a leader to where the drawing was changed": "Litera zmiany w trójkącie z odnośnikiem do zmienionego miejsca",
+ "What was changed:": "Co zmieniono:"
 }
