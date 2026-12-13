@@ -2749,6 +2749,7 @@ TEST_CASE("parts lists take columns, order, edits and lines of their own, and sh
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK(text.find("ctrl3d_bom_pair") != std::string::npos);  // the property linked in
     CHECK(text.find("Paint") != std::string::npos);
+    in.close();  // Windows keeps an open file
     const json gone = call(server, "remove_table", {{"id", id}});
     CHECK(gone["sheets"][0]["tables"].empty());
     CHECK(rpc(server, "tools/call", {{"name", "remove_table"}, {"arguments", {{"id", id}}}}).contains("error"));
