@@ -1374,5 +1374,18 @@
  "Welding symbol": "Simbolo di saldatura",
  "e.g. 135, 111 ISO 5817-C": "es. 135, 111 ISO 5817-C",
  "e.g. 50, 4×50 (100)": "es. 50, 4×50 (100)",
- "e.g. a5, z6, s8": "es. a5, z6, s8"
+ "e.g. a5, z6, s8": "es. a5, z6, s8",
+ "Add Revision": "Aggiungi revisione",
+ "Add revision": "Aggiungi revisione",
+ "Approved": "Approvato",
+ "Click where the drawing was changed (or empty paper for no leader), then where the mark goes. Esc ends.": "Fai clic dove è cambiato il disegno (o sulla carta vuota senza linea di richiamo), poi dove va il segno. Esc termina.",
+ "Description": "Descrizione",
+ "Remove revision": "Rimuovi revisione",
+ "Rev.": "Rev.",
+ "Revision Mark": "Segno di revisione",
+ "Revision mark": "Segno di revisione",
+ "Revision:": "Revisione:",
+ "Revisions": "Revisioni",
+ "The letter of a revision in a triangle, with a leader to where the drawing was changed": "La lettera di una revisione in un triangolo, con linea di richiamo alla modifica",
+ "What was changed:": "Cosa è cambiato:"
 }

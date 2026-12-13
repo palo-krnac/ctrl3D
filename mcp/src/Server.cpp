@@ -2698,6 +2698,15 @@ struct Server::Impl {
         return const_cast<core::Drawing&>(document.drawing());
     }
 
+    static json revisionsJson(const core::Sheet& sheet) {
+        json out = json::array();
+        for (const core::Revision& revision : sheet.revisions) {
+            out.push_back({{"letter", revision.letter}, {"description", revision.description}, {"date", revision.date},
+                           {"by", revision.by}});
+        }
+        return out;
+    }
+
     static std::size_t sheetIndex(const json& args, const core::Drawing& drawing) {
         const int index = args.contains("sheet") && args["sheet"].is_number_integer() ? args["sheet"].get<int>() : 1;
         if (index < 1 || static_cast<std::size_t>(index) > drawing.sheets.size()) {
@@ -2890,6 +2899,7 @@ struct Server::Impl {
                               {"projection", core::toString(sheet.projection)},
                               {"standard", core::toString(sheet.standard)},
                               {"titleBlock", fields},
+                              {"revisions", revisionsJson(sheet)},
                               {"titleLayout", sheet.titleBlock.layout.cells.empty() ? core::defaultTitleLayout(sheet.standard).name
                                                                                     : sheet.titleBlock.layout.name},
                               {"views", views},
@@ -3077,7 +3087,7 @@ struct Server::Impl {
         const bool symbol = annotation.kind == core::AnnotationKind::Note || annotation.kind == core::AnnotationKind::Surface ||
                             annotation.kind == core::AnnotationKind::Balloon || annotation.kind == core::AnnotationKind::HoleTable ||
                             annotation.kind == core::AnnotationKind::Geometric || annotation.kind == core::AnnotationKind::Datum ||
-                            annotation.kind == core::AnnotationKind::Weld;
+                            annotation.kind == core::AnnotationKind::Weld || annotation.kind == core::AnnotationKind::RevisionMark;
         if (!symbol && !core::measuredValue(annotation)) {
             throw ParamError("the points give no value: two at the same place, or two lines that are parallel");
         }
@@ -3344,6 +3354,72 @@ struct Server::Impl {
         {
             json properties = sheetProperties;
             properties["sheet"] = {{"type", "integer"}, {"description", "from 1; the first by default"}};
+            add("add_revision",
+                "Adds a revision to a sheet's revision table (in the upper right corner of the frame): 'description' "
+                "of the change, 'date', 'by' (who made or approved it) and its 'letter' (the next one, A, B ... "
+                "skipping I, O, Q, S, X, Z, when not given). The title block's revision shows the last unless one is "
+                "written in it. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}, {"description", "from 1; the first by default"}}},
+                              {"letter", {{"type", "string"}}},
+                              {"description", {{"type", "string"}}},
+                              {"date", {{"type", "string"}}},
+                              {"by", {{"type", "string"}}}},
+                             {"description"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    core::Revision revision;
+                    revision.letter = args.value("letter", std::string());
+                    if (revision.letter.empty()) {
+                        revision.letter = core::nextRevisionLetter(sheet);
+                    }
+                    for (const core::Revision& each : sheet.revisions) {
+                        if (each.letter == revision.letter) {
+                            throw ParamError("the sheet has revision " + revision.letter + " already");
+                        }
+                    }
+                    revision.description = args["description"].get<std::string>();
+                    revision.date = args.value("date", std::string());
+                    revision.by = args.value("by", std::string());
+                    sheet.revisions.push_back(revision);
+                    json answer = commitDrawing(std::move(drawing), "Add revision");
+                    answer["added"] = revision.letter;
+                    return answer;
+                });
+            add("set_revision", "Changes a revision of a sheet's revision table, found by its 'letter'. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}}},
+                              {"letter", {{"type", "string"}}},
+                              {"new_letter", {{"type", "string"}}},
+                              {"description", {{"type", "string"}}},
+                              {"date", {{"type", "string"}}},
+                              {"by", {{"type", "string"}}}},
+                             {"letter"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    const std::string letter = args["letter"].get<std::string>();
+                    const auto found = std::find_if(sheet.revisions.begin(), sheet.revisions.end(),
+                                                    [&](const core::Revision& r) { return r.letter == letter; });
+                    if (found == sheet.revisions.end()) {
+                        throw ParamError("the sheet has no revision " + letter);
+                    }
+                    if (args.contains("new_letter")) found->letter = args["new_letter"].get<std::string>();
+                    if (args.contains("description")) found->description = args["description"].get<std::string>();
+                    if (args.contains("date")) found->date = args["date"].get<std::string>();
+                    if (args.contains("by")) found->by = args["by"].get<std::string>();
+                    return commitDrawing(std::move(drawing), "Change revision");
+                });
+            add("remove_revision", "Takes a revision off a sheet's revision table, found by its 'letter'. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}}}, {"letter", {{"type", "string"}}}}, {"letter"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    const std::string letter = args["letter"].get<std::string>();
+                    if (std::erase_if(sheet.revisions, [&](const core::Revision& r) { return r.letter == letter; }) == 0) {
+                        throw ParamError("the sheet has no revision " + letter);
+                    }
+                    return commitDrawing(std::move(drawing), "Remove revision");
+                });
             add("set_sheet", "Changes a sheet of the open drawing: its size, standard, projection, scale and title block. On new paper the views move to the same places in the frame, and to a smaller standard scale when the paper is smaller (unless 'scale' is given). Undoable.",
                 objectSchema(properties), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();
@@ -3932,9 +4008,11 @@ struct Server::Impl {
                 "not given), or a welding symbol (ISO 2553, AWS A2.4 on ASME sheets: the arrow at 'at' on the joint, the "
                 "reference line from 'place'; 'arrow_side' and 'other_side' each {kind: fillet, square, v, bevel, y, "
                 "bevel_y, u, j, plug, spot or seam, size e.g. \"a5\", length e.g. \"4×50 (100)\", contour: flat, convex or "
-                "concave}, 'all_around', 'field_weld', 'text' the tail, e.g. \"135\"). Undoable.",
+                "concave}, 'all_around', 'field_weld', 'text' the tail, e.g. \"135\"), or a revision mark (the letter "
+                "of a revision, the sheet's last when 'text' is not given, in a triangle at 'place' with a leader to "
+                "'at'). Undoable.",
                 objectSchema({{"view", {{"type", "integer"}}},
-                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon", "hole_table", "geometric", "datum", "weld"}}}},
+                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon", "hole_table", "geometric", "datum", "weld", "revision_mark"}}}},
                               {"arrow_side", {{"type", "object"}}},
                               {"other_side", {{"type", "object"}}},
                               {"all_around", {{"type", "boolean"}}},
@@ -3962,10 +4040,11 @@ struct Server::Impl {
                     symbol.view = viewId;
                     const std::string kind = args["kind"].get<std::string>();
                     if (kind != "surface" && kind != "balloon" && kind != "hole_table" && kind != "geometric" && kind != "datum" &&
-                        kind != "weld") {
-                        throw ParamError("'kind' is surface, balloon, hole_table, geometric, datum or weld");
+                        kind != "weld" && kind != "revision_mark") {
+                        throw ParamError("'kind' is surface, balloon, hole_table, geometric, datum, weld or revision_mark");
                     }
-                    symbol.kind = kind == "weld"        ? core::AnnotationKind::Weld
+                    symbol.kind = kind == "weld"            ? core::AnnotationKind::Weld
+                                  : kind == "revision_mark" ? core::AnnotationKind::RevisionMark
                                   : kind == "surface"   ? core::AnnotationKind::Surface
                                   : kind == "balloon"   ? core::AnnotationKind::Balloon
                                   : kind == "geometric" ? core::AnnotationKind::Geometric
@@ -3976,6 +4055,10 @@ struct Server::Impl {
                     rest.erase("at");
                     if (symbol.kind == core::AnnotationKind::Datum && !rest.contains("text")) {
                         rest["text"] = core::nextDatumLetter(drawing.sheets[*sheet]);
+                    }
+                    if (symbol.kind == core::AnnotationKind::RevisionMark && !rest.contains("text")) {
+                        const auto& revisions = drawing.sheets[*sheet].revisions;
+                        rest["text"] = revisions.empty() ? std::string("A") : revisions.back().letter;
                     }
                     applyAnnotationArgs(symbol, rest, frame);
                     if (args.contains("at")) {

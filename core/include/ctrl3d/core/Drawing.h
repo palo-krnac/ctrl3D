@@ -187,6 +187,9 @@ enum class AnnotationKind {
     // A datum feature (ISO 5459): its letter ('text') in a square at 'place', joined to a filled
     // triangle on the feature at points[0].
     Datum,
+    // A revision mark: the letter of a revision ('text') in a triangle at 'place', with a leader
+    // to points[0] when it has one - where the drawing was changed.
+    RevisionMark,
     // A welding symbol (ISO 2553, AWS A2.4): an arrow at points[0] on the joint, the reference
     // line from 'place' with what is welded on the arrow side and the other side, the tail
     // ('text': process, quality) at its far end.
@@ -288,6 +291,9 @@ bool isOrdinate(AnnotationKind kind);
 struct Sheet;
 // The letter a new datum on a sheet gets: the first not taken (skipping I, O and Q).
 std::string nextDatumLetter(const Sheet& sheet);
+// The letter of the next revision of a sheet: the one after its last (A, B, ... Y, AA, AB ...,
+// skipping I, O, Q, S, X and Z as ASME Y14.35 does).
+std::string nextRevisionLetter(const Sheet& sheet);
 // The number a new balloon on a sheet gets: one past the highest there.
 int nextBalloonNumber(const Sheet& sheet);
 
@@ -319,6 +325,12 @@ std::vector<TitleLayout> titleLayoutPresets();
 // The layout a sheet of a standard has unless it has one of its own.
 TitleLayout defaultTitleLayout(DrawingStandard standard);
 
+// A change of the drawing, listed in the revision table (ISO 7200, ASME Y14.35): its letter, what
+// was changed, when and by whom (or who approved it).
+struct Revision {
+    std::string letter, description, date, by;
+};
+
 struct TitleBlock {
     std::map<std::string, std::string> fields;
     // The captions printed over the fields, by the same keys; empty: the English ones.
@@ -349,6 +361,8 @@ struct Sheet {
     // first view's), numbered from the bottom up.
     bool partsList = false;
     ViewId listView = 0;
+    // The revision table in the upper right corner of the frame, oldest first.
+    std::vector<Revision> revisions;
 
     std::array<double, 2> size() const { return sheetSize(format, landscape, customWidth, customHeight); }
     // Changes the projection keeping what each view shows: a view from above moves from below its

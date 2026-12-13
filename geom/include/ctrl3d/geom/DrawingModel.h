@@ -106,6 +106,8 @@ struct SheetPicture {
     std::map<core::AnnotationId, std::array<double, 4>> annotations;
     // Where the parts list lies, when it is shown.
     std::optional<std::array<double, 4>> partsList;
+    // The revision table's box, when the sheet has revisions.
+    std::optional<std::array<double, 4>> revisionTable;
     std::vector<std::string> warnings;
 };
 

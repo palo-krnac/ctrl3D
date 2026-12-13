@@ -952,6 +952,27 @@ void drawWeld(Painter& paint, const core::DrawingStyle& style, const Annotation&
     }
 }
 
+// A revision mark: the revision's letter in an upright triangle, a thin leader from its side to
+// where the drawing was changed.
+void drawRevisionMark(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    const double h = style.textHeight, side = 2.6 * h;
+    const Vec q = frame.toPaper(a.place);
+    const double r = side / std::sqrt(3.0);  // from the middle to a corner
+    const Vec c{q[0], q[1] + 0.15 * h};
+    const Vec top = add(c, Vec{0.0, r}), left = add(c, Vec{-side / 2.0, -r / 2.0}), right = add(c, Vec{side / 2.0, -r / 2.0});
+    paint.polygon({left, right, top}, false);
+    paint.text({q[0], q[1] - 0.05 * h}, a.text, h * (a.text.size() > 1 ? 0.75 : 1.0), 1, 1, 0.0);
+    if (!a.points.empty()) {
+        const Vec tip = frame.toPaper(a.points[0]);
+        const Vec way = sub(tip, c);
+        if (length(way) > r) {
+            // Out of the triangle at the inscribed circle, near enough to its sides.
+            paint.line(add(c, mul(unit(way), r / 2.0 + 0.2)), tip);
+            paint.arrow(tip, way);
+        }
+    }
+}
+
 void drawDatum(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
     const Vec q = frame.toPaper(a.place);
     const double h = style.textHeight, H = 2.0 * h;
@@ -1160,6 +1181,9 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::Weld:
                 drawWeld(paint, style, annotation, frame->second, sheet.standard);
+                break;
+            case AnnotationKind::RevisionMark:
+                drawRevisionMark(paint, style, annotation, frame->second);
                 break;
             case AnnotationKind::OrdinateHorizontal:
             case AnnotationKind::OrdinateVertical:
