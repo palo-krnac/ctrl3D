@@ -187,6 +187,10 @@ enum class AnnotationKind {
     // A datum feature (ISO 5459): its letter ('text') in a square at 'place', joined to a filled
     // triangle on the feature at points[0].
     Datum,
+    // A chamfer's dimension: points[0..1] on the chamfer's edge, points[2..3] on the edge it cuts
+    // (the reference: an axis or a face); its length along the reference and its angle to it,
+    // "2 × 45°", by a leader from the chamfer's middle to 'place'.
+    Chamfer,
     // A revision mark: the letter of a revision ('text') in a triangle at 'place', with a leader
     // to points[0] when it has one - where the drawing was changed.
     RevisionMark,
@@ -294,6 +298,9 @@ std::string nextDatumLetter(const Sheet& sheet);
 // The letter of the next revision of a sheet: the one after its last (A, B, ... Y, AA, AB ...,
 // skipping I, O, Q, S, X and Z as ASME Y14.35 does).
 std::string nextRevisionLetter(const Sheet& sheet);
+// A chamfer dimension's length along its reference edge and its angle to it (degrees, to a
+// tenth); nothing when its points make none.
+std::optional<std::array<double, 2>> chamferSize(const Annotation& annotation);
 // The number a new balloon on a sheet gets: one past the highest there.
 int nextBalloonNumber(const Sheet& sheet);
 

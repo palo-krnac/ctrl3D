@@ -1247,7 +1247,8 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
         }
         const bool linear = annotation.kind == AnnotationKind::Horizontal || annotation.kind == AnnotationKind::Vertical ||
                             annotation.kind == AnnotationKind::Aligned;
-        if ((linear && annotation.points.size() < 2) || (annotation.kind == AnnotationKind::Angle && annotation.points.size() < 4)) {
+        if ((linear && annotation.points.size() < 2) ||
+            ((annotation.kind == AnnotationKind::Angle || annotation.kind == AnnotationKind::Chamfer) && annotation.points.size() < 4)) {
             continue;
         }
         Painter paint(picture, annotation, style, sheet.numbers());
@@ -1285,6 +1286,16 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
             case AnnotationKind::RevisionMark:
                 drawRevisionMark(paint, style, annotation, frame->second);
                 break;
+            case AnnotationKind::Chamfer: {
+                // A leader from the chamfer's middle to its value.
+                Annotation note = annotation;
+                note.kind = AnnotationKind::Note;
+                note.text = core::dimensionText(annotation, sheet.numbers());
+                note.points = {{(annotation.points[0].x + annotation.points[1].x) / 2.0,
+                                (annotation.points[0].y + annotation.points[1].y) / 2.0}};
+                drawNote(paint, style, note, frame->second);
+                break;
+            }
             case AnnotationKind::OrdinateHorizontal:
             case AnnotationKind::OrdinateVertical:
                 if (annotation.points.size() >= 2) {

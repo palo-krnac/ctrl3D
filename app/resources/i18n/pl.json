@@ -1392,5 +1392,10 @@
  "Hole Callout": "Opis otworu",
  "Hole callout": "Opis otworu",
  "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Średnica, głębokość, gwint, pogłębienie i liczba jednakowych otworów, odczytane z modelu (4× M10 ↧15)",
- "There is no hole seen end on there.": "Tam nie ma otworu widzianego od czoła."
+ "There is no hole seen end on there.": "Tam nie ma otworu widzianego od czoła.",
+ "A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts": "Długość i kąt fazy (2 × 45°): wybierz jej krawędź, potem krawędź, którą ścina",
+ "Chamfer Dimension": "Wymiar fazy",
+ "Click where the chamfer's value goes.": "Kliknij, gdzie idzie wartość fazy.",
+ "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Wybierz krawędź fazy, potem krawędź, którą ścina, potem miejsce wartości. Esc kończy.",
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Wybierz krawędź, którą ścina faza (oś lub krawędź ściany)."
 }
