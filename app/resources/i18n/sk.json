@@ -1306,5 +1306,7 @@
  "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Pozícia na každý diel zvoleného pohľadu zostavy, ktorý ju ešte nemá, v radoch a stĺpcoch okolo pohľadu",
  "Auto Balloons": "Automatické pozície",
  "Auto balloons": "Automatické pozície",
- "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Vyberte pohľad zostavy: každý diel v ňom už pozíciu má, alebo nijaký neukazuje."
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Vyberte pohľad zostavy: každý diel v ňom už pozíciu má, alebo nijaký neukazuje.",
+ "Auto Ordinate": "Súradnicové kóty pohľadu",
+ "Ordinate dimensions for the chosen view: its holes and far edges from its lower left corner": "Súradnicové kóty zvoleného pohľadu: diery a protiľahlé hrany od ľavého dolného rohu"
 }

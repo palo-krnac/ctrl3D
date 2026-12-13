@@ -258,6 +258,8 @@ Kóty idú podľa normy listu: ISO, DIN, STN a JIS píšu hodnotu nad kótovaciu
 
 **Veľké zostavy, závity a nerezané diely.** List sa drží ako obrázok: približovanie a posúvanie je okamžité a po zastavení sa list prekreslí ostro; kreslí sa len to, čo je v okne. Pre výkresy sa závity nemodelujú (diery a drieky sú hladké), čo výkres zostavy so skrutkami mnohonásobne zrýchli. Závity sa kreslia podľa ISO 6410: zboku tenké čiary na päte závitu skrutky a hrubá čiara konca závitu, v reze závitovej diery tenké čiary na vrcholoch, pri pohľade v osi tri štvrtiny tenkej kružnice. V reze zostavy sa skrutky, matice, podložky, kolíky a perá nerežú (ISO 128-50); vlastný diel (hriadeľ) sa dá označiť v okne materiálu „Nerezať v rezoch“.
 
+**Súradnicové kóty pohľadu** (pod tlačidlom Inteligentná kóta): celý pohľad naraz – stredy dier a protiľahlé hrany od ľavého dolného rohu (pri okrúhlom diele od stredu), pod pohľadom v smere x a vľavo v smere y.
+
 **Automatické pozície** (pod tlačidlom Poznámka): na každý diel zvoleného pohľadu zostavy, ktorý pozíciu ešte nemá, sa dá pozícia s číslom z kusovníka; odkazová čiara končí na hrane toho dielu, ktorú pohľad naozaj ukazuje, pozície stoja v stĺpcoch a radoch okolo pohľadu v poradí čiar, aby sa nekrížili.
 
 **Rozložiť pohľady** (pod tlačidlom Štandardné pohľady): pohľady listu sa rozložia nanovo – pohľad s pohľadmi premietnutými z neho spolu, rezy, detaily a ostatné okolo nich a popisového poľa, v najväčšej normalizovanej mierke, v ktorej sa všetky aj s kótami zmestia. Pri zmene formátu listu idú pohľady na rovnaké miesta v rámiku a na menšom papieri sa mierka zníži.
