@@ -1251,6 +1251,24 @@ std::optional<std::array<std::string, 2>> dimensionStack(const Annotation& annot
     return std::array<std::string, 2>{formatDeviation((*deviations)[0], standard), formatDeviation((*deviations)[1], standard)};
 }
 
+const char* toString(PartsLevel level) {
+    switch (level) {
+        case PartsLevel::TopLevel: return "top_level";
+        case PartsLevel::PartsOnly: return "parts_only";
+        case PartsLevel::Indented: return "indented";
+    }
+    return "top_level";
+}
+
+std::optional<PartsLevel> partsLevelFrom(const std::string& name) {
+    for (const PartsLevel each : {PartsLevel::TopLevel, PartsLevel::PartsOnly, PartsLevel::Indented}) {
+        if (name == toString(each)) {
+            return each;
+        }
+    }
+    return std::nullopt;
+}
+
 std::vector<PartsColumn> defaultPartsColumns() {
     return {{"item", "", 14.0}, {"quantity", "", 14.0}, {"name", "", 70.0}, {"file", "", 47.0}, {"material", "", 0.0}};
 }
@@ -1404,9 +1422,13 @@ int nextBalloonNumber(const Sheet& sheet) {
     int highest = 0;
     for (const Annotation& annotation : sheet.annotations) {
         if (annotation.kind == AnnotationKind::Balloon) {
-            try {
-                highest = std::max(highest, std::stoi(annotation.text));
-            } catch (...) {
+            std::vector<std::string> numbers = annotation.stack;
+            numbers.push_back(annotation.text);
+            for (const std::string& number : numbers) {
+                try {
+                    highest = std::max(highest, std::stoi(number));
+                } catch (...) {
+                }
             }
         }
     }

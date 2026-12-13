@@ -210,6 +210,10 @@ json drawingJson(const core::Drawing& drawing) {
                 item["centre"] = json::array({annotation.centre.x, annotation.centre.y});
                 item["radius"] = annotation.radius;
             }
+            if (!annotation.stack.empty()) {
+                item["stack"] = annotation.stack;
+                item["stackSide"] = annotation.stackSide;
+            }
             if (annotation.kind == core::AnnotationKind::Sketch) {
                 item["shape"] = core::toString(annotation.shape);
                 item["line"] = core::toString(annotation.line);
@@ -296,7 +300,7 @@ json drawingJson(const core::Drawing& drawing) {
             item["partsList"] = {{"view", sheet.listView}};
         }
         if (!sheet.partsColumns.empty() || !sheet.partsSort.empty() || sheet.partsRenumber || !sheet.partsEdits.empty() ||
-            !sheet.partsExtra.empty()) {
+            !sheet.partsExtra.empty() || sheet.partsLevel != core::PartsLevel::TopLevel) {
             json columns = json::array();
             for (const core::PartsColumn& column : sheet.partsColumns) {
                 columns.push_back({{"key", column.key}, {"caption", column.caption}, {"width", column.width}});
@@ -308,7 +312,8 @@ json drawingJson(const core::Drawing& drawing) {
                 edits.push_back(std::move(one));
             }
             item["partsTable"] = {{"columns", std::move(columns)}, {"sort", sheet.partsSort}, {"descending", sheet.partsDescending},
-                                  {"renumber", sheet.partsRenumber}, {"edits", std::move(edits)}, {"extra", sheet.partsExtra}};
+                                  {"renumber", sheet.partsRenumber}, {"edits", std::move(edits)}, {"extra", sheet.partsExtra},
+                                  {"level", core::toString(sheet.partsLevel)}};
         }
         if (!sheet.tables.empty()) {
             json tables = json::array();
@@ -504,6 +509,7 @@ core::Drawing drawingFrom(const json& root) {
             sheet.partsSort = parts.value("sort", std::string());
             sheet.partsDescending = parts.value("descending", false);
             sheet.partsRenumber = parts.value("renumber", false);
+            sheet.partsLevel = core::partsLevelFrom(parts.value("level", std::string("top_level"))).value_or(core::PartsLevel::TopLevel);
             for (const json& edit : parts.value("edits", json::array())) {
                 core::PartsEdit one;
                 one.file = edit.value("file", std::string());
@@ -555,6 +561,8 @@ core::Drawing drawingFrom(const json& root) {
             annotation.fit = entry.value("fit", std::string());
             annotation.fitDisplay = core::fitDisplayFrom(entry.value("fitDisplay", std::string("code"))).value_or(core::FitDisplay::Code);
             annotation.decimals = entry.value("decimals", -1);
+            annotation.stack = entry.value("stack", std::vector<std::string>{});
+            annotation.stackSide = std::clamp(entry.value("stackSide", 0), 0, 3);
             if (annotation.kind == core::AnnotationKind::Sketch) {
                 annotation.shape = core::sketchShapeFrom(entry.value("shape", std::string("line"))).value_or(core::SketchShape::Line);
                 annotation.line = core::paperLineFrom(entry.value("line", std::string("visible"))).value_or(core::PaperLine::Visible);

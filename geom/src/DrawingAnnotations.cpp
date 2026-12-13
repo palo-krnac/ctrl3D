@@ -653,9 +653,19 @@ void drawSurface(Painter& paint, const core::DrawingStyle& style, const Annotati
 void drawBalloon(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
     const Vec c = frame.toPaper(a.place);
     const double h = style.textHeight;
-    const double r = std::max(2.0 * h, textWidth(a.text, h) / 2.0 + 1.5);
+    double r = std::max(2.0 * h, textWidth(a.text, h) / 2.0 + 1.5);
+    for (const std::string& more : a.stack) {
+        r = std::max(r, textWidth(more, h) / 2.0 + 1.5);  // all alike
+    }
     paint.arc(c, r, 0.0, 2.0 * kPi);
     paint.text(c, a.text.empty() ? std::string("?") : a.text, h, 1, 1, 0.0);
+    // Stacked: the others touching it in a row, the leader from the first (ISO 6433).
+    const Vec way = a.stackSide == 1 ? Vec{0.0, -1.0} : a.stackSide == 2 ? Vec{-1.0, 0.0} : a.stackSide == 3 ? Vec{0.0, 1.0} : Vec{1.0, 0.0};
+    for (std::size_t i = 0; i < a.stack.size(); ++i) {
+        const Vec at = add(c, mul(way, 2.0 * r * static_cast<double>(i + 1)));
+        paint.arc(at, r, 0.0, 2.0 * kPi);
+        paint.text(at, a.stack[i].empty() ? std::string("?") : a.stack[i], h, 1, 1, 0.0);
+    }
     if (!a.points.empty()) {
         const Vec tip = frame.toPaper(a.points[0]);
         const Vec d = sub(tip, c);
