@@ -132,6 +132,8 @@ private:
     std::vector<std::pair<ctrl3d::core::GeometricCharacteristic, QString>> geometricCharacteristics() const;
     // Asks what a new geometric tolerance holds: false when cancelled.
     bool askGeometricTolerance(ctrl3d::core::Annotation& tolerance);
+    // The welding symbol's sides, all round, on site and tail; false when cancelled.
+    bool askWeld(ctrl3d::core::Annotation& weld);
     void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.
     QString modelFileForDrawing();
@@ -436,9 +438,11 @@ private:
     QAction* m_drawingBreakAction = nullptr;
     QAction* m_drawingHoleTableAction = nullptr;
     QAction* m_drawingGeometricAction = nullptr;
+    QAction* m_drawingWeldAction = nullptr;
     QAction* m_drawingDatumAction = nullptr;
     QAction* m_drawingBalloonAction = nullptr;
     QString m_lastSurface = QStringLiteral("Ra 3,2");
+    ctrl3d::core::Annotation m_lastWeld;  // what the last welding symbol held, to start the next
     ctrl3d::core::Annotation m_lastGeometric;  // what the last geometric tolerance held, to start the next
     // What a view being placed will be once it is put down.
     struct PendingView {

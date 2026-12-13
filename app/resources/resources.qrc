@@ -11,6 +11,7 @@
     <file alias="ordinate-dimension.svg">icons/ordinate-dimension.svg</file>
     <file alias="geometric-tolerance.svg">icons/geometric-tolerance.svg</file>
     <file alias="datum-feature.svg">icons/datum-feature.svg</file>
+    <file alias="weld-symbol.svg">icons/weld-symbol.svg</file>
     <file alias="detail-view.svg">icons/detail-view.svg</file>
     <file alias="nesting.svg">icons/nesting.svg</file>
     <file alias="surface-finish.svg">icons/surface-finish.svg</file>

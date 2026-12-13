@@ -18,6 +18,8 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QGroupBox>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -407,6 +409,23 @@ void MainWindow::connectDrawingWidget() {
                     symbol.kind = ctrl3d::core::AnnotationKind::Datum;
                     symbol.text = letter.trimmed().toUpper().toStdString();
                     name = tr("Datum");
+                } else if (tool == DrawingWidget::Tool::Weld) {
+                    symbol.kind = ctrl3d::core::AnnotationKind::Weld;
+                    if (m_lastWeld.weldArrow.kind == ctrl3d::core::WeldKind::None &&
+                        m_lastWeld.weldOther.kind == ctrl3d::core::WeldKind::None) {
+                        m_lastWeld.weldArrow.kind = ctrl3d::core::WeldKind::Fillet;
+                        m_lastWeld.weldArrow.size = "a5";
+                    }
+                    symbol.weldArrow = m_lastWeld.weldArrow;
+                    symbol.weldOther = m_lastWeld.weldOther;
+                    symbol.allAround = m_lastWeld.allAround;
+                    symbol.fieldWeld = m_lastWeld.fieldWeld;
+                    symbol.text = m_lastWeld.text;
+                    if (!askWeld(symbol)) {
+                        return;
+                    }
+                    m_lastWeld = symbol;
+                    name = tr("Welding symbol");
                 } else if (tool == DrawingWidget::Tool::Geometric) {
                     symbol.kind = ctrl3d::core::AnnotationKind::Geometric;
                     symbol.characteristic = m_lastGeometric.characteristic;
@@ -476,7 +495,7 @@ void MainWindow::connectDrawingWidget() {
                                 m_drawingSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction, m_drawingBreakAction,
                                 m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
                                 m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
-                                m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
+                                m_drawingWeldAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -624,6 +643,10 @@ void MainWindow::buildDrawingTab() {
     m_drawingDatumAction = makeAction("drawing-datum", "datum-feature", tr("Datum Feature"),
                                       tr("A datum's letter in a square on a triangle on the feature (ISO 5459)"));
     m_drawingDatumAction->setCheckable(true);
+    m_drawingWeldAction = makeAction("drawing-weld", "weld-symbol", tr("Welding Symbol"),
+                                     tr("A weld's symbol on a reference line with an arrow to the joint: its kind, size and "
+                                        "length on each side, all round, on site and the process (ISO 2553, AWS A2.4)"));
+    m_drawingWeldAction->setCheckable(true);
     QAction* autoBalloons = makeAction("drawing-auto-balloons", "auto-balloons", tr("Auto Balloons"),
                                        tr("A balloon on every part of the chosen assembly view that has none yet, "
                                           "in rows and columns round the view"));
@@ -657,7 +680,8 @@ void MainWindow::buildDrawingTab() {
         }
         commitDrawing(std::move(drawing), tr("Auto balloons"));
     });
-    group(m_drawingNoteAction, {m_drawingSurfaceAction, m_drawingGeometricAction, m_drawingDatumAction, m_drawingBalloonAction,
+    group(m_drawingNoteAction, {m_drawingSurfaceAction, m_drawingGeometricAction, m_drawingDatumAction, m_drawingWeldAction,
+                                m_drawingBalloonAction,
                                 autoBalloons,
                                 m_drawingHoleTableAction});
     QAction* parts = makeAction("drawing-parts-list", "parts-list", tr("Parts List"),
@@ -682,6 +706,7 @@ void MainWindow::buildDrawingTab() {
         {m_drawingHoleTableAction, DrawingWidget::Tool::HoleTable},
         {m_drawingGeometricAction, DrawingWidget::Tool::Geometric},
         {m_drawingDatumAction, DrawingWidget::Tool::Datum},
+        {m_drawingWeldAction, DrawingWidget::Tool::Weld},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
@@ -754,7 +779,7 @@ void MainWindow::buildDrawingTab() {
     m_drawingActions = {standard, arrange, autoBalloons, autoOrdinate, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
-                        m_drawingDatumAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingDatumAction, m_drawingWeldAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
@@ -1930,6 +1955,88 @@ bool MainWindow::askGeometricTolerance(ctrl3d::core::Annotation& tolerance) {
     return true;
 }
 
+bool MainWindow::askWeld(ctrl3d::core::Annotation& weld) {
+    using ctrl3d::core::WeldContour;
+    using ctrl3d::core::WeldKind;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Welding Symbol"));
+    auto* layout = new QVBoxLayout(&dialog);
+    const std::vector<std::pair<WeldKind, QString>> kinds{
+        {WeldKind::None, tr("None")},           {WeldKind::Fillet, tr("Fillet")},
+        {WeldKind::SquareButt, tr("Square butt (I)")}, {WeldKind::V, tr("Single V")},
+        {WeldKind::Bevel, tr("Single bevel")},  {WeldKind::Y, tr("Single V with root face (Y)")},
+        {WeldKind::BevelY, tr("Single bevel with root face")}, {WeldKind::U, tr("Single U")},
+        {WeldKind::J, tr("Single J")},          {WeldKind::Plug, tr("Plug or slot")},
+        {WeldKind::Spot, tr("Spot")},           {WeldKind::Seam, tr("Seam")}};
+    const std::vector<std::pair<WeldContour, QString>> contours{
+        {WeldContour::None, tr("None")}, {WeldContour::Flat, tr("Flat")}, {WeldContour::Convex, tr("Convex")},
+        {WeldContour::Concave, tr("Concave")}};
+    struct SideFields {
+        QComboBox* kind;
+        QLineEdit* size;
+        QLineEdit* length;
+        QComboBox* contour;
+    };
+    const auto sideBox = [&](const QString& title, const ctrl3d::core::WeldSide& side) {
+        auto* box = new QGroupBox(title, &dialog);
+        auto* form = new QFormLayout(box);
+        SideFields fields{new QComboBox(box), new QLineEdit(QString::fromStdString(side.size), box),
+                          new QLineEdit(QString::fromStdString(side.length), box), new QComboBox(box)};
+        for (const auto& [value, label] : kinds) fields.kind->addItem(label, static_cast<int>(value));
+        fields.kind->setCurrentIndex(std::max(0, fields.kind->findData(static_cast<int>(side.kind))));
+        for (const auto& [value, label] : contours) fields.contour->addItem(label, static_cast<int>(value));
+        fields.contour->setCurrentIndex(std::max(0, fields.contour->findData(static_cast<int>(side.contour))));
+        fields.size->setPlaceholderText(tr("e.g. a5, z6, s8"));
+        fields.length->setPlaceholderText(tr("e.g. 50, 4×50 (100)"));
+        form->addRow(tr("Weld:"), fields.kind);
+        form->addRow(tr("Size:"), fields.size);
+        form->addRow(tr("Length:"), fields.length);
+        form->addRow(tr("Contour:"), fields.contour);
+        layout->addWidget(box);
+        return fields;
+    };
+    const SideFields arrow = sideBox(tr("Arrow side"), weld.weldArrow);
+    const SideFields other = sideBox(tr("Other side"), weld.weldOther);
+    auto* allAround = new QCheckBox(tr("All round (circle)"), &dialog);
+    allAround->setChecked(weld.allAround);
+    layout->addWidget(allAround);
+    auto* field = new QCheckBox(tr("Site weld (flag)"), &dialog);
+    field->setChecked(weld.fieldWeld);
+    layout->addWidget(field);
+    auto* tailForm = new QFormLayout;
+    auto* tail = new QLineEdit(QString::fromStdString(weld.text), &dialog);
+    tail->setPlaceholderText(tr("e.g. 135, 111 ISO 5817-C"));
+    tailForm->addRow(tr("Process (tail):"), tail);
+    layout->addLayout(tailForm);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (arrow.kind->currentData().toInt() == 0 && other.kind->currentData().toInt() == 0) {
+            QMessageBox::information(&dialog, tr("Welding Symbol"), tr("Choose a weld for one side at least."));
+            return;
+        }
+        dialog.accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+    const auto read = [](const SideFields& fields) {
+        ctrl3d::core::WeldSide side;
+        side.kind = static_cast<WeldKind>(fields.kind->currentData().toInt());
+        side.size = fields.size->text().trimmed().toStdString();
+        side.length = fields.length->text().trimmed().toStdString();
+        side.contour = static_cast<WeldContour>(fields.contour->currentData().toInt());
+        return side;
+    };
+    weld.weldArrow = read(arrow);
+    weld.weldOther = read(other);
+    weld.allAround = allAround->isChecked();
+    weld.fieldWeld = field->isChecked();
+    weld.text = tail->text().trimmed().toStdString();
+    return true;
+}
+
 void MainWindow::removeAnnotation(ctrl3d::core::AnnotationId id) {
     Drawing drawing = m_document.drawing();
     for (Sheet& sheet : drawing.sheets) {
@@ -1980,6 +2087,7 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::OrdinateVertical: kind = tr("Ordinate dimensions"); break;
         case AnnotationKind::Geometric: kind = tr("Geometric tolerance"); break;
         case AnnotationKind::Datum: kind = tr("Datum"); break;
+        case AnnotationKind::Weld: kind = tr("Welding symbol"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -2025,6 +2133,26 @@ void MainWindow::annotationProperties() {
                 }
             }
         }
+    } else if (annotation->kind == AnnotationKind::Weld) {
+        m_properties->addRow(tr("Written:"), new QLabel(QString::fromStdString(ctrl3d::core::dimensionText(*annotation, standard)), parent));
+        auto* edit = new QPushButton(tr("Edit..."), parent);
+        edit->setObjectName(QStringLiteral("weldEdit"));
+        m_properties->addRow(edit);
+        const ctrl3d::core::Annotation now = *annotation;
+        connect(edit, &QPushButton::clicked, this, [this, now, later] {
+            ctrl3d::core::Annotation changed = now;
+            if (askWeld(changed)) {
+                m_lastWeld = changed;
+                later([changed](ctrl3d::core::Annotation& each) {
+                          each.weldArrow = changed.weldArrow;
+                          each.weldOther = changed.weldOther;
+                          each.allAround = changed.allAround;
+                          each.fieldWeld = changed.fieldWeld;
+                          each.text = changed.text;
+                      },
+                      tr("Welding symbol"));
+            }
+        });
     } else if (annotation->kind == AnnotationKind::Datum) {
         lineField(tr("Letter:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; }, kind,
                   QStringLiteral("A"), "annotationText");
