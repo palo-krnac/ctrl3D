@@ -2743,3 +2743,40 @@ TEST_CASE("drawings get centre lines on the axes of holes and shafts seen from t
         }
     }
 }
+
+TEST_CASE("hole callouts through the server: tapped, counterbored, countersunk, blind and through holes") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 160, 0}, {160, 0, 160, 80}, {160, 80, 0, 80}, {0, 80, 0, 0}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 30.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const auto holes = [&](const json& circles, json options) {
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"offset", 30.0}, {"circles", circles}});
+        options["sketch"] = sketch["id"];
+        call(server, "hole", options);
+    };
+    holes({{20, 20, 1}, {20, 60, 1}}, {{"diameter", 10.0}, {"pitch", 1.5}, {"depth", 20.0}});
+    holes({{85, 20, 1}, {85, 60, 1}}, {{"diameter", 9.0}, {"through", true}, {"kind", "counterbore"}, {"head_diameter", 15.0}, {"head_depth", 9.0}});
+    holes({{120, 40, 1}}, {{"diameter", 6.6}, {"through", true}, {"kind", "countersink"}, {"head_diameter", 13.0}});
+    holes({{145, 40, 1}}, {{"diameter", 8.0}, {"depth", 12.0}});
+    const std::string part = tempFile("ctrl3d_callouts.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    int top = 0;
+    for (const json& view : drawing["sheets"][0]["views"]) {
+        if (view["orientation"] == "top") top = view["id"].get<int>();
+    }
+    REQUIRE(top != 0);
+    const auto callout = [&](double x, double y) {
+        return call(server, "add_hole_callout", {{"view", top}, {"at", {x + 1.0, y}}, {"place", {x + 20.0, y + 50.0}}})["text"].get<std::string>();
+    };
+    const std::string tapped = callout(20, 20);
+    CHECK(tapped.rfind("2\xC3\x97 M10 \xE2\x86\xA7", 0) == 0);
+    CHECK(tapped.find("\n\xE2\x8C\x80") != std::string::npos);
+    CHECK(callout(85, 60) == "2\xC3\x97 \xE2\x8C\x80" "9\n\xE2\x8C\xB4\xE2\x8C\x80" "15 \xE2\x86\xA7" "9");
+    CHECK(callout(120, 40) == "\xE2\x8C\x80" "6,6\n\xE2\x8C\xB5\xE2\x8C\x80" "13 \xC3\x97 90\xC2\xB0");
+    CHECK(callout(145, 40) == "\xE2\x8C\x80" "8 \xE2\x86\xA7" "12");
+    CHECK(rpc(server, "tools/call", {{"name", "add_hole_callout"}, {"arguments", {{"view", top}, {"at", {70, 40}}, {"place", {0, 0}}}}})
+              ["result"]["isError"].get<bool>());
+}

@@ -1828,6 +1828,111 @@ public:
         }
     }
 
+    HoleProbe holeAlong(const Shape& shape, const std::array<double, 3>& point,
+                        const std::array<double, 3>& direction) override {
+        HoleProbe probe;
+        const TopoDS_Shape occ = unwrap(shape);
+        if (occ.IsNull()) {
+            return probe;
+        }
+        const gp_Pnt o(point[0], point[1], point[2]);
+        const gp_Dir d(direction[0], direction[1], direction[2]);
+        const auto offLine = [&](const gp_Pnt& p) {
+            const gp_Vec v(o, p);
+            return (v - gp_Vec(d) * v.Dot(gp_Vec(d))).Magnitude();
+        };
+        for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(at.Current());
+            BRepAdaptor_Surface surface(face, true);
+            const GeomAbs_SurfaceType type = surface.GetType();
+            if (type != GeomAbs_Cylinder && type != GeomAbs_Cone) {
+                continue;
+            }
+            double u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
+            BRepTools::UVBounds(face, u0, u1, v0, v1);
+            if (u1 - u0 < M_PI - 1e-3 || std::isinf(v0) || std::isinf(v1)) {
+                continue;
+            }
+            gp_Ax1 axis;
+            double r0 = 0.0, r1 = 0.0, a0 = v0, a1 = v1;
+            if (type == GeomAbs_Cylinder) {
+                const gp_Cylinder cylinder = surface.Cylinder();
+                axis = cylinder.Axis();
+                r0 = r1 = cylinder.Radius();
+            } else {
+                const gp_Cone cone = surface.Cone();
+                axis = cone.Axis();
+                const double k = std::sin(cone.SemiAngle());
+                r0 = std::abs(cone.RefRadius() + v0 * k);
+                r1 = std::abs(cone.RefRadius() + v1 * k);
+                a0 = v0 * std::cos(cone.SemiAngle());
+                a1 = v1 * std::cos(cone.SemiAngle());
+            }
+            if (!axis.Direction().IsParallel(d, 1e-6) || offLine(axis.Location()) > 1e-4) {
+                continue;
+            }
+            {
+                // A hole's wall faces its axis (a shaft's or a tube's outside faces away).
+                gp_Pnt at;
+                gp_Vec du, dv;
+                surface.D1((u0 + u1) / 2.0, (v0 + v1) / 2.0, at, du, dv);
+                gp_Vec normal = du.Crossed(dv);
+                if (face.Orientation() == TopAbs_REVERSED) {
+                    normal.Reverse();
+                }
+                const gp_Vec out(o, at);
+                const gp_Vec radial = out - gp_Vec(d) * out.Dot(gp_Vec(d));
+                if (normal.Magnitude() < 1e-12 || radial.Magnitude() < 1e-9 || normal.Dot(radial) > 0.0) {
+                    continue;
+                }
+            }
+            const double base = gp_Vec(o, axis.Location()).Dot(gp_Vec(d));
+            const double sign = axis.Direction().Dot(d) > 0.0 ? 1.0 : -1.0;
+            HoleStep step;
+            step.from = base + sign * a0;
+            step.to = base + sign * a1;
+            step.radiusFrom = r0;
+            step.radiusTo = r1;
+            step.cone = type == GeomAbs_Cone;
+            if (step.from > step.to) {
+                std::swap(step.from, step.to);
+                std::swap(step.radiusFrom, step.radiusTo);
+            }
+            // Halves of one face (a seam) count once.
+            const bool known = std::any_of(probe.steps.begin(), probe.steps.end(), [&](const HoleStep& s) {
+                return std::abs(s.from - step.from) < 1e-6 && std::abs(s.to - step.to) < 1e-6 &&
+                       std::abs(s.radiusFrom - step.radiusFrom) < 1e-6 && s.cone == step.cone;
+            });
+            if (!known) {
+                probe.steps.push_back(step);
+            }
+        }
+        if (probe.steps.empty()) {
+            return probe;
+        }
+        std::sort(probe.steps.begin(), probe.steps.end(), [](const HoleStep& a, const HoleStep& b) {
+            return a.from != b.from ? a.from < b.from : a.to < b.to;
+        });
+        double first = probe.steps.front().from, last = probe.steps.front().to;
+        for (const HoleStep& s : probe.steps) {
+            first = std::min(first, s.from);
+            last = std::max(last, s.to);
+        }
+        const auto material = [&](double t) {
+            const gp_Pnt p = o.Translated(gp_Vec(d) * t);
+            for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
+                BRepClass3d_SolidClassifier classifier(solids.Current(), p, 1e-6);
+                if (classifier.State() == TopAbs_IN) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        probe.openStart = !material(first - 0.05);
+        probe.openEnd = !material(last + 0.05);
+        return probe;
+    }
+
     // Whether a round face meets a face next to it smoothly along one of its straight edges, as
     // a fillet does (a hole or a shaft cut by a section meets the cut at an edge).
     static bool smoothlyJoined(const TopoDS_Face& face, const TopTools_IndexedDataMapOfShapeListOfShape& facesOfEdge) {

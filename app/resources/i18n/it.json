@@ -1387,5 +1387,10 @@
  "Revision:": "Revisione:",
  "Revisions": "Revisioni",
  "The letter of a revision in a triangle, with a leader to where the drawing was changed": "La lettera di una revisione in un triangolo, con linea di richiamo alla modifica",
- "What was changed:": "Cosa è cambiato:"
+ "What was changed:": "Cosa è cambiato:",
+ "Click a hole seen end on, then where its callout goes. Esc ends.": "Fai clic su un foro visto di fronte, poi dove va la sua indicazione. Esc termina.",
+ "Hole Callout": "Indicazione foro",
+ "Hole callout": "Indicazione foro",
+ "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Diametro, profondità, filettatura, lamatura o svasatura e quanti fori uguali, letti dal modello (4× M10 ↧15)",
+ "There is no hole seen end on there.": "Lì non c'è un foro visto di fronte."
 }

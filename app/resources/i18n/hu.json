@@ -1387,5 +1387,10 @@
  "Revision:": "Módosítás:",
  "Revisions": "Módosítások",
  "The letter of a revision in a triangle, with a leader to where the drawing was changed": "A módosítás betűje háromszögben, mutatóvonallal a változás helyére",
- "What was changed:": "Mi változott:"
+ "What was changed:": "Mi változott:",
+ "Click a hole seen end on, then where its callout goes. Esc ends.": "Kattints egy szemből látott furatra, majd ahová a felirata kerül. Esc befejezi.",
+ "Hole Callout": "Furatfelirat",
+ "Hole callout": "Furatfelirat",
+ "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Átmérő, mélység, menet, süllyesztés és az azonos furatok száma, a modellből (4× M10 ↧15)",
+ "There is no hole seen end on there.": "Ott nincs szemből látott furat."
 }
