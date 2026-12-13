@@ -1487,6 +1487,7 @@ void MainWindow::drawingProperties() {
     m_properties->addRow(tr("Paper:"), format);
     connect(format, &QComboBox::currentIndexChanged, this, [onSheet, later](int index) {
         later(onSheet([index](Sheet& each) {
+                  const auto before = each.size();
                   each.format = static_cast<SheetFormat>(index);
                   if (each.format == SheetFormat::Custom && each.customWidth <= 0.0) {
                       const auto size = ctrl3d::core::sheetSize(SheetFormat::A3, true);
@@ -1494,6 +1495,7 @@ void MainWindow::drawingProperties() {
                       each.customHeight = size[1];
                       each.landscape = true;
                   }
+                  ctrl3d::core::fitViewsToPaper(each, before);
               }),
               tr("Paper"));
     });
@@ -1503,17 +1505,32 @@ void MainWindow::drawingProperties() {
         m_properties->addRow(tr("Width:"), width);
         m_properties->addRow(tr("Height:"), height);
         connect(width, &QDoubleSpinBox::valueChanged, this, [onSheet, later](double value) {
-            later(onSheet([value](Sheet& each) { each.customWidth = value; }), tr("Paper"));
+            later(onSheet([value](Sheet& each) {
+                      const auto before = each.size();
+                      each.customWidth = value;
+                      ctrl3d::core::fitViewsToPaper(each, before);
+                  }),
+                  tr("Paper"));
         });
         connect(height, &QDoubleSpinBox::valueChanged, this, [onSheet, later](double value) {
-            later(onSheet([value](Sheet& each) { each.customHeight = value; }), tr("Paper"));
+            later(onSheet([value](Sheet& each) {
+                      const auto before = each.size();
+                      each.customHeight = value;
+                      ctrl3d::core::fitViewsToPaper(each, before);
+                  }),
+                  tr("Paper"));
         });
     } else {
         auto* landscape = new QCheckBox(tr("Landscape"), parent);
         landscape->setChecked(sheet.landscape);
         m_properties->addRow(landscape);
         connect(landscape, &QCheckBox::toggled, this, [onSheet, later](bool on) {
-            later(onSheet([on](Sheet& each) { each.landscape = on; }), tr("Paper"));
+            later(onSheet([on](Sheet& each) {
+                      const auto before = each.size();
+                      each.landscape = on;
+                      ctrl3d::core::fitViewsToPaper(each, before);
+                  }),
+                  tr("Paper"));
         });
     }
     QComboBox* scale = scaleCombo(sheet.scaleNumerator, sheet.scaleDenominator, false, parent);

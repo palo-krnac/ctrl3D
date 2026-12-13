@@ -732,3 +732,36 @@ TEST_CASE("A broken view's frame leaves its stretches out and finds points back"
         CHECK(back.y == Approx(7.0));
     }
 }
+
+TEST_CASE("Views go along when the paper changes") {
+    Drawing drawing;
+    Sheet& sheet = drawing.sheets.front();
+    sheet.format = SheetFormat::A1;
+    sheet.landscape = true;
+    sheet.scaleNumerator = 1.0;
+    sheet.scaleDenominator = 5.0;
+    DrawingView front;
+    front.id = drawing.nextViewId++;
+    front.position = {400.0, 300.0};
+    sheet.views.push_back(front);
+    DrawingView top;
+    top.id = drawing.nextViewId++;
+    top.parent = front.id;
+    top.side = ViewSide::Below;
+    top.offset = 100.0;
+    sheet.views.push_back(top);
+    const auto before = sheet.size();
+    sheet.format = SheetFormat::A3;
+    fitViewsToPaper(sheet, before);
+    // Half the size: half the scale, the views at the same places in the frame.
+    CHECK(sheet.scale() == Approx(0.1));
+    CHECK(sheet.views[0].position.x < 210.0);
+    CHECK(sheet.views[0].position.y < 150.0);
+    CHECK(sheet.views[1].offset == Approx(50.0));
+    // Bigger again: the scale stays, the views spread out.
+    const auto small = sheet.size();
+    sheet.format = SheetFormat::A1;
+    fitViewsToPaper(sheet, small);
+    CHECK(sheet.scale() == Approx(0.1));
+    CHECK(sheet.views[0].position.x == Approx(400.0).margin(1.0));
+}
