@@ -1392,5 +1392,10 @@
  "Hole Callout": "Furatfelirat",
  "Hole callout": "Furatfelirat",
  "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Átmérő, mélység, menet, süllyesztés és az azonos furatok száma, a modellből (4× M10 ↧15)",
- "There is no hole seen end on there.": "Ott nincs szemből látott furat."
+ "There is no hole seen end on there.": "Ott nincs szemből látott furat.",
+ "A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts": "Élletörés hossza és szöge (2 × 45°): válaszd ki az élét, majd az élt, amelyet levág",
+ "Chamfer Dimension": "Élletörés méretezése",
+ "Click where the chamfer's value goes.": "Kattints, ahová az élletörés értéke kerül.",
+ "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Válaszd ki az élletörés élét, majd a levágott élt, végül az érték helyét. Esc befejezi.",
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Válaszd ki az élt, amelyet az élletörés levág (tengely vagy lapél)."
 }

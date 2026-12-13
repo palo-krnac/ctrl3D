@@ -1392,5 +1392,10 @@
  "Hole Callout": "Indicazione foro",
  "Hole callout": "Indicazione foro",
  "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Diametro, profondità, filettatura, lamatura o svasatura e quanti fori uguali, letti dal modello (4× M10 ↧15)",
- "There is no hole seen end on there.": "Lì non c'è un foro visto di fronte."
+ "There is no hole seen end on there.": "Lì non c'è un foro visto di fronte.",
+ "A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts": "Lunghezza e angolo di uno smusso (2 × 45°): scegli il suo spigolo, poi lo spigolo che taglia",
+ "Chamfer Dimension": "Quota smusso",
+ "Click where the chamfer's value goes.": "Fai clic dove va il valore dello smusso.",
+ "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Scegli lo spigolo dello smusso, poi quello che taglia, poi dove va il valore. Esc termina.",
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Scegli lo spigolo che lo smusso taglia (un asse o lo spigolo di una faccia)."
 }

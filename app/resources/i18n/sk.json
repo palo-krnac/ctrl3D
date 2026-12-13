@@ -1392,5 +1392,10 @@
  "Hole Callout": "Popis diery",
  "Hole callout": "Popis diery",
  "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Priemer, hĺbka, závit, záhlbenie valcové alebo kužeľové a počet rovnakých dier, načítané z modelu (4× M10 ↧15)",
- "There is no hole seen end on there.": "Tam nie je diera videná spredu."
+ "There is no hole seen end on there.": "Tam nie je diera videná spredu.",
+ "A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts": "Dĺžka a uhol skosenia (2 × 45°): vyber hranu skosenia, potom hranu, ktorú skosenie reže",
+ "Chamfer Dimension": "Kóta skosenia",
+ "Click where the chamfer's value goes.": "Klikni, kam ide hodnota skosenia.",
+ "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Vyber hranu skosenia, potom hranu, ktorú reže, potom kam ide hodnota. Esc skončí.",
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Vyber hranu, ktorú skosenie reže (os alebo hranu plochy)."
 }

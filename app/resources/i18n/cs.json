@@ -1392,5 +1392,10 @@
  "Hole Callout": "Popis díry",
  "Hole callout": "Popis díry",
  "The size, depth, thread, counterbore or countersink of a hole and how many alike, read from the model (4× M10 ↧15)": "Průměr, hloubka, závit, válcové nebo kuželové zahloubení a počet stejných děr, načtené z modelu (4× M10 ↧15)",
- "There is no hole seen end on there.": "Tam není díra viděná zepředu."
+ "There is no hole seen end on there.": "Tam není díra viděná zepředu.",
+ "A chamfer's length and angle (2 × 45°): pick its edge, then the edge it cuts": "Délka a úhel sražení (2 × 45°): vyber hranu sražení, potom hranu, kterou sražení řeže",
+ "Chamfer Dimension": "Kóta sražení",
+ "Click where the chamfer's value goes.": "Klikni, kam jde hodnota sražení.",
+ "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Vyber hranu sražení, potom hranu, kterou řeže, potom kam jde hodnota. Esc ukončí.",
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Vyber hranu, kterou sražení řeže (osu nebo hranu plochy)."
 }
