@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Pečiatky (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "Šablónu sa nepodarilo načítať:\n%1",
  "Save Template": "Uložiť šablónu",
- "The template could not be saved.": "Šablónu sa nepodarilo uložiť."
+ "The template could not be saved.": "Šablónu sa nepodarilo uložiť.",
+ "Centre Lines": "Osi",
+ "Centre lines": "Osi",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Osi dier, hriadeľov a nálitkov videných zboku (ISO 128-2)"
 }

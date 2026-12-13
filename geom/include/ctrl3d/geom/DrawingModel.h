@@ -100,6 +100,8 @@ struct SheetPicture {
     // Where each view lies on the paper: x0, y0, x1, y1.
     std::map<core::ViewId, std::array<double, 4>> views;
     std::map<core::ViewId, ViewFrame> frames;
+    // The centre lines drawn on the axes of holes and shafts seen from the side, per view: x0, y0, x1, y1.
+    std::map<core::ViewId, std::vector<std::array<double, 4>>> centreLines;
     // Where each dimension and note lies: x0, y0, x1, y1.
     std::map<core::AnnotationId, std::array<double, 4>> annotations;
     // Where the parts list lies, when it is shown.

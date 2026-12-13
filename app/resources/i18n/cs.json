@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Razítka (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "Šablonu se nepodařilo načíst:\n%1",
  "Save Template": "Uložit šablonu",
- "The template could not be saved.": "Šablonu se nepodařilo uložit."
+ "The template could not be saved.": "Šablonu se nepodařilo uložit.",
+ "Centre Lines": "Osy",
+ "Centre lines": "Osy",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Osy děr, hřídelí a nálitků viděných z boku (ISO 128-2)"
 }

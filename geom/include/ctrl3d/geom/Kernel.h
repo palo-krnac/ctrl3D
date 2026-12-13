@@ -90,6 +90,14 @@ struct ProjectedView {
     std::array<double, 4> box{0.0, 0.0, 0.0, 0.0};
     // Worked out from the body's mesh rather than its exact faces (big bodies).
     bool fromMesh = false;
+    // The axes of round faces (holes, shafts, bosses: at least half a turn of a cylinder or a
+    // cone) that lie square to the eye, where they are seen from the side: from end to end on
+    // the view's plane, with the largest radius along it. Coaxial faces make one axis.
+    struct Axis {
+        std::array<double, 2> a{}, b{};
+        double radius = 0.0;
+    };
+    std::vector<Axis> axes;
 };
 
 // The single interface to the geometry kernel. Nothing outside this layer
