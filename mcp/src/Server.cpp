@@ -2753,6 +2753,47 @@ struct Server::Impl {
         return out;
     }
 
+    static core::DrawingTable* findTable(core::Drawing& drawing, int id) {
+        for (core::Sheet& sheet : drawing.sheets) {
+            for (core::DrawingTable& table : sheet.tables) {
+                if (table.id == id) {
+                    return &table;
+                }
+            }
+        }
+        throw ParamError("there is no table " + std::to_string(id));
+    }
+
+    static void applyTableArgs(core::DrawingTable& table, const json& args) {
+        if (args.contains("cells")) {
+            if (!args["cells"].is_array()) {
+                throw ParamError("'cells' is a list of rows of texts");
+            }
+            table.cells.clear();
+            for (const json& row : args["cells"]) {
+                if (!row.is_array()) {
+                    throw ParamError("'cells' is a list of rows of texts");
+                }
+                std::vector<std::string> cells;
+                for (const json& cell : row) {
+                    cells.push_back(cell.is_string() ? cell.get<std::string>() : cell.is_null() ? std::string() : cell.dump());
+                }
+                table.cells.push_back(std::move(cells));
+            }
+        }
+        if (args.contains("at")) {
+            if (!args["at"].is_array() || args["at"].size() != 2) {
+                throw ParamError("'at' is [x, y] on the paper");
+            }
+            table.at = {args["at"][0].get<double>(), args["at"][1].get<double>()};
+        }
+        if (args.contains("widths")) {
+            table.widths = args["widths"].get<std::vector<double>>();
+        }
+        if (args.contains("header")) table.header = args["header"].get<bool>();
+        if (args.contains("row_height")) table.rowHeight = std::clamp(args["row_height"].get<double>(), 3.0, 50.0);
+    }
+
     static std::size_t sheetIndex(const json& args, const core::Drawing& drawing) {
         const int index = args.contains("sheet") && args["sheet"].is_number_integer() ? args["sheet"].get<int>() : 1;
         if (index < 1 || static_cast<std::size_t>(index) > drawing.sheets.size()) {
@@ -2886,14 +2927,39 @@ struct Server::Impl {
         return item;
     }
 
+    static json tablesJson(const core::Sheet& sheet, const geom::SheetPicture& picture) {
+        json tables = json::array();
+        for (const core::DrawingTable& table : sheet.tables) {
+            json one = {{"id", table.id}, {"cells", table.cells}, {"at", {table.at.x, table.at.y}}, {"header", table.header}};
+            if (const auto box = picture.tables.find(table.id); box != picture.tables.end()) {
+                one["box"] = {box->second[0], box->second[1], box->second[2], box->second[3]};
+            }
+            tables.push_back(std::move(one));
+        }
+        return tables;
+    }
+
     json partsJson(const core::Drawing& drawing, const core::Sheet& sheet) {
         if (!sheet.partsList || sheet.views.empty()) {
             return nullptr;
         }
-        const core::DrawingView* listed = drawing.findView(sheet.listView);
+        const geom::DrawingBuilder::PartsTable table = drawingBuilder.partsTable(drawing, sheet);
         json rows = json::array();
-        for (const geom::PartsRow& row : drawingBuilder.partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()))) {
-            rows.push_back({{"item", row.item}, {"name", row.name}, {"file", row.file}, {"material", row.material}, {"quantity", row.quantity}});
+        for (std::size_t r = 0; r < table.rows.size(); ++r) {
+            json row = json::object();
+            for (std::size_t c = 0; c < table.columns.size(); ++c) {
+                const std::string& value = table.rows[r][c];
+                const std::string& key = table.columns[c].key;
+                if ((key == "item" || key == "quantity") && !value.empty() && value.find_first_not_of("0123456789") == std::string::npos) {
+                    row[key] = std::stoi(value);
+                } else {
+                    row[key] = value;
+                }
+            }
+            if (!table.files[r].empty()) {
+                row["path"] = table.files[r];
+            }
+            rows.push_back(std::move(row));
         }
         return rows;
     }
@@ -2915,11 +2981,23 @@ struct Server::Impl {
                 fields[key] = value;
             }
             json annotations = json::array();
+            const std::map<int, int> renumbered =
+                sheet.partsRenumber ? drawingBuilder.partsTable(drawing, sheet).renumbered : std::map<int, int>{};
             for (const core::Annotation& annotation : sheet.annotations) {
                 json item = {{"id", annotation.id},
                              {"view", annotation.view},
                              {"kind", core::toString(annotation.kind)},
                              {"text", core::dimensionText(annotation, sheet.numbers())}};
+                if (annotation.kind == core::AnnotationKind::Balloon && !renumbered.empty()) {
+                    // As shown: the parts list numbers its items anew.
+                    try {
+                        const auto found = renumbered.find(std::stoi(annotation.text));
+                        if (found != renumbered.end()) {
+                            item["text"] = std::to_string(found->second);
+                        }
+                    } catch (...) {
+                    }
+                }
                 if (const auto value = core::measuredValue(annotation)) {
                     item["value"] = *value;
                 }
@@ -2958,6 +3036,7 @@ struct Server::Impl {
                               {"standard", core::toString(sheet.standard)},
                               {"hatchByMaterial", sheet.hatchByMaterial},
                               {"fitTable", sheet.fitTable},
+                              {"tables", tablesJson(sheet, picture)},
                               {"titleBlock", fields},
                               {"revisions", revisionsJson(sheet)},
                               {"titleLayout", sheet.titleBlock.layout.cells.empty() ? core::defaultTitleLayout(sheet.standard).name
@@ -4374,6 +4453,163 @@ struct Server::Impl {
                     }
                     json result = commitDrawing(std::move(drawing), "Explode view");
                     return result;
+                });
+            add("set_parts_list",
+                "Shapes a sheet's parts list (and shows it): 'columns' [{key, caption, width}] or keys - item, quantity, "
+                "name, file, material, prop:Key (a property of the part) or a key of one's own filled in by hand; 'sort' by a "
+                "column key (empty: as the assembly has them), 'descending'; 'renumber' numbers the items in the order shown "
+                "(balloons follow); 'edits' [{file, cells:{key: text}, hidden}] write over a part's cells or leave it out; "
+                "'extra' [{key: text}] lines of its own (bought items, glue). Each given list replaces the one there. "
+                "'reset' goes back to the usual parts list. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}}},
+                              {"columns", {{"type", "array"}}},
+                              {"sort", {{"type", "string"}}},
+                              {"descending", {{"type", "boolean"}}},
+                              {"renumber", {{"type", "boolean"}}},
+                              {"edits", {{"type", "array"}}},
+                              {"extra", {{"type", "array"}}},
+                              {"reset", {{"type", "boolean"}}}},
+                             {}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    sheet.partsList = true;
+                    if (args.value("reset", false)) {
+                        sheet.partsColumns.clear();
+                        sheet.partsSort.clear();
+                        sheet.partsDescending = sheet.partsRenumber = false;
+                        sheet.partsEdits.clear();
+                        sheet.partsExtra.clear();
+                    }
+                    const auto texts = [](const json& object, const char* what) {
+                        if (!object.is_object()) {
+                            throw ParamError(std::string(what) + " is an object of texts by column key");
+                        }
+                        std::map<std::string, std::string> cells;
+                        for (const auto& [key, value] : object.items()) {
+                            cells[key] = value.is_string() ? value.get<std::string>() : value.dump();
+                        }
+                        return cells;
+                    };
+                    if (args.contains("columns")) {
+                        if (!args["columns"].is_array()) {
+                            throw ParamError("'columns' is a list");
+                        }
+                        sheet.partsColumns.clear();
+                        for (const json& column : args["columns"]) {
+                            core::PartsColumn one;
+                            if (column.is_string()) {
+                                one.key = column.get<std::string>();
+                            } else if (column.is_object()) {
+                                one.key = column.value("key", std::string());
+                                one.caption = column.value("caption", std::string());
+                                one.width = std::max(0.0, column.value("width", 0.0));
+                            }
+                            if (one.key.empty()) {
+                                throw ParamError("each column needs its 'key'");
+                            }
+                            sheet.partsColumns.push_back(std::move(one));
+                        }
+                    }
+                    if (args.contains("sort")) sheet.partsSort = args["sort"].get<std::string>();
+                    if (args.contains("descending")) sheet.partsDescending = args["descending"].get<bool>();
+                    if (args.contains("renumber")) sheet.partsRenumber = args["renumber"].get<bool>();
+                    if (args.contains("edits")) {
+                        if (!args["edits"].is_array()) {
+                            throw ParamError("'edits' is a list");
+                        }
+                        sheet.partsEdits.clear();
+                        for (const json& edit : args["edits"]) {
+                            core::PartsEdit one;
+                            one.file = edit.value("file", std::string());
+                            if (one.file.empty()) {
+                                throw ParamError("each edit names the part's 'file'");
+                            }
+                            if (edit.contains("cells")) one.cells = texts(edit["cells"], "'cells'");
+                            one.hidden = edit.value("hidden", false);
+                            sheet.partsEdits.push_back(std::move(one));
+                        }
+                    }
+                    if (args.contains("extra")) {
+                        if (!args["extra"].is_array()) {
+                            throw ParamError("'extra' is a list");
+                        }
+                        sheet.partsExtra.clear();
+                        for (const json& line : args["extra"]) {
+                            sheet.partsExtra.push_back(texts(line, "a line of 'extra'"));
+                        }
+                    }
+                    return commitDrawing(std::move(drawing), "Parts list");
+                });
+            add("add_table",
+                "Adds a table of one's own to a sheet: 'cells' rows of texts from the top (the first the header unless "
+                "'header' is false; $PRP:\"Key\" links a property in), its lower left corner 'at' on the paper (mm), the "
+                "columns' 'widths' (25 mm each by default) and 'row_height' (7). Returns its id. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}}},
+                              {"cells", {{"type", "array"}}},
+                              {"at", {{"type", "array"}}},
+                              {"widths", {{"type", "array"}}},
+                              {"header", {{"type", "boolean"}}},
+                              {"row_height", {{"type", "number"}}}},
+                             {"cells", "at"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    core::DrawingTable table;
+                    int next = 1;
+                    for (const core::Sheet& each : drawing.sheets) {
+                        for (const core::DrawingTable& other : each.tables) {
+                            next = std::max(next, other.id + 1);
+                        }
+                    }
+                    table.id = next;
+                    applyTableArgs(table, args);
+                    if (table.cells.empty()) {
+                        throw ParamError("'cells' takes at least one row");
+                    }
+                    sheet.tables.push_back(std::move(table));
+                    json result = commitDrawing(std::move(drawing), "Add table");
+                    result["added"] = next;
+                    return result;
+                });
+            add("set_table",
+                "Changes a table of one's own ('id'): its 'cells', 'at', 'widths', 'header' or 'row_height'; or one cell "
+                "with 'row', 'column' (from 0) and 'text'. Undoable.",
+                objectSchema({{"id", {{"type", "integer"}}},
+                              {"cells", {{"type", "array"}}},
+                              {"at", {{"type", "array"}}},
+                              {"widths", {{"type", "array"}}},
+                              {"header", {{"type", "boolean"}}},
+                              {"row_height", {{"type", "number"}}},
+                              {"row", {{"type", "integer"}}},
+                              {"column", {{"type", "integer"}}},
+                              {"text", {{"type", "string"}}}},
+                             {"id"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::DrawingTable* table = findTable(drawing, args["id"].get<int>());
+                    applyTableArgs(*table, args);
+                    if (args.contains("row") && args.contains("column") && args.contains("text")) {
+                        const int r = args["row"].get<int>(), c = args["column"].get<int>();
+                        if (r < 0 || c < 0 || r > 200 || c > 50) {
+                            throw ParamError("'row' and 'column' count from 0");
+                        }
+                        if (table->cells.size() <= static_cast<std::size_t>(r)) table->cells.resize(static_cast<std::size_t>(r) + 1);
+                        auto& cells = table->cells[static_cast<std::size_t>(r)];
+                        if (cells.size() <= static_cast<std::size_t>(c)) cells.resize(static_cast<std::size_t>(c) + 1);
+                        cells[static_cast<std::size_t>(c)] = args["text"].get<std::string>();
+                    }
+                    return commitDrawing(std::move(drawing), "Change table");
+                });
+            add("remove_table", "Removes a table of one's own by its 'id'. Undoable.",
+                objectSchema({{"id", {{"type", "integer"}}}}, {"id"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const int id = args["id"].get<int>();
+                    findTable(drawing, id);
+                    for (core::Sheet& sheet : drawing.sheets) {
+                        std::erase_if(sheet.tables, [id](const core::DrawingTable& t) { return t.id == id; });
+                    }
+                    return commitDrawing(std::move(drawing), "Remove table");
                 });
             add("crop_view",
                 "Crops a view: only what lies inside the closed 'outline' (three or more points, in the view's plane "

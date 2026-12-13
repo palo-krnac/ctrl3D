@@ -530,6 +530,54 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
 }
 
+TEST_CASE("A parts list's own columns, edits and lines and tables of one's own are saved and read back") {
+    Drawing drawing;
+    DrawingView view;
+    view.id = 1;
+    view.source = "a.ctrl3dasm";
+    Sheet& sheet = drawing.sheets.front();
+    sheet.views.push_back(view);
+    sheet.partsList = true;
+    sheet.partsColumns = {{"item", "", 0.0}, {"prop:Part number", "Part No.", 30.0}, {"note", "Note", 0.0}};
+    sheet.partsSort = "name";
+    sheet.partsDescending = true;
+    sheet.partsRenumber = true;
+    sheet.partsEdits.push_back({"bolt.ctrl3d", {{"note", "DIN 933"}}, true});
+    sheet.partsExtra.push_back({{"name", "Glue"}, {"quantity", "1"}});
+    DrawingTable table;
+    table.id = 3;
+    table.at = {30.0, 40.0};
+    table.widths = {15.0, 40.0};
+    table.cells = {{"A", "B"}, {"1", "$PRP:\"Name\""}};
+    table.header = false;
+    sheet.tables.push_back(table);
+    Document document(DocumentType::Drawing, "T");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    INFO(error);
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    const Sheet& read = back.drawing().sheets.front();
+    REQUIRE(read.partsColumns.size() == 3);
+    CHECK(read.partsColumns[1].key == "prop:Part number");
+    CHECK(read.partsColumns[1].caption == "Part No.");
+    CHECK(read.partsColumns[1].width == Approx(30.0));
+    CHECK(read.partsSort == "name");
+    CHECK(read.partsDescending);
+    CHECK(read.partsRenumber);
+    REQUIRE(read.partsEdits.size() == 1);
+    CHECK(read.partsEdits[0].hidden);
+    CHECK(read.partsEdits[0].cells.at("note") == "DIN 933");
+    REQUIRE(read.partsExtra.size() == 1);
+    CHECK(read.partsExtra[0].at("name") == "Glue");
+    REQUIRE(read.tables.size() == 1);
+    CHECK(read.tables[0].id == 3);
+    CHECK(read.tables[0].at.y == Approx(40.0));
+    CHECK(read.tables[0].cells[1][1] == "$PRP:\"Name\"");
+    CHECK_FALSE(read.tables[0].header);
+    CHECK(defaultPartsColumns().size() == 5);
+}
+
 TEST_CASE("Properties are linked into text by $PRP and kept with the part") {
     const std::map<std::string, std::string> properties{{"Part number", "INO-7"}, {"Finish", "Zinc"}};
     CHECK(expandProperties("No. $PRP:\"part number\", $PRP:\"Finish\"", properties) == "No. INO-7, Zinc");

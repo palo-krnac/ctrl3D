@@ -463,6 +463,104 @@ std::string DrawingBuilder::modelError(const std::string& source) { return model
 
 std::vector<PartsRow> DrawingBuilder::partsList(const std::string& source) { return model(source).parts; }
 
+DrawingBuilder::PartsTable DrawingBuilder::partsTable(const core::Drawing& drawing, const core::Sheet& sheet) {
+    PartsTable table;
+    if (!sheet.partsList || sheet.views.empty()) {
+        return table;
+    }
+    table.columns = sheet.partsColumns.empty() ? core::defaultPartsColumns() : sheet.partsColumns;
+    const core::DrawingView* listed = drawing.findView(sheet.listView);
+    const auto baseName = [](const std::string& file) {
+        const auto slash = file.find_last_of("/\\");
+        return slash == std::string::npos ? file : file.substr(slash + 1);
+    };
+    struct Line {
+        std::map<std::string, std::string> cells;
+        std::string file;
+        int item = 0;  // as the assembly numbers it; 0 for a line of its own
+    };
+    std::vector<Line> lines;
+    for (const PartsRow& part : partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()))) {
+        Line line;
+        line.file = part.file;
+        line.item = part.item;
+        line.cells = {{"item", std::to_string(part.item)}, {"quantity", std::to_string(part.quantity)},
+                      {"name", part.name},                 {"file", baseName(part.file)},
+                      {"material", part.material}};
+        for (const auto& [key, value] : part.properties) {
+            line.cells["prop:" + key] = value;
+        }
+        bool hidden = false;
+        for (const core::PartsEdit& edit : sheet.partsEdits) {
+            if (edit.file == part.file || (!edit.file.empty() && edit.file == baseName(part.file))) {
+                hidden = hidden || edit.hidden;
+                for (const auto& [key, value] : edit.cells) {
+                    line.cells[key] = value;
+                }
+            }
+        }
+        if (!hidden) {
+            lines.push_back(std::move(line));
+        }
+    }
+    for (const auto& extra : sheet.partsExtra) {
+        Line line;
+        line.cells = extra;
+        lines.push_back(std::move(line));
+    }
+    if (!sheet.partsSort.empty()) {
+        const std::string key = sheet.partsSort;
+        const auto number = [](const std::string& text, double& out) {
+            try {
+                std::size_t used = 0;
+                out = std::stod(text, &used);
+                return used == text.size();
+            } catch (...) {
+                return false;
+            }
+        };
+        const auto lower = [](std::string word) {
+            std::transform(word.begin(), word.end(), word.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return word;
+        };
+        std::stable_sort(lines.begin(), lines.end(), [&](const Line& a, const Line& b) {
+            const auto fa = a.cells.find(key), fb = b.cells.find(key);
+            const std::string ta = fa == a.cells.end() ? std::string() : fa->second;
+            const std::string tb = fb == b.cells.end() ? std::string() : fb->second;
+            double na = 0.0, nb = 0.0;
+            const bool before = number(ta, na) && number(tb, nb) ? na < nb : lower(ta) < lower(tb);
+            const bool after = number(ta, na) && number(tb, nb) ? nb < na : lower(tb) < lower(ta);
+            return sheet.partsDescending ? after : before;
+        });
+    }
+    int next = 0;
+    for (const Line& line : lines) {
+        if (line.item > 0) {
+            next = std::max(next, line.item);
+        }
+    }
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        Line& line = lines[i];
+        if (sheet.partsRenumber) {
+            const int shown = static_cast<int>(i) + 1;
+            if (line.item > 0) {
+                table.renumbered[line.item] = shown;
+            }
+            line.cells["item"] = std::to_string(shown);
+        } else if (line.cells["item"].empty()) {
+            line.cells["item"] = std::to_string(++next);
+        }
+        std::vector<std::string> cells;
+        for (const core::PartsColumn& column : table.columns) {
+            const auto found = line.cells.find(column.key);
+            cells.push_back(found == line.cells.end() ? std::string() : found->second);
+        }
+        table.rows.push_back(std::move(cells));
+        table.files.push_back(line.file);
+    }
+    return table;
+}
+
 std::optional<HoleCallout> holeCalloutOf(const Kernel::HoleProbe& given) {
     if (given.steps.empty() || (!given.openStart && !given.openEnd)) {
         return std::nullopt;
@@ -1808,10 +1906,30 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         }
         return all;
     };
-    if (std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [](const core::Annotation& a) { return core::linksProperties(a.text); })) {
+    // Balloons follow a parts list numbered anew.
+    const std::map<int, int> renumbered = sheet.partsRenumber ? partsTable(drawing, sheet).renumbered : std::map<int, int>{};
+    const auto balloonNumber = [&](const core::Annotation& a) -> std::optional<std::string> {
+        if (a.kind != core::AnnotationKind::Balloon || renumbered.empty()) {
+            return std::nullopt;
+        }
+        try {
+            std::size_t used = 0;
+            const int number = std::stoi(a.text, &used);
+            const auto found = renumbered.find(number);
+            if (used == a.text.size() && found != renumbered.end()) {
+                return std::to_string(found->second);
+            }
+        } catch (...) {
+        }
+        return std::nullopt;
+    };
+    if (std::any_of(sheet.annotations.begin(), sheet.annotations.end(),
+                    [&](const core::Annotation& a) { return core::linksProperties(a.text) || balloonNumber(a); })) {
         core::Sheet written = sheet;
         for (core::Annotation& annotation : written.annotations) {
-            if (core::linksProperties(annotation.text)) {
+            if (const auto number = balloonNumber(annotation)) {
+                annotation.text = *number;
+            } else if (core::linksProperties(annotation.text)) {
                 annotation.text = core::expandProperties(annotation.text, linked(annotation.view));
             }
         }
@@ -1973,44 +2091,74 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         // The parts list (ISO 7573) on top of all that: its captions next to the title block,
         // the items above them from 1 up.
         if (sheet.partsList && !sheet.views.empty()) {
-            const core::DrawingView* listed = drawing.findView(sheet.listView);
-            const std::vector<PartsRow> parts =
-                partsList(drawing.viewSource(listed != nullptr ? *listed : sheet.views.front()));
+            const PartsTable parts = partsTable(drawing, sheet);
             const double bottom = y0 + bh + (overTolerance || overSurface ? row : 0.0);
             const double line = 7.0;
             const double k = bw / 180.0;
-            const std::array<double, 6> columns{x0, x0 + 14.0 * k, x0 + 28.0 * k, x0 + 98.0 * k, x0 + 145.0 * k, fx1};
-            const auto writeRow = [&](double y, const std::array<std::string, 5>& words, double height, Pen pen) {
-                rectangle(items, x0, y, fx1, y + line, pen, "PARTS");
-                for (int c = 1; c < 5; ++c) {
+            // Each column its width; those without one share what is left.
+            const std::size_t n = parts.columns.size();
+            std::vector<double> widths(n, 0.0);
+            double fixed = 0.0;
+            std::size_t open = 0;
+            for (std::size_t c = 0; c < n; ++c) {
+                const std::string& key = parts.columns[c].key;
+                const double own = parts.columns[c].width > 0.0 ? parts.columns[c].width : key == "item" || key == "quantity" ? 14.0 : 0.0;
+                widths[c] = own * k;
+                fixed += widths[c];
+                open += own > 0.0 ? 0 : 1;
+            }
+            const double share = open > 0 ? std::max(10.0, (bw - fixed) / static_cast<double>(open)) : 0.0;
+            std::vector<double> columns{x0};
+            for (std::size_t c = 0; c < n; ++c) {
+                columns.push_back(columns.back() + (widths[c] > 0.0 ? widths[c] : share));
+            }
+            const double right = columns.back();
+            const auto fit = [&](const std::string& words, double width, double height) {
+                const double wide = textWidthOf(words, height);
+                return wide <= width - 2.0 || wide <= 0.0 ? height : std::max(1.2, height * (width - 2.0) / wide);
+            };
+            const auto headerOf = [&](const core::PartsColumn& column) {
+                if (!column.caption.empty()) {
+                    return column.caption;
+                }
+                if (column.key == "name") {
+                    return caption("partName");
+                }
+                if (column.key == "item" || column.key == "quantity" || column.key == "file" || column.key == "material") {
+                    return caption(column.key);
+                }
+                return column.key.rfind("prop:", 0) == 0 ? column.key.substr(5) : column.key;
+            };
+            const auto writeRow = [&](double y, const std::vector<std::string>& words, double height, Pen pen) {
+                rectangle(items, x0, y, right, y + line, pen, "PARTS");
+                for (std::size_t c = 1; c < n; ++c) {
                     Item divide = line_(columns[c], y, columns[c], y + line);
+                    divide.layer = "PARTS";
                     items.push_back(divide);
                 }
-                for (int c = 0; c < 5; ++c) {
+                for (std::size_t c = 0; c < n && c < words.size(); ++c) {
                     if (words[c].empty()) {
                         continue;
                     }
-                    const bool centred = c < 2;
+                    const bool centred = parts.columns[c].key == "item" || parts.columns[c].key == "quantity";
+                    const double width = columns[c + 1] - columns[c];
                     Item word = text(centred ? (columns[c] + columns[c + 1]) / 2.0 : columns[c] + 1.5, y + line / 2.0, words[c],
-                                     height, centred ? 1 : 0, 1);
+                                     fit(words[c], width, height), centred ? 1 : 0, 1);
                     word.layer = "PARTS";
                     items.push_back(word);
                 }
             };
-            writeRow(bottom, {caption("item"), caption("quantity"), caption("partName"), caption("file"), caption("material")},
-                     style.captionHeight * 1.2, Pen::Frame);
+            std::vector<std::string> captions;
+            for (const core::PartsColumn& column : parts.columns) {
+                captions.push_back(headerOf(column));
+            }
+            writeRow(bottom, captions, style.captionHeight * 1.2, Pen::Frame);
             double y = bottom + line;
-            for (const PartsRow& part : parts) {
-                std::string file = part.file;
-                const auto slash = file.find_last_of("/\\");
-                if (slash != std::string::npos) {
-                    file = file.substr(slash + 1);
-                }
-                writeRow(y, {std::to_string(part.item), std::to_string(part.quantity), part.name, file, part.material},
-                         std::min(style.textHeight, 3.0), Pen::Thin);
+            for (const auto& cells : parts.rows) {
+                writeRow(y, cells, std::min(style.textHeight, 3.0), Pen::Thin);
                 y += line;
             }
-            picture.partsList = std::array<double, 4>{x0, bottom, fx1, y};
+            picture.partsList = std::array<double, 4>{x0, bottom, right, y};
         }
         // The fit table (ISO 286): each class the sheet's dimensions carry with its limit
         // deviations, over the parts list or the title block, half as wide, on the right.
@@ -2073,6 +2221,49 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 }
                 picture.fitTable = std::array<double, 4>{left, base, fx1, y};
             }
+        }
+        // Tables of one's own: from their lower left corner up, the header row framed thick.
+        for (const core::DrawingTable& table : sheet.tables) {
+            if (table.cells.empty()) {
+                continue;
+            }
+            std::size_t n = 0;
+            for (const auto& cells : table.cells) {
+                n = std::max(n, cells.size());
+            }
+            std::vector<double> columns{table.at.x};
+            for (std::size_t c = 0; c < n; ++c) {
+                columns.push_back(columns.back() + (c < table.widths.size() && table.widths[c] > 1.0 ? table.widths[c] : 25.0));
+            }
+            const double line = table.rowHeight > 2.0 ? table.rowHeight : 7.0;
+            const double top = table.at.y + line * static_cast<double>(table.cells.size());
+            const auto own = linked(sheet.views.empty() ? 0 : sheet.views.front().id);
+            for (std::size_t r = 0; r < table.cells.size(); ++r) {
+                const double y1 = top - line * static_cast<double>(r), y = y1 - line;
+                const bool head = table.header && r == 0;
+                for (std::size_t c = 0; c < n; ++c) {
+                    rectangle(items, columns[c], y, columns[c + 1], y1, Pen::Thin, "TABLES");
+                    const std::string words = c < table.cells[r].size() ? core::expandProperties(table.cells[r][c], own) : std::string();
+                    if (words.empty()) {
+                        continue;
+                    }
+                    const double height = head ? style.captionHeight * 1.3 : std::min(style.textHeight, 3.0);
+                    const double width = columns[c + 1] - columns[c];
+                    const double wide = textWidthOf(words, height);
+                    Item word = text(head ? (columns[c] + columns[c + 1]) / 2.0 : columns[c] + 1.5, y + line / 2.0, words,
+                                     wide <= width - 2.0 ? height : std::max(1.2, height * (width - 2.0) / wide), head ? 1 : 0, 1);
+                    word.layer = "TABLES";
+                    items.push_back(word);
+                }
+            }
+            rectangle(items, columns.front(), table.at.y, columns.back(), top, Pen::Frame, "TABLES");
+            if (table.header && table.cells.size() > 1) {
+                Item under = line_(columns.front(), top - line, columns.back(), top - line);
+                under.pen = Pen::Frame;
+                under.layer = "TABLES";
+                items.push_back(under);
+            }
+            picture.tables[table.id] = {columns.front(), table.at.y, columns.back(), top};
         }
         // The revision table in the upper right corner of the frame, as wide as the title block:
         // its captions under the frame's edge, the revisions under them, oldest first.

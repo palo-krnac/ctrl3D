@@ -117,6 +117,7 @@ struct SheetPicture {
     // The revision table's box, when the sheet has revisions.
     std::optional<std::array<double, 4>> revisionTable;
     std::optional<std::array<double, 4>> fitTable;  // the sheet's fit table, when it has one
+    std::map<int, std::array<double, 4>> tables;     // each table of one's own, by its id
     std::vector<std::string> warnings;
 };
 
@@ -146,6 +147,9 @@ std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const Vi
 // it. None when the view already has ordinates.
 std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
                                             const std::vector<core::Annotation>& existing = {});
+
+// How wide a text of that height is written on the paper (mm), by the font's widths.
+double textWidthOf(const std::string& text, double height);
 
 // Draws the dimensions and notes of a sheet and the centre marks of its views onto 'picture',
 // whose frames are already worked out; 'seen' are the views' projections (for centre marks and
@@ -205,6 +209,16 @@ public:
     const ProjectedView* viewProjection(const core::Drawing& drawing, const core::DrawingView& view);
     // The parts of a model, for its parts list.
     std::vector<PartsRow> partsList(const std::string& source);
+    // A sheet's parts list as shown: its columns and, from item 1 up, each line's cells (by the
+    // columns), with the edits, lines of its own, sorting and numbering anew applied. Empty
+    // without a parts list.
+    struct PartsTable {
+        std::vector<core::PartsColumn> columns;
+        std::vector<std::vector<std::string>> rows;
+        std::vector<std::string> files;  // each line's part (empty for a line of its own)
+        std::map<int, int> renumbered;   // an item as the assembly numbers it -> as shown
+    };
+    PartsTable partsTable(const core::Drawing& drawing, const core::Sheet& sheet);
     // Balloons for every part of an assembly's view that has none there yet: each leader on an
     // edge of its part that the view shows, the balloons in rows and columns round the view in
     // the order of their leaders so that these do not cross. Empty for a part's view.
