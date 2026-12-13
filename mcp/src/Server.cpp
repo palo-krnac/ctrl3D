@@ -5015,6 +5015,40 @@ struct Server::Impl {
                     answer["added"] = added;
                     return answer;
                 });
+            add("model_dimensions",
+                "Brings the dimensions a part was modelled with into a view (or every view of the sheet with 'all'): the "
+                "driving dimensions of its sketches seen square on - lengths, distances, diameters, radii, angles, where "
+                "they were put in the sketch - and the depths of extrusions and cuts seen from the side. Those already "
+                "there are left out. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}}, {"all", {{"type", "boolean"}}}}, {"view"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    std::vector<core::ViewId> views{viewId};
+                    if (args.value("all", false)) {
+                        views.clear();
+                        for (const core::DrawingView& view : drawing.sheets[*sheet].views) {
+                            views.push_back(view.id);
+                        }
+                    }
+                    json added = json::array();
+                    for (const core::ViewId id : views) {
+                        for (core::Annotation annotation : drawingBuilder.modelDimensions(drawing, id)) {
+                            annotation.id = drawing.nextAnnotationId++;
+                            added.push_back(annotation.id);
+                            drawing.sheets[*sheet].annotations.push_back(annotation);
+                        }
+                    }
+                    if (added.empty()) {
+                        throw ToolError("no dimensions of the model to bring in: an assembly, no sketch seen square on, or all there already");
+                    }
+                    json answer = commitDrawing(std::move(drawing), "Model dimensions");
+                    answer["added"] = added;
+                    return answer;
+                });
             add("auto_dimension",
                 "Dimensions a view by itself: its overall width and height and the diameter of each different hole "
                 "(\"4× ⌀10\" for four alike). Undoable.",

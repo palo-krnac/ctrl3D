@@ -223,6 +223,11 @@ public:
     // edge of its part that the view shows, the balloons in rows and columns round the view in
     // the order of their leaders so that these do not cross. Empty for a part's view.
     std::vector<core::Annotation> autoBalloons(const core::Drawing& drawing, core::ViewId view);
+    // The dimensions a part was modelled with, for a view of it: the driving dimensions of each
+    // sketch seen square on (lengths, distances, diameters, radii, angles, where they were put
+    // in the sketch) and the depths of extrusions and cuts seen from the side. Those the view
+    // has already are left out. Empty for an assembly.
+    std::vector<core::Annotation> modelDimensions(const core::Drawing& drawing, core::ViewId view);
     // The callout of the hole seen end on round a point of a view (in the view's plane, model
     // mm): its size and depth, thread, counterbore or countersink, and how many holes alike the
     // view shows ("4× M10 ↧15"); nothing when there is no hole there.
