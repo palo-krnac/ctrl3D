@@ -1302,5 +1302,9 @@
  "Not cut in sections (shaft, pin, key)": "Nerezať v rezoch (hriadeľ, kolík, pero)",
  "Arrange Views": "Rozložiť pohľady",
  "Arrange views": "Rozloženie pohľadov",
- "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Rozloží pohľady listu nanovo vedľa popisového poľa, v najväčšej normalizovanej mierke, v ktorej sa všetky zmestia"
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Rozloží pohľady listu nanovo vedľa popisového poľa, v najväčšej normalizovanej mierke, v ktorej sa všetky zmestia",
+ "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Pozícia na každý diel zvoleného pohľadu zostavy, ktorý ju ešte nemá, v radoch a stĺpcoch okolo pohľadu",
+ "Auto Balloons": "Automatické pozície",
+ "Auto balloons": "Automatické pozície",
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Vyberte pohľad zostavy: každý diel v ňom už pozíciu má, alebo nijaký neukazuje."
 }

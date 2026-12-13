@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Auto Balloons (under Note): a balloon on every part of an assembly's view that has none there yet, its parts list number, the leader on an edge of that part the view really shows, the balloons in columns and rows round the view in the order of their leaders so that these do not cross, inside the frame. In MCP: `auto_balloons`. Arrange Views keeps clear of the parts list too.
 - Arrange Views (under Standard Views): lays a sheet's views out anew, each view with those projected from it kept together and the sections, details and the rest fitted round them and the title block, at the largest standard scale at which all fit, with their dimensions. In MCP: `arrange_views`.
 - Threads are drawn in detail views too (cut to the circle).
 - When a sheet gets other paper (size, orientation, width or height of one's own), its views move to the same places in the frame, and on smaller paper the sheet goes down to the standard scale that keeps them on it; before, they stayed where they were and could run off the sheet. In MCP the same in `set_sheet` unless `scale` is given.

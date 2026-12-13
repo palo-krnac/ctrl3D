@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -2431,6 +2432,9 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
                                                            {"aligned", true}, {"position", {300.0, 60.0}}});
     CHECK(aligned["sheets"][0]["views"].back()["aligned"] == true);
     CHECK(aligned["sheets"][0]["warnings"].empty());
+    // A part has no parts to put balloons on.
+    CHECK(rpc(server, "tools/call", {{"name", "auto_balloons"}, {"arguments", {{"view", frontView}}}}).dump().find("balloon") !=
+          std::string::npos);
     // Laid out anew: every view on the paper, none over another, then back as it was.
     const json arranged = call(server, "arrange_views", json::object());
     const auto& laid = arranged["sheets"][0]["views"];
@@ -2573,4 +2577,37 @@ TEST_CASE("sheet-metal parts are nested on stock sheets and written for the mach
     }
     std::filesystem::remove(part);
     std::filesystem::remove(cube);
+}
+
+TEST_CASE("balloons go on every part of an assembly's view at once") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});
+    const json block = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 20.0}});
+    if (!block["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string plate = tempFile("ctrl3d_balloon_plate.ctrl3d");
+    call(server, "save_document", {{"path", plate}});
+    call(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 40.0}});
+    const std::string bolt = tempFile("ctrl3d_balloon_bolt.ctrl3d");
+    call(server, "save_document", {{"path", bolt}});
+    call(server, "new_assembly", {{"name", "Pair"}});
+    call(server, "add_component", {{"path", plate}});
+    call(server, "add_component", {{"path", bolt}, {"position", {30.0, 60.0, 20.0}}});
+    call(server, "add_component", {{"path", bolt}, {"position", {50.0, 60.0, 20.0}}});
+    const std::string assembly = tempFile("ctrl3d_balloon_pair.ctrl3dasm");
+    call(server, "save_document", {{"path", assembly}});
+    call(server, "new_drawing", {{"model", assembly}});
+    // One balloon a parts list line (the two bolts are one line), each on its part.
+    const json first = call(server, "auto_balloons", {{"view", 1}});
+    REQUIRE(first["added"].size() == 2);
+    std::set<std::string> numbers;
+    for (const json& annotation : first["sheets"][0]["annotations"]) {
+        CHECK(annotation["kind"] == "balloon");
+        numbers.insert(annotation["text"].get<std::string>());
+    }
+    CHECK(numbers == std::set<std::string>{"1", "2"});
+    // Every part has one now.
+    CHECK(rpc(server, "tools/call", {{"name", "auto_balloons"}, {"arguments", {{"view", 1}}}}).dump().find("no part") !=
+          std::string::npos);
 }

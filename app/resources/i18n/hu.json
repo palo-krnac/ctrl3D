@@ -1302,5 +1302,9 @@
  "Not cut in sections (shaft, pin, key)": "Metszetben nem metszett (tengely, csap, retesz)",
  "Arrange Views": "Nézetek elrendezése",
  "Arrange views": "Nézetek elrendezése",
- "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Újra elrendezi a lap nézeteit a szövegmező mellett, a legnagyobb szabványos léptékben, amelyben mind elfér"
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Újra elrendezi a lap nézeteit a szövegmező mellett, a legnagyobb szabványos léptékben, amelyben mind elfér",
+ "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Tételszám a kiválasztott összeállítási nézet minden olyan alkatrészére, amelynek még nincs, sorokban és oszlopokban a nézet körül",
+ "Auto Balloons": "Automatikus tételszámok",
+ "Auto balloons": "Automatikus tételszámok",
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Válasszon összeállítási nézetet: minden alkatrésznek van már tételszáma, vagy egyet sem mutat."
 }
