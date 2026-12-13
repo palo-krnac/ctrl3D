@@ -1204,6 +1204,36 @@ std::optional<std::array<std::string, 2>> dimensionStack(const Annotation& annot
     return std::array<std::string, 2>{formatDeviation((*deviations)[0], standard), formatDeviation((*deviations)[1], standard)};
 }
 
+bool linksProperties(const std::string& text) {
+    return text.find("$PRP:\"") != std::string::npos;
+}
+
+std::string expandProperties(const std::string& text, const std::map<std::string, std::string>& properties) {
+    const auto lower = [](std::string word) {
+        std::transform(word.begin(), word.end(), word.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return word;
+    };
+    std::string out;
+    std::size_t at = 0;
+    while (true) {
+        const std::size_t mark = text.find("$PRP:\"", at);
+        const std::size_t close = mark == std::string::npos ? std::string::npos : text.find('"', mark + 6);
+        if (close == std::string::npos) {
+            out += text.substr(at);
+            return out;
+        }
+        out += text.substr(at, mark - at);
+        const std::string key = lower(text.substr(mark + 6, close - mark - 6));
+        for (const auto& [name, value] : properties) {
+            if (lower(name) == key) {
+                out += value;
+                break;
+            }
+        }
+        at = close + 1;
+    }
+}
+
 std::string formatDeviation(double value, DrawingStandard standard) {
     if (std::abs(value) < 1e-12) {
         return "0";

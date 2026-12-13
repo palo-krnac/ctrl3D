@@ -1472,5 +1472,15 @@
  "Limits of size": "Medzné rozmery",
  "Lower dev.": "Dolná úch.",
  "Shown as:": "Zobraziť ako:",
- "Upper dev.": "Horná úch."
+ "Upper dev.": "Horná úch.",
+ "A drawing writes the properties of the part or assembly it shows: open that one and set them there.": "Výkres píše vlastnosti dielu alebo zostavy, ktorú ukazuje: otvor ju a nastav ich tam.",
+ "Add": "Pridať",
+ "Drawings write a property where a note or a title block field has $PRP:\"Name\". Title or Description and Number or Part number fill an empty title and drawing number.": "Výkresy napíšu vlastnosť tam, kde poznámka alebo pole pečiatky obsahuje $PRP:\"Názov\". Title alebo Description a Number alebo Part number vyplnia prázdny názov a číslo výkresu.",
+ "Insert model property...": "Vložiť vlastnosť modelu...",
+ "P&roperties…": "&Vlastnosti…",
+ "Part number, description and other properties drawings can write": "Číslo dielu, popis a ďalšie vlastnosti, ktoré môžu písať výkresy",
+ "Properties": "Vlastnosti",
+ "Puts $PRP:\"Name\" in the text: the note writes the property's value and follows it": "Vloží do textu $PRP:\"Názov\": poznámka napíše hodnotu vlastnosti a ide s ňou",
+ "Sheet: %1": "List: %1",
+ "Value": "Hodnota"
 }

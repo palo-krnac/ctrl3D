@@ -113,6 +113,11 @@ public:
     const std::map<int, std::uint32_t>& faceColors() const { return m_faceColors; }
     void setFaceColors(std::map<int, std::uint32_t> colors);
 
+    // Custom properties of a part or an assembly (part number, description, supplier...), for
+    // drawings to write in notes and the title block. An empty value removes one.
+    const std::map<std::string, std::string>& properties() const { return m_properties; }
+    void setProperties(std::map<std::string, std::string> properties);
+
     // The sheets and views of a drawing. Parts and assemblies have an empty one.
     const Drawing& drawing() const { return m_drawing; }
     void setDrawing(Drawing drawing);
@@ -130,6 +135,7 @@ private:
     std::string m_name;
     Appearance m_appearance;
     std::map<int, std::uint32_t> m_faceColors;
+    std::map<std::string, std::string> m_properties;
     std::vector<Component> m_components;
     ComponentId m_nextComponentId = 1;
     std::vector<Mate> m_mates;

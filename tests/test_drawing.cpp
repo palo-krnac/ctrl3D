@@ -530,6 +530,26 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
 }
 
+TEST_CASE("Properties are linked into text by $PRP and kept with the part") {
+    const std::map<std::string, std::string> properties{{"Part number", "INO-7"}, {"Finish", "Zinc"}};
+    CHECK(expandProperties("No. $PRP:\"part number\", $PRP:\"Finish\"", properties) == "No. INO-7, Zinc");
+    CHECK(expandProperties("$PRP:\"Missing\"!", properties) == "!");
+    CHECK(expandProperties("plain $PRP:\"open", properties) == "plain $PRP:\"open");
+    CHECK(linksProperties("a $PRP:\"x\""));
+    CHECK_FALSE(linksProperties("a PRP x"));
+
+    Document part(DocumentType::Part, "P");
+    History history;
+    REQUIRE(history.execute(part, std::make_unique<SetPropertiesCommand>(std::map<std::string, std::string>{{"Description", "Plate"}, {"Empty", ""}})));
+    CHECK(part.properties().size() == 1);  // an empty value is none
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(part), back, error));
+    CHECK(back.properties().at("Description") == "Plate");
+    history.undo(part);
+    CHECK(part.properties().empty());
+}
+
 TEST_CASE("Fit tolerances take their limit deviations from ISO 286") {
     struct Known {
         double size;

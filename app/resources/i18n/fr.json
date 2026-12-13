@@ -1472,5 +1472,15 @@
  "Limits of size": "Dimensions limites",
  "Lower dev.": "Écart inf.",
  "Shown as:": "Affiché comme :",
- "Upper dev.": "Écart sup."
+ "Upper dev.": "Écart sup.",
+ "A drawing writes the properties of the part or assembly it shows: open that one and set them there.": "Une mise en plan écrit les propriétés de la pièce ou de l'assemblage qu'elle montre : ouvrez-le et définissez-les là.",
+ "Add": "Ajouter",
+ "Drawings write a property where a note or a title block field has $PRP:\"Name\". Title or Description and Number or Part number fill an empty title and drawing number.": "Les mises en plan écrivent une propriété là où une note ou un champ du cartouche contient $PRP:\"Nom\". Title ou Description et Number ou Part number remplissent un titre et un numéro de plan vides.",
+ "Insert model property...": "Insérer une propriété du modèle...",
+ "P&roperties…": "P&ropriétés…",
+ "Part number, description and other properties drawings can write": "Référence, description et autres propriétés que les mises en plan peuvent écrire",
+ "Properties": "Propriétés",
+ "Puts $PRP:\"Name\" in the text: the note writes the property's value and follows it": "Insère $PRP:\"Nom\" dans le texte : la note écrit la valeur de la propriété et la suit",
+ "Sheet: %1": "Feuille : %1",
+ "Value": "Valeur"
 }

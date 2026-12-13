@@ -1534,6 +1534,10 @@ void MainWindow::buildMenus() {
     saveAs->setShortcut(QKeySequence::SaveAs);
     connect(saveAs, &QAction::triggered, this, [this] { saveDocumentAs(); });
     file->addAction(saveAs);
+    QAction* properties = makeAction("document-properties", QString(), tr("P&roperties…"),
+                                     tr("Part number, description and other properties drawings can write"));
+    connect(properties, &QAction::triggered, this, &MainWindow::editProperties);
+    file->addAction(properties);
     file->addSeparator();
 
     QAction* importAction = makeAction("import-step", "file", tr("&Import STEP…"));
@@ -1985,6 +1989,76 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         selectFeature(id, false);
     }
     return true;
+}
+
+void MainWindow::editProperties() {
+    if (m_document.type() == ctrl3d::core::DocumentType::Drawing) {
+        QMessageBox::information(this, tr("Properties"),
+                                 tr("A drawing writes the properties of the part or assembly it shows: open that one and set them there."));
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Properties"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* hint = new QLabel(tr("Drawings write a property where a note or a title block field has $PRP:\"Name\". "
+                               "Title or Description and Number or Part number fill an empty title and drawing number."),
+                            &dialog);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    auto* table = new QTableWidget(0, 2, &dialog);
+    table->setHorizontalHeaderLabels({tr("Name"), tr("Value")});
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    const auto addRow = [table](const QString& key, const QString& value) {
+        const int row = table->rowCount();
+        table->insertRow(row);
+        table->setItem(row, 0, new QTableWidgetItem(key));
+        table->setItem(row, 1, new QTableWidgetItem(value));
+    };
+    for (const auto& [key, value] : m_document.properties()) {
+        addRow(QString::fromStdString(key), QString::fromStdString(value));
+    }
+    if (m_document.properties().empty()) {
+        // In English, as the title block looks for them.
+        addRow(QStringLiteral("Description"), QString());
+        addRow(QStringLiteral("Part number"), QString());
+    }
+    table->setMinimumSize(460, 220);
+    layout->addWidget(table);
+    auto* row = new QHBoxLayout;
+    auto* add = new QPushButton(Icons::get("plus"), tr("Add"), &dialog);
+    auto* remove = new QPushButton(Icons::get("trash"), tr("Remove"), &dialog);
+    row->addWidget(add);
+    row->addWidget(remove);
+    row->addStretch();
+    layout->addLayout(row);
+    connect(add, &QPushButton::clicked, &dialog, [&] {
+        addRow(QString(), QString());
+        table->editItem(table->item(table->rowCount() - 1, 0));
+    });
+    connect(remove, &QPushButton::clicked, &dialog, [&] {
+        if (table->currentRow() >= 0) {
+            table->removeRow(table->currentRow());
+        }
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    std::map<std::string, std::string> properties;
+    for (int r = 0; r < table->rowCount(); ++r) {
+        const QString key = table->item(r, 0) != nullptr ? table->item(r, 0)->text().trimmed().remove(QLatin1Char('"')) : QString();
+        const QString value = table->item(r, 1) != nullptr ? table->item(r, 1)->text().trimmed() : QString();
+        if (!key.isEmpty() && !value.isEmpty()) {
+            properties[key.toStdString()] = value.toStdString();
+        }
+    }
+    if (properties != m_document.properties()) {
+        execute(std::make_unique<ctrl3d::core::SetPropertiesCommand>(std::move(properties)));
+    }
 }
 
 bool MainWindow::execute(std::unique_ptr<ctrl3d::core::Command> command) {
