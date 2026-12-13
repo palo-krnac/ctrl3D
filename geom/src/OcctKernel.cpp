@@ -1719,7 +1719,8 @@ public:
                 return kept.IsDone() ? kept.Shape() : TopoDS_Shape();
             };
             const TopoDS_Shape one = piece(a, look1);
-            const TopoDS_Shape two = BRepBuilderAPI_Transform(piece(b, look2), back, true).Shape();
+            const TopoDS_Shape twoInPlace = piece(b, look2);
+            const TopoDS_Shape two = BRepBuilderAPI_Transform(twoInPlace, back, true).Shape();
             BRep_Builder builder;
             TopoDS_Compound both;
             builder.MakeCompound(both);
@@ -1735,8 +1736,36 @@ public:
                 return std::array<double, 2>{v.Dot(gp_Vec(across)), v.Dot(gp_Vec(up))};
             };
             const auto flatTurned = [&](const gp_Pnt& p) { return flat(p.Transformed(back)); };
+            // The edges where the halves were split off along the line halving the angle.
+            const gp_Vec split = middle.Crossed(deep).Normalized();
+            const double near = std::max(tolerance, 1e-4) * 2.0;
+            const auto seamsOf = [&](const TopoDS_Shape& part, const auto& flatten) {
+                if (part.IsNull()) {
+                    return;
+                }
+                for (TopExp_Explorer edges(part, TopAbs_EDGE); edges.More(); edges.Next()) {
+                    const TopoDS_Edge& edge = TopoDS::Edge(edges.Current());
+                    if (BRep_Tool::Degenerated(edge)) {
+                        continue;
+                    }
+                    BRepAdaptor_Curve curve(edge);
+                    std::vector<std::array<double, 2>> line;
+                    bool on = true;
+                    for (int i = 0; i <= 8 && on; ++i) {
+                        const double t = curve.FirstParameter() + (curve.LastParameter() - curve.FirstParameter()) * i / 8.0;
+                        const gp_Pnt p = curve.Value(t);
+                        on = std::abs(gp_Vec(c, p).Dot(split)) < near;
+                        line.push_back(flatten(p));
+                    }
+                    if (on) {
+                        out.seams.push_back(std::move(line));
+                    }
+                }
+            };
             const TopoDS_Face cutter1 = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(c, gp_Dir(look1 * -1.0), gp_Dir(a))), 0.0, size, -size, size).Face();
             const TopoDS_Face cutter2 = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(c, gp_Dir(look2 * -1.0), gp_Dir(b))), 0.0, size, -size, size).Face();
+            seamsOf(one, flat);
+            seamsOf(twoInPlace, flatTurned);
             const double step = std::max(tolerance, 1e-3);
             for (TopExp_Explorer solids(occ, TopAbs_SOLID); solids.More(); solids.Next()) {
                 std::vector<std::vector<std::array<double, 2>>> loops;

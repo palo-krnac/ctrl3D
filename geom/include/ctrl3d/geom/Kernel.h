@@ -284,6 +284,9 @@ public:
     struct SectionCut {
         Shape rest;
         std::vector<std::vector<std::vector<std::array<double, 2>>>> faces;  // per solid: its loops
+        // Edges the cut made where it split the body (an aligned section's two halves), flat as
+        // the section sees them: not drawn.
+        std::vector<std::vector<std::array<double, 2>>> seams;
     };
     virtual std::optional<SectionCut> sectionCut(const Shape& /*shape*/, const std::array<double, 3>& /*point*/,
                                                  const std::array<double, 3>& /*eye*/,
