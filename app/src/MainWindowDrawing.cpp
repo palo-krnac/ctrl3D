@@ -44,6 +44,29 @@
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/io/DocumentFile.h"
 
+namespace {
+// "A B", "A,B,C(M)" or "A|B": the datums of a geometric tolerance, at most three.
+std::vector<std::string> splitDatums(const std::string& text) {
+    std::vector<std::string> out;
+    std::string word;
+    const auto flush = [&] {
+        if (!word.empty() && out.size() < 3) {
+            out.push_back(word);
+        }
+        word.clear();
+    };
+    for (const char c : text) {
+        if (c == ' ' || c == ',' || c == '|' || c == ';') {
+            flush();
+        } else {
+            word += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+    }
+    flush();
+    return out;
+}
+}  // namespace
+
 using ctrl3d::core::Document;
 using ctrl3d::core::DocumentType;
 using ctrl3d::core::Drawing;
@@ -271,7 +294,7 @@ void MainWindow::connectDrawingWidget() {
                 placeNewView(view);
             });
     connect(m_drawingWidget, &DrawingWidget::sectionPathRequested, this,
-            [this](ViewId parent, std::vector<ctrl3d::core::Point2> points, bool flip, bool half) {
+            [this](ViewId parent, std::vector<ctrl3d::core::Point2> points, bool flip, bool half, bool aligned) {
                 if (points.size() < 2) {
                     return;
                 }
@@ -282,8 +305,9 @@ void MainWindow::connectDrawingWidget() {
                 view.jogs.assign(points.begin() + 1, points.end() - 1);
                 view.flip = flip;
                 view.half = half;
+                view.aligned = aligned;
                 view.letter = ctrl3d::core::nextViewLetter(m_document.drawing());
-                view.name = (half ? tr("Half Section %1–%1") : tr("Offset Section %1–%1"))
+                view.name = (half ? tr("Half Section %1–%1") : aligned ? tr("Aligned Section %1–%1") : tr("Offset Section %1–%1"))
                                 .arg(QString::fromStdString(view.letter))
                                 .toStdString();
                 placeNewView(view);
@@ -370,6 +394,29 @@ void MainWindow::connectDrawingWidget() {
                     symbol.kind = ctrl3d::core::AnnotationKind::Balloon;
                     symbol.text = std::to_string(ctrl3d::core::nextBalloonNumber(drawing.sheets[*sheet]));
                     name = tr("Balloon");
+                } else if (tool == DrawingWidget::Tool::Datum) {
+                    bool ok = false;
+                    const QString letter = QInputDialog::getText(this, tr("Datum"), tr("Letter of the datum:"), QLineEdit::Normal,
+                                                                 QString::fromStdString(ctrl3d::core::nextDatumLetter(drawing.sheets[*sheet])),
+                                                                 &ok);
+                    if (!ok || letter.trimmed().isEmpty()) {
+                        return;
+                    }
+                    symbol.kind = ctrl3d::core::AnnotationKind::Datum;
+                    symbol.text = letter.trimmed().toUpper().toStdString();
+                    name = tr("Datum");
+                } else if (tool == DrawingWidget::Tool::Geometric) {
+                    symbol.kind = ctrl3d::core::AnnotationKind::Geometric;
+                    symbol.characteristic = m_lastGeometric.characteristic;
+                    symbol.upper = m_lastGeometric.upper;
+                    symbol.zoneDiameter = m_lastGeometric.zoneDiameter;
+                    symbol.modifier = m_lastGeometric.modifier;
+                    symbol.datums = m_lastGeometric.datums;
+                    if (!askGeometricTolerance(symbol)) {
+                        return;
+                    }
+                    m_lastGeometric = symbol;
+                    name = tr("Geometric tolerance");
                 } else if (tool == DrawingWidget::Tool::Surface) {
                     bool ok = false;
                     const QString text = QInputDialog::getText(this, tr("Surface Finish"), tr("Requirement (e.g. Ra 3,2):"),
@@ -426,6 +473,7 @@ void MainWindow::connectDrawingWidget() {
         for (QAction* action : {m_drawingDimensionAction, m_drawingNoteAction, m_drawingSurfaceAction, m_drawingBalloonAction,
                                 m_drawingSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction, m_drawingBreakAction,
                                 m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
+                                m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
                                 m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
@@ -483,6 +531,10 @@ void MainWindow::buildDrawingTab() {
     m_drawingHalfSectionAction = makeAction("drawing-half-section", "half-section", tr("Half Section"),
                                             tr("Half cut, half whole: for a part alike on both sides of its axis"));
     m_drawingHalfSectionAction->setCheckable(true);
+    m_drawingAlignedSectionAction = makeAction("drawing-aligned-section", "aligned-section", tr("Aligned Section"),
+                                               tr("A section along two legs at an angle through an axis, the second turned "
+                                                  "into line with the first: holes round a flange in one cut"));
+    m_drawingAlignedSectionAction->setCheckable(true);
     m_drawingDetailAction = makeAction("drawing-detail-view", "detail-view", tr("Detail View"),
                                        tr("What lies in a circle drawn on a view, larger"));
     m_drawingDetailAction->setCheckable(true);
@@ -507,7 +559,8 @@ void MainWindow::buildDrawingTab() {
         button->setIconSize(bar->iconSize());
         bar->addWidget(button);
     };
-    group(m_drawingSectionAction, {m_drawingOffsetSectionAction, m_drawingHalfSectionAction, m_drawingDetailAction,
+    group(m_drawingSectionAction, {m_drawingOffsetSectionAction, m_drawingHalfSectionAction, m_drawingAlignedSectionAction,
+                                   m_drawingDetailAction,
                                    m_drawingAuxiliaryAction, m_drawingBreakAction});
     QAction* flatView = makeAction("drawing-flat-view", "flat-pattern", tr("Flat Pattern"),
                                    tr("The flat sheet of a sheet-metal part with its bend lines and a table of the bends"));
@@ -547,7 +600,14 @@ void MainWindow::buildDrawingTab() {
     m_drawingHoleTableAction = makeAction("drawing-hole-table", "parts-list", tr("Hole Table"),
                                           tr("Every hole of a view tagged by size, with a table of where each lies from an origin clicked"));
     m_drawingHoleTableAction->setCheckable(true);
-    group(m_drawingNoteAction, {m_drawingSurfaceAction, m_drawingBalloonAction, m_drawingHoleTableAction});
+    m_drawingGeometricAction = makeAction("drawing-geometric-tolerance", "geometric-tolerance", tr("Geometric Tolerance"),
+                                          tr("A tolerance of form, orientation, location or run-out in a frame (ISO 1101)"));
+    m_drawingGeometricAction->setCheckable(true);
+    m_drawingDatumAction = makeAction("drawing-datum", "datum-feature", tr("Datum Feature"),
+                                      tr("A datum's letter in a square on a triangle on the feature (ISO 5459)"));
+    m_drawingDatumAction->setCheckable(true);
+    group(m_drawingNoteAction, {m_drawingSurfaceAction, m_drawingGeometricAction, m_drawingDatumAction, m_drawingBalloonAction,
+                                m_drawingHoleTableAction});
     QAction* parts = makeAction("drawing-parts-list", "parts-list", tr("Parts List"),
                                 tr("Shows or hides the parts list of the sheet over its title block: the parts of the "
                                    "model, alike ones counted"));
@@ -568,6 +628,9 @@ void MainWindow::buildDrawingTab() {
         {m_drawingSectionAction, DrawingWidget::Tool::Section}, {m_drawingDetailAction, DrawingWidget::Tool::Detail},
         {m_drawingAuxiliaryAction, DrawingWidget::Tool::Auxiliary}, {m_drawingBreakAction, DrawingWidget::Tool::Break},
         {m_drawingHoleTableAction, DrawingWidget::Tool::HoleTable},
+        {m_drawingGeometricAction, DrawingWidget::Tool::Geometric},
+        {m_drawingDatumAction, DrawingWidget::Tool::Datum},
+        {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
         {m_drawingBaselineAction, DrawingWidget::Tool::Baseline},
@@ -637,8 +700,9 @@ void MainWindow::buildDrawingTab() {
     }
     bar->addAction(print);
     m_drawingActions = {standard, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
-                        m_drawingHalfSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
-                        m_drawingBreakAction, m_drawingHoleTableAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
+                        m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
+                        m_drawingDatumAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
@@ -1610,6 +1674,78 @@ void MainWindow::autoDimension() {
     statusBar()->showMessage(tr("%1 dimensions added; drag them where they read best.").arg(added), 6000);
 }
 
+std::vector<std::pair<ctrl3d::core::GeometricCharacteristic, QString>> MainWindow::geometricCharacteristics() const {
+    using G = ctrl3d::core::GeometricCharacteristic;
+    return {{G::Straightness, tr("Straightness")},
+            {G::Flatness, tr("Flatness")},
+            {G::Circularity, tr("Roundness")},
+            {G::Cylindricity, tr("Cylindricity")},
+            {G::LineProfile, tr("Profile of a line")},
+            {G::SurfaceProfile, tr("Profile of a surface")},
+            {G::Parallelism, tr("Parallelism")},
+            {G::Perpendicularity, tr("Perpendicularity")},
+            {G::Angularity, tr("Angularity")},
+            {G::Position, tr("Position")},
+            {G::Concentricity, tr("Concentricity")},
+            {G::Symmetry, tr("Symmetry")},
+            {G::CircularRunout, tr("Circular run-out")},
+            {G::TotalRunout, tr("Total run-out")}};
+}
+
+bool MainWindow::askGeometricTolerance(ctrl3d::core::Annotation& tolerance) {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Geometric Tolerance"));
+    auto* form = new QFormLayout(&dialog);
+    auto* characteristic = new QComboBox(&dialog);
+    for (const auto& [value, label] : geometricCharacteristics()) {
+        characteristic->addItem(QString::fromUtf8(ctrl3d::core::signOf(value)) + QStringLiteral("  ") + label, static_cast<int>(value));
+    }
+    characteristic->setCurrentIndex(std::max(0, characteristic->findData(static_cast<int>(tolerance.characteristic))));
+    form->addRow(tr("Characteristic:"), characteristic);
+    auto* value = new QDoubleSpinBox(&dialog);
+    value->setRange(0.0001, 100.0);
+    value->setDecimals(4);
+    value->setSingleStep(0.01);
+    value->setSuffix(QStringLiteral(" mm"));
+    value->setValue(tolerance.upper > 0.0 ? tolerance.upper : 0.05);
+    form->addRow(tr("Tolerance:"), value);
+    auto* zone = new QCheckBox(tr("Cylindrical zone (⌀)"), &dialog);
+    zone->setChecked(tolerance.zoneDiameter);
+    form->addRow(zone);
+    auto* modifier = new QComboBox(&dialog);
+    modifier->addItem(tr("None"), QString());
+    modifier->addItem(tr("Maximum material (M)"), QStringLiteral("M"));
+    modifier->addItem(tr("Least material (L)"), QStringLiteral("L"));
+    modifier->setCurrentIndex(std::max(0, modifier->findData(QString::fromStdString(tolerance.modifier))));
+    form->addRow(tr("Material condition:"), modifier);
+    QString datums;
+    for (const std::string& datum : tolerance.datums) {
+        datums += (datums.isEmpty() ? QString() : QStringLiteral(" ")) + QString::fromStdString(datum);
+    }
+    auto* datumField = new QLineEdit(datums, &dialog);
+    datumField->setPlaceholderText(tr("e.g. A B C"));
+    form->addRow(tr("Datums:"), datumField);
+    const auto datumsAllowed = [characteristic, datumField] {
+        datumField->setEnabled(
+            ctrl3d::core::takesDatums(static_cast<ctrl3d::core::GeometricCharacteristic>(characteristic->currentData().toInt())));
+    };
+    datumsAllowed();
+    connect(characteristic, &QComboBox::currentIndexChanged, &dialog, datumsAllowed);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+    tolerance.characteristic = static_cast<ctrl3d::core::GeometricCharacteristic>(characteristic->currentData().toInt());
+    tolerance.upper = value->value();
+    tolerance.zoneDiameter = zone->isChecked();
+    tolerance.modifier = modifier->currentData().toString().toStdString();
+    tolerance.datums = datumField->isEnabled() ? splitDatums(datumField->text().toStdString()) : std::vector<std::string>{};
+    return true;
+}
+
 void MainWindow::removeAnnotation(ctrl3d::core::AnnotationId id) {
     Drawing drawing = m_document.drawing();
     for (Sheet& sheet : drawing.sheets) {
@@ -1655,6 +1791,11 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::Note: kind = tr("Note"); break;
         case AnnotationKind::Surface: kind = tr("Surface finish"); break;
         case AnnotationKind::Balloon: kind = tr("Balloon"); break;
+        case AnnotationKind::HoleTable: kind = tr("Hole table"); break;
+        case AnnotationKind::OrdinateHorizontal:
+        case AnnotationKind::OrdinateVertical: kind = tr("Ordinate dimensions"); break;
+        case AnnotationKind::Geometric: kind = tr("Geometric tolerance"); break;
+        case AnnotationKind::Datum: kind = tr("Datum"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -1700,6 +1841,62 @@ void MainWindow::annotationProperties() {
                 }
             }
         }
+    } else if (annotation->kind == AnnotationKind::Datum) {
+        lineField(tr("Letter:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; }, kind,
+                  QStringLiteral("A"), "annotationText");
+    } else if (annotation->kind == AnnotationKind::Geometric) {
+        auto* characteristic = new QComboBox(parent);
+        characteristic->setObjectName(QStringLiteral("geometricCharacteristic"));
+        for (const auto& [value, label] : geometricCharacteristics()) {
+            characteristic->addItem(QString::fromUtf8(ctrl3d::core::signOf(value)) + QStringLiteral("  ") + label, static_cast<int>(value));
+        }
+        characteristic->setCurrentIndex(std::max(0, characteristic->findData(static_cast<int>(annotation->characteristic))));
+        m_properties->addRow(tr("Characteristic:"), characteristic);
+        connect(characteristic, &QComboBox::currentIndexChanged, this, [characteristic, later] {
+            const auto value = static_cast<ctrl3d::core::GeometricCharacteristic>(characteristic->currentData().toInt());
+            later([value](ctrl3d::core::Annotation& each) {
+                      each.characteristic = value;
+                      if (!ctrl3d::core::takesDatums(value)) each.datums.clear();
+                  },
+                  tr("Geometric tolerance"));
+        });
+        auto* value = new QDoubleSpinBox(parent);
+        value->setRange(0.0001, 100.0);
+        value->setDecimals(4);
+        value->setSingleStep(0.01);
+        value->setValue(annotation->upper);
+        value->setKeyboardTracking(false);
+        value->setSuffix(QStringLiteral(" mm"));
+        m_properties->addRow(tr("Tolerance:"), value);
+        connect(value, &QDoubleSpinBox::valueChanged, this, [later](double v) {
+            later([v](ctrl3d::core::Annotation& each) { each.upper = v; }, tr("Geometric tolerance"));
+        });
+        auto* zone = new QCheckBox(tr("Cylindrical zone (⌀)"), parent);
+        zone->setChecked(annotation->zoneDiameter);
+        m_properties->addRow(zone);
+        connect(zone, &QCheckBox::toggled, this, [later](bool on) {
+            later([on](ctrl3d::core::Annotation& each) { each.zoneDiameter = on; }, tr("Geometric tolerance"));
+        });
+        auto* modifier = new QComboBox(parent);
+        modifier->addItem(tr("None"), QString());
+        modifier->addItem(tr("Maximum material (M)"), QStringLiteral("M"));
+        modifier->addItem(tr("Least material (L)"), QStringLiteral("L"));
+        modifier->setCurrentIndex(std::max(0, modifier->findData(QString::fromStdString(annotation->modifier))));
+        m_properties->addRow(tr("Material condition:"), modifier);
+        connect(modifier, &QComboBox::currentIndexChanged, this, [modifier, later] {
+            const std::string m = modifier->currentData().toString().toStdString();
+            later([m](ctrl3d::core::Annotation& each) { each.modifier = m; }, tr("Geometric tolerance"));
+        });
+        if (ctrl3d::core::takesDatums(annotation->characteristic)) {
+            std::string datums;
+            for (const std::string& datum : annotation->datums) {
+                datums += (datums.empty() ? "" : " ") + datum;
+            }
+            lineField(tr("Datums:"), datums,
+                      [](ctrl3d::core::Annotation& a, const std::string& t) { a.datums = splitDatums(t); },
+                      tr("Geometric tolerance"), tr("e.g. A B C"));
+        }
+        m_properties->addRow(tr("Written:"), new QLabel(QString::fromStdString(ctrl3d::core::dimensionText(*annotation, standard)), parent));
     } else if (annotation->kind == AnnotationKind::Note) {
         auto* text = new QPlainTextEdit(QString::fromStdString(annotation->text), parent);
         text->setObjectName(QStringLiteral("annotationText"));

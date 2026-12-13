@@ -100,6 +100,20 @@ public:
         push(std::move(item));
     }
 
+    // A closed outline, filled or not.
+    void polygon(std::vector<Vec> points, bool filled) {
+        if (points.empty()) {
+            return;
+        }
+        Item item;
+        item.kind = Item::Kind::Polyline;
+        item.pen = Pen::Thin;
+        item.filled = filled;
+        points.push_back(points.front());
+        item.points = std::move(points);
+        push(std::move(item));
+    }
+
     // A small filled disc: the end of a leader on a part.
     void dot(Vec centre, double radius) {
         Item item;
@@ -650,6 +664,174 @@ void drawOrdinate(Painter& paint, const core::DrawingStyle& style, const Annotat
     paint.arc(at(marks.front().shown, level), 1.0, 0.0, 2.0 * kPi);
 }
 
+// The sign of a geometric characteristic drawn in lines round 'c', 'u' about half its height.
+void drawCharacteristic(Painter& paint, core::GeometricCharacteristic characteristic, Vec c, double u) {
+    using core::GeometricCharacteristic;
+    const auto at = [&](double x, double y) { return Vec{c[0] + x * u, c[1] + y * u}; };
+    const auto seg = [&](double x0, double y0, double x1, double y1) { paint.line(at(x0, y0), at(x1, y1)); };
+    // A small open arrowhead at the end of a line from (x0, y0) to (x1, y1).
+    const auto headed = [&](double x0, double y0, double x1, double y1) {
+        seg(x0, y0, x1, y1);
+        const Vec d = unit(Vec{x1 - x0, y1 - y0}), n = normal(d);
+        const Vec tip = at(x1, y1);
+        const Vec back = sub(tip, mul(d, 0.55 * u));
+        paint.polygon({tip, add(back, mul(n, 0.25 * u)), sub(back, mul(n, 0.25 * u))}, true);
+    };
+    switch (characteristic) {
+        case GeometricCharacteristic::Straightness: seg(-1.0, 0.0, 1.0, 0.0); break;
+        case GeometricCharacteristic::Flatness:
+            paint.polygon({at(-1.0, -0.5), at(0.5, -0.5), at(1.0, 0.5), at(-0.5, 0.5)}, false);
+            break;
+        case GeometricCharacteristic::Circularity: paint.arc(c, 0.8 * u, 0.0, 2.0 * kPi); break;
+        case GeometricCharacteristic::Cylindricity: {
+            paint.arc(c, 0.55 * u, 0.0, 2.0 * kPi);
+            const double dx = std::cos(kPi / 3.0), dy = std::sin(kPi / 3.0);
+            for (const double side : {-1.0, 1.0}) {
+                const double ox = -dy * 0.55 * side, oy = dx * 0.55 * side;
+                seg(ox - dx * 1.0, oy - dy * 1.0, ox + dx * 1.0, oy + dy * 1.0);
+            }
+            break;
+        }
+        case GeometricCharacteristic::LineProfile: paint.arc(at(0.0, -0.4), 0.85 * u, 0.0, kPi); break;
+        case GeometricCharacteristic::SurfaceProfile:
+            paint.arc(at(0.0, -0.4), 0.85 * u, 0.0, kPi);
+            seg(-0.85, -0.4, 0.85, -0.4);
+            break;
+        case GeometricCharacteristic::Parallelism:
+            seg(-0.75, -0.9, 0.05, 0.9);
+            seg(-0.05, -0.9, 0.75, 0.9);
+            break;
+        case GeometricCharacteristic::Perpendicularity:
+            seg(-0.9, -0.8, 0.9, -0.8);
+            seg(0.0, -0.8, 0.0, 0.9);
+            break;
+        case GeometricCharacteristic::Angularity:
+            seg(-0.9, -0.8, 0.9, -0.8);
+            seg(-0.9, -0.8, -0.9 + 1.8 * std::cos(kPi / 6.0), -0.8 + 1.8 * std::sin(kPi / 6.0));
+            break;
+        case GeometricCharacteristic::Position:
+            paint.arc(c, 0.55 * u, 0.0, 2.0 * kPi);
+            seg(-0.95, 0.0, 0.95, 0.0);
+            seg(0.0, -0.95, 0.0, 0.95);
+            break;
+        case GeometricCharacteristic::Concentricity:
+            paint.arc(c, 0.35 * u, 0.0, 2.0 * kPi);
+            paint.arc(c, 0.85 * u, 0.0, 2.0 * kPi);
+            break;
+        case GeometricCharacteristic::Symmetry:
+            seg(-0.5, 0.45, 0.5, 0.45);
+            seg(-0.95, 0.0, 0.95, 0.0);
+            seg(-0.5, -0.45, 0.5, -0.45);
+            break;
+        case GeometricCharacteristic::CircularRunout: headed(-0.6, -0.85, 0.6, 0.85); break;
+        case GeometricCharacteristic::TotalRunout:
+            headed(-0.9, -0.85, 0.0, 0.85);
+            headed(0.0, -0.85, 0.9, 0.85);
+            seg(-0.9, -0.85, 0.0, -0.85);
+            break;
+    }
+}
+
+// A geometric tolerance (ISO 1101): its frame of compartments in a row - the sign, the tolerance
+// with ⌀ and a circled M or L, the datums - with a leader ending in an arrow on the feature.
+void drawGeometric(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame,
+                   core::DrawingStandard numbers) {
+    const Vec q = frame.toPaper(a.place);
+    const double h = style.textHeight, H = 2.0 * h, pad = 0.6 * h;
+    const std::string value = core::formatValue(a.upper, a.decimals, numbers);
+    const double zone = a.zoneDiameter ? 1.1 * h : 0.0;
+    const double circled = a.modifier.empty() ? 0.0 : 1.8 * h;
+    std::vector<double> widths{H, pad + zone + textWidth(value, h) + circled + pad};
+    for (const std::string& datum : a.datums) {
+        widths.push_back(std::max(H, textWidth(datum, h) + 2.0 * pad));
+    }
+    double total = 0.0;
+    for (const double w : widths) {
+        total += w;
+    }
+    const double left = q[0], bottom = q[1] - H / 2.0, top = q[1] + H / 2.0;
+    paint.polygon({{left, bottom}, {left + total, bottom}, {left + total, top}, {left, top}}, false);
+    double x = left;
+    for (std::size_t i = 0; i < widths.size(); ++i) {
+        if (i > 0) {
+            paint.line({x, bottom}, {x, top});
+        }
+        const double w = widths[i];
+        if (i == 0) {
+            drawCharacteristic(paint, a.characteristic, {x + w / 2.0, q[1]}, 0.6 * h);
+        } else if (i == 1) {
+            double cursor = x + pad;
+            if (a.zoneDiameter) {
+                // ⌀: a circle struck through.
+                const Vec c{cursor + 0.45 * h, q[1]};
+                paint.arc(c, 0.38 * h, 0.0, 2.0 * kPi);
+                paint.line(add(c, Vec{-0.5 * h, -0.5 * h}), add(c, Vec{0.5 * h, 0.5 * h}));
+                cursor += zone;
+            }
+            paint.text({cursor, q[1]}, value, h, 0, 1, 0.0);
+            cursor += textWidth(value, h);
+            if (!a.modifier.empty()) {
+                const Vec c{cursor + 1.0 * h, q[1]};
+                paint.arc(c, 0.6 * h, 0.0, 2.0 * kPi);
+                paint.text(c, a.modifier, 0.75 * h, 1, 1, 0.0);
+            }
+        } else {
+            paint.text({x + w / 2.0, q[1]}, a.datums[i - 2], h, 1, 1, 0.0);
+        }
+        x += w;
+    }
+    if (!a.points.empty()) {
+        const Vec tip = frame.toPaper(a.points[0]);
+        Vec from{left, q[1]};
+        if (tip[0] > left + total) {
+            from = {left + total, q[1]};
+        } else if (tip[0] >= left) {
+            from = {std::clamp(tip[0], left + H / 2.0, left + total - H / 2.0), tip[1] < q[1] ? bottom : top};
+        }
+        // Out of the frame square, then bent to the feature.
+        const Vec knee = from[1] == q[1] ? Vec{from[0] + (from[0] == left ? -1.0 : 1.0) * 3.0, q[1]} : from;
+        if (knee[0] != from[0]) {
+            paint.line(from, knee);
+        }
+        if (length(sub(tip, knee)) > 0.5) {
+            paint.line(knee, tip);
+            paint.arrow(tip, sub(tip, knee));
+        }
+    }
+}
+
+// A datum feature (ISO 5459): its letter in a square joined to a filled triangle on the feature.
+void drawDatum(Painter& paint, const core::DrawingStyle& style, const Annotation& a, const ViewFrame& frame) {
+    const Vec q = frame.toPaper(a.place);
+    const double h = style.textHeight, H = 2.0 * h;
+    const double half = std::max(H, textWidth(a.text, h) + 1.2 * h) / 2.0;
+    paint.polygon({{q[0] - half, q[1] - H / 2.0}, {q[0] + half, q[1] - H / 2.0}, {q[0] + half, q[1] + H / 2.0},
+                   {q[0] - half, q[1] + H / 2.0}}, false);
+    paint.text(q, a.text.empty() ? std::string("?") : a.text, h, 1, 1, 0.0);
+    if (a.points.empty()) {
+        return;
+    }
+    const Vec tip = frame.toPaper(a.points[0]);
+    const Vec d = sub(q, tip);
+    if (length(d) < 1e-6) {
+        return;
+    }
+    // The leader leaves the square from the side facing the feature.
+    const Vec along = unit(d);
+    Vec from;
+    if (std::abs(along[0]) * H / 2.0 > std::abs(along[1]) * half) {
+        from = {q[0] - (along[0] > 0.0 ? half : -half), q[1]};
+    } else {
+        from = {q[0], q[1] - (along[1] > 0.0 ? H / 2.0 : -H / 2.0)};
+    }
+    const Vec way = unit(sub(from, tip)), n = normal(way);
+    const double side = 0.7 * h, tall = 1.2 * h;
+    paint.polygon({add(tip, mul(n, side)), sub(tip, mul(n, side)), add(tip, mul(way, tall))}, true);
+    if (length(sub(from, tip)) > tall) {
+        paint.line(add(tip, mul(way, tall)), from);
+    }
+}
+
 void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                      const std::map<core::ViewId, const ProjectedView*>& seen) {
     const core::DrawingStyle& style = picture.style;
@@ -753,6 +935,12 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::Balloon:
                 drawBalloon(paint, style, annotation, frame->second);
+                break;
+            case AnnotationKind::Geometric:
+                drawGeometric(paint, style, annotation, frame->second, sheet.numbers());
+                break;
+            case AnnotationKind::Datum:
+                drawDatum(paint, style, annotation, frame->second);
                 break;
             case AnnotationKind::OrdinateHorizontal:
             case AnnotationKind::OrdinateVertical:

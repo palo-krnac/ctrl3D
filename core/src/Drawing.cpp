@@ -404,7 +404,27 @@ ViewOrientation Drawing::viewOrientation(const DrawingView& view) const {
     }
     if (parent != nullptr && parent != &view && (view.kind == ViewKind::Section || view.kind == ViewKind::Auxiliary)) {
         const auto path = sectionPath(view);
-        return sectionOrientation(viewOrientation(*parent), {path[0], path[1]}, view.flip);
+        ViewOrientation seen = sectionOrientation(viewOrientation(*parent), {path[0], path[1]}, view.flip);
+        if (view.kind == ViewKind::Section) {
+            // A section stands as a view from that side would: the model's up (+Y) up when it lies
+            // in the cut, else as a top view (from above) or a bottom view - whichever way its line
+            // was drawn and whichever side it is looked at from.
+            const Vec3d& e = seen.eye;
+            const double ey = e[1];
+            Vec3d up;
+            if (std::abs(ey) < 0.999) {
+                up = {-ey * e[0], 1.0 - ey * e[1], -ey * e[2]};
+            } else {
+                up = {0.0, 0.0, ey > 0.0 ? -1.0 : 1.0};
+            }
+            const double ul = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+            for (double& c : up) {
+                c /= ul;
+            }
+            // right = up x eye
+            seen.right = {up[1] * e[2] - up[2] * e[1], up[2] * e[0] - up[0] * e[2], up[0] * e[1] - up[1] * e[0]};
+        }
+        return seen;
     }
     // A view lies on its parent's sheet (one still being placed is not on any yet).
     const auto sheet = sheetOf(view.parent);
@@ -439,6 +459,8 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::HoleTable: return "hole_table";
         case AnnotationKind::OrdinateHorizontal: return "ordinate_horizontal";
         case AnnotationKind::OrdinateVertical: return "ordinate_vertical";
+        case AnnotationKind::Geometric: return "geometric";
+        case AnnotationKind::Datum: return "datum";
     }
     return "aligned";
 }
@@ -448,7 +470,7 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
          {AnnotationKind::Horizontal, AnnotationKind::Vertical, AnnotationKind::Aligned, AnnotationKind::Angle,
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
           AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
-          AnnotationKind::OrdinateVertical}) {
+          AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -561,9 +583,80 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::Surface:
         case AnnotationKind::Balloon:
         case AnnotationKind::HoleTable:
+        case AnnotationKind::Geometric:
+        case AnnotationKind::Datum:
             break;
     }
     return std::nullopt;
+}
+
+namespace {
+struct CharacteristicName {
+    GeometricCharacteristic characteristic;
+    const char* name;
+    const char* sign;
+    bool datums;
+};
+constexpr CharacteristicName kCharacteristics[] = {
+    {GeometricCharacteristic::Straightness, "straightness", "\u23E4", false},
+    {GeometricCharacteristic::Flatness, "flatness", "\u23E5", false},
+    {GeometricCharacteristic::Circularity, "circularity", "\u25CB", false},
+    {GeometricCharacteristic::Cylindricity, "cylindricity", "\u232D", false},
+    {GeometricCharacteristic::LineProfile, "line_profile", "\u2312", true},
+    {GeometricCharacteristic::SurfaceProfile, "surface_profile", "\u2313", true},
+    {GeometricCharacteristic::Parallelism, "parallelism", "\u2225", true},
+    {GeometricCharacteristic::Perpendicularity, "perpendicularity", "\u27C2", true},
+    {GeometricCharacteristic::Angularity, "angularity", "\u2220", true},
+    {GeometricCharacteristic::Position, "position", "\u2316", true},
+    {GeometricCharacteristic::Concentricity, "concentricity", "\u25CE", true},
+    {GeometricCharacteristic::Symmetry, "symmetry", "\u232F", true},
+    {GeometricCharacteristic::CircularRunout, "circular_runout", "\u2197", true},
+    {GeometricCharacteristic::TotalRunout, "total_runout", "\u2330", true},
+};
+}  // namespace
+
+const char* toString(GeometricCharacteristic characteristic) {
+    for (const auto& c : kCharacteristics) {
+        if (c.characteristic == characteristic) return c.name;
+    }
+    return "position";
+}
+
+std::optional<GeometricCharacteristic> geometricCharacteristicFrom(const std::string& name) {
+    for (const auto& c : kCharacteristics) {
+        if (name == c.name) return c.characteristic;
+    }
+    return std::nullopt;
+}
+
+const char* signOf(GeometricCharacteristic characteristic) {
+    for (const auto& c : kCharacteristics) {
+        if (c.characteristic == characteristic) return c.sign;
+    }
+    return "?";
+}
+
+bool takesDatums(GeometricCharacteristic characteristic) {
+    for (const auto& c : kCharacteristics) {
+        if (c.characteristic == characteristic) return c.datums;
+    }
+    return true;
+}
+
+std::string nextDatumLetter(const Sheet& sheet) {
+    for (char c = 'A'; c <= 'Z'; ++c) {
+        if (c == 'I' || c == 'O' || c == 'Q') {
+            continue;
+        }
+        const std::string letter(1, c);
+        const bool taken = std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [&](const Annotation& a) {
+            return a.kind == AnnotationKind::Datum && a.text == letter;
+        });
+        if (!taken) {
+            return letter;
+        }
+    }
+    return "A";
 }
 
 bool isOrdinate(AnnotationKind kind) {
@@ -667,6 +760,22 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
     if (annotation.kind == AnnotationKind::Note || annotation.kind == AnnotationKind::Surface ||
         annotation.kind == AnnotationKind::Balloon || annotation.kind == AnnotationKind::HoleTable) {
         return annotation.text;
+    }
+    if (annotation.kind == AnnotationKind::Datum) {
+        return annotation.text;
+    }
+    if (annotation.kind == AnnotationKind::Geometric) {
+        // "⌖ | ⌀0,1 Ⓜ | A | B": the frame's compartments in a row.
+        std::string all = signOf(annotation.characteristic);
+        all += " | ";
+        if (annotation.zoneDiameter) all += "\u2300";
+        all += formatValue(annotation.upper, annotation.decimals, standard);
+        if (annotation.modifier == "M") all += " \u24C2";
+        else if (annotation.modifier == "L") all += " \u24C1";
+        for (const std::string& datum : annotation.datums) {
+            if (!datum.empty()) all += " | " + datum;
+        }
+        return all;
     }
     if (isOrdinate(annotation.kind) && annotation.points.size() >= 2) {
         // The values one after another, as they are written at their lines.

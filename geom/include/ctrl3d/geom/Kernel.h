@@ -303,6 +303,18 @@ public:
         }
         return sectionCut(shape, path.front(), eye, right, tolerance);
     }
+    // An aligned section (ISO 128-40): the line runs from 'first' to the axis at 'centre' and on
+    // to 'second' at an angle. What lies beyond each leg (on the side 'eye' looks away from, for
+    // the first leg; the second's turned with it) is kept, the part of the second leg turned about
+    // the axis (along 'depth', the parent's eye) into line with the first.
+    virtual std::optional<SectionCut> sectionCutAligned(const Shape& shape, const std::array<double, 3>& first,
+                                                        const std::array<double, 3>& /*centre*/,
+                                                        const std::array<double, 3>& /*second*/,
+                                                        const std::array<double, 3>& /*depth*/,
+                                                        const std::array<double, 3>& eye,
+                                                        const std::array<double, 3>& right, double tolerance) {
+        return sectionCut(shape, first, eye, right, tolerance);
+    }
 
     virtual double volume(const Shape& shape) = 0;
     virtual ShapeProperties properties(const Shape& shape) = 0;

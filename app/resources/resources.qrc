@@ -5,9 +5,12 @@
     <file alias="section-view.svg">icons/section-view.svg</file>
     <file alias="offset-section.svg">icons/offset-section.svg</file>
     <file alias="half-section.svg">icons/half-section.svg</file>
+    <file alias="aligned-section.svg">icons/aligned-section.svg</file>
     <file alias="baseline-dimension.svg">icons/baseline-dimension.svg</file>
     <file alias="chain-dimension.svg">icons/chain-dimension.svg</file>
     <file alias="ordinate-dimension.svg">icons/ordinate-dimension.svg</file>
+    <file alias="geometric-tolerance.svg">icons/geometric-tolerance.svg</file>
+    <file alias="datum-feature.svg">icons/datum-feature.svg</file>
     <file alias="detail-view.svg">icons/detail-view.svg</file>
     <file alias="nesting.svg">icons/nesting.svg</file>
     <file alias="surface-finish.svg">icons/surface-finish.svg</file>

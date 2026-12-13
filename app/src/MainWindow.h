@@ -126,6 +126,10 @@ private:
     void addFlatView();
     void placeNewView(const ctrl3d::core::DrawingView& view);
     void removeAnnotation(ctrl3d::core::AnnotationId id);
+    // The geometric characteristics with their names in the window's language.
+    std::vector<std::pair<ctrl3d::core::GeometricCharacteristic, QString>> geometricCharacteristics() const;
+    // Asks what a new geometric tolerance holds: false when cancelled.
+    bool askGeometricTolerance(ctrl3d::core::Annotation& tolerance);
     void annotationProperties();
     // The model file a new view of the open part or assembly shows; asks to save it first.
     QString modelFileForDrawing();
@@ -425,11 +429,15 @@ private:
     QAction* m_drawingDetailAction = nullptr;
     QAction* m_drawingOffsetSectionAction = nullptr;
     QAction* m_drawingHalfSectionAction = nullptr;
+    QAction* m_drawingAlignedSectionAction = nullptr;
     QAction* m_drawingAuxiliaryAction = nullptr;
     QAction* m_drawingBreakAction = nullptr;
     QAction* m_drawingHoleTableAction = nullptr;
+    QAction* m_drawingGeometricAction = nullptr;
+    QAction* m_drawingDatumAction = nullptr;
     QAction* m_drawingBalloonAction = nullptr;
     QString m_lastSurface = QStringLiteral("Ra 3,2");
+    ctrl3d::core::Annotation m_lastGeometric;  // what the last geometric tolerance held, to start the next
     // What a view being placed will be once it is put down.
     struct PendingView {
         bool active = false;
