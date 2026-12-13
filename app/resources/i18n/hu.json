@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Szövegmezők (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "A sablont nem sikerült beolvasni:\n%1",
  "Save Template": "Sablon mentése",
- "The template could not be saved.": "A sablont nem sikerült menteni."
+ "The template could not be saved.": "A sablont nem sikerült menteni.",
+ "Centre Lines": "Szimmetriatengelyek",
+ "Centre lines": "Szimmetriatengelyek",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Furatok, tengelyek és csapok oldalnézeti tengelyvonalai (ISO 128-2)"
 }

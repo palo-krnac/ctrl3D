@@ -1828,6 +1828,143 @@ public:
         }
     }
 
+    // Whether a round face meets a face next to it smoothly along one of its straight edges, as
+    // a fillet does (a hole or a shaft cut by a section meets the cut at an edge).
+    static bool smoothlyJoined(const TopoDS_Face& face, const TopTools_IndexedDataMapOfShapeListOfShape& facesOfEdge) {
+        const auto normalAt = [](const TopoDS_Face& on, const TopoDS_Edge& edge, double t, gp_Dir& normal) {
+            double first = 0.0, last = 0.0;
+            const Handle(Geom2d_Curve) uv = BRep_Tool::CurveOnSurface(edge, on, first, last);
+            if (uv.IsNull()) {
+                return false;
+            }
+            const gp_Pnt2d p = uv->Value(first + (last - first) * t);
+            BRepAdaptor_Surface surface(on, true);
+            gp_Pnt point;
+            gp_Vec du, dv;
+            surface.D1(p.X(), p.Y(), point, du, dv);
+            const gp_Vec n = du.Crossed(dv);
+            if (n.Magnitude() < 1e-12) {
+                return false;
+            }
+            normal = gp_Dir(n);
+            return true;
+        };
+        for (TopExp_Explorer at(face, TopAbs_EDGE); at.More(); at.Next()) {
+            const TopoDS_Edge& edge = TopoDS::Edge(at.Current());
+            if (BRep_Tool::Degenerated(edge) || BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line ||
+                !facesOfEdge.Contains(edge)) {
+                continue;
+            }
+            for (TopTools_ListIteratorOfListOfShape other(facesOfEdge.FindFromKey(edge)); other.More(); other.Next()) {
+                const TopoDS_Face& next = TopoDS::Face(other.Value());
+                if (next.IsSame(face)) {
+                    continue;
+                }
+                gp_Dir a, b;
+                if (normalAt(face, edge, 0.5, a) && normalAt(next, edge, 0.5, b) && std::abs(a.Dot(b)) > std::cos(M_PI / 180.0)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // The axes of round faces seen from their side (see ProjectedView::axes).
+    static std::vector<ProjectedView::Axis> sideAxes(const TopoDS_Shape& occ, const std::array<double, 3>& eye,
+                                                     const std::array<double, 3>& right) {
+        const gp_Dir e(eye[0], eye[1], eye[2]), r(right[0], right[1], right[2]);
+        const gp_Dir up = e.Crossed(r);
+        struct Run {
+            gp_Pnt origin;
+            gp_Dir axis;
+            double from, to, radius;
+        };
+        std::vector<Run> runs;
+        TopTools_IndexedDataMapOfShapeListOfShape facesOfEdge;
+        TopExp::MapShapesAndAncestors(occ, TopAbs_EDGE, TopAbs_FACE, facesOfEdge);
+        for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(at.Current());
+            BRepAdaptor_Surface surface(face, true);
+            const GeomAbs_SurfaceType type = surface.GetType();
+            if (type != GeomAbs_Cylinder && type != GeomAbs_Cone) {
+                continue;
+            }
+            double u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
+            BRepTools::UVBounds(face, u0, u1, v0, v1);
+            if (u1 - u0 < 0.05) {
+                continue;
+            }
+            if (u1 - u0 < M_PI - 1e-3 && smoothlyJoined(face, facesOfEdge)) {
+                continue;  // a fillet or a round, not a piece of a hole or a shaft cut by a section
+            }
+            gp_Ax1 axis;
+            double radius = 0.0, along = 1.0;
+            if (type == GeomAbs_Cylinder) {
+                const gp_Cylinder cylinder = surface.Cylinder();
+                axis = cylinder.Axis();
+                radius = cylinder.Radius();
+            } else {
+                const gp_Cone cone = surface.Cone();
+                axis = cone.Axis();
+                along = std::cos(cone.SemiAngle());
+                radius = std::max(std::abs(cone.RefRadius() + v0 * std::sin(cone.SemiAngle())),
+                                  std::abs(cone.RefRadius() + v1 * std::sin(cone.SemiAngle())));
+            }
+            if (std::abs(axis.Direction().Dot(e)) > 1e-6 || !(v1 > v0) || std::isinf(v0) || std::isinf(v1)) {
+                continue;
+            }
+            runs.push_back({axis.Location(), axis.Direction(), v0 * along, v1 * along, radius});
+        }
+        // Coaxial runs joined where they meet or nearly do.
+        std::vector<ProjectedView::Axis> out;
+        std::vector<bool> used(runs.size(), false);
+        for (std::size_t i = 0; i < runs.size(); ++i) {
+            if (used[i]) {
+                continue;
+            }
+            const Run& base = runs[i];
+            std::vector<std::array<double, 3>> pieces{{base.from, base.to, base.radius}};
+            for (std::size_t j = i + 1; j < runs.size(); ++j) {
+                const Run& other = runs[j];
+                if (used[j] || !other.axis.IsParallel(base.axis, 1e-6)) {
+                    continue;
+                }
+                const gp_Vec off(base.origin, other.origin);
+                const double shift = off.Dot(gp_Vec(base.axis));
+                if ((off - gp_Vec(base.axis) * shift).Magnitude() > 1e-5) {
+                    continue;
+                }
+                const double sign = other.axis.Dot(base.axis) > 0.0 ? 1.0 : -1.0;
+                double a = shift + sign * other.from, b = shift + sign * other.to;
+                if (a > b) {
+                    std::swap(a, b);
+                }
+                pieces.push_back({a, b, other.radius});
+                used[j] = true;
+            }
+            std::sort(pieces.begin(), pieces.end());
+            std::vector<std::array<double, 3>> joined;
+            for (const auto& piece : pieces) {
+                if (!joined.empty() && piece[0] <= joined.back()[1] + 1e-6) {
+                    joined.back()[1] = std::max(joined.back()[1], piece[1]);
+                    joined.back()[2] = std::max(joined.back()[2], piece[2]);
+                } else {
+                    joined.push_back(piece);
+                }
+            }
+            for (const auto& piece : joined) {
+                const gp_Pnt a = base.origin.Translated(gp_Vec(base.axis) * piece[0]);
+                const gp_Pnt b = base.origin.Translated(gp_Vec(base.axis) * piece[1]);
+                ProjectedView::Axis axis;
+                axis.a = {gp_Vec(a.XYZ()).Dot(gp_Vec(r)), gp_Vec(a.XYZ()).Dot(gp_Vec(up))};
+                axis.b = {gp_Vec(b.XYZ()).Dot(gp_Vec(r)), gp_Vec(b.XYZ()).Dot(gp_Vec(up))};
+                axis.radius = piece[2];
+                out.push_back(axis);
+            }
+        }
+        return out;
+    }
+
     ProjectedView projectEdges(const Shape& shape, const std::array<double, 3>& eye, const std::array<double, 3>& right,
                                bool hidden, bool smooth, double tolerance, int meshAbove) override {
         ProjectedView view;
@@ -1960,6 +2097,7 @@ public:
             if (x1 >= x0) {
                 view.box = {x0, y0, x1, y1};
             }
+            view.axes = sideAxes(occ, eye, right);
             // A hidden edge that lies on a visible straight one (a hole's rim seen edge-on along the
             // body's outline) would only draw dashes over the line: left out.
             std::vector<const ProjectedEdge*> straight;

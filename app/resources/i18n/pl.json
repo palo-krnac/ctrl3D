@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Tabliczki (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "Nie udało się odczytać szablonu:\n%1",
  "Save Template": "Zapisz szablon",
- "The template could not be saved.": "Nie udało się zapisać szablonu."
+ "The template could not be saved.": "Nie udało się zapisać szablonu.",
+ "Centre Lines": "Osie",
+ "Centre lines": "Osie",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Osie otworów, wałków i występów widzianych z boku (ISO 128-2)"
 }

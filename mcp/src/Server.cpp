@@ -2847,6 +2847,8 @@ struct Server::Impl {
             json views = json::array();
             for (const core::DrawingView& view : sheet.views) {
                 views.push_back(viewJson(drawing, view, picture.views));
+                const auto lines = picture.centreLines.find(view.id);
+                views.back()["centreLines"] = lines == picture.centreLines.end() ? json::array() : json(lines->second);
             }
             json fields = json::object();
             for (const auto& [key, value] : sheet.titleBlock.fields) {
@@ -3203,6 +3205,9 @@ struct Server::Impl {
         if (args.contains("tangent_lines")) {
             view.tangentLines = args["tangent_lines"].get<bool>();
         }
+        if (args.contains("centre_lines")) {
+            view.centreLines = args["centre_lines"].get<bool>();
+        }
         if (args.contains("centre_marks")) {
             view.centreMarks = args["centre_marks"].get<bool>();
         }
@@ -3358,6 +3363,7 @@ struct Server::Impl {
             {"scale", {{"description", "the view's own scale (\"1:2\", ...) or \"sheet\""}}},
             {"hidden_lines", {{"type", "boolean"}, {"description", "hidden edges as thin dashes"}}},
             {"centre_marks", {{"type", "boolean"}}},
+            {"centre_lines", {{"type", "boolean"}, {"description", "the axes of holes and shafts seen from their side"}}},
             {"breaks", {{"type", "array"}, {"description", "a long view shortened: [{along: x or y, from, to}] in its plane; [] for none"}}},
             {"tangent_lines", {{"type", "boolean"}, {"description", "edges where faces meet smoothly, thin (default on)"}}},
             {"label", {{"type", "string"}}},

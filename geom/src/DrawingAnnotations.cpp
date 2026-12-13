@@ -878,6 +878,71 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
         }
     }
 
+    // Centre lines (ISO 128-2): the axis of every hole, shaft and boss seen from its side, a
+    // little past its outline; only where its outline is drawn.
+    for (const core::DrawingView& view : sheet.views) {
+        const auto frame = picture.frames.find(view.id);
+        const auto projection = seen.find(view.id);
+        if (!view.centreLines || view.kind == core::ViewKind::Detail || view.kind == core::ViewKind::Flat ||
+            frame == picture.frames.end() || projection == seen.end() || projection->second == nullptr) {
+            continue;
+        }
+        const ProjectedView& look = *projection->second;
+        for (const ProjectedView::Axis& axis : look.axes) {
+            const Vec a{axis.a[0], axis.a[1]}, b{axis.b[0], axis.b[1]};
+            const double run = length(sub(b, a));
+            if (run < 1e-6 || axis.radius < 1e-6) {
+                continue;
+            }
+            const Vec way = mul(sub(b, a), 1.0 / run);
+            // Its outline: a straight edge along it, off it by no more than its radius.
+            bool outlined = false;
+            for (const ProjectedEdge& edge : look.edges) {
+                if (edge.round || edge.points.size() != 2 || edge.kind == ProjectedEdge::Kind::Smooth ||
+                    edge.kind == ProjectedEdge::Kind::HiddenSmooth ||
+                    (edge.kind == ProjectedEdge::Kind::Hidden && !view.hiddenLines)) {
+                    continue;
+                }
+                const Vec p{edge.points[0][0], edge.points[0][1]}, q{edge.points[1][0], edge.points[1][1]};
+                const Vec d = sub(q, p);
+                const double l = length(d);
+                if (l < 1e-6 || std::abs(d[0] * way[1] - d[1] * way[0]) > 1e-4 * l) {
+                    continue;
+                }
+                const Vec off = sub(p, a);
+                const double apart = std::abs(off[0] * way[1] - off[1] * way[0]);
+                if (apart < 1e-4 || apart > axis.radius + 1e-4) {
+                    continue;
+                }
+                const double s0 = off[0] * way[0] + off[1] * way[1], s1 = s0 + (d[0] * way[0] + d[1] * way[1]);
+                if (std::max(s0, s1) > 1e-6 && std::min(s0, s1) < run - 1e-6) {
+                    outlined = true;
+                    break;
+                }
+            }
+            if (!outlined) {
+                continue;
+            }
+            const auto pa = frame->second.toPaper({a[0], a[1]}), pb = frame->second.toPaper({b[0], b[1]});
+            const Vec from{pa[0], pa[1]}, to{pb[0], pb[1]};
+            const double paperRun = length(sub(to, from));
+            if (paperRun < 1e-6) {
+                continue;
+            }
+            const Vec along = mul(sub(to, from), 1.0 / paperRun);
+            const bool small = axis.radius * frame->second.scale < 3.0;
+            const double past = small ? 1.5 : 2.5;
+            Item item;
+            item.kind = Item::Kind::Line;
+            item.pen = small && paperRun < 15.0 ? Pen::Thin : Pen::Centre;
+            item.points = {sub(from, mul(along, past)), add(to, mul(along, past))};
+            item.layer = "CENTER";
+            item.view = view.id;
+            picture.centreLines[view.id].push_back({item.points[0][0], item.points[0][1], item.points[1][0], item.points[1][1]});
+            picture.items.push_back(std::move(item));
+        }
+    }
+
     for (const Annotation& stored : sheet.annotations) {
         const auto frame = picture.frames.find(stored.view);
         if (frame == picture.frames.end()) {

@@ -1301,6 +1301,16 @@ void MainWindow::showDrawingMenu(ViewId id, const QPoint& globalPosition) {
                 commitDrawing(std::move(drawing), tr("Centre marks"));
             }
         });
+        QAction* axes = menu.addAction(tr("Centre Lines"));
+        axes->setCheckable(true);
+        axes->setChecked(view->centreLines);
+        connect(axes, &QAction::triggered, this, [this, id](bool on) {
+            Drawing drawing = m_document.drawing();
+            if (DrawingView* each = drawing.findView(id)) {
+                each->centreLines = on;
+                commitDrawing(std::move(drawing), tr("Centre lines"));
+            }
+        });
         menu.addAction(Icons::get("auto-dimension"), tr("Auto Dimension"), this, &MainWindow::autoDimension);
         menu.addSeparator();
         menu.addAction(Icons::get("trash"), tr("Delete"), this, [this, id] { removeDrawingView(id); });
@@ -1508,6 +1518,13 @@ void MainWindow::drawingProperties() {
         m_properties->addRow(centres);
         connect(centres, &QCheckBox::toggled, this, [edit, later](bool on) {
             later(edit([on](DrawingView& each) { each.centreMarks = on; }), tr("Centre marks"));
+        });
+        auto* axes = new QCheckBox(tr("Centre lines"), parent);
+        axes->setChecked(view->centreLines);
+        axes->setToolTip(tr("The axes of holes, shafts and bosses seen from the side (ISO 128-2)"));
+        m_properties->addRow(axes);
+        connect(axes, &QCheckBox::toggled, this, [edit, later](bool on) {
+            later(edit([on](DrawingView& each) { each.centreLines = on; }), tr("Centre lines"));
         });
         auto* remove = new QPushButton(Icons::get("trash"), tr("Delete View"), parent);
         m_properties->addRow(remove);
