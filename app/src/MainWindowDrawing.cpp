@@ -497,6 +497,20 @@ void MainWindow::openFiles(const QStringList& paths) {
 void MainWindow::buildDrawingTab() {
     QToolBar* bar = addRibbonTab(tr("Drawing"));
     m_drawingTab = m_ribbon->count() - 1;
+    const auto group = [&](QAction* main, std::vector<QAction*> others) {
+        auto* menu = new QMenu(this);
+        menu->addAction(main);
+        for (QAction* other : others) {
+            menu->addAction(other);
+        }
+        auto* button = new QToolButton(bar);
+        button->setDefaultAction(main);
+        button->setMenu(menu);
+        button->setPopupMode(QToolButton::MenuButtonPopup);
+        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        button->setIconSize(bar->iconSize());
+        bar->addWidget(button);
+    };
 
     QAction* make = makeAction("drawing-new", "drawing", tr("New Drawing"),
                                tr("A drawing of the open part or assembly: its standard views on a sheet with a "
@@ -509,7 +523,19 @@ void MainWindow::buildDrawingTab() {
                                    tr("The front, top and side views of a model and an isometric one, at a scale "
                                       "that fits the sheet"));
     connect(standard, &QAction::triggered, this, &MainWindow::addStandardViews);
-    bar->addAction(standard);
+    QAction* arrange = makeAction("drawing-arrange-views", "layout-grid", tr("Arrange Views"),
+                                  tr("Lays the sheet's views out anew beside the title block, at the largest standard "
+                                     "scale at which all fit"));
+    connect(arrange, &QAction::triggered, this, [this] {
+        if (!isDrawing()) {
+            return;
+        }
+        Drawing drawing = m_document.drawing();
+        if (ctrl3d::geom::arrangeViews(*m_drawingBuilder, drawing, static_cast<std::size_t>(m_sheet))) {
+            commitDrawing(std::move(drawing), tr("Arrange views"));
+        }
+    });
+    group(standard, {arrange});
 
     QAction* model = makeAction("drawing-model-view", "model-view", tr("Model View"),
                                 tr("A view of a part, an assembly or a STEP file from a direction you choose"));
@@ -545,20 +571,6 @@ void MainWindow::buildDrawingTab() {
                                       tr("Shortens a long view: the stretch between two points clicked in it is left out"));
     m_drawingBreakAction->setCheckable(true);
     // The kinds of view made from another one under one button.
-    const auto group = [&](QAction* main, std::vector<QAction*> others) {
-        auto* menu = new QMenu(this);
-        menu->addAction(main);
-        for (QAction* other : others) {
-            menu->addAction(other);
-        }
-        auto* button = new QToolButton(bar);
-        button->setDefaultAction(main);
-        button->setMenu(menu);
-        button->setPopupMode(QToolButton::MenuButtonPopup);
-        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        button->setIconSize(bar->iconSize());
-        bar->addWidget(button);
-    };
     group(m_drawingSectionAction, {m_drawingOffsetSectionAction, m_drawingHalfSectionAction, m_drawingAlignedSectionAction,
                                    m_drawingDetailAction,
                                    m_drawingAuxiliaryAction, m_drawingBreakAction});
@@ -699,7 +711,7 @@ void MainWindow::buildDrawingTab() {
         button->setPopupMode(QToolButton::MenuButtonPopup);
     }
     bar->addAction(print);
-    m_drawingActions = {standard, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
+    m_drawingActions = {standard, arrange, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
                         m_drawingDatumAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,

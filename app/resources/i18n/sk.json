@@ -1299,5 +1299,8 @@
  "Click a point the second leg goes through.": "Kliknite na bod, cez ktorý ide druhé rameno.",
  "Click the axis the line turns at (a circle's middle snaps).": "Kliknite na os, v ktorej sa čiara lomí (pritiahne sa stred kruhu).",
  "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "V reze výkresu zostavy sa diel ukáže celý (ISO 128-50). Skrutky a iné diely s vonkajším závitom ostanú celé tak či tak.",
- "Not cut in sections (shaft, pin, key)": "Nerezať v rezoch (hriadeľ, kolík, pero)"
+ "Not cut in sections (shaft, pin, key)": "Nerezať v rezoch (hriadeľ, kolík, pero)",
+ "Arrange Views": "Rozložiť pohľady",
+ "Arrange views": "Rozloženie pohľadov",
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Rozloží pohľady listu nanovo vedľa popisového poľa, v najväčšej normalizovanej mierke, v ktorej sa všetky zmestia"
 }

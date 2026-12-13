@@ -217,6 +217,12 @@ std::vector<core::ViewId> layoutStandardViews(DrawingBuilder& builder, core::Dra
                                               const std::string& source, bool isometric = true,
                                               const std::string& front = "front");
 
+// Lays a sheet's views out anew: each view with the views projected from it kept together, the
+// others (sections, details, flat patterns) beside them, in rows above the title block, at the
+// largest standard scale at which all fit. Views with a scale of their own keep it. False when
+// the sheet has no views or they cannot be drawn.
+bool arrangeViews(DrawingBuilder& builder, core::Drawing& drawing, std::size_t sheet);
+
 // The default captions of the title block, in English, by key.
 const std::map<std::string, std::string>& titleBlockCaptions();
 

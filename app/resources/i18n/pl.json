@@ -1299,5 +1299,8 @@
  "Click a point the second leg goes through.": "Kliknij punkt drugiego ramienia.",
  "Click the axis the line turns at (a circle's middle snaps).": "Kliknij oś, w której linia się załamuje (przyciąga środek okręgu).",
  "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "W przekroju rysunku złożeniowego część jest pokazana w całości (ISO 128-50). Śruby i inne części z gwintem zewnętrznym i tak pozostają całe.",
- "Not cut in sections (shaft, pin, key)": "Nie przecinać w przekrojach (wał, kołek, wpust)"
+ "Not cut in sections (shaft, pin, key)": "Nie przecinać w przekrojach (wał, kołek, wpust)",
+ "Arrange Views": "Rozmieść widoki",
+ "Arrange views": "Rozmieszczenie widoków",
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Rozmieszcza widoki arkusza na nowo wokół tabliczki, w największej znormalizowanej skali, w której wszystkie się mieszczą"
 }

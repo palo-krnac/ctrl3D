@@ -1299,5 +1299,8 @@
  "Click a point the second leg goes through.": "Fare clic su un punto del secondo tratto.",
  "Click the axis the line turns at (a circle's middle snaps).": "Fare clic sull'asse dove la linea gira (si aggancia al centro di un cerchio).",
  "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "In una sezione di un disegno d'assieme il pezzo è mostrato intero (ISO 128-50). Viti e altri pezzi con filettatura esterna restano comunque interi.",
- "Not cut in sections (shaft, pin, key)": "Non sezionato (albero, spina, linguetta)"
+ "Not cut in sections (shaft, pin, key)": "Non sezionato (albero, spina, linguetta)",
+ "Arrange Views": "Disponi viste",
+ "Arrange views": "Disposizione viste",
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Ridispone le viste del foglio attorno al cartiglio, alla scala normalizzata più grande in cui stanno tutte"
 }
