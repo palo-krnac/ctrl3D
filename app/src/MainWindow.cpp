@@ -1718,11 +1718,18 @@ void MainWindow::showMaterial() {
     colorRow->addWidget(byMaterial);
     form->addRow(tr("Colour:"), colorRow);
 
+    auto* whole = new QCheckBox(tr("Not cut in sections (shaft, pin, key)"), &dialog);
+    whole->setToolTip(tr("In a section of an assembly drawing the part is shown whole (ISO 128-50). "
+                         "Screws and other parts with an outer thread are left whole anyway."));
+    whole->setChecked(current.wholeInSections);
+    form->addRow(whole);
+
     const double volume = m_shape.isNull() ? 0.0 : m_kernel->volume(m_shape);
-    const auto chosen = [material, color] {
+    const auto chosen = [material, color, whole] {
         ctrl3d::core::Appearance appearance;
         appearance.material = material->currentData().toString().toStdString();
         appearance.color = *color;
+        appearance.wholeInSections = whole->isChecked();
         return appearance;
     };
     const auto refresh = [=] {

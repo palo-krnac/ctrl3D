@@ -1297,5 +1297,7 @@
  "Aligned Section": "Przekrój obrócony",
  "Click a point the first leg goes through (a hole's middle snaps).": "Kliknij punkt pierwszego ramienia (przyciąga środek otworu).",
  "Click a point the second leg goes through.": "Kliknij punkt drugiego ramienia.",
- "Click the axis the line turns at (a circle's middle snaps).": "Kliknij oś, w której linia się załamuje (przyciąga środek okręgu)."
+ "Click the axis the line turns at (a circle's middle snaps).": "Kliknij oś, w której linia się załamuje (przyciąga środek okręgu).",
+ "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "W przekroju rysunku złożeniowego część jest pokazana w całości (ISO 128-50). Śruby i inne części z gwintem zewnętrznym i tak pozostają całe.",
+ "Not cut in sections (shaft, pin, key)": "Nie przecinać w przekrojach (wał, kołek, wpust)"
 }

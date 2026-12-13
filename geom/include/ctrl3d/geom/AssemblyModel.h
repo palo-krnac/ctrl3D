@@ -8,6 +8,7 @@
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/geom/Kernel.h"
+#include "ctrl3d/geom/Model.h"
 
 namespace ctrl3d::geom {
 
@@ -53,6 +54,14 @@ public:
     // side as one shape for export. Null when there is nothing to export or
     // the kernel is not exact; 'errors' receives what could not be read.
     Shape solids(const core::Document& assembly, std::vector<std::string>& errors);
+    // The same for a drawing: threads left out and noted (BuildOptions::cosmeticThreads), and the
+    // parts a section does not cut (screws, pins, shafts: ISO 128-50) kept apart. No meshes.
+    struct DrawingSolids {
+        Shape cut;                // the parts a section cuts, side by side
+        std::vector<Shape> whole; // each part it leaves whole, in its place
+        std::vector<BuildResult::ThreadMark> threads;  // placed
+    };
+    DrawingSolids drawingSolids(const core::Document& assembly, std::vector<std::string>& errors);
     // Forgets every loaded file, for a full reload.
     void clear();
     // A folder where the mesh of every part and solid file is kept between
@@ -80,6 +89,15 @@ private:
                const MeshQuality& quality, int depth, AssemblyResult& result);
 
     Shape solidsOf(const core::Document& assembly, int depth, std::vector<std::string>* errors);
+    struct DrawingPart {
+        Shape shape;
+        std::vector<BuildResult::ThreadMark> threads;
+        bool whole = false;
+        long long stamp = 0;
+    };
+    std::map<std::string, DrawingPart> m_drawingParts;
+    void collectDrawing(const core::Document& assembly, const core::Transform& parent, int depth, std::vector<Shape>& cut,
+                        DrawingSolids& out, std::vector<std::string>& errors);
     Shape shapeOf(const std::string& path, int depth);
 
     MeshQuality m_quality;  // of the last build, so an export reuses its cache

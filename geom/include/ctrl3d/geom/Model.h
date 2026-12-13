@@ -23,6 +23,23 @@ struct BuildResult {
     // dimensioned from its edges), as they are now. The build used these;
     // the caller stores them in the document so that it shows the same.
     std::map<core::FeatureId, core::Sketch> sketches;
+    // A build for a drawing (BuildOptions::cosmeticThreads): the threads it left out, to be drawn
+    // the way ISO 6410 draws them.
+    struct ThreadMark {
+        std::array<double, 3> origin{};  // where the thread starts, on its axis
+        std::array<double, 3> axis{};    // unit, the way it runs
+        double major = 0.0, minor = 0.0; // diameters: the crests of a bolt, the roots of a nut
+        double length = 0.0;             // as far as it could run; the body may end it sooner
+        bool internal = false;
+        bool through = false;            // open at both ends: seen end on from either side
+    };
+    std::vector<ThreadMark> threads;
+};
+
+struct BuildOptions {
+    // Threads are not cut: a tapped hole is the tap drill, a thread on a shank leaves it plain,
+    // and each is noted in BuildResult::threads instead. Quicker, and what a drawing shows.
+    bool cosmeticThreads = false;
 };
 
 // Name of the Extrude parameter that holds the id of its sketch feature.
@@ -247,7 +264,12 @@ public:
 
 BuildResult buildModel(Kernel& kernel, const core::Document& document,
                        core::FeatureId stopBefore = 0,
-                       BuildCache* cache = nullptr);
+                       BuildCache* cache = nullptr, const BuildOptions& options = {});
+// The threads a cosmetic build noted, each cut to how far it really runs in 'body' (the
+// material between its diameters over its length, divided by that ring's area); those that run
+// in nothing are left out.
+std::vector<BuildResult::ThreadMark> measuredThreads(Kernel& kernel, const Shape& body,
+                                                     std::vector<BuildResult::ThreadMark> marks);
 
 // The sheet of the first active base flange as a flat drawing to cut: the
 // rolled-out strip with its bend lines, or the outline of a plate with its

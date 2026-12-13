@@ -1297,5 +1297,7 @@
  "Aligned Section": "Coupe rabattue",
  "Click a point the first leg goes through (a hole's middle snaps).": "Cliquez un point de la première branche (centre de trou accroché).",
  "Click a point the second leg goes through.": "Cliquez un point de la seconde branche.",
- "Click the axis the line turns at (a circle's middle snaps).": "Cliquez l'axe où la ligne tourne (centre de cercle accroché)."
+ "Click the axis the line turns at (a circle's middle snaps).": "Cliquez l'axe où la ligne tourne (centre de cercle accroché).",
+ "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "Dans une coupe d'un dessin d'ensemble, la pièce est montrée entière (ISO 128-50). Les vis et autres pièces à filetage extérieur restent entières de toute façon.",
+ "Not cut in sections (shaft, pin, key)": "Non coupé en coupe (arbre, goupille, clavette)"
 }

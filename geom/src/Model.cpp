@@ -3378,10 +3378,72 @@ Shape cutMadeFlat(Kernel& kernel, const core::Document& document, const core::Fe
                   const Shape& body, int& lost, const core::Transform* copy = nullptr);
 Shape bentForUnfolding(Kernel& kernel, const core::Document& document, core::FeatureId before, const Shape& asBuilt);
 
+// How far each thread really runs in the body, from its start: the material between its two
+// diameters over its length, divided by the area of that ring. Threads that run in nothing go.
+std::vector<BuildResult::ThreadMark> measuredThreads(Kernel& kernel, const Shape& body,
+                                                     std::vector<BuildResult::ThreadMark> marks) {
+    std::vector<BuildResult::ThreadMark> kept;
+    if (body.isNull()) {
+        return kept;
+    }
+    const double whole = kernel.volume(body);
+    constexpr double kTurn = 2.0 * 3.14159265358979323846;
+    for (BuildResult::ThreadMark mark : marks) {
+        const double r = std::min(mark.major, mark.minor) / 2.0, R = std::max(mark.major, mark.minor) / 2.0;
+        if (R - r < 1e-6 || mark.length <= 0.0) {
+            continue;
+        }
+        // How long the ring of material runs from the start along 'axis'; -1 when unknown.
+        const auto runs = [&](const std::array<double, 3>& axis) {
+            core::SketchFrame standing;
+            standing.origin = mark.origin;
+            standing.y = axis;
+            const std::array<double, 3> other = std::abs(axis[0]) < 0.9 ? std::array<double, 3>{1, 0, 0}
+                                                                         : std::array<double, 3>{0, 1, 0};
+            std::array<double, 3> x{other[1] * axis[2] - other[2] * axis[1], other[2] * axis[0] - other[0] * axis[2],
+                                    other[0] * axis[1] - other[1] * axis[0]};
+            const double xl = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+            for (double& c : x) {
+                c /= xl;
+            }
+            standing.x = x;
+            standing.normal = {x[1] * axis[2] - x[2] * axis[1], x[2] * axis[0] - x[0] * axis[2], x[0] * axis[1] - x[1] * axis[0]};
+            core::Profile ring;
+            ring.outer.points = {{r, 0.0}, {R, 0.0}, {R, mark.length}, {r, mark.length}};
+            const Shape tube = kernel.revolve({ring}, standing, {0.0, 0.0}, {0.0, 1.0}, 0.0, kTurn);
+            const Shape rest = tube.isNull() ? Shape{} : kernel.cut(body, tube);
+            if (rest.isNull()) {
+                return -1.0;
+            }
+            return std::min(mark.length, (whole - kernel.volume(rest)) / (kTurn / 2.0 * (R * R - r * r)));
+        };
+        double length = runs(mark.axis);
+        if (mark.through) {
+            // A through hole's thread may run either way from where it was drawn.
+            const std::array<double, 3> back{-mark.axis[0], -mark.axis[1], -mark.axis[2]};
+            const double other = runs(back);
+            if (other > length) {
+                length = other;
+                mark.axis = back;
+            }
+        }
+        if (length < 0.0) {
+            kept.push_back(mark);
+        } else if (length > 0.05 * R) {
+            mark.length = length;
+            kept.push_back(mark);
+        }
+    }
+    return kept;
+}
+
 BuildResult buildModel(Kernel& kernel, const core::Document& document, core::FeatureId stopBefore,
-                       BuildCache* cache) {
+                       BuildCache* cache, const BuildOptions& options) {
     if (const auto whole = withRepeatedWalls(document)) {
-        return buildModel(kernel, *whole, stopBefore, cache);
+        return buildModel(kernel, *whole, stopBefore, cache, options);
+    }
+    if (options.cosmeticThreads) {
+        cache = nullptr;  // its steps have the threads cut
     }
     BuildState state;
     BuildResult& result = state.result;
@@ -3660,6 +3722,21 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 if (sketch.circles.empty()) {
                     fail("the sketch has no circle to mark the axis of the thread");
                 }
+                const bool inside = param(feature, kParamInternal, 0.0) != 0.0;
+                if (options.cosmeticThreads) {
+                    for (const core::SketchCircle& circle : sketch.circles) {
+                        BuildResult::ThreadMark mark;
+                        mark.origin = plane.point(circle.center);
+                        mark.axis = axis;
+                        mark.major = diameter;
+                        mark.minor = diameter - (inside ? 1.0825 : 1.2269) * pitch;
+                        mark.length = length;
+                        mark.internal = inside;
+                        mark.through = inside;
+                        result.threads.push_back(mark);
+                    }
+                    continue;
+                }
                 for (const core::SketchCircle& circle : sketch.circles) {
                     std::vector<Shape> grooves;
                     const Shape cut = threadGroove(kernel, plane.point(circle.center), axis, plane.x, diameter,
@@ -3710,6 +3787,7 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 bore.outer.points = holeSection(plain, unused);
             }
             const bool tapped = pitch > 0.0 && !bore.outer.points.empty() && kernel.isExact();
+            const bool cosmetic = tapped && options.cosmeticThreads;
             for (const core::FeatureId sketchId : placed) {
                 const core::Feature* sketchFeature = document.find(sketchId);
                 if (sketchFeature == nullptr || !sketchFeature->sketch) {
@@ -3769,7 +3847,19 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                             way = -into;
                         }
                     }
-                    if (tapped) {
+                    if (cosmetic) {
+                        const bool through = param(feature, kParamThrough, 0.0) != 0.0;
+                        BuildResult::ThreadMark mark;
+                        mark.origin = plane.point(circle.center);
+                        mark.axis = {way * plane.normal[0], way * plane.normal[1], way * plane.normal[2]};
+                        mark.major = nominal;
+                        mark.minor = nominal - 1.0825 * pitch;
+                        mark.length = through ? std::max(kernel.extent(result.shape), pitch) * 2.0
+                                              : param(feature, kParamDepth, 0.0) - 0.6 * pitch;
+                        mark.internal = true;
+                        mark.through = through;
+                        result.threads.push_back(mark);
+                    } else if (tapped) {
                         const bool through = param(feature, kParamThrough, 0.0) != 0.0;
                         const double length = through ? std::min(std::max(kernel.extent(result.shape), pitch), 400.0 * pitch)
                                                       : param(feature, kParamDepth, 0.0) - 0.6 * pitch;  // clear of the bottom
