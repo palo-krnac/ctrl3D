@@ -41,4 +41,5 @@ endif()
 
 add_library(ctrl3d::geom ALIAS ctrl3d_geom)
 target_include_directories(ctrl3d_geom PUBLIC include)
-target_link_libraries(ctrl3d_geom PUBLIC ctrl3d::core)
+find_package(Threads REQUIRED)
+target_link_libraries(ctrl3d_geom PUBLIC ctrl3d::core Threads::Threads)

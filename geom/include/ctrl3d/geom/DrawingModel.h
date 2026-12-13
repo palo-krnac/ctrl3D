@@ -209,6 +209,14 @@ public:
     DrawingBuilder(Kernel& kernel, DocumentLoader loader);
 
     SheetPicture draw(const core::Drawing& drawing, std::size_t sheet);
+    // A folder where the projections of the views stay between runs, so a drawing opens again at
+    // once while its models are as they were. Empty: none.
+    void setProjectionCache(std::string folder);
+    // How many projections came from that folder.
+    std::size_t projectionsFromCache() const { return m_fromCache; }
+    // Works out the projections the views of a sheet need side by side, one thread each (as many
+    // as the processor has), before they are drawn.
+    void prefetchProjections(const core::Drawing& drawing, std::size_t sheet);
     // How big a view's model is on the paper, around the view's middle: its half width and
     // half height (mm). Nothing when the model cannot be read.
     std::optional<std::array<double, 2>> viewHalfSize(const core::Drawing& drawing, const core::DrawingView& view);
@@ -287,6 +295,9 @@ private:
         std::map<std::string, Shape> rowShapes;  // an assembly: the first component of each parts list row, placed
         std::map<core::ComponentId, Shape> components;  // an assembly: each top-level component, placed
         std::map<std::string, std::string> properties;  // its document's own
+        // What it was made from: its files and when each was written (empty: not known), so a
+        // projection kept on disk is used only while they are as they were.
+        std::string fingerprint;
     };
     // A section: the projection of what lies behind the cutting plane and the faces the cut makes.
     struct Cut {
@@ -320,6 +331,9 @@ private:
     DocumentLoader m_loader;
     std::map<std::string, Model> m_models;
     std::map<std::string, ProjectedView> m_projections;
+    std::string m_cacheFolder;
+    std::size_t m_fromCache = 0;
+    std::string cacheFile(const Model& model, const std::string& key, double tolerance) const;
 };
 
 // The standard views of a model on a sheet that has none yet: the front view, the views from

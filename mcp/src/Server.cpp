@@ -111,7 +111,13 @@ struct Server::Impl {
     std::map<std::string, Tool> tools;
     std::vector<std::string> toolOrder;
 
-    Impl() { registerTools(); }
+    Impl() {
+        // The views' projections kept on disk where CTRL3D_PROJECTION_CACHE names a folder.
+        if (const char* folder = std::getenv("CTRL3D_PROJECTION_CACHE"); folder != nullptr && *folder != '\0') {
+            drawingBuilder.setProjectionCache(folder);
+        }
+        registerTools();
+    }
 
     void add(std::string name, std::string description, json schema,
              std::function<json(const json&)> call) {

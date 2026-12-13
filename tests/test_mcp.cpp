@@ -15,6 +15,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ctrl3d/geom/DrawingModel.h"
+#include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/mcp/Server.h"
 
@@ -2684,6 +2686,62 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
     // Every part has one now.
     CHECK(rpc(server, "tools/call", {{"name", "auto_balloons"}, {"arguments", {{"view", 1}}}}).dump().find("no part") !=
           std::string::npos);
+}
+
+TEST_CASE("the views' projections are worked out side by side and kept on disk while the models stay") {
+    const std::string folder = tempFile("ctrl3d_projection_cache");
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const std::string cache = (std::filesystem::path(folder) / "cache").string();
+    const std::string part = (std::filesystem::path(folder) / "plate.ctrl3d").string();
+    const std::string drawingFile = (std::filesystem::path(folder) / "plate.ctrl3ddrw").string();
+    const auto makePlate = [&](double width) {
+        Server server;
+        const json sketch = call(server, "add_sketch",
+                                 {{"plane", "Front"},
+                                  {"lines", json::array({json::array({0.0, 0.0, width, 0.0}), json::array({width, 0.0, width, 30.0}),
+                                                         json::array({width, 30.0, 0.0, 30.0}), json::array({0.0, 30.0, 0.0, 0.0})})},
+                                  {"circles", json::array({json::array({10.0, 10.0, 3.0})})}});
+        call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 8.0}});
+        call(server, "save_document", {{"path", part}});
+        return call(server, "get_model", {})["exactKernel"].get<bool>();
+    };
+    if (!makePlate(40.0)) {
+        std::filesystem::remove_all(folder);
+        return;
+    }
+    {
+        Server server;
+        call(server, "new_drawing", {{"model", part}});
+        call(server, "save_document", {{"path", drawingFile}});
+    }
+    ctrl3d::core::Document opened;
+    std::string error;
+    REQUIRE(ctrl3d::io::load(drawingFile, opened, error));
+    const auto loader = [](const std::string& path, ctrl3d::core::Document& out, std::string& why) {
+        return ctrl3d::io::load(path, out, why);
+    };
+    auto kernel = ctrl3d::geom::createKernel();
+    const auto draw = [&](std::size_t& fromCache) {
+        ctrl3d::geom::DrawingBuilder builder(*kernel, loader);
+        builder.setProjectionCache(cache);
+        const ctrl3d::geom::SheetPicture picture = builder.draw(opened.drawing(), 0);
+        fromCache = builder.projectionsFromCache();
+        return picture.items.size();
+    };
+    std::size_t first = 0, second = 0, third = 0;
+    const std::size_t items = draw(first);
+    CHECK(first == 0);
+    CHECK(draw(second) == items);  // the same picture, from what was kept
+    CHECK(second >= 3);
+    // The part changed: worked out anew.
+    makePlate(60.0);
+    draw(third);
+    CHECK(third == 0);
+    // Without a cache, alike.
+    ctrl3d::geom::DrawingBuilder plain(*kernel, loader);
+    CHECK(plain.draw(opened.drawing(), 0).items.size() == items);
+    std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("an assembly's other position is drawn over its view in double chain lines") {

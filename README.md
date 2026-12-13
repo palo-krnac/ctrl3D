@@ -258,6 +258,8 @@ Kóty idú podľa normy listu: ISO, DIN, STN a JIS píšu hodnotu nad kótovaciu
 
 **Veľké zostavy, závity a nerezané diely.** List sa drží ako obrázok: približovanie a posúvanie je okamžité a po zastavení sa list prekreslí ostro; kreslí sa len to, čo je v okne. Pre výkresy sa závity nemodelujú (diery a drieky sú hladké), čo výkres zostavy so skrutkami mnohonásobne zrýchli. Závity sa kreslia podľa ISO 6410: zboku tenké čiary na päte závitu skrutky a hrubá čiara konca závitu, v reze závitovej diery tenké čiary na vrcholoch, pri pohľade v osi tri štvrtiny tenkej kružnice. V reze zostavy sa skrutky, matice, podložky, kolíky a perá nerežú (ISO 128-50); vlastný diel (hriadeľ) sa dá označiť v okne materiálu „Nerezať v rezoch“.
 
+**Rýchle výkresy veľkých zostáv**: premietania pohľadov sa počítajú naraz vo viacerých vláknach (každý pohľad vo svojom) a ukladajú sa na disk – výkres sa znova otvorí hneď, kým sa model a žiadny súbor pod ním nezmenil (zostava 225 dielov, 4 pohľady: prvé otvorenie 2,8 s → 1,5 s na dvoch jadrách, ďalšie 0,07 s). Pre MCP/CLI cache zapne premenná `CTRL3D_PROJECTION_CACHE`.
+
 **Iná poloha zostavy** (pohľad › Polohy…): pohľad zostavy ukáže zvolenú pózu jej kĺbov a súčiastky, ktoré sa hýbu, dokreslí v iných pózach čiarou s dvoma bodkami (ISO 128-2) – napr. páka zatvorená a otvorená v jednom pohľade; premietnuté pohľady ich ukážu tiež.
 
 **Kontrola výkresu po zmene modelu** (Výkres › Kontrola výkresu…): kóty si pamätajú, na čom ležia ich body (roh, hrana, stred kružnice). Keď sa model zmení a kóta stratí svoju hranu, na obrazovke je oranžová a v kontrole sa ukáže jej hodnota teraz a po vrátení – jedným klikom sa vráti na najbližšie rohy a kružnice (hodnota sa prepočíta) alebo sa odstráni.

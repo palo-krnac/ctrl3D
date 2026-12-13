@@ -14,6 +14,8 @@
 #include <QComboBox>
 #include <QDate>
 #include <QDialog>
+#include <QDir>
+#include <QStandardPaths>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -1349,6 +1351,11 @@ void MainWindow::refreshDrawingBuilder() {
         *m_kernel, [](const std::string& path, Document& out, std::string& error) {
             return ctrl3d::io::load(path, out, error);
         });
+    // The views' projections stay on disk: a drawing of a big assembly opens again at once.
+    const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (!cache.isEmpty()) {
+        m_drawingBuilder->setProjectionCache(QDir(cache).filePath(QStringLiteral("projections")).toStdString());
+    }
 }
 
 namespace {
