@@ -313,6 +313,8 @@ public:
         // Edges the cut made where it split the body (an aligned section's two halves), flat as
         // the section sees them: not drawn.
         std::vector<std::vector<std::array<double, 2>>> seams;
+        // A broken-out cut's: how far along the eye its bottom lies.
+        double level = 0.0;
     };
     virtual std::optional<SectionCut> sectionCut(const Shape& /*shape*/, const std::array<double, 3>& /*point*/,
                                                  const std::array<double, 3>& /*eye*/,
