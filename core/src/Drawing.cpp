@@ -1204,6 +1204,10 @@ std::optional<std::array<std::string, 2>> dimensionStack(const Annotation& annot
     return std::array<std::string, 2>{formatDeviation((*deviations)[0], standard), formatDeviation((*deviations)[1], standard)};
 }
 
+std::vector<PartsColumn> defaultPartsColumns() {
+    return {{"item", "", 14.0}, {"quantity", "", 14.0}, {"name", "", 70.0}, {"file", "", 47.0}, {"material", "", 0.0}};
+}
+
 bool linksProperties(const std::string& text) {
     return text.find("$PRP:\"") != std::string::npos;
 }
