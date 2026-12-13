@@ -670,11 +670,13 @@ long long fileStamp(const std::string& path) {
 }  // namespace
 
 void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core::Transform& parent, int depth,
-                                     std::vector<Shape>& cut, DrawingSolids& out, std::vector<std::string>& errors) {
+                                     std::vector<Shape>& cut, DrawingSolids& out, std::vector<std::string>& errors,
+                                     core::ComponentId top, std::map<core::ComponentId, std::vector<Shape>>* pieces) {
     for (const core::Component& component : assembly.components()) {
         if (component.hidden) {
             continue;
         }
+        const core::ComponentId owner = depth == 0 ? component.id : top;
         const core::Transform placement = parent * component.placement;
         const core::ComponentKind kind = core::componentKind(component.path);
         if (kind == core::ComponentKind::Assembly) {
@@ -684,7 +686,7 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
                 errors.push_back(component.name + ": " + (error.empty() ? std::string("could not be read") : error));
                 continue;
             }
-            collectDrawing(nested, placement, depth + 1, cut, out, errors);
+            collectDrawing(nested, placement, depth + 1, cut, out, errors, owner, pieces);
             continue;
         }
         DrawingPart& part = m_drawingParts[component.path];
@@ -724,6 +726,9 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
         } else {
             cut.push_back(moved);
         }
+        if (pieces != nullptr) {
+            (*pieces)[owner].push_back(moved);
+        }
         const std::array<double, 3> zero = placement.apply({0.0, 0.0, 0.0});
         for (BuildResult::ThreadMark mark : part.threads) {
             const std::array<double, 3> tip = placement.apply(mark.axis);
@@ -737,7 +742,11 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
 AssemblyBuilder::DrawingSolids AssemblyBuilder::drawingSolids(const core::Document& assembly, std::vector<std::string>& errors) {
     DrawingSolids out;
     std::vector<Shape> cut;
-    collectDrawing(assembly, core::Transform{}, 0, cut, out, errors);
+    std::map<core::ComponentId, std::vector<Shape>> pieces;
+    collectDrawing(assembly, core::Transform{}, 0, cut, out, errors, 0, &pieces);
+    for (auto& [id, shapes] : pieces) {
+        out.components[id] = shapes.size() == 1 ? shapes.front() : m_kernel.compound(shapes);
+    }
     if (!cut.empty()) {
         out.cut = m_kernel.compound(cut);
     }

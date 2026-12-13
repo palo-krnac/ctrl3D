@@ -618,7 +618,41 @@ void MainWindow::buildDrawingTab() {
     m_drawingDatumAction = makeAction("drawing-datum", "datum-feature", tr("Datum Feature"),
                                       tr("A datum's letter in a square on a triangle on the feature (ISO 5459)"));
     m_drawingDatumAction->setCheckable(true);
+    QAction* autoBalloons = makeAction("drawing-auto-balloons", "auto-balloons", tr("Auto Balloons"),
+                                       tr("A balloon on every part of the chosen assembly view that has none yet, "
+                                          "in rows and columns round the view"));
+    connect(autoBalloons, &QAction::triggered, this, [this] {
+        if (!isDrawing()) {
+            return;
+        }
+        Drawing drawing = m_document.drawing();
+        const std::size_t sheet = static_cast<std::size_t>(m_sheet);
+        if (sheet >= drawing.sheets.size()) {
+            return;
+        }
+        // The chosen view, else the first on the sheet that shows an assembly.
+        ViewId view = drawing.sheetOf(m_drawingView) == sheet ? m_drawingView : 0;
+        if (view == 0) {
+            for (const DrawingView& each : drawing.sheets[sheet].views) {
+                if (drawing.viewSource(each).ends_with(".ctrl3dasm")) {
+                    view = each.id;
+                    break;
+                }
+            }
+        }
+        const auto balloons = view != 0 ? m_drawingBuilder->autoBalloons(drawing, view) : std::vector<ctrl3d::core::Annotation>{};
+        if (balloons.empty()) {
+            statusBar()->showMessage(tr("Choose a view of an assembly: every part in it has a balloon already, or it shows none."), 6000);
+            return;
+        }
+        for (ctrl3d::core::Annotation balloon : balloons) {
+            balloon.id = drawing.nextAnnotationId++;
+            drawing.sheets[sheet].annotations.push_back(balloon);
+        }
+        commitDrawing(std::move(drawing), tr("Auto balloons"));
+    });
     group(m_drawingNoteAction, {m_drawingSurfaceAction, m_drawingGeometricAction, m_drawingDatumAction, m_drawingBalloonAction,
+                                autoBalloons,
                                 m_drawingHoleTableAction});
     QAction* parts = makeAction("drawing-parts-list", "parts-list", tr("Parts List"),
                                 tr("Shows or hides the parts list of the sheet over its title block: the parts of the "
@@ -711,7 +745,7 @@ void MainWindow::buildDrawingTab() {
         button->setPopupMode(QToolButton::MenuButtonPopup);
     }
     bar->addAction(print);
-    m_drawingActions = {standard, arrange, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
+    m_drawingActions = {standard, arrange, autoBalloons, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
                         m_drawingDatumAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,

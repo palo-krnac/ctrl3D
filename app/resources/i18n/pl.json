@@ -1302,5 +1302,9 @@
  "Not cut in sections (shaft, pin, key)": "Nie przecinać w przekrojach (wał, kołek, wpust)",
  "Arrange Views": "Rozmieść widoki",
  "Arrange views": "Rozmieszczenie widoków",
- "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Rozmieszcza widoki arkusza na nowo wokół tabliczki, w największej znormalizowanej skali, w której wszystkie się mieszczą"
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Rozmieszcza widoki arkusza na nowo wokół tabliczki, w największej znormalizowanej skali, w której wszystkie się mieszczą",
+ "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Numer pozycji na każdej części wybranego widoku złożenia, która go jeszcze nie ma, w rzędach i kolumnach wokół widoku",
+ "Auto Balloons": "Automatyczne pozycje",
+ "Auto balloons": "Automatyczne pozycje",
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Wybierz widok złożenia: każda część ma już pozycję albo nie pokazuje żadnej."
 }

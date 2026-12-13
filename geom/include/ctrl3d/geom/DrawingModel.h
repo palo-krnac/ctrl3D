@@ -162,6 +162,10 @@ public:
     const ProjectedView* viewProjection(const core::Drawing& drawing, const core::DrawingView& view);
     // The parts of a model, for its parts list.
     std::vector<PartsRow> partsList(const std::string& source);
+    // Balloons for every part of an assembly's view that has none there yet: each leader on an
+    // edge of its part that the view shows, the balloons in rows and columns round the view in
+    // the order of their leaders so that these do not cross. Empty for a part's view.
+    std::vector<core::Annotation> autoBalloons(const core::Drawing& drawing, core::ViewId view);
 
 private:
     struct Model {
@@ -179,6 +183,7 @@ private:
         // its place; 'shape' has the others.
         std::vector<Shape> whole;
         Shape cutShape;  // an assembly's parts a section cuts (with 'whole': all of 'shape')
+        std::map<std::string, Shape> rowShapes;  // an assembly: the first component of each parts list row, placed
     };
     // A section: the projection of what lies behind the cutting plane and the faces the cut makes.
     struct Cut {

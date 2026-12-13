@@ -60,6 +60,9 @@ public:
         Shape cut;                // the parts a section cuts, side by side
         std::vector<Shape> whole; // each part it leaves whole, in its place
         std::vector<BuildResult::ThreadMark> threads;  // placed
+        // Each top-level component's solids in its place (a sub-assembly's together), for
+        // pointing at it.
+        std::map<core::ComponentId, Shape> components;
     };
     DrawingSolids drawingSolids(const core::Document& assembly, std::vector<std::string>& errors);
     // Forgets every loaded file, for a full reload.
@@ -97,7 +100,8 @@ private:
     };
     std::map<std::string, DrawingPart> m_drawingParts;
     void collectDrawing(const core::Document& assembly, const core::Transform& parent, int depth, std::vector<Shape>& cut,
-                        DrawingSolids& out, std::vector<std::string>& errors);
+                        DrawingSolids& out, std::vector<std::string>& errors, core::ComponentId top = 0,
+                        std::map<core::ComponentId, std::vector<Shape>>* pieces = nullptr);
     Shape shapeOf(const std::string& path, int depth);
 
     MeshQuality m_quality;  // of the last build, so an export reuses its cache

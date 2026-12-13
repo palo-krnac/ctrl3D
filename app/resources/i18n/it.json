@@ -1302,5 +1302,9 @@
  "Not cut in sections (shaft, pin, key)": "Non sezionato (albero, spina, linguetta)",
  "Arrange Views": "Disponi viste",
  "Arrange views": "Disposizione viste",
- "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Ridispone le viste del foglio attorno al cartiglio, alla scala normalizzata più grande in cui stanno tutte"
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Ridispone le viste del foglio attorno al cartiglio, alla scala normalizzata più grande in cui stanno tutte",
+ "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Un riferimento su ogni pezzo della vista d'assieme scelta che non lo ha ancora, in righe e colonne attorno alla vista",
+ "Auto Balloons": "Riferimenti automatici",
+ "Auto balloons": "Riferimenti automatici",
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Scegliere una vista d'assieme: ogni pezzo ha già un riferimento, oppure non ne mostra nessuno."
 }

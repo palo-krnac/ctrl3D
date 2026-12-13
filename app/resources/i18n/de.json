@@ -1302,5 +1302,9 @@
  "Not cut in sections (shaft, pin, key)": "In Schnitten nicht schneiden (Welle, Stift, Passfeder)",
  "Arrange Views": "Ansichten anordnen",
  "Arrange views": "Ansichten anordnen",
- "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Ordnet die Ansichten des Blatts neu um das Schriftfeld an, im größten Normmaßstab, in dem alle passen"
+ "Lays the sheet's views out anew beside the title block, at the largest standard scale at which all fit": "Ordnet die Ansichten des Blatts neu um das Schriftfeld an, im größten Normmaßstab, in dem alle passen",
+ "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Eine Positionsnummer an jedes Teil der gewählten Baugruppenansicht, das noch keine hat, in Reihen und Spalten um die Ansicht",
+ "Auto Balloons": "Automatische Positionsnummern",
+ "Auto balloons": "Automatische Positionsnummern",
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Eine Baugruppenansicht wählen: Jedes Teil darin hat schon eine Positionsnummer, oder sie zeigt keines."
 }
