@@ -1578,5 +1578,10 @@
  "The parts of sub-assemblies instead (numbered anew)": "Stattdessen die Teile der Unterbaugruppen (neu nummeriert)",
  "To the left": "Nach links",
  "To the right": "Nach rechts",
- "e.g. 5, 6": "z. B. 5, 6"
+ "e.g. 5, 6": "z. B. 5, 6",
+ "%1 dimensions of the model added; drag them where they read best.": "%1 Maße aus dem Modell hinzugefügt; zieh sie dorthin, wo sie sich am besten lesen.",
+ "Model Dimensions": "Modellmaße",
+ "Model dimensions": "Modellmaße",
+ "No dimensions of the model to bring in: the view shows an assembly, no sketch square on, or has them already.": "Keine Modellmaße zu übernehmen: die Ansicht zeigt eine Baugruppe, keine Skizze liegt senkrecht zum Blick, oder sie hat sie schon.",
+ "The dimensions the part was modelled with, in the chosen view: those of the sketches seen square on and the depths of extrusions seen from the side": "Die Maße, mit denen das Teil modelliert wurde, in der gewählten Ansicht: die der senkrecht gesehenen Skizzen und die Tiefen der von der Seite gesehenen Extrusionen"
 }

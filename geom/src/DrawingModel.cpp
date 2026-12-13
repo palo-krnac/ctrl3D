@@ -921,6 +921,257 @@ std::optional<core::Annotation> DrawingBuilder::holeCalloutNote(const core::Draw
     return note;
 }
 
+std::vector<core::Annotation> DrawingBuilder::modelDimensions(const core::Drawing& drawing, core::ViewId viewId) {
+    std::vector<core::Annotation> made;
+    const core::DrawingView* view = drawing.findView(viewId);
+    const auto sheetIndex = drawing.sheetOf(viewId);
+    if (view == nullptr || !sheetIndex || view->kind == core::ViewKind::Flat || view->kind == core::ViewKind::Detail) {
+        return made;
+    }
+    const Model& found = model(drawing.modelKey(*view));
+    if (!found.part) {
+        return made;
+    }
+    const core::Document& part = *found.part;
+    const core::ViewOrientation looks = drawing.viewOrientation(*view);
+    const core::Vec3d up = looks.up();
+    const auto dot3 = [](const std::array<double, 3>& a, const std::array<double, 3>& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto flat = [&](const std::array<double, 3>& p) { return core::Point2{dot3(p, looks.right), dot3(p, up)}; };
+    const core::Sheet& sheet = drawing.sheets[*sheetIndex];
+    // Already there: a dimension of the same kind between the same points.
+    const auto known = [&](const core::Annotation& a) {
+        const auto same = [](const core::Point2& p, const core::Point2& q) { return std::hypot(p.x - q.x, p.y - q.y) < 1e-4; };
+        const auto alike = [&](const core::Annotation& b) {
+            if (b.view != a.view || b.kind != a.kind) {
+                return false;
+            }
+            if (a.kind == core::AnnotationKind::Radius || a.kind == core::AnnotationKind::Diameter) {
+                return same(a.centre, b.centre) && std::abs(a.radius - b.radius) < 1e-4;
+            }
+            if (a.points.size() != b.points.size() || a.points.size() < 2) {
+                return false;
+            }
+            return (same(a.points[0], b.points[0]) && same(a.points[1], b.points[1])) ||
+                   (a.points.size() == 2 && same(a.points[0], b.points[1]) && same(a.points[1], b.points[0]));
+        };
+        return std::any_of(sheet.annotations.begin(), sheet.annotations.end(), alike) || std::any_of(made.begin(), made.end(), alike);
+    };
+    const auto add = [&](core::Annotation a) {
+        a.view = viewId;
+        if (!known(a)) {
+            made.push_back(std::move(a));
+        }
+    };
+    // A linear dimension between two view points: level or plumb when the sketch's own axis is.
+    const auto linear = [&](core::Point2 p, core::Point2 q, core::Point2 place, std::optional<core::Vec3d> along) {
+        core::Annotation a;
+        a.points = {p, q};
+        a.place = place;
+        a.kind = core::AnnotationKind::Aligned;
+        const double dx = q.x - p.x, dy = q.y - p.y;
+        if (along) {
+            const double ax = dot3(*along, looks.right), ay = dot3(*along, up);
+            if (std::abs(ay) < 1e-6) a.kind = core::AnnotationKind::Horizontal;
+            else if (std::abs(ax) < 1e-6) a.kind = core::AnnotationKind::Vertical;
+        } else if (std::abs(dy) < 1e-6) {
+            a.kind = core::AnnotationKind::Horizontal;
+        } else if (std::abs(dx) < 1e-6) {
+            a.kind = core::AnnotationKind::Vertical;
+        }
+        if (std::hypot(dx, dy) < 1e-6 && a.kind == core::AnnotationKind::Aligned) {
+            return;
+        }
+        if ((a.kind == core::AnnotationKind::Horizontal && std::abs(dx) < 1e-6) || (a.kind == core::AnnotationKind::Vertical && std::abs(dy) < 1e-6)) {
+            return;  // nothing to see along that way
+        }
+        add(a);
+    };
+    for (const core::Feature& feature : part.features()) {
+        if (feature.suppressed || !feature.sketch || !part.isActive(feature.id)) {
+            continue;
+        }
+        const core::Sketch& sketch = *feature.sketch;
+        const core::SketchFrame frame = core::frameOf(sketch);
+        if (std::abs(dot3(frame.normal, looks.eye)) < 1.0 - 1e-6) {
+            continue;  // not seen square on
+        }
+        const auto at = [&](const core::Point2& p) { return flat(frame.point(p)); };
+        const auto point = [&](const core::PointRef& ref) -> std::optional<core::Point2> {
+            const auto index = static_cast<std::size_t>(ref.index);
+            switch (ref.kind) {
+                case core::PointKind::Origin: return core::Point2{0.0, 0.0};
+                case core::PointKind::Fixed: return ref.at;
+                case core::PointKind::LineStart: if (index < sketch.lines.size()) return sketch.lines[index].a; break;
+                case core::PointKind::LineEnd: if (index < sketch.lines.size()) return sketch.lines[index].b; break;
+                case core::PointKind::CircleCenter: if (index < sketch.circles.size()) return sketch.circles[index].center; break;
+                case core::PointKind::ArcStart: if (index < sketch.arcs.size()) return sketch.arcs[index].a; break;
+                case core::PointKind::ArcEnd: if (index < sketch.arcs.size()) return sketch.arcs[index].b; break;
+                case core::PointKind::ArcCenter: if (index < sketch.arcs.size()) return sketch.arcs[index].center; break;
+            }
+            return std::nullopt;
+        };
+        const core::Vec3d alongX = frame.x, alongY = frame.y;
+        for (const core::SketchConstraint& c : sketch.constraints) {
+            if (!c.isDimension() || c.driven) {
+                continue;
+            }
+            const core::Point2 place = at(c.label);
+            const auto e = static_cast<std::size_t>(c.entity);
+            switch (c.type) {
+                case core::ConstraintType::Length:
+                    if (e < sketch.lines.size() && !sketch.lines[e].construction) {
+                        linear(at(sketch.lines[e].a), at(sketch.lines[e].b), place, std::nullopt);
+                    }
+                    break;
+                case core::ConstraintType::DistanceX:
+                case core::ConstraintType::DistanceY:
+                case core::ConstraintType::Distance: {
+                    const auto a = point(c.a), b = point(c.b);
+                    if (a && b) {
+                        linear(at(*a), at(*b), place,
+                               c.type == core::ConstraintType::DistanceX   ? std::optional<core::Vec3d>(alongX)
+                               : c.type == core::ConstraintType::DistanceY ? std::optional<core::Vec3d>(alongY)
+                                                                            : std::nullopt);
+                    }
+                    break;
+                }
+                case core::ConstraintType::LineDistance:
+                case core::ConstraintType::EdgeDistance: {
+                    const auto a = point(c.a);
+                    core::Point2 from, way;
+                    if (c.type == core::ConstraintType::LineDistance) {
+                        if (e >= sketch.lines.size()) break;
+                        from = sketch.lines[e].a;
+                        way = {sketch.lines[e].b.x - from.x, sketch.lines[e].b.y - from.y};
+                    } else {
+                        const auto b = point(c.b);
+                        if (!b) break;
+                        from = *b;
+                        way = c.axis;
+                    }
+                    const double ll = way.x * way.x + way.y * way.y;
+                    if (!a || ll < 1e-18) break;
+                    const double t = ((a->x - from.x) * way.x + (a->y - from.y) * way.y) / ll;
+                    const core::Point2 foot{from.x + way.x * t, from.y + way.y * t};
+                    linear(at(*a), at(foot), place, std::nullopt);
+                    break;
+                }
+                case core::ConstraintType::Diameter:
+                case core::ConstraintType::Radius: {
+                    core::Annotation a;
+                    if (c.type == core::ConstraintType::Diameter && e < sketch.circles.size()) {
+                        a.kind = core::AnnotationKind::Diameter;
+                        a.centre = at(sketch.circles[e].center);
+                        a.radius = sketch.circles[e].radius;
+                    } else if (c.type == core::ConstraintType::Radius && e < sketch.arcs.size()) {
+                        const core::SketchArc& arc = sketch.arcs[e];
+                        a.kind = core::AnnotationKind::Radius;
+                        a.centre = at(arc.center);
+                        a.radius = std::hypot(arc.a.x - arc.center.x, arc.a.y - arc.center.y);
+                    } else {
+                        break;
+                    }
+                    a.place = place;
+                    if (std::hypot(place.x - a.centre.x, place.y - a.centre.y) < 1e-6) {
+                        a.place = {a.centre.x + a.radius * 1.5, a.centre.y + a.radius * 1.5};
+                    }
+                    add(a);
+                    break;
+                }
+                case core::ConstraintType::Angle: {
+                    const auto e2 = static_cast<std::size_t>(c.entity2);
+                    if (e >= sketch.lines.size() || e2 >= sketch.lines.size()) break;
+                    core::SketchLine first = sketch.lines[e], second = sketch.lines[e2];
+                    if (c.sector & 1) std::swap(first.a, first.b);
+                    if (c.sector & 2) std::swap(second.a, second.b);
+                    core::Annotation a;
+                    a.kind = core::AnnotationKind::Angle;
+                    a.points = {at(first.a), at(first.b), at(second.a), at(second.b)};
+                    a.place = place;
+                    if (core::measuredValue(a)) {
+                        add(a);
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+    // The depths of extrusions and cuts, seen from the side: from the sketch's plane to the far
+    // one, beside the profile.
+    for (const core::Feature& feature : part.features()) {
+        if (feature.suppressed || !part.isActive(feature.id) ||
+            (feature.type != core::FeatureType::Extrude && feature.type != core::FeatureType::Cut)) {
+            continue;
+        }
+        const auto param = [&](const char* name, double fallback) {
+            const auto it = feature.params.find(name);
+            return it == feature.params.end() ? fallback : it->second;
+        };
+        const double depth = param(kParamDepth, 0.0);
+        if (!(depth > 0.0) || param(kParamThrough, 0.0) != 0.0) {
+            continue;
+        }
+        std::vector<core::FeatureId> sketches = feature.sketches;
+        if (sketches.empty()) {
+            sketches.push_back(static_cast<core::FeatureId>(param(kParamSketch, 0.0)));
+        }
+        const core::Feature* sketchFeature = sketches.empty() ? nullptr : part.find(sketches.front());
+        if (sketchFeature == nullptr || !sketchFeature->sketch) {
+            continue;
+        }
+        const core::SketchFrame frame = core::frameOf(*sketchFeature->sketch);
+        if (std::abs(dot3(frame.normal, looks.eye)) > 1e-6) {
+            continue;  // not seen from the side
+        }
+        // How the profile spreads across the view, square to the depth.
+        double sign = param(kParamFlip, 0.0) != 0.0 ? -1.0 : 1.0;
+        if (sketchFeature->sketch->flipped) {
+            sign = -sign;
+        }
+        if (feature.type == core::FeatureType::Cut) {
+            sign = -sign;
+        }
+        const bool symmetric = param(kParamSymmetric, 0.0) != 0.0;
+        const double start = symmetric ? -depth / 2.0 : 0.0, end = symmetric ? depth / 2.0 : depth * sign;
+        std::vector<core::Point2> profile;
+        for (const auto& line : sketchFeature->sketch->lines) {
+            if (!line.construction) {
+                profile.push_back(line.a);
+                profile.push_back(line.b);
+            }
+        }
+        for (const auto& circle : sketchFeature->sketch->circles) {
+            profile.push_back({circle.center.x - circle.radius, circle.center.y - circle.radius});
+            profile.push_back({circle.center.x + circle.radius, circle.center.y + circle.radius});
+        }
+        if (profile.empty()) {
+            continue;
+        }
+        // The point of the profile furthest out across the view, on the 'side' of positive across.
+        const auto at = [&](const core::Point2& p) { return flat(frame.point(p)); };
+        const core::Vec3d n = frame.normal;
+        const core::Point2 nv{dot3(n, looks.right), dot3(n, up)};
+        const core::Point2 across{-nv.y, nv.x};
+        core::Point2 best = at(profile.front());
+        double far = -1e300;
+        for (const core::Point2& p : profile) {
+            const core::Point2 v = at(p);
+            const double out = v.x * across.x + v.y * across.y;
+            if (out > far) {
+                far = out;
+                best = v;
+            }
+        }
+        const core::Point2 a{best.x + nv.x * start, best.y + nv.y * start}, b{best.x + nv.x * end, best.y + nv.y * end};
+        const double off = 10.0 / std::max(drawing.viewScale(*view), 1e-6);
+        const core::Point2 place{(a.x + b.x) / 2.0 + across.x * off, (a.y + b.y) / 2.0 + across.y * off};
+        linear(a, b, place, n);
+    }
+    return made;
+}
+
 std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& drawing, core::ViewId viewId) {
     std::vector<core::Annotation> made;
     const core::DrawingView* view = drawing.findView(viewId);
