@@ -3945,6 +3945,35 @@ struct Server::Impl {
                     answer["added"] = added;
                     return answer;
                 });
+            add("auto_ordinate",
+                "Ordinate dimensions for a whole view: from its lower left corner the middles of its holes and its far "
+                "edge, along x under the view and along y left of it (values too close moved apart). Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}}}, {"view"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const core::DrawingView* view = drawing.findView(viewId);
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ProjectedView* seen = drawingBuilder.viewProjection(drawing, *view);
+                    if (seen == nullptr) {
+                        throw ToolError("the view shows nothing");
+                    }
+                    const auto sheet = *drawing.sheetOf(viewId);
+                    const auto made = geom::autoOrdinates(*seen, viewFrame(drawing, viewId), viewId, drawing.sheets[sheet].annotations);
+                    if (made.empty()) {
+                        throw ToolError("the view has ordinate dimensions already, or nothing to dimension");
+                    }
+                    json added = json::array();
+                    for (core::Annotation annotation : made) {
+                        annotation.id = drawing.nextAnnotationId++;
+                        added.push_back(annotation.id);
+                        drawing.sheets[sheet].annotations.push_back(annotation);
+                    }
+                    json answer = commitDrawing(std::move(drawing), "Auto ordinate");
+                    answer["added"] = added;
+                    return answer;
+                });
             add("auto_dimension",
                 "Dimensions a view by itself: its overall width and height and the diameter of each different hole "
                 "(\"4× ⌀10\" for four alike). Undoable.",

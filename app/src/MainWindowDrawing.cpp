@@ -593,7 +593,11 @@ void MainWindow::buildDrawingTab() {
     m_drawingOrdinateAction = makeAction("drawing-ordinate-dimension", "ordinate-dimension", tr("Ordinate Dimension"),
                                          tr("How far each point clicked lies from the first, written at the end of a line to it"));
     m_drawingOrdinateAction->setCheckable(true);
-    group(m_drawingDimensionAction, {m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction});
+    QAction* autoOrdinate = makeAction("drawing-auto-ordinate", "ordinate-dimension", tr("Auto Ordinate"),
+                                       tr("Ordinate dimensions for the chosen view: its holes and far edges from its lower "
+                                          "left corner"));
+    connect(autoOrdinate, &QAction::triggered, this, [this] { autoDimension(true); });
+    group(m_drawingDimensionAction, {m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction, autoOrdinate});
     QAction* automatic = makeAction("drawing-auto-dimension", "auto-dimension", tr("Auto Dimension"),
                                     tr("The overall width and height of the chosen view and the diameter of each kind "
                                        "of hole in it"));
@@ -745,7 +749,7 @@ void MainWindow::buildDrawingTab() {
         button->setPopupMode(QToolButton::MenuButtonPopup);
     }
     bar->addAction(print);
-    m_drawingActions = {standard, arrange, autoBalloons, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
+    m_drawingActions = {standard, arrange, autoBalloons, autoOrdinate, model, projected, m_drawingSectionAction, m_drawingOffsetSectionAction,
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
                         m_drawingDatumAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
@@ -1704,7 +1708,7 @@ void MainWindow::drawingProperties() {
     }
 }
 
-void MainWindow::autoDimension() {
+void MainWindow::autoDimension(bool ordinate) {
     if (!isDrawing()) {
         return;
     }
@@ -1724,7 +1728,9 @@ void MainWindow::autoDimension() {
     }
     const std::size_t sheet = *drawing.sheetOf(id);
     int added = 0;
-    for (ctrl3d::core::Annotation annotation : ctrl3d::geom::autoDimensions(*seen, frame->second, id, drawing.sheets[*drawing.sheetOf(id)].annotations)) {
+    const auto& existing = drawing.sheets[*drawing.sheetOf(id)].annotations;
+    for (ctrl3d::core::Annotation annotation : ordinate ? ctrl3d::geom::autoOrdinates(*seen, frame->second, id, existing)
+                                                        : ctrl3d::geom::autoDimensions(*seen, frame->second, id, existing)) {
         annotation.id = drawing.nextAnnotationId++;
         drawing.sheets[sheet].annotations.push_back(annotation);
         ++added;
@@ -1733,7 +1739,7 @@ void MainWindow::autoDimension() {
         statusBar()->showMessage(tr("Nothing to dimension in the view."), 4000);
         return;
     }
-    commitDrawing(std::move(drawing), tr("Auto dimension"));
+    commitDrawing(std::move(drawing), ordinate ? tr("Ordinate dimensions") : tr("Auto dimension"));
     statusBar()->showMessage(tr("%1 dimensions added; drag them where they read best.").arg(added), 6000);
 }
 
