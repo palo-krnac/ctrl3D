@@ -479,6 +479,38 @@ TEST_CASE("Surface symbols, balloons and the parts list are kept and drawn") {
     CHECK(picture.annotations.count(balloon.id) == 1);
 }
 
+TEST_CASE("Geometric tolerances and datums are written and named") {
+    Annotation position;
+    position.kind = AnnotationKind::Geometric;
+    position.characteristic = GeometricCharacteristic::Position;
+    position.upper = 0.1;
+    position.zoneDiameter = true;
+    position.modifier = "M";
+    position.datums = {"A", "B"};
+    CHECK(dimensionText(position, DrawingStandard::ISO) == "\u2316 | \u23000,1 \u24C2 | A | B");
+    CHECK(dimensionText(position, DrawingStandard::ASME) == "\u2316 | \u23000.1 \u24C2 | A | B");
+    CHECK_FALSE(measuredValue(position));
+    CHECK_FALSE(takesDatums(GeometricCharacteristic::Flatness));
+    CHECK(takesDatums(GeometricCharacteristic::TotalRunout));
+    for (const char* name : {"straightness", "flatness", "circularity", "cylindricity", "line_profile", "surface_profile",
+                             "parallelism", "perpendicularity", "angularity", "position", "concentricity", "symmetry",
+                             "circular_runout", "total_runout"}) {
+        const auto characteristic = geometricCharacteristicFrom(name);
+        REQUIRE(characteristic);
+        CHECK(std::string(toString(*characteristic)) == name);
+    }
+    // Datum letters: the first free one, past I, O and Q.
+    Sheet sheet;
+    CHECK(nextDatumLetter(sheet) == "A");
+    for (const char* letter : {"A", "B", "C", "D", "E", "F", "G", "H"}) {
+        Annotation datum;
+        datum.kind = AnnotationKind::Datum;
+        datum.text = letter;
+        sheet.annotations.push_back(datum);
+    }
+    CHECK(nextDatumLetter(sheet) == "J");
+}
+
 TEST_CASE("Baseline, chain and ordinate dimensions measure from where they should") {
     const std::vector<Point2> points{{0.0, 0.0}, {30.0, 5.0}, {10.0, 2.0}, {50.0, 0.0}};
     // Baseline: from the first point, the nearest first, each line further out.

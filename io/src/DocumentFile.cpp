@@ -74,6 +74,9 @@ json drawingJson(const core::Drawing& drawing) {
                 if (view.half) {
                     item["half"] = true;
                 }
+                if (view.aligned) {
+                    item["aligned"] = true;
+                }
             }
             if (view.kind == core::ViewKind::Detail) {
                 item["detail"] = {{"centre", json::array({view.detailCentre.x, view.detailCentre.y})}, {"radius", view.detailRadius}};
@@ -115,6 +118,12 @@ json drawingJson(const core::Drawing& drawing) {
             }
             if (annotation.decimals >= 0) item["decimals"] = annotation.decimals;
             if (annotation.kind == core::AnnotationKind::Surface) item["process"] = static_cast<int>(annotation.process);
+            if (annotation.kind == core::AnnotationKind::Geometric) {
+                item["characteristic"] = core::toString(annotation.characteristic);
+                if (annotation.zoneDiameter) item["zone_diameter"] = true;
+                if (!annotation.modifier.empty()) item["modifier"] = annotation.modifier;
+                if (!annotation.datums.empty()) item["datums"] = annotation.datums;
+            }
             annotations.push_back(std::move(item));
         }
         json fields = json::object();
@@ -233,6 +242,7 @@ core::Drawing drawingFrom(const json& root) {
                 view.jogs.push_back(two(p));
             }
             view.half = entry.value("half", false);
+            view.aligned = entry.value("aligned", false);
             if (entry.contains("detail")) {
                 const json& detail = entry.at("detail");
                 if (detail.contains("centre")) view.detailCentre = two(detail.at("centre"));
@@ -298,6 +308,14 @@ core::Drawing drawingFrom(const json& root) {
             annotation.fit = entry.value("fit", std::string());
             annotation.decimals = entry.value("decimals", -1);
             annotation.process = static_cast<core::SurfaceProcess>(std::clamp(entry.value("process", 1), 0, 2));
+            if (const auto characteristic = core::geometricCharacteristicFrom(entry.value("characteristic", std::string()))) {
+                annotation.characteristic = *characteristic;
+            }
+            annotation.zoneDiameter = entry.value("zone_diameter", false);
+            annotation.modifier = entry.value("modifier", std::string());
+            for (const json& datum : entry.value("datums", json::array())) {
+                if (datum.is_string()) annotation.datums.push_back(datum.get<std::string>());
+            }
             sheet.annotations.push_back(std::move(annotation));
         }
         drawing.sheets.push_back(std::move(sheet));
