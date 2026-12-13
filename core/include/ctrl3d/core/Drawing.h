@@ -117,6 +117,7 @@ struct DrawingView {
     bool hiddenLines = false;   // hidden edges as thin dashes
     bool tangentLines = true;   // edges between faces that meet smoothly, thin
     bool centreMarks = true;    // a cross of centre lines on every whole circle
+    bool centreLines = true;    // the axes of holes and shafts seen from their side
     std::string label;          // written under the view; empty: none
     ViewKind kind = ViewKind::Model;
     // A section: the cutting line in the parent's plane, looked at the way its arrows point (to

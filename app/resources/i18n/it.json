@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Cartigli (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "Impossibile leggere il modello:\n%1",
  "Save Template": "Salva modello",
- "The template could not be saved.": "Impossibile salvare il modello."
+ "The template could not be saved.": "Impossibile salvare il modello.",
+ "Centre Lines": "Assi",
+ "Centre lines": "Assi",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Gli assi di fori, alberi e mozzi visti di lato (ISO 128-2)"
 }

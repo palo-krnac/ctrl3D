@@ -2307,10 +2307,10 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
         }
     }
     CHECK(sheet["titleBlock"]["title"] == "Blok");
-    // Hidden lines: the hole shows in the front view as two dashed lines.
+    // Hidden lines: the hole shows in the front view as two dashed lines, and its axis with them.
     const std::size_t lines = sheet["lines"].get<std::size_t>();
     const json withHidden = call(server, "set_drawing_view", {{"id", sheet["views"][0]["id"]}, {"hidden_lines", true}});
-    CHECK(withHidden["sheets"][0]["lines"].get<std::size_t>() == lines + 2);
+    CHECK(withHidden["sheets"][0]["lines"].get<std::size_t>() == lines + 3);
     // Third angle: the view from above moves above the front view, still from above.
     const json third = call(server, "set_sheet", {{"projection", "third_angle"}});
     CHECK(third["sheets"][0]["views"][1]["side"] == "above");
@@ -2629,4 +2629,63 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
     // Every part has one now.
     CHECK(rpc(server, "tools/call", {{"name", "auto_balloons"}, {"arguments", {{"view", 1}}}}).dump().find("no part") !=
           std::string::npos);
+}
+
+TEST_CASE("drawings get centre lines on the axes of holes and shafts seen from the side, not on fillets") {
+    const auto lengthOf = [](const json& line) {
+        return std::hypot(line[2].get<double>() - line[0].get<double>(), line[3].get<double>() - line[1].get<double>());
+    };
+    {
+        // A stepped shaft standing up: one axis from end to end in the front view, none from above.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Front"},
+                                                        {"lines", {{0, 0, 20, 0}, {20, 0, 20, 30}, {20, 30, 10, 30},
+                                                                   {10, 30, 10, 60}, {10, 60, 0, 60}, {0, 60, 0, 0}}}});
+        const json shaft = call(server, "revolve", {{"sketch", sketch["id"]}});
+        if (!shaft["model"]["exactKernel"].get<bool>()) {
+            return;
+        }
+        const std::string part = tempFile("ctrl3d_centre_shaft.ctrl3d");
+        call(server, "save_document", {{"path", part}});
+        const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+        const json& views = drawing["sheets"][0]["views"];
+        REQUIRE(views[0]["orientation"] == "front");
+        REQUIRE(views[0]["centreLines"].size() == 1);
+        const json& axis = views[0]["centreLines"][0];
+        CHECK(axis[0].get<double>() == Catch::Approx(axis[2].get<double>()).margin(1e-6));  // upright
+        CHECK(lengthOf(axis) == Catch::Approx(60.0 + 2 * 2.5).margin(1e-6));
+        CHECK(views[1]["centreLines"].empty());
+        const json off = call(server, "set_drawing_view", {{"id", views[0]["id"]}, {"centre_lines", false}});
+        CHECK(off["sheets"][0]["views"][0]["centreLines"].empty());
+    }
+    {
+        // A hole down through a block shows its axis only where it is drawn: with hidden lines.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"},
+                                                        {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                                                        {"circles", {{50, 30, 10}}}});
+        call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 40.0}});
+        const std::string part = tempFile("ctrl3d_centre_block.ctrl3d");
+        call(server, "save_document", {{"path", part}});
+        const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+        const json& front = drawing["sheets"][0]["views"][0];
+        CHECK(front["centreLines"].empty());
+        const json hidden = call(server, "set_drawing_view", {{"id", front["id"]}, {"hidden_lines", true}});
+        REQUIRE(hidden["sheets"][0]["views"][0]["centreLines"].size() == 1);
+        CHECK(lengthOf(hidden["sheets"][0]["views"][0]["centreLines"][0]) == Catch::Approx(40.0 + 2 * 2.5).margin(1e-6));
+    }
+    {
+        // Rounded edges are no holes.
+        Server server;
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"},
+                                                        {"lines", {{0, 0, 80, 0}, {80, 0, 80, 50}, {80, 50, 0, 50}, {0, 50, 0, 0}}}});
+        call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 30.0}});
+        call(server, "fillet", {{"radius", 5.0}});
+        const std::string part = tempFile("ctrl3d_centre_fillet.ctrl3d");
+        call(server, "save_document", {{"path", part}});
+        const json drawing = call(server, "new_drawing", {{"model", part}});
+        for (const json& view : drawing["sheets"][0]["views"]) {
+            CHECK(view["centreLines"].empty());
+        }
+    }
 }
