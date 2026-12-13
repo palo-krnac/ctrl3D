@@ -1516,5 +1516,17 @@
  "Width (mm)": "Szerokość (mm)",
  "Write over a cell to change it on the drawing only; the part's files stay as they are.": "Nadpisz komórkę, aby zmienić ją tylko na rysunku; pliki części zostają bez zmian.",
  "item, quantity, name, file, material, prop:Name for a property of the parts, or a name of your own for a column filled in by hand": "item, quantity, name, file, material, prop:Nazwa dla właściwości części albo własna nazwa dla kolumny wypełnianej ręcznie",
- "own": "własny"
+ "own": "własny",
+ "A weld bead drawn on a view: ripples along the joint you click": "Spoina na widoku: łuski wzdłuż klikniętego złącza",
+ "A weld bead takes two points or more.": "Spoina wymaga co najmniej dwóch punktów.",
+ "A weld seen cut in a section: the outline you click, filled black": "Spoina w przekroju: kliknięty obrys wypełniony czernią",
+ "Click along the joint (corners snap); right-click or Enter ends the bead. Esc ends.": "Klikaj wzdłuż złącza (narożniki przyciągają); prawy przycisk lub Enter kończy spoinę. Esc kończy.",
+ "Click the corners of the weld seen cut (corners snap); the first corner, right-click or Enter closes it. Esc ends.": "Kliknij narożniki spoiny w przekroju (przyciągają); pierwszy narożnik, prawy przycisk lub Enter zamyka. Esc kończy.",
+ "How wide the bead is on the part (it is drawn to the view's scale)": "Szerokość spoiny na części (rysowana w skali widoku)",
+ "On the other side": "Po drugiej stronie",
+ "Seen cut (filled)": "W przekroju (wypełniony)",
+ "Weld Bead": "Spoina",
+ "Weld Seen Cut": "Spoina w przekroju",
+ "Weld bead": "Spoina",
+ "Weld seen cut": "Spoina w przekroju"
 }

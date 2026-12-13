@@ -376,6 +376,24 @@ void MainWindow::connectDrawingWidget() {
             commitDrawing(std::move(drawing), tr("Crop view"));
         }
     });
+    connect(m_drawingWidget, &DrawingWidget::weldBeadRequested, this,
+            [this](ViewId id, std::vector<ctrl3d::core::Point2> path, bool section) {
+                Drawing drawing = m_document.drawing();
+                const auto sheet = drawing.sheetOf(id);
+                if (!sheet) {
+                    return;
+                }
+                ctrl3d::core::Annotation bead;
+                bead.kind = ctrl3d::core::AnnotationKind::WeldBead;
+                bead.view = id;
+                bead.points = std::move(path);
+                bead.place = bead.points.front();
+                bead.weldSection = section;
+                bead.upper = m_lastWeldWidth;
+                bead.id = drawing.nextAnnotationId++;
+                drawing.sheets[*sheet].annotations.push_back(bead);
+                commitDrawing(std::move(drawing), tr("Weld bead"));
+            });
     connect(m_drawingWidget, &DrawingWidget::hideCentreRequested, this, [this](ViewId id, ctrl3d::core::Point2 middle) {
         Drawing drawing = m_document.drawing();
         if (DrawingView* view = drawing.findView(id)) {
@@ -745,6 +763,12 @@ void MainWindow::buildDrawingTab() {
     m_drawingCentreLineAction = makeAction("drawing-centre-line", "centre-line", tr("Centre Line"),
                                            tr("A centre line by hand: along the middle of two edges, or between two holes"));
     m_drawingCentreLineAction->setCheckable(true);
+    m_drawingWeldBeadAction = makeAction("drawing-weld-bead", "weld-bead", tr("Weld Bead"),
+                                         tr("A weld bead drawn on a view: ripples along the joint you click"));
+    m_drawingWeldBeadAction->setCheckable(true);
+    m_drawingWeldSectionAction = makeAction("drawing-weld-section", "weld-section", tr("Weld Seen Cut"),
+                                            tr("A weld seen cut in a section: the outline you click, filled black"));
+    m_drawingWeldSectionAction->setCheckable(true);
     m_drawingHideCentreAction = makeAction("drawing-hide-centre", "hide-centre", tr("Hide Centre Marks"),
                                            tr("Click automatic centre marks and centre lines to take them away; the view's "
                                               "panel brings them back"));
@@ -784,7 +808,8 @@ void MainWindow::buildDrawingTab() {
     });
     group(m_drawingNoteAction, {m_drawingHoleCalloutAction, m_drawingCentreLineAction, m_drawingHideCentreAction,
                                 m_drawingSurfaceAction, m_drawingGeometricAction,
-                                m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
+                                m_drawingDatumAction, m_drawingWeldAction, m_drawingWeldBeadAction, m_drawingWeldSectionAction,
+                                m_drawingRevisionMarkAction,
                                 m_drawingBalloonAction,
                                 autoBalloons,
                                 m_drawingHoleTableAction});
@@ -847,6 +872,8 @@ void MainWindow::buildDrawingTab() {
         {m_drawingChamferAction, DrawingWidget::Tool::Chamfer},
         {m_drawingBrokenOutAction, DrawingWidget::Tool::BrokenOut},
         {m_drawingCentreLineAction, DrawingWidget::Tool::CentreLine},
+        {m_drawingWeldBeadAction, DrawingWidget::Tool::WeldBead},
+        {m_drawingWeldSectionAction, DrawingWidget::Tool::WeldSection},
         {m_drawingHideCentreAction, DrawingWidget::Tool::HideCentre},
         {m_drawingCropAction, DrawingWidget::Tool::CropView},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
@@ -1027,8 +1054,13 @@ void MainWindow::refreshDrawingTree() {
                     auto* note = new QTreeWidgetItem(item);
                     const QString written = QString::fromStdString(ctrl3d::core::dimensionText(annotation, sheet.numbers()))
                                                 .replace(QLatin1Char('\n'), QLatin1Char(' '));
-                    note->setText(0, annotation.kind == ctrl3d::core::AnnotationKind::HoleTable ? tr("Hole table") : written);
+                    note->setText(0, annotation.kind == ctrl3d::core::AnnotationKind::HoleTable ? tr("Hole table")
+                                     : annotation.kind == ctrl3d::core::AnnotationKind::WeldBead
+                                         ? (annotation.weldSection ? tr("Weld seen cut") : tr("Weld bead"))
+                                         : written);
                     note->setIcon(0, Icons::forTree(annotation.kind == ctrl3d::core::AnnotationKind::Note       ? "note"
+                                                    : annotation.kind == ctrl3d::core::AnnotationKind::WeldBead
+                                                        ? (annotation.weldSection ? "weld-section" : "weld-bead")
                                                     : annotation.kind == ctrl3d::core::AnnotationKind::Surface  ? "surface-finish"
                                                     : annotation.kind == ctrl3d::core::AnnotationKind::Balloon  ? "balloon"
                                                     : annotation.kind == ctrl3d::core::AnnotationKind::HoleTable ? "parts-list"
@@ -3001,6 +3033,7 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::RevisionMark: kind = tr("Revision mark"); break;
         case AnnotationKind::Chamfer: kind = tr("Chamfer"); break;
         case AnnotationKind::CentreLine: kind = tr("Centre line"); break;
+        case AnnotationKind::WeldBead: kind = annotation->weldSection ? tr("Weld seen cut") : tr("Weld bead"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -3079,6 +3112,33 @@ void MainWindow::annotationProperties() {
             const double value = past->value();
             later([value](ctrl3d::core::Annotation& each) { each.upper = value; }, tr("Centre line"));
         });
+    } else if (annotation->kind == AnnotationKind::WeldBead) {
+        auto* section = new QCheckBox(tr("Seen cut (filled)"), parent);
+        section->setChecked(annotation->weldSection);
+        m_properties->addRow(section);
+        connect(section, &QCheckBox::toggled, this, [later](bool on) {
+            later([on](ctrl3d::core::Annotation& each) { each.weldSection = on; }, tr("Weld bead"));
+        });
+        if (!annotation->weldSection) {
+            auto* width = new QDoubleSpinBox(parent);
+            width->setRange(0.5, 100.0);
+            width->setDecimals(1);
+            width->setSuffix(QStringLiteral(" mm"));
+            width->setValue(annotation->upper > 0.0 ? annotation->upper : 4.0);
+            width->setToolTip(tr("How wide the bead is on the part (it is drawn to the view's scale)"));
+            m_properties->addRow(tr("Width:"), width);
+            connect(width, &QDoubleSpinBox::editingFinished, this, [this, width, later] {
+                const double value = width->value();
+                m_lastWeldWidth = value;
+                later([value](ctrl3d::core::Annotation& each) { each.upper = value; }, tr("Weld bead"));
+            });
+            auto* flip = new QCheckBox(tr("On the other side"), parent);
+            flip->setChecked(annotation->flip);
+            m_properties->addRow(flip);
+            connect(flip, &QCheckBox::toggled, this, [later](bool on) {
+                later([on](ctrl3d::core::Annotation& each) { each.flip = on; }, tr("Weld bead"));
+            });
+        }
     } else if (annotation->kind == AnnotationKind::RevisionMark) {
         lineField(tr("Revision:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; }, kind,
                   QStringLiteral("A"), "annotationText");
