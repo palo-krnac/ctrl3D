@@ -574,6 +574,7 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::OrdinateVertical: return "ordinate_vertical";
         case AnnotationKind::Geometric: return "geometric";
         case AnnotationKind::Datum: return "datum";
+        case AnnotationKind::Weld: return "weld";
     }
     return "aligned";
 }
@@ -583,11 +584,38 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
          {AnnotationKind::Horizontal, AnnotationKind::Vertical, AnnotationKind::Aligned, AnnotationKind::Angle,
           AnnotationKind::Radius, AnnotationKind::Diameter, AnnotationKind::Note, AnnotationKind::Surface,
           AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
-          AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum}) {
+          AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum, AnnotationKind::Weld}) {
         if (name == toString(kind)) {
             return kind;
         }
     }
+    return std::nullopt;
+}
+
+namespace {
+const std::pair<WeldKind, const char*> kWeldKinds[] = {
+    {WeldKind::None, "none"},   {WeldKind::Fillet, "fillet"}, {WeldKind::SquareButt, "square"},
+    {WeldKind::V, "v"},         {WeldKind::Bevel, "bevel"},   {WeldKind::Y, "y"},
+    {WeldKind::BevelY, "bevel_y"}, {WeldKind::U, "u"},        {WeldKind::J, "j"},
+    {WeldKind::Plug, "plug"},   {WeldKind::Spot, "spot"},     {WeldKind::Seam, "seam"}};
+const std::pair<WeldContour, const char*> kWeldContours[] = {
+    {WeldContour::None, "none"}, {WeldContour::Flat, "flat"}, {WeldContour::Convex, "convex"}, {WeldContour::Concave, "concave"}};
+}  // namespace
+
+const char* toString(WeldKind kind) {
+    for (const auto& [k, name] : kWeldKinds) if (k == kind) return name;
+    return "none";
+}
+std::optional<WeldKind> weldKindFrom(const std::string& name) {
+    for (const auto& [k, n] : kWeldKinds) if (name == n) return k;
+    return std::nullopt;
+}
+const char* toString(WeldContour contour) {
+    for (const auto& [k, name] : kWeldContours) if (k == contour) return name;
+    return "none";
+}
+std::optional<WeldContour> weldContourFrom(const std::string& name) {
+    for (const auto& [k, n] : kWeldContours) if (name == n) return k;
     return std::nullopt;
 }
 
@@ -698,6 +726,7 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::HoleTable:
         case AnnotationKind::Geometric:
         case AnnotationKind::Datum:
+        case AnnotationKind::Weld:
             break;
     }
     return std::nullopt;
@@ -876,6 +905,21 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
     }
     if (annotation.kind == AnnotationKind::Datum) {
         return annotation.text;
+    }
+    if (annotation.kind == AnnotationKind::Weld) {
+        // "a5 fillet 4×50 / other: ... | 135": each side as written, then the tail.
+        const auto side = [](const WeldSide& w) {
+            std::string out = w.size;
+            if (w.kind != WeldKind::None) out += (out.empty() ? "" : " ") + std::string(toString(w.kind));
+            if (!w.length.empty()) out += (out.empty() ? "" : " ") + w.length;
+            return out;
+        };
+        std::string all = side(annotation.weldArrow);
+        if (annotation.weldOther.kind != WeldKind::None) all += (all.empty() ? "/ " : " / ") + side(annotation.weldOther);
+        if (annotation.allAround) all += " (all round)";
+        if (annotation.fieldWeld) all += " (site)";
+        if (!annotation.text.empty()) all += " | " + annotation.text;
+        return all;
     }
     if (annotation.kind == AnnotationKind::Geometric) {
         // "⌖ | ⌀0,1 Ⓜ | A | B": the frame's compartments in a row.

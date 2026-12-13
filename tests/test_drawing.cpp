@@ -465,6 +465,80 @@ TEST_CASE("Dimensions are saved with the drawing and go with their view") {
     CHECK(less.sheets.front().annotations.empty());
 }
 
+TEST_CASE("Welding symbols: the sides on and under the reference line, ISO with its dashed line, ASME without") {
+    using ctrl3d::geom::DrawingItem;
+    const auto draw = [](DrawingStandard standard, const Annotation& weld) {
+        ctrl3d::geom::SheetPicture picture;
+        picture.width = 420.0;
+        picture.height = 297.0;
+        picture.style = styleOf(standard);
+        picture.frames[1] = ctrl3d::geom::ViewFrame{0.0, 0.0, 1.0, {200.0, 150.0}};
+        Sheet sheet;
+        sheet.standard = standard;
+        sheet.annotations.push_back(weld);
+        ctrl3d::geom::drawAnnotations(picture, sheet, {});
+        return picture;
+    };
+    Annotation weld;
+    weld.id = 3;
+    weld.view = 1;
+    weld.kind = AnnotationKind::Weld;
+    weld.points = {{0.0, 0.0}};
+    weld.place = {20.0, 20.0};
+    weld.weldArrow.kind = WeldKind::Fillet;
+    weld.weldArrow.size = "a5";
+    weld.weldArrow.length = "100";
+    weld.text = "135";
+    CHECK(dimensionText(weld, DrawingStandard::ISO) == "a5 fillet 100 | 135");
+    const auto look = [](const ctrl3d::geom::SheetPicture& picture, double& sizeY, bool& dashed, bool& tail) {
+        for (const DrawingItem& item : picture.items) {
+            dashed = dashed || item.pen == DrawingItem::Pen::Hidden;
+            if (item.kind == DrawingItem::Kind::Text && item.text == "a5") sizeY = item.points[0][1];
+            tail = tail || (item.kind == DrawingItem::Kind::Text && item.text == "135");
+        }
+    };
+    double isoY = 0.0, asmeY = 0.0;
+    bool isoDashed = false, asmeDashed = false, isoTail = false, asmeTail = false;
+    look(draw(DrawingStandard::ISO, weld), isoY, isoDashed, isoTail);
+    look(draw(DrawingStandard::ASME, weld), asmeY, asmeDashed, asmeTail);
+    // The reference line lies at 150 + 20 on the paper: ISO writes the arrow side over it, ASME under it.
+    CHECK(isoY > 170.0);
+    CHECK(asmeY < 170.0);
+    CHECK(isoDashed);
+    CHECK_FALSE(asmeDashed);
+    CHECK(isoTail);
+    CHECK(asmeTail);
+    // Both sides welded: no dashed line in ISO either.
+    weld.weldOther.kind = WeldKind::Fillet;
+    bool bothDashed = false, tail = false;
+    double y = 0.0;
+    look(draw(DrawingStandard::ISO, weld), y, bothDashed, tail);
+    CHECK_FALSE(bothDashed);
+    // Saved and read back.
+    weld.weldOther.contour = WeldContour::Convex;
+    weld.allAround = true;
+    Drawing drawing;
+    DrawingView view;
+    view.id = 1;
+    view.source = "x.ctrl3d";
+    drawing.sheets.front().views.push_back(view);
+    drawing.sheets.front().annotations.push_back(weld);
+    Document document(DocumentType::Drawing, "W");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    const Annotation& read = back.drawing().sheets.front().annotations.front();
+    CHECK(read.kind == AnnotationKind::Weld);
+    CHECK(read.weldArrow.kind == WeldKind::Fillet);
+    CHECK(read.weldArrow.size == "a5");
+    CHECK(read.weldOther.contour == WeldContour::Convex);
+    CHECK(read.allAround);
+    CHECK_FALSE(read.fieldWeld);
+    CHECK(read.text == "135");
+    CHECK(weldKindFrom("bevel_y") == WeldKind::BevelY);
+}
+
 TEST_CASE("Dimensions are drawn with filled arrowheads and found by their box") {
     using ctrl3d::geom::DrawingItem;
     ctrl3d::geom::SheetPicture picture;
