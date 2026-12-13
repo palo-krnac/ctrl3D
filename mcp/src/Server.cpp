@@ -2880,6 +2880,13 @@ struct Server::Impl {
                 if (annotation.tolerance != core::ToleranceKind::None) {
                     item["tolerance"] = core::toString(annotation.tolerance);
                 }
+                if (annotation.tolerance == core::ToleranceKind::Fit) {
+                    item["fit"] = annotation.fit;
+                    item["fitDisplay"] = core::toString(annotation.fitDisplay);
+                    if (const auto deviations = core::fitDeviations(annotation)) {
+                        item["deviations"] = {(*deviations)[0], (*deviations)[1]};
+                    }
+                }
                 if (annotation.kind == core::AnnotationKind::Geometric) {
                     item["characteristic"] = core::toString(annotation.characteristic);
                     item["value"] = annotation.upper;
@@ -2904,6 +2911,7 @@ struct Server::Impl {
                               {"projection", core::toString(sheet.projection)},
                               {"standard", core::toString(sheet.standard)},
                               {"hatchByMaterial", sheet.hatchByMaterial},
+                              {"fitTable", sheet.fitTable},
                               {"titleBlock", fields},
                               {"revisions", revisionsJson(sheet)},
                               {"titleLayout", sheet.titleBlock.layout.cells.empty() ? core::defaultTitleLayout(sheet.standard).name
@@ -2988,6 +2996,24 @@ struct Server::Impl {
                 throw ParamError("'tolerance' is none, symmetric, deviation, fit, basic or reference");
             }
             annotation.tolerance = *tolerance;
+        }
+        if (args.contains("fit_display")) {
+            const auto display = args["fit_display"].is_string() ? core::fitDisplayFrom(args["fit_display"].get<std::string>()) : std::nullopt;
+            if (!display) {
+                throw ParamError("'fit_display' is code, code_and_deviations, deviations or limits");
+            }
+            annotation.fitDisplay = *display;
+        }
+        if (annotation.tolerance == core::ToleranceKind::Fit && !annotation.fit.empty() && args.contains("fit")) {
+            // A class ISO 286 does not know is kept as written, but not as a fit of one class with a bad name.
+            const std::string& fit = annotation.fit;
+            const auto slash = fit.find('/');
+            for (const std::string& each : slash == std::string::npos ? std::vector<std::string>{fit}
+                                                                       : std::vector<std::string>{fit.substr(0, slash), fit.substr(slash + 1)}) {
+                if (!core::isoDeviations(100.0, each)) {
+                    throw ParamError("'" + each + "' is not a tolerance class of ISO 286 (H7, g6, js9...)");
+                }
+            }
         }
         if (args.contains("upper")) annotation.upper = args["upper"].get<double>();
         if (args.contains("lower")) annotation.lower = args["lower"].get<double>();
@@ -3121,6 +3147,9 @@ struct Server::Impl {
         }
         if (args.contains("hatch_by_material")) {
             sheet.hatchByMaterial = args["hatch_by_material"].get<bool>();
+        }
+        if (args.contains("fit_table")) {
+            sheet.fitTable = args["fit_table"].get<bool>();
         }
         if (args.contains("landscape")) {
             sheet.landscape = args["landscape"].get<bool>();
@@ -3297,6 +3326,7 @@ struct Server::Impl {
         const json sheetProperties = {
             {"format", {{"type", "string"}, {"description", "A4, A3, A2, A1, A0 or Custom (with width and height)"}}},
             {"landscape", {{"type", "boolean"}}},
+            {"fit_table", {{"type", "boolean"}, {"description", "a table of the fits (ISO 286) of the sheet's dimensions with their limit deviations"}}},
             {"hatch_by_material", {{"type", "boolean"}, {"description", "cut faces hatched by material (steel, non-ferrous, light metal, plastic, rubber, wood) instead of all alike"}}},
             {"parts_list", {{"type", "boolean"}, {"description", "a parts list over the title block"}}},
             {"line_thick", {{"type", "number"}, {"description", "mm of visible edges; 0: the standard's"}}},
@@ -3836,7 +3866,9 @@ struct Server::Impl {
                 {"tolerance", {{"type", "string"}, {"enum", {"none", "symmetric", "deviation", "fit", "basic", "reference"}}}},
                 {"upper", {{"type", "number"}, {"description", "symmetric: the ± value; deviation: the upper one"}}},
                 {"lower", {{"type", "number"}, {"description", "deviation: the lower one, signed (-0.05)"}}},
-                {"fit", {{"type", "string"}, {"description", "fit: H7, g6, H7/g6"}}},
+                {"fit", {{"type", "string"}, {"description", "fit: an ISO 286 class (H7, g6, js9) or a pair (H7/g6)"}}},
+                {"fit_display", {{"type", "string"}, {"enum", {"code", "code_and_deviations", "deviations", "limits"}},
+                                 {"description", "fit of one class: its code (default), the code with the limit deviations ISO 286 gives, the deviations alone, or the limits of size"}}},
                 {"decimals", {{"type", "integer"}, {"description", "-1: as the value needs, up to two"}}}};
             add("get_view_geometry",
                 "What can be dimensioned in a view, in its own plane (model mm, x to the view's right, y up): the ends "

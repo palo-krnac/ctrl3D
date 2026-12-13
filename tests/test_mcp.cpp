@@ -2685,6 +2685,52 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("fit tolerances with ISO 286 deviations and the fit table through the server") {
+    Server server;
+    const json block = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 100, 0}, {100, 0, 100, 60}, {100, 60, 0, 60}, {0, 60, 0, 0}}},
+                                                   {"circles", {{30, 30, 10}}}});
+    const json body = call(server, "extrude", {{"sketch", block["id"]}, {"depth", 20.0}});
+    if (!body["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string part = tempFile("ctrl3d_fit.ctrl3d");
+    call(server, "save_document", {{"path", part}});
+    const json drawing = call(server, "new_drawing", {{"model", part}, {"scale", "1:1"}});
+    int top = 0;
+    for (const json& view : drawing["sheets"][0]["views"]) {
+        if (view["orientation"] == "top") {
+            top = view["id"].get<int>();
+        }
+    }
+    const json geometry = call(server, "get_view_geometry", {{"view", top}});
+    REQUIRE_FALSE(geometry["circles"].empty());
+    const json circle = geometry["circles"][0];
+    const json hole = call(server, "add_dimension", {{"view", top}, {"kind", "diameter"}, {"centre", circle["centre"]},
+                                                     {"radius", circle["radius"]}, {"place", {60.0, 80.0}}, {"tolerance", "fit"},
+                                                     {"fit", "H7"}, {"fit_display", "code_and_deviations"}});
+    const json written = hole["sheets"][0]["annotations"].back();
+    CHECK(written["fitDisplay"] == "code_and_deviations");
+    REQUIRE(written.contains("deviations"));
+    CHECK(written["deviations"][0].get<double>() == Catch::Approx(0.021));  // ⌀20 H7
+    CHECK(written["deviations"][1].get<double>() == Catch::Approx(0.0));
+    CHECK(rpc(server, "tools/call", {{"name", "add_dimension"}, {"arguments", {{"view", top}, {"kind", "horizontal"},
+                                                                               {"points", {{0, 0}, {100, 0}}}, {"place", {50, -10}},
+                                                                               {"tolerance", "fit"}, {"fit", "X9q"}}}})
+              .contains("error"));
+    const std::size_t lines = hole["sheets"][0]["lines"].get<std::size_t>();
+    const json table = call(server, "set_sheet", {{"fit_table", true}});
+    CHECK(table["sheets"][0]["fitTable"].get<bool>());
+    CHECK(table["sheets"][0]["lines"].get<std::size_t>() == lines);  // the table is not part of a view
+    const std::string dxf = tempFile("ctrl3d_fit.dxf");
+    call(server, "export_drawing", {{"path", dxf}});
+    std::ifstream in(dxf);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("Upper dev.") != std::string::npos);
+    CHECK(text.find("+0,021") != std::string::npos);
+    std::filesystem::remove(part);
+    std::filesystem::remove(dxf);
+}
+
 TEST_CASE("an assembly's view is exploded in the drawing only, with trails and balloons on the moved parts") {
     Server server;
     const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});

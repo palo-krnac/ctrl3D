@@ -291,6 +291,21 @@ enum class ToleranceKind {
 const char* toString(ToleranceKind kind);
 std::optional<ToleranceKind> toleranceKindFrom(const std::string& name);
 
+// How a fit tolerance (ISO 286) is written: its code ("20 H7"), the code with its limit
+// deviations stacked after it, the deviations alone, or the limits of size one over the other.
+enum class FitDisplay { Code, CodeAndDeviations, Deviations, Limits };
+const char* toString(FitDisplay display);
+std::optional<FitDisplay> fitDisplayFrom(const std::string& name);
+
+// ISO 286-1: the upper and lower limit deviations (mm) of a tolerance class - a hole's in
+// capitals ("H7", "JS9", "K6"), a shaft's in small letters ("g6", "js7") - for a nominal size
+// above 0 and up to 500 mm; nullopt for a class it does not know or a size out of range.
+std::optional<std::array<double, 2>> isoDeviations(double nominal, const std::string& toleranceClass);
+// The standard tolerance (ISO 286-1, IT1 to IT18) for a nominal size, mm; 0 when out of range.
+double standardTolerance(double nominal, int grade);
+// Fits that drawings mostly use (ISO 286-2 preferred hole-basis and shaft-basis fits).
+const std::vector<std::string>& preferredFits();
+
 using AnnotationId = int;
 
 struct Annotation {
@@ -308,6 +323,7 @@ struct Annotation {
     ToleranceKind tolerance = ToleranceKind::None;
     double upper = 0.0, lower = 0.0;  // Symmetric uses 'upper'; Deviation both (lower as signed)
     std::string fit;                  // "H7", "g6", "H7/g6"
+    FitDisplay fitDisplay = FitDisplay::Code;
     int decimals = -1;                // -1: as many as the value needs, at most two
     SurfaceProcess process = SurfaceProcess::RemoveMaterial;  // a surface symbol's
     // A geometric tolerance's: what it holds, a cylindrical zone (⌀ before the value), the
@@ -330,6 +346,11 @@ std::string formatValue(double value, int decimals, DrawingStandard standard);
 // the tolerance after it in one line ("4× ⌀10 H7"). Deviations are written apart (formatDeviation).
 std::string dimensionText(const Annotation& annotation, DrawingStandard standard);
 std::string formatDeviation(double value, DrawingStandard standard);
+// What is written stacked after a dimension's value, the upper over the lower: its deviations,
+// those of its fit class or the limits of size; nullopt for nothing.
+std::optional<std::array<std::string, 2>> dimensionStack(const Annotation& annotation, DrawingStandard standard);
+// The limit deviations of a dimension's fit when it is of one class and its size is known.
+std::optional<std::array<double, 2>> fitDeviations(const Annotation& annotation);
 // The two rays of an angle dimension, from where its lines meet towards the sector its place lies
 // in, and that point. nullopt when the lines are parallel.
 std::optional<std::array<Point2, 2>> angleRays(const Annotation& annotation, Point2* vertex = nullptr);
@@ -418,6 +439,7 @@ struct Sheet {
     // Cut faces hatched by their material (steel, bronze, plastic ...), not all alike (ISO 128-50).
     bool hatchByMaterial = false;
     bool partsList = false;
+    bool fitTable = false;  // a table of the fits of its dimensions with their limit deviations (ISO 286)
     ViewId listView = 0;
     // The revision table in the upper right corner of the frame, oldest first.
     std::vector<Revision> revisions;

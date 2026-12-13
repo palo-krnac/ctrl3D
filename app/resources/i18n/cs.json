@@ -1459,5 +1459,18 @@
  "Spread Apart": "Rozestoupit",
  "Collapse": "Složit",
  "Automatic:": "Automaticky:",
- "Explode lines (from where each part sits)": "Čáry rozložení (od místa každého dílu)"
+ "Explode lines (from where each part sits)": "Čáry rozložení (od místa každého dílu)",
+ "%1: not in ISO 286": "%1: není v ISO 286",
+ "A table of the fits (ISO 286) of the sheet's dimensions with their limit deviations": "Tabulka uložení (ISO 286) kót listu s jejich mezními úchylkami",
+ "A tolerance class of ISO 286 (H7 for a hole, g6 for a shaft) or a fit of two (H7/g6)": "Toleranční třída ISO 286 (H7 pro díru, g6 pro hřídel) nebo uložení dvou (H7/g6)",
+ "Code (H7)": "Kód (H7)",
+ "Code and deviations": "Kód a úchylky",
+ "Deviations and limits are taken from ISO 286 for a fit of one class": "Úchylky a mezní rozměry se berou z ISO 286 pro jednu třídu",
+ "Fit table": "Tabulka uložení",
+ "Fit": "Uložení",
+ "ISO 286:": "ISO 286:",
+ "Limits of size": "Mezní rozměry",
+ "Lower dev.": "Dolní úch.",
+ "Shown as:": "Zobrazit jako:",
+ "Upper dev.": "Horní úch."
 }

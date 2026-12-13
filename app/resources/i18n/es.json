@@ -1459,5 +1459,18 @@
  "Spread Apart": "Separar",
  "Collapse": "Contraer",
  "Automatic:": "Automático:",
- "Explode lines (from where each part sits)": "Líneas de explosión (desde donde está cada pieza)"
+ "Explode lines (from where each part sits)": "Líneas de explosión (desde donde está cada pieza)",
+ "%1: not in ISO 286": "%1: no está en ISO 286",
+ "A table of the fits (ISO 286) of the sheet's dimensions with their limit deviations": "Una tabla de los ajustes (ISO 286) de las cotas de la hoja con sus diferencias límite",
+ "A tolerance class of ISO 286 (H7 for a hole, g6 for a shaft) or a fit of two (H7/g6)": "Una clase de tolerancia ISO 286 (H7 para un agujero, g6 para un eje) o un ajuste de dos (H7/g6)",
+ "Code (H7)": "Código (H7)",
+ "Code and deviations": "Código y diferencias",
+ "Deviations and limits are taken from ISO 286 for a fit of one class": "Las diferencias y los límites se toman de ISO 286 para una sola clase",
+ "Fit table": "Tabla de ajustes",
+ "Fit": "Ajuste",
+ "ISO 286:": "ISO 286:",
+ "Limits of size": "Medidas límite",
+ "Lower dev.": "Dif. inferior",
+ "Shown as:": "Mostrar como:",
+ "Upper dev.": "Dif. superior"
 }
