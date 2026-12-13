@@ -107,6 +107,8 @@ json drawingJson(const core::Drawing& drawing) {
             item["explode"] = std::move(moves);
             if (!view.explodeLines) item["explodeLines"] = false;
         }
+        if (!view.pose.empty()) item["pose"] = view.pose;
+        if (!view.alternates.empty()) item["alternates"] = view.alternates;
         if (view.crop.size() >= 3) {
             json crop = json::array();
             for (const core::Point2& p : view.crop) crop.push_back({p.x, p.y});
@@ -454,6 +456,8 @@ core::Drawing drawingFrom(const json& root) {
                 if (step.component != 0) view.explode.push_back(step);
             }
             view.explodeLines = entry.value("explodeLines", true);
+            view.pose = entry.value("pose", std::string());
+            view.alternates = entry.value("alternates", std::vector<std::string>{});
             for (const json& p : entry.value("crop", json::array())) {
                 if (p.is_array() && p.size() == 2) view.crop.push_back({p[0].get<double>(), p[1].get<double>()});
             }

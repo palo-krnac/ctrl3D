@@ -28,6 +28,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPageLayout>
@@ -1940,6 +1941,11 @@ void MainWindow::drawingProperties() {
             m_properties->addRow(explode);
             const ViewId id = view->id;
             connect(explode, &QPushButton::clicked, this, [this, id] { editExplode(id); });
+            auto* positions = new QPushButton(view->alternates.empty() ? tr("Positions...") : tr("Positions (%1)...").arg(view->alternates.size()), parent);
+            positions->setObjectName(QStringLiteral("positions"));
+            positions->setToolTip(tr("The pose the view shows and other positions drawn over it in double chain lines"));
+            m_properties->addRow(positions);
+            connect(positions, &QPushButton::clicked, this, [this, id] { editPositions(id); });
         }
         if (view->crop.size() >= 3) {
             auto* uncrop = new QPushButton(tr("Remove Crop"), parent);
@@ -2982,6 +2988,62 @@ void MainWindow::editTable(int id) {
     commitDrawing(std::move(drawing), removed ? tr("Remove table") : tr("Change table"));
 }
 
+void MainWindow::editPositions(ViewId id) {
+    const DrawingView* view = m_document.drawing().findView(id);
+    if (view == nullptr) {
+        return;
+    }
+    ctrl3d::core::Document assembly;
+    std::string error;
+    if (!ctrl3d::io::load(m_document.drawing().viewSource(*view), assembly, error)) {
+        QMessageBox::warning(this, tr("Positions"), QString::fromStdString(error));
+        return;
+    }
+    if (assembly.poses().empty()) {
+        QMessageBox::information(this, tr("Positions"),
+                                 tr("The assembly has no poses. Save poses of its joints in the assembly (Motion) first."));
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Positions"));
+    auto* layout = new QFormLayout(&dialog);
+    auto* shown = new QComboBox(&dialog);
+    shown->addItem(tr("As saved"), QString());
+    for (const ctrl3d::core::Pose& pose : assembly.poses()) {
+        shown->addItem(QString::fromStdString(pose.name), QString::fromStdString(pose.name));
+    }
+    shown->setCurrentIndex(std::max(0, shown->findData(QString::fromStdString(view->pose))));
+    layout->addRow(tr("The view shows:"), shown);
+    auto* list = new QListWidget(&dialog);
+    for (const ctrl3d::core::Pose& pose : assembly.poses()) {
+        auto* item = new QListWidgetItem(QString::fromStdString(pose.name), list);
+        item->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
+        const bool on = std::find(view->alternates.begin(), view->alternates.end(), pose.name) != view->alternates.end();
+        item->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+    }
+    layout->addRow(tr("Other positions\n(double chain lines):"), list);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    Drawing drawing = m_document.drawing();
+    DrawingView* changed = drawing.findView(id);
+    if (changed == nullptr) {
+        return;
+    }
+    changed->pose = shown->currentData().toString().toStdString();
+    changed->alternates.clear();
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->checkState() == Qt::Checked && list->item(i)->text().toStdString() != changed->pose) {
+            changed->alternates.push_back(list->item(i)->text().toStdString());
+        }
+    }
+    commitDrawing(std::move(drawing), tr("Positions"));
+}
+
 void MainWindow::editExplode(ViewId id) {
     const DrawingView* view = m_document.drawing().findView(id);
     if (view == nullptr) {
@@ -4009,7 +4071,7 @@ void MainWindow::editLayers() {
     };
     // The program's layers first, then one's own.
     std::vector<std::string> names{"VISIBLE", "HIDDEN", "TANGENT", "CENTER", "HATCH", "THREAD", "DIMENSIONS", "SKETCH",
-                                   "WELDS", "VIEWS", "TITLE", "PARTS", "TABLES"};
+                                   "WELDS", "VIEWS", "ALTERNATE", "TITLE", "PARTS", "TABLES"};
     for (const auto& layer : current.layers) {
         if (std::find(names.begin(), names.end(), layer.name) == names.end()) {
             names.push_back(layer.name);

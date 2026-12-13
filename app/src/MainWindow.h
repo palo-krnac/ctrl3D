@@ -145,6 +145,7 @@ private:
     void editLayers();
     void insertUnderlay();
     void checkDrawing();
+    void editPositions(ctrl3d::core::ViewId id);
     QString annotationName(const ctrl3d::core::Annotation& annotation) const;
     QString sketchName(ctrl3d::core::SketchShape shape) const;
     void annotationProperties();
