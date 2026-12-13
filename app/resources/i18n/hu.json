@@ -1306,5 +1306,7 @@
  "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Tételszám a kiválasztott összeállítási nézet minden olyan alkatrészére, amelynek még nincs, sorokban és oszlopokban a nézet körül",
  "Auto Balloons": "Automatikus tételszámok",
  "Auto balloons": "Automatikus tételszámok",
- "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Válasszon összeállítási nézetet: minden alkatrésznek van már tételszáma, vagy egyet sem mutat."
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Válasszon összeállítási nézetet: minden alkatrésznek van már tételszáma, vagy egyet sem mutat.",
+ "Auto Ordinate": "A nézet koordinátás méretezése",
+ "Ordinate dimensions for the chosen view: its holes and far edges from its lower left corner": "A kiválasztott nézet koordinátás méretei: furatok és szemközti élek a bal alsó saroktól"
 }

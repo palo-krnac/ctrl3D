@@ -1306,5 +1306,7 @@
  "A balloon on every part of the chosen assembly view that has none yet, in rows and columns round the view": "Eine Positionsnummer an jedes Teil der gewählten Baugruppenansicht, das noch keine hat, in Reihen und Spalten um die Ansicht",
  "Auto Balloons": "Automatische Positionsnummern",
  "Auto balloons": "Automatische Positionsnummern",
- "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Eine Baugruppenansicht wählen: Jedes Teil darin hat schon eine Positionsnummer, oder sie zeigt keines."
+ "Choose a view of an assembly: every part in it has a balloon already, or it shows none.": "Eine Baugruppenansicht wählen: Jedes Teil darin hat schon eine Positionsnummer, oder sie zeigt keines.",
+ "Auto Ordinate": "Koordinatenbemaßung der Ansicht",
+ "Ordinate dimensions for the chosen view: its holes and far edges from its lower left corner": "Koordinatenbemaßung der gewählten Ansicht: Bohrungen und gegenüberliegende Kanten von der linken unteren Ecke"
 }

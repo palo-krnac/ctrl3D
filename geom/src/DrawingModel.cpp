@@ -1697,6 +1697,93 @@ ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {
     return geometry;
 }
 
+std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
+                                            const std::vector<core::Annotation>& existing) {
+    std::vector<core::Annotation> made;
+    if (std::any_of(existing.begin(), existing.end(), [view](const core::Annotation& a) {
+            return a.view == view && core::isOrdinate(a.kind);
+        })) {
+        return made;
+    }
+    std::array<double, 2> low{1e18, 1e18}, high{-1e18, -1e18};
+    std::vector<std::array<double, 3>> circles;  // x, y, r of whole circles seen
+    for (const ProjectedEdge& edge : seen.edges) {
+        if (edge.kind != ProjectedEdge::Kind::Visible && edge.kind != ProjectedEdge::Kind::Smooth) {
+            continue;
+        }
+        for (const auto& p : edge.points) {
+            low = {std::min(low[0], p[0]), std::min(low[1], p[1])};
+            high = {std::max(high[0], p[0]), std::max(high[1], p[1])};
+        }
+        if (edge.round) {
+            low = {std::min(low[0], edge.centre[0] - (edge.to - edge.from > 2.0 * kPi - 1e-3 ? edge.radius : 0.0)),
+                   std::min(low[1], edge.centre[1] - (edge.to - edge.from > 2.0 * kPi - 1e-3 ? edge.radius : 0.0))};
+            high = {std::max(high[0], edge.centre[0] + (edge.to - edge.from > 2.0 * kPi - 1e-3 ? edge.radius : 0.0)),
+                    std::max(high[1], edge.centre[1] + (edge.to - edge.from > 2.0 * kPi - 1e-3 ? edge.radius : 0.0))};
+            if (edge.to - edge.from > 2.0 * kPi - 1e-3) {
+                circles.push_back({edge.centre[0], edge.centre[1], edge.radius});
+            }
+        }
+    }
+    if (high[0] - low[0] < 1e-6 || high[1] - low[1] < 1e-6) {
+        return made;
+    }
+    const double near = std::max(high[0] - low[0], high[1] - low[1]) * 1e-4;
+    // The holes: whole circles not reaching the outline (the outline of a round part is none).
+    std::vector<core::Point2> holes;
+    std::optional<core::Point2> round;  // a round part's middle: the origin then
+    for (const auto& c : circles) {
+        const bool outline = c[0] - c[2] <= low[0] + near && c[0] + c[2] >= high[0] - near;
+        if (outline && c[1] - c[2] <= low[1] + near && c[1] + c[2] >= high[1] - near) {
+            round = core::Point2{c[0], c[1]};
+        }
+        const bool known = std::any_of(holes.begin(), holes.end(), [&](const core::Point2& h) {
+            return std::hypot(h.x - c[0], h.y - c[1]) < near * 10.0;
+        });
+        if (!outline && !known) {
+            holes.push_back({c[0], c[1]});
+        }
+    }
+    const core::Point2 origin = round ? *round : core::Point2{low[0], low[1]};
+    // From a round part's middle every hole is measured either way; its middle itself goes.
+    if (round) {
+        std::erase_if(holes, [&](const core::Point2& h) { return std::hypot(h.x - round->x, h.y - round->y) < near * 10.0; });
+    }
+    const double gap = 10.0 / frame.scale;
+    for (int axis = 0; axis < 2; ++axis) {
+        core::Annotation ordinate;
+        ordinate.view = view;
+        ordinate.kind = axis == 0 ? core::AnnotationKind::OrdinateHorizontal : core::AnnotationKind::OrdinateVertical;
+        std::vector<core::Point2> points = holes;
+        std::sort(points.begin(), points.end(), [axis](const core::Point2& a, const core::Point2& b) {
+            return axis == 0 ? a.x < b.x : a.y < b.y;
+        });
+        ordinate.points = {origin};
+        const auto valueOf = [axis](const core::Point2& p) { return axis == 0 ? p.x : p.y; };
+        const auto taken = [&](double v) {
+            return std::any_of(ordinate.points.begin(), ordinate.points.end(),
+                               [&](const core::Point2& q) { return std::abs(valueOf(q) - v) <= near * 10.0; });
+        };
+        for (const core::Point2& p : points) {
+            if (!taken(valueOf(p))) {
+                ordinate.points.push_back(p);
+            }
+        }
+        if (!round) {
+            const core::Point2 far = axis == 0 ? core::Point2{high[0], low[1]} : core::Point2{low[0], high[1]};
+            if (!taken(valueOf(far))) {
+                ordinate.points.push_back(far);
+            }
+        }
+        ordinate.place = axis == 0 ? core::Point2{(low[0] + high[0]) / 2.0, low[1] - gap}
+                                   : core::Point2{low[0] - gap, (low[1] + high[1]) / 2.0};
+        if (ordinate.points.size() >= 2) {
+            made.push_back(ordinate);
+        }
+    }
+    return made;
+}
+
 std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
                                              const std::vector<core::Annotation>& existing) {
     std::vector<core::Annotation> made;
