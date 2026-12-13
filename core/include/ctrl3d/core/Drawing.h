@@ -247,6 +247,10 @@ enum class AnnotationKind {
     // line from 'place' with what is welded on the arrow side and the other side, the tail
     // ('text': process, quality) at its far end.
     Weld,
+    // A weld bead drawn on a view (ISO 2553 shows it this way where it helps): seen from the
+    // side, ripples 'upper' wide (model mm) along the path points[...], on its left or, with
+    // 'flip', its right; seen cut ('weldSection'), the closed outline points[...] filled black.
+    WeldBead,
 };
 // The kinds of weld a welding symbol shows (ISO 2553 basic symbols).
 enum class WeldKind { None, Fillet, SquareButt, V, Bevel, Y, BevelY, U, J, Plug, Spot, Seam };
@@ -332,6 +336,8 @@ struct Annotation {
     bool zoneDiameter = false;
     std::string modifier;
     std::vector<std::string> datums;
+    // A weld bead's: seen cut (a filled outline) instead of from the side; on the other side of its path.
+    bool weldSection = false, flip = false;
     // A welding symbol's: the arrow side and the other side, welded all round, welded on site.
     WeldSide weldArrow, weldOther;
     bool allAround = false, fieldWeld = false;

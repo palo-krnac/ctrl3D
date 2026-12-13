@@ -215,6 +215,11 @@ json drawingJson(const core::Drawing& drawing) {
                 if (annotation.fitDisplay != core::FitDisplay::Code) item["fitDisplay"] = core::toString(annotation.fitDisplay);
             }
             if (annotation.decimals >= 0) item["decimals"] = annotation.decimals;
+            if (annotation.kind == core::AnnotationKind::WeldBead) {
+                item["width"] = annotation.upper;
+                if (annotation.weldSection) item["section"] = true;
+                if (annotation.flip) item["flip"] = true;
+            }
             if (annotation.kind == core::AnnotationKind::Surface) item["process"] = static_cast<int>(annotation.process);
             if (annotation.kind == core::AnnotationKind::Geometric) {
                 item["characteristic"] = core::toString(annotation.characteristic);
@@ -532,6 +537,11 @@ core::Drawing drawingFrom(const json& root) {
             annotation.fit = entry.value("fit", std::string());
             annotation.fitDisplay = core::fitDisplayFrom(entry.value("fitDisplay", std::string("code"))).value_or(core::FitDisplay::Code);
             annotation.decimals = entry.value("decimals", -1);
+            if (annotation.kind == core::AnnotationKind::WeldBead) {
+                annotation.upper = entry.value("width", 4.0);
+                annotation.weldSection = entry.value("section", false);
+                annotation.flip = entry.value("flip", false);
+            }
             annotation.process = static_cast<core::SurfaceProcess>(std::clamp(entry.value("process", 1), 0, 2));
             if (const auto characteristic = core::geometricCharacteristicFrom(entry.value("characteristic", std::string()))) {
                 annotation.characteristic = *characteristic;
