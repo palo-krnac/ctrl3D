@@ -1427,5 +1427,22 @@
  "Spacing on paper:": "Abstand auf dem Papier:",
  "Usual (45°, the next part 135°)": "Üblich (45°, das nächste Teil 135°)",
  "Usual": "Üblich",
- "Wood": "Holz"
+ "Wood": "Holz",
+ "A centre line by hand: along the middle of two edges, or between two holes": "Mittellinie von Hand: in der Mitte zweier Kanten oder zwischen zwei Bohrungen",
+ "Centre Line": "Mittellinie",
+ "Centre line": "Mittellinie",
+ "Centre lines past:": "Mittellinien darüber:",
+ "Click automatic centre marks and centre lines to take them away; the view's panel brings them back": "Automatische Mittelpunktkreuze und Mittellinien anklicken, um sie zu entfernen; das Ansichtsfeld holt sie zurück",
+ "Click centre marks and centre lines to take them away. Esc ends.": "Mittelpunktkreuze und Mittellinien zum Entfernen anklicken. Esc beendet.",
+ "Click on a centre mark or centre line.": "Auf ein Mittelpunktkreuz oder eine Mittellinie klicken.",
+ "Hide Centre Marks": "Mittelpunktkreuze ausblenden",
+ "Hide centre": "Mittelpunktkreuz ausblenden",
+ "How far centre marks and centre lines reach past circles and outlines, on the paper": "Wie weit Mittelpunktkreuze und Mittellinien über Kreise und Umrisse hinausragen, auf dem Papier",
+ "Past the ends:": "Über die Enden:",
+ "Pick the second edge, hole or point.": "Die zweite Kante, Bohrung oder den zweiten Punkt wählen.",
+ "Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.": "Zwei Kanten (Linie in ihrer Mitte) oder zwei Bohrungen bzw. Punkte (Linie zwischen ihnen) wählen. Esc beendet.",
+ "Pick two edges, or two holes or points, for the next centre line.": "Zwei Kanten oder zwei Bohrungen bzw. Punkte für die nächste Mittellinie wählen.",
+ "Show Hidden Centre Marks (%1)": "Ausgeblendete Mittelpunktkreuze zeigen (%1)",
+ "Show centres": "Mittelpunktkreuze zeigen",
+ "Those make no centre line; pick again.": "Daraus wird keine Mittellinie; erneut wählen."
 }

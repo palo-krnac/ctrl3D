@@ -145,6 +145,10 @@ struct DrawingView {
     bool centreLines = true;    // the axes of holes and shafts seen from their side
     std::vector<BrokenOut> brokenOuts;  // partial sections of a model view
     std::vector<HatchStyle> hatches;    // its cut faces' own hatching
+    // How far the automatic centre marks and lines reach past their circles and outlines, in mm
+    // on the paper (0: the usual 2.5, 1.5 on small holes); the ones not drawn, by their middles.
+    double centreOvershoot = 0.0;
+    std::vector<Point2> hiddenCentres;
     std::string label;          // written under the view; empty: none
     ViewKind kind = ViewKind::Model;
     // A section: the cutting line in the parent's plane, looked at the way its arrows point (to
@@ -218,6 +222,10 @@ enum class AnnotationKind {
     // (the reference: an axis or a face); its length along the reference and its angle to it,
     // "2 × 45°", by a leader from the chamfer's middle to 'place'.
     Chamfer,
+    // A centre line drawn by hand (ISO 128-2): between two points (points[0..1], the middles of
+    // two holes) or along the middle of two edges (points[0..1] on one, points[2..3] on the
+    // other), a little past them; 'upper' how far past on the paper (0: the usual 2.5 mm).
+    CentreLine,
     // A revision mark: the letter of a revision ('text') in a triangle at 'place', with a leader
     // to points[0] when it has one - where the drawing was changed.
     RevisionMark,

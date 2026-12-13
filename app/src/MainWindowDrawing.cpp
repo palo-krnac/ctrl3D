@@ -364,6 +364,13 @@ void MainWindow::connectDrawingWidget() {
         m_drawingView = id;
         commitDrawing(std::move(drawing), tr("Broken-out section"));
     });
+    connect(m_drawingWidget, &DrawingWidget::hideCentreRequested, this, [this](ViewId id, ctrl3d::core::Point2 middle) {
+        Drawing drawing = m_document.drawing();
+        if (DrawingView* view = drawing.findView(id)) {
+            view->hiddenCentres.push_back(middle);
+            commitDrawing(std::move(drawing), tr("Hide centre"));
+        }
+    });
     connect(m_drawingWidget, &DrawingWidget::detailRequested, this,
             [this](ViewId parent, ctrl3d::core::Point2 centre, double radius) {
                 DrawingView view;
@@ -552,7 +559,8 @@ void MainWindow::connectDrawingWidget() {
                                 m_drawingHoleTableAction, m_drawingOffsetSectionAction, m_drawingHalfSectionAction,
                                 m_drawingGeometricAction, m_drawingDatumAction, m_drawingAlignedSectionAction,
                                 m_drawingWeldAction, m_drawingRevisionMarkAction, m_drawingHoleCalloutAction,
-                                m_drawingChamferAction, m_drawingBrokenOutAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
+                                m_drawingChamferAction, m_drawingBrokenOutAction, m_drawingCentreLineAction,
+                                m_drawingHideCentreAction, m_drawingBaselineAction, m_drawingChainAction, m_drawingOrdinateAction}) {
             const QSignalBlocker block(action);
             action->setChecked(false);
         }
@@ -719,6 +727,13 @@ void MainWindow::buildDrawingTab() {
                                             tr("The size, depth, thread, counterbore or countersink of a hole and how many "
                                                "alike, read from the model (4× M10 ↧15)"));
     m_drawingHoleCalloutAction->setCheckable(true);
+    m_drawingCentreLineAction = makeAction("drawing-centre-line", "centre-line", tr("Centre Line"),
+                                           tr("A centre line by hand: along the middle of two edges, or between two holes"));
+    m_drawingCentreLineAction->setCheckable(true);
+    m_drawingHideCentreAction = makeAction("drawing-hide-centre", "hide-centre", tr("Hide Centre Marks"),
+                                           tr("Click automatic centre marks and centre lines to take them away; the view's "
+                                              "panel brings them back"));
+    m_drawingHideCentreAction->setCheckable(true);
     QAction* autoBalloons = makeAction("drawing-auto-balloons", "auto-balloons", tr("Auto Balloons"),
                                        tr("A balloon on every part of the chosen assembly view that has none yet, "
                                           "in rows and columns round the view"));
@@ -752,7 +767,8 @@ void MainWindow::buildDrawingTab() {
         }
         commitDrawing(std::move(drawing), tr("Auto balloons"));
     });
-    group(m_drawingNoteAction, {m_drawingHoleCalloutAction, m_drawingSurfaceAction, m_drawingGeometricAction,
+    group(m_drawingNoteAction, {m_drawingHoleCalloutAction, m_drawingCentreLineAction, m_drawingHideCentreAction,
+                                m_drawingSurfaceAction, m_drawingGeometricAction,
                                 m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
                                 m_drawingBalloonAction,
                                 autoBalloons,
@@ -784,6 +800,8 @@ void MainWindow::buildDrawingTab() {
         {m_drawingHoleCalloutAction, DrawingWidget::Tool::HoleCallout},
         {m_drawingChamferAction, DrawingWidget::Tool::Chamfer},
         {m_drawingBrokenOutAction, DrawingWidget::Tool::BrokenOut},
+        {m_drawingCentreLineAction, DrawingWidget::Tool::CentreLine},
+        {m_drawingHideCentreAction, DrawingWidget::Tool::HideCentre},
         {m_drawingAlignedSectionAction, DrawingWidget::Tool::AlignedSection},
         {m_drawingOffsetSectionAction, DrawingWidget::Tool::OffsetSection},
         {m_drawingHalfSectionAction, DrawingWidget::Tool::HalfSection},
@@ -857,7 +875,8 @@ void MainWindow::buildDrawingTab() {
                         m_drawingHalfSectionAction, m_drawingAlignedSectionAction, m_drawingDetailAction, m_drawingAuxiliaryAction,
                         m_drawingBreakAction, m_drawingHoleTableAction, m_drawingGeometricAction,
                         m_drawingDatumAction, m_drawingWeldAction, m_drawingRevisionMarkAction,
-                        m_drawingHoleCalloutAction, m_drawingChamferAction, m_drawingBrokenOutAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
+                        m_drawingHoleCalloutAction, m_drawingChamferAction, m_drawingBrokenOutAction,
+                        m_drawingCentreLineAction, m_drawingHideCentreAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
                         m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
@@ -1629,6 +1648,26 @@ void MainWindow::drawingProperties() {
         connect(axes, &QCheckBox::toggled, this, [edit, later](bool on) {
             later(edit([on](DrawingView& each) { each.centreLines = on; }), tr("Centre lines"));
         });
+        auto* overshoot = new QDoubleSpinBox(parent);
+        overshoot->setRange(0.0, 20.0);
+        overshoot->setDecimals(1);
+        overshoot->setSingleStep(0.5);
+        overshoot->setSuffix(QStringLiteral(" mm"));
+        overshoot->setSpecialValueText(tr("Usual"));
+        overshoot->setValue(view->centreOvershoot);
+        overshoot->setToolTip(tr("How far centre marks and centre lines reach past circles and outlines, on the paper"));
+        m_properties->addRow(tr("Centre lines past:"), overshoot);
+        connect(overshoot, &QDoubleSpinBox::editingFinished, this, [overshoot, edit, later] {
+            const double past = overshoot->value();
+            later(edit([past](DrawingView& each) { each.centreOvershoot = past; }), tr("Centre lines"));
+        });
+        if (!view->hiddenCentres.empty()) {
+            auto* bring = new QPushButton(tr("Show Hidden Centre Marks (%1)").arg(view->hiddenCentres.size()), parent);
+            m_properties->addRow(bring);
+            connect(bring, &QPushButton::clicked, this, [edit, later] {
+                later(edit([](DrawingView& each) { each.hiddenCentres.clear(); }), tr("Show centres"));
+            });
+        }
         if (view->kind == ctrl3d::core::ViewKind::Section || !view->brokenOuts.empty()) {
             auto* hatching = new QPushButton(tr("Hatching..."), parent);
             hatching->setObjectName(QStringLiteral("hatching"));
@@ -2345,6 +2384,7 @@ void MainWindow::annotationProperties() {
         case AnnotationKind::Weld: kind = tr("Welding symbol"); break;
         case AnnotationKind::RevisionMark: kind = tr("Revision mark"); break;
         case AnnotationKind::Chamfer: kind = tr("Chamfer"); break;
+        case AnnotationKind::CentreLine: kind = tr("Centre line"); break;
     }
     m_properties->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(kind), parent));
     const auto lineField = [&](const QString& label, const std::string& value, auto apply, const QString& name,
@@ -2409,6 +2449,19 @@ void MainWindow::annotationProperties() {
                       },
                       tr("Welding symbol"));
             }
+        });
+    } else if (annotation->kind == AnnotationKind::CentreLine) {
+        auto* past = new QDoubleSpinBox(parent);
+        past->setRange(0.0, 20.0);
+        past->setDecimals(1);
+        past->setSingleStep(0.5);
+        past->setSuffix(QStringLiteral(" mm"));
+        past->setSpecialValueText(tr("Usual"));
+        past->setValue(annotation->upper);
+        m_properties->addRow(tr("Past the ends:"), past);
+        connect(past, &QDoubleSpinBox::editingFinished, this, [past, later] {
+            const double value = past->value();
+            later([value](ctrl3d::core::Annotation& each) { each.upper = value; }, tr("Centre line"));
         });
     } else if (annotation->kind == AnnotationKind::RevisionMark) {
         lineField(tr("Revision:"), annotation->text, [](ctrl3d::core::Annotation& a, const std::string& t) { a.text = t; }, kind,
