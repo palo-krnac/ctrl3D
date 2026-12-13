@@ -1449,5 +1449,15 @@
  "Crop View": "Rogner la vue",
  "Crop view": "Rogner la vue",
  "Keep only the part of a view inside an outline you draw": "Ne garder que la partie d'une vue dans un contour dessiné",
- "Remove Crop": "Supprimer le rognage"
+ "Remove Crop": "Supprimer le rognage",
+ "Explode...": "Éclater...",
+ "Explode (%1)...": "Éclater (%1)...",
+ "Explode": "Éclater",
+ "How far each component is moved in this view, in mm (the assembly stays as it is):": "De combien chaque composant est déplacé dans cette vue, en mm (l'assemblage reste tel quel) :",
+ "Component": "Composant",
+ "How far apart: times each part's own size": "Écartement : fois la taille de chaque pièce",
+ "Spread Apart": "Écarter",
+ "Collapse": "Regrouper",
+ "Automatic:": "Automatique :",
+ "Explode lines (from where each part sits)": "Lignes d'éclatement (depuis la position de chaque pièce)"
 }

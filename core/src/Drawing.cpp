@@ -556,6 +556,27 @@ std::string Drawing::viewSource(const DrawingView& view) const {
     return parent == nullptr || parent == &view ? view.source : viewSource(*parent);
 }
 
+std::string Drawing::modelKey(const DrawingView& view) const {
+    if (view.projected() && view.explode.empty()) {
+        // A projected view shows its parent as exploded.
+        const DrawingView* parent = findView(view.parent);
+        if (parent != nullptr && parent != &view) {
+            return modelKey(*parent);
+        }
+    }
+    std::string key = viewSource(view);
+    if (!view.explode.empty()) {
+        key += "#explode:";
+        char part[160];
+        for (const Explode& step : view.explode) {
+            std::snprintf(part, sizeof part, "%llu=%.6f,%.6f,%.6f;", static_cast<unsigned long long>(step.component), step.offset[0],
+                          step.offset[1], step.offset[2]);
+            key += part;
+        }
+    }
+    return key;
+}
+
 // ---------------------------------------------------------------------------
 // Annotations
 

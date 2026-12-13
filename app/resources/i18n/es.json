@@ -1449,5 +1449,15 @@
  "Crop View": "Recortar vista",
  "Crop view": "Recortar vista",
  "Keep only the part of a view inside an outline you draw": "Conserva solo la parte de una vista dentro de un contorno dibujado",
- "Remove Crop": "Quitar recorte"
+ "Remove Crop": "Quitar recorte",
+ "Explode...": "Explosionar...",
+ "Explode (%1)...": "Explosionar (%1)...",
+ "Explode": "Explosionar",
+ "How far each component is moved in this view, in mm (the assembly stays as it is):": "Cuánto se desplaza cada componente en esta vista, en mm (el ensamblaje queda como está):",
+ "Component": "Componente",
+ "How far apart: times each part's own size": "Separación: veces el tamaño de cada pieza",
+ "Spread Apart": "Separar",
+ "Collapse": "Contraer",
+ "Automatic:": "Automático:",
+ "Explode lines (from where each part sits)": "Líneas de explosión (desde donde está cada pieza)"
 }

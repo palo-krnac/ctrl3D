@@ -530,6 +530,30 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
 }
 
+TEST_CASE("An exploded view keeps its moves, saved and read back, and draws from another model key") {
+    Drawing drawing;
+    DrawingView view;
+    view.id = 1;
+    view.source = "a.ctrl3dasm";
+    const std::string plain = drawing.modelKey(view);
+    view.explode.push_back({7, {0.0, 0.0, 40.0}});
+    view.explodeLines = false;
+    CHECK(plain == drawing.viewSource(view));
+    CHECK(drawing.modelKey(view) != plain);
+    CHECK(drawing.modelKey(view).starts_with(plain + "#explode:"));
+    drawing.sheets.front().views.push_back(view);
+    Document document(DocumentType::Drawing, "E");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    const auto& read = back.drawing().sheets.front().views.front();
+    REQUIRE(read.explode.size() == 1);
+    CHECK(read.explode[0].component == 7);
+    CHECK(read.explode[0].offset[2] == Approx(40.0));
+    CHECK_FALSE(read.explodeLines);
+}
+
 TEST_CASE("A chamfer dimension writes its length along the edge it cuts and its angle to it") {
     Annotation chamfer;
     chamfer.kind = AnnotationKind::Chamfer;

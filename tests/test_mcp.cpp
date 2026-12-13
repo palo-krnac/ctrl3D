@@ -2685,6 +2685,48 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("an assembly's view is exploded in the drawing only, with trails and balloons on the moved parts") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, 60, 0}, {60, 0, 60, 40}, {60, 40, 0, 40}, {0, 40, 0, 0}}}});
+    const json block = call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 20.0}});
+    if (!block["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const std::string plate = tempFile("ctrl3d_explode_plate.ctrl3d");
+    call(server, "save_document", {{"path", plate}});
+    call(server, "toolbox_part", {{"kind", "hex_bolt"}, {"size", "M8"}, {"length", 40.0}});
+    const std::string bolt = tempFile("ctrl3d_explode_bolt.ctrl3d");
+    call(server, "save_document", {{"path", bolt}});
+    call(server, "new_assembly", {{"name", "Pair"}});
+    call(server, "add_component", {{"path", plate}});
+    call(server, "add_component", {{"path", bolt}, {"position", {30.0, 20.0, -20.0}}});  // through the plate's middle
+    const std::string assembly = tempFile("ctrl3d_explode_pair.ctrl3dasm");
+    call(server, "save_document", {{"path", assembly}});
+    const json drawing = call(server, "new_drawing", {{"model", assembly}, {"scale", "1:1"}});
+    const json before = drawing["sheets"][0]["views"][0];
+    const auto height = [](const json& view) { return view["box"][3].get<double>() - view["box"][1].get<double>(); };
+    // Spread apart: the bolt leaves the plate, the view grows, a trail is drawn.
+    const json spread = call(server, "explode_view", {{"view", before["id"]}, {"auto", true}});
+    const json after = spread["sheets"][0]["views"][0];
+    CHECK(after["exploded"].get<std::size_t>() == 1);
+    CHECK(height(after) > height(before) + 10.0);
+    const std::size_t withTrail = spread["sheets"][0]["lines"].get<std::size_t>();
+    const json plain = call(server, "explode_view", {{"view", before["id"]}, {"lines", false}});
+    CHECK(plain["sheets"][0]["lines"].get<std::size_t>() < withTrail);
+    // The balloons follow the parts where they are drawn.
+    const json balloons = call(server, "auto_balloons", {{"view", before["id"]}});
+    CHECK(balloons["added"].size() == 2);
+    // A move of a part by hand, then all back.
+    const json moved = call(server, "explode_view", {{"view", before["id"]}, {"steps", {{{"component", 2}, {"offset", {0.0, 100.0, 0.0}}}}}});
+    CHECK(height(moved["sheets"][0]["views"][0]) > height(after));
+    const json collapsed = call(server, "explode_view", {{"view", before["id"]}, {"collapse", true}});
+    CHECK(collapsed["sheets"][0]["views"][0]["exploded"].get<std::size_t>() == 0);
+    CHECK(height(collapsed["sheets"][0]["views"][0]) == Catch::Approx(height(before)));
+    std::filesystem::remove(plate);
+    std::filesystem::remove(bolt);
+    std::filesystem::remove(assembly);
+}
+
 TEST_CASE("drawings get centre lines on the axes of holes and shafts seen from the side, not on fillets") {
     const auto lengthOf = [](const json& line) {
         return std::hypot(line[2].get<double>() - line[0].get<double>(), line[3].get<double>() - line[1].get<double>());
