@@ -1528,5 +1528,14 @@
  "Weld Bead": "Cordone di saldatura",
  "Weld Seen Cut": "Saldatura in sezione",
  "Weld bead": "Cordone di saldatura",
- "Weld seen cut": "Saldatura in sezione"
+ "Weld seen cut": "Saldatura in sezione",
+ "Browse...": "Sfoglia...",
+ "DWG Converter": "Convertitore DWG",
+ "DWG converter:": "Convertitore DWG:",
+ "DWG is a closed format: ctrl3D writes it through a converter, and none was found.\n\nInstall the free ODA File Converter (opendesign.com) or LibreDWG (dxf2dwg), or choose the converter in Tools › Settings › Drawings. A DXF opens in every CAD program as it is.": "DWG è un formato chiuso: ctrl3D lo scrive tramite un convertitore e non ne è stato trovato nessuno.\n\nInstalla il gratuito ODA File Converter (opendesign.com) o LibreDWG (dxf2dwg), oppure scegli il convertitore in Strumenti › Impostazioni › Disegni. Un DXF si apre così com'è in ogni programma CAD.",
+ "DWG is written through the free ODA File Converter or LibreDWG's dxf2dwg; empty looks for them where they are usually installed.": "Il DWG si scrive tramite il gratuito ODA File Converter o dxf2dwg di LibreDWG; vuoto li cerca dove di solito si installano.",
+ "DWG…": "DWG…",
+ "PDF, DXF, DWG or SVG of the drawing, or print it": "PDF, DXF, DWG o SVG della tavola, o stamparla",
+ "Writes the sheet shown into a DWG for AutoCAD, through the ODA File Converter or LibreDWG": "Scrive il foglio mostrato in un DWG per AutoCAD, tramite ODA File Converter o LibreDWG",
+ "none found": "nessuno trovato"
 }

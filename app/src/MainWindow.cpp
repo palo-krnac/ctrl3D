@@ -1617,6 +1617,13 @@ void MainWindow::buildMenus() {
 
 void MainWindow::applySettings() {
     Theme::apply(*qApp, m_settings.scheme);
+    // The DWG converter chosen, for the export to find.
+    if (!m_settings.dwgConverter.isEmpty()) {
+        qputenv("CTRL3D_DWG_CONVERTER", m_settings.dwgConverter.toUtf8());
+    } else if (m_ownDwgConverter) {
+        qunsetenv("CTRL3D_DWG_CONVERTER");
+    }
+    m_ownDwgConverter = !m_settings.dwgConverter.isEmpty();
     m_viewport->setOptions(m_settings.smoothing, m_settings.gridSnap);
     m_viewport->setNavigation(m_settings);
     m_viewport->setCubeCorner(m_settings.cubeCorner);

@@ -1528,5 +1528,14 @@
  "Weld Bead": "Zvar",
  "Weld Seen Cut": "Zvar v reze",
  "Weld bead": "Zvar",
- "Weld seen cut": "Zvar v reze"
+ "Weld seen cut": "Zvar v reze",
+ "Browse...": "Prehľadávať...",
+ "DWG Converter": "Prevodník DWG",
+ "DWG converter:": "Prevodník DWG:",
+ "DWG is a closed format: ctrl3D writes it through a converter, and none was found.\n\nInstall the free ODA File Converter (opendesign.com) or LibreDWG (dxf2dwg), or choose the converter in Tools › Settings › Drawings. A DXF opens in every CAD program as it is.": "DWG je uzavretý formát: ctrl3D ho zapisuje cez prevodník a žiadny sa nenašiel.\n\nNainštaluj bezplatný ODA File Converter (opendesign.com) alebo LibreDWG (dxf2dwg), alebo vyber prevodník v Nástroje › Nastavenia › Výkresy. DXF sa otvorí v každom CAD programe tak, ako je.",
+ "DWG is written through the free ODA File Converter or LibreDWG's dxf2dwg; empty looks for them where they are usually installed.": "DWG sa zapisuje cez bezplatný ODA File Converter alebo dxf2dwg z LibreDWG; prázdne ich hľadá tam, kde sa zvyčajne inštalujú.",
+ "DWG…": "DWG…",
+ "PDF, DXF, DWG or SVG of the drawing, or print it": "PDF, DXF, DWG alebo SVG výkresu, alebo tlač",
+ "Writes the sheet shown into a DWG for AutoCAD, through the ODA File Converter or LibreDWG": "Zapíše zobrazený list do DWG pre AutoCAD cez ODA File Converter alebo LibreDWG",
+ "none found": "žiadny sa nenašiel"
 }

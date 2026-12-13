@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <random>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -716,6 +718,170 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
     return file;
 }
 
+namespace {
+
+std::filesystem::path pathOf(const std::string& text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+std::string textOf(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+// A word of a command line, quoted for the system's shell.
+std::string quoted(const std::string& word) {
+#ifdef _WIN32
+    return "\"" + word + "\"";
+#else
+    std::string out = "'";
+    for (const char c : word) {
+        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    }
+    return out + "'";
+#endif
+}
+
+int runCommand(const std::vector<std::string>& words) {
+    std::string command;
+    for (const std::string& word : words) {
+        command += (command.empty() ? "" : " ") + quoted(word);
+    }
+#ifdef _WIN32
+    command = "\"" + command + "\"";  // cmd.exe takes off the outer quotes
+    // Paths may hold any letters: the command goes as UTF-16.
+    return _wsystem(pathOf(command).wstring().c_str());
+#else
+    command += " >/dev/null 2>&1";
+    return std::system(command.c_str());
+#endif
+}
+
+std::string lowerName(const std::filesystem::path& path) {
+    std::string name = textOf(path.filename());
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name;
+}
+
+}  // namespace
+
+std::string dwgConverter() {
+    if (const char* own = std::getenv("CTRL3D_DWG_CONVERTER"); own != nullptr && *own != '\0') {
+        return own;
+    }
+    std::error_code ignored;
+    std::vector<std::filesystem::path> places;
+    // Where the ODA File Converter is installed: a folder of its own per version.
+    for (const char* root : {"C:/Program Files/ODA", "C:/Program Files (x86)/ODA", "/opt", "/usr/local", "/Applications"}) {
+        if (!std::filesystem::is_directory(root, ignored)) {
+            continue;
+        }
+        for (const auto& entry : std::filesystem::directory_iterator(root, ignored)) {
+            const std::string name = lowerName(entry.path());
+            if (name.rfind("odafileconverter", 0) == 0) {
+                places.push_back(entry.path() / "ODAFileConverter.exe");
+                places.push_back(entry.path() / "ODAFileConverter");
+                places.push_back(entry.path() / "Contents" / "MacOS" / "ODAFileConverter");
+            }
+        }
+    }
+    // On the PATH: ODAFileConverter, then dxf2dwg.
+    if (const char* path = std::getenv("PATH"); path != nullptr) {
+#ifdef _WIN32
+        const char separator = ';';
+#else
+        const char separator = ':';
+#endif
+        std::string all = path;
+        std::size_t start = 0;
+        for (const char* program : {"ODAFileConverter", "dxf2dwg"}) {
+            start = 0;
+            while (start <= all.size()) {
+                const std::size_t end = all.find(separator, start);
+                const std::string folder = all.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                if (!folder.empty()) {
+                    places.push_back(pathOf(folder) / program);
+                    places.push_back(pathOf(folder) / (std::string(program) + ".exe"));
+                }
+                if (end == std::string::npos) {
+                    break;
+                }
+                start = end + 1;
+            }
+        }
+    }
+    for (const auto& place : places) {
+        if (std::filesystem::is_regular_file(place, ignored)) {
+            return textOf(place);
+        }
+    }
+    return {};
+}
+
+bool writeDwg(const SheetPicture& picture, const std::string& path, std::string& error, const std::string& converter) {
+    const std::string program = converter.empty() ? dwgConverter() : converter;
+    if (program.empty()) {
+        error = "DWG needs a converter: install the free ODA File Converter (or LibreDWG's dxf2dwg) or name it in "
+                "CTRL3D_DWG_CONVERTER; DXF opens in every CAD program as it is";
+        return false;
+    }
+    std::error_code failed;
+    // A folder of its own for the DXF and what the converter makes of it.
+    std::random_device seed;
+    const std::filesystem::path work =
+        std::filesystem::temp_directory_path(failed) / ("ctrl3d-dwg-" + std::to_string(seed()) + std::to_string(seed()));
+    const std::filesystem::path in = work / "in", out = work / "out";
+    std::filesystem::create_directories(in, failed);
+    std::filesystem::create_directories(out, failed);
+    if (failed) {
+        error = "no room for the DXF to convert: " + failed.message();
+        return false;
+    }
+    const auto cleanUp = [&] {
+        std::error_code ignored;
+        std::filesystem::remove_all(work, ignored);
+    };
+    const std::filesystem::path dxf = in / "sheet.dxf", made = out / "sheet.dwg";
+    {
+        std::ofstream file(dxf, std::ios::binary | std::ios::trunc);
+        file << drawingDxf(picture);
+        if (!file) {
+            cleanUp();
+            error = "the DXF to convert could not be written";
+            return false;
+        }
+    }
+    const std::string name = lowerName(pathOf(program));
+    int status = 0;
+    if (name.find("odafileconverter") != std::string::npos) {
+        // Input folder, output folder, version, type, recurse, audit, filter.
+        status = runCommand({program, textOf(in), textOf(out), "ACAD2018", "DWG", "0", "1", "*.DXF"});
+    } else if (name.find("dxf2dwg") != std::string::npos) {
+        status = runCommand({program, "-y", "-o", textOf(made), textOf(dxf)});
+    } else {
+        status = runCommand({program, textOf(dxf), textOf(made)});  // a converter of one's own: input, output
+    }
+    std::error_code ignored;
+    if (!std::filesystem::is_regular_file(made, ignored) || std::filesystem::file_size(made, ignored) == 0) {
+        cleanUp();
+        error = "the converter (" + program + ") made no DWG" + (status != 0 ? " (it ended with " + std::to_string(status) + ")" : "");
+        return false;
+    }
+    const std::filesystem::path target = pathOf(path);
+    std::filesystem::remove(target, ignored);
+    std::filesystem::rename(made, target, failed);
+    if (failed) {
+        failed.clear();
+        std::filesystem::copy_file(made, target, std::filesystem::copy_options::overwrite_existing, failed);
+    }
+    cleanUp();
+    if (failed) {
+        error = "the DWG could not be put in its place: " + failed.message();
+        return false;
+    }
+    return true;
+}
+
 bool writeDrawing(const std::vector<SheetPicture>& pictures, const std::string& path, std::string& error) {
     if (pictures.empty()) {
         error = "the drawing has no sheet";
@@ -728,6 +894,9 @@ bool writeDrawing(const std::vector<SheetPicture>& pictures, const std::string& 
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
     }
+    if (extension == "dwg") {
+        return writeDwg(pictures.front(), path, error);
+    }
     std::string bytes;
     if (extension == "pdf") {
         bytes = drawingPdf(pictures);
@@ -736,7 +905,7 @@ bool writeDrawing(const std::vector<SheetPicture>& pictures, const std::string& 
     } else if (extension == "svg") {
         bytes = drawingSvg(pictures.front());
     } else {
-        error = "the file must end in .pdf, .dxf or .svg";
+        error = "the file must end in .pdf, .dxf, .dwg or .svg";
         return false;
     }
     std::ofstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary | std::ios::trunc);

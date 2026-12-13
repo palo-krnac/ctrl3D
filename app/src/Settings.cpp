@@ -55,6 +55,7 @@ Settings Settings::load() {
     settings.drawingTangentLines = store.value("drawing/tangentLines", true).toBool();
     settings.drawingIsometric = store.value("drawing/isometric", true).toBool();
     settings.drawingCompany = store.value("drawing/company").toString();
+    settings.dwgConverter = store.value("drawing/dwgConverter").toString();
     settings.drawingAuthor = store.value("drawing/author").toString();
     settings.drawingTolerance = store.value("drawing/tolerance").toString();
     settings.drawingTitleLayout = store.value("drawing/titleLayout").toString();
@@ -102,6 +103,7 @@ void Settings::save() const {
     store.setValue("drawing/tangentLines", drawingTangentLines);
     store.setValue("drawing/isometric", drawingIsometric);
     store.setValue("drawing/company", drawingCompany);
+    store.setValue("drawing/dwgConverter", dwgConverter);
     store.setValue("drawing/author", drawingAuthor);
     store.setValue("drawing/tolerance", drawingTolerance);
     store.setValue("drawing/titleLayout", drawingTitleLayout);

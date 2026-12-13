@@ -925,6 +925,9 @@ void MainWindow::buildDrawingTab() {
     QAction* dxf = makeAction("drawing-export-dxf", "file-export", tr("DXF…"),
                               tr("Writes the sheet shown into a DXF for other CAD programs"));
     connect(dxf, &QAction::triggered, this, [this] { exportDrawing(QStringLiteral("dxf")); });
+    QAction* dwg = makeAction("drawing-export-dwg", "file-export", tr("DWG…"),
+                              tr("Writes the sheet shown into a DWG for AutoCAD, through the ODA File Converter or LibreDWG"));
+    connect(dwg, &QAction::triggered, this, [this] { exportDrawing(QStringLiteral("dwg")); });
     QAction* svg = makeAction("drawing-export-svg", "file-export", tr("SVG…"), tr("Writes the sheet shown into an SVG"));
     connect(svg, &QAction::triggered, this, [this] { exportDrawing(QStringLiteral("svg")); });
     QAction* print = makeAction("drawing-print", "printer", tr("Print"), tr("Prints the sheets at their real size"));
@@ -934,10 +937,11 @@ void MainWindow::buildDrawingTab() {
     auto* outMenu = new QMenu(this);
     outMenu->addAction(pdf);
     outMenu->addAction(dxf);
+    outMenu->addAction(dwg);
     outMenu->addAction(svg);
     outMenu->addSeparator();
     outMenu->addAction(print);
-    QAction* out = makeAction("drawing-export", "file-export", tr("Export"), tr("PDF, DXF or SVG of the drawing, or print it"));
+    QAction* out = makeAction("drawing-export", "file-export", tr("Export"), tr("PDF, DXF, DWG or SVG of the drawing, or print it"));
     out->setMenu(outMenu);
     connect(out, &QAction::triggered, pdf, &QAction::trigger);
     bar->addAction(out);
@@ -952,7 +956,7 @@ void MainWindow::buildDrawingTab() {
                         m_drawingHoleCalloutAction, m_drawingChamferAction, m_drawingBrokenOutAction,
                         m_drawingCentreLineAction, m_drawingHideCentreAction, m_drawingCropAction, flatView, m_drawingDimensionAction, m_drawingBaselineAction,
                         m_drawingChainAction, m_drawingOrdinateAction, automatic, m_drawingNoteAction,
-                        m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, svg, print, out};
+                        m_drawingSurfaceAction, m_drawingBalloonAction, parts, hidden, sheet, addSheetAction, pdf, dxf, dwg, svg, print, out};
     // Hidden edges and the sheet's properties are in the menus and the panel; their commands stay for shortcuts.
     addAction(hidden);
     addAction(sheet);
@@ -3379,6 +3383,13 @@ std::vector<ctrl3d::geom::SheetPicture> MainWindow::drawingPictures(int onlyShee
 
 void MainWindow::exportDrawing(const QString& kind) {
     if (!isDrawing()) {
+        return;
+    }
+    if (kind == QLatin1String("dwg") && ctrl3d::geom::dwgConverter().empty()) {
+        QMessageBox::information(this, tr("Export Drawing"),
+                                 tr("DWG is a closed format: ctrl3D writes it through a converter, and none was found.\n\n"
+                                    "Install the free ODA File Converter (opendesign.com) or LibreDWG (dxf2dwg), or choose "
+                                    "the converter in Tools › Settings › Drawings. A DXF opens in every CAD program as it is."));
         return;
     }
     const QString base = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
