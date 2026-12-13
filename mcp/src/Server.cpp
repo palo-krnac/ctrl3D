@@ -3036,6 +3036,34 @@ struct Server::Impl {
                 throw ParamError(std::string(core::toString(annotation.characteristic)) + " is a form tolerance: it takes no datums");
             }
         }
+        const auto weldSide = [](const json& from, const char* key) {
+            if (!from.is_object()) {
+                throw ParamError(std::string("'") + key + "' is an object: kind, size, length, contour");
+            }
+            core::WeldSide side;
+            const auto kind = core::weldKindFrom(from.value("kind", std::string("none")));
+            if (!kind) {
+                throw ParamError(std::string("the 'kind' of '") + key +
+                                 "' is none, fillet, square, v, bevel, y, bevel_y, u, j, plug, spot or seam");
+            }
+            side.kind = *kind;
+            side.size = from.value("size", std::string());
+            side.length = from.value("length", std::string());
+            const auto contour = core::weldContourFrom(from.value("contour", std::string("none")));
+            if (!contour) {
+                throw ParamError(std::string("the 'contour' of '") + key + "' is none, flat, convex or concave");
+            }
+            side.contour = *contour;
+            return side;
+        };
+        if (args.contains("arrow_side")) annotation.weldArrow = weldSide(args["arrow_side"], "arrow_side");
+        if (args.contains("other_side")) annotation.weldOther = weldSide(args["other_side"], "other_side");
+        if (args.contains("all_around")) annotation.allAround = args["all_around"].get<bool>();
+        if (args.contains("field_weld")) annotation.fieldWeld = args["field_weld"].get<bool>();
+        if (annotation.kind == core::AnnotationKind::Weld && annotation.weldArrow.kind == core::WeldKind::None &&
+            annotation.weldOther.kind == core::WeldKind::None) {
+            throw ParamError("a welding symbol takes a weld on 'arrow_side' or 'other_side'");
+        }
         if (annotation.kind == core::AnnotationKind::Datum && annotation.text.empty()) {
             throw ParamError("a datum takes its letter in 'text'");
         }
@@ -3048,7 +3076,8 @@ struct Server::Impl {
         }
         const bool symbol = annotation.kind == core::AnnotationKind::Note || annotation.kind == core::AnnotationKind::Surface ||
                             annotation.kind == core::AnnotationKind::Balloon || annotation.kind == core::AnnotationKind::HoleTable ||
-                            annotation.kind == core::AnnotationKind::Geometric || annotation.kind == core::AnnotationKind::Datum;
+                            annotation.kind == core::AnnotationKind::Geometric || annotation.kind == core::AnnotationKind::Datum ||
+                            annotation.kind == core::AnnotationKind::Weld;
         if (!symbol && !core::measuredValue(annotation)) {
             throw ParamError("the points give no value: two at the same place, or two lines that are parallel");
         }
@@ -3877,6 +3906,8 @@ struct Server::Impl {
             changes.erase("view");
             changes["id"] = {{"type", "integer"}};
             changes["kind"] = {{"type", "string"}};
+            for (const char* key : {"arrow_side", "other_side"}) changes[key] = {{"type", "object"}};
+            for (const char* key : {"all_around", "field_weld"}) changes[key] = {{"type", "boolean"}};
             add("set_annotation", "Changes a dimension or a note: any of what add_dimension or add_note take. Undoable.",
                 objectSchema(changes, {"id"}), [this](const json& args) {
                     core::Drawing drawing = requireDrawingDocument();
@@ -3898,9 +3929,16 @@ struct Server::Impl {
                 "with a leader to 'at' on the feature - 'characteristic', 'value' in mm, 'zone_diameter' for a cylindrical "
                 "zone, 'modifier' M or L, up to three 'datums'), or a datum feature (ISO 5459: the letter in a square at "
                 "'place' joined to a filled triangle on the feature at 'at'; 'text' the letter, the next free one when "
-                "not given). Undoable.",
+                "not given), or a welding symbol (ISO 2553, AWS A2.4 on ASME sheets: the arrow at 'at' on the joint, the "
+                "reference line from 'place'; 'arrow_side' and 'other_side' each {kind: fillet, square, v, bevel, y, "
+                "bevel_y, u, j, plug, spot or seam, size e.g. \"a5\", length e.g. \"4×50 (100)\", contour: flat, convex or "
+                "concave}, 'all_around', 'field_weld', 'text' the tail, e.g. \"135\"). Undoable.",
                 objectSchema({{"view", {{"type", "integer"}}},
-                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon", "hole_table", "geometric", "datum"}}}},
+                              {"kind", {{"type", "string"}, {"enum", {"surface", "balloon", "hole_table", "geometric", "datum", "weld"}}}},
+                              {"arrow_side", {{"type", "object"}}},
+                              {"other_side", {{"type", "object"}}},
+                              {"all_around", {{"type", "boolean"}}},
+                              {"field_weld", {{"type", "boolean"}}},
                               {"text", {{"type", "string"}}},
                               {"process", {{"type", "string"}, {"enum", {"any", "remove", "keep"}}}},
                               {"characteristic", {{"type", "string"}}},
@@ -3923,10 +3961,12 @@ struct Server::Impl {
                     core::Annotation symbol;
                     symbol.view = viewId;
                     const std::string kind = args["kind"].get<std::string>();
-                    if (kind != "surface" && kind != "balloon" && kind != "hole_table" && kind != "geometric" && kind != "datum") {
-                        throw ParamError("'kind' is surface, balloon, hole_table, geometric or datum");
+                    if (kind != "surface" && kind != "balloon" && kind != "hole_table" && kind != "geometric" && kind != "datum" &&
+                        kind != "weld") {
+                        throw ParamError("'kind' is surface, balloon, hole_table, geometric, datum or weld");
                     }
-                    symbol.kind = kind == "surface"     ? core::AnnotationKind::Surface
+                    symbol.kind = kind == "weld"        ? core::AnnotationKind::Weld
+                                  : kind == "surface"   ? core::AnnotationKind::Surface
                                   : kind == "balloon"   ? core::AnnotationKind::Balloon
                                   : kind == "geometric" ? core::AnnotationKind::Geometric
                                   : kind == "datum"     ? core::AnnotationKind::Datum

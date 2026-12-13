@@ -865,7 +865,7 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::LeftButton &&
         (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable ||
-        m_tool == Tool::Geometric || m_tool == Tool::Datum)) {
+        m_tool == Tool::Geometric || m_tool == Tool::Datum || m_tool == Tool::Weld)) {
         const Pick pick = pickAt(event->position());
         const Point2 paper = toPaper(event->position());
         if (!m_noteHasTip) {
@@ -897,6 +897,10 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
                 }
                 if (m_tool == Tool::Datum) {
                     emit hint(tr("Click the edge of the datum feature."));
+                    return;
+                }
+                if (m_tool == Tool::Weld) {
+                    emit hint(tr("Click an edge of the joint the weld is on."));
                     return;
                 }
                 emit symbolRequested(m_tool, view, false, {}, frame->second.fromPaper(paper.x, paper.y));
@@ -987,7 +991,7 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     if (m_tool == Tool::Note || m_tool == Tool::Surface || m_tool == Tool::Balloon || m_tool == Tool::HoleTable ||
-        m_tool == Tool::Geometric || m_tool == Tool::Datum) {
+        m_tool == Tool::Geometric || m_tool == Tool::Datum || m_tool == Tool::Weld) {
         m_hoverPick = m_noteHasTip ? Pick{} : pickAt(event->position());
         if (m_noteHasTip) {
             if (const auto frame = m_picture.frames.find(m_noteView); frame != m_picture.frames.end()) {
@@ -1004,6 +1008,10 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
                 } else if (m_tool == Tool::Geometric) {
                     note.kind = ctrl3d::core::AnnotationKind::Geometric;
                     note.upper = 0.05;
+                } else if (m_tool == Tool::Weld) {
+                    note.kind = ctrl3d::core::AnnotationKind::Weld;
+                    note.text.clear();
+                    note.weldArrow.kind = ctrl3d::core::WeldKind::Fillet;
                 }
                 m_preview = note;
             }
@@ -1262,6 +1270,7 @@ void DrawingWidget::setTool(Tool tool) {
                   : tool == Tool::Break     ? tr("Click one end of the stretch of the view to leave out.")
                   : tool == Tool::Geometric ? tr("Click the feature the tolerance is for (an edge or a circle), then where the frame goes. Esc ends.")
                   : tool == Tool::Datum ? tr("Click the edge of the datum feature, then where its letter goes. Esc ends.")
+                  : tool == Tool::Weld ? tr("Click the joint the arrow points at, then where the reference line starts. Esc ends.")
                   : tool == Tool::HoleTable ? tr("Click the origin the holes are measured from (a corner snaps), then where the table goes.")
                   : tool == Tool::Section  ? tr("Click a point the section goes through (a corner or a circle's middle snaps).")
                   : tool == Tool::AlignedSection ? tr("Click a point the first leg goes through (a hole's middle snaps).")
