@@ -1297,5 +1297,7 @@
  "Aligned Section": "Gedrehter Schnitt",
  "Click a point the first leg goes through (a hole's middle snaps).": "Auf einen Punkt des ersten Schenkels klicken (Bohrungsmitten rasten ein).",
  "Click a point the second leg goes through.": "Auf einen Punkt des zweiten Schenkels klicken.",
- "Click the axis the line turns at (a circle's middle snaps).": "Auf die Achse klicken, an der die Linie abknickt (Kreismitten rasten ein)."
+ "Click the axis the line turns at (a circle's middle snaps).": "Auf die Achse klicken, an der die Linie abknickt (Kreismitten rasten ein).",
+ "In a section of an assembly drawing the part is shown whole (ISO 128-50). Screws and other parts with an outer thread are left whole anyway.": "Im Schnitt einer Baugruppenzeichnung wird das Teil ungeschnitten gezeigt (ISO 128-50). Schrauben und andere Teile mit Außengewinde bleiben ohnehin ungeschnitten.",
+ "Not cut in sections (shaft, pin, key)": "In Schnitten nicht schneiden (Welle, Stift, Passfeder)"
 }

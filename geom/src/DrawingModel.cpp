@@ -275,7 +275,14 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
             } else if (document.type() == core::DocumentType::Assembly) {
                 std::vector<std::string> errors;
                 AssemblyBuilder assembly(m_kernel, m_loader);
-                made.shape = assembly.solids(document, errors);
+                AssemblyBuilder::DrawingSolids solids = assembly.drawingSolids(document, errors);
+                std::vector<Shape> all{solids.cut};
+                all.insert(all.end(), solids.whole.begin(), solids.whole.end());
+                std::erase_if(all, [](const Shape& each) { return each.isNull(); });
+                made.shape = all.empty() ? Shape{} : m_kernel.compound(all);
+                made.cutShape = solids.cut;
+                made.whole = std::move(solids.whole);
+                made.threads = std::move(solids.threads);
                 // Its parts list: one line for each file, counted.
                 for (const core::Component& component : document.components()) {
                     auto row = std::find_if(made.parts.begin(), made.parts.end(),
@@ -304,7 +311,11 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                     made.parts.push_back(std::move(added));
                 }
             } else if (document.type() == core::DocumentType::Part) {
-                made.shape = buildModel(m_kernel, document).shape;
+                BuildOptions options;
+                options.cosmeticThreads = true;
+                BuildResult built = buildModel(m_kernel, document, 0, nullptr, options);
+                made.shape = built.shape;
+                made.threads = measuredThreads(m_kernel, made.shape, built.threads);
                 made.part = std::make_shared<core::Document>(document);
                 if (const core::Material* material = core::findMaterial(document.appearance().material)) {
                     made.material = material->name;
@@ -707,6 +718,89 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                         }
                     }
                     below = hh + 8.0 + all.size() * rowHeight;
+                }
+            }
+        }
+        // Threads (ISO 6410): seen from the side, thin lines at the roots (a bolt's) or the crests
+        // (a nut's, only where a section opens it) and a thick line where the thread ends; seen
+        // end on, three quarters of a thin circle.
+        if (view.kind != core::ViewKind::Flat && view.kind != core::ViewKind::Detail && !view.aligned) {
+            const Model& shown = model(source);
+            if (!shown.threads.empty()) {
+                const core::ViewOrientation looks = drawing.viewOrientation(view);
+                const core::Vec3d upward = looks.up();
+                const auto dot = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+                    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+                };
+                // The depths of the planes a section cuts in.
+                std::vector<double> planes;
+                if (view.kind == core::ViewKind::Section) {
+                    if (const core::DrawingView* parent = drawing.findView(view.parent)) {
+                        const auto path = core::sectionPath3d(drawing.viewOrientation(*parent), view);
+                        const std::array<double, 3> first{path[1][0] - path[0][0], path[1][1] - path[0][1], path[1][2] - path[0][2]};
+                        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+                            const std::array<double, 3> leg{path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1],
+                                                            path[i + 1][2] - path[i][2]};
+                            const double ll = std::sqrt(dot(leg, leg)), fl = std::sqrt(dot(first, first));
+                            if (ll > 1e-9 && std::abs(dot(leg, first)) > ll * fl * (1.0 - 1e-6)) {
+                                planes.push_back(dot(path[i], looks.eye));
+                            }
+                        }
+                    }
+                }
+                const auto thin = [&](const std::array<double, 2>& a, const std::array<double, 2>& b, Pen pen) {
+                    const auto pa = place(a), pb = place(b);
+                    add(line(pa[0], pa[1], pb[0], pb[1], pen), "THREAD");
+                };
+                for (const auto& mark : shown.threads) {
+                    const double ax = dot(mark.axis, looks.right), ay = dot(mark.axis, upward), ad = dot(mark.axis, looks.eye);
+                    const std::array<double, 2> at{dot(mark.origin, looks.right), dot(mark.origin, upward)};
+                    const double depth = dot(mark.origin, looks.eye);
+                    const double crest = mark.major / 2.0, root = mark.minor / 2.0;
+                    const double across = std::hypot(ax, ay);
+                    if (across < 0.05) {
+                        // End on: seen where the thread starts on the viewer's side.
+                        if (ad > 0.0 && !mark.through) {
+                            continue;
+                        }
+                        if (!planes.empty() && depth - crest > *std::min_element(planes.begin(), planes.end())) {
+                            continue;  // cut away
+                        }
+                        Item arc;
+                        arc.kind = Item::Kind::Arc;
+                        arc.pen = Pen::Thin;
+                        arc.centre = place(at);
+                        arc.radius = (mark.internal ? crest : root) * scale;
+                        arc.from = 0.5 * kPi + 0.15;
+                        arc.to = 2.0 * kPi - 0.15;
+                        for (int i = 0; i <= 36; ++i) {
+                            const double t = arc.from + (arc.to - arc.from) * i / 36.0;
+                            arc.points.push_back({arc.centre[0] + arc.radius * std::cos(t), arc.centre[1] + arc.radius * std::sin(t)});
+                        }
+                        add(std::move(arc), "THREAD");
+                        continue;
+                    }
+                    if (across < 0.95) {
+                        continue;  // slanting: not drawn
+                    }
+                    if (mark.internal) {
+                        // Inside the material: seen only where a section runs along the axis.
+                        const bool opened = std::any_of(planes.begin(), planes.end(),
+                                                        [&](double plane) { return std::abs(depth - plane) < root; });
+                        if (!opened) {
+                            continue;
+                        }
+                    } else if (!planes.empty() && depth - crest > *std::max_element(planes.begin(), planes.end())) {
+                        continue;  // cut away
+                    }
+                    const std::array<double, 2> u{ax / across, ay / across}, n{-u[1], u[0]};
+                    const double side = mark.internal ? crest : root;
+                    const std::array<double, 2> end{at[0] + u[0] * mark.length, at[1] + u[1] * mark.length};
+                    for (const double k : {-1.0, 1.0}) {
+                        thin({at[0] + n[0] * side * k, at[1] + n[1] * side * k}, {end[0] + n[0] * side * k, end[1] + n[1] * side * k},
+                             Pen::Thin);
+                    }
+                    thin({end[0] - n[0] * crest, end[1] - n[1] * crest}, {end[0] + n[0] * crest, end[1] + n[1] * crest}, Pen::Visible);
                 }
             }
         }
@@ -1375,15 +1469,32 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
         Cut made;
         const double extent = std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
-        const auto cut = aligned && path.size() == 3
-                             ? m_kernel.sectionCutAligned(found.shape, path[0], path[1], path[2], parent.eye, orientation.eye,
-                                                          orientation.right, tolerance)
-                             : m_kernel.sectionCutPath(found.shape, path, parent.eye, orientation.eye, orientation.right, tolerance);
+        const auto sectionOfShape = [&](const Shape& shape) {
+            return aligned && path.size() == 3
+                       ? m_kernel.sectionCutAligned(shape, path[0], path[1], path[2], parent.eye, orientation.eye,
+                                                    orientation.right, tolerance)
+                       : m_kernel.sectionCutPath(shape, path, parent.eye, orientation.eye, orientation.right, tolerance);
+        };
+        // An assembly's screws, pins and shafts stay whole (ISO 128-50): those not wholly cut away.
+        const bool apart = !found.whole.empty();
+        const Shape cutting = apart ? found.cutShape : found.shape;
+        const auto cut = cutting.isNull() ? std::optional<Kernel::SectionCut>{} : sectionOfShape(cutting);
+        std::vector<Shape> shown;
         if (cut) {
             made.faces = cut->faces;
             if (!cut->rest.isNull()) {
-                made.view = m_kernel.projectEdges(cut->rest, orientation.eye, orientation.right, true, true, tolerance);
+                shown.push_back(cut->rest);
             }
+        }
+        for (const Shape& part : found.whole) {
+            const auto left = sectionOfShape(part);
+            if (left && !left->rest.isNull() && m_kernel.volume(left->rest) > 1e-9) {
+                shown.push_back(part);
+            }
+        }
+        if (!shown.empty()) {
+            const Shape rest = shown.size() == 1 ? shown.front() : m_kernel.compound(shown);
+            made.view = m_kernel.projectEdges(rest, orientation.eye, orientation.right, true, true, tolerance);
         }
         // Where the line steps (square to the cut, so seen edge on as an upright line in the
         // section) nothing is drawn (ISO 128-40): the edges standing there are left out.

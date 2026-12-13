@@ -1,7 +1,11 @@
 #pragma once
 
+#include <QImage>
 #include <QPointF>
+#include <QTimer>
 #include <QWidget>
+
+#include <functional>
 
 #include <optional>
 
@@ -41,7 +45,8 @@ public:
     static void paintSheet(QPainter& painter, const ctrl3d::geom::SheetPicture& picture, double scale,
                            const QPointF& origin, ctrl3d::core::ViewId moving = 0, QPointF shift = {},
                            const std::vector<ctrl3d::core::ViewId>& movingToo = {},
-                           ctrl3d::core::AnnotationId hidden = 0, ctrl3d::core::AnnotationId chosen = 0);
+                           ctrl3d::core::AnnotationId hidden = 0, ctrl3d::core::AnnotationId chosen = 0,
+                           const std::function<bool(const ctrl3d::geom::DrawingItem&)>& keep = {});
 
     // Dimensioning: edges, circles and corners of the views are picked with the mouse (one for its
     // length or size, two for the distance or the angle between them) and the dimension follows
@@ -195,4 +200,16 @@ private:
     ctrl3d::core::AnnotationId m_selectedAnnotation = 0;
     ctrl3d::core::AnnotationId m_draggingAnnotation = 0;
     ctrl3d::core::AnnotationId m_hoveredAnnotation = 0;
+    // The sheet as last drawn, kept as a picture: zooming and moving shift and stretch it at
+    // once and it is drawn anew once the mouse rests, so a large assembly stays smooth.
+    QImage m_cache;
+    double m_cacheZoom = 0.0;
+    QPointF m_cacheOrigin;      // m_origin when it was drawn
+    QPointF m_cacheCorner;      // the widget point its top left corner was at
+    std::vector<ctrl3d::core::ViewId> m_cacheWithout;  // views left out (being dragged)
+    ctrl3d::core::AnnotationId m_cacheWithoutNote = 0;
+    bool m_cacheStale = true;
+    QTimer m_cacheTimer;
+    void redrawCache(const std::vector<ctrl3d::core::ViewId>& without, ctrl3d::core::AnnotationId withoutNote);
+    void invalidateCache() { m_cacheStale = true; }
 };

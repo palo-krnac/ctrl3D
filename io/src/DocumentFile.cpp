@@ -821,8 +821,11 @@ std::string toJson(const Document& document) {
         }
     }
     const core::Appearance& appearance = document.appearance();
-    if (!appearance.material.empty() || appearance.color != 0) {
+    if (!appearance.material.empty() || appearance.color != 0 || appearance.wholeInSections) {
         json look = json::object();
+        if (appearance.wholeInSections) {
+            look["whole_in_sections"] = true;
+        }
         if (!appearance.material.empty()) {
             look["material"] = appearance.material;
         }
@@ -994,6 +997,7 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
             if (look.contains("color")) {
                 appearance.color = 0xFF000000u | (look.at("color").get<std::uint32_t>() & 0xFFFFFFu);
             }
+            appearance.wholeInSections = look.value("whole_in_sections", false);
             loaded.setAppearance(std::move(appearance));
         }
         if (root.contains("faceColors") && root.at("faceColors").is_array()) {

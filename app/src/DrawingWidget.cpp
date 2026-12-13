@@ -35,6 +35,11 @@ double penWidth(const ctrl3d::core::DrawingStyle& style, Pen pen) {
 DrawingWidget::DrawingWidget(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    m_cacheTimer.setSingleShot(true);
+    connect(&m_cacheTimer, &QTimer::timeout, this, [this] {
+        m_cacheStale = true;
+        update();
+    });
     setAutoFillBackground(false);
     m_sheets = new QTabBar(this);
     m_sheets->setShape(QTabBar::RoundedSouth);
@@ -56,6 +61,7 @@ void DrawingWidget::setSheet(const ctrl3d::geom::SheetPicture& picture, const ct
     m_picture = picture;
     m_drawing = drawing;
     m_sheetIndex = sheet;
+    invalidateCache();
     if (m_selected != 0 && m_picture.views.find(m_selected) == m_picture.views.end()) {
         m_selected = 0;
     }
@@ -197,8 +203,12 @@ std::vector<ViewId> DrawingWidget::followers(ViewId id) const {
 
 void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPicture& picture, double scale,
                                const QPointF& origin, ViewId moving, QPointF shift, const std::vector<ViewId>& movingToo,
-                               ctrl3d::core::AnnotationId hidden, ctrl3d::core::AnnotationId chosen) {
+                               ctrl3d::core::AnnotationId hidden, ctrl3d::core::AnnotationId chosen,
+                               const std::function<bool(const ctrl3d::geom::DrawingItem&)>& keep) {
     const QColor blue(0x1f, 0x6f, 0xc5);
+    // Only what can show: the painter's window, a little wider for thick lines.
+    const QRectF window = QRectF(painter.window()).adjusted(-8.0, -8.0, 8.0, 8.0);
+    const bool cull = painter.worldTransform().isIdentity() && painter.viewport() == painter.window();
     const auto& style = picture.style;
     const auto at = [&](double x, double y, ViewId view) {
         const bool moved = view != 0 && (view == moving || std::find(movingToo.begin(), movingToo.end(), view) != movingToo.end());
@@ -228,16 +238,62 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
         return out;
     };
     painter.setRenderHint(QPainter::Antialiasing, true);
+    // One pen of each kind, black and blue.
+    std::array<QPen, 6> pens, bluePens;
+    for (int k = 0; k < 6; ++k) {
+        pens[k] = penFor(static_cast<Item::Pen>(k));
+        bluePens[k] = pens[k];
+        bluePens[k].setColor(blue);
+    }
+    const auto outside = [&](const Item& item) {
+        if (!cull) {
+            return false;
+        }
+        if (item.view != 0 && (item.view == moving || std::find(movingToo.begin(), movingToo.end(), item.view) != movingToo.end())) {
+            return false;  // shifted: not worth working out
+        }
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        const auto grow = [&](const QPointF& q) {
+            x0 = std::min(x0, q.x());
+            y0 = std::min(y0, q.y());
+            x1 = std::max(x1, q.x());
+            y1 = std::max(y1, q.y());
+        };
+        if (item.kind == Item::Kind::Circle || item.kind == Item::Kind::Arc) {
+            const QPointF c(origin.x() + item.centre[0] * scale, origin.y() - item.centre[1] * scale);
+            const double r = item.radius * scale;
+            grow(c - QPointF(r, r));
+            grow(c + QPointF(r, r));
+        } else {
+            for (const auto& p : item.points) {
+                grow(QPointF(origin.x() + p[0] * scale, origin.y() - p[1] * scale));
+            }
+            if (item.kind == Item::Kind::Text && !item.points.empty()) {
+                const double reach = item.height * scale * (static_cast<double>(item.text.size()) + 2.0);
+                const QPointF at(origin.x() + item.points[0][0] * scale, origin.y() - item.points[0][1] * scale);
+                grow(at - QPointF(reach, reach));
+                grow(at + QPointF(reach, reach));
+            }
+        }
+        return x1 < window.left() || x0 > window.right() || y1 < window.top() || y0 > window.bottom();
+    };
+    const QPen* last = nullptr;
+    bool brushed = true;
     for (const Item& item : picture.items) {
-        if (item.kind == Item::Kind::Text || (hidden != 0 && item.annotation == hidden)) {
+        if (item.kind == Item::Kind::Text || (hidden != 0 && item.annotation == hidden) || (keep && !keep(item)) ||
+            outside(item)) {
             continue;
         }
-        QPen pen = penFor(item.pen);
-        if (chosen != 0 && item.annotation == chosen) {
-            pen.setColor(blue);
+        const int k = std::clamp(static_cast<int>(item.pen), 0, 5);
+        const QPen* pen = chosen != 0 && item.annotation == chosen ? &bluePens[k] : &pens[k];
+        if (pen != last) {
+            painter.setPen(*pen);
+            last = pen;
         }
-        painter.setPen(pen);
-        painter.setBrush(Qt::NoBrush);
+        if (brushed) {
+            painter.setBrush(Qt::NoBrush);
+            brushed = false;
+        }
         switch (item.kind) {
             case Item::Kind::Line:
                 painter.drawLine(at(item.points[0][0], item.points[0][1], item.view), at(item.points[1][0], item.points[1][1], item.view));
@@ -249,6 +305,7 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
                 }
                 if (item.filled) {
                     painter.setBrush(painter.pen().color());
+                    brushed = true;
                     painter.drawPolygon(polygon);
                 } else {
                     painter.drawPolyline(polygon);
@@ -279,7 +336,8 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
     QStringList families{QString::fromLatin1(style.font), QStringLiteral("DejaVu Sans"), QStringLiteral("Arial")};
     font.setFamilies(families);
     for (const Item& item : picture.items) {
-        if (item.kind != Item::Kind::Text || item.text.empty() || (hidden != 0 && item.annotation == hidden)) {
+        if (item.kind != Item::Kind::Text || item.text.empty() || (hidden != 0 && item.annotation == hidden) ||
+            (keep && !keep(item)) || outside(item)) {
             continue;
         }
         painter.setPen(QPen(chosen != 0 && item.annotation == chosen ? blue : QColor(Qt::black), 1.0));
@@ -304,6 +362,35 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
     }
 }
 
+void DrawingWidget::redrawCache(const std::vector<ViewId>& without, ctrl3d::core::AnnotationId withoutNote) {
+    m_cacheTimer.stop();
+    // The window and half of it again on every side, so that moving shows drawn paper.
+    const QSizeF size = QSizeF(width(), height());
+    const QPointF corner(-size.width() / 2.0, -size.height() / 2.0);
+    const double ratio = devicePixelRatioF();
+    QImage image(QSize(static_cast<int>(std::ceil(size.width() * 2.0 * ratio)), static_cast<int>(std::ceil(size.height() * 2.0 * ratio))),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::transparent);
+    {
+        QPainter painter(&image);
+        const QPointF origin = m_origin - corner;
+        paintSheet(painter, m_picture, m_zoom, origin, 0, {}, {}, withoutNote, 0,
+                   [&without, withoutNote](const ctrl3d::geom::DrawingItem& item) {
+                       return (without.empty() || item.annotation != 0 ||
+                               std::find(without.begin(), without.end(), item.view) == without.end()) &&
+                              (withoutNote == 0 || item.annotation != withoutNote);
+                   });
+    }
+    m_cache = std::move(image);
+    m_cacheZoom = m_zoom;
+    m_cacheOrigin = m_origin;
+    m_cacheCorner = corner;
+    m_cacheWithout = without;
+    m_cacheWithoutNote = withoutNote;
+    m_cacheStale = false;
+}
+
 void DrawingWidget::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.fillRect(rect(), QColor(0x8a, 0x8f, 0x96));
@@ -320,8 +407,49 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
         shift = m_dragShift;
     }
     const bool draggingNote = m_draggingAnnotation != 0 && m_dragMoved;
-    paintSheet(painter, m_picture, m_zoom, m_origin, m_dragging, shift, movingToo,
-               draggingNote ? m_draggingAnnotation : 0, m_selectedAnnotation != 0 ? m_selectedAnnotation : m_hoveredAnnotation);
+    // The sheet from its kept picture (without what is being dragged), drawn anew when it is stale
+    // or does not cover the window; while zooming it is stretched and drawn anew once the wheel
+    // rests.
+    std::vector<ViewId> without;
+    if (m_dragging != 0 && m_dragMoved) {
+        without = movingToo;
+        without.push_back(m_dragging);
+    }
+    const ctrl3d::core::AnnotationId withoutNote = draggingNote ? m_draggingAnnotation : 0;
+    const bool sameZoom = std::abs(m_cacheZoom - m_zoom) < 1e-12;
+    const QPointF moved = m_origin - m_cacheOrigin;
+    const QRectF covered(m_cacheCorner + moved, QSizeF(m_cache.size()) / std::max(1.0, m_cache.devicePixelRatio()));
+    if (m_cache.isNull() || m_cacheStale || without != m_cacheWithout || withoutNote != m_cacheWithoutNote ||
+        (sameZoom && !covered.contains(QRectF(rect())) && !m_cacheTimer.isActive())) {
+        redrawCache(without, withoutNote);
+    }
+    if (std::abs(m_cacheZoom - m_zoom) < 1e-12) {
+        painter.drawImage(m_cacheCorner + (m_origin - m_cacheOrigin), m_cache);
+        if (!QRectF(m_cacheCorner + (m_origin - m_cacheOrigin), QSizeF(m_cache.size()) / m_cache.devicePixelRatio())
+                 .contains(QRectF(rect()))) {
+            m_cacheTimer.start(80);
+        }
+    } else {
+        // Stretched about the paper's origin: a point x on the paper was at cacheOrigin + x*cacheZoom.
+        const double f = m_zoom / m_cacheZoom;
+        const QPointF corner = m_origin + (m_cacheCorner - m_cacheOrigin) * f;
+        const QSizeF size = QSizeF(m_cache.size()) / m_cache.devicePixelRatio() * f;
+        painter.drawImage(QRectF(corner, size), m_cache);
+        m_cacheTimer.start(120);
+    }
+    // What is being dragged and what is picked, over it.
+    if (!without.empty()) {
+        paintSheet(painter, m_picture, m_zoom, m_origin, m_dragging, shift, movingToo, 0, 0,
+                   [&without](const ctrl3d::geom::DrawingItem& item) {
+                       return item.view != 0 && std::find(without.begin(), without.end(), item.view) != without.end() &&
+                              item.annotation == 0;
+                   });
+    }
+    if (const ctrl3d::core::AnnotationId chosen = m_selectedAnnotation != 0 ? m_selectedAnnotation : m_hoveredAnnotation;
+        chosen != 0 && chosen != withoutNote) {
+        paintSheet(painter, m_picture, m_zoom, m_origin, 0, {}, {}, 0, chosen,
+                   [chosen](const ctrl3d::geom::DrawingItem& item) { return item.annotation == chosen; });
+    }
     if (m_preview) {
         paintSheet(painter, previewOf(*m_preview), m_zoom, m_origin, 0, {}, {}, 0, -1);
     }
@@ -486,6 +614,7 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
 }
 
 void DrawingWidget::resizeEvent(QResizeEvent*) {
+    m_cacheStale = true;
     m_sheets->adjustSize();
     m_sheets->move(4, height() - m_sheets->height());
     if (!m_fitted || m_dragging == 0) {

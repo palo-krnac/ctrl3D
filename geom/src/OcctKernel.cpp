@@ -1768,7 +1768,10 @@ public:
             if (box.IsVoid()) {
                 return std::nullopt;
             }
-            const double size = std::sqrt(box.SquareExtent()) * 2.0 + 10.0;
+            // Wide enough to reach past the shape wherever it lies from the point.
+            const gp_Pnt low = box.CornerMin(), high = box.CornerMax();
+            const double size = std::sqrt(box.SquareExtent()) * 2.0 + 10.0 +
+                                2.0 * std::max(origin.Distance(low), origin.Distance(high));
             const TopoDS_Face cutter = BRepBuilderAPI_MakeFace(plane, -size, size, -size, size).Face();
             // Behind the plane: the side away from the viewer.
             const gp_Pnt behind = origin.Translated(gp_Vec(normal) * -1.0);
