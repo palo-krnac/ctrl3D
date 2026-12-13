@@ -3,6 +3,8 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <random>
 #include <string>
 
 #include "ctrl3d/core/Document.h"
@@ -528,6 +530,59 @@ TEST_CASE("Broken-out sections of a view are saved and read back") {
     CHECK(back.drawing().sheets.front().views.front().hiddenCentres[0].y == Approx(4.0));
     REQUIRE(back.drawing().sheets.front().views.front().crop.size() == 4);
     CHECK(back.drawing().sheets.front().views.front().crop[2].x == Approx(20.0));
+}
+
+TEST_CASE("A DWG goes through a converter, and without one the export says what is missing") {
+    ctrl3d::geom::SheetPicture picture;
+    picture.width = 420.0;
+    picture.height = 297.0;
+    ctrl3d::geom::DrawingItem line;
+    line.points = {{10.0, 10.0}, {100.0, 50.0}};
+    picture.items.push_back(line);
+    // A folder of its own: two builds may run their tests at once.
+    const auto folder = std::filesystem::temp_directory_path() / ("ctrl3d dwg test " + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(folder);
+    const std::string out = (folder / "sheet out.dwg").string();
+    std::string error;
+    // A converter that is not there makes nothing.
+    CHECK_FALSE(ctrl3d::geom::writeDwg(picture, out, error, (folder / "no-such-converter").string()));
+    CHECK(error.find("made no DWG") != std::string::npos);
+#ifndef _WIN32
+    // One of one's own (input, output) that copies the DXF: it is called with the paths quoted.
+    const auto script = folder / "fake converter";
+    {
+        std::ofstream file(script);
+        file << "#!/bin/sh\ncp \"$1\" \"$2\"\n";
+    }
+    std::filesystem::permissions(script, std::filesystem::perms::owner_all);
+    error.clear();
+    REQUIRE(ctrl3d::geom::writeDwg(picture, out, error, script.string()));
+    std::ifstream written(out);
+    const std::string text((std::istreambuf_iterator<char>(written)), std::istreambuf_iterator<char>());
+    CHECK(text.find("SECTION") != std::string::npos);  // what was converted is the sheet's DXF
+    // LibreDWG's way: dxf2dwg -y -o out in.
+    const auto libre = folder / "dxf2dwg";
+    {
+        std::ofstream file(libre);
+        file << "#!/bin/sh\n[ \"$1\" = -y ] && [ \"$2\" = -o ] && cp \"$4\" \"$3\"\n";
+    }
+    std::filesystem::permissions(libre, std::filesystem::perms::owner_all);
+    std::filesystem::remove(out);
+    REQUIRE(ctrl3d::geom::writeDwg(picture, out, error, libre.string()));
+    CHECK(std::filesystem::file_size(out) > 0);
+    // The ODA File Converter's: input folder, output folder, version, type, recurse, audit, filter.
+    const auto oda = folder / "ODAFileConverter";
+    {
+        std::ofstream file(oda);
+        file << "#!/bin/sh\n[ \"$3\" = ACAD2018 ] && [ \"$4\" = DWG ] && for f in \"$1\"/*.dxf; do b=$(basename \"$f\" .dxf); "
+                "cp \"$f\" \"$2/$b.dwg\"; done\n";
+    }
+    std::filesystem::permissions(oda, std::filesystem::perms::owner_all);
+    std::filesystem::remove(out);
+    REQUIRE(ctrl3d::geom::writeDwg(picture, out, error, oda.string()));
+    CHECK(std::filesystem::file_size(out) > 0);
+#endif
+    std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("A weld bead keeps its width, side and whether it is seen cut") {

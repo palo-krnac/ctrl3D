@@ -1528,5 +1528,14 @@
  "Weld Bead": "Varrat",
  "Weld Seen Cut": "Varrat metszetben",
  "Weld bead": "Varrat",
- "Weld seen cut": "Varrat metszetben"
+ "Weld seen cut": "Varrat metszetben",
+ "Browse...": "Tallózás...",
+ "DWG Converter": "DWG-átalakító",
+ "DWG converter:": "DWG-átalakító:",
+ "DWG is a closed format: ctrl3D writes it through a converter, and none was found.\n\nInstall the free ODA File Converter (opendesign.com) or LibreDWG (dxf2dwg), or choose the converter in Tools › Settings › Drawings. A DXF opens in every CAD program as it is.": "A DWG zárt formátum: a ctrl3D átalakítón keresztül írja, és nem található ilyen.\n\nTelepítsd az ingyenes ODA File Convertert (opendesign.com) vagy a LibreDWG-t (dxf2dwg), vagy válaszd ki az átalakítót az Eszközök › Beállítások › Rajzok alatt. A DXF bármely CAD programban úgy nyílik meg, ahogy van.",
+ "DWG is written through the free ODA File Converter or LibreDWG's dxf2dwg; empty looks for them where they are usually installed.": "A DWG az ingyenes ODA File Converterrel vagy a LibreDWG dxf2dwg programjával készül; üresen ott keresi őket, ahová általában települnek.",
+ "DWG…": "DWG…",
+ "PDF, DXF, DWG or SVG of the drawing, or print it": "A rajz PDF, DXF, DWG vagy SVG formában, vagy nyomtatás",
+ "Writes the sheet shown into a DWG for AutoCAD, through the ODA File Converter or LibreDWG": "A látható lapot DWG-be írja AutoCAD-hez, az ODA File Converterrel vagy a LibreDWG-vel",
+ "none found": "nem található"
 }

@@ -1528,5 +1528,14 @@
  "Weld Bead": "Schweißnaht",
  "Weld Seen Cut": "Naht im Schnitt",
  "Weld bead": "Schweißnaht",
- "Weld seen cut": "Naht im Schnitt"
+ "Weld seen cut": "Naht im Schnitt",
+ "Browse...": "Durchsuchen...",
+ "DWG Converter": "DWG-Konverter",
+ "DWG converter:": "DWG-Konverter:",
+ "DWG is a closed format: ctrl3D writes it through a converter, and none was found.\n\nInstall the free ODA File Converter (opendesign.com) or LibreDWG (dxf2dwg), or choose the converter in Tools › Settings › Drawings. A DXF opens in every CAD program as it is.": "DWG ist ein geschlossenes Format: ctrl3D schreibt es über einen Konverter, und keiner wurde gefunden.\n\nInstalliere den kostenlosen ODA File Converter (opendesign.com) oder LibreDWG (dxf2dwg) oder wähle den Konverter unter Werkzeuge › Einstellungen › Zeichnungen. Eine DXF öffnet jedes CAD-Programm so, wie sie ist.",
+ "DWG is written through the free ODA File Converter or LibreDWG's dxf2dwg; empty looks for them where they are usually installed.": "DWG wird über den kostenlosen ODA File Converter oder dxf2dwg von LibreDWG geschrieben; leer sucht sie dort, wo sie üblicherweise installiert sind.",
+ "DWG…": "DWG…",
+ "PDF, DXF, DWG or SVG of the drawing, or print it": "PDF, DXF, DWG oder SVG der Zeichnung, oder drucken",
+ "Writes the sheet shown into a DWG for AutoCAD, through the ODA File Converter or LibreDWG": "Schreibt das gezeigte Blatt als DWG für AutoCAD, über den ODA File Converter oder LibreDWG",
+ "none found": "keiner gefunden"
 }
