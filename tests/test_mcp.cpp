@@ -2713,6 +2713,7 @@ TEST_CASE("weld beads are drawn along a path, and welds seen cut filled") {
         if (line == "ARC" && previous == "0") ++arcs;
         previous = line;
     }
+    in.close();  // Windows keeps an open file
     // A 100 mm bead 5 mm wide: a ripple every 2.25 mm, a toe line, and the filled outline.
     CHECK(onWelds >= 45);
     CHECK(arcs >= 44);
@@ -2791,6 +2792,7 @@ TEST_CASE("parts lists take columns, order, edits and lines of their own, and sh
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK(text.find("ctrl3d_bom_pair") != std::string::npos);  // the property linked in
     CHECK(text.find("Paint") != std::string::npos);
+    in.close();  // Windows keeps an open file
     const json gone = call(server, "remove_table", {{"id", id}});
     CHECK(gone["sheets"][0]["tables"].empty());
     CHECK(rpc(server, "tools/call", {{"name", "remove_table"}, {"arguments", {{"id", id}}}}).contains("error"));
@@ -2829,6 +2831,7 @@ TEST_CASE("a part's properties go into drawing notes and the title block") {
     CHECK(text.find("$PRP") == std::string::npos);
     CHECK(text.find("Base plate") != std::string::npos);  // the title, from Description
     CHECK(text.find("INO-1001") != std::string::npos);    // the drawing number, from Part number
+    in.close();  // Windows keeps an open file
     std::filesystem::remove(part);
     std::filesystem::remove(dxf);
 }
@@ -2875,6 +2878,7 @@ TEST_CASE("fit tolerances with ISO 286 deviations and the fit table through the 
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK(text.find("Upper dev.") != std::string::npos);
     CHECK(text.find("+0,021") != std::string::npos);
+    in.close();  // Windows keeps an open file
     std::filesystem::remove(part);
     std::filesystem::remove(dxf);
 }
