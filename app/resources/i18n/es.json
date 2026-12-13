@@ -1644,5 +1644,13 @@
  "Put back": "Recolocada",
  "Remove dimensions": "Quitar cotas",
  "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Estas cotas ya no están sobre las aristas de su vista: el modelo cambió. Recolóquelas en las esquinas y círculos más cercanos o quítelas.",
- "nothing near": "nada cerca"
+ "nothing near": "nada cerca",
+ "As saved": "Como se guardó",
+ "Other positions\n(double chain lines):": "Otras posiciones\n(líneas de trazo y dos puntos):",
+ "Positions (%1)...": "Posiciones (%1)...",
+ "Positions": "Posiciones",
+ "Positions...": "Posiciones...",
+ "The assembly has no poses. Save poses of its joints in the assembly (Motion) first.": "El ensamblaje no tiene poses. Guarde primero poses de sus articulaciones en el ensamblaje (Movimiento).",
+ "The pose the view shows and other positions drawn over it in double chain lines": "La pose que muestra la vista y otras posiciones dibujadas encima con líneas de trazo y dos puntos",
+ "The view shows:": "La vista muestra:"
 }

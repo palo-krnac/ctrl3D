@@ -1644,5 +1644,13 @@
  "Put back": "Zurückgesetzt",
  "Remove dimensions": "Bemaßungen entfernen",
  "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Diese Bemaßungen liegen nicht mehr auf den Kanten ihrer Ansicht: das Modell hat sich geändert. Auf die nächsten Ecken und Kreise zurücksetzen oder entfernen.",
- "nothing near": "nichts in der Nähe"
+ "nothing near": "nichts in der Nähe",
+ "As saved": "Wie gespeichert",
+ "Other positions\n(double chain lines):": "Andere Stellungen\n(Strich-Zweipunkt-Linien):",
+ "Positions (%1)...": "Stellungen (%1)...",
+ "Positions": "Stellungen",
+ "Positions...": "Stellungen...",
+ "The assembly has no poses. Save poses of its joints in the assembly (Motion) first.": "Die Baugruppe hat keine Posen. Zuerst Posen ihrer Gelenke in der Baugruppe speichern (Bewegung).",
+ "The pose the view shows and other positions drawn over it in double chain lines": "Die Pose der Ansicht und andere Stellungen als Strich-Zweipunkt-Linien darüber",
+ "The view shows:": "Die Ansicht zeigt:"
 }

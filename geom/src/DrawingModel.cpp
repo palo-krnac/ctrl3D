@@ -8,6 +8,7 @@
 #include <limits>
 #include <list>
 #include <memory>
+#include <set>
 #include <sstream>
 
 #include "ctrl3d/core/Material.h"
@@ -292,8 +293,15 @@ void DrawingBuilder::clear() {
     m_flats.clear();
 }
 
+namespace {
+// The file of a model key: what comes before its '#explode:' or '#pose:' mark.
+std::string fileOfKey(const std::string& source) {
+    return source.substr(0, std::min(source.find("#explode:"), source.find("#pose:")));
+}
+}  // namespace
+
 const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
-    const long long stamp = stampOf(source.substr(0, source.find("#explode:")));
+    const long long stamp = stampOf(fileOfKey(source));
     auto found = m_models.find(source);
     if (found != m_models.end() && found->second.stamp == stamp) {
         return found->second;
@@ -312,10 +320,21 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
     Model made;
     made.stamp = stamp;
     // An exploded view's: the file, and the moves of its parts.
-    const std::string path = source.substr(0, source.find("#explode:"));
+    const std::string path = fileOfKey(source);
     std::map<core::ComponentId, core::Vec3d> moves;
-    if (path.size() != source.size()) {
-        std::istringstream list(source.substr(path.size() + 9));
+    // A pose of its joints, and for another position the pose it is told apart from.
+    std::optional<std::string> pose, against;
+    if (const std::size_t at = source.find("#pose:"); at != std::string::npos) {
+        std::string rest = source.substr(at + 6);
+        if (const std::size_t other = rest.find("#against:"); other != std::string::npos) {
+            against = rest.substr(other + 9);
+            rest.erase(other);
+        }
+        pose = rest;
+    }
+    if (source.compare(path.size(), 9, "#explode:") == 0) {
+        const std::size_t end = source.find("#pose:");
+        std::istringstream list(source.substr(path.size() + 9, end == std::string::npos ? std::string::npos : end - path.size() - 9));
         std::string step;
         while (std::getline(list, step, ';')) {
             unsigned long long id = 0;
@@ -342,6 +361,35 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 made.error = error.empty() ? "the model file could not be read" : error;
             } else if (document.type() == core::DocumentType::Assembly) {
                 std::vector<std::string> errors;
+                // In a pose: its joints set to the pose's values, the parts they carry moved.
+                const auto posed = [&](core::Document& assembly, const std::string& name) {
+                    if (name.empty()) {
+                        return true;
+                    }
+                    for (const core::Pose& each : assembly.poses()) {
+                        if (each.name == name) {
+                            assembly.setJoints(core::jointsInPose(assembly.joints(), each));
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                std::set<core::ComponentId> moving;
+                if (pose) {
+                    core::Document before = document;
+                    if (!posed(document, *pose)) {
+                        made.error = "the assembly has no pose " + *pose;
+                    }
+                    if (against) {
+                        posed(before, *against);
+                        for (const core::Component& component : document.components()) {
+                            const core::Component* was = before.findComponent(component.id);
+                            if (was == nullptr || !(was->placement == component.placement)) {
+                                moving.insert(component.id);
+                            }
+                        }
+                    }
+                }
                 // Exploded: each part moved, a trail from where it was.
                 for (const auto& [id, offset] : moves) {
                     if (const core::Component* moved = document.findComponent(id)) {
@@ -352,6 +400,19 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
                 }
                 AssemblyBuilder assembly(m_kernel, m_loader);
                 AssemblyBuilder::DrawingSolids solids = assembly.drawingSolids(document, errors);
+                if (against) {
+                    // Another position: only the parts that move.
+                    std::vector<Shape> moved;
+                    for (const core::ComponentId id : moving) {
+                        const auto shape = solids.components.find(id);
+                        if (shape != solids.components.end() && !shape->second.isNull()) {
+                            moved.push_back(shape->second);
+                        }
+                    }
+                    made.shape = moved.empty() ? Shape{} : m_kernel.compound(moved);
+                    auto [stored, ignored] = m_models.insert_or_assign(source, std::move(made));
+                    return stored->second;
+                }
                 std::vector<Shape> all{solids.cut};
                 all.insert(all.end(), solids.whole.begin(), solids.whole.end());
                 std::erase_if(all, [](const Shape& each) { return each.isNull(); });
@@ -1337,7 +1398,7 @@ std::pair<std::string, double> DrawingBuilder::modelMaterial(const std::string& 
 std::map<std::string, std::string> DrawingBuilder::modelProperties(const std::string& source) {
     const Model& found = model(source);
     std::map<std::string, std::string> all;
-    const std::string path = source.substr(0, source.find("#explode:"));
+    const std::string path = fileOfKey(source);
     const std::filesystem::path file(std::u8string(path.begin(), path.end()));
     const std::u8string stem = file.stem().u8string(), name = file.filename().u8string();
     all["Name"] = std::string(stem.begin(), stem.end());
@@ -1857,6 +1918,37 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 const auto a = place(flat(trail[0])), b = place(flat(trail[1]));
                 if (std::hypot(b[0] - a[0], b[1] - a[1]) > 0.5) {
                     add(line(a[0], a[1], b[0], b[1], Pen::Centre), "CENTER");
+                }
+            }
+        }
+        // Other positions of an assembly (ISO 128-2): the parts that move, in double chain lines
+        // where each pose puts them. A projected view shows its parent's.
+        const core::DrawingView* positioned = &view;
+        while (positioned != nullptr && positioned->alternates.empty() && positioned->projected()) {
+            positioned = drawing.findView(positioned->parent);
+        }
+        if ((view.kind == core::ViewKind::Model || view.projected()) && positioned != nullptr && !positioned->alternates.empty()) {
+            const core::ViewOrientation looks = drawing.viewOrientation(view);
+            for (const std::string& name : positioned->alternates) {
+                core::DrawingView posed = view;
+                posed.pose = positioned->pose;
+                const ProjectedView* other = projection(drawing.alternateKey(posed, name), looks);
+                if (other == nullptr) {
+                    continue;
+                }
+                for (const ProjectedEdge& edge : other->edges) {
+                    if (edge.kind != ProjectedEdge::Kind::Visible || edge.points.size() < 2) {
+                        continue;
+                    }
+                    Item item;
+                    item.kind = Item::Kind::Polyline;
+                    item.pen = Pen::Phantom;
+                    item.layer = "ALTERNATE";
+                    item.view = view.id;
+                    for (const auto& p : edge.points) {
+                        item.points.push_back(place(p));
+                    }
+                    items.push_back(std::move(item));
                 }
             }
         }

@@ -2920,6 +2920,8 @@ struct Server::Impl {
                      {"brokenOuts", view.brokenOuts.size()},
                      {"cropped", view.crop.size() >= 3},
                      {"exploded", view.explode.size()},
+                     {"pose", view.pose},
+                     {"alternates", view.alternates},
                      {"hatches", view.hatches.size()},
                      {"hiddenCentres", view.hiddenCentres.size()},
                      {"tangentLines", view.tangentLines}};
@@ -4833,6 +4835,63 @@ struct Server::Impl {
                     std::erase_if(view->hatches, [&](const core::HatchStyle& each) { return each.solid == style.solid; });
                     view->hatches.push_back(style);
                     return commitDrawing(std::move(drawing), "Hatching");
+                });
+            add("alternate_position",
+                "Shows an assembly's model view in another position (ISO 128-2): 'pose' the pose of its joints the view "
+                "shows (\"\": as the assembly is saved), 'alternates' the poses drawn over it in double chain lines - the "
+                "parts that move, where each pose puts them (its projected views show them too); 'add' or 'remove' one. "
+                "The answer lists the assembly's poses. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"pose", {{"type", "string"}}},
+                              {"alternates", {{"type", "array"}}},
+                              {"add", {{"type", "string"}}},
+                              {"remove", {{"type", "string"}}}},
+                             {"view"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    core::DrawingView* view = drawing.findView(viewId);
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    if (view->kind != core::ViewKind::Model) {
+                        throw ParamError("other positions go on a model view (its projected views follow it)");
+                    }
+                    core::Document assembly;
+                    std::string error;
+                    if (!io::load(drawing.viewSource(*view), assembly, error) || assembly.type() != core::DocumentType::Assembly) {
+                        throw ToolError("the view does not show an assembly");
+                    }
+                    std::vector<std::string> poses;
+                    for (const core::Pose& pose : assembly.poses()) {
+                        poses.push_back(pose.name);
+                    }
+                    const auto known = [&](const std::string& name) {
+                        if (!name.empty() && std::find(poses.begin(), poses.end(), name) == poses.end()) {
+                            std::string all;
+                            for (const std::string& each : poses) all += (all.empty() ? "" : ", ") + each;
+                            throw ParamError("the assembly has no pose \"" + name + "\"" + (all.empty() ? " (it has none)" : " (it has " + all + ")"));
+                        }
+                        return name;
+                    };
+                    if (args.contains("pose")) view->pose = known(args["pose"].get<std::string>());
+                    if (args.contains("alternates")) {
+                        view->alternates.clear();
+                        for (const json& name : args["alternates"]) view->alternates.push_back(known(name.get<std::string>()));
+                    }
+                    if (args.contains("add")) {
+                        const std::string name = known(args["add"].get<std::string>());
+                        if (std::find(view->alternates.begin(), view->alternates.end(), name) == view->alternates.end()) {
+                            view->alternates.push_back(name);
+                        }
+                    }
+                    if (args.contains("remove")) {
+                        std::erase(view->alternates, args["remove"].get<std::string>());
+                    }
+                    std::erase(view->alternates, std::string());
+                    json answer = commitDrawing(std::move(drawing), "Other position");
+                    answer["poses"] = poses;
+                    return answer;
                 });
             add("explode_view",
                 "Explodes an assembly's model view (ISO 128-style exploded drawing): 'steps' moves top-level components "

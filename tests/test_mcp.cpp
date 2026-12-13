@@ -2686,6 +2686,77 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("an assembly's other position is drawn over its view in double chain lines") {
+    const std::string folder = tempFile("ctrl3d_alternate_position");
+    std::filesystem::create_directories(folder);
+    const auto box = [&](const std::string& name, double w, double h) {
+        Server server;
+        const json sketch = call(server, "add_sketch",
+                                 {{"plane", "Front"},
+                                  {"lines", json::array({json::array({0.0, 0.0, w, 0.0}), json::array({w, 0.0, w, h}),
+                                                         json::array({w, h, 0.0, h}), json::array({0.0, h, 0.0, 0.0})})}});
+        call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 10.0}});
+        const std::string path = (std::filesystem::path(folder) / name).string();
+        call(server, "save_document", {{"path", path}});
+        return std::make_pair(path, call(server, "get_model", {})["exactKernel"].get<bool>());
+    };
+    const auto [base, exact] = box("base.ctrl3d", 200.0, 20.0);
+    if (!exact) {
+        std::filesystem::remove_all(folder);
+        return;
+    }
+    const auto lever = box("lever.ctrl3d", 120.0, 10.0).first;
+    const std::string assemblyFile = (std::filesystem::path(folder) / "arm.ctrl3dasm").string();
+    {
+        Server server;
+        call(server, "new_assembly", {});
+        call(server, "add_component", {{"path", base}});
+        call(server, "add_component", {{"path", lever}, {"position", {10.0, 20.0, 0.0}}});
+        const json joint = call(server, "add_joint",
+                                {{"type", "Revolute"}, {"base", 1}, {"moving", 2}, {"point", {15.0, 25.0, 0.0}}, {"direction", {0.0, 0.0, 1.0}}});
+        (void)joint;
+        call(server, "save_pose", {{"name", "Closed"}});
+        call(server, "set_joints", {{"values", json::array({{{"id", 1}, {"value", 60.0}}})}});
+        call(server, "save_pose", {{"name", "Open"}});
+        call(server, "set_joints", {{"values", json::array({{{"id", 1}, {"value", 0.0}}})}});
+        call(server, "save_document", {{"path", assemblyFile}});
+    }
+    Server server;
+    const json drawing = call(server, "new_drawing", {{"model", assemblyFile}, {"scale", "1:2"}});
+    const int view = drawing["sheets"][0]["views"][0]["id"].get<int>();
+    const auto alternateLines = [&] {
+        const std::string dxf = (std::filesystem::path(folder) / "arm.dxf").string();
+        call(server, "export_drawing", {{"path", dxf}});
+        std::ifstream in(dxf);
+        std::string line, previous;
+        int count = 0;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (previous == "8" && line == "ALTERNATE") ++count;
+            previous = line;
+        }
+        return count;
+    };
+    CHECK(alternateLines() == 0);
+    const json set = call(server, "alternate_position", {{"view", view}, {"add", "Open"}});
+    CHECK(set["poses"] == json::array({"Closed", "Open"}));
+    const int shown = alternateLines();
+    CHECK(shown >= 4);  // the lever's outline where Open puts it, on the view and its projected ones
+    CHECK(rpc(server, "tools/call", {{"name", "alternate_position"}, {"arguments", {{"view", view}, {"add", "Nowhere"}}}}).contains("error"));
+    // The view in the open pose, the closed one over it.
+    call(server, "alternate_position", {{"view", view}, {"pose", "Open"}, {"alternates", json::array({"Closed"})}});
+    CHECK(alternateLines() >= 4);
+    const std::string file = (std::filesystem::path(folder) / "arm.ctrl3ddrw").string();
+    call(server, "save_document", {{"path", file}});
+    call(server, "open_document", {{"path", file}});
+    const json again = call(server, "get_drawing", {});
+    CHECK(again["sheets"][0]["views"][0]["pose"] == "Open");
+    CHECK(again["sheets"][0]["views"][0]["alternates"] == json::array({"Closed"}));
+    call(server, "alternate_position", {{"view", view}, {"pose", ""}, {"remove", "Closed"}});
+    CHECK(alternateLines() == 0);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("dimensions lost when the model changes are found and put back") {
     const std::string folder = tempFile("ctrl3d_check_drawing");
     std::filesystem::create_directories(folder);
