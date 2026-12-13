@@ -2318,6 +2318,16 @@ TEST_CASE("drawings through the server: standard views of a part, written as PDF
     CHECK(third["sheets"][0]["views"][2]["side"] == "left");
     CHECK(third["sheets"][0]["views"][2]["orientation"] == "left");
     CHECK(call(server, "undo")["sheets"][0]["projection"] == "first_angle");
+    // The title block's layout: the standard's, a preset, one's own.
+    CHECK(sheet["titleLayout"] == "ISO 7200");
+    CHECK(call(server, "set_sheet", {{"title_layout", "ASME Y14.1"}})["sheets"][0]["titleLayout"] == "ASME Y14.1");
+    const json own = call(server, "set_sheet",
+                          {{"title_layout", {{"name", "Mine"},
+                                             {"size", {100, 20}},
+                                             {"cells", {{{"box", {0, 0, 100, 20}}, {"field", "title"}, {"centred", true}}}}}}});
+    CHECK(own["sheets"][0]["titleLayout"] == "Mine");
+    CHECK(rpc(server, "tools/call", {{"name", "set_sheet"}, {"arguments", {{"title_layout", "DIN 9"}}}}).contains("error"));
+    CHECK(call(server, "set_sheet", {{"title_layout", "standard"}})["sheets"][0]["titleLayout"] == "ISO 7200");
     // Dimensions: the view from above shows the hole as a circle of radius 10 at (50, -30) in its plane.
     const int topView = sheet["views"][1]["id"].get<int>();
     const json geometry = call(server, "get_view_geometry", {{"view", topView}});

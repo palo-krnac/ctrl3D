@@ -237,6 +237,97 @@ TEST_CASE("An empty sheet has its frame, zones and title block, in every file") 
     CHECK(pdf.find("startxref\n" + std::to_string(table)) != std::string::npos);
 }
 
+TEST_CASE("A title block follows its layout: presets after the standards, one's own fields and a logo") {
+    const auto presets = titleLayoutPresets();
+    REQUIRE(presets.size() == 3);
+    CHECK(presets[0].name == "ISO 7200");
+    CHECK(presets[0].width == Approx(180.0));
+    CHECK(defaultTitleLayout(DrawingStandard::ASME).name == "ASME Y14.1");
+    CHECK(defaultTitleLayout(DrawingStandard::DIN).name == "ISO 7200");
+    for (const TitleLayout& layout : presets) {
+        // Every box inside the block.
+        for (const TitleCell& cell : layout.cells) {
+            CHECK(cell.x >= 0.0);
+            CHECK(cell.y >= 0.0);
+            CHECK(cell.x + cell.width <= layout.width + 1e-9);
+            CHECK(cell.y + cell.height <= layout.height + 1e-9);
+        }
+    }
+
+    auto kernel = ctrl3d::geom::createKernel();
+    ctrl3d::geom::DrawingBuilder builder(*kernel, {});
+    Drawing drawing;
+    Sheet& sheet = drawing.sheets.front();
+    sheet.titleBlock.fields["customer"] = "ACME";
+    sheet.titleBlock.fields["title"] = "Plate";
+    TitleLayout own;
+    own.name = "Mine";
+    own.width = 120.0;
+    own.height = 20.0;
+    TitleCell title;
+    title.x = 0.0;
+    title.width = 80.0;
+    title.height = 20.0;
+    title.field = "title";
+    title.centred = true;
+    TitleCell customer;
+    customer.x = 80.0;
+    customer.y = 10.0;
+    customer.width = 40.0;
+    customer.height = 10.0;
+    customer.field = "customer";
+    TitleCell logo = customer;
+    logo.y = 0.0;
+    logo.field = "logo";
+    own.cells = {title, customer, logo};
+    own.logoPng = "iVBORw0KGgo=";
+    own.logoRgb = "/wAA/wAA";  // two red pixels
+    own.logoWidth = 2;
+    own.logoHeight = 1;
+    sheet.titleBlock.layout = own;
+    const ctrl3d::geom::SheetPicture picture = builder.draw(drawing, 0);
+    bool plate = false, acme = false, caption = false, image = false;
+    for (const auto& item : picture.items) {
+        plate = plate || item.text == "Plate";
+        acme = acme || item.text == "ACME";
+        caption = caption || item.text == "customer";  // a field of one's own is captioned by its key
+        if (item.kind == ctrl3d::geom::DrawingItem::Kind::Image) {
+            image = true;
+            // As big as fits in the box less a mm around, in its middle.
+            CHECK(item.points[1][0] - item.points[0][0] == Approx(2.0 * (item.points[1][1] - item.points[0][1])));
+            CHECK(item.points[1][1] - item.points[0][1] <= 8.0 + 1e-9);
+        }
+    }
+    CHECK(plate);
+    CHECK(acme);
+    CHECK(caption);
+    CHECK(image);
+    CHECK(ctrl3d::geom::drawingSvg(picture).find("data:image/png;base64,iVBORw0KGgo=") != std::string::npos);
+    const std::string pdf = ctrl3d::geom::drawingPdf({picture});
+    CHECK(pdf.find("/Subtype /Image /Width 2 /Height 1") != std::string::npos);
+    CHECK(pdf.find("/XObject << /Im0") != std::string::npos);
+    CHECK(pdf.find(std::string("\xFF\x00\x00\xFF\x00\x00", 6)) != std::string::npos);
+
+    // Saved and read back, and as a template file of its own.
+    Document document(DocumentType::Drawing, "T");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    const TitleLayout& read = back.drawing().sheets.front().titleBlock.layout;
+    CHECK(read.name == "Mine");
+    REQUIRE(read.cells.size() == 3);
+    CHECK(read.cells[0].centred);
+    CHECK(read.cells[1].field == "customer");
+    CHECK(read.logoWidth == 2);
+    CHECK(read.logoRgb == own.logoRgb);
+    TitleLayout templ;
+    REQUIRE(ctrl3d::io::titleLayoutFromJson(ctrl3d::io::titleLayoutToJson(own), templ, error));
+    CHECK(templ.cells.size() == 3);
+    CHECK(templ.width == Approx(120.0));
+    CHECK_FALSE(ctrl3d::io::titleLayoutFromJson("{\"name\": 1}", templ, error));
+}
+
 TEST_CASE("a projected view not yet on a sheet is seen as it will be on its parent's") {
     using namespace ctrl3d::core;
     Drawing drawing;

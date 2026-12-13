@@ -2888,6 +2888,8 @@ struct Server::Impl {
                               {"projection", core::toString(sheet.projection)},
                               {"standard", core::toString(sheet.standard)},
                               {"titleBlock", fields},
+                              {"titleLayout", sheet.titleBlock.layout.cells.empty() ? core::defaultTitleLayout(sheet.standard).name
+                                                                                    : sheet.titleBlock.layout.name},
                               {"views", views},
                               {"annotations", annotations},
                               {"partsList", partsJson(drawing, sheet)},
@@ -3136,6 +3138,47 @@ struct Server::Impl {
                 sheet.titleBlock.captions[key] = value.get<std::string>();
             }
         }
+        if (args.contains("title_layout")) {
+            const json& wanted = args["title_layout"];
+            if (wanted.is_string()) {
+                const std::string name = wanted.get<std::string>();
+                if (name == "standard" || name.empty()) {
+                    sheet.titleBlock.layout = {};
+                } else {
+                    bool found = false;
+                    for (const core::TitleLayout& preset : core::titleLayoutPresets()) {
+                        if (preset.name == name) {
+                            // The logo stays.
+                            core::TitleLayout chosen = preset;
+                            chosen.logoPng = sheet.titleBlock.layout.logoPng;
+                            chosen.logoRgb = sheet.titleBlock.layout.logoRgb;
+                            chosen.logoWidth = sheet.titleBlock.layout.logoWidth;
+                            chosen.logoHeight = sheet.titleBlock.layout.logoHeight;
+                            sheet.titleBlock.layout = std::move(chosen);
+                            found = true;
+                        }
+                    }
+                    if (!found) {
+                        throw ParamError("'title_layout' is \"ISO 7200\", \"ASME Y14.1\", \"Simple\", \"standard\" or a layout object");
+                    }
+                }
+            } else if (wanted.is_object()) {
+                core::TitleLayout layout;
+                std::string error;
+                if (!io::titleLayoutFromJson(wanted.dump(), layout, error)) {
+                    throw ParamError("'title_layout': " + error);
+                }
+                if (layout.logoPng.empty()) {
+                    layout.logoPng = sheet.titleBlock.layout.logoPng;
+                    layout.logoRgb = sheet.titleBlock.layout.logoRgb;
+                    layout.logoWidth = sheet.titleBlock.layout.logoWidth;
+                    layout.logoHeight = sheet.titleBlock.layout.logoHeight;
+                }
+                sheet.titleBlock.layout = std::move(layout);
+            } else {
+                throw ParamError("'title_layout' is a preset name or a layout object");
+            }
+        }
     }
 
     void applyViewArgs(core::DrawingView& view, const json& args) {
@@ -3209,7 +3252,11 @@ struct Server::Impl {
             {"sheet_name", {{"type", "string"}}},
             {"title_block", {{"type", "object"}, {"description", "fields: title, number, material, mass, drawnBy, checkedBy, "
                                                                  "approvedBy, date, company, revision, sheet, tolerance, surface"}}},
-            {"captions", {{"type", "object"}, {"description", "the captions over the fields, by the same keys (translations)"}}}};
+            {"captions", {{"type", "object"}, {"description", "the captions over the fields, by the same keys (translations)"}}},
+            {"title_layout", {{"description", "the title block's layout: \"ISO 7200\", \"ASME Y14.1\", \"Simple\", \"standard\" "
+                                              "(the sheet standard's) or {size:[w,h], cells:[{box:[x,y,w,h], field, caption, "
+                                              "textHeight, centred}]} in mm from its lower left corner; field \"projection\" is the "
+                                              "symbol, \"logo\" the picture, any other key a field of one's own"}}}};
         {
             json properties = sheetProperties;
             properties["name"] = {{"type", "string"}};

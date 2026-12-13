@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <set>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -40,6 +41,7 @@
 
 #include "DrawingWidget.h"
 #include "Icons.h"
+#include "TitleBlockDialog.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/io/DocumentFile.h"
@@ -942,6 +944,10 @@ void MainWindow::newDrawing() {
     sheet.format = static_cast<SheetFormat>(std::clamp(m_settings.drawingFormat, 0, 4));
     sheet.landscape = m_settings.drawingLandscape;
     sheet.titleBlock.captions = titleCaptions();
+    if (!m_settings.drawingTitleLayout.isEmpty()) {
+        std::string error;
+        ctrl3d::io::titleLayoutFromJson(m_settings.drawingTitleLayout.toStdString(), sheet.titleBlock.layout, error);
+    }
     sheet.lineThick = m_settings.drawingLineThick;
     sheet.lineThin = m_settings.drawingLineThin;
     sheet.textHeight = m_settings.drawingTextHeight;
@@ -1679,14 +1685,80 @@ void MainWindow::drawingProperties() {
     });
     auto* heading = new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Title block")), parent);
     m_properties->addRow(heading);
-    for (const char* key : titleKeys()) {
+    {
+        // Its layout: the standard's, one after a standard, or one's own made in the editor.
+        auto* row = new QWidget(parent);
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        auto* layouts = new QComboBox(row);
+        const auto presets = ctrl3d::core::titleLayoutPresets();
+        layouts->addItem(tr("By the standard (%1)").arg(QString::fromStdString(ctrl3d::core::defaultTitleLayout(sheet.standard).name)));
+        for (const auto& preset : presets) {
+            layouts->addItem(QString::fromStdString(preset.name));
+        }
+        const auto& own = sheet.titleBlock.layout;
+        if (own.cells.empty()) {
+            layouts->setCurrentIndex(0);
+        } else {
+            int index = -1;
+            for (std::size_t i = 0; i < presets.size(); ++i) {
+                if (presets[i].name == own.name && presets[i].cells.size() == own.cells.size()) {
+                    index = static_cast<int>(i) + 1;
+                }
+            }
+            if (index < 0) {
+                layouts->addItem(QString::fromStdString(own.name.empty() ? tr("Own").toStdString() : own.name));
+                index = layouts->count() - 1;
+            }
+            layouts->setCurrentIndex(index);
+        }
+        line->addWidget(layouts, 1);
+        auto* edit = new QPushButton(tr("Edit..."), row);
+        edit->setToolTip(tr("Title Block Editor: boxes, captions, lettering, a logo and templates"));
+        line->addWidget(edit);
+        m_properties->addRow(tr("Layout:"), row);
+        connect(layouts, &QComboBox::activated, this, [onSheet, later, presets](int index) {
+            if (index > static_cast<int>(presets.size())) {
+                return;  // one's own, as it is
+            }
+            later(onSheet([index, presets](Sheet& each) {
+                      const auto logo = each.titleBlock.layout;
+                      each.titleBlock.layout = index == 0 ? ctrl3d::core::TitleLayout{} : presets[static_cast<std::size_t>(index - 1)];
+                      if (index != 0) {
+                          each.titleBlock.layout.logoPng = logo.logoPng;
+                          each.titleBlock.layout.logoRgb = logo.logoRgb;
+                          each.titleBlock.layout.logoWidth = logo.logoWidth;
+                          each.titleBlock.layout.logoHeight = logo.logoHeight;
+                      }
+                  }),
+                  tr("Title block layout"));
+        });
+        connect(edit, &QPushButton::clicked, this, [this] { editTitleBlock(); });
+    }
+    // The fields: the usual ones, then those of one's own the layout has boxes for.
+    std::vector<std::string> keys(titleKeys().begin(), titleKeys().end());
+    if (!sheet.titleBlock.layout.cells.empty()) {
+        for (const auto& cell : sheet.titleBlock.layout.cells) {
+            static const std::set<std::string> made{"", "scale", "format", "sheet", "projection", "logo"};
+            if (!made.count(cell.field) && std::find(keys.begin(), keys.end(), cell.field) == keys.end()) {
+                keys.push_back(cell.field);
+            }
+        }
+    }
+    for (const std::string& key : keys) {
         const auto it = sheet.titleBlock.fields.find(key);
         auto* field = new QLineEdit(it != sheet.titleBlock.fields.end() ? QString::fromStdString(it->second) : QString(), parent);
-        if (std::string(key) == "material" || std::string(key) == "mass") {
+        if (key == "material" || key == "mass") {
             field->setPlaceholderText(tr("from the model"));
         }
-        m_properties->addRow(titleCaption(key) + QLatin1Char(':'), field);
-        connect(field, &QLineEdit::editingFinished, this, [field, key = std::string(key), onSheet, later, this] {
+        QString shown = titleCaption(key);
+        for (const auto& cell : sheet.titleBlock.layout.cells) {
+            if (cell.field == key && !cell.caption.empty() && cell.caption != "-") {
+                shown = QString::fromStdString(cell.caption);
+            }
+        }
+        m_properties->addRow(shown + QLatin1Char(':'), field);
+        connect(field, &QLineEdit::editingFinished, this, [field, key, onSheet, later, this] {
             const std::string text = field->text().trimmed().toStdString();
             const Drawing& now = m_document.drawing();
             if (m_sheet < static_cast<int>(now.sheets.size())) {
@@ -1705,6 +1777,32 @@ void MainWindow::drawingProperties() {
                   }),
                   tr("Title block"));
         });
+    }
+}
+
+void MainWindow::editTitleBlock() {
+    if (!isDrawing() || m_sheet < 0 || m_sheet >= static_cast<int>(m_document.drawing().sheets.size())) {
+        return;
+    }
+    if (!m_drawingBuilder) {
+        refreshDrawingBuilder();
+    }
+    const Sheet sheet = m_document.drawing().sheets[static_cast<std::size_t>(m_sheet)];
+    TitleBlockDialog dialog(
+        sheet, [this](const Drawing& drawing) { return m_drawingBuilder->draw(drawing, 0); },
+        [](const std::string& key) { return titleCaption(key); }, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const ctrl3d::core::TitleLayout layout = dialog.layout();
+    if (dialog.forNewDrawings()) {
+        m_settings.drawingTitleLayout = QString::fromStdString(ctrl3d::io::titleLayoutToJson(layout));
+        m_settings.save();
+    }
+    Drawing drawing = m_document.drawing();
+    if (m_sheet < static_cast<int>(drawing.sheets.size())) {
+        drawing.sheets[static_cast<std::size_t>(m_sheet)].titleBlock.layout = layout;
+        commitDrawing(std::move(drawing), tr("Title block layout"));
     }
 }
 

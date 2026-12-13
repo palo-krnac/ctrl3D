@@ -328,6 +328,23 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
             }
             case Item::Kind::Text:
                 break;
+            case Item::Kind::Image: {
+                if (item.points.size() < 2 || item.text.empty()) {
+                    break;
+                }
+                // Decoded once and kept, by its bytes.
+                static std::map<std::string, QImage> decoded;
+                auto found = decoded.find(item.text);
+                if (found == decoded.end()) {
+                    if (decoded.size() > 16) {
+                        decoded.clear();
+                    }
+                    found = decoded.emplace(item.text, QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(item.text)))).first;
+                }
+                const QPointF a = at(item.points[0][0], item.points[0][1], item.view), b = at(item.points[1][0], item.points[1][1], item.view);
+                painter.drawImage(QRectF(QPointF(a.x(), b.y()), QPointF(b.x(), a.y())), found->second);
+                break;
+            }
         }
     }
     // Lettering, its size by its capital letters' height.
@@ -1396,6 +1413,7 @@ DrawingWidget::Pick DrawingWidget::pickAt(const QPointF& point) const {
                 break;
             }
             case Item::Kind::Text:
+            case Item::Kind::Image:
                 break;
         }
     }
