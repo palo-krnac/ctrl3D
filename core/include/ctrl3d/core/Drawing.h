@@ -144,6 +144,8 @@ struct DrawingView {
     bool centreMarks = true;    // a cross of centre lines on every whole circle
     bool centreLines = true;    // the axes of holes and shafts seen from their side
     std::vector<BrokenOut> brokenOuts;  // partial sections of a model view
+    // A crop: only what lies inside this closed outline (in the view's plane) is drawn.
+    std::vector<Point2> crop;
     std::vector<HatchStyle> hatches;    // its cut faces' own hatching
     // How far the automatic centre marks and lines reach past their circles and outlines, in mm
     // on the paper (0: the usual 2.5, 1.5 on small holes); the ones not drawn, by their middles.
