@@ -53,7 +53,8 @@ public:
     // the mouse until a click puts it down. A note: a click on what it points at, then one where
     // its text goes.
     enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection,
-                      Baseline, Chain, Ordinate, Geometric, Datum, AlignedSection, Weld, RevisionMark, HoleCallout, Chamfer };
+                      Baseline, Chain, Ordinate, Geometric, Datum, AlignedSection, Weld, RevisionMark, HoleCallout, Chamfer,
+                      BrokenOut };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
@@ -97,6 +98,8 @@ signals:
     void auxiliaryRequested(ctrl3d::core::ViewId parent, ctrl3d::core::Point2 a, ctrl3d::core::Point2 b, bool flip);
     // A stretch of a view to leave out, in its plane.
     void breakRequested(ctrl3d::core::ViewId view, bool alongY, double from, double to);
+    // A broken-out section's outline drawn on a view (in its plane).
+    void brokenOutRequested(ctrl3d::core::ViewId view, std::vector<ctrl3d::core::Point2> outline);
     void hint(const QString& text);
 
 protected:
@@ -185,6 +188,10 @@ private:
     // An offset section: the points clicked so far (paper), and whether they are all in and the
     // side to look from is being chosen.
     std::vector<QPointF> m_stepPoints;
+    // A broken-out section's outline being drawn (paper), on its view.
+    std::vector<QPointF> m_outline;
+    ctrl3d::core::ViewId m_outlineView = 0;
+    void finishOutline();
     bool m_stepsDone = false;
     // The line of an offset or a half section with the mouse at m_shapeMouse, on the paper; for a
     // half section the last point is where it turns at the axis (the line goes on to the tails).

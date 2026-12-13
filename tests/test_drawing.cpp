@@ -465,6 +465,25 @@ TEST_CASE("Dimensions are saved with the drawing and go with their view") {
     CHECK(less.sheets.front().annotations.empty());
 }
 
+TEST_CASE("Broken-out sections of a view are saved and read back") {
+    Drawing drawing;
+    DrawingView view;
+    view.id = 1;
+    view.source = "x.ctrl3d";
+    view.brokenOuts.push_back({{{0.0, 0.0}, {10.0, 0.0}, {10.0, 5.0}}, 12.5});
+    drawing.sheets.front().views.push_back(view);
+    Document document(DocumentType::Drawing, "B");
+    document.setDrawing(drawing);
+    Document back;
+    std::string error;
+    REQUIRE(ctrl3d::io::fromJson(ctrl3d::io::toJson(document), back, error));
+    const auto& read = back.drawing().sheets.front().views.front().brokenOuts;
+    REQUIRE(read.size() == 1);
+    CHECK(read[0].depth == Approx(12.5));
+    REQUIRE(read[0].outline.size() == 3);
+    CHECK(read[0].outline[2].y == Approx(5.0));
+}
+
 TEST_CASE("A chamfer dimension writes its length along the edge it cuts and its angle to it") {
     Annotation chamfer;
     chamfer.kind = AnnotationKind::Chamfer;

@@ -1397,5 +1397,17 @@
  "Chamfer Dimension": "Kóta sražení",
  "Click where the chamfer's value goes.": "Klikni, kam jde hodnota sražení.",
  "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Vyber hranu sražení, potom hranu, kterou řeže, potom kam jde hodnota. Esc ukončí.",
- "Pick the edge the chamfer cuts (an axis or a face's edge).": "Vyber hranu, kterou sražení řeže (osu nebo hranu plochy)."
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Vyber hranu, kterou sražení řeže (osu nebo hranu plochy).",
+ "A broken-out section goes on a model view, not a section or a detail.": "Částečný řez patří na pohled modelu, ne na řez ani detail.",
+ "An outline takes three corners or more.": "Obrys potřebuje aspoň tři rohy.",
+ "Broken-out Section": "Částečný řez",
+ "Broken-out section": "Částečný řez",
+ "Click on a view to start the outline.": "Klikni na pohled, kde obrys začíná.",
+ "Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.": "Klikej na rohy oblasti, která se má na pohledu otevřít; první roh, pravé tlačítko nebo Enter ji uzavře. Esc ukončí.",
+ "Click the next corner of the outline.": "Klikni další roh obrysu.",
+ "Click the next corner; the first one, right-click or Enter closes the outline.": "Klikni další roh; první roh, pravé tlačítko nebo Enter obrys uzavře.",
+ "Cut a view open inside an outline you draw, down to a depth, to show what is inside (ISO 128-44)": "Otevře pohled uvnitř nakresleného obrysu do zadané hloubky a ukáže, co je uvnitř (ISO 128-44)",
+ "Depth from the front of the model (mm):": "Hloubka od přední strany modelu (mm):",
+ "Remove Broken-out Section (%1)": "Odstranit částečný řez (%1)",
+ "Remove broken-out section": "Odstranit částečný řez"
 }

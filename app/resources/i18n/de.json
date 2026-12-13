@@ -1397,5 +1397,17 @@
  "Chamfer Dimension": "Fasenbemaßung",
  "Click where the chamfer's value goes.": "Klicken, wohin der Wert der Fase kommt.",
  "Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.": "Die Kante der Fase wählen, dann die Kante, die sie schneidet, dann wohin der Wert kommt. Esc beendet.",
- "Pick the edge the chamfer cuts (an axis or a face's edge).": "Die Kante wählen, die die Fase schneidet (eine Achse oder Flächenkante)."
+ "Pick the edge the chamfer cuts (an axis or a face's edge).": "Die Kante wählen, die die Fase schneidet (eine Achse oder Flächenkante).",
+ "A broken-out section goes on a model view, not a section or a detail.": "Ein Teilschnitt gehört in eine Modellansicht, nicht in einen Schnitt oder ein Detail.",
+ "An outline takes three corners or more.": "Ein Umriss braucht drei Ecken oder mehr.",
+ "Broken-out Section": "Teilschnitt",
+ "Broken-out section": "Teilschnitt",
+ "Click on a view to start the outline.": "In eine Ansicht klicken, um den Umriss zu beginnen.",
+ "Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.": "Die Ecken des zu öffnenden Bereichs in einer Ansicht klicken; die erste Ecke, Rechtsklick oder Enter schließt ihn. Esc beendet.",
+ "Click the next corner of the outline.": "Die nächste Ecke des Umrisses klicken.",
+ "Click the next corner; the first one, right-click or Enter closes the outline.": "Die nächste Ecke klicken; die erste, Rechtsklick oder Enter schließt den Umriss.",
+ "Cut a view open inside an outline you draw, down to a depth, to show what is inside (ISO 128-44)": "Öffnet eine Ansicht innerhalb eines gezeichneten Umrisses bis zu einer Tiefe und zeigt das Innere (ISO 128-44)",
+ "Depth from the front of the model (mm):": "Tiefe ab der Vorderseite des Modells (mm):",
+ "Remove Broken-out Section (%1)": "Teilschnitt entfernen (%1)",
+ "Remove broken-out section": "Teilschnitt entfernen"
 }

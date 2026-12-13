@@ -470,6 +470,17 @@ void DrawingWidget::paintEvent(QPaintEvent*) {
     if (m_preview) {
         paintSheet(painter, previewOf(*m_preview), m_zoom, m_origin, 0, {}, {}, 0, -1);
     }
+    if (m_tool == Tool::BrokenOut && !m_outline.empty()) {
+        painter.setPen(QPen(QColor(40, 120, 220), 1.5, Qt::DashLine));
+        QPolygonF line;
+        for (const QPointF& p : m_outline) {
+            line << toScreen(p.x(), p.y());
+        }
+        line << toScreen(m_shapeMouse.x(), m_shapeMouse.y());
+        painter.drawPolyline(line);
+        painter.setPen(QPen(QColor(40, 120, 220), 1.0, Qt::DotLine));
+        painter.drawLine(line.back(), line.front());
+    }
     if (makingSet() && !m_setPoints.empty()) {
         if (m_setDone) {
             const auto set = setFor(Point2{m_shapeMouse.x(), m_shapeMouse.y()});
@@ -662,6 +673,37 @@ void DrawingWidget::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::RightButton && m_tool == Tool::OffsetSection && m_shapeStarted && !m_stepsDone) {
         finishSteps();
         return;
+    }
+    if (m_tool == Tool::BrokenOut && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)) {
+        const Point2 paper = toPaper(event->position());
+        if (event->button() == Qt::RightButton) {
+            if (!m_outline.empty()) {
+                finishOutline();
+                return;
+            }
+        } else {
+            if (m_outline.empty()) {
+                const Pick pick = pickAt(event->position());
+                m_outlineView = pick.view != 0 ? pick.view : viewAt(event->position());
+                if (m_outlineView == 0) {
+                    emit hint(tr("Click on a view to start the outline."));
+                    return;
+                }
+            } else if (m_outline.size() >= 3) {
+                // Back at the first point: the outline is closed.
+                const QPointF first = toScreen(m_outline.front().x(), m_outline.front().y());
+                if (std::hypot(first.x() - event->position().x(), first.y() - event->position().y()) < 8.0) {
+                    finishOutline();
+                    return;
+                }
+            }
+            m_outline.emplace_back(paper.x, paper.y);
+            m_shapeMouse = QPointF(paper.x, paper.y);
+            emit hint(m_outline.size() < 3 ? tr("Click the next corner of the outline.")
+                                           : tr("Click the next corner; the first one, right-click or Enter closes the outline."));
+            update();
+            return;
+        }
     }
     if (event->button() == Qt::MiddleButton || event->button() == Qt::RightButton) {
         m_panning = true;
@@ -995,6 +1037,13 @@ void DrawingWidget::mouseMoveEvent(QMouseEvent* event) {
         update();
         return;
     }
+    if (m_tool == Tool::BrokenOut) {
+        m_shapeMouse = QPointF(paper.x, paper.y);
+        if (!m_outline.empty()) {
+            update();
+        }
+        return;
+    }
     if (m_tool == Tool::Dimension || m_tool == Tool::Chamfer) {
         m_hoverPick = m_picks.size() < 2 ? pickAt(event->position()) : Pick{};
         if (m_tool == Tool::Chamfer && m_hoverPick.kind != Pick::Kind::Line) {
@@ -1163,7 +1212,30 @@ void DrawingWidget::mouseReleaseEvent(QMouseEvent* event) {
     }
 }
 
+void DrawingWidget::finishOutline() {
+    const auto frame = m_picture.frames.find(m_outlineView);
+    if (m_outline.size() < 3 || frame == m_picture.frames.end()) {
+        emit hint(tr("An outline takes three corners or more."));
+        return;
+    }
+    std::vector<Point2> outline;
+    for (const QPointF& p : m_outline) {
+        outline.push_back(frame->second.fromPaper(p.x(), p.y()));
+    }
+    const ViewId view = m_outlineView;
+    m_outline.clear();
+    m_outlineView = 0;
+    setTool(Tool::None);
+    emit toolFinished();
+    emit brokenOutRequested(view, std::move(outline));
+    update();
+}
+
 void DrawingWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && m_tool == Tool::BrokenOut && m_outline.size() >= 3) {
+        finishOutline();
+        return;
+    }
     if (event->button() == Qt::LeftButton && makingSet() && !m_setPoints.empty() && !m_setDone) {
         finishSet();
         return;
@@ -1209,6 +1281,16 @@ void DrawingWidget::keyPressEvent(QKeyEvent* event) {
     if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_tool == Tool::OffsetSection && m_shapeStarted &&
         !m_stepsDone) {
         finishSteps();
+        return;
+    }
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_tool == Tool::BrokenOut && !m_outline.empty()) {
+        finishOutline();
+        return;
+    }
+    if (event->key() == Qt::Key_Escape && m_tool == Tool::BrokenOut && !m_outline.empty()) {
+        m_outline.clear();
+        m_outlineView = 0;
+        update();
         return;
     }
     if (event->key() == Qt::Key_Escape && m_tool != Tool::None) {
@@ -1283,6 +1365,8 @@ void DrawingWidget::setTool(Tool tool) {
     m_stepsDone = false;
     m_setPoints.clear();
     m_setDone = false;
+    m_outline.clear();
+    m_outlineView = 0;
     if (tool != Tool::None) {
         setCursor(Qt::CrossCursor);
         setFocus();
@@ -1303,6 +1387,7 @@ void DrawingWidget::setTool(Tool tool) {
                       ? tr("Click the first point (the base); right-click or Enter when all are in. Esc ends.")
                   : tool == Tool::Detail ? tr("Click the middle of the circle around the detail.")
                   : tool == Tool::Dimension ? tr("Pick an edge, a circle or a point to dimension. Esc ends.")
+                  : tool == Tool::BrokenOut ? tr("Click the corners of the area to cut open on a view; the first corner, right-click or Enter closes it. Esc ends.")
                   : tool == Tool::Chamfer ? tr("Pick the chamfer's edge, then the edge it cuts, then where its value goes. Esc ends.")
                   : tool == Tool::Surface ? tr("Click the edge of the surface the symbol is for. Esc ends.")
                   : tool == Tool::Balloon ? tr("Click the part the balloon points at, then where the balloon goes. Esc ends.")

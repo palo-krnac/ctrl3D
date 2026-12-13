@@ -233,6 +233,9 @@ private:
         ProjectedView view;
         core::FlatDrawing drawing;
     };
+    // A model view with broken-out sections: what is left, seen, and the faces cut.
+    const Cut* brokenOutOf(const std::string& source, const core::ViewOrientation& orientation,
+                           const std::vector<core::BrokenOut>& cuts);
     const Cut* sectionOf(const std::string& source, const core::ViewOrientation& orientation,
                          const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path, bool aligned = false);
     const Flat* flatOf(const std::string& source);
