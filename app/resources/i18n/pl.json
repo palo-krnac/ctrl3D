@@ -1427,5 +1427,22 @@
  "Spacing on paper:": "Odstęp na papierze:",
  "Usual (45°, the next part 135°)": "Zwykły (45°, następna część 135°)",
  "Usual": "Zwykły",
- "Wood": "Drewno"
+ "Wood": "Drewno",
+ "A centre line by hand: along the middle of two edges, or between two holes": "Oś ręcznie: pośrodku dwóch krawędzi lub między dwoma otworami",
+ "Centre Line": "Oś",
+ "Centre line": "Oś",
+ "Centre lines past:": "Osie wystają o:",
+ "Click automatic centre marks and centre lines to take them away; the view's panel brings them back": "Kliknij automatyczne znaczniki środka i osie, aby je usunąć; panel widoku je przywraca",
+ "Click centre marks and centre lines to take them away. Esc ends.": "Klikaj znaczniki środka i osie do usunięcia. Esc kończy.",
+ "Click on a centre mark or centre line.": "Kliknij znacznik środka lub oś.",
+ "Hide Centre Marks": "Ukryj znaczniki środka",
+ "Hide centre": "Ukryj znacznik środka",
+ "How far centre marks and centre lines reach past circles and outlines, on the paper": "Jak daleko znaczniki środka i osie wystają poza okręgi i obrysy na papierze",
+ "Past the ends:": "Za końcami:",
+ "Pick the second edge, hole or point.": "Wybierz drugą krawędź, otwór lub punkt.",
+ "Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.": "Wybierz dwie krawędzie (oś pośrodku) lub dwa otwory albo punkty (oś między nimi). Esc kończy.",
+ "Pick two edges, or two holes or points, for the next centre line.": "Wybierz dwie krawędzie lub dwa otwory albo punkty dla następnej osi.",
+ "Show Hidden Centre Marks (%1)": "Pokaż ukryte znaczniki środka (%1)",
+ "Show centres": "Pokaż znaczniki środka",
+ "Those make no centre line; pick again.": "Z tego nie powstanie oś; wybierz ponownie."
 }

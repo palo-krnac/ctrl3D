@@ -2803,6 +2803,7 @@ struct Server::Impl {
                      {"hiddenLines", view.hiddenLines},
                      {"brokenOuts", view.brokenOuts.size()},
                      {"hatches", view.hatches.size()},
+                     {"hiddenCentres", view.hiddenCentres.size()},
                      {"tangentLines", view.tangentLines}};
         if (view.projected()) {
             item["parent"] = view.parent;
@@ -3254,6 +3255,9 @@ struct Server::Impl {
         if (args.contains("tangent_lines")) {
             view.tangentLines = args["tangent_lines"].get<bool>();
         }
+        if (args.contains("centre_overshoot")) {
+            view.centreOvershoot = std::clamp(args["centre_overshoot"].get<double>(), 0.0, 20.0);
+        }
         if (args.contains("centre_lines")) {
             view.centreLines = args["centre_lines"].get<bool>();
         }
@@ -3480,6 +3484,7 @@ struct Server::Impl {
             {"hidden_lines", {{"type", "boolean"}, {"description", "hidden edges as thin dashes"}}},
             {"centre_marks", {{"type", "boolean"}}},
             {"centre_lines", {{"type", "boolean"}, {"description", "the axes of holes and shafts seen from their side"}}},
+            {"centre_overshoot", {{"type", "number"}, {"description", "mm on the paper the centre marks and lines reach past; 0 the usual"}}},
             {"breaks", {{"type", "array"}, {"description", "a long view shortened: [{along: x or y, from, to}] in its plane; [] for none"}}},
             {"tangent_lines", {{"type", "boolean"}, {"description", "edges where faces meet smoothly, thin (default on)"}}},
             {"label", {{"type", "string"}}},
@@ -4107,6 +4112,82 @@ struct Server::Impl {
                         throw ToolError("the sheet has no views to arrange");
                     }
                     return commitDrawing(std::move(drawing), "Arrange views");
+                });
+            add("add_centre_line",
+                "Draws a centre line by hand on a view (ISO 128-2): between two 'points' (two holes' middles), or along the "
+                "middle of two edges (four 'points': two on each), a little past them ('overshoot' mm on the paper, 2.5 "
+                "when not given). Points in the view's plane unless 'paper'. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}},
+                              {"points", {{"type", "array"}}},
+                              {"overshoot", {{"type", "number"}}},
+                              {"paper", {{"type", "boolean"}}}},
+                             {"view", "points"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (!sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    const bool paper = args.value("paper", false);
+                    core::Annotation line;
+                    line.view = viewId;
+                    line.kind = core::AnnotationKind::CentreLine;
+                    if (!args["points"].is_array() || (args["points"].size() != 2 && args["points"].size() != 4)) {
+                        throw ParamError("'points' are two (between them) or four (two on each edge)");
+                    }
+                    for (const json& p : args["points"]) {
+                        line.points.push_back(annotationPoint(p, frame, paper, "points"));
+                    }
+                    line.place = line.points[0];
+                    line.upper = std::max(0.0, args.value("overshoot", 0.0));
+                    line.id = drawing.nextAnnotationId++;
+                    drawing.sheets[*sheet].annotations.push_back(line);
+                    json answer = commitDrawing(std::move(drawing), "Centre line");
+                    answer["added"] = line.id;
+                    return answer;
+                });
+            add("hide_centre",
+                "Takes away an automatic centre mark or centre line of a view: the one nearest 'at' (in the view's plane "
+                "unless 'paper'). show_centres brings them all back. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}}, {"at", {{"type", "array"}}}, {"paper", {{"type", "boolean"}}}},
+                             {"view", "at"}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const core::ViewId viewId = args["view"].get<int>();
+                    core::DrawingView* view = drawing.findView(viewId);
+                    const auto sheet = drawing.sheetOf(viewId);
+                    if (view == nullptr || !sheet) {
+                        throw ParamError("there is no view " + std::to_string(viewId));
+                    }
+                    const geom::ViewFrame frame = viewFrame(drawing, viewId);
+                    const core::Point2 at = annotationPoint(args["at"], frame, args.value("paper", false), "at");
+                    const geom::SheetPicture picture = drawingBuilder.draw(drawing, *sheet);
+                    const geom::SheetPicture::Centre* best = nullptr;
+                    double near = 1e300;
+                    for (const auto& centre : picture.centres) {
+                        const double d = std::hypot(centre.middle.x - at.x, centre.middle.y - at.y);
+                        if (centre.view == viewId && d < near) {
+                            near = d;
+                            best = &centre;
+                        }
+                    }
+                    if (best == nullptr) {
+                        throw ToolError("the view has no centre mark or line to take away");
+                    }
+                    view->hiddenCentres.push_back(best->middle);
+                    return commitDrawing(std::move(drawing), "Hide centre");
+                });
+            add("show_centres", "Brings back every centre mark and line hide_centre took away from a view. Undoable.",
+                objectSchema({{"view", {{"type", "integer"}}}}, {"view"}), [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::DrawingView* view = drawing.findView(args["view"].get<int>());
+                    if (view == nullptr) {
+                        throw ParamError("there is no view " + std::to_string(args["view"].get<int>()));
+                    }
+                    view->hiddenCentres.clear();
+                    return commitDrawing(std::move(drawing), "Show centres");
                 });
             add("set_hatch",
                 "Sets how a view's cut faces are hatched (sections, broken-out sections): for the part 'solid' (0 the "

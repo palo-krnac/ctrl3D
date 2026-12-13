@@ -54,7 +54,7 @@ public:
     // its text goes.
     enum class Tool { None, Dimension, Note, Surface, Balloon, Section, Detail, Auxiliary, Break, HoleTable, OffsetSection, HalfSection,
                       Baseline, Chain, Ordinate, Geometric, Datum, AlignedSection, Weld, RevisionMark, HoleCallout, Chamfer,
-                      BrokenOut };
+                      BrokenOut, CentreLine, HideCentre };
     void setTool(Tool tool);
     Tool tool() const { return m_tool; }
     void setSelectedAnnotation(ctrl3d::core::AnnotationId id);
@@ -100,6 +100,8 @@ signals:
     void breakRequested(ctrl3d::core::ViewId view, bool alongY, double from, double to);
     // A broken-out section's outline drawn on a view (in its plane).
     void brokenOutRequested(ctrl3d::core::ViewId view, std::vector<ctrl3d::core::Point2> outline);
+    // An automatic centre mark or line clicked to be taken away (its middle in the view's plane).
+    void hideCentreRequested(ctrl3d::core::ViewId view, ctrl3d::core::Point2 middle);
     void hint(const QString& text);
 
 protected:

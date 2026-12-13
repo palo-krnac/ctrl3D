@@ -1427,5 +1427,22 @@
  "Spacing on paper:": "Távolság a papíron:",
  "Usual (45°, the next part 135°)": "Szokásos (45°, a következő alkatrész 135°)",
  "Usual": "Szokásos",
- "Wood": "Fa"
+ "Wood": "Fa",
+ "A centre line by hand: along the middle of two edges, or between two holes": "Tengelyvonal kézzel: két él között középen vagy két furat között",
+ "Centre Line": "Tengelyvonal",
+ "Centre line": "Tengelyvonal",
+ "Centre lines past:": "Tengelyvonalak túlnyúlása:",
+ "Click automatic centre marks and centre lines to take them away; the view's panel brings them back": "Kattints az automatikus középjelekre és tengelyvonalakra az eltávolításhoz; a nézet panelje visszahozza őket",
+ "Click centre marks and centre lines to take them away. Esc ends.": "Kattints az eltávolítandó középjelekre és tengelyvonalakra. Esc befejezi.",
+ "Click on a centre mark or centre line.": "Kattints egy középjelre vagy tengelyvonalra.",
+ "Hide Centre Marks": "Középjelek elrejtése",
+ "Hide centre": "Középjel elrejtése",
+ "How far centre marks and centre lines reach past circles and outlines, on the paper": "Mennyire nyúlnak túl a középjelek és tengelyvonalak a körökön és körvonalakon a papíron",
+ "Past the ends:": "A végeken túl:",
+ "Pick the second edge, hole or point.": "Válaszd ki a második élt, furatot vagy pontot.",
+ "Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.": "Válassz két élt (vonal középen) vagy két furatot vagy pontot (vonal köztük). Esc befejezi.",
+ "Pick two edges, or two holes or points, for the next centre line.": "Válassz két élt vagy két furatot vagy pontot a következő tengelyvonalhoz.",
+ "Show Hidden Centre Marks (%1)": "Rejtett középjelek mutatása (%1)",
+ "Show centres": "Középjelek mutatása",
+ "Those make no centre line; pick again.": "Ebből nem lesz tengelyvonal; válassz újra."
 }

@@ -1427,5 +1427,22 @@
  "Spacing on paper:": "Écart sur le papier :",
  "Usual (45°, the next part 135°)": "Habituel (45°, la pièce suivante 135°)",
  "Usual": "Habituel",
- "Wood": "Bois"
+ "Wood": "Bois",
+ "A centre line by hand: along the middle of two edges, or between two holes": "Axe à la main : au milieu de deux arêtes ou entre deux trous",
+ "Centre Line": "Axe",
+ "Centre line": "Axe",
+ "Centre lines past:": "Axes dépassent de :",
+ "Click automatic centre marks and centre lines to take them away; the view's panel brings them back": "Cliquez les repères de centre et axes automatiques pour les ôter ; le panneau de la vue les rétablit",
+ "Click centre marks and centre lines to take them away. Esc ends.": "Cliquez les repères de centre et axes à ôter. Échap termine.",
+ "Click on a centre mark or centre line.": "Cliquez un repère de centre ou un axe.",
+ "Hide Centre Marks": "Masquer les repères de centre",
+ "Hide centre": "Masquer le repère",
+ "How far centre marks and centre lines reach past circles and outlines, on the paper": "De combien repères de centre et axes dépassent cercles et contours, sur le papier",
+ "Past the ends:": "Au-delà des bouts :",
+ "Pick the second edge, hole or point.": "Choisissez la deuxième arête, le deuxième trou ou point.",
+ "Pick two edges (a line along their middle) or two holes or points (a line between them). Esc ends.": "Choisissez deux arêtes (axe en leur milieu) ou deux trous ou points (axe entre eux). Échap termine.",
+ "Pick two edges, or two holes or points, for the next centre line.": "Choisissez deux arêtes ou deux trous ou points pour l'axe suivant.",
+ "Show Hidden Centre Marks (%1)": "Afficher les repères masqués (%1)",
+ "Show centres": "Afficher les repères",
+ "Those make no centre line; pick again.": "Cela ne donne pas d'axe ; choisissez à nouveau."
 }
