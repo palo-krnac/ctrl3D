@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Cartouches (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "Le modèle n'a pas pu être lu :\n%1",
  "Save Template": "Enregistrer le modèle",
- "The template could not be saved.": "Le modèle n'a pas pu être enregistré."
+ "The template could not be saved.": "Le modèle n'a pas pu être enregistré.",
+ "Centre Lines": "Axes",
+ "Centre lines": "Axes",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Les axes des trous, arbres et bossages vus de côté (ISO 128-2)"
 }

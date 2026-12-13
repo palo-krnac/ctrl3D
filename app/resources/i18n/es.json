@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Cajetines (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "No se pudo leer la plantilla:\n%1",
  "Save Template": "Guardar plantilla",
- "The template could not be saved.": "No se pudo guardar la plantilla."
+ "The template could not be saved.": "No se pudo guardar la plantilla.",
+ "Centre Lines": "Ejes",
+ "Centre lines": "Ejes",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Los ejes de agujeros, ejes y resaltes vistos de lado (ISO 128-2)"
 }

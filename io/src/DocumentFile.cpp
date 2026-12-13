@@ -97,7 +97,7 @@ json drawingJson(const core::Drawing& drawing) {
                          {"scale", view.scale},
                          {"hiddenLines", view.hiddenLines},
                          {"tangentLines", view.tangentLines},
-                         {"centreMarks", view.centreMarks}};
+                         {"centreMarks", view.centreMarks}, {"centreLines", view.centreLines}};
             if (!view.source.empty()) {
                 item["source"] = view.source;
             }
@@ -276,6 +276,7 @@ core::Drawing drawingFrom(const json& root) {
             view.hiddenLines = entry.value("hiddenLines", false);
             view.tangentLines = entry.value("tangentLines", true);
             view.centreMarks = entry.value("centreMarks", true);
+            view.centreLines = entry.value("centreLines", true);
             view.parent = entry.value("parent", 0);
             if (const auto side = core::viewSideFrom(entry.value("side", std::string("right")))) {
                 view.side = *side;

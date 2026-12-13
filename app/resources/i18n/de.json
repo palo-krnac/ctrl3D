@@ -1342,5 +1342,8 @@
  "Title blocks (*.ctrl3dtitle)": "Schriftfelder (*.ctrl3dtitle)",
  "The template could not be read:\n%1": "Die Vorlage konnte nicht gelesen werden:\n%1",
  "Save Template": "Vorlage speichern",
- "The template could not be saved.": "Die Vorlage konnte nicht gespeichert werden."
+ "The template could not be saved.": "Die Vorlage konnte nicht gespeichert werden.",
+ "Centre Lines": "Mittellinien",
+ "Centre lines": "Mittellinien",
+ "The axes of holes, shafts and bosses seen from the side (ISO 128-2)": "Die Achsen von Bohrungen, Wellen und Ansätzen in der Seitenansicht (ISO 128-2)"
 }
