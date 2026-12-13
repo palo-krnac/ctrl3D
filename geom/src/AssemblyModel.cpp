@@ -704,6 +704,7 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
                     part.shape = built.shape;
                     part.threads = measuredThreads(m_kernel, part.shape, std::move(built.threads));
                     part.whole = wholeInSections(document);
+                    part.material = document.appearance().material;
                 } else {
                     errors.push_back(component.name + ": " + (error.empty() ? std::string("could not be read") : error));
                 }
@@ -712,6 +713,7 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
                 const char first = dot + 1 < component.path.size() ? component.path[dot + 1] : ' ';
                 part.shape = first == 'b' || first == 'B' ? m_kernel.importBrep(component.path) : m_kernel.importStep(component.path);
             }
+            part.solids = part.shape.isNull() ? 1 : std::max(1, m_kernel.solids(part.shape));
         }
         if (part.shape.isNull()) {
             continue;
@@ -725,6 +727,7 @@ void AssemblyBuilder::collectDrawing(const core::Document& assembly, const core:
             out.whole.push_back(moved);
         } else {
             cut.push_back(moved);
+            out.cutMaterials.insert(out.cutMaterials.end(), static_cast<std::size_t>(part.solids), part.material);
         }
         if (pieces != nullptr) {
             (*pieces)[owner].push_back(moved);
