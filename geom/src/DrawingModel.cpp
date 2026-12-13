@@ -596,7 +596,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             const core::DrawingView* parent = drawing.findView(view.parent);
             const core::ViewOrientation above = parent == nullptr ? core::ViewOrientation{} : drawing.viewOrientation(*parent);
             const Cut* cut = parent == nullptr ? nullptr
-                                               : sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view));
+                                               : sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view), view.aligned);
             if (cut != nullptr) {
                 for (std::size_t k = 0; k < cut->faces.size(); ++k) {
                     const double angle = (k % 2 == 0 ? 45.0 : 135.0) * kPi / 180.0;
@@ -820,15 +820,10 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 path.back() = {from[0] + ux * reach, from[1] + uy * reach};
             }
         }
-        double dx = path[1][0] - path[0][0], dy = path[1][1] - path[0][1];
-        const double l = std::hypot(dx, dy);
-        if (l < 1e-9) {
+        if (std::hypot(path[1][0] - path[0][0], path[1][1] - path[0][1]) < 1e-9) {
             continue;
         }
-        dx /= l;
-        dy /= l;
         const double side = view.flip ? -1.0 : 1.0;
-        const std::array<double, 2> look{-dy * side, dx * side};
         Item chain;
         chain.kind = Item::Kind::Polyline;
         chain.pen = Pen::Centre;
@@ -858,21 +853,25 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 continue;
             }
             const double s = end == 0 ? 1.0 : -1.0;
-            // The arrow from the thick end the way one looks.
-            const std::array<double, 2> tip{p[0] + look[0] * 8.0, p[1] + look[1] * 8.0};
-            add(line(p[0] + look[0] * 1.0, p[1] + look[1] * 1.0, tip[0], tip[1], Pen::Thin));
+            // The arrow from the thick end the way one looks across its own leg (an aligned
+            // section's second leg looks its own way).
+            const auto way = end == 0 ? unit(path[0], path[1]) : unit(path[path.size() - 2], path.back());
+            const double ex = way[0], ey = way[1];
+            const std::array<double, 2> sees{-ey * side, ex * side};
+            const std::array<double, 2> tip{p[0] + sees[0] * 8.0, p[1] + sees[1] * 8.0};
+            add(line(p[0] + sees[0] * 1.0, p[1] + sees[1] * 1.0, tip[0], tip[1], Pen::Thin));
             Item head;
             head.kind = Item::Kind::Polyline;
             head.pen = Pen::Thin;
             head.filled = true;
             const double hl = style.arrowLength, hw = style.arrowHalfWidth;
             head.points = {tip,
-                           {tip[0] - look[0] * hl + dx * hw, tip[1] - look[1] * hl + dy * hw},
-                           {tip[0] - look[0] * hl - dx * hw, tip[1] - look[1] * hl - dy * hw},
+                           {tip[0] - sees[0] * hl + ex * hw, tip[1] - sees[1] * hl + ey * hw},
+                           {tip[0] - sees[0] * hl - ex * hw, tip[1] - sees[1] * hl - ey * hw},
                            tip};
             add(std::move(head));
             if (!view.letter.empty()) {
-                add(text(tip[0] + look[0] * 2.5 - s * dx * 2.5, tip[1] + look[1] * 2.5 - s * dy * 2.5, view.letter,
+                add(text(tip[0] + sees[0] * 2.5 - s * ex * 2.5, tip[1] + sees[1] * 2.5 - s * ey * 2.5, view.letter,
                          style.textHeight * 1.4, 1, 1));
             }
         }
@@ -1361,12 +1360,13 @@ ProjectedEdge roundEdge(const core::Point2& centre, double radius, double from, 
 }  // namespace
 
 const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, const core::ViewOrientation& orientation,
-                                                     const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path) {
+                                                     const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path,
+                                                     bool aligned) {
     const Model& found = model(source);
     if (found.shape.isNull() || path.size() < 2) {
         return nullptr;
     }
-    std::string key = keyOf(source, orientation) + "|" + pointKey(parent.eye);
+    std::string key = keyOf(source, orientation) + "|" + pointKey(parent.eye) + (aligned ? "|aligned" : "");
     for (const auto& p : path) {
         key += "|" + pointKey(p);
     }
@@ -1375,7 +1375,11 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
         Cut made;
         const double extent = std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
-        if (const auto cut = m_kernel.sectionCutPath(found.shape, path, parent.eye, orientation.eye, orientation.right, tolerance)) {
+        const auto cut = aligned && path.size() == 3
+                             ? m_kernel.sectionCutAligned(found.shape, path[0], path[1], path[2], parent.eye, orientation.eye,
+                                                          orientation.right, tolerance)
+                             : m_kernel.sectionCutPath(found.shape, path, parent.eye, orientation.eye, orientation.right, tolerance);
+        if (cut) {
             made.faces = cut->faces;
             if (!cut->rest.isNull()) {
                 made.view = m_kernel.projectEdges(cut->rest, orientation.eye, orientation.right, true, true, tolerance);
@@ -1516,7 +1520,7 @@ const ProjectedView* DrawingBuilder::seenOf(const core::Drawing& drawing, const 
                 return nullptr;
             }
             const core::ViewOrientation above = drawing.viewOrientation(*parent);
-            const Cut* cut = sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view));
+            const Cut* cut = sectionOf(source, drawing.viewOrientation(view), above, core::sectionPath3d(above, view), view.aligned);
             return cut != nullptr && !cut->view.edges.empty() ? &cut->view : nullptr;
         }
         case core::ViewKind::Detail:
