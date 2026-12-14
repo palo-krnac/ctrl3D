@@ -1213,6 +1213,8 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "galvanized") return "Galvanized sheet";
         if (value == "stainless") return "Stainless sheet";
     }
+    if (field == "slope") return value == "none" ? "None" : value + " %";
+    if (field == "ventsDrains") return value == "add" ? "Add (thredolet and plug)" : "None";
     if (field == "temperature") return value == "none" ? "None (no expansion check)" : value + " °C";
     if (field == "insulationThickness" && value == "auto") return "By the service and the pipe";
     if (field == "insulationThickness") return value + " mm";

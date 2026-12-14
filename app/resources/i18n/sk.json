@@ -1923,5 +1923,13 @@
  "None (no expansion check)": "Žiadna (bez kontroly dilatácie)",
  "Operating temperature": "Prevádzková teplota",
  "Spring rate": "Tuhosť",
- "Thermal Expansion": "Tepelná dilatácia"
+ "Thermal Expansion": "Tepelná dilatácia",
+ "Add (thredolet and plug)": "Pridať (thredolet a zátka)",
+ "Apply Slope": "Použiť spád",
+ "Check": "Kontrola",
+ "Choose a slope in the pipe class first.": "Najprv vyber spád v triede potrubia.",
+ "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Vodorovné úseky tejto vetvy dostanú spád triedy v smere vetvy (body za nimi klesnú s nimi). Odbočky na nej treba potom vybrať znova.",
+ "Slope": "Spád",
+ "The route runs into other components (shown red):\n%1": "Trasa narazí do iných komponentov (červené):\n%1",
+ "Vents and drains": "Odvzdušnenie a vypúšťanie"
 }

@@ -252,6 +252,24 @@ Document routeSpoolDrawing(const PipeRoute& route, const std::string& title);
 // The isometric drawing of a route (ISO 6412-2 single lines, not to scale): one A3 sheet with the
 // pipes, flanges and caps, the welds numbered, every straight dimensioned, each piece's item
 // number, the ends' coordinates, and the parts list and cut list.
+// --- Checking a route ---------------------------------------------------------------------------
+
+// A run's high and low points (by Y, up): a vertex or a level stretch with lower pipe on both
+// sides (higher, for a low point). Not at the run's ends.
+struct RouteHighLow {
+    int run = 0;
+    bool high = true;
+    int from = 0, to = 0;  // the points (0-based) of the stretch, the same for a single vertex
+};
+std::vector<RouteHighLow> routeHighLows(const PipeRoute& route);
+// What is wrong with a route besides what cannot be made: straights not falling by the class's
+// 'slope' (vertical ones aside), high points without a vent and low points without a drain (the
+// class's "ventsDrains" is "none"). One line each.
+std::vector<std::string> routeWarnings(const PipeRoute& route);
+// The run given a fall: each level straight (flatter than 45°) drops by 'slope' (0.005 for
+// 0.5 %) of its length the way the run goes, the points after it with it; steeper ones as they are.
+PipeRun slopedRun(const PipeRun& run, double slope);
+
 // --- Thermal expansion -------------------------------------------------------------------------------
 
 // A route warmed from 10 °C to its operating temperature (the class's "temperature"): between its
