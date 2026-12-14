@@ -374,3 +374,46 @@ TEST_CASE("a route tells what it cannot make") {
     route.runs = {run, slanted};
     CHECK(planRoute(route).problems.size() == 1);
 }
+
+TEST_CASE("a route's isometric shows its pipes, welds, dimensions and lists") {
+    PipeRoute route;
+    route.name = "Line 1";
+    route.spec = {{"size", "DN100"}};
+    PipeRun main;
+    main.points = {{0, 0, 0}, {2000, 0, 0}, {2000, 1500, 0}};
+    main.start = "flange";
+    main.finish = "cap";
+    PipeRun branch;
+    branch.points = {{800, 0, 0}, {800, 0, 600}};
+    branch.size = "DN50";
+    route.runs = {main, branch};
+    const RoutePlan plan = planRoute(route);
+    const Document document = routeIsometric(route, "Isometric Line 1");
+    REQUIRE(document.type() == DocumentType::Drawing);
+    const Sheet& sheet = document.drawing().sheets.front();
+    CHECK(sheet.titleBlock.fields.at("title") == "Isometric Line 1");
+    REQUIRE(sheet.annotations.size() == 1);
+    const Annotation& lines = sheet.annotations.front();
+    CHECK(lines.kind == AnnotationKind::Underlay);
+    REQUIRE(lines.underlay);
+    const auto onLayer = [&](const std::string& layer, bool filled) {
+        return std::count_if(lines.underlay->paths.begin(), lines.underlay->paths.end(),
+                             [&](const Underlay::Path& p) { return p.layer == layer && p.filled == filled; });
+    };
+    CHECK(onLayer("WELD", true) == static_cast<long>(plan.welds.size()));  // a dot for each weld
+    CHECK(onLayer("PIPE", false) >= 2);                                    // the runs, the flange's strokes, the cap
+    // Every straight's length written: 800 and 1200 on the first (the branch between), 1500, 600.
+    std::vector<std::string> written;
+    for (const auto& text : lines.underlay->texts) {
+        if (text.layer == "DIM") written.push_back(text.text);
+    }
+    for (const char* value : {"800", "1200", "1500", "600"}) {
+        CHECK(std::find(written.begin(), written.end(), value) != written.end());
+    }
+    // Inside the frame, left of the lists.
+    CHECK(lines.underlay->low.x >= 20.0);
+    CHECK(lines.underlay->high.x <= 260.0);
+    REQUIRE(sheet.tables.size() == 2);
+    CHECK(sheet.tables[0].cells.size() == routeBill(plan).size() + 1);
+    CHECK(sheet.tables[1].cells.size() == routeCuts(plan).size() + 1);
+}

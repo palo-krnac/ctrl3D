@@ -27,6 +27,7 @@
 
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Piping.h"
+#include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
 
 namespace piping = ctrl3d::core::piping;
@@ -113,6 +114,7 @@ void MainWindow::pipeRoute() {
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Lay Route"));
     QPushButton* copy = buttons->addButton(tr("Copy Lists"), QDialogButtonBox::ActionRole);
+    QPushButton* isometric = buttons->addButton(tr("Lay and Draw Isometric"), QDialogButtonBox::ActionRole);
     QPushButton* remove = buttons->addButton(tr("Remove Route"), QDialogButtonBox::DestructiveRole);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -330,7 +332,11 @@ void MainWindow::pipeRoute() {
         QApplication::clipboard()->setText(text);
         statusBar()->showMessage(tr("The parts list and the cut list are on the clipboard."), 5000);
     });
-    bool removing = false;
+    bool removing = false, drawing = false;
+    connect(isometric, &QPushButton::clicked, &dialog, [&] {
+        drawing = true;
+        dialog.accept();
+    });
     connect(remove, &QPushButton::clicked, &dialog, [&] {
         removing = true;
         dialog.accept();
@@ -371,6 +377,22 @@ void MainWindow::pipeRoute() {
     m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(made->components, made->mates, made->properties,
                                                                                   "Pipe route " + route.name));
     refreshAll(true);
+    if (drawing) {
+        // The isometric beside the assembly ("Plant - Route1 isometric"), opened in its own tab.
+        const QString base = m_filePath.isEmpty() ? QStringLiteral("Assembly") : QFileInfo(m_filePath).completeBaseName();
+        QString file = base + QStringLiteral(" - ") + QString::fromStdString(route.name) + QStringLiteral(" isometric.ctrl3ddrw");
+        file = QString::fromStdString(ctrl3d::io::partFileName(file.toStdString()));
+        file.chop(7);  // partFileName's ".ctrl3d"
+        const QString path = QDir(folder).filePath(QStringLiteral("../") + file);
+        const QString target = m_filePath.isEmpty() ? QDir(folder).filePath(file) : QDir::cleanPath(path);
+        const ctrl3d::core::Document iso = piping::routeIsometric(route, tr("Isometric %1").arg(QString::fromStdString(route.name)).toStdString());
+        if (!ctrl3d::io::save(iso, target.toStdString(), error)) {
+            QMessageBox::warning(this, tr("Pipe Route"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+            return;
+        }
+        openFile(target);
+        return;
+    }
     statusBar()->showMessage(tr("Route %1 - pieces: %2, pipe: %3 m, welds: %4.")
                                  .arg(QString::fromStdString(route.name))
                                  .arg(made->plan.pieces.size())

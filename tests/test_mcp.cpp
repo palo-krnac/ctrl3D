@@ -3920,5 +3920,11 @@ TEST_CASE("a pipe route is laid in an assembly, kept, listed and taken out") {
     CHECK(call(server, "pipe_routes", {})["routes"].empty());
     call(server, "undo", {});
     CHECK(call(server, "get_document", {})["components"].size() == 5);
+    // Its isometric, from the route kept in the assembly.
+    const std::string drawing = (folder / "steam.ctrl3ddrw").string();
+    const json iso = call(server, "route_isometric", {{"name", "Steam"}, {"path", drawing}, {"open", true}});
+    CHECK(iso["welds"] == 4);
+    CHECK(std::filesystem::exists(drawing));
+    CHECK(call(server, "get_document", {})["type"] == "Drawing");
     std::filesystem::remove_all(folder);
 }

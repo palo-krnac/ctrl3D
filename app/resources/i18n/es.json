@@ -1772,5 +1772,7 @@
  "The parts list and the cut list are on the clipboard.": "La lista de piezas y la de cortes están en el portapapeles.",
  "The route cannot be laid:\n%1": "No se puede tender el trazado:\n%1",
  "Pieces: %1, pipe: %2 m, welds: %3.": "Piezas: %1, tubo: %2 m, soldaduras: %3.",
- "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trazado %1 - piezas: %2, tubo: %3 m, soldaduras: %4."
+ "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trazado %1 - piezas: %2, tubo: %3 m, soldaduras: %4.",
+ "Lay and Draw Isometric": "Tender y dibujar isométrico",
+ "Isometric %1": "Isométrico %1"
 }
