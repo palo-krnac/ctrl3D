@@ -1984,5 +1984,13 @@
  "The joint's set with its nuts": "Set del giunto con dadi",
  "One stud (threaded)": "Un prigioniero (filettato)",
  "Opacity:": "Opacità:",
- "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Meno del 100 % lascia vedere i pezzi dietro (isolamento, ripari)."
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Meno del 100 % lascia vedere i pezzi dietro (isolamento, ripari).",
+ "Design pressure": "Pressione di progetto",
+ "Design code": "Codice di progetto",
+ "Corrosion allowance": "Sovraspessore di corrosione",
+ "None (no wall check)": "Nessuna (senza verifica dello spessore)",
+ "ASME B31.3 (process piping)": "ASME B31.3 (tubazioni di processo)",
+ "EN 13480-3 (industrial piping)": "EN 13480-3 (tubazioni industriali)",
+ "Use Needed Wall": "Usa lo spessore necessario",
+ "Set the class's wall to the thinnest one that holds the design pressure.": "Imposta nella classe lo spessore più sottile che regge la pressione di progetto."
 }

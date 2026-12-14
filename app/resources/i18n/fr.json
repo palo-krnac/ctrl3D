@@ -1984,5 +1984,13 @@
  "The joint's set with its nuts": "Jeu du joint avec écrous",
  "One stud (threaded)": "Un goujon (fileté)",
  "Opacity:": "Opacité :",
- "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Moins de 100 % laisse voir les pièces derrière (isolation, carters)."
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Moins de 100 % laisse voir les pièces derrière (isolation, carters).",
+ "Design pressure": "Pression de calcul",
+ "Design code": "Code de calcul",
+ "Corrosion allowance": "Surépaisseur de corrosion",
+ "None (no wall check)": "Aucune (sans vérification de l'épaisseur)",
+ "ASME B31.3 (process piping)": "ASME B31.3 (tuyauteries de procédé)",
+ "EN 13480-3 (industrial piping)": "EN 13480-3 (tuyauteries industrielles)",
+ "Use Needed Wall": "Utiliser l'épaisseur requise",
+ "Set the class's wall to the thinnest one that holds the design pressure.": "Met dans la classe l'épaisseur la plus fine qui tient la pression de calcul."
 }

@@ -1984,5 +1984,13 @@
  "The joint's set with its nuts": "Juego de la unión con tuercas",
  "One stud (threaded)": "Un espárrago (roscado)",
  "Opacity:": "Opacidad:",
- "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Menos del 100 % deja ver las piezas de detrás (aislamiento, protecciones)."
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Menos del 100 % deja ver las piezas de detrás (aislamiento, protecciones).",
+ "Design pressure": "Presión de diseño",
+ "Design code": "Código de diseño",
+ "Corrosion allowance": "Sobreespesor de corrosión",
+ "None (no wall check)": "Ninguna (sin comprobar la pared)",
+ "ASME B31.3 (process piping)": "ASME B31.3 (tuberías de proceso)",
+ "EN 13480-3 (industrial piping)": "EN 13480-3 (tuberías industriales)",
+ "Use Needed Wall": "Usar la pared necesaria",
+ "Set the class's wall to the thinnest one that holds the design pressure.": "Pone en la clase la pared más delgada que aguanta la presión de diseño."
 }

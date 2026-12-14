@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Potrubia: hrúbka steny z výpočtového tlaku a teploty podľa EN 13480-3 alebo ASME B31.3 (s prídavkom na koróziu, závitom a 12,5 % toleranciou), návrh najtenšej vyhovujúcej steny a tlačidlo Použiť potrebnú stenu; kontrola stupňa prírub a plastových rúr podľa SDR. Zoznam liniek berie výpočtový tlak.
 - Priesvitné diely: nepriehľadnosť 5 – 100 % v dialógu Materiál a farba (aj MCP `set_appearance`), ukladá sa do súboru. Izolácia potrubia je priesvitná (40 %), rúry pod ňou vidno. Kreslí sa v druhom prechode s miešaním, bez spomalenia nepriesvitných modelov.
 - Faster pipe routes: a joint's stud bolts are one light piece with their nuts (no modelled thread) - a route with 60 flanged joints has 297 components instead of 703 and a tenth of the triangles, and lays in 0.5 s instead of 3.7 s (Potrubia 23).
 - A pump on a pipe or a route: its curve from three points of its data sheet against the system's curve, the operating point in a chart, NPSH available against required with water's vapour pressure; pump_point (Potrubia 22).
