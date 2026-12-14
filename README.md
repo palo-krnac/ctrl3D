@@ -419,6 +419,15 @@ Každá tvarovka má na všetkých koncoch zvolený úkos. Program pozná aj **p
 
 **Armatúry** (prírubové, s prírubami podľa EN 1092-1 alebo ASME B16.5 na oboch koncoch): **šúpadlo**, **ventil**, **guľový kohút**, **klapka** (medziprírubová, wafer), **spätná klapka** a **filter Y**. Stavebná dĺžka podľa **EN 558** (základné rady: šúpadlo 14 krátke / 15 dlhé, ventil, spätná klapka a filter rad 1, guľový kohút rad 27, klapka rad 20; PN 6 – PN 40, DN 15 – DN 600) alebo **ASME B16.10** (Class 150 a 300, NPS 1/2 – 24). Telo s vydutím podľa druhu, otvory v oboch prírubách, šúpadlo a ventil s vrchnákom, vretenom a ručným kolesom, guľový kohút s pákou, klapka s krkom a prevodovkou, filter so šikmým hrdlom. Materiál oceľ, nerez alebo liatina; kusovník nesie normu, rad, DN a PN. Hodnoty ASME B16.10 a EN 558 nad DN 250 si pred výrobou over v norme.
 
+**Plastové, závitové a lisovacie tvarovky** (rozmery typické podľa katalógov výrobcov – pred výrobou over u dodávateľa):
+
+| Druh | Norma | Typy | Rozmery |
+|---|---|---|---|
+| Plastová – PE 100 elektrotvarovky | EN 12201-3, EN 1555-3 | koleno 90° a 45°, T-kus, spojka, redukcia, zátka; s kontaktmi na zváračku | d 20 – 315 |
+| Plastová – PVC-U lepené | EN ISO 1452-3 (hĺbka hrdla aspoň 0,5 d + 6) | koleno 90° a 45°, T-kus, spojka, redukcia, zátka | d 16 – 315 |
+| Závitová – temperovaná liatina | EN 10242, závity Rp (ISO 7-1) | koleno A1, 45°, T-kus B1, nátrubok M2, redukcia M2 R-L, vsuvka N8, zátka T9, čiapočka T1, šróbenie U1; čierna alebo pozinkovaná | 1/8 – 4 |
+| Lisovacia – meď | EN 1254-7 | koleno 90° a 45°, T-kus, spojka, redukcia, zátka; s vydutím pre O-krúžok | 12 – 54 mm |
+
 **Podpery potrubia:** **objímka so závesnou tyčou** (pás okolo rúry, dve pätky so skrutkou, oko a tyč M10 – M24 podľa rúry), **klzná podpera (botka)** – privarené T z plechu (výška 100 / 150 / 200 mm, dĺžka 300 – 500 mm), a **strmeň U podľa DIN 3570** s plochou podložkou. Rozmer podľa rúry ľubovoľnej normy, materiál oceľ, pozinkovaná oceľ alebo nerez.
 
 **Trasy potrubia** (karta Zostava › **Trasa potrubia**): potrubie po bodoch v zostave. Trieda potrubia – norma tvaroviek, rozmer, stena, polomer kolien, úkosy, príruby (typ s krkom alebo plochá, tlak, tesniaca plocha) – a vetvy: hlavná vetva a odbočky, každá s tabuľkou bodov X, Y, Z (mm), vlastným rozmerom a začiatkom a koncom otvoreným, s prírubou alebo dnom.

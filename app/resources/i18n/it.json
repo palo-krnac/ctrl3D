@@ -1849,5 +1849,22 @@
  "Velocity (m/s)": "Velocità (m/s)",
  "Velocity <b>%1 m/s</b> (usual up to %2), Reynolds %3, friction factor %4": "Velocità <b>%1 m/s</b> (di solito fino a %2), Reynolds %3, fattore d'attrito %4",
  "Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a flow needs": "Velocità e perdita di carico di acqua, aria o vapore in un tubo o lungo un percorso; il diametro necessario",
- "Water": "Acqua"
+ "Water": "Acqua",
+ "Copper": "Rame",
+ "Coupler": "Manicotto",
+ "EN 10242 - malleable iron, Rp threads": "EN 10242 - ghisa malleabile, filetti Rp",
+ "EN 1254-7 - copper press": "EN 1254-7 - rame a pressare",
+ "Elbow 45°": "Curva 45°",
+ "Elbow 90°": "Curva 90°",
+ "Hexagon nipple": "Nipplo esagonale",
+ "PE 100 electrofusion (EN 12201-3, EN 1555-3)": "PE 100 elettrosaldabile (EN 12201-3, EN 1555-3)",
+ "PE 100": "PE 100",
+ "PVC-U solvent cement (EN ISO 1452-3)": "PVC-U a incollaggio (EN ISO 1452-3)",
+ "PVC-U": "PVC-U",
+ "Plastic fitting": "Raccordo in plastica",
+ "Plug": "Tappo",
+ "Press fitting": "Raccordo a pressare",
+ "Socket (coupling)": "Manicotto",
+ "Threaded fitting": "Raccordo filettato",
+ "Union": "Bocchettone"
 }
