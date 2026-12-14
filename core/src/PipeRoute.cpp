@@ -111,6 +111,13 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     choose(system, "butt-weld");
     // Supports laid along the route by the longest span.
     const auto addSupports = [&](std::vector<PipingField>& fields) {
+        // What flows in it, for the line list.
+        PipingField medium;
+        medium.id = "medium";
+        medium.label = "Medium";
+        medium.options = {"water", "heating water", "chilled water", "steam", "condensate", "compressed air", "gas", "oil", "other"};
+        choose(medium, "water");
+        fields.push_back(medium);
         // The fall of the level straights (for draining) and vents and drains at high and low points.
         PipingField slope;
         slope.id = "slope";
