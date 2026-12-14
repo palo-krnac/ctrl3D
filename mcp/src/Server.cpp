@@ -18,6 +18,7 @@
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
+#include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Collision.h"
@@ -2652,6 +2653,7 @@ struct Server::Impl {
 
         addRender();
         addToolbox();
+        registerPipingTools();
         addDrawings();
 
         add("export_stl",
@@ -2740,6 +2742,85 @@ struct Server::Impl {
                 history.clear();
                 shape = {};
                 return json{{"document", documentJson()}, {"model", modelJson()}};
+            });
+    }
+
+    // ---- Piping ---------------------------------------------------------------------------
+
+    static core::piping::PipingChoice choiceFrom(const json& args) {
+        core::piping::PipingChoice chosen;
+        if (args.contains("choice") && args["choice"].is_object()) {
+            for (const auto& [key, value] : args["choice"].items()) {
+                chosen[key] = value.is_string() ? value.get<std::string>() : value.dump();
+            }
+        }
+        return chosen;
+    }
+
+    static json fieldsJson(const std::vector<core::piping::PipingField>& fields) {
+        json out = json::array();
+        for (const core::piping::PipingField& field : fields) {
+            json item = {{"id", field.id}, {"label", field.label}, {"value", field.value}};
+            if (field.number) {
+                item["number"] = true;
+                item["min"] = field.low;
+                item["max"] = field.high;
+                item["unit"] = field.unit;
+            } else {
+                item["options"] = field.options;
+            }
+            out.push_back(std::move(item));
+        }
+        return out;
+    }
+
+    void registerPipingTools() {
+        add("piping_list",
+            "The piping parts made to the standards (pipes, fittings, flanges): without 'kind' the kinds; with "
+            "'kind' its fields in order - standard, size, wall, ends, length... - each with its options and the "
+            "value chosen. 'choice' {field: value} sets fields; a later field's options follow from the earlier "
+            "ones, so ask again after changing one.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"choice", {{"type", "object"}}}}, {}), [](const json& args) {
+                if (!args.contains("kind")) {
+                    json kinds = json::array();
+                    for (const auto& entry : core::piping::pipingKinds()) {
+                        kinds.push_back({{"kind", entry.id}, {"name", entry.name}});
+                    }
+                    return json{{"kinds", kinds}};
+                }
+                const auto* entry = core::piping::findPipingKind(args["kind"].get<std::string>());
+                if (entry == nullptr) {
+                    throw ParamError("Unknown 'kind'; piping_list names them");
+                }
+                const auto fields = core::piping::pipingFields(entry->kind, choiceFrom(args));
+                core::piping::PipingChoice full;
+                for (const auto& field : fields) full[field.id] = field.value;
+                return json{{"kind", entry->id},
+                            {"fields", fieldsJson(fields)},
+                            {"designation", core::piping::pipingDesignation(entry->kind, full)}};
+            });
+        add("piping_part",
+            "Discards the current document and starts a piping part made to its standard, built from ordinary "
+            "features: 'kind' and 'choice' {field: value} as piping_list gives them (fields left out take their "
+            "usual value). Save it with save_document to use it in an assembly.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"choice", {{"type", "object"}}}}, {"kind"}),
+            [this](const json& args) {
+                const auto* entry = core::piping::findPipingKind(args["kind"].get<std::string>());
+                if (entry == nullptr) {
+                    throw ParamError("Unknown 'kind'; piping_list names them");
+                }
+                const auto chosen = core::piping::completeChoice(entry->kind, choiceFrom(args));
+                std::string error;
+                auto part = core::piping::pipingPart(entry->kind, chosen, &error);
+                if (!part) {
+                    throw ToolError("The part cannot be made: " + error);
+                }
+                document = std::move(*part);
+                history.clear();
+                shape = {};
+                json choice = json::object();
+                for (const auto& [key, value] : chosen) choice[key] = value;
+                return json{{"document", documentJson()}, {"model", modelJson()}, {"choice", choice}};
             });
     }
 

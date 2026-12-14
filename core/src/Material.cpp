@@ -18,6 +18,8 @@ const std::vector<Material>& materialLibrary() {
         {"nylon", "Polyamid (PA)", 1140.0, 0xFFE6E0D0},
         {"pom", "Polyacetál (POM)", 1410.0, 0xFFF2F2F0},
         {"rubber", "Guma", 1200.0, 0xFF2A2A2A},
+        {"pe", "Polyetylén (PE)", 955.0, 0xFF2B2D30},
+        {"pvc", "PVC", 1400.0, 0xFF8E9399},
         {"wood", "Drevo (buk)", 720.0, 0xFFB98D5E},
     };
     return library;
