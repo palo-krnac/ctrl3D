@@ -1872,5 +1872,16 @@
  "PVC-U, solvent cement": "PVC-U, collé",
  "Steel tube EN 10255, threaded (EN 10242)": "Tube acier EN 10255, fileté (EN 10242)",
  "Steel, butt welded": "Acier, soudé bout à bout",
- "System": "Système"
+ "System": "Système",
+ "B Turn (°)": "B rotation (°)",
+ "Bending": "Cintrage",
+ "Bends": "Coudes",
+ "Bent Pipe": "Tube cintré",
+ "Bent pipe": "Tube cintré",
+ "Bent pipe, R = 3 D": "Tube cintré, R = 3 D",
+ "Bent pipe, R = 5 D": "Tube cintré, R = 5 D",
+ "C Bend (°)": "C cintrage (°)",
+ "Step": "Étape",
+ "Welded elbows": "Coudes soudés",
+ "Y Feed (mm)": "Y avance (mm)"
 }

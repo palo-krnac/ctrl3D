@@ -165,13 +165,16 @@ void MainWindow::pipeRoute() {
     bill->setHorizontalHeaderLabels({tr("Part"), tr("Quantity"), tr("Length (mm)")});
     auto* cuts = new QTableWidget(0, 3, &dialog);
     cuts->setHorizontalHeaderLabels({tr("Pipe"), tr("Length (mm)"), tr("Quantity")});
-    for (QTableWidget* table : {bill, cuts}) {
+    auto* bending = new QTableWidget(0, 5, &dialog);
+    bending->setHorizontalHeaderLabels({tr("Bent Pipe"), tr("Step"), tr("Y Feed (mm)"), tr("B Turn (°)"), tr("C Bend (°)")});
+    for (QTableWidget* table : {bill, cuts, bending}) {
         table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
         table->verticalHeader()->hide();
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     }
     lists->addTab(bill, tr("Parts List"));
     lists->addTab(cuts, tr("Cut List"));
+    lists->addTab(bending, tr("Bending"));
     layout->addWidget(lists, 1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -254,6 +257,21 @@ void MainWindow::pipeRoute() {
             cuts->setItem(i, 1, new QTableWidgetItem(lengthText(pieces[i].length)));
             cuts->setItem(i, 2, new QTableWidgetItem(QString::number(pieces[i].count)));
         }
+        // The bender's table of each bent pipe: feed, turn and bend.
+        bending->setRowCount(0);
+        for (const auto& bend : piping::routeBends(plan)) {
+            for (std::size_t i = 0; i < bend.table.steps.size(); ++i) {
+                const auto& step = bend.table.steps[i];
+                const int row = bending->rowCount();
+                bending->insertRow(row);
+                bending->setItem(row, 0, new QTableWidgetItem(i == 0 ? QString::fromStdString(bend.name) : QString()));
+                bending->setItem(row, 1, new QTableWidgetItem(QString::number(i + 1)));
+                bending->setItem(row, 2, new QTableWidgetItem(lengthText(step.feed)));
+                bending->setItem(row, 3, new QTableWidgetItem(step.angle > 0.0 ? QString::number(step.rotation, 'f', 1) : QString()));
+                bending->setItem(row, 4, new QTableWidgetItem(step.angle > 0.0 ? QString::number(step.angle, 'f', 1) : QString()));
+            }
+        }
+        lists->setTabVisible(2, bending->rowCount() > 0);
     };
 
     const auto fillSizes = [&](QComboBox* box, const std::string& chosen) {

@@ -1872,5 +1872,16 @@
  "PVC-U, solvent cement": "PVC-U, lepené",
  "Steel tube EN 10255, threaded (EN 10242)": "Ocelová trubka EN 10255, závitová (EN 10242)",
  "Steel, butt welded": "Ocel, svařovaná na tupo",
- "System": "Systém"
+ "System": "Systém",
+ "B Turn (°)": "B pootočení (°)",
+ "Bending": "Ohýbání",
+ "Bends": "Ohyby",
+ "Bent Pipe": "Ohýbaná trubka",
+ "Bent pipe": "Ohýbaná trubka",
+ "Bent pipe, R = 3 D": "Ohýbaná trubka, R = 3 D",
+ "Bent pipe, R = 5 D": "Ohýbaná trubka, R = 5 D",
+ "C Bend (°)": "C ohyb (°)",
+ "Step": "Krok",
+ "Welded elbows": "Přivařená kolena",
+ "Y Feed (mm)": "Y posuv (mm)"
 }

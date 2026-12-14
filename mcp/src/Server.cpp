@@ -2781,7 +2781,7 @@ struct Server::Impl {
             const auto kind = std::find_if(core::piping::pipingKinds().begin(), core::piping::pipingKinds().end(),
                                             [&](const auto& e) { return e.kind == piece.kind; });
             json item = {{"kind", kind->id}, {"name", piece.name}, {"run", piece.run + 1}, {"placement", piece.placement.m}};
-            if (piece.kind == core::piping::PipingKind::Pipe) item["length"] = piece.length;
+            if (piece.kind == core::piping::PipingKind::Pipe || piece.kind == core::piping::PipingKind::BentPipe) item["length"] = piece.length;
             pieces.push_back(std::move(item));
         }
         json welds = json::array();
@@ -2798,8 +2798,14 @@ struct Server::Impl {
         for (const auto& cut : core::piping::routeCuts(plan)) {
             cuts.push_back({{"pipe", cut.pipe}, {"length", cut.length}, {"count", cut.count}});
         }
+        json bending = json::array();
+        for (const auto& bend : core::piping::routeBends(plan)) {
+            json steps = json::array();
+            for (const auto& step : bend.table.steps) steps.push_back({{"feed", step.feed}, {"rotation", step.rotation}, {"angle", step.angle}});
+            bending.push_back({{"name", bend.name}, {"radius", bend.radius}, {"developed", bend.table.developed}, {"steps", steps}});
+        }
         return json{{"pieces", pieces}, {"welds", welds}, {"weldCount", plan.welds.size()}, {"problems", plan.problems},
-                    {"pipeLength", plan.pipeLength}, {"bill", bill}, {"cuts", cuts}};
+                    {"pipeLength", plan.pipeLength}, {"bill", bill}, {"cuts", cuts}, {"bending", bending}};
     }
 
     static core::piping::FlowInput flowInputFrom(const json& args) {

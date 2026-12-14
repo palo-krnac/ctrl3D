@@ -30,6 +30,7 @@ enum class PipingKind {
     PlasticFitting,   // PE 100 electrofusion or PVC-U solvent cement socket fittings
     ThreadedFitting,  // malleable iron threaded fittings (EN 10242): elbow, tee, socket, nipple, plug, cap, union
     PressFitting,     // copper press fittings (EN 1254-7)
+    BentPipe,         // a pipe bent along a path of corners (a route's run bent instead of welded elbows)
 };
 
 struct PipingKindEntry {
@@ -106,6 +107,25 @@ const char* supportTypeName(const std::string& type);
 // The longest span between the supports of a steel pipe of 'outside' mm full of water (ASME
 // B31.1 table 121.5, between its sizes in proportion), mm.
 double supportSpan(double outside);
+
+// --- Bent pipes ----------------------------------------------------------------------------------
+
+// A bent pipe's path: its corners in the part's own coordinates, the first at the origin and the
+// first leg along +Y, as "x y z;x y z;...". Its bends have the radius 'radius' (mm, at the centre
+// line). The bender's table (YBC): before each bend the straight fed (Y), the turn of the pipe
+// about its axis from the last bend's plane (B, degrees) and the bend (C, degrees); the last row
+// the straight after the last bend; and the developed length the pipe is cut to.
+struct BendStep {
+    double feed = 0.0, rotation = 0.0, angle = 0.0;  // the last step: angle 0
+};
+struct BendTable {
+    std::vector<BendStep> steps;
+    double developed = 0.0;
+    std::vector<std::string> problems;  // legs too short for their bends
+};
+BendTable bendTable(const std::vector<std::array<double, 3>>& corners, double radius);
+std::string bendPathText(const std::vector<std::array<double, 3>>& corners);
+std::vector<std::array<double, 3>> bendPathFrom(const std::string& text);
 
 // --- Pipe routes ------------------------------------------------------------------------------
 
@@ -194,6 +214,13 @@ struct RouteSpool {
     std::string name;  // "<route>-S1"
     std::vector<std::size_t> pieces, welds;
 };
+// The bent pipes of a plan with their benders' tables.
+struct RouteBend {
+    std::string name;
+    double radius = 0.0;
+    BendTable table;
+};
+std::vector<RouteBend> routeBends(const RoutePlan& plan);
 std::vector<RouteSpool> routeSpools(const PipeRoute& route, const RoutePlan& plan);
 struct RouteWeldLine {
     std::string number, spool, joins;

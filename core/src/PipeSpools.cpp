@@ -19,7 +19,7 @@ double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
 
 // Pieces welded into a spool: pipes and butt welding fittings, flanges.
 bool welded(PipingKind kind) {
-    return kind == PipingKind::Pipe || kind == PipingKind::Elbow || kind == PipingKind::Tee || kind == PipingKind::Reducer ||
+    return kind == PipingKind::Pipe || kind == PipingKind::BentPipe || kind == PipingKind::Elbow || kind == PipingKind::Tee || kind == PipingKind::Reducer ||
            kind == PipingKind::Cap || kind == PipingKind::StubEnd || kind == PipingKind::Flange || kind == PipingKind::PlasticFitting ||
            kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting;
 }
@@ -93,6 +93,16 @@ std::vector<RouteSpool> routeSpools(const PipeRoute& route, const RoutePlan& pla
         spools[static_cast<std::size_t>(spoolOf[root(parent, joins[w][0])])].welds.push_back(w);
     }
     return spools;
+}
+
+std::vector<RouteBend> routeBends(const RoutePlan& plan) {
+    std::vector<RouteBend> out;
+    for (const RoutePiece& piece : plan.pieces) {
+        if (piece.kind != PipingKind::BentPipe) continue;
+        const double radius = std::atof(piece.choice.at("radius").c_str());
+        out.push_back({piece.name, radius, bendTable(bendPathFrom(piece.choice.at("path")), radius)});
+    }
+    return out;
 }
 
 std::vector<RouteWeldLine> routeWeldList(const PipeRoute& route, const RoutePlan& plan) {

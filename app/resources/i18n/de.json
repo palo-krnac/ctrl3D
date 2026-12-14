@@ -1872,5 +1872,16 @@
  "PVC-U, solvent cement": "PVC-U, geklebt",
  "Steel tube EN 10255, threaded (EN 10242)": "Stahlrohr EN 10255, Gewinde (EN 10242)",
  "Steel, butt welded": "Stahl, stumpfgeschweißt",
- "System": "System"
+ "System": "System",
+ "B Turn (°)": "B Drehung (°)",
+ "Bending": "Biegen",
+ "Bends": "Bögen",
+ "Bent Pipe": "Gebogenes Rohr",
+ "Bent pipe": "Gebogenes Rohr",
+ "Bent pipe, R = 3 D": "Gebogenes Rohr, R = 3 D",
+ "Bent pipe, R = 5 D": "Gebogenes Rohr, R = 5 D",
+ "C Bend (°)": "C Biegung (°)",
+ "Step": "Schritt",
+ "Welded elbows": "Eingeschweißte Bögen",
+ "Y Feed (mm)": "Y Vorschub (mm)"
 }

@@ -825,3 +825,49 @@ TEST_CASE("routes of socket systems: PE, PVC-U, threaded and copper press") {
     CHECK(fields[1].id == "size");
     CHECK(fields[2].id == "wall");
 }
+
+TEST_CASE("bent pipes: the bender's table and a route bent instead of welded") {
+    const BendTable t = bendTable({{0, 0, 0}, {0, 1000, 0}, {1000, 1000, 0}, {1000, 1000, 1000}}, 200.0);
+    REQUIRE(t.problems.empty());
+    REQUIRE(t.steps.size() == 3);
+    CHECK(t.steps[0].feed == Catch::Approx(800.0));
+    CHECK(t.steps[0].angle == Catch::Approx(90.0));
+    CHECK(t.steps[0].rotation == Catch::Approx(0.0));
+    CHECK(t.steps[1].feed == Catch::Approx(600.0));
+    CHECK(std::fabs(t.steps[1].rotation) == Catch::Approx(90.0));
+    CHECK(t.steps[2].feed == Catch::Approx(800.0));
+    CHECK(t.steps[2].angle == 0.0);
+    CHECK(t.developed == Catch::Approx(2200.0 + 400.0 * 3.14159265358979 / 2.0));
+    CHECK_FALSE(bendTable({{0, 0, 0}, {0, 100, 0}, {100, 100, 0}}, 200.0).problems.empty());
+    CHECK(bendPathFrom(bendPathText({{0, 0, 0}, {0, 1000.25, 0}}))[1][1] == Catch::Approx(1000.3));
+
+    std::string error;
+    const PipingChoice choice = {{"size", "DN50"}, {"radius", "180"}, {"path", "0 0 0;0 600 0;600 600 0"}};
+    CHECK(pipingPart(PipingKind::BentPipe, choice, &error).has_value());
+    const auto ports = pipingPorts(PipingKind::BentPipe, choice);
+    REQUIRE(ports.size() == 2);
+    CHECK(ports[1].point[0] == Catch::Approx(600.0));
+
+    PipeRoute route;
+    route.spec = {{"size", "DN80"}, {"bends", "bent3d"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {1500, 0, 0}, {1500, 0, 1200}, {1500, 900, 1200}};
+    run.start = "flange";
+    run.finish = "flange";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    const auto bent = std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::BentPipe; });
+    CHECK(bent == 1);
+    CHECK(std::none_of(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Elbow; }));
+    CHECK(plan.welds.size() == 2);  // the two flanges only
+    const auto bends = routeBends(plan);
+    REQUIRE(bends.size() == 1);
+    CHECK(bends[0].radius == Catch::Approx(3.0 * 88.9));
+    CHECK(bends[0].table.steps.size() == 3);
+    const auto cuts = routeCuts(plan);
+    REQUIRE(cuts.size() == 1);
+    CHECK(cuts[0].pipe == "Pipe EN 10220 - 88.9 x 3.2 (bent)");
+    CHECK(cuts[0].length == Catch::Approx(bends[0].table.developed).margin(0.1));
+    CHECK(plan.pipeLength == Catch::Approx(cuts[0].length));
+}
