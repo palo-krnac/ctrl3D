@@ -8,6 +8,7 @@ qt_add_executable(ctrl3d
   src/MainWindowDrawing.cpp
   src/MainWindowRoute.cpp
   src/MainWindowFlow.cpp
+  src/MainWindowRack.cpp
   src/DrawingWidget.h
   src/DrawingWidget.cpp
   src/NestDialog.h

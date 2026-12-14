@@ -31,6 +31,14 @@ std::vector<core::piping::PipeRoute> routesOf(const core::Document& assembly);
 void withoutRoute(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                   std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
 
+// A pipe rack made into an assembly the same way: its members ("<rack>: <part>"), each part saved
+// once, its definition kept in the properties. A rack's name may not be a route's.
+std::optional<RouteMade> makeRack(const core::Document& assembly, const core::piping::PipeRack& rack, const std::string& folder,
+                                  std::string& error);
+std::vector<core::piping::PipeRack> racksOf(const core::Document& assembly);
+void withoutRack(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
+                 std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
+
 // A file name for a part named 'name': the characters file systems refuse replaced.
 std::string partFileName(const std::string& name);
 
