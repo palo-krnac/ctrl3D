@@ -1883,5 +1883,14 @@
  "C Bend (°)": "C ohyb (°)",
  "Step": "Krok",
  "Welded elbows": "Přivařená kolena",
- "Y Feed (mm)": "Y posuv (mm)"
+ "Y Feed (mm)": "Y posuv (mm)",
+ "Branch outlet (olet)": "Navařovací hrdlo (olet)",
+ "Branches": "Odbočky",
+ "Run pipe": "Hlavní trubka",
+ "Set in (stub-in)": "Vsazená (stub-in)",
+ "Sockolet (socket weld, 3000)": "Sockolet (hrdlový svar, 3000)",
+ "Tees": "T-kusy",
+ "Thredolet (threaded, 3000)": "Thredolet (závitový, 3000)",
+ "Weldolet (butt weld)": "Weldolet (na tupo)",
+ "Weldolets on the run pipe": "Weldolety na hlavní trubce"
 }

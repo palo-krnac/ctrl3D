@@ -1883,5 +1883,14 @@
  "C Bend (°)": "C hajlítás (°)",
  "Step": "Lépés",
  "Welded elbows": "Hegesztett ívek",
- "Y Feed (mm)": "Y előtolás (mm)"
+ "Y Feed (mm)": "Y előtolás (mm)",
+ "Branch outlet (olet)": "Leágazó csonk (olet)",
+ "Branches": "Leágazások",
+ "Run pipe": "Fővezeték cső",
+ "Set in (stub-in)": "Beültetett (stub-in)",
+ "Sockolet (socket weld, 3000)": "Sockolet (tokos hegesztés, 3000)",
+ "Tees": "T-idomok",
+ "Thredolet (threaded, 3000)": "Thredolet (menetes, 3000)",
+ "Weldolet (butt weld)": "Weldolet (tompa)",
+ "Weldolets on the run pipe": "Weldoletek a fővezetéken"
 }

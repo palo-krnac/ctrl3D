@@ -1883,5 +1883,14 @@
  "C Bend (°)": "C curvado (°)",
  "Step": "Paso",
  "Welded elbows": "Codos soldados",
- "Y Feed (mm)": "Y avance (mm)"
+ "Y Feed (mm)": "Y avance (mm)",
+ "Branch outlet (olet)": "Salida de derivación (olet)",
+ "Branches": "Derivaciones",
+ "Run pipe": "Tubo principal",
+ "Set in (stub-in)": "Insertada (stub-in)",
+ "Sockolet (socket weld, 3000)": "Sockolet (soldadura de enchufe, 3000)",
+ "Tees": "Tes",
+ "Thredolet (threaded, 3000)": "Thredolet (roscado, 3000)",
+ "Weldolet (butt weld)": "Weldolet (a tope)",
+ "Weldolets on the run pipe": "Weldolets sobre el tubo principal"
 }

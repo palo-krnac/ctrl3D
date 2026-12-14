@@ -175,6 +175,7 @@
     <file alias="piping_threaded_fitting.png">toolbox/piping_threaded_fitting.png</file>
     <file alias="piping_press_fitting.png">toolbox/piping_press_fitting.png</file>
     <file alias="piping_bent_pipe.png">toolbox/piping_bent_pipe.png</file>
+    <file alias="piping_olet.png">toolbox/piping_olet.png</file>
     <file alias="piping_cap.png">toolbox/piping_cap.png</file>
     <file alias="piping_reducer.png">toolbox/piping_reducer.png</file>
     <file alias="piping_tee.png">toolbox/piping_tee.png</file>

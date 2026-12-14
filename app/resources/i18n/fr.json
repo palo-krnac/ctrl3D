@@ -1883,5 +1883,14 @@
  "C Bend (°)": "C cintrage (°)",
  "Step": "Étape",
  "Welded elbows": "Coudes soudés",
- "Y Feed (mm)": "Y avance (mm)"
+ "Y Feed (mm)": "Y avance (mm)",
+ "Branch outlet (olet)": "Piquage (olet)",
+ "Branches": "Piquages",
+ "Run pipe": "Tube principal",
+ "Set in (stub-in)": "Piquage direct (stub-in)",
+ "Sockolet (socket weld, 3000)": "Sockolet (à emboîter-souder, 3000)",
+ "Tees": "Tés",
+ "Thredolet (threaded, 3000)": "Thredolet (fileté, 3000)",
+ "Weldolet (butt weld)": "Weldolet (bout à bout)",
+ "Weldolets on the run pipe": "Weldolets sur le tube principal"
 }
