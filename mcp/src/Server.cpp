@@ -3283,6 +3283,44 @@ struct Server::Impl {
                 }
                 return json{{"clashes", clashes}, {"warnings", core::piping::routeWarnings(route)}};
             });
+        add("export_pcf",
+            "Writes a pipe route as a Piping Component File (PCF) to 'path': for Isogen and other isometric tools, "
+            "stress programs and benders. Each piece with its end points (east X, north -Z, up Y, mm), centre and "
+            "branch points, bends with angle and radius, SKEYs. The route is 'name' in the open assembly or given.",
+            objectSchema({{"name", {{"type", "string"}}}, {"runs", {{"type", "array"}}}, {"spec", {{"type", "object"}}}, {"path", {{"type", "string"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                core::piping::PipeRoute route;
+                if (args.contains("runs")) {
+                    route = routeFrom(args);
+                } else {
+                    const std::string name = args.value("name", std::string());
+                    bool found = false;
+                    for (const auto& kept : io::routesOf(document)) {
+                        if (kept.name == name) {
+                            route = kept;
+                            found = true;
+                        }
+                    }
+                    if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
+                }
+                const std::string text = core::piping::routePcf(route);
+                std::ofstream file(args["path"].get<std::string>(), std::ios::binary);
+                if (!file) throw ToolError("Cannot write " + args["path"].get<std::string>());
+                file << text;
+                return json{{"path", args["path"]}, {"lines", std::count(text.begin(), text.end(), '\n')}};
+            });
+        add("route_line_list", "The line list of the open assembly's pipe routes: each line with its sizes, class, medium, pressure, "
+            "temperature, insulation, pipe length and welds.",
+            objectSchema(), [this](const json&) {
+                json rows = json::array();
+                for (const auto& row : core::piping::lineList(io::routesOf(document))) {
+                    rows.push_back({{"line", row.line}, {"sizes", row.sizes}, {"class", row.pipeClass}, {"medium", row.medium},
+                                    {"pressure", row.pressure}, {"temperature", row.temperature}, {"insulation", row.insulation},
+                                    {"pipeLength", row.pipeLength}, {"welds", row.welds}, {"problems", row.problems}});
+                }
+                return json{{"lines", rows}};
+            });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 const std::string name = args["name"].get<std::string>();
