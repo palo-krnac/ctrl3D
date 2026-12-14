@@ -50,7 +50,8 @@ QString lengthText(double mm) { return QString::number(mm, 'f', 1); }
 
 // A row of a run's table: the point, whether a flanged joint stands there, and the valve (the
 // choice sits in the cell's item too, so changing it tells the table as typing does).
-void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, bool flange, const std::string& valve = {}) {
+void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, bool flange, const std::string& valve = {},
+                 bool field = false) {
     for (int c = 0; c < 3; ++c) {
         table->setItem(row, c, new QTableWidgetItem(QString::number(std::round(p[c] * 10.0) / 10.0, 'g', 10)));
     }
@@ -72,6 +73,15 @@ void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, b
         if (table->indexFromItem(kept).isValid()) kept->setData(Qt::UserRole, choice->currentData());
     });
     table->setCellWidget(row, 4, choice);
+    auto* site = new QTableWidgetItem;
+    site->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    site->setCheckState(field ? Qt::Checked : Qt::Unchecked);
+    table->setItem(row, 5, site);
+}
+
+bool checkedIn(const QTableWidget* table, int row, int column) {
+    const QTableWidgetItem* item = table->item(row, column);
+    return item != nullptr && item->checkState() == Qt::Checked;
 }
 
 std::string valveIn(const QTableWidget* table, int row) {
@@ -168,6 +178,9 @@ void MainWindow::pipeRoute() {
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Lay Route"));
     QPushButton* copy = buttons->addButton(tr("Copy Lists"), QDialogButtonBox::ActionRole);
     QPushButton* isometric = buttons->addButton(tr("Lay and Draw Isometric"), QDialogButtonBox::ActionRole);
+    QPushButton* spoolButton = buttons->addButton(tr("Lay and Draw Spools"), QDialogButtonBox::ActionRole);
+    spoolButton->setToolTip(tr("The route, the weld list and a drawing of each spool (welded in the shop, parted at "
+                               "flanges, valves and field welds)."));
     QPushButton* remove = buttons->addButton(tr("Remove Route"), QDialogButtonBox::DestructiveRole);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -197,6 +210,7 @@ void MainWindow::pipeRoute() {
                     const QTableWidgetItem* joint = pane.points->item(row, 3);
                     run.flanges.push_back(joint != nullptr && joint->checkState() == Qt::Checked);
                     run.valves.push_back(valveIn(pane.points, row));
+                    run.fieldWelds.push_back(checkedIn(pane.points, row, 5));
                 }
             }
             route.runs.push_back(run);
@@ -271,16 +285,17 @@ void MainWindow::pipeRoute() {
         pane.finish = ends(run.finish);
         form->addRow(tr("Start:"), pane.start);
         form->addRow(tr("End:"), pane.finish);
-        pane.points = new QTableWidget(0, 5, page);
-        pane.points->setHorizontalHeaderLabels(
-            {QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)"), tr("Flanged Joint"), tr("Valve")});
+        pane.points = new QTableWidget(0, 6, page);
+        pane.points->setHorizontalHeaderLabels({QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)"),
+                                                tr("Flanged Joint"), tr("Valve"), tr("Field Weld")});
         pane.points->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         pane.points->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
         pane.points->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
+        pane.points->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
         for (std::size_t i = 0; i < run.points.size(); ++i) {
             const int row = pane.points->rowCount();
             pane.points->insertRow(row);
-            setPointRow(pane.points, row, run.points[i], run.flangedAt(i), run.valveAt(i));
+            setPointRow(pane.points, row, run.points[i], run.flangedAt(i), run.valveAt(i), run.fieldWeldAt(i));
         }
         pageLayout->addWidget(pane.points, 1);
         connect(pane.size, &QComboBox::currentIndexChanged, &dialog, [&] { update(); });
@@ -479,7 +494,7 @@ void MainWindow::pipeRoute() {
             if (t == nullptr || index >= t->rowCount()) return;
             const QSignalBlocker block(t);
             const bool flange = t->item(index, 3) != nullptr && t->item(index, 3)->checkState() == Qt::Checked;
-            setPointRow(t, index, {at.x(), at.y(), at.z()}, flange, valveIn(t, index));
+            setPointRow(t, index, {at.x(), at.y(), at.z()}, flange, valveIn(t, index), checkedIn(t, index, 5));
             update();
         });
         const QMetaObject::Connection inserted = connect(m_viewport, &Viewport::routePointInserted, &dialog, [&](int run, int index, const QVector3D& at) {
@@ -522,9 +537,13 @@ void MainWindow::pipeRoute() {
         QApplication::clipboard()->setText(text);
         statusBar()->showMessage(tr("The parts list and the cut list are on the clipboard."), 5000);
     });
-    bool removing = false, drawing = false;
+    bool removing = false, drawing = false, spoolDrawing = false;
     connect(isometric, &QPushButton::clicked, &dialog, [&] {
         drawing = true;
+        dialog.accept();
+    });
+    connect(spoolButton, &QPushButton::clicked, &dialog, [&] {
+        drawing = spoolDrawing = true;
         dialog.accept();
     });
     connect(remove, &QPushButton::clicked, &dialog, [&] {
@@ -576,12 +595,15 @@ void MainWindow::pipeRoute() {
     if (drawing) {
         // The isometric beside the assembly ("Plant - Route1 isometric"), opened in its own tab.
         const QString base = m_filePath.isEmpty() ? QStringLiteral("Assembly") : QFileInfo(m_filePath).completeBaseName();
-        QString file = base + QStringLiteral(" - ") + QString::fromStdString(route.name) + QStringLiteral(" isometric.ctrl3ddrw");
+        QString file = base + QStringLiteral(" - ") + QString::fromStdString(route.name) +
+                       (spoolDrawing ? QStringLiteral(" spools.ctrl3ddrw") : QStringLiteral(" isometric.ctrl3ddrw"));
         file = QString::fromStdString(ctrl3d::io::partFileName(file.toStdString()));
         file.chop(7);  // partFileName's ".ctrl3d"
         const QString path = QDir(folder).filePath(QStringLiteral("../") + file);
         const QString target = m_filePath.isEmpty() ? QDir(folder).filePath(file) : QDir::cleanPath(path);
-        const ctrl3d::core::Document iso = piping::routeIsometric(route, tr("Isometric %1").arg(QString::fromStdString(route.name)).toStdString());
+        const ctrl3d::core::Document iso =
+            spoolDrawing ? piping::routeSpoolDrawing(route, tr("Spools %1").arg(QString::fromStdString(route.name)).toStdString())
+                         : piping::routeIsometric(route, tr("Isometric %1").arg(QString::fromStdString(route.name)).toStdString());
         if (!ctrl3d::io::save(iso, target.toStdString(), error)) {
             QMessageBox::warning(this, tr("Pipe Route"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
             return;

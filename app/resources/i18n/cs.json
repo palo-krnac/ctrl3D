@@ -1816,5 +1816,9 @@
  "Pipe shoe": "Kluzná podpěra (botka)",
  "U-bolt (DIN 3570)": "Třmen U (DIN 3570)",
  "U-bolt": "Třmen U",
- "Galvanized steel": "Pozinkovaná ocel"
+ "Galvanized steel": "Pozinkovaná ocel",
+ "Field Weld": "Montážní svar",
+ "Lay and Draw Spools": "Položit a nakreslit segmenty",
+ "Spools %1": "Segmenty %1",
+ "The route, the weld list and a drawing of each spool (welded in the shop, parted at flanges, valves and field welds).": "Trasa, seznam svarů a výkres každého segmentu (svařeného v dílně, rozděleného na přírubách, armaturách a montážních svarech)."
 }

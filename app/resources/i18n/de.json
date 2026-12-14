@@ -1816,5 +1816,9 @@
  "Pipe shoe": "Rohrschuh",
  "U-bolt (DIN 3570)": "Rundstahlbügel (DIN 3570)",
  "U-bolt": "Rundstahlbügel",
- "Galvanized steel": "Verzinkter Stahl"
+ "Galvanized steel": "Verzinkter Stahl",
+ "Field Weld": "Baustellennaht",
+ "Lay and Draw Spools": "Verlegen und Spools zeichnen",
+ "Spools %1": "Spools %1",
+ "The route, the weld list and a drawing of each spool (welded in the shop, parted at flanges, valves and field welds).": "Die Trasse, die Schweißnahtliste und eine Zeichnung jedes Spools (in der Werkstatt geschweißt, getrennt an Flanschen, Armaturen und Baustellennähten)."
 }

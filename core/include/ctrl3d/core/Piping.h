@@ -120,6 +120,10 @@ struct PipeRun {
     // A valve at a point (its type at its index, empty for none), between flanges like a joint.
     std::vector<std::string> valves;
     std::string valveAt(std::size_t i) const { return i < valves.size() ? valves[i] : std::string(); }
+    // A field weld at a point of a straight: the pipe is cut there and welded on site, so the
+    // spools part there.
+    std::vector<bool> fieldWelds;
+    bool fieldWeldAt(std::size_t i) const { return i < fieldWelds.size() && fieldWelds[i]; }
 };
 // A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
 // standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).
@@ -145,6 +149,7 @@ struct RouteWeld {
     std::array<double, 3> direction{0, 1, 0};  // along the pipe
     double outside = 0.0;
     int run = 0;
+    bool field = false;  // welded on site (a field weld), not in the shop
 };
 struct RoutePlan {
     std::vector<RoutePiece> pieces;
@@ -173,6 +178,27 @@ std::vector<RouteCut> routeCuts(const RoutePlan& plan);
 std::string routeText(const PipeRoute& route);
 std::optional<PipeRoute> routeFromText(const std::string& text);
 constexpr const char* kRouteProperty = "Pipe route ";
+
+// The spools: the pieces welded together in the shop, parted at bolted joints (flanges, valves)
+// and field welds. Each holds the indices of its pieces and welds in the plan; supports, gaskets,
+// studs and valves are in none. The weld list: every weld numbered as the isometric numbers
+// them (W1, W2...), its spool, shop or field, butt (BW) or fillet (FW, a slip-on flange), the
+// pipe and the two pieces it joins.
+struct RouteSpool {
+    std::string name;  // "<route>-S1"
+    std::vector<std::size_t> pieces, welds;
+};
+std::vector<RouteSpool> routeSpools(const PipeRoute& route, const RoutePlan& plan);
+struct RouteWeldLine {
+    std::string number, spool, joins;
+    bool field = false;
+    std::string type;  // "BW", "FW"
+    double outside = 0.0;
+};
+std::vector<RouteWeldLine> routeWeldList(const PipeRoute& route, const RoutePlan& plan);
+// The spool drawings: the whole route's isometric, the weld list, then a sheet for each spool
+// (the route drawn thin, the spool thick, its own parts list, cut list and welds).
+Document routeSpoolDrawing(const PipeRoute& route, const std::string& title);
 
 // The isometric drawing of a route (ISO 6412-2 single lines, not to scale): one A3 sheet with the
 // pipes, flanges and caps, the welds numbered, every straight dimensioned, each piece's item
