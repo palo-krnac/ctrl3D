@@ -252,6 +252,25 @@ private:
 };
 
 // The custom properties of a part or an assembly, all at once.
+// An assembly's components and mates with its properties at once: a pipe route, whose parts and
+// definition change together.
+class SetRouteCommand final : public Command {
+public:
+    SetRouteCommand(std::vector<Component> components, std::vector<Mate> mates, std::map<std::string, std::string> properties,
+                    std::string name)
+        : m_assembly(std::move(components), std::move(mates), name), m_properties(std::move(properties)), m_name(std::move(name)) {}
+
+    std::string name() const override { return m_name; }
+    bool redo(Document& document) override;
+    void undo(Document& document) override;
+
+private:
+    SetAssemblyCommand m_assembly;
+    std::map<std::string, std::string> m_properties;
+    std::map<std::string, std::string> m_old;
+    std::string m_name;
+};
+
 class SetPropertiesCommand final : public Command {
 public:
     explicit SetPropertiesCommand(std::map<std::string, std::string> properties) : m_properties(std::move(properties)) {}

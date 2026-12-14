@@ -1,0 +1,380 @@
+// Pipe routes in an assembly: the dialog that lays them (pipe class, runs of points, ends) with
+// their parts list and cut list.
+#include "MainWindow.h"
+
+#include <algorithm>
+#include <functional>
+
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QStandardPaths>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include "ctrl3d/core/History.h"
+#include "ctrl3d/core/Piping.h"
+#include "ctrl3d/io/PipeRouteFiles.h"
+
+namespace piping = ctrl3d::core::piping;
+
+namespace {
+
+// One run's widgets: its size and ends, and its points.
+struct RunPane {
+    QComboBox* size = nullptr;
+    QComboBox* start = nullptr;
+    QComboBox* finish = nullptr;
+    QTableWidget* points = nullptr;
+};
+
+QString lengthText(double mm) { return QString::number(mm, 'f', 1); }
+
+}  // namespace
+
+void MainWindow::pipeRoute() {
+    if (!isAssembly()) {
+        statusBar()->showMessage(tr("A pipe route is laid in an assembly."), 5000);
+        return;
+    }
+    const std::vector<piping::PipeRoute> kept = ctrl3d::io::routesOf(m_document);
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Pipe Route"));
+    auto* outer = new QVBoxLayout(&dialog);
+    auto* columns = new QHBoxLayout;
+    outer->addLayout(columns, 1);
+    auto* layout = new QVBoxLayout;  // the pipe class and the lists
+    auto* right = new QVBoxLayout;   // the runs
+    columns->addLayout(layout, 1);
+    columns->addLayout(right, 1);
+
+    auto* top = new QFormLayout;
+    layout->addLayout(top);
+    auto* nameBox = new QComboBox(&dialog);
+    nameBox->setEditable(true);
+    for (const piping::PipeRoute& route : kept) nameBox->addItem(QString::fromStdString(route.name));
+    int free = 1;
+    while (std::any_of(kept.begin(), kept.end(), [&](const auto& r) { return r.name == "Route" + std::to_string(free); })) ++free;
+    nameBox->addItem(QStringLiteral("Route%1").arg(free));
+    nameBox->setCurrentIndex(nameBox->count() - 1);
+    top->addRow(tr("Route:"), nameBox);
+
+    // The pipe class, asked again whenever a field changes (like a piping part's).
+    auto* specForm = new QFormLayout;
+    layout->addLayout(specForm);
+    piping::PipingChoice spec;
+    std::vector<std::string> sizes;
+
+    auto* runs = new QTabWidget(&dialog);
+    right->addWidget(runs, 1);
+    std::vector<RunPane> panes;
+    auto* runButtons = new QHBoxLayout;
+    auto* addRun = new QPushButton(tr("Add Branch"), &dialog);
+    auto* removeRun = new QPushButton(tr("Remove Run"), &dialog);
+    auto* addPoint = new QPushButton(tr("Add Point"), &dialog);
+    auto* removePoint = new QPushButton(tr("Remove Point"), &dialog);
+    runButtons->addWidget(addPoint);
+    runButtons->addWidget(removePoint);
+    runButtons->addStretch();
+    runButtons->addWidget(addRun);
+    runButtons->addWidget(removeRun);
+    right->addLayout(runButtons);
+
+    auto* summary = new QLabel(&dialog);
+    summary->setWordWrap(true);
+    layout->addWidget(summary);
+    auto* lists = new QTabWidget(&dialog);
+    auto* bill = new QTableWidget(0, 3, &dialog);
+    bill->setHorizontalHeaderLabels({tr("Part"), tr("Quantity"), tr("Length (mm)")});
+    auto* cuts = new QTableWidget(0, 3, &dialog);
+    cuts->setHorizontalHeaderLabels({tr("Pipe"), tr("Length (mm)"), tr("Quantity")});
+    for (QTableWidget* table : {bill, cuts}) {
+        table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+        table->verticalHeader()->hide();
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    }
+    lists->addTab(bill, tr("Parts List"));
+    lists->addTab(cuts, tr("Cut List"));
+    layout->addWidget(lists, 1);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Lay Route"));
+    QPushButton* copy = buttons->addButton(tr("Copy Lists"), QDialogButtonBox::ActionRole);
+    QPushButton* remove = buttons->addButton(tr("Remove Route"), QDialogButtonBox::DestructiveRole);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    outer->addWidget(buttons);
+
+    // The route as the dialog stands.
+    const auto current = [&]() {
+        piping::PipeRoute route;
+        route.name = nameBox->currentText().trimmed().toStdString();
+        route.spec = spec;
+        for (const RunPane& pane : panes) {
+            piping::PipeRun run;
+            run.size = pane.size->currentData().toString().toStdString();
+            run.start = pane.start->currentData().toString().toStdString();
+            run.finish = pane.finish->currentData().toString().toStdString();
+            for (int row = 0; row < pane.points->rowCount(); ++row) {
+                std::array<double, 3> p{};
+                bool ok = true;
+                for (int c = 0; c < 3; ++c) {
+                    const QTableWidgetItem* item = pane.points->item(row, c);
+                    bool number = false;
+                    p[c] = item != nullptr ? item->text().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&number) : 0.0;
+                    ok = ok && number;
+                }
+                if (ok) run.points.push_back(p);
+            }
+            route.runs.push_back(run);
+        }
+        return route;
+    };
+
+    std::function<void()> update;
+    update = [&] {
+        const piping::PipeRoute route = current();
+        const piping::RoutePlan plan = piping::planRoute(route);
+        QString text = tr("Pieces: %1, pipe: %2 m, welds: %3.")
+                           .arg(plan.pieces.size())
+                           .arg(plan.pipeLength / 1000.0, 0, 'f', 2)
+                           .arg(plan.welds.size());
+        for (const std::string& problem : plan.problems) {
+            text += QStringLiteral("<br><span style=\"color:#b00020\">") + QString::fromStdString(problem).toHtmlEscaped() +
+                    QStringLiteral("</span>");
+        }
+        summary->setText(text);
+        const auto lines = piping::routeBill(plan);
+        bill->setRowCount(static_cast<int>(lines.size()));
+        for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
+            bill->setItem(i, 0, new QTableWidgetItem(QString::fromStdString(lines[i].name)));
+            bill->setItem(i, 1, new QTableWidgetItem(QString::number(lines[i].count)));
+            bill->setItem(i, 2, new QTableWidgetItem(lines[i].length > 0.0 ? lengthText(lines[i].length) : QString()));
+        }
+        const auto pieces = piping::routeCuts(plan);
+        cuts->setRowCount(static_cast<int>(pieces.size()));
+        for (int i = 0; i < static_cast<int>(pieces.size()); ++i) {
+            cuts->setItem(i, 0, new QTableWidgetItem(QString::fromStdString(pieces[i].pipe)));
+            cuts->setItem(i, 1, new QTableWidgetItem(lengthText(pieces[i].length)));
+            cuts->setItem(i, 2, new QTableWidgetItem(QString::number(pieces[i].count)));
+        }
+    };
+
+    const auto fillSizes = [&](QComboBox* box, const std::string& chosen) {
+        const QSignalBlocker block(box);
+        box->clear();
+        box->addItem(tr("As the route"), QString());
+        for (const std::string& s : sizes) box->addItem(QString::fromStdString(s), QString::fromStdString(s));
+        box->setCurrentIndex(std::max(0, box->findData(QString::fromStdString(chosen))));
+    };
+
+    const auto addRunPane = [&](const piping::PipeRun& run) {
+        auto* page = new QWidget(runs);
+        auto* pageLayout = new QVBoxLayout(page);
+        auto* form = new QFormLayout;
+        pageLayout->addLayout(form);
+        RunPane pane;
+        pane.size = new QComboBox(page);
+        fillSizes(pane.size, run.size);
+        form->addRow(tr("Size:"), pane.size);
+        const auto ends = [&](const std::string& chosen) {
+            auto* box = new QComboBox(page);
+            box->addItem(tr("Open"), QStringLiteral("open"));
+            box->addItem(tr("Flange"), QStringLiteral("flange"));
+            box->addItem(tr("Cap"), QStringLiteral("cap"));
+            box->setCurrentIndex(std::max(0, box->findData(QString::fromStdString(chosen))));
+            return box;
+        };
+        pane.start = ends(run.start);
+        pane.finish = ends(run.finish);
+        form->addRow(tr("Start:"), pane.start);
+        form->addRow(tr("End:"), pane.finish);
+        pane.points = new QTableWidget(0, 3, page);
+        pane.points->setHorizontalHeaderLabels({QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)")});
+        pane.points->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        for (const auto& p : run.points) {
+            const int row = pane.points->rowCount();
+            pane.points->insertRow(row);
+            for (int c = 0; c < 3; ++c) pane.points->setItem(row, c, new QTableWidgetItem(QString::number(p[c], 'g', 10)));
+        }
+        pageLayout->addWidget(pane.points, 1);
+        connect(pane.size, &QComboBox::currentIndexChanged, &dialog, [&] { update(); });
+        connect(pane.start, &QComboBox::currentIndexChanged, &dialog, [&] { update(); });
+        connect(pane.finish, &QComboBox::currentIndexChanged, &dialog, [&] { update(); });
+        connect(pane.points, &QTableWidget::itemChanged, &dialog, [&] { update(); });
+        panes.push_back(pane);
+        runs->addTab(page, panes.size() == 1 ? tr("Main Run") : tr("Branch %1").arg(panes.size() - 1));
+    };
+
+    std::function<void()> rebuildSpec;
+    rebuildSpec = [&] {
+        while (specForm->rowCount() > 0) specForm->removeRow(0);
+        const auto fields = piping::routeFields(spec);
+        spec.clear();
+        for (const piping::PipingField& field : fields) spec[field.id] = field.value;
+        for (const piping::PipingField& field : fields) {
+            auto* box = new QComboBox(&dialog);
+            box->setMaxVisibleItems(20);
+            const std::string optionField = field.id.rfind("flange", 0) == 0 ? std::string(1, static_cast<char>(std::tolower(field.id[6]))) + field.id.substr(7) : field.id;
+            for (const std::string& option : field.options) {
+                box->addItem(pipingText(piping::pipingOptionName(optionField, option)), QString::fromStdString(option));
+            }
+            box->setCurrentIndex(std::max(0, box->findData(QString::fromStdString(field.value))));
+            specForm->addRow(pipingText(field.label) + QLatin1Char(':'), box);
+            const std::string id = field.id;
+            connect(box, &QComboBox::currentIndexChanged, &dialog, [&, box, id](int) {
+                spec[id] = box->currentData().toString().toStdString();
+                QTimer::singleShot(0, &dialog, [&] { rebuildSpec(); });
+            });
+            if (field.id == "size") sizes = field.options;
+        }
+        for (RunPane& pane : panes) fillSizes(pane.size, pane.size->currentData().toString().toStdString());
+        update();
+    };
+
+    // An existing route is shown as it was laid; a new one starts with a run of two points.
+    const auto load = [&](const QString& name) {
+        const auto found = std::find_if(kept.begin(), kept.end(), [&](const auto& r) { return QString::fromStdString(r.name) == name; });
+        while (runs->count() > 0) {
+            QWidget* page = runs->widget(0);
+            runs->removeTab(0);
+            page->deleteLater();
+        }
+        panes.clear();
+        if (found != kept.end()) {
+            spec = found->spec;
+            rebuildSpec();
+            for (const piping::PipeRun& run : found->runs) addRunPane(run);
+        } else {
+            rebuildSpec();
+            piping::PipeRun run;
+            run.points = {{0, 0, 0}, {1000, 0, 0}};
+            addRunPane(run);
+        }
+        remove->setEnabled(found != kept.end());
+        update();
+    };
+    connect(nameBox, &QComboBox::currentIndexChanged, &dialog, [&](int) { load(nameBox->currentText()); });
+    connect(addRun, &QPushButton::clicked, &dialog, [&] {
+        // A branch starts halfway along the main run's first straight and leaves square to it.
+        piping::PipeRun run;
+        const piping::PipeRoute route = current();
+        if (!route.runs.empty() && route.runs.front().points.size() >= 2) {
+            const auto a = route.runs.front().points[0], b = route.runs.front().points[1];
+            const std::array<double, 3> mid{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2};
+            const bool vertical = std::abs(b[2] - a[2]) > std::max(std::abs(b[0] - a[0]), std::abs(b[1] - a[1]));
+            run.points = {mid, {mid[0] + (vertical ? 500 : 0), mid[1], mid[2] + (vertical ? 0 : 500)}};
+        }
+        addRunPane(run);
+        runs->setCurrentIndex(runs->count() - 1);
+        update();
+    });
+    connect(removeRun, &QPushButton::clicked, &dialog, [&] {
+        const int index = runs->currentIndex();
+        if (index <= 0 || index >= static_cast<int>(panes.size())) return;  // the main run stays
+        panes.erase(panes.begin() + index);
+        QWidget* page = runs->widget(index);
+        runs->removeTab(index);
+        page->deleteLater();
+        update();
+    });
+    connect(addPoint, &QPushButton::clicked, &dialog, [&] {
+        const int index = runs->currentIndex();
+        if (index < 0 || index >= static_cast<int>(panes.size())) return;
+        QTableWidget* table = panes[index].points;
+        const int row = table->rowCount();
+        // The next point a metre on from the last, along the last straight.
+        std::array<double, 3> next{0, 0, 0};
+        if (row >= 1) {
+            for (int c = 0; c < 3; ++c) next[c] = table->item(row - 1, c) ? table->item(row - 1, c)->text().toDouble() : 0.0;
+            next[1] += 1000.0;
+        }
+        const QSignalBlocker block(table);
+        table->insertRow(row);
+        for (int c = 0; c < 3; ++c) table->setItem(row, c, new QTableWidgetItem(QString::number(next[c], 'g', 10)));
+        table->setCurrentCell(row, 0);
+        update();
+    });
+    connect(removePoint, &QPushButton::clicked, &dialog, [&] {
+        const int index = runs->currentIndex();
+        if (index < 0 || index >= static_cast<int>(panes.size())) return;
+        QTableWidget* table = panes[index].points;
+        const int row = table->currentRow() >= 0 ? table->currentRow() : table->rowCount() - 1;
+        if (row >= 0) table->removeRow(row);
+        update();
+    });
+    connect(copy, &QPushButton::clicked, &dialog, [&] {
+        QString text = tr("Part") + QLatin1Char('\t') + tr("Quantity") + QLatin1Char('\t') + tr("Length (mm)") + QLatin1Char('\n');
+        for (int i = 0; i < bill->rowCount(); ++i) {
+            text += bill->item(i, 0)->text() + QLatin1Char('\t') + bill->item(i, 1)->text() + QLatin1Char('\t') +
+                    bill->item(i, 2)->text() + QLatin1Char('\n');
+        }
+        text += QLatin1Char('\n') + tr("Pipe") + QLatin1Char('\t') + tr("Length (mm)") + QLatin1Char('\t') + tr("Quantity") + QLatin1Char('\n');
+        for (int i = 0; i < cuts->rowCount(); ++i) {
+            text += cuts->item(i, 0)->text() + QLatin1Char('\t') + cuts->item(i, 1)->text() + QLatin1Char('\t') +
+                    cuts->item(i, 2)->text() + QLatin1Char('\n');
+        }
+        QApplication::clipboard()->setText(text);
+        statusBar()->showMessage(tr("The parts list and the cut list are on the clipboard."), 5000);
+    });
+    bool removing = false;
+    connect(remove, &QPushButton::clicked, &dialog, [&] {
+        removing = true;
+        dialog.accept();
+    });
+
+    load(nameBox->currentText());
+    dialog.resize(1180, 720);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const piping::PipeRoute route = current();
+    if (removing) {
+        std::vector<ctrl3d::core::Component> components;
+        std::vector<ctrl3d::core::Mate> mates;
+        std::map<std::string, std::string> properties;
+        ctrl3d::io::withoutRoute(m_document, route.name, components, mates, properties);
+        m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(components, mates, properties,
+                                                                                      "Remove route " + route.name));
+        refreshAll();
+        return;
+    }
+    // The parts are kept beside a saved assembly, like the library's; otherwise in the program's folder.
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/toolbox");
+    if (!m_filePath.isEmpty()) {
+        folder = QFileInfo(m_filePath).dir().filePath(QStringLiteral("toolbox"));
+    }
+    std::string error;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    auto made = ctrl3d::io::makeRoute(m_document, route, folder.toStdString(), error);
+    QApplication::restoreOverrideCursor();
+    if (!made) {
+        QMessageBox::warning(this, tr("Pipe Route"), tr("The route cannot be laid:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    for (auto& component : made->components) {
+        if (component.id == 0) component.fixed = true;  // where the route puts it
+    }
+    m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(made->components, made->mates, made->properties,
+                                                                                  "Pipe route " + route.name));
+    refreshAll(true);
+    statusBar()->showMessage(tr("Route %1 - pieces: %2, pipe: %3 m, welds: %4.")
+                                 .arg(QString::fromStdString(route.name))
+                                 .arg(made->plan.pieces.size())
+                                 .arg(made->plan.pipeLength / 1000.0, 0, 'f', 2)
+                                 .arg(made->plan.welds.size()),
+                             8000);
+}

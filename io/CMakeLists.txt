@@ -2,6 +2,7 @@ add_library(ctrl3d_io STATIC
   src/DocumentFile.cpp
   src/Dxf.cpp
   src/FreeCadImport.cpp
+  src/PipeRouteFiles.cpp
   src/Zip.cpp
 )
 add_library(ctrl3d::io ALIAS ctrl3d_io)
