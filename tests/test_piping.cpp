@@ -284,3 +284,93 @@ TEST_CASE("a flange is chosen field by field, named and joins its pipe") {
     CHECK(pipingDesignation(PipingKind::Studs, {}) == "Stud bolts M16 x 75 - 4 pcs, 8 nuts (EN 1092-1 DN50 PN16)");
     CHECK(pipingDesignation(PipingKind::Gasket, {}) == "Gasket EN 1514-1 IBC DN50 PN16 - 2");
 }
+
+TEST_CASE("a pipe route becomes pipes cut to length, elbows, a tee, flanges and a cap") {
+    PipeRoute route;
+    route.name = "R1";
+    route.spec = {{"size", "DN100"}};
+    PipeRun main;
+    main.points = {{0, 0, 0}, {2000, 0, 0}, {2000, 1500, 0}, {2000, 1500, 1000}};
+    main.start = "flange";
+    main.finish = "flange";
+    PipeRun branch;
+    branch.points = {{1000, 0, 0}, {1000, 0, 800}};
+    branch.size = "DN50";
+    branch.finish = "cap";
+    route.runs = {main, branch};
+    const RoutePlan plan = planRoute(route);
+    CHECK(plan.problems.empty());
+    const auto count = [&](PipingKind kind) {
+        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) { return p.kind == kind; });
+    };
+    CHECK(count(PipingKind::Elbow) == 2);
+    CHECK(count(PipingKind::Flange) == 2);
+    CHECK(count(PipingKind::Tee) == 1);
+    CHECK(count(PipingKind::Cap) == 1);
+    CHECK(count(PipingKind::Pipe) == 5);
+    CHECK(plan.welds.size() == 10);
+    // The first pipe: from the flange's neck (H2 52) to the tee (C 104.8 for DN 100 x DN 50).
+    const auto tee = reducingTee("4", "2");
+    REQUIRE(tee);
+    const RoutePiece& first = *std::find_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Pipe; });
+    CHECK(first.length == Catch::Approx(1000.0 - (*tee)[0] - 52.0).margin(0.1));
+    CHECK(first.placement.apply({0, 0, 0})[0] == Catch::Approx(52.0));
+    CHECK(first.placement.apply({0, 1, 0})[0] == Catch::Approx(53.0));  // along the straight
+    // Pipe in all: the polyline less what the fittings take.
+    double fittings = 2 * 52.0 + 2 * (*tee)[0] + 4 * 152.4;  // flanges, the tee's run, two LR elbows' legs
+    CHECK(plan.pipeLength == Catch::Approx(4500.0 - fittings + 800.0 - (*tee)[1]).margin(0.5));
+    // The elbow's second end lies on the next straight.
+    const RoutePiece& elbow = *std::find_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Elbow; });
+    const auto ports = pipingPorts(PipingKind::Elbow, elbow.choice);
+    const auto end = elbow.placement.apply(ports[1].point);
+    CHECK(end[0] == Catch::Approx(2000.0).margin(1e-6));
+    CHECK(end[1] == Catch::Approx(152.4).margin(1e-6));
+    // Lists: the pipes by size with their whole length; cuts longest first.
+    const auto bill = routeBill(plan);
+    const auto pipes = std::find_if(bill.begin(), bill.end(), [](const RouteBillLine& l) { return l.name == "Pipe EN 10220 - 114.3 x 3.6"; });
+    REQUIRE(pipes != bill.end());
+    CHECK(pipes->count == 4);
+    const auto cuts = routeCuts(plan);
+    CHECK(cuts.front().length >= cuts[1].length);
+    // The branch takes its own usual wall.
+    CHECK(std::any_of(bill.begin(), bill.end(), [](const RouteBillLine& l) { return l.name == "Pipe EN 10220 - 60.3 x 2.9"; }));
+
+    // Kept as text and read back.
+    const auto again = routeFromText(routeText(route));
+    REQUIRE(again);
+    CHECK(again->name == "R1");
+    CHECK(again->runs.size() == 2);
+    CHECK(again->runs[1].size == "DN50");
+    CHECK(again->runs[0].finish == "flange");
+    CHECK(again->runs[0].points[2][1] == 1500.0);
+    CHECK(planRoute(*again).pipeLength == Catch::Approx(plan.pipeLength));
+}
+
+TEST_CASE("a route tells what it cannot make") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {200, 0, 0}, {200, 200, 0}};  // 200 mm legs: less than two LR elbows need
+    route.runs = {run};
+    RoutePlan plan = planRoute(route);
+    CHECK(plan.problems.empty());  // one elbow fits
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {1000, 200, 0}, {0, 200, 0}};  // two elbows on 200 mm
+    route.runs = {run};
+    plan = planRoute(route);
+    REQUIRE(plan.problems.size() == 1);
+    CHECK(plan.problems[0].find("too short") != std::string::npos);
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {0, 0, 0}};
+    route.runs = {run};
+    CHECK(planRoute(route).problems.size() == 1);  // back on itself
+    // Any angle: an elbow cut to 30°; a branch not square to its run.
+    const double a = 3.14159265358979 / 6.0;
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {1000 + 1000 * std::cos(a), 1000 * std::sin(a), 0}};
+    route.runs = {run};
+    plan = planRoute(route);
+    CHECK(plan.problems.empty());
+    CHECK(std::any_of(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.name.rfind("Elbow 30° LR", 0) == 0; }));
+    PipeRun slanted;
+    slanted.points = {{500, 0, 0}, {800, 300, 0}};
+    route.runs = {run, slanted};
+    CHECK(planRoute(route).problems.size() == 1);
+}

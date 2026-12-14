@@ -299,6 +299,20 @@ void SetAppearanceCommand::undo(Document& document) {
     document.setAppearance(m_old);
 }
 
+bool SetRouteCommand::redo(Document& document) {
+    m_old = document.properties();
+    if (!m_assembly.redo(document)) {
+        return false;
+    }
+    document.setProperties(m_properties);
+    return true;
+}
+
+void SetRouteCommand::undo(Document& document) {
+    document.setProperties(m_old);
+    m_assembly.undo(document);
+}
+
 bool SetPropertiesCommand::redo(Document& document) {
     if (document.type() == DocumentType::Drawing) {
         return false;
