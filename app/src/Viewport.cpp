@@ -1501,8 +1501,9 @@ void Viewport::setPointPicking(bool on) {
     if (!m_inSketch) {
         setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
     }
-    emit statusMessage(on ? tr("Pick the route's points: a corner, a round edge (its centre), an edge or a face. "
-                               "Enter or Esc when done.")
+    emit statusMessage(on ? tr("Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a "
+                               "point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one "
+                               "away. Enter or Esc when done.")
                           : QString());
     update();
 }
@@ -1510,6 +1511,49 @@ void Viewport::setPointPicking(bool on) {
 void Viewport::setRoutePreview(std::vector<std::vector<QVector3D>> runs) {
     m_routePreview = std::move(runs);
     update();
+}
+
+std::optional<std::pair<int, int>> Viewport::routeHandleAt(const QPointF& pos) const {
+    for (int r = 0; r < static_cast<int>(m_routePreview.size()); ++r) {
+        const auto& run = m_routePreview[static_cast<std::size_t>(r)];
+        for (int i = 0; i < static_cast<int>(run.size()); ++i) {
+            const QPointF at = project(run[static_cast<std::size_t>(i)]);
+            if (std::hypot(at.x() - pos.x(), at.y() - pos.y()) <= 7.0) return std::pair{r, i};
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::pair<int, int>> Viewport::routeSegmentAt(const QPointF& pos, QVector3D& on) const {
+    double best = 7.0;
+    std::optional<std::pair<int, int>> found;
+    for (int r = 0; r < static_cast<int>(m_routePreview.size()); ++r) {
+        const auto& run = m_routePreview[static_cast<std::size_t>(r)];
+        for (int i = 0; i + 1 < static_cast<int>(run.size()); ++i) {
+            const QVector3D a = run[static_cast<std::size_t>(i)], b = run[static_cast<std::size_t>(i) + 1];
+            const QPointF sa = project(a), sb = project(b), ab = sb - sa;
+            const double l2 = ab.x() * ab.x() + ab.y() * ab.y();
+            if (l2 < 1e-9) continue;
+            const double t = std::clamp(((pos.x() - sa.x()) * ab.x() + (pos.y() - sa.y()) * ab.y()) / l2, 0.0, 1.0);
+            const QPointF p = sa + ab * t;
+            const double d = std::hypot(p.x() - pos.x(), p.y() - pos.y());
+            if (d < best && t > 0.02 && t < 0.98) {
+                best = d;
+                found = std::pair{r, i};
+                on = a + (b - a) * static_cast<float>(t);
+            }
+        }
+    }
+    return found;
+}
+
+QVector3D Viewport::onViewPlane(const QPointF& pos, const QVector3D& through) const {
+    const ctrl3d::view::Camera cam = camera(1.0f);
+    const auto& r = cam.rotation;
+    const float vx = (static_cast<float>(pos.x()) - cam.cx) / cam.scale;
+    const float vy = -(static_cast<float>(pos.y()) - cam.cy) / cam.scale;
+    const float vz = r[6] * through.x() + r[7] * through.y() + r[8] * through.z();
+    return QVector3D(r[0] * vx + r[3] * vy + r[6] * vz, r[1] * vx + r[4] * vy + r[7] * vz, r[2] * vx + r[5] * vy + r[8] * vz);
 }
 
 std::optional<QVector3D> Viewport::modelPointAt(const QPointF& pos) {
@@ -3474,6 +3518,24 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
 
     if (event->button() == Qt::LeftButton) {
         if (!m_inSketch && m_pointPicking) {
+            const Qt::KeyboardModifiers modifiers = event->modifiers();
+            if (const auto handle = routeHandleAt(event->position())) {
+                if (modifiers.testFlag(Qt::ShiftModifier)) {
+                    emit routePointRemoved(handle->first, handle->second);
+                } else {
+                    m_routeDragRun = handle->first;  // dragged to where it goes
+                    m_routeDragIndex = handle->second;
+                    m_routeDragMoved = false;
+                }
+                return;
+            }
+            QVector3D on;
+            if (modifiers.testFlag(Qt::ControlModifier)) {
+                if (const auto segment = routeSegmentAt(event->position(), on)) {
+                    emit routePointInserted(segment->first, segment->second + 1, on);
+                }
+                return;
+            }
             if (const auto point = modelPointAt(event->position())) {
                 emit pointPicked(*point);
             }
@@ -3515,6 +3577,17 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
     const QPointF delta = event->position() - m_lastMouse;
     m_lastMouse = event->position();
+    if (m_pointPicking && m_routeDragRun >= 0 && event->buttons().testFlag(Qt::LeftButton) &&
+        m_routeDragRun < static_cast<int>(m_routePreview.size()) &&
+        m_routeDragIndex < static_cast<int>(m_routePreview[static_cast<std::size_t>(m_routeDragRun)].size())) {
+        // Onto what is under the cursor, or across the view where nothing is.
+        QVector3D& point = m_routePreview[static_cast<std::size_t>(m_routeDragRun)][static_cast<std::size_t>(m_routeDragIndex)];
+        const auto target = modelPointAt(event->position());
+        point = target ? *target : onViewPlane(event->position(), point);
+        m_routeDragMoved = true;
+        update();
+        return;
+    }
     if (event->buttons() == Qt::NoButton) {
         const int corner = cubeCornerAt(event->position());
         const int side = corner >= 0 ? corner + 6 : cubeSideAt(event->position());
@@ -3606,6 +3679,15 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (m_routeDragRun >= 0 && event->button() == Qt::LeftButton) {
+        const int run = m_routeDragRun, index = m_routeDragIndex;
+        m_routeDragRun = m_routeDragIndex = -1;
+        if (m_routeDragMoved && run < static_cast<int>(m_routePreview.size()) &&
+            index < static_cast<int>(m_routePreview[static_cast<std::size_t>(run)].size())) {
+            emit routePointMoved(run, index, m_routePreview[static_cast<std::size_t>(run)][static_cast<std::size_t>(index)]);
+        }
+        return;
+    }
     const bool wasClick = event->button() == Qt::LeftButton &&
                           (event->position() - m_pressPosition).manhattanLength() < 5.0;
     if (event->button() == Qt::RightButton && m_inSketch && !m_rightDragged) {

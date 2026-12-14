@@ -1784,9 +1784,14 @@
  "Type F - recess": "Tipo F - femmina",
  "Type G - O-ring spigot": "Tipo G - maschio per O-ring",
  "Type H - O-ring groove": "Tipo H - sede per O-ring",
- "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Un punto non allineato lungo un asse con l'ultimo riceve gli angoli intermedi, così i tubi seguono X, poi Y, poi Z.",
  "Along X, Y, Z": "Lungo X, Y, Z",
  "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Nasconde questa finestra; clicca i punti del percorso sul modello: spigoli, bordi circolari (il loro centro), bordi o facce. Invio o Esc la riporta.",
  "Pick in Model": "Scegli nel modello",
- "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Clicca i punti del percorso: uno spigolo, un bordo circolare (il suo centro), un bordo o una faccia. Invio o Esc per finire."
+ "Flanged Joint": "Giunto flangiato",
+ "With 45° bends": "Con curve a 45°",
+ "Straight to the point": "Dritto al punto",
+ "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Un punto non allineato lungo un asse con l'ultimo riceve gli angoli intermedi: i tubi seguono X, poi Y, poi Z, o un asse e poi 45°, o dritti fino a lui.",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Clicca i punti del percorso: uno spigolo, un bordo circolare (il suo centro), un bordo o una faccia. Trascina un punto per spostarlo, Ctrl e clic su un tratto ne aggiunge uno, Maiusc e clic ne toglie uno. Invio o Esc per finire.",
+ "Continue Run": "Prosegui tratto",
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Un tratto che prosegue dritto dalla fine di questo, di una misura più piccola: una riduzione li unisce."
 }
