@@ -1992,5 +1992,7 @@
  "ASME B31.3 (process piping)": "ASME B31.3 (Prozessrohrleitungen)",
  "EN 13480-3 (industrial piping)": "EN 13480-3 (industrielle Rohrleitungen)",
  "Use Needed Wall": "Nötige Wand verwenden",
- "Set the class's wall to the thinnest one that holds the design pressure.": "Setzt in der Rohrklasse die dünnste Wand, die den Auslegungsdruck hält."
+ "Set the class's wall to the thinnest one that holds the design pressure.": "Setzt in der Rohrklasse die dünnste Wand, die den Auslegungsdruck hält.",
+ "Short pattern (ASME B16.10)": "Kurze Baulänge (ASME B16.10)",
+ "Long pattern (full bore, ASME B16.10)": "Lange Baulänge (voller Durchgang, ASME B16.10)"
 }

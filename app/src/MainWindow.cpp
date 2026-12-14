@@ -1215,6 +1215,8 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Cast iron"),
     QT_TRANSLATE_NOOP("Piping", "Face to face"),
     QT_TRANSLATE_NOOP("Piping", "EN 558 series 14 (short, DIN 3202 F4)"),
+    QT_TRANSLATE_NOOP("Piping", "Short pattern (ASME B16.10)"),
+    QT_TRANSLATE_NOOP("Piping", "Long pattern (full bore, ASME B16.10)"),
     QT_TRANSLATE_NOOP("Piping", "EN 558 series 15 (long, DIN 3202 F5)"),
     QT_TRANSLATE_NOOP("Piping", "Pipe support"),
     QT_TRANSLATE_NOOP("Piping", "Supports"),
