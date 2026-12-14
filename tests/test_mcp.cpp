@@ -2712,7 +2712,10 @@ TEST_CASE("the views' projections are worked out side by side and kept on disk w
     }
     {
         Server server;
-        call(server, "new_drawing", {{"model", part}});
+        const json made = call(server, "new_drawing", {{"model", part}});
+        // A section too: cuts are kept like projections.
+        const int front = made["sheets"][0]["views"][0]["id"].get<int>();
+        call(server, "add_section_view", {{"parent", front}, {"cut", {{-10.0, 10.0}, {50.0, 10.0}}}, {"position", {300.0, 230.0}}});
         call(server, "save_document", {{"path", drawingFile}});
     }
     ctrl3d::core::Document opened;
@@ -2733,14 +2736,14 @@ TEST_CASE("the views' projections are worked out side by side and kept on disk w
     const std::size_t items = draw(first);
     CHECK(first == 0);
     CHECK(draw(second) == items);  // the same picture, from what was kept
-    CHECK(second >= 3);
+    CHECK(second >= 5);            // the views' projections and the section's cut
     // The part changed: worked out anew.
     makePlate(60.0);
-    draw(third);
+    const std::size_t changed = draw(third);
     CHECK(third == 0);
     // Without a cache, alike.
     ctrl3d::geom::DrawingBuilder plain(*kernel, loader);
-    CHECK(plain.draw(opened.drawing(), 0).items.size() == items);
+    CHECK(plain.draw(opened.drawing(), 0).items.size() == changed);
     std::filesystem::remove_all(folder);
 }
 
