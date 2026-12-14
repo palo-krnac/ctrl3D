@@ -83,6 +83,7 @@ PIPING = {
     "bent_pipe": {"size": "DN50"},
     "olet": {"type": "weldolet"},
     "expansion_joint": {"size": "DN100"},
+    "instrument": {"type": "gauge"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

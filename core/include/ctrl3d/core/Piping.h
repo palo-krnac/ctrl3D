@@ -34,6 +34,7 @@ enum class PipingKind {
     Olet,             // a branch outlet welded on a run pipe (MSS SP-97): weldolet, sockolet, thredolet
     Insulation,       // the insulation round a pipe along a path (with its cladding)
     ExpansionJoint,   // an axial bellows expansion joint with weld ends
+    Instrument,       // a dial thermometer in its thermowell or a pressure gauge with its valve, G 1/2
 };
 
 struct PipingKindEntry {
@@ -163,6 +164,9 @@ struct PipeRun {
     // expansion joint in the straight); empty for nothing.
     std::vector<std::string> fixings;
     std::string fixingAt(std::size_t i) const { return i < fixings.size() ? fixings[i] : std::string(); }
+    // An instrument on the pipe at a point: "thermometer" or "gauge" (on a thredolet).
+    std::vector<std::string> instruments;
+    std::string instrumentAt(std::size_t i) const { return i < instruments.size() ? instruments[i] : std::string(); }
 };
 // A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
 // standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).
