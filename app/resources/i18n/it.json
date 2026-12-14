@@ -1807,5 +1807,14 @@
  "Cast iron": "Ghisa",
  "Face to face": "Scartamento",
  "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 serie 14 (corta, DIN 3202 F4)",
- "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 serie 15 (lunga, DIN 3202 F5)"
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 serie 15 (lunga, DIN 3202 F5)",
+ "Pipe support": "Supporto tubazione",
+ "Supports": "Supporti",
+ "Support span": "Interasse supporti",
+ "By the pipe (ASME B31.1)": "In base al tubo (ASME B31.1)",
+ "Pipe clamp with hanger rod": "Collare con barra di sospensione",
+ "Pipe shoe": "Pattino per tubo",
+ "U-bolt (DIN 3570)": "Cavallotto a U (DIN 3570)",
+ "U-bolt": "Cavallotto a U",
+ "Galvanized steel": "Acciaio zincato"
 }

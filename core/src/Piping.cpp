@@ -230,7 +230,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::Tee, "tee", "Tee"},          {PipingKind::Reducer, "reducer", "Reducer"},
         {PipingKind::Cap, "cap", "Cap"},          {PipingKind::StubEnd, "stub_end", "Stub end"},
         {PipingKind::Flange, "flange", "Flange"}, {PipingKind::Gasket, "gasket", "Gasket"},
-        {PipingKind::Studs, "studs", "Stud bolts"}, {PipingKind::Valve, "valve", "Valve"}};
+        {PipingKind::Studs, "studs", "Stud bolts"}, {PipingKind::Valve, "valve", "Valve"},
+        {PipingKind::Support, "support", "Pipe support"}};
     return kinds;
 }
 
@@ -1099,6 +1100,9 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "butterfly") return "Butterfly valve (wafer)";
         if (value == "check") return "Swing check valve";
         if (value == "strainer") return "Y strainer";
+        if (value == "clamp") return "Pipe clamp with hanger rod";
+        if (value == "shoe") return "Pipe shoe";
+        if (value == "ubolt") return "U-bolt (DIN 3570)";
         if (value == "cgi") return "With centering and inner ring (CGI)";
     }
     if (field == "facing") {
@@ -1117,10 +1121,19 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "G") return "Type G - O-ring spigot";
         if (value == "H") return "Type H - O-ring groove";
     }
+    if (field == "supports") {
+        if (value == "none") return "None";
+        return supportTypeName(value);
+    }
+    if (field == "supportSpan") {
+        if (value == "auto") return "By the pipe (ASME B31.1)";
+        return value + " mm";
+    }
     if (field == "material") {
         if (value == "steel") return "Carbon steel";
         if (value == "stainless") return "Stainless steel";
         if (value == "cast-iron") return "Cast iron";
+        if (value == "galvanized") return "Galvanized steel";
     }
     if (field == "end") {
         if (const auto end = endFrom(value)) return endName(*end);
@@ -2282,6 +2295,136 @@ std::vector<PipingPort> valvePorts(const PipingChoice& chosen) {
     return ports;
 }
 
+// --- Pipe supports ----------------------------------------------------------------------------
+
+struct SupportMade {
+    std::string type, standard, size, material;
+    double outside = 0.0;
+    int thread = 0;          // the rod's or U-bolt's M size
+    double band = 0.0, bandThick = 0.0;    // clamp
+    double height = 0.0, length = 0.0, base = 0.0, plate = 0.0;  // shoe; U-bolt plate
+};
+
+// The M size of a rod or U-bolt for a pipe (DIN 3570 for U-bolts; clamps the same).
+int supportThread(double outside) {
+    if (outside <= 62.0) return 10;
+    if (outside <= 170.0) return 12;
+    if (outside <= 325.0) return 16;
+    if (outside <= 610.0) return 20;
+    return 24;
+}
+
+std::vector<PipingField> supportFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Type", supportTypes());
+    pick(type, chosen);
+    fields.push_back(type);
+    PipingField standard = choiceField("standard", "Standard");
+    for (const PipeStandard& s : pipeStandards()) standard.options.push_back(s.id);
+    pick(standard, chosen, "en10220");
+    fields.push_back(standard);
+    PipingField size = choiceField("size", "Size");
+    for (const PipeSize& s : pipeSizes(standard.value)) {
+        if (s.outside >= 10.0 && s.outside <= 1220.0) size.options.push_back(s.name);
+    }
+    pick(size, chosen, standard.value == "en10220" ? "DN100" : standard.value.rfind("asme", 0) == 0 ? "NPS 4" : "");
+    fields.push_back(size);
+    PipingField material = choiceField("material", "Material", {"steel", "galvanized", "stainless"});
+    pick(material, chosen);
+    fields.push_back(material);
+    return fields;
+}
+
+std::optional<SupportMade> supportMade(const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = supportFields(chosen);
+    SupportMade m;
+    m.type = valueOf(fields, "type");
+    m.standard = valueOf(fields, "standard");
+    m.size = valueOf(fields, "size");
+    m.material = valueOf(fields, "material");
+    const auto pipe = findPipeSize(m.standard, m.size);
+    if (!pipe) {
+        refuse(error, "no such pipe size");
+        return std::nullopt;
+    }
+    const double d = pipe->outside;
+    m.outside = d;
+    m.thread = supportThread(d);
+    m.band = d <= 62.0 ? 30.0 : d <= 170.0 ? 40.0 : d <= 325.0 ? 50.0 : 60.0;
+    m.bandThick = d <= 62.0 ? 4.0 : d <= 170.0 ? 6.0 : d <= 325.0 ? 8.0 : 10.0;
+    m.height = d <= 170.0 ? 100.0 : d <= 325.0 ? 150.0 : 200.0;
+    m.length = d <= 170.0 ? 300.0 : d <= 325.0 ? 400.0 : 500.0;
+    m.base = std::max(100.0, std::round(0.6 * d / 10.0) * 10.0);
+    m.plate = d <= 170.0 ? 10.0 : d <= 325.0 ? 12.0 : 15.0;
+    return m;
+}
+
+std::string supportName(const SupportMade& m) {
+    const std::string pipe = number(m.outside);
+    std::string name;
+    if (m.type == "clamp") {
+        name = "Pipe clamp " + pipe + " with hanger rod M" + std::to_string(m.thread);
+    } else if (m.type == "shoe") {
+        name = "Pipe shoe " + pipe + " - H" + number(m.height) + " x " + number(m.length);
+    } else {
+        name = "U-bolt DIN 3570 - " + pipe + " M" + std::to_string(m.thread);
+    }
+    if (m.material != "steel") name += " - " + m.material;
+    return name;
+}
+
+// A support stands at the origin around a pipe along Y; up is +X (the rod goes up, the shoe
+// lies below).
+std::optional<Document> makeSupport(const PipingChoice& chosen, std::string* error) {
+    const auto made = supportMade(chosen, error);
+    if (!made) return std::nullopt;
+    const SupportMade& m = *made;
+    const double r = m.outside / 2.0, rod = m.thread / 2.0;
+    Document part(DocumentType::Part, supportName(m));
+    if (m.type == "clamp") {
+        // The band round the pipe, its two lugs either side, a bolt through them, the rod up.
+        const double w = m.band, t = m.bandThick;
+        revolveOn(part, SketchFrame{}, outline({{r, -w / 2.0}, {r + t, -w / 2.0}, {r + t, w / 2.0}, {r, w / 2.0}}), {0, 0}, {0, 1}, 360.0);
+        const double lug = 2.5 * m.thread + 10.0;
+        for (const double side : {-1.0, 1.0}) {
+            const double inner = side > 0 ? r + t * 0.5 : -(r + t * 0.5 + lug), outer = side > 0 ? r + t * 0.5 + lug : -(r + t * 0.5);
+            extrudeOn(part, frameAt({-t, 0, 0}, {1, 0, 0}),
+                      outline({{-w / 2.0, inner}, {w / 2.0, inner}, {w / 2.0, outer}, {-w / 2.0, outer}}), 2.0 * t);
+            // The bolt across the lugs (along X, through both plates of the lug).
+            extrudeOn(part, frameAt({-t - 3.0, 0, 0}, {1, 0, 0}), discs({{{0.0, side * (r + t + lug / 2.0)}, rod * 0.8}}), 2.0 * t + 6.0);
+        }
+        // The eye on top and the rod.
+        upright(part, {r + t - 1.0, 0, 0}, rod + 4.0, 2.0 * rod + 6.0);
+        upright(part, {r + t + 2.0 * rod + 4.0, 0, 0}, rod, 300.0);
+    } else if (m.type == "shoe") {
+        // A T: the base plate and the web up to the pipe's underside.
+        const double l = m.length, b = m.base, tw = m.plate, bottom = -(r + m.height);
+        extrudeOn(part, frameAt({bottom, 0, 0}, {1, 0, 0}), outline({{-l / 2.0, -b / 2.0}, {l / 2.0, -b / 2.0}, {l / 2.0, b / 2.0}, {-l / 2.0, b / 2.0}}), m.plate);
+        const double top = -std::sqrt(std::max(r * r - tw * tw / 4.0, 1.0));
+        extrudeOn(part, frameAt({bottom + m.plate - 0.01, 0, 0}, {1, 0, 0}),
+                  outline({{-l / 2.0, -tw / 2.0}, {l / 2.0, -tw / 2.0}, {l / 2.0, tw / 2.0}, {-l / 2.0, tw / 2.0}}), top - bottom - m.plate + 0.01);
+    } else {
+        // The U round the top of the pipe, its two legs down through a flat bar.
+        const double bend = r + rod + 1.0, below = r + 40.0;
+        revolveOn(part, frameAlong({0, 0, 0}, {0, 1, 0}, {0, 0, 1}), discs({{{bend, 0.0}, rod}}), {0, 0}, {0, 1}, 180.0);
+        for (const double side : {-1.0, 1.0}) {
+            extrudeOn(part, frameAt({-below, 0, 0}, {1, 0, 0}), discs({{{0.0, side * bend}, rod}}), below);
+        }
+        const double bar = 2.0 * m.thread + 20.0, thick = m.thread * 0.8 + 2.0;
+        extrudeOn(part, frameAt({-below + 2.0 * thick, 0, 0}, {1, 0, 0}),
+                  outline({{-bar / 2.0, -bend - bar / 2.0}, {bar / 2.0, -bend - bar / 2.0}, {bar / 2.0, bend + bar / 2.0}, {-bar / 2.0, bend + bar / 2.0}}), thick);
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Type"] = supportTypeName(m.type);
+    properties["Size"] = m.size;
+    properties["Outside diameter"] = number(m.outside);
+    properties["Thread"] = m.type == "shoe" ? std::string() : "M" + std::to_string(m.thread);
+    if (m.type == "ubolt") properties["Standard"] = "DIN 3570";
+    finish(part, m.material == "galvanized" ? "steel" : m.material, properties);
+    return part;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -2292,6 +2435,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Gasket) return gasketFields(chosen);
     if (kind == PipingKind::Studs) return studFields(chosen);
     if (kind == PipingKind::Valve) return valveFields(chosen);
+    if (kind == PipingKind::Support) return supportFields(chosen);
     return fittingFields(kind, chosen);
 }
 
@@ -2343,6 +2487,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::Valve: {
             const auto made = valveMade(chosen, nullptr);
             return made ? valveName(*made) : std::string("Valve");
+        }
+        case PipingKind::Support: {
+            const auto made = supportMade(chosen, nullptr);
+            return made ? supportName(*made) : std::string("Pipe support");
         }
         case PipingKind::Studs: {
             const std::vector<PipingField> f = studFields(chosen);
@@ -2476,6 +2624,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Gasket) return makeGasket(chosen, error);
     if (kind == PipingKind::Studs) return makeStuds(chosen, error);
     if (kind == PipingKind::Valve) return makeValve(chosen, error);
+    if (kind == PipingKind::Support) return makeSupport(chosen, error);
     const auto resolved = resolve(kind, chosen, error);
     if (!resolved) {
         return std::nullopt;
@@ -2510,7 +2659,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     }
     if (kind == PipingKind::Flange) return flangePorts(chosen);
     if (kind == PipingKind::Valve) return valvePorts(chosen);
-    if (kind == PipingKind::Gasket || kind == PipingKind::Studs) return ports;
+    if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support) return ports;
     const auto r = resolve(kind, chosen, nullptr);
     if (!r) return ports;
     const PipingPort first{{0, 0, 0}, {0, -1, 0}, r->size.outside, r->wall, r->size.name};
@@ -2553,6 +2702,33 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
         default: break;
     }
     return ports;
+}
+
+const std::vector<std::string>& supportTypes() {
+    static const std::vector<std::string> types = {"clamp", "shoe", "ubolt"};
+    return types;
+}
+
+const char* supportTypeName(const std::string& type) {
+    if (type == "clamp") return "Pipe clamp with hanger rod";
+    if (type == "shoe") return "Pipe shoe";
+    if (type == "ubolt") return "U-bolt";
+    return "Pipe support";
+}
+
+double supportSpan(double outside) {
+    // ASME B31.1 table 121.5, water service: NPS 1, 2, 3, 4, 6, 8, 12, 16, 20, 24.
+    static const std::vector<std::pair<double, double>> spans = {{33.4, 2100}, {60.3, 3000}, {88.9, 3700}, {114.3, 4300},
+                                                                 {168.3, 5200}, {219.1, 5800}, {323.9, 7000}, {406.4, 8200},
+                                                                 {508.0, 9100}, {610.0, 9800}};
+    if (outside <= spans.front().first) return spans.front().second * outside / spans.front().first;
+    for (std::size_t i = 0; i + 1 < spans.size(); ++i) {
+        if (outside <= spans[i + 1].first) {
+            const double t = (outside - spans[i].first) / (spans[i + 1].first - spans[i].first);
+            return std::round(spans[i].second + t * (spans[i + 1].second - spans[i].second));
+        }
+    }
+    return spans.back().second;
 }
 
 }  // namespace ctrl3d::core::piping

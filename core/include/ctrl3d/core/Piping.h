@@ -26,6 +26,7 @@ enum class PipingKind {
     Gasket,   // EN 1514-1, ASME B16.21 flat; ASME B16.20 ring joint
     Studs,    // the stud bolts of a flanged joint
     Valve,    // flanged gate, globe, ball, butterfly (wafer), check valve or Y strainer (EN 558, ASME B16.10)
+    Support,  // a pipe clamp on a hanger rod, a welded pipe shoe or a U-bolt (DIN 3570)
 };
 
 struct PipingKindEntry {
@@ -91,6 +92,16 @@ std::optional<double> valveLength(const std::string& standard, const std::string
                                   const std::string& size, const std::string& pattern = {});
 // The EN 558 basic series a valve is made in.
 int valveSeries(const std::string& type, const std::string& pattern);
+
+// --- Pipe supports ----------------------------------------------------------------------------
+
+// The kinds of support: "clamp" (a two-bolt clamp on a hanger rod), "shoe" (a welded T shoe a
+// line slides on), "ubolt" (a U-bolt, DIN 3570, on a plate).
+const std::vector<std::string>& supportTypes();
+const char* supportTypeName(const std::string& type);
+// The longest span between the supports of a steel pipe of 'outside' mm full of water (ASME
+// B31.1 table 121.5, between its sizes in proportion), mm.
+double supportSpan(double outside);
 
 // --- Pipe routes ------------------------------------------------------------------------------
 
