@@ -18,6 +18,7 @@ add_library(ctrl3d_core STATIC
   src/PipingFlanges.cpp
   src/PipeRoute.cpp
   src/PipingValves.cpp
+  src/PipeSpools.cpp
   src/PipeIsometric.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)

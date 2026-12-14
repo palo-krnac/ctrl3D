@@ -1816,5 +1816,9 @@
  "Pipe shoe": "Pattino per tubo",
  "U-bolt (DIN 3570)": "Cavallotto a U (DIN 3570)",
  "U-bolt": "Cavallotto a U",
- "Galvanized steel": "Acciaio zincato"
+ "Galvanized steel": "Acciaio zincato",
+ "Field Weld": "Saldatura in campo",
+ "Lay and Draw Spools": "Posa e disegna gli spool",
+ "Spools %1": "Spool %1",
+ "The route, the weld list and a drawing of each spool (welded in the shop, parted at flanges, valves and field welds).": "Il percorso, l'elenco saldature e un disegno di ogni spool (saldato in officina, diviso a flange, valvole e saldature in campo)."
 }

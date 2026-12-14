@@ -1816,5 +1816,9 @@
  "Pipe shoe": "Płoza rurowa",
  "U-bolt (DIN 3570)": "Strzemię U (DIN 3570)",
  "U-bolt": "Strzemię U",
- "Galvanized steel": "Stal ocynkowana"
+ "Galvanized steel": "Stal ocynkowana",
+ "Field Weld": "Spoina montażowa",
+ "Lay and Draw Spools": "Ułóż i narysuj segmenty",
+ "Spools %1": "Segmenty %1",
+ "The route, the weld list and a drawing of each spool (welded in the shop, parted at flanges, valves and field welds).": "Trasa, wykaz spoin i rysunek każdego segmentu (spawanego w warsztacie, dzielonego na kołnierzach, armaturze i spoinach montażowych)."
 }

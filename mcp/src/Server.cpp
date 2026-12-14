@@ -2835,6 +2835,14 @@ struct Server::Impl {
                     run.valves[static_cast<std::size_t>(i)] = type;
                 }
             }
+            if (item.contains("field_welds") && item["field_welds"].is_array()) {
+                run.fieldWelds.assign(run.points.size(), false);
+                for (const auto& index : item["field_welds"]) {
+                    const int i = index.get<int>();
+                    if (i < 0 || i >= static_cast<int>(run.points.size())) throw ParamError("'field_welds' are indices of the run's points");
+                    run.fieldWelds[static_cast<std::size_t>(i)] = true;
+                }
+            }
             if (item.contains("flanges") && item["flanges"].is_array()) {
                 run.flanges.assign(run.points.size(), false);
                 for (const json& index : item["flanges"]) {
@@ -2922,7 +2930,8 @@ struct Server::Impl {
             "earlier one (square to it; a smaller 'size' makes it a reducing tee), a reducer where a run goes on "
             "straight from the open end of an earlier one in another 'size', a flanged joint (two flanges, a gasket, "
             "the studs) at each point listed in the run's 'flanges' (indices of its points, on a straight), a valve "
-            "between flanges at each point of 'valves' ({index: gate, globe, ball, butterfly, check, strainer}), and at "
+            "between flanges at each point of 'valves' ({index: gate, globe, ball, butterfly, check, strainer}), a weld made "
+            "on site at each point of 'field_welds' (the spools part there), and at "
             "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields); its 'supports' "
             "(clamp, shoe, ubolt) lays supports at most 'supportSpan' apart (auto: ASME B31.1) on the pipe between the fittings. "
             "Every part is saved once "
@@ -2979,8 +2988,12 @@ struct Server::Impl {
                         for (std::size_t i = 0; i < run.points.size(); ++i) {
                             if (!run.valveAt(i).empty()) valves[std::to_string(i)] = run.valveAt(i);
                         }
+                        json fieldWelds = json::array();
+                        for (std::size_t i = 0; i < run.points.size(); ++i) {
+                            if (run.fieldWeldAt(i)) fieldWelds.push_back(i);
+                        }
                         runs.push_back({{"points", run.points}, {"size", run.size}, {"start", run.start}, {"end", run.finish},
-                                        {"flanges", flanges}, {"valves", valves}});
+                                        {"flanges", flanges}, {"valves", valves}, {"field_welds", fieldWelds}});
                     }
                     json spec = json::object();
                     for (const auto& [key, value] : route.spec) spec[key] = value;
@@ -2998,11 +3011,14 @@ struct Server::Impl {
             "pipes, flanges and caps, the welds numbered, every straight dimensioned between its bends and branches, "
             "each piece's item number, the ends' coordinates, the parts list and the cut list. The route is 'name' "
             "kept in the open assembly, or given as pipe_route takes it ('runs', 'spec'). Saved to 'path' "
-            "(*.ctrl3ddrw); 'open' makes it the open document (to export it with export_drawing).",
+            "(*.ctrl3ddrw); 'open' makes it the open document (to export it with export_drawing). With 'spools' the "
+            "spool drawings instead: the route, the weld list (shop or field, BW or FW, the pieces each joins) and a sheet "
+            "for each spool (welded in the shop, parted at bolted joints and field welds) with its parts and cut list.",
             objectSchema({{"name", {{"type", "string"}}},
                           {"runs", {{"type", "array"}}},
                           {"spec", {{"type", "object"}}},
                           {"path", {{"type", "string"}}},
+                          {"spools", {{"type", "boolean"}}},
                           {"open", {{"type", "boolean"}}}},
                          {"path"}),
             [this](const json& args) {
@@ -3020,14 +3036,31 @@ struct Server::Impl {
                     }
                     if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
                 }
-                Document drawing = core::piping::routeIsometric(route, "Isometric " + route.name);
+                const bool spools = args.value("spools", false);
+                Document drawing = spools ? core::piping::routeSpoolDrawing(route, "Spools " + route.name)
+                                          : core::piping::routeIsometric(route, "Isometric " + route.name);
                 std::string error;
                 if (!io::save(drawing, args["path"].get<std::string>(), error)) {
                     throw ToolError("The drawing could not be saved: " + error);
                 }
                 const core::piping::RoutePlan plan = core::piping::planRoute(route);
                 json result = {{"path", args["path"]}, {"welds", plan.welds.size()}, {"items", core::piping::routeBill(plan).size()},
-                               {"problems", plan.problems}};
+                               {"problems", plan.problems}, {"sheets", drawing.drawing().sheets.size()}};
+                if (spools) {
+                    json list = json::array();
+                    for (const auto& spool : core::piping::routeSpools(route, plan)) {
+                        json pieces = json::array();
+                        for (const std::size_t i : spool.pieces) pieces.push_back(plan.pieces[i].name);
+                        list.push_back({{"name", spool.name}, {"pieces", pieces}, {"welds", spool.welds.size()}});
+                    }
+                    json welds = json::array();
+                    for (const auto& w : core::piping::routeWeldList(route, plan)) {
+                        welds.push_back({{"weld", w.number}, {"spool", w.spool}, {"field", w.field}, {"type", w.type},
+                                         {"outside", w.outside}, {"joins", w.joins}});
+                    }
+                    result["spools"] = list;
+                    result["weldList"] = welds;
+                }
                 if (args.value("open", false)) {
                     document = std::move(drawing);
                     history.clear();
