@@ -2863,6 +2863,17 @@ struct Server::Impl {
                     run.valves[static_cast<std::size_t>(i)] = type;
                 }
             }
+            if (item.contains("fixings") && item["fixings"].is_object()) {
+                run.fixings.assign(run.points.size(), std::string());
+                for (const auto& [key, value] : item["fixings"].items()) {
+                    const int i = std::atoi(key.c_str());
+                    const std::string type = value.get<std::string>();
+                    if (i < 0 || i >= static_cast<int>(run.points.size()) || (type != "anchor" && type != "guide" && type != "compensator")) {
+                        throw ParamError("'fixings' is {point index: anchor, guide or compensator}");
+                    }
+                    run.fixings[static_cast<std::size_t>(i)] = type;
+                }
+            }
             if (item.contains("field_welds") && item["field_welds"].is_array()) {
                 run.fieldWelds.assign(run.points.size(), false);
                 for (const auto& index : item["field_welds"]) {
@@ -2959,7 +2970,8 @@ struct Server::Impl {
             "straight from the open end of an earlier one in another 'size', a flanged joint (two flanges, a gasket, "
             "the studs) at each point listed in the run's 'flanges' (indices of its points, on a straight), a valve "
             "between flanges at each point of 'valves' ({index: gate, globe, ball, butterfly, check, strainer}), a weld made "
-            "on site at each point of 'field_welds' (the spools part there), and at "
+            "on site at each point of 'field_welds' (the spools part there), an anchor, a guide or an axial expansion joint at "
+            "each point of 'fixings' ({index: anchor, guide, compensator}), and at "
             "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields); its 'supports' "
             "(clamp, shoe, ubolt) lays supports at most 'supportSpan' apart (auto: ASME B31.1) on the pipe between the fittings. "
             "Every part is saved once "
@@ -3020,8 +3032,12 @@ struct Server::Impl {
                         for (std::size_t i = 0; i < run.points.size(); ++i) {
                             if (run.fieldWeldAt(i)) fieldWelds.push_back(i);
                         }
+                        json fixings = json::object();
+                        for (std::size_t i = 0; i < run.points.size(); ++i) {
+                            if (!run.fixingAt(i).empty()) fixings[std::to_string(i)] = run.fixingAt(i);
+                        }
                         runs.push_back({{"points", run.points}, {"size", run.size}, {"start", run.start}, {"end", run.finish},
-                                        {"flanges", flanges}, {"valves", valves}, {"field_welds", fieldWelds}});
+                                        {"flanges", flanges}, {"valves", valves}, {"field_welds", fieldWelds}, {"fixings", fixings}});
                     }
                     json spec = json::object();
                     for (const auto& [key, value] : route.spec) spec[key] = value;
@@ -3187,6 +3203,35 @@ struct Server::Impl {
                     if (run.run == 0) total = run.result.pressureDrop;
                 }
                 return json{{"runs", runs}, {"mainRunPressureDrop", total}, {"problems", core::piping::planRoute(route).problems}};
+            });
+        add("route_expansion",
+            "Thermal expansion of a pipe route from 10 °C to its class's operating 'temperature' (route_fields): between "
+            "its fixed points (anchors, flanged ends) each straight's growth, the side leg it needs (guided cantilever, "
+            "L = sqrt(3 E D dL / S)) and whether it has one, straights with nothing to give, expansion joints' travel, "
+            "free ends. The route is 'name' in the open assembly or given ('runs', 'spec').",
+            objectSchema({{"name", {{"type", "string"}}}, {"runs", {{"type", "array"}}}, {"spec", {{"type", "object"}}}}, {}),
+            [this](const json& args) {
+                core::piping::PipeRoute route;
+                if (args.contains("runs")) {
+                    route = routeFrom(args);
+                } else {
+                    const std::string name = args.value("name", std::string());
+                    bool found = false;
+                    for (const auto& kept : io::routesOf(document)) {
+                        if (kept.name == name) {
+                            route = kept;
+                            found = true;
+                        }
+                    }
+                    if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
+                }
+                const auto e = core::piping::routeExpansion(route);
+                json checks = json::array();
+                for (const auto& c : e.checks) {
+                    checks.push_back({{"run", c.run + 1}, {"what", c.what}, {"from", c.from}, {"to", c.to}, {"length", c.length},
+                                      {"growth", c.growth}, {"needed", c.needed}, {"ok", c.ok}, {"text", c.text}});
+                }
+                return json{{"temperature", e.temperature}, {"alpha", e.alpha}, {"checks", checks}};
             });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {

@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Thermal expansion of pipe routes: anchors, guides and axial bellows expansion joints at a route's points; at the class's operating temperature each leg between fixed points checked for its side leg (guided cantilever), straights with nothing to give and the joints' travel, in the route dialog and as route_expansion (Potrubia 18).
 - Pipe insulation: mineral wool, elastomer or PU foam laid along a route's runs and round its bends, clear of flanges and valves, its thickness by the service (GEG rule for heating, more for hot and steam, elastomer for chilled water) or set, with aluminium, galvanized or stainless cladding; insulation by the metre and cladding by the square metre in the parts list (Potrubia 17).
 - Branches without a tee: weldolets (MSS SP-97) or set-in (stub-in) branches on the run pipe, which stays whole with the branch's hole cut in it; weldolet, sockolet and thredolet in the Piping library (Potrubia 16).
 - Bent pipes: a route can bend its pipe (radius 3 D or 5 D) instead of welding elbows; one bent pipe runs on to the next fitting, cut to its developed length, with the bender's Y-B-C table in the route dialog and on the spool drawings; the bent pipe also in the Piping library (Potrubia 15).

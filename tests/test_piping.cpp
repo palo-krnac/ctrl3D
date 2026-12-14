@@ -972,3 +972,56 @@ TEST_CASE("pipe insulation: its thickness by service, along the route clear of f
     const RoutePlan bare = planRoute(route);
     CHECK(std::none_of(bare.pieces.begin(), bare.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Insulation; }));
 }
+
+TEST_CASE("thermal expansion between fixed points: side legs, straights, expansion joints; anchors and guides") {
+    std::string error;
+    for (const std::string& type : {"anchor", "guide"}) CHECK(pipingPart(PipingKind::Support, {{"type", type}}, &error).has_value());
+    CHECK(pipingPart(PipingKind::ExpansionJoint, {}, &error).has_value());
+    CHECK(pipingDesignation(PipingKind::ExpansionJoint, {{"size", "DN100"}}) == "Axial expansion joint DN100 PN16 - L250 ±20");
+
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"temperature", "150"}};
+    PipeRun run;
+    // From a flanged end (fixed) 20 m, a 1.5 m side leg, 6 m to an anchor, then 12 m straight to a flanged end.
+    run.points = {{0, 0, 0}, {20000, 0, 0}, {20000, 0, 1500}, {26000, 0, 1500}, {38000, 0, 1500}};
+    run.start = run.finish = "flange";
+    run.fixings = {"", "", "", "anchor", ""};
+    route.runs = {run};
+    RouteExpansion e = routeExpansion(route);
+    CHECK(e.alpha == Catch::Approx(12e-6));
+    REQUIRE(e.checks.size() == 4);
+    // The 20 m leg grows 12e-6 x 140 x 20000 = 33.6 mm and needs sqrt(6000 x 114.3 x 33.6) = 4800 mm of side leg.
+    CHECK(e.checks[0].growth == Catch::Approx(33.6));
+    CHECK(e.checks[0].needed == Catch::Approx(std::sqrt(6000.0 * 114.3 * 33.6)));
+    CHECK_FALSE(e.checks[0].ok);
+    CHECK(e.checks[1].ok);  // the side leg's own growth is taken by the 20 m leg
+    CHECK(e.checks[3].what == "straight");
+    CHECK_FALSE(e.checks[3].ok);
+    // An expansion joint in the last straight takes it up (within its whole stroke).
+    route.runs[0].points.insert(route.runs[0].points.begin() + 4, {32000, 0, 1500});
+    route.runs[0].fixings = {"", "", "", "anchor", "compensator", ""};
+    e = routeExpansion(route);
+    const auto joint = std::find_if(e.checks.begin(), e.checks.end(), [](const ExpansionCheck& c) { return c.what == "compensator"; });
+    REQUIRE(joint != e.checks.end());
+    CHECK(joint->growth == Catch::Approx(12e-6 * 140.0 * 12000.0));
+    CHECK(joint->ok);
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::ExpansionJoint; }) == 1);
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) {
+              return p.kind == PipingKind::Support && p.choice.at("type") == "anchor";
+          }) == 1);
+    // The joint is welded in: two more welds, the pipe 250 mm shorter.
+    const auto again = routeFromText(routeText(route));
+    REQUIRE(again);
+    CHECK(again->runs[0].fixingAt(4) == "compensator");
+    // No temperature, no checks; a free run only moves.
+    route.spec.erase("temperature");
+    CHECK(routeExpansion(route).checks.empty());
+    route.spec["temperature"] = "90";
+    route.runs[0].start = route.runs[0].finish = "open";
+    route.runs[0].fixings.clear();
+    e = routeExpansion(route);
+    REQUIRE(e.checks.size() == 1);
+    CHECK(e.checks[0].what == "free");
+}
