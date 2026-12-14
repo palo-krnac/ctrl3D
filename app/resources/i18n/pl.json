@@ -1849,5 +1849,22 @@
  "Velocity (m/s)": "Prędkość (m/s)",
  "Velocity <b>%1 m/s</b> (usual up to %2), Reynolds %3, friction factor %4": "Prędkość <b>%1 m/s</b> (zwykle do %2), Reynolds %3, współczynnik tarcia %4",
  "Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a flow needs": "Prędkość i spadek ciśnienia wody, powietrza lub pary w rurze lub wzdłuż trasy; potrzebna średnica",
- "Water": "Woda"
+ "Water": "Woda",
+ "Copper": "Miedź",
+ "Coupler": "Złączka",
+ "EN 10242 - malleable iron, Rp threads": "EN 10242 - żeliwo ciągliwe, gwinty Rp",
+ "EN 1254-7 - copper press": "EN 1254-7 - miedziane zaprasowywane",
+ "Elbow 45°": "Kolano 45°",
+ "Elbow 90°": "Kolano 90°",
+ "Hexagon nipple": "Nypel sześciokątny",
+ "PE 100 electrofusion (EN 12201-3, EN 1555-3)": "PE 100 elektrooporowe (EN 12201-3, EN 1555-3)",
+ "PE 100": "PE 100",
+ "PVC-U solvent cement (EN ISO 1452-3)": "PVC-U klejone (EN ISO 1452-3)",
+ "PVC-U": "PVC-U",
+ "Plastic fitting": "Kształtka z tworzywa",
+ "Plug": "Korek",
+ "Press fitting": "Kształtka zaprasowywana",
+ "Socket (coupling)": "Mufa",
+ "Threaded fitting": "Kształtka gwintowana",
+ "Union": "Śrubunek"
 }

@@ -1849,5 +1849,22 @@
  "Velocity (m/s)": "Sebesség (m/s)",
  "Velocity <b>%1 m/s</b> (usual up to %2), Reynolds %3, friction factor %4": "Sebesség <b>%1 m/s</b> (szokásos %2-ig), Reynolds %3, súrlódási tényező %4",
  "Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a flow needs": "Víz, levegő vagy gőz sebessége és nyomásesése csőben vagy nyomvonal mentén; a szükséges méret",
- "Water": "Víz"
+ "Water": "Víz",
+ "Copper": "Réz",
+ "Coupler": "Karmantyú",
+ "EN 10242 - malleable iron, Rp threads": "EN 10242 - temperöntvény, Rp menetek",
+ "EN 1254-7 - copper press": "EN 1254-7 - réz préselhető",
+ "Elbow 45°": "Könyök 45°",
+ "Elbow 90°": "Könyök 90°",
+ "Hexagon nipple": "Hatlapú közcsavar",
+ "PE 100 electrofusion (EN 12201-3, EN 1555-3)": "PE 100 elektrofúziós (EN 12201-3, EN 1555-3)",
+ "PE 100": "PE 100",
+ "PVC-U solvent cement (EN ISO 1452-3)": "PVC-U ragasztott (EN ISO 1452-3)",
+ "PVC-U": "PVC-U",
+ "Plastic fitting": "Műanyag idom",
+ "Plug": "Dugó",
+ "Press fitting": "Préselhető idom",
+ "Socket (coupling)": "Karmantyú",
+ "Threaded fitting": "Menetes idom",
+ "Union": "Hollandi"
 }
