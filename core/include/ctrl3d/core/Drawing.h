@@ -159,6 +159,11 @@ struct DrawingView {
     // from where each was when 'explodeLines'.
     std::vector<Explode> explode;
     bool explodeLines = true;
+    // An assembly in a pose of its joints (by the pose's name; empty: as it is saved), and its
+    // other positions drawn over it in double chain lines (ISO 128-2): the parts that move,
+    // where each pose named puts them.
+    std::string pose;
+    std::vector<std::string> alternates;
     std::vector<HatchStyle> hatches;    // its cut faces' own hatching
     // How far the automatic centre marks and lines reach past their circles and outlines, in mm
     // on the paper (0: the usual 2.5, 1.5 on small holes); the ones not drawn, by their middles.
@@ -649,8 +654,11 @@ struct Drawing {
     // The model a view shows: a projected one shows its parent's.
     std::string viewSource(const DrawingView& view) const;
     // What a view shows for the drawing builder: its source, and for an exploded view the moves
-    // after a '#explode:' mark.
+    // after a '#explode:' mark, for one in a pose its name after '#pose:'.
     std::string modelKey(const DrawingView& view) const;
+    // The model of one of a view's other positions: the parts that move between the view's own
+    // pose and 'pose', placed as 'pose' has them (after a '#pose:' and '#against:' mark).
+    std::string alternateKey(const DrawingView& view, const std::string& pose) const;
 };
 
 // A drawing as a template for new ones: its sheets' paper, scale, standard, lines, title block

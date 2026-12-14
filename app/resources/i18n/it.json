@@ -1644,5 +1644,13 @@
  "Put back": "Riagganciata",
  "Remove dimensions": "Rimuovi quote",
  "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Queste quote non stanno più sugli spigoli della loro vista: il modello è cambiato. Riagganciale agli angoli e cerchi più vicini o rimuovile.",
- "nothing near": "niente vicino"
+ "nothing near": "niente vicino",
+ "As saved": "Come salvato",
+ "Other positions\n(double chain lines):": "Altre posizioni\n(linee a tratto e due punti):",
+ "Positions (%1)...": "Posizioni (%1)...",
+ "Positions": "Posizioni",
+ "Positions...": "Posizioni...",
+ "The assembly has no poses. Save poses of its joints in the assembly (Motion) first.": "L'assieme non ha pose. Salvare prima pose dei suoi giunti nell'assieme (Movimento).",
+ "The pose the view shows and other positions drawn over it in double chain lines": "La posa mostrata dalla vista e altre posizioni disegnate sopra con linee a tratto e due punti",
+ "The view shows:": "La vista mostra:"
 }
