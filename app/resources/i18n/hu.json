@@ -1994,5 +1994,10 @@
  "Use Needed Wall": "Szükséges fal használata",
  "Set the class's wall to the thinnest one that holds the design pressure.": "A csőosztályban a legvékonyabb, a tervezési nyomást bíró falat állítja be.",
  "Short pattern (ASME B16.10)": "Rövid beépítési hossz (ASME B16.10)",
- "Long pattern (full bore, ASME B16.10)": "Hosszú beépítési hossz (teljes keresztmetszet, ASME B16.10)"
+ "Long pattern (full bore, ASME B16.10)": "Hosszú beépítési hossz (teljes keresztmetszet, ASME B16.10)",
+ "P&&ID": "P&&ID",
+ "P&ID": "P&ID",
+ "P&ID %1": "P&ID %1",
+ "The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, reducers, vents and drains in their order along each line, with a legend and the line list": "Az összeállítás csővezetékeinek csővezeték- és műszerezési folyamatábrája (P&ID): szerelvények, műszerek, szűkítők, légtelenítők és ürítők az egyes vezetékek mentén sorrendben, jelmagyarázattal és vezetéklistával",
+ "The assembly has no pipe routes. Lay one with Pipe Route first.": "Az összeállításban nincs csővezeték. Először fektess egyet a Csővezeték nyomvonala paranccsal."
 }

@@ -1994,5 +1994,10 @@
  "Use Needed Wall": "Použít potřebnou stěnu",
  "Set the class's wall to the thinnest one that holds the design pressure.": "Nastaví ve třídě potrubí nejtenčí stěnu, která vydrží výpočtový tlak.",
  "Short pattern (ASME B16.10)": "Krátká stavební délka (ASME B16.10)",
- "Long pattern (full bore, ASME B16.10)": "Dlouhá stavební délka (plný průřez, ASME B16.10)"
+ "Long pattern (full bore, ASME B16.10)": "Dlouhá stavební délka (plný průřez, ASME B16.10)",
+ "P&&ID": "P&&ID",
+ "P&ID": "P&ID",
+ "P&ID %1": "P&ID %1",
+ "The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, reducers, vents and drains in their order along each line, with a legend and the line list": "Technologické schéma (P&ID) potrubních tras sestavy: armatury, přístroje, redukce, odvzdušnění a odvodnění v pořadí podél každého potrubí, s legendou a seznamem potrubí",
+ "The assembly has no pipe routes. Lay one with Pipe Route first.": "Sestava nemá žádné potrubní trasy. Nejprve nějakou polož přes Trasa potrubí."
 }

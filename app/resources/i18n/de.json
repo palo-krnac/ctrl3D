@@ -1994,5 +1994,10 @@
  "Use Needed Wall": "Nötige Wand verwenden",
  "Set the class's wall to the thinnest one that holds the design pressure.": "Setzt in der Rohrklasse die dünnste Wand, die den Auslegungsdruck hält.",
  "Short pattern (ASME B16.10)": "Kurze Baulänge (ASME B16.10)",
- "Long pattern (full bore, ASME B16.10)": "Lange Baulänge (voller Durchgang, ASME B16.10)"
+ "Long pattern (full bore, ASME B16.10)": "Lange Baulänge (voller Durchgang, ASME B16.10)",
+ "P&&ID": "R&&I-Fließbild",
+ "P&ID": "R&I-Fließbild",
+ "P&ID %1": "R&I-Fließbild %1",
+ "The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, reducers, vents and drains in their order along each line, with a legend and the line list": "Das R&I-Fließbild der Rohrleitungen der Baugruppe: Armaturen, Messstellen, Reduzierungen, Entlüftungen und Entleerungen in ihrer Reihenfolge entlang jeder Leitung, mit Legende und Rohrleitungsliste",
+ "The assembly has no pipe routes. Lay one with Pipe Route first.": "Die Baugruppe hat keine Rohrleitungen. Lege zuerst eine mit Rohrleitungsroute an."
 }

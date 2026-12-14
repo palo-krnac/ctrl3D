@@ -22,6 +22,7 @@ add_library(ctrl3d_core STATIC
   src/PipeFlow.cpp
   src/PipeExpansion.cpp
   src/PipePcf.cpp
+  src/PipePid.cpp
   src/PipeWall.cpp
   src/PipeIsometric.cpp
 )

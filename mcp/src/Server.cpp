@@ -3413,6 +3413,41 @@ struct Server::Impl {
                 }
                 return json{{"lines", rows}};
             });
+        add("route_pid",
+            "The P&ID of the open assembly's pipe routes (or those named in 'names'): each route a line schematic, not to "
+            "scale, with ISO 10628-2 symbols - valves, instruments in ISO 14617 / ISA-5.1 bubbles tagged TI / PI / FE from "
+            "101, reducers, expansion joints, vents and drains in their order along the pipe, the line labels "
+            "(size-line-class, -I insulated), flow arrows, a legend - and a sheet with the line list. Saved to 'path' "
+            "(*.ctrl3ddrw); 'open' makes it the open document (to export it with export_drawing).",
+            objectSchema({{"names", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+                          {"path", {{"type", "string"}}},
+                          {"title", {{"type", "string"}}},
+                          {"open", {{"type", "boolean"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                std::vector<core::piping::PipeRoute> routes;
+                const auto all = io::routesOf(document);
+                if (args.contains("names")) {
+                    for (const auto& name : args["names"]) {
+                        const auto found = std::find_if(all.begin(), all.end(), [&](const auto& r) { return r.name == name.get<std::string>(); });
+                        if (found == all.end()) throw ToolError("No route '" + name.get<std::string>() + "' in the open document; pipe_routes lists them");
+                        routes.push_back(*found);
+                    }
+                } else {
+                    routes = all;
+                }
+                if (routes.empty()) throw ToolError("The open document has no pipe routes");
+                Document drawing = core::piping::routesPid(routes, args.value("title", std::string("P&ID")));
+                std::string error;
+                if (!io::save(drawing, args["path"].get<std::string>(), error)) throw ToolError("The drawing could not be saved: " + error);
+                json result = {{"path", args["path"]}, {"routes", routes.size()}, {"sheets", drawing.drawing().sheets.size()}};
+                if (args.value("open", false)) {
+                    document = std::move(drawing);
+                    history.clear();
+                    shape = {};
+                }
+                return result;
+            });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 const std::string name = args["name"].get<std::string>();
