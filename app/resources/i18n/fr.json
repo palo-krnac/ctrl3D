@@ -1923,5 +1923,13 @@
  "None (no expansion check)": "Aucune (sans contrôle de dilatation)",
  "Operating temperature": "Température de service",
  "Spring rate": "Raideur",
- "Thermal Expansion": "Dilatation thermique"
+ "Thermal Expansion": "Dilatation thermique",
+ "Add (thredolet and plug)": "Ajouter (thredolet et bouchon)",
+ "Apply Slope": "Appliquer la pente",
+ "Check": "Contrôle",
+ "Choose a slope in the pipe class first.": "Choisis d'abord une pente dans la classe de tuyauterie.",
+ "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Les tronçons horizontaux de cette ligne prennent la pente de la classe dans son sens (les points suivants descendent avec eux). Les piquages dessus sont à reprendre.",
+ "Slope": "Pente",
+ "The route runs into other components (shown red):\n%1": "Le tracé heurte d'autres composants (en rouge) :\n%1",
+ "Vents and drains": "Évents et purges"
 }
