@@ -48,6 +48,17 @@ struct RunPane {
 
 QString lengthText(double mm) { return QString::number(mm, 'f', 1); }
 
+// A row of a run's table: the point and whether a flanged joint stands there.
+void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, bool flange) {
+    for (int c = 0; c < 3; ++c) {
+        table->setItem(row, c, new QTableWidgetItem(QString::number(std::round(p[c] * 10.0) / 10.0, 'g', 10)));
+    }
+    auto* joint = new QTableWidgetItem;
+    joint->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    joint->setCheckState(flange ? Qt::Checked : Qt::Unchecked);
+    table->setItem(row, 3, joint);
+}
+
 }  // namespace
 
 void MainWindow::pipeRoute() {
@@ -88,16 +99,21 @@ void MainWindow::pipeRoute() {
     std::vector<RunPane> panes;
     auto* runButtons = new QHBoxLayout;
     auto* addRun = new QPushButton(tr("Add Branch"), &dialog);
+    auto* goOn = new QPushButton(tr("Continue Run"), &dialog);
+    goOn->setToolTip(tr("A run that goes on straight from the end of this one, a size smaller: a reducer joins them."));
     auto* removeRun = new QPushButton(tr("Remove Run"), &dialog);
     auto* addPoint = new QPushButton(tr("Add Point"), &dialog);
     auto* removePoint = new QPushButton(tr("Remove Point"), &dialog);
     auto* pickPoints = new QPushButton(tr("Pick in Model"), &dialog);
     pickPoints->setToolTip(tr("Hide this window and click the route's points on the model: corners, round edges "
                               "(their centre), edges or faces. Enter or Esc brings it back."));
-    auto* square = new QCheckBox(tr("Along X, Y, Z"), &dialog);
+    auto* square = new QComboBox(&dialog);
+    square->addItem(tr("Along X, Y, Z"), 1);
+    square->addItem(tr("With 45° bends"), 2);
+    square->addItem(tr("Straight to the point"), 0);
     square->setToolTip(tr("A picked point that is not straight along an axis from the last one gets the corners "
-                          "between them, so the pipes run along X, then Y, then Z."));
-    square->setChecked(true);
+                          "between them: so that the pipes run along X, then Y, then Z, or along an axis and then at "
+                          "45°, or straight to it."));
     auto* pointButtons = new QHBoxLayout;
     pointButtons->addWidget(addPoint);
     pointButtons->addWidget(removePoint);
@@ -106,6 +122,7 @@ void MainWindow::pipeRoute() {
     pointButtons->addStretch();
     right->addLayout(pointButtons);
     runButtons->addStretch();
+    runButtons->addWidget(goOn);
     runButtons->addWidget(addRun);
     runButtons->addWidget(removeRun);
     right->addLayout(runButtons);
@@ -155,7 +172,11 @@ void MainWindow::pipeRoute() {
                     p[c] = item != nullptr ? item->text().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&number) : 0.0;
                     ok = ok && number;
                 }
-                if (ok) run.points.push_back(p);
+                if (ok) {
+                    run.points.push_back(p);
+                    const QTableWidgetItem* joint = pane.points->item(row, 3);
+                    run.flanges.push_back(joint != nullptr && joint->checkState() == Qt::Checked);
+                }
             }
             route.runs.push_back(run);
         }
@@ -229,13 +250,14 @@ void MainWindow::pipeRoute() {
         pane.finish = ends(run.finish);
         form->addRow(tr("Start:"), pane.start);
         form->addRow(tr("End:"), pane.finish);
-        pane.points = new QTableWidget(0, 3, page);
-        pane.points->setHorizontalHeaderLabels({QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)")});
+        pane.points = new QTableWidget(0, 4, page);
+        pane.points->setHorizontalHeaderLabels({QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)"), tr("Flanged Joint")});
         pane.points->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-        for (const auto& p : run.points) {
+        pane.points->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+        for (std::size_t i = 0; i < run.points.size(); ++i) {
             const int row = pane.points->rowCount();
             pane.points->insertRow(row);
-            for (int c = 0; c < 3; ++c) pane.points->setItem(row, c, new QTableWidgetItem(QString::number(p[c], 'g', 10)));
+            setPointRow(pane.points, row, run.points[i], run.flangedAt(i));
         }
         pageLayout->addWidget(pane.points, 1);
         connect(pane.size, &QComboBox::currentIndexChanged, &dialog, [&] { update(); });
@@ -295,6 +317,28 @@ void MainWindow::pipeRoute() {
         update();
     };
     connect(nameBox, &QComboBox::currentIndexChanged, &dialog, [&](int) { load(nameBox->currentText()); });
+    connect(goOn, &QPushButton::clicked, &dialog, [&] {
+        const int index = runs->currentIndex();
+        if (index < 0 || index >= static_cast<int>(panes.size())) return;
+        const piping::PipeRoute route = current();
+        const piping::PipeRun& from = route.runs[static_cast<std::size_t>(index)];
+        if (from.points.size() < 2) return;
+        const auto a = from.points[from.points.size() - 2], b = from.points.back();
+        const double l = std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        if (l < 1e-6) return;
+        piping::PipeRun run;
+        run.points = {b, {b[0] + (b[0] - a[0]) / l * 1000.0, b[1] + (b[1] - a[1]) / l * 1000.0, b[2] + (b[2] - a[2]) / l * 1000.0}};
+        // A size smaller than the run's own.
+        const std::string own = from.size.empty() ? spec["size"] : from.size;
+        const auto at = std::find(sizes.begin(), sizes.end(), own);
+        run.size = at != sizes.end() && at != sizes.begin() ? *(at - 1) : own;
+        run.finish = from.finish;
+        RunPane& pane = panes[static_cast<std::size_t>(index)];
+        pane.finish->setCurrentIndex(pane.finish->findData(QStringLiteral("open")));
+        addRunPane(run);
+        runs->setCurrentIndex(runs->count() - 1);
+        update();
+    });
     connect(addRun, &QPushButton::clicked, &dialog, [&] {
         // A branch starts halfway along the main run's first straight and leaves square to it.
         piping::PipeRun run;
@@ -331,7 +375,7 @@ void MainWindow::pipeRoute() {
         }
         const QSignalBlocker block(table);
         table->insertRow(row);
-        for (int c = 0; c < 3; ++c) table->setItem(row, c, new QTableWidgetItem(QString::number(next[c], 'g', 10)));
+        setPointRow(table, row, next, false);
         table->setCurrentCell(row, 0);
         update();
     });
@@ -358,27 +402,75 @@ void MainWindow::pipeRoute() {
         const auto append = [&](const std::array<double, 3>& p) {
             const int row = table->rowCount();
             table->insertRow(row);
-            for (int c = 0; c < 3; ++c) {
-                table->setItem(row, c, new QTableWidgetItem(QString::number(std::round(p[c] * 10.0) / 10.0, 'g', 10)));
-            }
+            setPointRow(table, row, p, false);
         };
         QEventLoop picking;
         const QMetaObject::Connection picked = connect(m_viewport, &Viewport::pointPicked, &dialog, [&](const QVector3D& at) {
             const std::array<double, 3> p{at.x(), at.y(), at.z()};
             const QSignalBlocker block(table);
             const int rows = table->rowCount();
-            if (square->isChecked() && rows > 0) {
-                // Corners between the last point and this one: along X, then Y, then Z.
+            const int mode = square->currentData().toInt();
+            if (mode != 0 && rows > 0) {
                 std::array<double, 3> corner{cell(rows - 1, 0), cell(rows - 1, 1), cell(rows - 1, 2)};
-                for (int axis = 0; axis < 2; ++axis) {
-                    if (std::abs(p[axis] - corner[axis]) < 0.05) continue;
-                    corner[axis] = p[axis];
-                    bool more = false;
-                    for (int rest = axis + 1; rest < 3; ++rest) more = more || std::abs(p[rest] - corner[rest]) >= 0.05;
-                    if (more) append(corner);
+                const auto left = [&](int from) {
+                    for (int rest = from; rest < 3; ++rest) {
+                        if (std::abs(p[rest] - corner[rest]) >= 0.05) return true;
+                    }
+                    return false;
+                };
+                if (mode == 1) {
+                    // Corners between the last point and this one: along X, then Y, then Z.
+                    for (int axis = 0; axis < 2; ++axis) {
+                        if (std::abs(p[axis] - corner[axis]) < 0.05) continue;
+                        corner[axis] = p[axis];
+                        if (left(axis + 1)) append(corner);
+                    }
+                } else {
+                    // The smallest way off first along its axis, then along the larger of the other two
+                    // as far as it goes beyond the smaller, the rest at 45°.
+                    std::array<int, 3> axes{0, 1, 2};
+                    std::sort(axes.begin(), axes.end(), [&](int a, int b) {
+                        return std::abs(p[a] - corner[a]) < std::abs(p[b] - corner[b]);
+                    });
+                    if (std::abs(p[axes[0]] - corner[axes[0]]) >= 0.05) {
+                        corner[axes[0]] = p[axes[0]];
+                        if (left(0)) append(corner);
+                    }
+                    const int big = axes[2], small = axes[1];
+                    const double extra = std::abs(p[big] - corner[big]) - std::abs(p[small] - corner[small]);
+                    if (extra >= 0.05 && std::abs(p[small] - corner[small]) >= 0.05) {
+                        corner[big] += (p[big] > corner[big] ? 1.0 : -1.0) * extra;
+                        append(corner);
+                    }
                 }
             }
             append(p);
+            update();
+        });
+        // Points of any run moved, put in or taken out on the model.
+        const auto tableOf = [&](int run) -> QTableWidget* {
+            return run >= 0 && run < static_cast<int>(panes.size()) ? panes[static_cast<std::size_t>(run)].points : nullptr;
+        };
+        const QMetaObject::Connection moved = connect(m_viewport, &Viewport::routePointMoved, &dialog, [&](int run, int index, const QVector3D& at) {
+            QTableWidget* t = tableOf(run);
+            if (t == nullptr || index >= t->rowCount()) return;
+            const QSignalBlocker block(t);
+            const bool flange = t->item(index, 3) != nullptr && t->item(index, 3)->checkState() == Qt::Checked;
+            setPointRow(t, index, {at.x(), at.y(), at.z()}, flange);
+            update();
+        });
+        const QMetaObject::Connection inserted = connect(m_viewport, &Viewport::routePointInserted, &dialog, [&](int run, int index, const QVector3D& at) {
+            QTableWidget* t = tableOf(run);
+            if (t == nullptr || index > t->rowCount()) return;
+            const QSignalBlocker block(t);
+            t->insertRow(index);
+            setPointRow(t, index, {at.x(), at.y(), at.z()}, false);
+            update();
+        });
+        const QMetaObject::Connection removed = connect(m_viewport, &Viewport::routePointRemoved, &dialog, [&](int run, int index) {
+            QTableWidget* t = tableOf(run);
+            if (t == nullptr || index >= t->rowCount()) return;
+            t->removeRow(index);
             update();
         });
         const QMetaObject::Connection done = connect(m_viewport, &Viewport::pointPickingFinished, &picking, &QEventLoop::quit);
@@ -387,6 +479,9 @@ void MainWindow::pipeRoute() {
         picking.exec();
         m_viewport->setPointPicking(false);
         disconnect(picked);
+        disconnect(moved);
+        disconnect(inserted);
+        disconnect(removed);
         disconnect(done);
         update();
     };

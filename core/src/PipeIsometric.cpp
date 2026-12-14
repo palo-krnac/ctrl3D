@@ -213,6 +213,28 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
         where(run.points.back(), run.drawn.back(), plus(run.drawn[run.drawn.size() - 2], run.drawn.back(), -1.0));
     }
 
+    // Flanged joints on the straights: two strokes across the line.
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        for (std::size_t k = 0; k < route.runs[r].points.size(); ++k) {
+            if (!route.runs[r].flangedAt(k)) continue;
+            Point2 at;
+            if (!locate(route.runs[r].points[k], runs.size(), at)) continue;
+            // The direction of the straight it lies on, on the paper.
+            Point2 along{1, 0};
+            const Run& run = runs[r];
+            for (std::size_t i = 0; i + 1 < run.drawn.size(); ++i) {
+                const Vec3 d = sub(run.points[i + 1], run.points[i]);
+                const double t = dot(sub(route.runs[r].points[k], run.points[i]), d) / dot(d, d);
+                if (t > 0.0 && t < 1.0) along = unit2(plus(run.drawn[i + 1], run.drawn[i], -1.0));
+            }
+            const Point2 across{-along.y, along.x};
+            for (const double off : {-0.7, 0.7}) {
+                const Point2 c = plus(at, along, off);
+                picture.line({plus(c, across, -3.0), plus(c, across, 3.0)}, "PIPE", 0.7);
+            }
+        }
+    }
+
     // Dimensions: each straight between its bends and the branches on it, its true length.
     for (std::size_t r = 0; r < runs.size(); ++r) {
         const Run& run = runs[r];
@@ -225,6 +247,13 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
                 const double t = dot(sub(runs[b].points.front(), run.points[i]), d) / (l * l);
                 const Vec3 foot{run.points[i][0] + d[0] * t, run.points[i][1] + d[1] * t, run.points[i][2] + d[2] * t};
                 if (t > 1e-6 && t < 1.0 - 1e-6 && norm(sub(runs[b].points.front(), foot)) < 1.0) marks.push_back(t);
+            }
+            for (std::size_t k = 0; k < route.runs[r].points.size(); ++k) {
+                if (!route.runs[r].flangedAt(k)) continue;
+                const Vec3& p = route.runs[r].points[k];
+                const double t = dot(sub(p, run.points[i]), d) / (l * l);
+                const Vec3 foot{run.points[i][0] + d[0] * t, run.points[i][1] + d[1] * t, run.points[i][2] + d[2] * t};
+                if (t > 1e-6 && t < 1.0 - 1e-6 && norm(sub(p, foot)) < 1.0) marks.push_back(t);
             }
             std::sort(marks.begin(), marks.end());
             const Point2 a = run.drawn[i], b = run.drawn[i + 1];
