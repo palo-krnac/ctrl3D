@@ -368,6 +368,7 @@ private:
     int m_faceVertices = 0;
     int m_lineVertices = 0;
     int m_tintVertices = 0;
+    bool m_seeThrough = false;  // some faces are see-through: a second, blended pass
     bool m_edgePicking = true;
     std::vector<int> m_lineStart;         // first line vertex of every edge in the line buffer
     std::vector<MeshRange> m_movedRanges;  // changed in the mesh, not yet on the card

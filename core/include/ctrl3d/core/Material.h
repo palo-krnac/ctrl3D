@@ -26,6 +26,8 @@ struct Appearance {
     // Not cut in a section of an assembly drawing (ISO 128-50): a shaft, a screw, a pin, a key.
     // Parts with a thread on their outside are left whole anyway.
     bool wholeInSections = false;
+    // How much it hides what lies behind it, in percent: 100 solid; less shows through (insulation).
+    int opacity = 100;
 
     bool operator==(const Appearance&) const = default;
 };

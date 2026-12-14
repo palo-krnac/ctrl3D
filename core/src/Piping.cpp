@@ -3330,6 +3330,10 @@ std::optional<Document> makeInsulation(const PipingChoice& chosen, std::string* 
     }
     finish(part, m.cladding == "aluminium" ? "aluminium" : m.cladding == "galvanized" ? "steel" : m.cladding == "stainless" ? "stainless" : m.material,
            properties);
+    // See-through, so the pipe and its fittings show inside it.
+    Appearance look = part.appearance();
+    look.opacity = 40;
+    part.setAppearance(look);
     return part;
 }
 

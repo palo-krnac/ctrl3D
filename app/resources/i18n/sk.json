@@ -1982,5 +1982,7 @@
  "the pump runs out past its largest flow: the system asks less than its curve gives": "čerpadlo beží za najväčší prietok: systém potrebuje menej, ako dáva jeho krivka",
  "the pump's shut-off head does not reach the system's static head: no flow": "výtlak čerpadla pri nulovom prietoku nedosiahne statickú výšku: žiadny prietok",
  "The joint's set with its nuts": "Sada spoja s maticami",
- "One stud (threaded)": "Jeden svorník (so závitom)"
+ "One stud (threaded)": "Jeden svorník (so závitom)",
+ "Opacity:": "Nepriehľadnosť:",
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Menej ako 100 % nechá presvitať diely za ním (izolácia, kryty)."
 }

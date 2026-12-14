@@ -1982,5 +1982,7 @@
  "the pump runs out past its largest flow: the system asks less than its curve gives": "la pompa supera la portata massima: l'impianto chiede meno della sua curva",
  "the pump's shut-off head does not reach the system's static head: no flow": "la prevalenza a portata nulla non raggiunge quella statica: nessuna portata",
  "The joint's set with its nuts": "Set del giunto con dadi",
- "One stud (threaded)": "Un prigioniero (filettato)"
+ "One stud (threaded)": "Un prigioniero (filettato)",
+ "Opacity:": "Opacità:",
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Meno del 100 % lascia vedere i pezzi dietro (isolamento, ripari)."
 }
