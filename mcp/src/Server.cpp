@@ -2823,6 +2823,14 @@ struct Server::Impl {
                 run.points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
             }
             if (item.contains("size") && item["size"].is_string()) run.size = item["size"].get<std::string>();
+            if (item.contains("flanges") && item["flanges"].is_array()) {
+                run.flanges.assign(run.points.size(), false);
+                for (const json& index : item["flanges"]) {
+                    const int i = index.get<int>();
+                    if (i < 0 || i >= static_cast<int>(run.points.size())) throw ParamError("'flanges' are indices of the run's points");
+                    run.flanges[static_cast<std::size_t>(i)] = true;
+                }
+            }
             for (const char* end : {"start", "end"}) {
                 if (!item.contains(end)) continue;
                 const std::string value = item[end].get<std::string>();
@@ -2899,8 +2907,10 @@ struct Server::Impl {
         add("pipe_route",
             "Lays a pipe route in the open assembly: each run a polyline through 'points' (mm) - pipes cut to length, "
             "an elbow at every bend (any angle, cut from an elbow), a tee where a run starts on a straight of an "
-            "earlier one (square to it; a smaller 'size' makes it a reducing tee), and at its 'start' and 'end' a "
-            "flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields). Every part is saved once "
+            "earlier one (square to it; a smaller 'size' makes it a reducing tee), a reducer where a run goes on "
+            "straight from the open end of an earlier one in another 'size', a flanged joint (two flanges, a gasket, "
+            "the studs) at each point listed in the run's 'flanges' (indices of its points, on a straight), and at "
+            "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields). Every part is saved once "
             "into 'folder' and placed as a component named '<name>: <part>'; laying a route of the same 'name' "
             "again replaces it, and its definition is kept in the assembly. Returns the pieces, welds, parts list, "
             "cut list and what could not be made. 'plan_only' only works it out. Undoable.",
@@ -2946,7 +2956,12 @@ struct Server::Impl {
                 for (const auto& route : io::routesOf(document)) {
                     json runs = json::array();
                     for (const auto& run : route.runs) {
-                        runs.push_back({{"points", run.points}, {"size", run.size}, {"start", run.start}, {"end", run.finish}});
+                        json flanges = json::array();
+                        for (std::size_t i = 0; i < run.points.size(); ++i) {
+                            if (run.flangedAt(i)) flanges.push_back(i);
+                        }
+                        runs.push_back({{"points", run.points}, {"size", run.size}, {"start", run.start}, {"end", run.finish},
+                                        {"flanges", flanges}});
                     }
                     json spec = json::object();
                     for (const auto& [key, value] : route.spec) spec[key] = value;

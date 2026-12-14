@@ -1784,9 +1784,14 @@
  "Type F - recess": "Form F - Rücksprung",
  "Type G - O-ring spigot": "Form G - Vorsprung für O-Ring",
  "Type H - O-ring groove": "Form H - Nut für O-Ring",
- "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Ein Punkt, der nicht gerade entlang einer Achse vom letzten liegt, bekommt die Ecken dazwischen, sodass die Rohre entlang X, dann Y, dann Z laufen.",
  "Along X, Y, Z": "Entlang X, Y, Z",
  "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Blendet dieses Fenster aus; die Punkte der Route am Modell anklicken: Ecken, runde Kanten (ihre Mitte), Kanten oder Flächen. Enter oder Esc holt es zurück.",
  "Pick in Model": "Im Modell wählen",
- "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Punkte der Route anklicken: eine Ecke, eine runde Kante (ihre Mitte), eine Kante oder eine Fläche. Zum Schluss Enter oder Esc."
+ "Flanged Joint": "Flanschverbindung",
+ "With 45° bends": "Mit 45°-Bögen",
+ "Straight to the point": "Gerade zum Punkt",
+ "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Ein Punkt, der nicht gerade entlang einer Achse vom letzten liegt, bekommt die Ecken dazwischen: die Rohre laufen entlang X, dann Y, dann Z, oder entlang einer Achse und dann unter 45°, oder gerade zu ihm.",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Punkte der Route anklicken: eine Ecke, eine runde Kante (ihre Mitte), eine Kante oder eine Fläche. Einen Punkt ziehen verschiebt ihn, Strg und Klick auf eine Gerade fügt einen hinzu, Umschalt und Klick nimmt einen weg. Zum Schluss Enter oder Esc.",
+ "Continue Run": "Strang fortsetzen",
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Ein Strang, der gerade vom Ende dieses weitergeht, eine Größe kleiner: ein Reduzierstück verbindet sie."
 }
