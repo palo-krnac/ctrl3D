@@ -1931,5 +1931,15 @@
  "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "I tratti orizzontali di questa linea scendono con la pendenza della classe nel suo verso (i punti successivi scendono con loro). Le derivazioni su di essa vanno riprese.",
  "Slope": "Pendenza",
  "The route runs into other components (shown red):\n%1": "Il percorso urta altri componenti (in rosso):\n%1",
- "Vents and drains": "Sfiati e scarichi"
+ "Vents and drains": "Sfiati e scarichi",
+ "Dial thermometer in a thermowell": "Termometro a quadrante in pozzetto",
+ "Dial": "Quadrante",
+ "Instrument": "Strumento",
+ "Magnetic flowmeter (ISO 13359)": "Misuratore di portata magnetico (ISO 13359)",
+ "Magnetic flowmeter": "Misuratore di portata magnetico",
+ "Pressure Gauge": "Manometro",
+ "Pressure gauge with gauge valve": "Manometro con rubinetto",
+ "Range": "Campo",
+ "Stem": "Lunghezza stelo",
+ "Thermometer": "Termometro"
 }

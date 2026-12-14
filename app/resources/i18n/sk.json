@@ -1931,5 +1931,15 @@
  "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Vodorovné úseky tejto vetvy dostanú spád triedy v smere vetvy (body za nimi klesnú s nimi). Odbočky na nej treba potom vybrať znova.",
  "Slope": "Spád",
  "The route runs into other components (shown red):\n%1": "Trasa narazí do iných komponentov (červené):\n%1",
- "Vents and drains": "Odvzdušnenie a vypúšťanie"
+ "Vents and drains": "Odvzdušnenie a vypúšťanie",
+ "Dial thermometer in a thermowell": "Ručičkový teplomer v jímke",
+ "Dial": "Ciferník",
+ "Instrument": "Prístroj",
+ "Magnetic flowmeter (ISO 13359)": "Indukčný prietokomer (ISO 13359)",
+ "Magnetic flowmeter": "Indukčný prietokomer",
+ "Pressure Gauge": "Tlakomer",
+ "Pressure gauge with gauge valve": "Tlakomer s ventilom",
+ "Range": "Rozsah",
+ "Stem": "Dĺžka jímky",
+ "Thermometer": "Teplomer"
 }

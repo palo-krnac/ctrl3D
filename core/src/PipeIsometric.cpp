@@ -270,8 +270,18 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
             const Point2 across{-along.y, along.x};
             const double half = 3.5, wide = 2.2;
             const Point2 a = plus(at, along, -half), b = plus(at, along, half);
-            picture.line({plus(a, across, -wide), plus(a, across, wide), plus(b, across, -wide), plus(b, across, wide), plus(a, across, -wide)},
-                         "PIPE", 0.5);
+            if (type != "flowmeter") {
+                picture.line({plus(a, across, -wide), plus(a, across, wide), plus(b, across, -wide), plus(b, across, wide), plus(a, across, -wide)},
+                             "PIPE", 0.5);
+            }
+            if (type == "flowmeter") {
+                // A flowmeter: a box over the line, FE.
+                picture.line({plus(plus(at, along, -3.5), across, -2.5), plus(plus(at, along, 3.5), across, -2.5), plus(plus(at, along, 3.5), across, 2.5),
+                              plus(plus(at, along, -3.5), across, 2.5), plus(plus(at, along, -3.5), across, -2.5)},
+                             "PIPE", 0.5);
+                picture.text(plus(at, across, 5.0), "FE", 1.8, 0.0, 1, 0, "TEXT");
+                continue;
+            }
             if (type == "check") {
                 Underlay::Path fill;
                 fill.points = {plus(a, across, -wide), plus(a, across, wide), at};
@@ -289,6 +299,25 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
         }
     }
 
+    // Instruments: a bubble on a leader, TI or PI.
+    for (const RoutePiece& piece : plan.pieces) {
+        if (piece.kind != PipingKind::Instrument) continue;
+        const Vec3 axis = sub(piece.placement.apply({0, 1, 0}), piece.placement.apply({0, 0, 0}));
+        const Vec3 base = piece.placement.apply({0, 0, 0});
+        // Its boss stands on the pipe's centre line, as far below as the boss is high.
+        Point2 at;
+        bool found = false;
+        for (double back = 0.0; back < 400.0 && !found; back += 1.0) {
+            found = paperOf({base[0] - axis[0] * back, base[1] - axis[1] * back, base[2] - axis[2] * back}, at);
+        }
+        if (!found) continue;
+        Point2 out = unit2(iso(axis));
+        if (std::fabs(out.x) + std::fabs(out.y) < 1e-6) out = {0, 1};
+        const Point2 centre = plus(at, out, 9.0);
+        picture.line({at, plus(at, out, 5.5)}, "TEXT", 0.25);
+        picture.circle(centre, 3.5, "TEXT");
+        picture.text(centre, piece.choice.count("type") && piece.choice.at("type") == "thermometer" ? "TI" : "PI", 2.0, 0.0, 1, 1, "TEXT");
+    }
     // Expansion joints: a zigzag across the line.
     for (const RoutePiece& piece : plan.pieces) {
         if (piece.kind != PipingKind::ExpansionJoint) continue;
@@ -480,7 +509,10 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
     const auto apart = [](Point2 a, Point2 b) { return std::hypot(a.x - b.x, a.y - b.y); };
     for (std::size_t index = 0; index < plan.pieces.size(); ++index) {
         const RoutePiece& piece = plan.pieces[index];
-        if (!inSpool[index] || piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support || piece.kind == PipingKind::Insulation) continue;
+        if (!inSpool[index] || piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support || piece.kind == PipingKind::Insulation ||
+            piece.kind == PipingKind::Instrument) {
+            continue;
+        }
         Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
         if (piece.kind == PipingKind::BentPipe) {
             // Halfway along its first leg.
