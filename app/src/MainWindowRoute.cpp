@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 
 #include <QApplication>
 #include <QClipboard>
@@ -164,10 +165,14 @@ void MainWindow::pipeRoute() {
     square->setToolTip(tr("A picked point that is not straight along an axis from the last one gets the corners "
                           "between them: so that the pipes run along X, then Y, then Z, or along an axis and then at "
                           "45°, or straight to it."));
+    auto* slopeButton = new QPushButton(tr("Apply Slope"), &dialog);
+    slopeButton->setToolTip(tr("Let this run's level straights fall by the class's slope, the way the run goes (the "
+                               "points after each drop with it). Branches starting on it must then be picked again."));
     auto* pointButtons = new QHBoxLayout;
     pointButtons->addWidget(addPoint);
     pointButtons->addWidget(removePoint);
     pointButtons->addWidget(pickPoints);
+    pointButtons->addWidget(slopeButton);
     pointButtons->addWidget(square);
     pointButtons->addStretch();
     right->addLayout(pointButtons);
@@ -202,6 +207,12 @@ void MainWindow::pipeRoute() {
     expansion->setEditTriggers(QAbstractItemView::NoEditTriggers);
     expansion->setWordWrap(true);
     lists->addTab(expansion, tr("Expansion"));
+    auto* checks = new QTableWidget(0, 1, &dialog);
+    checks->setHorizontalHeaderLabels({tr("Check")});
+    checks->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    checks->verticalHeader()->hide();
+    checks->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    lists->addTab(checks, tr("Check"));
     layout->addWidget(lists, 1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -312,6 +323,15 @@ void MainWindow::pipeRoute() {
         }
         expansion->resizeRowsToContents();
         lists->setTabVisible(3, !grown.checks.empty());
+        // Slope, vents and drains (clashes with the model are checked when it is laid).
+        const auto warnings = piping::routeWarnings(route);
+        checks->setRowCount(static_cast<int>(warnings.size()));
+        for (std::size_t i = 0; i < warnings.size(); ++i) {
+            auto* item = new QTableWidgetItem(QString::fromStdString(warnings[i]));
+            item->setForeground(QColor(0xc0, 0x39, 0x2b));
+            checks->setItem(static_cast<int>(i), 0, item);
+        }
+        lists->setTabVisible(4, !warnings.empty());
     };
 
     const auto fillSizes = [&](QComboBox* box, const std::string& chosen) {
@@ -477,6 +497,25 @@ void MainWindow::pipeRoute() {
         table->insertRow(row);
         setPointRow(table, row, next, false);
         table->setCurrentCell(row, 0);
+        update();
+    });
+    connect(slopeButton, &QPushButton::clicked, &dialog, [&] {
+        const int index = runs->currentIndex();
+        if (index < 0 || index >= static_cast<int>(panes.size())) return;
+        const piping::PipeRoute route = current();
+        std::map<std::string, std::string> spec;
+        for (const auto& field : piping::routeFields(route.spec)) spec[field.id] = field.value;
+        const double slope = spec["slope"] == "none" ? 0.0 : std::atof(spec["slope"].c_str()) / 100.0;
+        if (!(slope > 0.0)) {
+            statusBar()->showMessage(tr("Choose a slope in the pipe class first."), 5000);
+            return;
+        }
+        const piping::PipeRun sloped = piping::slopedRun(route.runs[static_cast<std::size_t>(index)], slope);
+        QTableWidget* table = panes[static_cast<std::size_t>(index)].points;
+        const QSignalBlocker block(table);
+        for (int row = 0; row < table->rowCount() && row < static_cast<int>(sloped.points.size()); ++row) {
+            table->setItem(row, 1, new QTableWidgetItem(QString::number(std::round(sloped.points[static_cast<std::size_t>(row)][1] * 10.0) / 10.0, 'g', 10)));
+        }
         update();
     });
     connect(removePoint, &QPushButton::clicked, &dialog, [&] {
@@ -654,6 +693,30 @@ void MainWindow::pipeRoute() {
     m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(made->components, made->mates, made->properties,
                                                                                   "Pipe route " + route.name));
     refreshAll(true);
+    // What the new route runs into: its own components against everything else.
+    {
+        const std::string prefix = route.name + ": ";
+        const auto ours = [&](ctrl3d::core::ComponentId id) {
+            const ctrl3d::core::Component* c = m_document.findComponent(id);
+            return c != nullptr && c->name.rfind(prefix, 0) == 0;
+        };
+        std::vector<ctrl3d::geom::CollisionPair> clashes;
+        for (const auto& pair : collisionsAt(m_document.components(), true)) {
+            if (ours(pair.a) != ours(pair.b)) clashes.push_back(pair);
+        }
+        if (!clashes.empty()) {
+            showCollisions(clashes);
+            QStringList names;
+            for (const auto& pair : clashes) {
+                const auto* other = m_document.findComponent(ours(pair.a) ? pair.b : pair.a);
+                const auto* mine = m_document.findComponent(ours(pair.a) ? pair.a : pair.b);
+                if (other != nullptr && mine != nullptr && names.size() < 12) {
+                    names << QStringLiteral("%1 – %2").arg(QString::fromStdString(mine->name), QString::fromStdString(other->name));
+                }
+            }
+            QMessageBox::warning(this, tr("Pipe Route"), tr("The route runs into other components (shown red):\n%1").arg(names.join(QLatin1Char('\n'))));
+        }
+    }
     if (drawing) {
         // The isometric beside the assembly ("Plant - Route1 isometric"), opened in its own tab.
         const QString base = m_filePath.isEmpty() ? QStringLiteral("Assembly") : QFileInfo(m_filePath).completeBaseName();

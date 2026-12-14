@@ -1923,5 +1923,13 @@
  "None (no expansion check)": "Nincs (hőtágulás ellenőrzés nélkül)",
  "Operating temperature": "Üzemi hőmérséklet",
  "Spring rate": "Rugómerevség",
- "Thermal Expansion": "Hőtágulás"
+ "Thermal Expansion": "Hőtágulás",
+ "Add (thredolet and plug)": "Hozzáadás (thredolet és dugó)",
+ "Apply Slope": "Lejtés alkalmazása",
+ "Check": "Ellenőrzés",
+ "Choose a slope in the pipe class first.": "Előbb válassz lejtést a csőosztályban.",
+ "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Az ág vízszintes szakaszai az osztály lejtésével lejtenek az ág irányában (az utánuk lévő pontok velük süllyednek). A rajta lévő leágazásokat újra kell választani.",
+ "Slope": "Lejtés",
+ "The route runs into other components (shown red):\n%1": "A nyomvonal más alkatrészekbe ütközik (pirossal):\n%1",
+ "Vents and drains": "Légtelenítés és ürítés"
 }

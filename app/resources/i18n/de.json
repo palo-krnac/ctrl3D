@@ -1923,5 +1923,13 @@
  "None (no expansion check)": "Keine (ohne Dehnungsprüfung)",
  "Operating temperature": "Betriebstemperatur",
  "Spring rate": "Federrate",
- "Thermal Expansion": "Wärmedehnung"
+ "Thermal Expansion": "Wärmedehnung",
+ "Add (thredolet and plug)": "Hinzufügen (Thredolet und Stopfen)",
+ "Apply Slope": "Gefälle anwenden",
+ "Check": "Prüfung",
+ "Choose a slope in the pipe class first.": "Wähle zuerst ein Gefälle in der Rohrklasse.",
+ "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Die waagrechten Abschnitte dieses Strangs fallen um das Gefälle der Klasse in Strangrichtung (die Punkte danach sinken mit). Abzweige daran müssen dann neu gewählt werden.",
+ "Slope": "Gefälle",
+ "The route runs into other components (shown red):\n%1": "Die Trasse stößt an andere Komponenten (rot):\n%1",
+ "Vents and drains": "Entlüftung und Entleerung"
 }

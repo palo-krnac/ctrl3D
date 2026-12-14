@@ -111,6 +111,20 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     choose(system, "butt-weld");
     // Supports laid along the route by the longest span.
     const auto addSupports = [&](std::vector<PipingField>& fields) {
+        // The fall of the level straights (for draining) and vents and drains at high and low points.
+        PipingField slope;
+        slope.id = "slope";
+        slope.label = "Slope";
+        slope.options = {"none", "0.2", "0.5", "1", "2"};
+        choose(slope, "none");
+        fields.push_back(slope);
+        PipingField vents;
+        vents.id = "ventsDrains";
+        vents.label = "Vents and drains";
+        vents.options = {"none", "add"};
+        if (system.value != "butt-weld") vents.options = {"none"};
+        choose(vents, "none");
+        fields.push_back(vents);
         // The operating temperature, for the expansion between the fixed points.
         PipingField temperature;
         temperature.id = "temperature";
@@ -829,6 +843,66 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
             if (!on) plan.problems.push_back(label + ": the field weld at point " + std::to_string(k + 1) + " is not on a straight");
         }
 
+        // Vents on top at the high points, drains below at the low ones: a thredolet and its plug.
+        if (spec["ventsDrains"] == "add") {
+            PipeRoute one;
+            one.runs = {run};
+            for (const RouteHighLow& hl : routeHighLows(one)) {
+                // On a level straight of the stretch, or the level one beside the vertex.
+                int straight = -1;
+                for (int k = hl.from; k < hl.to && straight < 0; ++k) {
+                    if (std::fabs(line[static_cast<std::size_t>(k)].direction[1]) < 0.05) straight = k;
+                }
+                if (straight < 0 && hl.from == hl.to) {
+                    for (const int k : {hl.from - 1, hl.from}) {
+                        if (k >= 0 && k < static_cast<int>(line.size()) && std::fabs(line[static_cast<std::size_t>(k)].direction[1]) < 0.05 &&
+                            straight < 0) {
+                            straight = k;
+                        }
+                    }
+                }
+                if (straight < 0) {
+                    plan.problems.push_back(label + ": no level pipe at the " + (hl.high ? "high" : "low") + " point " + std::to_string(hl.from + 1) +
+                                            " for a " + (hl.high ? "vent" : "drain"));
+                    continue;
+                }
+                Straight& st = line[static_cast<std::size_t>(straight)];
+                // Near the vertex (past its elbow), or in the middle of a level stretch.
+                double along = st.length / 2.0;
+                if (hl.from == hl.to) {
+                    along = straight == hl.from ? st.head.reach + 0.5 * s->pipe.outside + 60.0 : st.length - st.tail.reach - 0.5 * s->pipe.outside - 60.0;
+                }
+                const Vec3 up{0, hl.high ? 1.0 : -1.0, 0};
+                const PipingChoice olet = {{"type", "thredolet"}, {"standard", fitting->pipe}, {"size", s->size},
+                                           {"branch", metric ? "DN15" : "NPS 1/2"}};
+                const auto ports = pipingPorts(PipingKind::Olet, olet);
+                const PipingChoice full = completeChoice(PipingKind::Olet, olet);
+                if (ports.empty() || full.at("size") != s->size || full.at("branch") != olet.at("branch")) {
+                    plan.problems.push_back(label + ": no " + std::string(hl.high ? "vent" : "drain") + " outlet on " + s->size);
+                    continue;
+                }
+                const Vec3 foot = add(st.from, st.direction, along);
+                RoutePiece piece;
+                piece.kind = PipingKind::Olet;
+                piece.choice = full;
+                piece.name = pipingDesignation(PipingKind::Olet, olet);
+                piece.placement = placed(foot, unit(cross(up, st.direction)), up);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+                addWeld(foot, up, 21.3, static_cast<int>(r));
+                st.holes.push_back({along, up, 12.0});
+                const PipingChoice plug = {{"standard", "en10242"}, {"type", "plug"}, {"size", "1/2"}};
+                RoutePiece cap;
+                cap.kind = PipingKind::ThreadedFitting;
+                cap.choice = completeChoice(PipingKind::ThreadedFitting, plug);
+                cap.name = pipingDesignation(PipingKind::ThreadedFitting, plug);
+                const Vec3 mouth = add(foot, up, ports[0].point[1]);
+                cap.placement = placed(mouth, squareTo(up), up);
+                cap.run = static_cast<int>(r);
+                plan.pieces.push_back(cap);
+            }
+        }
+
         // What holds it at its points: an expansion joint in the straight, an anchor or a guide under it.
         for (std::size_t k = 0; k < run.points.size(); ++k) {
             const std::string fixing = run.fixingAt(k);
@@ -1436,6 +1510,74 @@ RoutePlan planRoute(const PipeRoute& route) {
     RoutePlan plan = planRouteParts(route);
     addInsulation(route, plan);
     return plan;
+}
+
+std::vector<RouteHighLow> routeHighLows(const PipeRoute& route) {
+    std::vector<RouteHighLow> out;
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        std::vector<Vec3> points;
+        for (const auto& p : route.runs[r].points) {
+            if (points.empty() || norm(sub(p, points.back())) > 1.0) points.push_back(p);
+        }
+        for (std::size_t i = 1; i + 1 < points.size();) {
+            const Vec3 a = unit(sub(points[i], points[i - 1])), b = unit(sub(points[i + 1], points[i]));
+            if (dot(a, b) > std::cos(0.25 * kPi / 180.0)) points.erase(points.begin() + static_cast<long>(i));
+            else ++i;
+        }
+        const std::size_t n = points.size();
+        for (std::size_t i = 1; i + 1 < n;) {
+            // The stretch at one height from i.
+            std::size_t j = i;
+            while (j + 1 < n && std::fabs(points[j + 1][1] - points[i][1]) < 1.0) ++j;
+            if (j + 1 >= n) break;  // reaches the run's end
+            const double before = points[i - 1][1], after = points[j + 1][1], here = points[i][1];
+            if (before < here - 1.0 && after < here - 1.0) out.push_back({static_cast<int>(r), true, static_cast<int>(i), static_cast<int>(j)});
+            if (before > here + 1.0 && after > here + 1.0) out.push_back({static_cast<int>(r), false, static_cast<int>(i), static_cast<int>(j)});
+            i = j + 1;
+        }
+    }
+    return out;
+}
+
+PipeRun slopedRun(const PipeRun& run, double slope) {
+    PipeRun out = run;
+    double drop = 0.0;
+    for (std::size_t i = 1; i < run.points.size(); ++i) {
+        const Vec3 d = sub(run.points[i], run.points[i - 1]);
+        const double level = std::hypot(d[0], d[2]);
+        if (level >= 1.0 && std::fabs(d[1]) <= level) drop += std::max(0.0, slope * level + d[1]);  // what it lacks of falling
+        out.points[i][1] = run.points[i][1] - drop;
+    }
+    return out;
+}
+
+std::vector<std::string> routeWarnings(const PipeRoute& route) {
+    std::vector<std::string> out;
+    std::map<std::string, std::string> spec;
+    for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+    const double slope = spec["slope"] == "none" || spec["slope"].empty() ? 0.0 : std::atof(spec["slope"].c_str()) / 100.0;
+    for (std::size_t r = 0; r < route.runs.size() && slope > 0.0; ++r) {
+        const auto& p = route.runs[r].points;
+        for (std::size_t i = 0; i + 1 < p.size(); ++i) {
+            const Vec3 d = sub(p[i + 1], p[i]);
+            const double level = std::hypot(d[0], d[2]);
+            if (level < 1.0 || std::fabs(d[1]) > level) continue;  // vertical (steeper than 45°) needs none
+            const double fall = std::fabs(d[1]) / level;
+            if (fall + 1e-9 < slope) {
+                char buffer[256];
+                std::snprintf(buffer, sizeof buffer, "run %zu: straight %zu-%zu falls %.2f %%, less than %.1f %% (%.0f mm short)", r + 1, i + 1, i + 2,
+                              fall * 100.0, slope * 100.0, (slope - fall) * level);
+                out.push_back(buffer);
+            }
+        }
+    }
+    if (spec["ventsDrains"] != "add") {
+        for (const RouteHighLow& hl : routeHighLows(route)) {
+            out.push_back("run " + std::to_string(hl.run + 1) + ": a " + (hl.high ? "high" : "low") + " point at point " + std::to_string(hl.from + 1) +
+                          (hl.to != hl.from ? "-" + std::to_string(hl.to + 1) : std::string()) + " needs a " + (hl.high ? "vent" : "drain"));
+        }
+    }
+    return out;
 }
 
 std::vector<RouteBillLine> routeBill(const RoutePlan& plan) {
