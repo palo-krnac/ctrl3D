@@ -1883,5 +1883,14 @@
  "C Bend (°)": "C gięcie (°)",
  "Step": "Krok",
  "Welded elbows": "Kolana spawane",
- "Y Feed (mm)": "Y posuw (mm)"
+ "Y Feed (mm)": "Y posuw (mm)",
+ "Branch outlet (olet)": "Króciec odgałęźny (olet)",
+ "Branches": "Odgałęzienia",
+ "Run pipe": "Rura główna",
+ "Set in (stub-in)": "Wstawiana (stub-in)",
+ "Sockolet (socket weld, 3000)": "Sockolet (kielichowy, 3000)",
+ "Tees": "Trójniki",
+ "Thredolet (threaded, 3000)": "Thredolet (gwintowany, 3000)",
+ "Weldolet (butt weld)": "Weldolet (doczołowy)",
+ "Weldolets on the run pipe": "Weldolety na rurze głównej"
 }

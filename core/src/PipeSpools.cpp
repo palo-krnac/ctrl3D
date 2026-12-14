@@ -21,7 +21,7 @@ double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
 bool welded(PipingKind kind) {
     return kind == PipingKind::Pipe || kind == PipingKind::BentPipe || kind == PipingKind::Elbow || kind == PipingKind::Tee || kind == PipingKind::Reducer ||
            kind == PipingKind::Cap || kind == PipingKind::StubEnd || kind == PipingKind::Flange || kind == PipingKind::PlasticFitting ||
-           kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting;
+           kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::Olet;
 }
 
 // The ends of a piece in the assembly.
@@ -30,6 +30,8 @@ std::vector<Vec3> endsOf(const RoutePiece& piece) {
     if (piece.kind == PipingKind::Pipe) {
         ends = {piece.placement.apply({0, 0, 0}), piece.placement.apply({0, piece.length, 0})};
     } else {
+        // An olet is welded on where it stands (its origin, on the run pipe's axis).
+        if (piece.kind == PipingKind::Olet) ends.push_back(piece.placement.apply({0, 0, 0}));
         // A socket's end: where the pipe sits in it, its bottom.
         for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) {
             ends.push_back(piece.placement.apply({port.point[0] - port.direction[0] * port.socket, port.point[1] - port.direction[1] * port.socket,
@@ -55,6 +57,13 @@ std::vector<std::size_t> joinedBy(const RoutePlan& plan, const RouteWeld& weld) 
         if (!welded(piece.kind)) continue;
         const std::vector<Vec3> ends = endsOf(piece);
         bool at = std::any_of(ends.begin(), ends.end(), [&](const Vec3& e) { return norm(sub(e, weld.point)) < 1.0; });
+        // A branch set on or into a pipe: the weld lies on it, not at its ends.
+        if (!at && piece.kind == PipingKind::Pipe && ends.size() == 2) {
+            const auto ports = pipingPorts(piece.kind, piece.choice);
+            const double outside = ports.empty() ? 0.0 : ports.front().outside;
+            const double along = dot(sub(weld.point, ends[0]), sub(ends[1], ends[0])) / std::max(dot(sub(ends[1], ends[0]), sub(ends[1], ends[0])), 1e-9);
+            at = along > 0.0 && along < 1.0 && toSegment(weld.point, ends.front(), ends.back()) < outside / 2.0 + 0.5;
+        }
         if (!at && piece.kind == PipingKind::Flange && ends.size() >= 2) at = toSegment(weld.point, ends.front(), ends.back()) < 1.0;
         if (at) pieces.push_back(i);
     }

@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Branches without a tee: weldolets (MSS SP-97) or set-in (stub-in) branches on the run pipe, which stays whole with the branch's hole cut in it; weldolet, sockolet and thredolet in the Piping library (Potrubia 16).
 - Bent pipes: a route can bend its pipe (radius 3 D or 5 D) instead of welding elbows; one bent pipe runs on to the next fitting, cut to its developed length, with the bender's Y-B-C table in the route dialog and on the spool drawings; the bent pipe also in the Piping library (Potrubia 15).
 - Pipe routes in socket systems: PE 100 electrofusion, PVC-U solvent cement, threaded steel tube (EN 10255 with EN 10242 fittings) and copper press (EN 1057 with EN 1254-7): pipes cut to the sockets' bottoms, 90° and 45° elbows, tees (a smaller branch through a short pipe and a reducer), reducers, caps, couplers at field joints and unions; their joints in the weld list (EF, SC, TH, PR) and clamps at the material's span (Potrubia 14).
 - Plastic, threaded and press fittings in the Piping library: PE 100 electrofusion and PVC-U solvent cement socket fittings (elbows, tees, couplers, reducers, caps), EN 10242 malleable iron threaded fittings (A1, B1, M2, M2 R-L, N8, T9, T1, U1) and EN 1254-7 copper press fittings, typical makers' sizes (Potrubia 13).
