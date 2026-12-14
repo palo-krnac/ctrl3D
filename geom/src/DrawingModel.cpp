@@ -707,6 +707,145 @@ void writeCached(const std::string& file, const ProjectedView& view) {
     std::error_code ignored;
     std::filesystem::rename(part, target, ignored);
 }
+
+// A section or broken-out cut as bytes and back: its projection, the faces the cut makes, where
+// its line steps, how deep each cut went and the cut faces alone.
+constexpr std::uint32_t kCutMagic = 0x53443343;  // "C3DS"
+constexpr std::uint32_t kCutVersion = 1;
+
+void putText(std::string& out, const std::string& text) {
+    put(out, static_cast<std::uint64_t>(text.size()));
+    out += text;
+}
+bool takeText(const std::string& in, std::size_t& at, std::string& text) {
+    std::uint64_t size = 0;
+    if (!take(in, at, size) || size > in.size() - at) {
+        return false;
+    }
+    text.assign(in, at, static_cast<std::size_t>(size));
+    at += static_cast<std::size_t>(size);
+    return true;
+}
+void putNumbers(std::string& out, const std::vector<double>& numbers) {
+    put(out, static_cast<std::uint64_t>(numbers.size()));
+    if (!numbers.empty()) {
+        putBytes(out, numbers.data(), numbers.size() * sizeof(double));
+    }
+}
+bool takeNumbers(const std::string& in, std::size_t& at, std::vector<double>& numbers) {
+    std::uint64_t size = 0;
+    if (!take(in, at, size) || size * sizeof(double) > in.size() - at) {
+        return false;
+    }
+    numbers.resize(static_cast<std::size_t>(size));
+    if (size > 0) {
+        std::memcpy(numbers.data(), in.data() + at, static_cast<std::size_t>(size) * sizeof(double));
+        at += static_cast<std::size_t>(size) * sizeof(double);
+    }
+    return true;
+}
+
+template <typename CutT>
+std::string cutBytes(const CutT& cut) {
+    std::string out;
+    put(out, kCutMagic);
+    put(out, kCutVersion);
+    putText(out, projectionBytes(cut.view));
+    putText(out, projectionBytes(cut.profile));
+    put(out, static_cast<std::uint64_t>(cut.faces.size()));
+    for (const auto& face : cut.faces) {
+        put(out, static_cast<std::uint64_t>(face.size()));
+        for (const auto& loop : face) {
+            put(out, static_cast<std::uint64_t>(loop.size()));
+            if (!loop.empty()) {
+                putBytes(out, loop.data(), loop.size() * sizeof(loop[0]));
+            }
+        }
+    }
+    putNumbers(out, cut.steps);
+    putNumbers(out, cut.levels);
+    return out;
+}
+
+template <typename CutT>
+std::optional<CutT> cutFrom(const std::string& in) {
+    std::size_t at = 0;
+    std::uint32_t magic = 0, version = 0;
+    std::string view, profile;
+    if (!take(in, at, magic) || !take(in, at, version) || magic != kCutMagic || version != kCutVersion ||
+        !takeText(in, at, view) || !takeText(in, at, profile)) {
+        return std::nullopt;
+    }
+    CutT cut;
+    auto seen = projectionFrom(view);
+    auto alone = projectionFrom(profile);
+    if (!seen || !alone) {
+        return std::nullopt;
+    }
+    cut.view = std::move(*seen);
+    cut.profile = std::move(*alone);
+    std::uint64_t faces = 0;
+    if (!take(in, at, faces) || faces > in.size()) {
+        return std::nullopt;
+    }
+    cut.faces.resize(static_cast<std::size_t>(faces));
+    for (auto& face : cut.faces) {
+        std::uint64_t loops = 0;
+        if (!take(in, at, loops) || loops > in.size()) {
+            return std::nullopt;
+        }
+        face.resize(static_cast<std::size_t>(loops));
+        for (auto& loop : face) {
+            std::uint64_t points = 0;
+            if (!take(in, at, points) || points * sizeof(std::array<double, 2>) > in.size() - at) {
+                return std::nullopt;
+            }
+            loop.resize(static_cast<std::size_t>(points));
+            if (points > 0) {
+                std::memcpy(loop.data(), in.data() + at, loop.size() * sizeof(loop[0]));
+                at += loop.size() * sizeof(loop[0]);
+            }
+        }
+    }
+    if (!takeNumbers(in, at, cut.steps) || !takeNumbers(in, at, cut.levels)) {
+        return std::nullopt;
+    }
+    return cut;
+}
+
+std::optional<std::string> readBytes(const std::string& file) {
+    if (file.empty()) {
+        return std::nullopt;
+    }
+    const std::filesystem::path path(std::u8string(file.begin(), file.end()));
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    std::ostringstream all;
+    all << in.rdbuf();
+    in.close();
+    std::error_code ignored;
+    std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), ignored);
+    return all.str();
+}
+void writeBytes(const std::string& file, const std::string& bytes) {
+    if (file.empty()) {
+        return;
+    }
+    const std::filesystem::path target(std::u8string(file.begin(), file.end()));
+    std::filesystem::path part = target;
+    part += ".part";
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!out) {
+            return;
+        }
+    }
+    std::error_code ignored;
+    std::filesystem::rename(part, target, ignored);
+}
 }  // namespace
 
 void DrawingBuilder::prefetchProjections(const core::Drawing& drawing, std::size_t sheetIndex) {
@@ -4153,6 +4292,14 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
     }
     auto at = m_cuts.find(key);
     if (at == m_cuts.end()) {
+        // Kept on disk from an earlier run while the model is as it was.
+        const std::string file = cacheFile(found, "cut|" + key, 0.0);
+        if (const auto bytes = readBytes(file)) {
+            if (auto kept = cutFrom<Cut>(*bytes)) {
+                ++m_fromCache;
+                return &m_cuts.emplace(key, std::move(*kept)).first->second;
+            }
+        }
         Cut made;
         const double extent = std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
@@ -4254,6 +4401,7 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
                 }
             }
         }
+        writeBytes(file, cutBytes(made));
         at = m_cuts.emplace(key, std::move(made)).first;
     }
     return &at->second;
@@ -4274,6 +4422,13 @@ const DrawingBuilder::Cut* DrawingBuilder::brokenOutOf(const std::string& source
     }
     auto at = m_cuts.find(key);
     if (at == m_cuts.end()) {
+        const std::string file = cacheFile(found, "cut|" + key, 0.0);
+        if (const auto bytes = readBytes(file)) {
+            if (auto kept = cutFrom<Cut>(*bytes)) {
+                ++m_fromCache;
+                return &m_cuts.emplace(key, std::move(*kept)).first->second;
+            }
+        }
         Cut made;
         const double extent = std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
@@ -4341,6 +4496,7 @@ const DrawingBuilder::Cut* DrawingBuilder::brokenOutOf(const std::string& source
         std::erase_if(made.view.edges, [](const ProjectedEdge& edge) {
             return edge.thin && edge.kind != ProjectedEdge::Kind::Visible;
         });
+        writeBytes(file, cutBytes(made));
         at = m_cuts.emplace(key, std::move(made)).first;
     }
     return &at->second;
