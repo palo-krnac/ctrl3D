@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <sstream>
 
 #include "ctrl3d/core/Material.h"
@@ -224,7 +225,10 @@ std::string npsName(const std::string& nps) { return "NPS " + nps; }
 // --- kinds and standards --------------------------------------------------------------------
 
 const std::vector<PipingKindEntry>& pipingKinds() {
-    static const std::vector<PipingKindEntry> kinds = {{PipingKind::Pipe, "pipe", "Pipe"}};
+    static const std::vector<PipingKindEntry> kinds = {
+        {PipingKind::Pipe, "pipe", "Pipe"},       {PipingKind::Elbow, "elbow", "Elbow"},
+        {PipingKind::Tee, "tee", "Tee"},          {PipingKind::Reducer, "reducer", "Reducer"},
+        {PipingKind::Cap, "cap", "Cap"},          {PipingKind::StubEnd, "stub_end", "Stub end"}};
     return kinds;
 }
 
@@ -665,11 +669,811 @@ std::string valueOf(const std::vector<PipingField>& fields, const std::string& i
 
 }  // namespace
 
-std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
+// --- butt-welding fittings -----------------------------------------------------------------
+
+const std::vector<FittingStandard>& fittingStandards() {
+    static const std::vector<FittingStandard> standards = {
+        {"en10253-2", "EN 10253-2 - steel (EN 10220 sizes)", "EN 10253-2", "en10220"},
+        {"asme-b16.9", "ASME B16.9 - steel (B36.10M schedules)", "ASME B16.9", "asme-b36.10"},
+        {"en10253-4", "EN 10253-4 - stainless (EN ISO 1127 sizes)", "EN 10253-4", "iso1127"},
+        {"mss-sp43", "MSS SP-43 / ASME B16.9 - stainless (5S, 10S, 40S, 80S)", "MSS SP-43", "asme-b36.19"},
+    };
+    return standards;
+}
+
+namespace {
+
+const FittingStandard* findFittingStandard(const std::string& id) {
+    for (const FittingStandard& standard : fittingStandards()) {
+        if (id == standard.id) {
+            return &standard;
+        }
+    }
+    return nullptr;
+}
+
+// ASME B16.9 (and MSS SP-43 to NPS 24), mm.
+const std::vector<ButtWeldSizes>& buttWeldTable() {
+    static const std::vector<ButtWeldSizes> rows = {
+        // nps     LR90  LR45 SR90  3D90  3D45  teeC teeM cap  stubL stubS lap  R
+        {"1/2", 38, 16, 0, 0, 0, 25, 25, 25, 76, 51, 35, 3},
+        {"3/4", 38, 19, 0, 57, 24, 29, 29, 25, 76, 51, 43, 3},
+        {"1", 38, 22, 25, 76, 31, 38, 38, 38, 102, 51, 51, 3},
+        {"1-1/4", 48, 25, 32, 95, 39, 48, 48, 38, 102, 51, 64, 5},
+        {"1-1/2", 57, 29, 38, 114, 47, 57, 57, 38, 102, 51, 73, 6},
+        {"2", 76, 35, 51, 152, 63, 64, 64, 38, 152, 64, 92, 8},
+        {"2-1/2", 95, 44, 64, 190, 79, 76, 76, 38, 152, 64, 105, 8},
+        {"3", 114, 51, 76, 229, 95, 86, 86, 51, 152, 64, 127, 10},
+        {"3-1/2", 133, 57, 89, 267, 111, 95, 95, 64, 152, 76, 140, 10},
+        {"4", 152, 64, 102, 305, 127, 105, 105, 64, 152, 76, 157, 11},
+        {"5", 190, 79, 127, 381, 157, 124, 124, 76, 203, 76, 186, 11},
+        {"6", 229, 95, 152, 457, 189, 143, 143, 89, 203, 89, 216, 13},
+        {"8", 305, 127, 203, 610, 252, 178, 178, 102, 203, 102, 270, 13},
+        {"10", 381, 159, 254, 762, 316, 216, 216, 127, 254, 127, 324, 13},
+        {"12", 457, 190, 305, 914, 378, 254, 254, 152, 254, 152, 381, 13},
+        {"14", 533, 222, 356, 1067, 441, 279, 279, 165, 305, 152, 413, 13},
+        {"16", 610, 254, 406, 1219, 505, 305, 305, 178, 305, 152, 470, 13},
+        {"18", 686, 286, 457, 1372, 568, 343, 343, 203, 305, 152, 533, 13},
+        {"20", 762, 318, 508, 1524, 632, 381, 381, 229, 305, 152, 584, 13},
+        {"22", 838, 343, 559, 1676, 694, 419, 419, 254, 305, 152, 641, 13},
+        {"24", 914, 381, 610, 1829, 757, 432, 432, 267, 305, 152, 692, 13},
+        {"26", 991, 406, 0, 1981, 821, 495, 495, 267, 0, 0, 0, 0},
+        {"28", 1067, 438, 0, 2134, 883, 521, 521, 267, 0, 0, 0, 0},
+        {"30", 1143, 470, 0, 2286, 946, 559, 559, 267, 0, 0, 0, 0},
+        {"32", 1219, 502, 0, 2438, 1010, 597, 597, 267, 0, 0, 0, 0},
+        {"34", 1295, 533, 0, 2591, 1073, 635, 635, 267, 0, 0, 0, 0},
+        {"36", 1372, 565, 0, 2743, 1135, 673, 673, 267, 0, 0, 0, 0},
+        {"40", 1524, 632, 0, 3048, 1264, 749, 749, 305, 0, 0, 0, 0},
+        {"42", 1600, 660, 0, 3200, 1326, 762, 711, 305, 0, 0, 0, 0},
+        {"48", 1829, 759, 0, 3658, 1516, 889, 838, 343, 0, 0, 0, 0},
+    };
+    return rows;
+}
+
+// ASME B16.9 reducing outlet tees: run, outlet, C, M.
+struct TeeRow {
+    const char* run;
+    const char* branch;
+    double c, m;
+};
+const std::vector<TeeRow>& teeTable() {
+    static const std::vector<TeeRow> rows = {
+        {"3/4", "1/2", 29, 29}, {"1", "1/2", 38, 38}, {"1", "3/4", 38, 38}, {"1-1/4", "1/2", 48, 48},
+        {"1-1/4", "3/4", 48, 48}, {"1-1/4", "1", 48, 48}, {"1-1/2", "1/2", 57, 57}, {"1-1/2", "3/4", 57, 57},
+        {"1-1/2", "1", 57, 57}, {"1-1/2", "1-1/4", 57, 57}, {"2", "3/4", 64, 44}, {"2", "1", 64, 51},
+        {"2", "1-1/4", 64, 57}, {"2", "1-1/2", 64, 60}, {"2-1/2", "1", 76, 57}, {"2-1/2", "1-1/4", 76, 64},
+        {"2-1/2", "1-1/2", 76, 67}, {"2-1/2", "2", 76, 70}, {"3", "1-1/4", 86, 70}, {"3", "1-1/2", 86, 73},
+        {"3", "2", 86, 76}, {"3", "2-1/2", 86, 83}, {"3-1/2", "1-1/2", 95, 79}, {"3-1/2", "2", 95, 83},
+        {"3-1/2", "2-1/2", 95, 89}, {"3-1/2", "3", 95, 92}, {"4", "1-1/2", 105, 86}, {"4", "2", 105, 89},
+        {"4", "2-1/2", 105, 95}, {"4", "3", 105, 98}, {"4", "3-1/2", 105, 102}, {"5", "2", 124, 105},
+        {"5", "2-1/2", 124, 108}, {"5", "3", 124, 111}, {"5", "3-1/2", 124, 114}, {"5", "4", 124, 117},
+        {"6", "2-1/2", 143, 121}, {"6", "3", 143, 124}, {"6", "3-1/2", 143, 127}, {"6", "4", 143, 130},
+        {"6", "5", 143, 137}, {"8", "3-1/2", 178, 152}, {"8", "4", 178, 156}, {"8", "5", 178, 162},
+        {"8", "6", 178, 168}, {"10", "4", 216, 184}, {"10", "5", 216, 191}, {"10", "6", 216, 194},
+        {"10", "8", 216, 203}, {"12", "5", 254, 216}, {"12", "6", 254, 219}, {"12", "8", 254, 229},
+        {"12", "10", 254, 241}, {"14", "6", 279, 238}, {"14", "8", 279, 248}, {"14", "10", 279, 257},
+        {"14", "12", 279, 270}, {"16", "6", 305, 264}, {"16", "8", 305, 273}, {"16", "10", 305, 283},
+        {"16", "12", 305, 295}, {"16", "14", 305, 305}, {"18", "8", 343, 298}, {"18", "10", 343, 308},
+        {"18", "12", 343, 321}, {"18", "14", 343, 330}, {"18", "16", 343, 330}, {"20", "8", 381, 324},
+        {"20", "10", 381, 333}, {"20", "12", 381, 346}, {"20", "14", 381, 356}, {"20", "16", 381, 356},
+        {"20", "18", 381, 368}, {"22", "10", 419, 359}, {"22", "12", 419, 371}, {"22", "14", 419, 381},
+        {"22", "16", 419, 381}, {"22", "18", 419, 394}, {"22", "20", 419, 406}, {"24", "10", 432, 384},
+        {"24", "12", 432, 397}, {"24", "14", 432, 406}, {"24", "16", 432, 406}, {"24", "18", 432, 419},
+        {"24", "20", 432, 432}, {"24", "22", 432, 432}, {"26", "12", 495, 422}, {"26", "14", 495, 432},
+        {"26", "16", 495, 432}, {"26", "18", 495, 444}, {"26", "20", 495, 457}, {"26", "22", 495, 470},
+        {"26", "24", 495, 483}, {"28", "12", 521, 448}, {"28", "14", 521, 457}, {"28", "16", 521, 457},
+        {"28", "18", 521, 470}, {"28", "20", 521, 483}, {"28", "22", 521, 495}, {"28", "24", 521, 508},
+        {"28", "26", 521, 521}, {"30", "10", 559, 460}, {"30", "12", 559, 473}, {"30", "14", 559, 483},
+        {"30", "16", 559, 483}, {"30", "18", 559, 495}, {"30", "20", 559, 508}, {"30", "22", 559, 521},
+        {"30", "24", 559, 533}, {"30", "26", 559, 546}, {"30", "28", 559, 546}, {"32", "14", 597, 508},
+        {"32", "16", 597, 508}, {"32", "18", 597, 521}, {"32", "20", 597, 533}, {"32", "22", 597, 546},
+        {"32", "24", 597, 559}, {"32", "26", 597, 572}, {"32", "28", 597, 572}, {"32", "30", 597, 584},
+        {"34", "16", 635, 533}, {"34", "18", 635, 546}, {"34", "20", 635, 559}, {"34", "22", 635, 572},
+        {"34", "24", 635, 584}, {"34", "26", 635, 597}, {"34", "28", 635, 597}, {"34", "30", 635, 610},
+        {"34", "32", 635, 622}, {"36", "16", 673, 559}, {"36", "18", 673, 572}, {"36", "20", 673, 584},
+        {"36", "22", 673, 597}, {"36", "24", 673, 610}, {"36", "26", 673, 622}, {"36", "28", 673, 622},
+        {"36", "30", 673, 635}, {"36", "32", 673, 648}, {"36", "34", 673, 660}, {"40", "18", 749, 622},
+        {"40", "20", 749, 635}, {"40", "22", 749, 648}, {"40", "24", 749, 660}, {"40", "26", 749, 673},
+        {"40", "28", 749, 673}, {"40", "30", 749, 698}, {"40", "32", 749, 711}, {"40", "34", 749, 724},
+        {"40", "36", 749, 737}, {"42", "16", 762, 635}, {"42", "18", 762, 648}, {"42", "20", 762, 660},
+        {"42", "22", 762, 660}, {"42", "24", 762, 660}, {"42", "26", 762, 698}, {"42", "28", 762, 698},
+        {"42", "30", 762, 711}, {"42", "32", 762, 711}, {"42", "34", 762, 711}, {"42", "36", 762, 711},
+        {"42", "40", 762, 711}, {"48", "22", 889, 737}, {"48", "24", 889, 737}, {"48", "26", 889, 762},
+        {"48", "28", 889, 762}, {"48", "30", 889, 762}, {"48", "32", 889, 787}, {"48", "34", 889, 787},
+        {"48", "36", 889, 787}, {"48", "40", 889, 813}, {"48", "42", 889, 813},
+    };
+    return rows;
+}
+
+// ASME B16.9 concentric and eccentric reducers: large end, small end, H.
+struct ReducerRow {
+    const char* large;
+    const char* small;
+    double h;
+};
+const std::vector<ReducerRow>& reducerTable() {
+    static const std::vector<ReducerRow> rows = {
+        {"3/4", "1/2", 38}, {"1", "1/2", 51}, {"1", "3/4", 51}, {"1-1/4", "1/2", 51}, {"1-1/4", "3/4", 51},
+        {"1-1/4", "1", 51}, {"1-1/2", "1/2", 64}, {"1-1/2", "3/4", 64}, {"1-1/2", "1", 64}, {"1-1/2", "1-1/4", 64},
+        {"2", "3/4", 76}, {"2", "1", 76}, {"2", "1-1/4", 76}, {"2", "1-1/2", 76}, {"2-1/2", "1", 89},
+        {"2-1/2", "1-1/4", 89}, {"2-1/2", "1-1/2", 89}, {"2-1/2", "2", 89}, {"3", "1-1/4", 89}, {"3", "1-1/2", 89},
+        {"3", "2", 89}, {"3", "2-1/2", 89}, {"3-1/2", "1-1/4", 102}, {"3-1/2", "1-1/2", 102}, {"3-1/2", "2", 102},
+        {"3-1/2", "2-1/2", 102}, {"3-1/2", "3", 102}, {"4", "1-1/2", 102}, {"4", "2", 102}, {"4", "2-1/2", 102},
+        {"4", "3", 102}, {"4", "3-1/2", 102}, {"5", "2", 127}, {"5", "2-1/2", 127}, {"5", "3", 127},
+        {"5", "3-1/2", 127}, {"5", "4", 127}, {"6", "2-1/2", 140}, {"6", "3", 140}, {"6", "3-1/2", 140},
+        {"6", "4", 140}, {"6", "5", 140}, {"8", "3-1/2", 152}, {"8", "4", 152}, {"8", "5", 152}, {"8", "6", 152},
+        {"10", "4", 178}, {"10", "5", 178}, {"10", "6", 178}, {"10", "8", 178}, {"12", "5", 203}, {"12", "6", 203},
+        {"12", "8", 203}, {"12", "10", 203}, {"14", "6", 330}, {"14", "8", 330}, {"14", "10", 330}, {"14", "12", 330},
+        {"16", "8", 356}, {"16", "10", 356}, {"16", "12", 356}, {"16", "14", 356}, {"18", "10", 381},
+        {"18", "12", 381}, {"18", "14", 381}, {"18", "16", 381}, {"20", "12", 508}, {"20", "14", 508},
+        {"20", "16", 508}, {"20", "18", 508}, {"22", "14", 508}, {"22", "16", 508}, {"22", "18", 508},
+        {"22", "20", 508}, {"24", "16", 508}, {"24", "18", 508}, {"24", "20", 508}, {"24", "22", 508},
+        {"26", "18", 610}, {"26", "20", 610}, {"26", "22", 610}, {"26", "24", 610}, {"28", "18", 610},
+        {"28", "20", 610}, {"28", "24", 610}, {"28", "26", 610}, {"30", "20", 610}, {"30", "24", 610},
+        {"30", "26", 610}, {"30", "28", 610}, {"32", "24", 610}, {"32", "26", 610}, {"32", "28", 610},
+        {"32", "30", 610}, {"34", "24", 610}, {"34", "26", 610}, {"34", "30", 610}, {"34", "32", 610},
+        {"36", "24", 610}, {"36", "26", 610}, {"36", "30", 610}, {"36", "32", 610}, {"36", "34", 610},
+        {"40", "30", 610}, {"40", "32", 610}, {"40", "34", 610}, {"40", "36", 610},
+    };
+    return rows;
+}
+
+double npsInches(const std::string& nps) {
+    // "1-1/2" = 1.5, "3/4" = 0.75, "2" = 2.
+    double whole = 0.0, num = 0.0, den = 1.0;
+    const std::size_t dash = nps.find('-');
+    std::string fraction = nps;
+    if (dash != std::string::npos) {
+        whole = std::atof(nps.substr(0, dash).c_str());
+        fraction = nps.substr(dash + 1);
+    }
+    const std::size_t slash = fraction.find('/');
+    if (slash == std::string::npos) {
+        return whole + std::atof(fraction.c_str());
+    }
+    num = std::atof(fraction.substr(0, slash).c_str());
+    den = std::atof(fraction.substr(slash + 1).c_str());
+    return whole + (den > 0.0 ? num / den : 0.0);
+}
+
+}  // namespace
+
+const ButtWeldSizes* buttWeldSizes(const std::string& nps) {
+    for (const ButtWeldSizes& row : buttWeldTable()) {
+        if (nps == row.nps) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+std::optional<std::array<double, 2>> reducingTee(const std::string& run, const std::string& branch) {
+    if (run == branch) {
+        if (const ButtWeldSizes* row = buttWeldSizes(run)) {
+            return std::array<double, 2>{row->teeRun, row->teeOutlet};
+        }
+        return std::nullopt;
+    }
+    for (const TeeRow& row : teeTable()) {
+        if (run == row.run && branch == row.branch) {
+            return std::array<double, 2>{row.c, row.m};
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<double> reducerLength(const std::string& large, const std::string& small) {
+    for (const ReducerRow& row : reducerTable()) {
+        if (large == row.large && small == row.small) {
+            return row.h;
+        }
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// --- building blocks of the parts ---
+
+using Vec3 = std::array<double, 3>;
+Vec3 add(const Vec3& a, const Vec3& b, double k = 1.0) { return {a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]}; }
+Vec3 cross(const Vec3& a, const Vec3& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+// Any unit vector square to a unit 'axis'.
+Vec3 squareTo(const Vec3& axis) {
+    const Vec3 helper = std::fabs(axis[2]) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+    Vec3 x = cross(helper, axis);
+    const double l = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+    return {x[0] / l, x[1] / l, x[2] / l};
+}
+// A plane through 'origin' facing 'normal' (unit).
+SketchFrame frameAt(const Vec3& origin, const Vec3& normal) {
+    SketchFrame frame;
+    frame.origin = origin;
+    frame.normal = normal;
+    frame.x = squareTo(normal);
+    frame.y = cross(normal, frame.x);
+    return frame;
+}
+// A plane through 'origin' that holds 'axis' (its y) and 'radial' (its x).
+SketchFrame frameAlong(const Vec3& origin, const Vec3& axis, const Vec3& radial) {
+    SketchFrame frame;
+    frame.origin = origin;
+    frame.x = radial;
+    frame.y = axis;
+    frame.normal = cross(radial, axis);
+    return frame;
+}
+
+FeatureId sketchOn(Document& part, const SketchFrame& frame, Sketch sketch) {
+    sketch.frame = frame;
+    Feature feature;
+    feature.type = FeatureType::Sketch;
+    feature.sketch = std::move(sketch);
+    return part.addFeature(std::move(feature));
+}
+Sketch discs(const std::vector<std::pair<Point2, double>>& circles) {
+    Sketch sketch;
+    for (const auto& [centre, radius] : circles) {
+        sketch.circles.push_back({centre, radius});
+    }
+    return sketch;
+}
+void extrudeOn(Document& part, const SketchFrame& frame, Sketch sketch, double depth, bool cut = false) {
+    const FeatureId id = sketchOn(part, frame, std::move(sketch));
+    Feature feature;
+    feature.type = cut ? FeatureType::Cut : FeatureType::Extrude;
+    feature.sketches = {id};
+    feature.params = {{"depth", depth}};
+    part.addFeature(std::move(feature));
+}
+// Turns a closed outline drawn on 'frame' about the line through 'through' along 'direction'
+// (sketch coordinates) by 'angle' degrees.
+void revolveOn(Document& part, const SketchFrame& frame, Sketch sketch, Point2 through, Point2 direction, double angle,
+               bool cut = false) {
+    const FeatureId id = sketchOn(part, frame, std::move(sketch));
+    Feature feature;
+    feature.type = FeatureType::Revolve;
+    feature.sketches = {id};
+    feature.params = {{"angle", angle}, {"axisX", through.x}, {"axisY", through.y}, {"axisDirX", direction.x},
+                      {"axisDirY", direction.y}};
+    if (cut) {
+        feature.params["cut"] = 1.0;
+    }
+    part.addFeature(std::move(feature));
+}
+Sketch outline(const std::vector<Point2>& points) {
+    Sketch sketch;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const Point2& a = points[i];
+        const Point2& b = points[(i + 1) % points.size()];
+        if (std::hypot(b.x - a.x, b.y - a.y) > 1e-9) {
+            sketch.lines.push_back({a, b});
+        }
+    }
+    return sketch;
+}
+
+// Prepares a welding end: what its bevel takes away, turned about the end's axis. 'axis' points
+// from the end into the part.
+void bevelEnd(Document& part, const Vec3& centre, const Vec3& axis, double outside, double wall, EndKind kind) {
+    const EndProfile profile = endProfile(kind, outside, wall);
+    if (profile.points.size() < 3 || kind == EndKind::Threaded) {
+        return;  // square
+    }
+    // From where the bevel starts on the end's face, along the bevel and past the outside, back over
+    // the end.
+    std::vector<Point2> cut;
+    std::size_t start = 0;
+    while (start + 1 < profile.points.size() && profile.points[start + 1].y <= 1e-9) {
+        ++start;
+    }
+    const double ro = outside / 2.0;
+    for (std::size_t i = start; i < profile.points.size(); ++i) {
+        cut.push_back(profile.points[i]);
+    }
+    const Point2 last = cut.back();
+    const Point2 before = cut[cut.size() - 2];
+    const double slope = (last.y - before.y) / std::max(1e-9, last.x - before.x);
+    const double past = std::max(1.0, wall * 0.2);
+    cut.push_back({ro + past, last.y + slope * past});
+    cut.push_back({ro + past, -past});
+    cut.push_back({cut.front().x, -past});
+    revolveOn(part, frameAlong(centre, axis, squareTo(axis)), outline(cut), {0.0, 0.0}, {0.0, 1.0}, 360.0, true);
+}
+
+// The material and the properties of a fitting.
+void finish(Document& part, const std::string& material, std::map<std::string, std::string> properties) {
+    Appearance look;
+    look.material = material;
+    part.setAppearance(look);
+    part.setProperties(std::move(properties));
+}
+
+
+double wallNamed(const std::string& standard, const std::string& size, const std::string& name) {
+    for (const PipeWall& w : pipeWalls(standard, size)) {
+        if (w.name == name) return w.thickness;
+    }
+    return 0.0;
+}
+
+// The wall of another size of the same line: the same schedule, else that size's usual wall.
+std::pair<std::string, double> matchingWall(const std::string& standard, const std::string& size, const std::string& name) {
+    const auto walls = pipeWalls(standard, size);
+    // Metric walls are numbers: the other size takes its own usual wall.
+    const bool scheduled = std::any_of(name.begin(), name.end(), [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; });
+    if (!scheduled) {
+        if (walls.empty()) return {"", 0.0};
+        return {walls.front().name, walls.front().thickness};
+    }
+    for (const PipeWall& w : walls) {
+        if (w.name == name) return {w.name, w.thickness};
+    }
+    // A schedule named in a combined name ("Sch 40 / STD").
+    const std::string head = name.substr(0, name.find(" /"));
+    for (const PipeWall& w : walls) {
+        if (w.name.find(head) != std::string::npos) return {w.name, w.thickness};
+    }
+    if (walls.empty()) return {"", 0.0};
+    return {walls.front().name, walls.front().thickness};
+}
+
+const std::vector<std::string>& angleOptions() {
+    static const std::vector<std::string> angles = {"90", "45", "180", "60", "30", "15"};
+    return angles;
+}
+const std::vector<std::string>& radiusOptions() {
+    static const std::vector<std::string> radii = {"lr", "sr", "3d", "5d"};
+    return radii;
+}
+
+std::string nameOfSize(const FittingStandard& standard, const PipeSize& size, const std::string& wallName, double wall) {
+    if (std::string(standard.pipe).rfind("asme", 0) == 0) {
+        return size.name + " " + wallName.substr(0, wallName.find(" /"));
+    }
+    return number(size.outside) + " x " + number(wall);
+}
+
+bool metric(const FittingStandard& standard) { return std::string(standard.pipe).rfind("asme", 0) != 0; }
+
+}  // namespace
+
+std::string pipingOptionName(const std::string& field, const std::string& value) {
+    if (field == "standard") {
+        if (const PipeStandard* standard = findPipeStandard(value)) return standard->name;
+        if (const FittingStandard* standard = findFittingStandard(value)) return standard->name;
+    }
+    if (field == "end1" || field == "end2" || field == "ends") {
+        if (const auto end = endFrom(value)) return endName(*end);
+    }
+    if (field == "radius") {
+        if (value == "lr") return "Long radius 1.5D (LR, EN 10253 type 3D)";
+        if (value == "sr") return "Short radius 1D (SR, EN 10253 type 2D)";
+        if (value == "3d") return "3D (R = 3 x NPS)";
+        if (value == "5d") return "5D (R = 5 x NPS)";
+    }
+    if (field == "angle") return value + "°";
+    if (field == "type") {
+        if (value == "concentric") return "Concentric";
+        if (value == "eccentric") return "Eccentric";
+    }
+    if (field == "pattern") {
+        if (value == "long") return "Long (ASME B16.9)";
+        if (value == "short") return "Short (MSS SP-43)";
+    }
+    return value;
+}
+
+namespace {
+
+void pick(PipingField& field, const PipingChoice& chosen, const std::string& fallback = {}) {
+    const auto given = chosen.find(field.id);
+    const auto offered = [&](const std::string& value) {
+        return field.number || std::find(field.options.begin(), field.options.end(), value) != field.options.end();
+    };
+    if (given != chosen.end() && offered(given->second)) {
+        field.value = given->second;
+    } else if (!fallback.empty() && offered(fallback)) {
+        field.value = fallback;
+    } else {
+        field.value = field.options.empty() ? fallback : field.options.front();
+    }
+}
+
+// The sizes of a fitting standard: those of its pipes that B16.9 makes.
+std::vector<PipeSize> fittingSizes(const FittingStandard& standard) {
+    std::vector<PipeSize> out;
+    for (const PipeSize& size : pipeSizes(standard.pipe)) {
+        if (!size.nps.empty() && buttWeldSizes(size.nps) != nullptr) {
+            out.push_back(size);
+        }
+    }
+    return out;
+}
+
+std::vector<PipingField> fittingFields(PipingKind kind, const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard");
+    for (const FittingStandard& each : fittingStandards()) standard.options.push_back(each.id);
+    pick(standard, chosen, "en10253-2");
+    fields.push_back(standard);
+    const FittingStandard& fs = *findFittingStandard(standard.value);
+    const std::vector<PipeSize> sizes = fittingSizes(fs);
+
+    PipingField size = choiceField("size", "Size");
+    for (const PipeSize& each : sizes) {
+        const ButtWeldSizes* row = buttWeldSizes(each.nps);
+        bool made = true;
+        if (kind == PipingKind::StubEnd) {
+            made = row->stubLong > 0.0;
+        } else if (kind == PipingKind::Reducer) {
+            made = std::any_of(sizes.begin(), sizes.end(),
+                               [&](const PipeSize& small) { return reducerLength(each.nps, small.nps).has_value(); });
+        }
+        if (made) size.options.push_back(each.name);
+    }
+    pick(size, chosen, metric(fs) ? "DN100" : "NPS 4");
+    fields.push_back(size);
+    const PipeSize chosenSize = *findPipeSize(fs.pipe, size.value);
+
+    if (kind == PipingKind::Tee || kind == PipingKind::Reducer) {
+        PipingField other = kind == PipingKind::Tee ? choiceField("branch", "Branch") : choiceField("small", "Small end");
+        for (const PipeSize& each : sizes) {
+            const bool made = kind == PipingKind::Tee ? reducingTee(chosenSize.nps, each.nps).has_value()
+                                                      : reducerLength(chosenSize.nps, each.nps).has_value();
+            if (made) other.options.push_back(each.name);
+        }
+        // Largest first: an equal tee, the next size down for a reducer.
+        std::reverse(other.options.begin(), other.options.end());
+        pick(other, chosen);
+        fields.push_back(other);
+    }
+
+    PipingField wall = choiceField("wall", "Wall");
+    for (const PipeWall& each : pipeWalls(fs.pipe, size.value)) wall.options.push_back(each.name);
+    pick(wall, chosen);
+    fields.push_back(wall);
+
+    const ButtWeldSizes* row = buttWeldSizes(chosenSize.nps);
+    if (kind == PipingKind::Elbow) {
+        PipingField angle = choiceField("angle", "Angle", angleOptions());
+        pick(angle, chosen, "90");
+        fields.push_back(angle);
+        PipingField radius = choiceField("radius", "Radius");
+        for (const std::string& id : radiusOptions()) {
+            if ((id == "sr" && row->shortRadius90 <= 0.0) || (id == "3d" && row->threeD90 <= 0.0)) {
+                continue;
+            }
+            radius.options.push_back(id);
+        }
+        pick(radius, chosen, "lr");
+        fields.push_back(radius);
+    } else if (kind == PipingKind::Reducer) {
+        PipingField type = choiceField("type", "Type", {"concentric", "eccentric"});
+        pick(type, chosen);
+        fields.push_back(type);
+    } else if (kind == PipingKind::StubEnd) {
+        PipingField pattern = choiceField("pattern", "Pattern", {"long", "short"});
+        pick(pattern, chosen);
+        fields.push_back(pattern);
+    }
+    const EndKind usual = metric(fs) ? EndKind::BevelIso : EndKind::BevelAsme;
+    PipingField ends = choiceField("ends", "Ends",
+                                   {endId(usual), endId(EndKind::Plain),
+                                    endId(usual == EndKind::BevelIso ? EndKind::BevelAsme : EndKind::BevelIso), endId(EndKind::JBevel)});
+    pick(ends, chosen);
+    fields.push_back(ends);
+    return fields;
+}
+
+// What a fitting's fields resolve to.
+struct Resolved {
+    const FittingStandard* standard = nullptr;
+    PipeSize size, other;
+    std::string wallName, otherWallName;
+    double wall = 0.0, otherWall = 0.0;
+    const ButtWeldSizes* row = nullptr;
+    EndKind end = EndKind::Plain;
+    PipingChoice values;
+};
+
+std::optional<Resolved> resolve(PipingKind kind, const PipingChoice& chosen, std::string* error) {
+    Resolved out;
+    for (const PipingField& field : fittingFields(kind, chosen)) out.values[field.id] = field.value;
+    out.standard = findFittingStandard(out.values["standard"]);
+    const auto size = out.standard ? findPipeSize(out.standard->pipe, out.values["size"]) : std::nullopt;
+    if (!size) {
+        refuse(error, "no such standard or size");
+        return std::nullopt;
+    }
+    out.size = *size;
+    out.row = buttWeldSizes(size->nps);
+    out.wallName = out.values["wall"];
+    out.wall = wallNamed(out.standard->pipe, size->name, out.wallName);
+    if (!(out.wall > 0.0) || out.wall * 2.0 >= size->outside) {
+        refuse(error, "no such wall");
+        return std::nullopt;
+    }
+    const std::string otherId = kind == PipingKind::Tee ? "branch" : "small";
+    if (out.values.count(otherId) != 0) {
+        const auto other = findPipeSize(out.standard->pipe, out.values[otherId]);
+        if (!other) {
+            refuse(error, "no such " + otherId + " size");
+            return std::nullopt;
+        }
+        out.other = *other;
+        const auto [name, wall] = matchingWall(out.standard->pipe, other->name, out.wallName);
+        out.otherWallName = name;
+        out.otherWall = wall;
+    }
+    out.end = endFrom(out.values["ends"]).value_or(EndKind::Plain);
+    return out;
+}
+
+constexpr double kDeg = kPi / 180.0;
+
+// An elbow's bend radius and the straight run at each end (a 45° long radius elbow of B16.9 is a
+// little longer than its arc).
+std::pair<double, double> elbowRadius(const Resolved& r, double angle, const std::string& radius) {
+    const double inches = npsInches(r.size.nps);
+    const bool en = metric(*r.standard);
+    double bend = 0.0, table45 = 0.0;
+    if (radius == "lr") {
+        bend = en ? (inches < 1.0 ? 38.1 : 1.5 * inches * 25.4) : r.row->longRadius90;
+        table45 = r.row->longRadius45;
+    } else if (radius == "sr") {
+        bend = en ? inches * 25.4 : r.row->shortRadius90;
+    } else if (radius == "3d") {
+        bend = en ? 3.0 * inches * 25.4 : r.row->threeD90;
+        table45 = r.row->threeD45;
+    } else {
+        bend = 5.0 * inches * 25.4;
+    }
+    double straight = 0.0;
+    if (std::fabs(angle - 45.0) < 1e-9 && table45 > 0.0) {
+        straight = std::max(0.0, table45 - bend * std::tan(22.5 * kDeg));
+    }
+    return {bend, straight};
+}
+
+std::map<std::string, std::string> fittingProperties(const Resolved& r, const std::string& name) {
+    std::map<std::string, std::string> properties;
+    properties["Description"] = name;
+    properties["Standard"] = r.standard->short_;
+    properties["Size"] = r.size.name;
+    properties["Outside diameter"] = number(r.size.outside);
+    properties["Wall"] = number(r.wall);
+    properties["Ends"] = endName(r.end);
+    return properties;
+}
+
+const char* materialOf(const Resolved& r) {
+    const PipeStandard* pipe = findPipeStandard(r.standard->pipe);
+    return pipe != nullptr ? pipe->material : "steel";
+}
+
+std::string fittingName(PipingKind kind, const Resolved& r) {
+    const std::string sizes = nameOfSize(*r.standard, r.size, r.wallName, r.wall);
+    const std::string by = std::string(" ") + r.standard->short_ + " - ";
     switch (kind) {
-        case PipingKind::Pipe: return pipeFields(chosen);
+        case PipingKind::Elbow: {
+            const std::string radius = r.values.at("radius");
+            const std::string kindName = radius == "lr" ? "LR" : radius == "sr" ? "SR" : radius == "3d" ? "3D" : "5D";
+            return "Elbow " + r.values.at("angle") + "° " + kindName + by + sizes;
+        }
+        case PipingKind::Tee:
+            if (r.other.name == r.size.name) return "Tee" + by + sizes;
+            return "Tee reducing" + by + sizes + " / " + nameOfSize(*r.standard, r.other, r.otherWallName, r.otherWall);
+        case PipingKind::Reducer:
+            return std::string("Reducer ") + r.values.at("type") + by + sizes + " / " +
+                   nameOfSize(*r.standard, r.other, r.otherWallName, r.otherWall);
+        case PipingKind::Cap: return "Cap" + by + sizes;
+        case PipingKind::StubEnd: return std::string("Stub end ") + r.values.at("pattern") + by + sizes;
+        case PipingKind::Pipe: break;
     }
     return {};
+}
+
+// --- the fittings themselves ---
+
+std::optional<Document> makeElbow(const Resolved& r, std::string* error) {
+    const double angle = std::atof(r.values.at("angle").c_str());
+    const auto [bend, straight] = elbowRadius(r, angle, r.values.at("radius"));
+    const double ro = r.size.outside / 2.0, ri = ro - r.wall;
+    if (!(bend > ro)) {
+        refuse(error, "the bend is tighter than the pipe");
+        return std::nullopt;
+    }
+    Document part(DocumentType::Part, fittingName(PipingKind::Elbow, r));
+    const Sketch ring = discs({{{0.0, 0.0}, ro}, {{0.0, 0.0}, ri}});
+    // In along +Y from the origin, a straight run, then the bend towards +X about an axis along Z.
+    if (straight > 1e-6) {
+        extrudeOn(part, frameAt({0, 0, 0}, {0, 1, 0}), ring, straight);
+    }
+    SketchFrame start;
+    start.origin = {0.0, straight, 0.0};
+    start.x = {1, 0, 0};
+    start.y = {0, 0, -1};
+    start.normal = {0, 1, 0};
+    revolveOn(part, start, ring, {bend, 0.0}, {0.0, 1.0}, angle);
+    const double a = angle * kDeg;
+    const Vec3 bendEnd{bend - bend * std::cos(a), straight + bend * std::sin(a), 0.0};
+    const Vec3 tangent{std::sin(a), std::cos(a), 0.0};
+    if (straight > 1e-6) {
+        extrudeOn(part, frameAt(bendEnd, tangent), ring, straight);
+    }
+    const Vec3 end = add(bendEnd, tangent, straight);
+    bevelEnd(part, {0, 0, 0}, {0, 1, 0}, r.size.outside, r.wall, r.end);
+    bevelEnd(part, end, {-tangent[0], -tangent[1], -tangent[2]}, r.size.outside, r.wall, r.end);
+    auto properties = fittingProperties(r, part.name());
+    properties["Bend radius"] = number(bend);
+    properties["Angle"] = r.values.at("angle");
+    finish(part, materialOf(r), properties);
+    return part;
+}
+
+std::optional<Document> makeTee(const Resolved& r, std::string* error) {
+    const auto cm = reducingTee(r.size.nps, r.other.nps);
+    if (!cm) {
+        refuse(error, "no such tee");
+        return std::nullopt;
+    }
+    const double c = (*cm)[0], m = (*cm)[1];
+    const double ro = r.size.outside / 2.0, ri = ro - r.wall;
+    const double bo = r.other.outside / 2.0, bi = bo - r.otherWall;
+    Document part(DocumentType::Part, fittingName(PipingKind::Tee, r));
+    // The run along Y from -C to C, the branch along +X to M.
+    extrudeOn(part, frameAt({0, -c, 0}, {0, 1, 0}), discs({{{0, 0}, ro}}), 2.0 * c);
+    extrudeOn(part, frameAt({0, 0, 0}, {1, 0, 0}), discs({{{0, 0}, bo}}), m);
+    // A cut goes into the body, against its sketch's normal: the bores from the far ends.
+    extrudeOn(part, frameAt({0, c, 0}, {0, 1, 0}), discs({{{0, 0}, ri}}), 2.0 * c, true);
+    extrudeOn(part, frameAt({m, 0, 0}, {1, 0, 0}), discs({{{0, 0}, bi}}), m, true);
+    bevelEnd(part, {0, -c, 0}, {0, 1, 0}, r.size.outside, r.wall, r.end);
+    bevelEnd(part, {0, c, 0}, {0, -1, 0}, r.size.outside, r.wall, r.end);
+    bevelEnd(part, {m, 0, 0}, {-1, 0, 0}, r.other.outside, r.otherWall, r.end);
+    auto properties = fittingProperties(r, part.name());
+    properties["Branch"] = r.other.name;
+    properties["Run centre to end C"] = number(c);
+    properties["Branch centre to end M"] = number(m);
+    finish(part, materialOf(r), properties);
+    return part;
+}
+
+// A circle on a level of the Y axis (sketch x along X, y against Z), its centre 'x' along X.
+std::pair<SketchFrame, Sketch> levelDisc(double y, double x, double radius) {
+    SketchFrame frame;
+    frame.origin = {0, y, 0};
+    frame.x = {1, 0, 0};
+    frame.y = {0, 0, -1};
+    frame.normal = {0, 1, 0};
+    return {frame, discs({{{x, 0}, radius}})};
+}
+
+std::optional<Document> makeReducer(const Resolved& r, std::string* error) {
+    const auto length = reducerLength(r.size.nps, r.other.nps);
+    if (!length) {
+        refuse(error, "no such reducer");
+        return std::nullopt;
+    }
+    const double h = *length, s = h * 0.15;
+    const double ro1 = r.size.outside / 2.0, ri1 = ro1 - r.wall;
+    const double ro2 = r.other.outside / 2.0, ri2 = ro2 - r.otherWall;
+    Document part(DocumentType::Part, fittingName(PipingKind::Reducer, r));
+    const bool eccentric = r.values.at("type") == "eccentric";
+    double shift = 0.0;  // where the small end's axis stands along X: an eccentric one is flat along -X
+    if (!eccentric) {
+        Sketch half = outline({{ri1, 0}, {ro1, 0}, {ro1, s}, {ro2, h - s}, {ro2, h}, {ri2, h}, {ri2, h - s}, {ri1, s}});
+        revolveOn(part, SketchFrame{}, half, {0, 0}, {0, 1}, 360.0);
+    } else {
+        shift = -(ro1 - ro2);
+        const auto loftBetween = [&](double r1, double r2, bool cut) {
+            const auto first = levelDisc(s, 0.0, r1);
+            const auto second = levelDisc(h - s, shift, r2);
+            const FeatureId a = sketchOn(part, first.first, first.second);
+            const FeatureId b = sketchOn(part, second.first, second.second);
+            Feature loft;
+            loft.type = FeatureType::Loft;
+            loft.sketches = {a, b};
+            loft.params = {{"ruled", 1.0}};
+            if (cut) loft.params["cut"] = 1.0;
+            part.addFeature(std::move(loft));
+        };
+        const auto big = levelDisc(0.0, 0.0, ro1);
+        extrudeOn(part, big.first, big.second, s);
+        loftBetween(ro1, ro2, false);
+        const auto small = levelDisc(h - s, shift, ro2);
+        extrudeOn(part, small.first, small.second, s);
+        // A cut goes into the body, against its sketch's normal (+Y): each bore from its upper end.
+        const auto bigBore = levelDisc(s, 0.0, ri1);
+        extrudeOn(part, bigBore.first, bigBore.second, s + 0.01, true);
+        loftBetween(ri1, ri2, true);
+        const auto smallBore = levelDisc(h + 0.01, shift, ri2);
+        extrudeOn(part, smallBore.first, smallBore.second, s + 0.02, true);
+    }
+    bevelEnd(part, {0, 0, 0}, {0, 1, 0}, r.size.outside, r.wall, r.end);
+    bevelEnd(part, {shift, h, 0}, {0, -1, 0}, r.other.outside, r.otherWall, r.end);
+    auto properties = fittingProperties(r, part.name());
+    properties["Small end"] = r.other.name;
+    properties["Length H"] = number(h);
+    finish(part, materialOf(r), properties);
+    return part;
+}
+
+std::optional<Document> makeCap(const Resolved& r, std::string* error) {
+    const double e = r.row->cap;
+    const double d = r.size.outside, ro = d / 2.0, ri = ro - r.wall, t = r.wall;
+    // A dished end close to a 2:1 ellipse: crown 0.9 D, knuckle 0.17 D (torispherical).
+    const double crown = 0.9 * d, knuckle = 0.17 * d, a = ro - knuckle;
+    const double rise = std::sqrt((crown - knuckle) * (crown - knuckle) - a * a);
+    const double depth = crown - rise;
+    const double y0 = e - depth;  // where the straight part ends
+    if (y0 < 0.0 || t >= knuckle) {
+        refuse(error, "the cap's wall is too thick for its size");
+        return std::nullopt;
+    }
+    const double yc = y0 - rise;  // the crown's centre on the axis
+    // Where the knuckle meets the crown: on the line from the crown's centre through the knuckle's.
+    const double ux = a / (crown - knuckle), uy = rise / (crown - knuckle);
+    const Point2 meetOut{a + knuckle * ux, y0 + knuckle * uy};
+    const Point2 meetIn{a + (knuckle - t) * ux, y0 + (knuckle - t) * uy};
+    Sketch half;
+    half.lines.push_back({{ri, 0}, {ro, 0}});
+    half.lines.push_back({{ro, 0}, {ro, y0}});
+    half.arcs.push_back({{a, y0}, {ro, y0}, meetOut});
+    half.arcs.push_back({{0, yc}, meetOut, {0, e}});
+    half.lines.push_back({{0, e}, {0, e - t}});
+    half.arcs.push_back({{0, yc}, meetIn, {0, e - t}});
+    half.arcs.push_back({{a, y0}, {ri, y0}, meetIn});
+    half.lines.push_back({{ri, y0}, {ri, 0}});
+    Document part(DocumentType::Part, fittingName(PipingKind::Cap, r));
+    revolveOn(part, SketchFrame{}, half, {0, 0}, {0, 1}, 360.0);
+    bevelEnd(part, {0, 0, 0}, {0, 1, 0}, r.size.outside, r.wall, r.end);
+    auto properties = fittingProperties(r, part.name());
+    properties["Length E"] = number(e);
+    finish(part, materialOf(r), properties);
+    return part;
+}
+
+std::optional<Document> makeStubEnd(const Resolved& r, std::string* error) {
+    const bool longPattern = r.values.at("pattern") == "long";
+    const double f = longPattern ? r.row->stubLong : r.row->stubShort;
+    const double g = r.row->lap, fillet = r.row->lapRadius;
+    const double ro = r.size.outside / 2.0, ri = ro - r.wall, t = r.wall;
+    if (!(f > t + 2.0) || !(g / 2.0 > ro)) {
+        refuse(error, "no such stub end");
+        return std::nullopt;
+    }
+    // The barrel from the welding end up, the lap at the top, its face at y = F; a fillet under the lap.
+    const double rad = std::min(fillet, std::max(0.0, f - t - 1.0));
+    Sketch half;
+    half.lines.push_back({{ri, 0}, {ro, 0}});
+    half.lines.push_back({{ro, 0}, {ro, f - t - rad}});
+    if (rad > 1e-6) {
+        half.arcs.push_back({{ro + rad, f - t - rad}, {ro + rad, f - t}, {ro, f - t - rad}});
+    }
+    half.lines.push_back({{ro + rad, f - t}, {g / 2.0, f - t}});
+    half.lines.push_back({{g / 2.0, f - t}, {g / 2.0, f}});
+    half.lines.push_back({{g / 2.0, f}, {ri, f}});
+    half.lines.push_back({{ri, f}, {ri, 0}});
+    Document part(DocumentType::Part, fittingName(PipingKind::StubEnd, r));
+    revolveOn(part, SketchFrame{}, half, {0, 0}, {0, 1}, 360.0);
+    bevelEnd(part, {0, 0, 0}, {0, 1, 0}, r.size.outside, r.wall, r.end);
+    auto properties = fittingProperties(r, part.name());
+    properties["Length F"] = number(f);
+    properties["Lap diameter G"] = number(g);
+    finish(part, materialOf(r), properties);
+    return part;
+}
+
+}  // namespace
+
+std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
+    if (kind == PipingKind::Pipe) {
+        return pipeFields(chosen);
+    }
+    return fittingFields(kind, chosen);
 }
 
 PipingChoice completeChoice(PipingKind kind, const PipingChoice& chosen) {
@@ -704,6 +1508,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
                 name += number(size->outside) + " x " + number(wall);
             }
             return name + " - " + number(std::atof(valueOf(fields, "length").c_str()));
+        }
+        default: {
+            const auto resolved = resolve(kind, chosen, nullptr);
+            return resolved ? fittingName(kind, *resolved) : std::string();
         }
     }
     return {};
@@ -820,11 +1628,83 @@ std::optional<Document> makePipe(const PipingChoice& chosen, std::string* error)
 }  // namespace
 
 std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, std::string* error) {
+    if (kind == PipingKind::Pipe) {
+        return makePipe(chosen, error);
+    }
+    const auto resolved = resolve(kind, chosen, error);
+    if (!resolved) {
+        return std::nullopt;
+    }
     switch (kind) {
-        case PipingKind::Pipe: return makePipe(chosen, error);
+        case PipingKind::Elbow: return makeElbow(*resolved, error);
+        case PipingKind::Tee: return makeTee(*resolved, error);
+        case PipingKind::Reducer: return makeReducer(*resolved, error);
+        case PipingKind::Cap: return makeCap(*resolved, error);
+        case PipingKind::StubEnd: return makeStubEnd(*resolved, error);
+        case PipingKind::Pipe: break;
     }
     refuse(error, "no such kind");
     return std::nullopt;
+}
+
+std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    if (kind == PipingKind::Pipe) {
+        const std::vector<PipingField> fields = pipeFields(chosen);
+        const std::string standard = valueOf(fields, "standard");
+        const auto size = findPipeSize(standard, valueOf(fields, "size"));
+        if (!size) return ports;
+        double wall = 0.0;
+        for (const PipeWall& w : pipeWalls(standard, size->name)) {
+            if (w.name == valueOf(fields, "wall")) wall = w.thickness;
+        }
+        const double length = std::atof(valueOf(fields, "length").c_str());
+        ports.push_back({{0, 0, 0}, {0, -1, 0}, size->outside, wall, size->name});
+        ports.push_back({{0, length, 0}, {0, 1, 0}, size->outside, wall, size->name});
+        return ports;
+    }
+    const auto r = resolve(kind, chosen, nullptr);
+    if (!r) return ports;
+    const PipingPort first{{0, 0, 0}, {0, -1, 0}, r->size.outside, r->wall, r->size.name};
+    switch (kind) {
+        case PipingKind::Elbow: {
+            const double angle = std::atof(r->values.at("angle").c_str());
+            const auto [bend, straight] = elbowRadius(*r, angle, r->values.at("radius"));
+            const double a = angle * kDeg;
+            const Vec3 tangent{std::sin(a), std::cos(a), 0.0};
+            const Vec3 end = add({bend - bend * std::cos(a), straight + bend * std::sin(a), 0.0}, tangent, straight);
+            ports.push_back(first);
+            ports.push_back({end, tangent, r->size.outside, r->wall, r->size.name});
+            break;
+        }
+        case PipingKind::Tee: {
+            const auto cm = reducingTee(r->size.nps, r->other.nps);
+            if (!cm) break;
+            ports.push_back({{0, -(*cm)[0], 0}, {0, -1, 0}, r->size.outside, r->wall, r->size.name});
+            ports.push_back({{0, (*cm)[0], 0}, {0, 1, 0}, r->size.outside, r->wall, r->size.name});
+            ports.push_back({{(*cm)[1], 0, 0}, {1, 0, 0}, r->other.outside, r->otherWall, r->other.name});
+            break;
+        }
+        case PipingKind::Reducer: {
+            const auto h = reducerLength(r->size.nps, r->other.nps);
+            if (!h) break;
+            const double shift = r->values.at("type") == "eccentric" ? -(r->size.outside - r->other.outside) / 2.0 : 0.0;
+            ports.push_back(first);
+            ports.push_back({{shift, *h, 0}, {0, 1, 0}, r->other.outside, r->otherWall, r->other.name});
+            break;
+        }
+        case PipingKind::Cap:
+            ports.push_back(first);
+            break;
+        case PipingKind::StubEnd: {
+            ports.push_back(first);
+            const double f = r->values.at("pattern") == "long" ? r->row->stubLong : r->row->stubShort;
+            ports.push_back({{0, f, 0}, {0, 1, 0}, r->row->lap, r->wall, r->size.name});  // the lap's face
+            break;
+        }
+        case PipingKind::Pipe: break;
+    }
+    return ports;
 }
 
 }  // namespace ctrl3d::core::piping
