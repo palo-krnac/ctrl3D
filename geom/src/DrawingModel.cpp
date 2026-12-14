@@ -2350,8 +2350,12 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
         drawAnnotations(picture, sheet, projections);
     }
 
-    // The title block (ISO 7200): 180 mm wide in the lower right corner of the frame.
-    {
+    // The title block (ISO 7200): 180 mm wide in the lower right corner of the frame - unless a
+    // DXF laid on the sheet stands in for it (a company's own).
+    const bool titleReplaced = std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [](const core::Annotation& a) {
+        return a.kind == core::AnnotationKind::Underlay && a.framed;
+    });
+    if (!titleReplaced) {
         const auto& defaults = titleBlockCaptions();
 
         std::map<std::string, std::string> fields = sheet.titleBlock.fields;

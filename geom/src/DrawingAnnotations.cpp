@@ -139,6 +139,18 @@ public:
         push(std::move(item));
     }
 
+    // An open line through the points.
+    void polyline(std::vector<Vec> points) {
+        if (points.size() < 2) {
+            return;
+        }
+        Item item;
+        item.kind = Item::Kind::Polyline;
+        item.pen = Pen::Thin;
+        item.points = std::move(points);
+        push(std::move(item));
+    }
+
     // A small filled disc: the end of a leader on a part.
     void dot(Vec centre, double radius) {
         Item item;
@@ -274,13 +286,16 @@ private:
             item.pen = *m_pen;
         }
         item.layer = !m_annotation.layer.empty()                           ? m_annotation.layer
+                     : !m_ownLayer.empty()                                 ? m_ownLayer
                      : m_annotation.kind == core::AnnotationKind::CentreLine ? "CENTER"
                      : m_annotation.kind == core::AnnotationKind::WeldBead ? "WELDS"
                      : m_annotation.kind == core::AnnotationKind::Sketch   ? "SKETCH"
                                                                            : "DIMENSIONS";
-        item.colour = m_annotation.colour;
+        item.colour = m_annotation.colour >= 0 ? m_annotation.colour : m_ownColour;
         if (m_annotation.lineWidth > 0.0 && item.pen != Pen::Text) {
             item.width = m_annotation.lineWidth;
+        } else if (m_ownWidth > 0.0 && item.pen != Pen::Text) {
+            item.width = m_ownWidth;
         }
         item.view = m_annotation.view;
         item.annotation = m_annotation.id;
@@ -290,8 +305,18 @@ private:
 public:
     // Lines drawn from here on in this pen instead of their own.
     void usePen(Pen pen) { m_pen = pen; }
+    // What is drawn from here on goes on this layer, in this colour and width (an underlay's own,
+    // unless the annotation has its own).
+    void useOwn(const std::string& layer, int colour, double width) {
+        m_ownLayer = layer;
+        m_ownColour = colour;
+        m_ownWidth = width;
+    }
 
 private:
+    std::string m_ownLayer;
+    int m_ownColour = -1;
+    double m_ownWidth = 0.0;
     std::optional<Pen> m_pen;
     SheetPicture& m_picture;
     const Annotation& m_annotation;
@@ -1211,6 +1236,37 @@ void drawSketch(Painter& paint, const core::DrawingStyle& style, const Annotatio
     }
 }
 
+// An underlay: its paths and texts moved to its place, scaled and turned, each on its own layer
+// in its colour, line and width.
+void drawUnderlay(Painter& paint, const Annotation& a, const ViewFrame& frame) {
+    if (!a.underlay) {
+        return;
+    }
+    const double scale = a.radius > 0.0 ? a.radius : 1.0, turn = a.upper * kPi / 180.0;
+    const double c = std::cos(turn) * scale, s = std::sin(turn) * scale;
+    const auto at = [&](const Point2& p) {
+        return frame.toPaper(Point2{a.place.x + c * p.x - s * p.y, a.place.y + s * p.x + c * p.y});
+    };
+    for (const core::Underlay::Path& path : a.underlay->paths) {
+        paint.usePen(path.line == 2 ? Pen::Hidden : path.line == 3 ? Pen::Centre : path.line == 4 ? Pen::Phantom : Pen::Thin);
+        paint.useOwn(path.layer.empty() ? std::string("UNDERLAY") : path.layer, path.colour, path.width * scale * frame.scale);
+        std::vector<Vec> points;
+        points.reserve(path.points.size());
+        for (const Point2& p : path.points) {
+            points.push_back(at(p));
+        }
+        if (path.closed && points.size() >= 3) {
+            paint.polygon(std::move(points), path.filled);
+        } else {
+            paint.polyline(std::move(points));
+        }
+    }
+    for (const core::Underlay::Text& text : a.underlay->texts) {
+        paint.useOwn(text.layer.empty() ? std::string("UNDERLAY") : text.layer, text.colour, 0.0);
+        paint.text(at(text.at), text.text, text.height * scale * frame.scale, text.align, text.valign, text.angle + a.upper);
+    }
+}
+
 // A weld bead: seen cut, its outline filled; seen from the side, the toe line along the far
 // edge and half rings across the bead, one after another along its path like the ripples a
 // weld leaves.
@@ -1529,6 +1585,9 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                 break;
             case AnnotationKind::WeldBead:
                 drawWeldBead(paint, annotation, frame->second);
+                break;
+            case AnnotationKind::Underlay:
+                drawUnderlay(paint, annotation, frame->second);
                 break;
             case AnnotationKind::Sketch:
                 drawSketch(paint, style, annotation, frame->second);

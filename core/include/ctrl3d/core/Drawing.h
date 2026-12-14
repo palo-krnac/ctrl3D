@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <limits>
 #include <optional>
 #include <string>
@@ -260,7 +261,38 @@ enum class AnnotationKind {
     // degrees counter-clockwise, or text at 'place' ('text', 'radius' its height, 0: the
     // sheet's; 'framed' in a box).
     Sketch,
+    // A DXF or DWG drawing laid on the sheet (a company's title block, an old drawing): its
+    // lines and texts ('underlay', in its own mm) with its origin at 'place', 'radius' times as
+    // big (0: 1) and turned 'upper' degrees counter-clockwise.
+    Underlay,
 };
+// What a DXF or DWG file draws, read once and kept in the drawing (in mm, as its units say): its
+// lines, arcs and curves as polylines and its texts, each on its own layer and in its colour.
+struct Underlay {
+    struct Path {
+        std::vector<Point2> points;
+        bool closed = false, filled = false;
+        std::string layer;
+        int colour = -1;  // 0xRRGGBB, -1: black
+        int line = 1;     // a PaperLine: 1 thin, 2 dashed, 3 chain, 4 double chain
+        double width = 0.0;  // mm, 0: thin
+    };
+    struct Text {
+        Point2 at{};
+        double height = 2.5, angle = 0.0;  // mm, degrees
+        std::string text;
+        int align = 0, valign = 0;  // as a drawing item's
+        std::string layer;
+        int colour = -1;
+    };
+    std::vector<Path> paths;
+    std::vector<Text> texts;
+    std::string source;  // the file it came from
+    // Its extent: lower left, upper right.
+    Point2 low{}, high{};
+    void measure();
+};
+
 // What a sketch on the sheet is.
 enum class SketchShape { Line, Polyline, Rectangle, Circle, Arc, Text };
 const char* toString(SketchShape shape);
@@ -364,6 +396,8 @@ struct Annotation {
     // and nut), towards 'stackSide' - 0 right, 1 down, 2 left, 3 up.
     std::vector<std::string> stack;
     int stackSide = 0;
+    // An underlay's drawing, shared between the copies of the annotation (it can be big).
+    std::shared_ptr<const Underlay> underlay;
     // A sketch's.
     SketchShape shape = SketchShape::Line;
     PaperLine line = PaperLine::Visible;
