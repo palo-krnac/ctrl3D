@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ctrl3d/core/Material.h"
 
 namespace ctrl3d::core {
@@ -38,11 +39,20 @@ const Material* findMaterial(const std::string& id) {
 }
 
 std::uint32_t displayColor(const Appearance& appearance) {
+    std::uint32_t color = 0;
     if (appearance.color != 0) {
-        return appearance.color | 0xFF000000u;
+        color = appearance.color | 0xFF000000u;
+    } else {
+        const Material* material = findMaterial(appearance.material);
+        color = material != nullptr ? material->color : 0;
     }
-    const Material* material = findMaterial(appearance.material);
-    return material != nullptr ? material->color : 0;
+    // A see-through part carries its opacity in the colour's alpha (a colour of its own when none is set).
+    if (appearance.opacity < 100) {
+        if (color == 0) color = 0xFFC8C8C8u;
+        const std::uint32_t alpha = static_cast<std::uint32_t>(std::clamp(appearance.opacity, 5, 100) * 255 / 100);
+        color = (color & 0xFFFFFFu) | (alpha << 24);
+    }
+    return color;
 }
 
 double densityOf(const Appearance& appearance) {

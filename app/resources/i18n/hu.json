@@ -1982,5 +1982,7 @@
  "the pump runs out past its largest flow: the system asks less than its curve gives": "a szivattyú túlmegy a legnagyobb áramán: a rendszer kevesebbet kér, mint a jelleggörbe",
  "the pump's shut-off head does not reach the system's static head: no flow": "a nulla áramú emelőmagasság nem éri el a statikus magasságot: nincs áramlás",
  "The joint's set with its nuts": "A kötés készlete anyákkal",
- "One stud (threaded)": "Egy tőcsavar (menettel)"
+ "One stud (threaded)": "Egy tőcsavar (menettel)",
+ "Opacity:": "Átlátszatlanság:",
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "100 % alatt átlátszanak a mögötte lévő alkatrészek (szigetelés, burkolatok)."
 }

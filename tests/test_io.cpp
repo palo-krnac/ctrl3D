@@ -6,6 +6,7 @@
 #include <string>
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/Material.h"
 #include "ctrl3d/io/DocumentFile.h"
 
 using namespace ctrl3d::core;
@@ -311,4 +312,23 @@ TEST_CASE("the new dimension types survive a round trip through JSON") {
     CHECK(sketch.constraints[1].a.kind == PointKind::LineEnd);
     CHECK(sketch.constraints[2].type == ConstraintType::Distance);
     CHECK(sketch.constraints[2].b.index == 1);
+}
+
+TEST_CASE("a part's opacity is kept and carried in its colour's alpha") {
+    ctrl3d::core::Document part(ctrl3d::core::DocumentType::Part, "Cover");
+    ctrl3d::core::Appearance look;
+    look.material = "aluminium";
+    look.opacity = 40;
+    part.setAppearance(look);
+    const std::uint32_t shown = ctrl3d::core::displayColor(part.appearance());
+    CHECK((shown >> 24) == 40u * 255u / 100u);
+    look.opacity = 100;
+    CHECK((ctrl3d::core::displayColor(look) >> 24) == 0xFFu);
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_opacity.ctrl3d").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(part, path, error));
+    ctrl3d::core::Document loaded;
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    CHECK(loaded.appearance().opacity == 40);
+    std::filesystem::remove(path);
 }

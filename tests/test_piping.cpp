@@ -968,6 +968,12 @@ TEST_CASE("pipe insulation: its thickness by service, along the route clear of f
     REQUIRE(insulation.size() == 1);
     CHECK(insulation[0]->choice.at("thickness") == "100");
     CHECK(insulation[0]->choice.at("cladding") == "aluminium");
+    {
+        std::string partError;
+        const auto shell = pipingPart(PipingKind::Insulation, insulation[0]->choice, &partError);
+        REQUIRE(shell.has_value());
+        CHECK(shell->appearance().opacity < 100);  // see-through over the pipe
+    }
     // Clear of the flange: it starts past the flange and room for its bolts.
     CHECK(insulation[0]->placement.apply({0, 0, 0})[0] > 100.0);
     const auto bill = routeBill(plan);

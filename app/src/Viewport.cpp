@@ -2129,10 +2129,12 @@ uniform mat4 uRotation;
 varying vec3 vView;
 varying vec3 vDark;
 varying vec3 vLight;
+varying float vAlpha;
 void main() {
     vView = (uRotation * vec4(aPosition, 1.0)).xyz;
     vDark = aDark.rgb;
     vLight = aLight.rgb;
+    vAlpha = aLight.a;
     gl_Position = uTransform * vec4(aPosition, 1.0);
 }
 )";
@@ -2143,10 +2145,13 @@ const char* kFaceFragmentShader = R"(
 varying vec3 vView;
 varying vec3 vDark;
 varying vec3 vLight;
+varying float vAlpha;
+uniform int uPass;  // 0: the solid faces, 1: the see-through ones over them
 void main() {
+    if ((uPass == 0) != (vAlpha > 0.99)) discard;
     vec3 normal = normalize(cross(dFdx(vView), dFdy(vView)));
     float lit = 0.15 + 0.85 * abs(dot(normal, normalize(vec3(0.35, 0.55, 0.75))));
-    gl_FragColor = vec4(mix(vDark, vLight, lit), 1.0);
+    gl_FragColor = vec4(mix(vDark, vLight, lit), vAlpha);
 }
 )";
 
@@ -2310,9 +2315,12 @@ void Viewport::uploadMesh() {
             const std::size_t face = t < m_mesh.triangleFace.size() ? m_mesh.triangleFace[t] : 0;
             std::uint32_t darkColor = solidDark, lightColor = solidLight;
             const std::uint32_t own = face < m_mesh.faceColor.size() ? m_mesh.faceColor[face] : 0;
+            // A see-through part keeps its alpha (the light colour carries it to the shader).
+            unsigned char alpha = 255;
             if (own != 0) {
                 darkColor = mixColor(0xFF000000u, own, 0.35f);
                 lightColor = own | 0xFF000000u;
+                if ((own >> 24) != 0) alpha = static_cast<unsigned char>(own >> 24);
             }
             const std::size_t corners[3] = {static_cast<std::size_t>(m_mesh.indices[t * 3]) * 3,
                                             static_cast<std::size_t>(m_mesh.indices[t * 3 + 1]) * 3,
@@ -2335,13 +2343,15 @@ void Viewport::uploadMesh() {
                     targets[k][0] = static_cast<unsigned char>((colors[k] >> 16) & 0xFFu);
                     targets[k][1] = static_cast<unsigned char>((colors[k] >> 8) & 0xFFu);
                     targets[k][2] = static_cast<unsigned char>(colors[k] & 0xFFu);
-                    targets[k][3] = 255;
+                    targets[k][3] = alpha;
                 }
             }
         }
     };
 
     if (!sameBody) {
+        m_seeThrough = std::any_of(m_mesh.faceColor.begin(), m_mesh.faceColor.end(),
+                                   [](std::uint32_t c) { return c != 0 && (c >> 24) != 0 && (c >> 24) < 0xFFu; });
         // The body in its own colours. What is selected is drawn over it
         // from a buffer of its own, so that a click does not send the whole
         // model to the card again.
@@ -2550,11 +2560,24 @@ void Viewport::drawWithGpu() {
         glDisableVertexAttribArray(static_cast<GLuint>(lightColor));
         buffer.release();
     };
+    m_faceProgram->setUniformValue("uPass", 0);
     drawFaces(m_faceBuffer, m_faceVertices);
     if (m_tintVertices > 0) {
         // The selected faces once more, a hair nearer than the body's own.
         glPolygonOffset(0.5f, 0.5f);
         drawFaces(m_tintBuffer, m_tintVertices);
+    }
+    if (m_seeThrough) {
+        // See-through parts over the solid ones: blended, not hiding what lies behind them.
+        glPolygonOffset(1.0f, 1.0f);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        m_faceProgram->setUniformValue("uPass", 1);
+        drawFaces(m_faceBuffer, m_faceVertices);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        m_faceProgram->setUniformValue("uPass", 0);
     }
     m_faceProgram->release();
     glDisable(GL_POLYGON_OFFSET_FILL);
