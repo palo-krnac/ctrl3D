@@ -1984,5 +1984,13 @@
  "The joint's set with its nuts": "A kötés készlete anyákkal",
  "One stud (threaded)": "Egy tőcsavar (menettel)",
  "Opacity:": "Átlátszatlanság:",
- "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "100 % alatt átlátszanak a mögötte lévő alkatrészek (szigetelés, burkolatok)."
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "100 % alatt átlátszanak a mögötte lévő alkatrészek (szigetelés, burkolatok).",
+ "Design pressure": "Tervezési nyomás",
+ "Design code": "Méretezési szabvány",
+ "Corrosion allowance": "Korróziós ráhagyás",
+ "None (no wall check)": "Nincs (falvastagság ellenőrzése nélkül)",
+ "ASME B31.3 (process piping)": "ASME B31.3 (technológiai csővezetékek)",
+ "EN 13480-3 (industrial piping)": "EN 13480-3 (ipari csővezetékek)",
+ "Use Needed Wall": "Szükséges fal használata",
+ "Set the class's wall to the thinnest one that holds the design pressure.": "A csőosztályban a legvékonyabb, a tervezési nyomást bíró falat állítja be."
 }

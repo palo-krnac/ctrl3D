@@ -1232,6 +1232,9 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "slope") return value == "none" ? "None" : value + " %";
     if (field == "ventsDrains") return value == "add" ? "Add (thredolet and plug)" : "None";
     if (field == "temperature") return value == "none" ? "None (no expansion check)" : value + " °C";
+    if (field == "designPressure") return value == "none" ? "None (no wall check)" : value + " bar";
+    if (field == "designCode") return value == "asme-b31.3" ? "ASME B31.3 (process piping)" : "EN 13480-3 (industrial piping)";
+    if (field == "corrosion") return value + " mm";
     if (field == "insulationThickness" && value == "auto") return "By the service and the pipe";
     if (field == "insulationThickness") return value + " mm";
     if (field == "material") {

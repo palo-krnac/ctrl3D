@@ -257,7 +257,7 @@ std::vector<LineListRow> lineList(const std::vector<PipeRoute>& routes) {
         row.pipeClass = system == "butt-weld" || system.empty() ? pipingOptionName("standard", spec["standard"]) + ", " + spec["flangeRating"]
                                                                 : pipingOptionName("system", system);
         row.medium = pipingOptionName("medium", spec["medium"]);
-        row.pressure = spec["flangeRating"];
+        row.pressure = spec["designPressure"].empty() || spec["designPressure"] == "none" ? spec["flangeRating"] : spec["designPressure"] + " bar";
         row.temperature = spec["temperature"] == "none" || spec["temperature"].empty() ? std::string() : spec["temperature"] + " °C";
         row.insulation = spec["insulation"] == "none" || spec["insulation"].empty()
                              ? std::string()

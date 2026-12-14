@@ -1984,5 +1984,13 @@
  "The joint's set with its nuts": "Komplet złącza z nakrętkami",
  "One stud (threaded)": "Jedna śruba dwustronna (z gwintem)",
  "Opacity:": "Krycie:",
- "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Poniżej 100 % widać części za nim (izolacja, osłony)."
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Poniżej 100 % widać części za nim (izolacja, osłony).",
+ "Design pressure": "Ciśnienie obliczeniowe",
+ "Design code": "Norma obliczeniowa",
+ "Corrosion allowance": "Naddatek na korozję",
+ "None (no wall check)": "Brak (bez sprawdzenia ścianki)",
+ "ASME B31.3 (process piping)": "ASME B31.3 (rurociągi procesowe)",
+ "EN 13480-3 (industrial piping)": "EN 13480-3 (rurociągi przemysłowe)",
+ "Use Needed Wall": "Użyj potrzebnej ścianki",
+ "Set the class's wall to the thinnest one that holds the design pressure.": "Ustawia w klasie najcieńszą ściankę, która wytrzyma ciśnienie obliczeniowe."
 }
