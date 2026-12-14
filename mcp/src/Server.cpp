@@ -2782,6 +2782,7 @@ struct Server::Impl {
                                             [&](const auto& e) { return e.kind == piece.kind; });
             json item = {{"kind", kind->id}, {"name", piece.name}, {"run", piece.run + 1}, {"placement", piece.placement.m}};
             if (piece.kind == core::piping::PipingKind::Pipe || piece.kind == core::piping::PipingKind::BentPipe) item["length"] = piece.length;
+            if (piece.quantity != 1) item["quantity"] = piece.quantity;
             pieces.push_back(std::move(item));
         }
         json welds = json::array();

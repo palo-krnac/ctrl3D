@@ -1980,5 +1980,7 @@
  "With a pump": "S čerpadlem",
  "the pump runs far from its rated flow (70 - 120 % is good): choose another pump or impeller": "čerpadlo běží daleko od jmenovitého průtoku (dobře je 70 – 120 %): vyber jiné čerpadlo nebo oběžné kolo",
  "the pump runs out past its largest flow: the system asks less than its curve gives": "čerpadlo běží za největší průtok: systém potřebuje méně, než dává jeho křivka",
- "the pump's shut-off head does not reach the system's static head: no flow": "výtlak čerpadla při nulovém průtoku nedosáhne statické výšky: žádný průtok"
+ "the pump's shut-off head does not reach the system's static head: no flow": "výtlak čerpadla při nulovém průtoku nedosáhne statické výšky: žádný průtok",
+ "The joint's set with its nuts": "Sada spoje s maticemi",
+ "One stud (threaded)": "Jeden svorník (se závitem)"
 }

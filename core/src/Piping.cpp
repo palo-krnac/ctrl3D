@@ -1217,6 +1217,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "galvanized") return "Galvanized sheet";
         if (value == "stainless") return "Stainless sheet";
     }
+    if (field == "set") return value == "joint" ? "The joint's set with its nuts" : "One stud (threaded)";
     if (field == "medium") {
         if (value == "water") return "Water";
         if (value == "heating water") return "Heating water";
@@ -1810,6 +1811,11 @@ std::vector<PipingField> studFields(const PipingChoice& chosen) {
     PipingField gasket = numberField("gasket", "Gasket thickness", 0, 20, "mm");
     pick(gasket, chosen, en ? "2" : "1.6");
     fields.push_back(gasket);
+    // One stud with its modelled thread, or the joint's whole set with its nuts (plain, light: a
+    // pipe route's joints).
+    PipingField set = choiceField("set", "Studs", {"one", "joint"});
+    pick(set, chosen);
+    fields.push_back(set);
     return fields;
 }
 
@@ -2129,6 +2135,10 @@ std::optional<Document> makeGasket(const PipingChoice& chosen, std::string* erro
 
 std::string studName(const std::vector<PipingField>& fields, const StudSet& s) {
     const bool en = valueOf(fields, "standard") == "en1092-1";
+    if (valueOf(fields, "set") == "joint") {
+        return "Stud bolts " + std::to_string(s.count) + " x " + s.thread + " x " + number(s.length) + " with nuts (" + (en ? "EN 1092-1 " : "ASME B16.5 ") +
+               valueOf(fields, "size") + " " + valueOf(fields, "rating") + ")";
+    }
     // One stud of the joint's set (the parts list counts them; the set's count is a property).
     return "Stud bolt " + s.thread + " x " + number(s.length) + " (" + (en ? "EN 1092-1 " : "ASME B16.5 ") + valueOf(fields, "size") +
            " " + valueOf(fields, "rating") + ")";
@@ -2145,6 +2155,46 @@ std::optional<Document> makeStuds(const PipingChoice& chosen, std::string* error
     // One stud, threaded all along, with its ends chamfered; the parts list counts them.
     const double r = s->diameter / 2.0, k = std::min(s->pitch, r / 2.0);
     Document part(DocumentType::Part, studName(fields, *s));
+    if (valueOf(fields, "set") == "joint") {
+        // The joint's set about its middle (the gasket's): the studs round the bolt circle along Y,
+        // a nut on each against the flanges' backs. Plain: a route has hundreds.
+        const auto dims = flangeDims(valueOf(fields, "standard"), valueOf(fields, "type"), valueOf(fields, "rating"), valueOf(fields, "size"),
+                                     valueOf(fields, "facing"));
+        if (!dims) {
+            refuse(error, "no such joint");
+            return std::nullopt;
+        }
+        const double between = numberOf(fields, "gasket");
+        const double flats = s->diameter <= 12.0 ? 1.6 * s->diameter + 0.5 : 1.5 * s->diameter;
+        std::vector<std::pair<Point2, double>> studs;
+        std::vector<Point2> centres;
+        for (int h = 0; h < s->count; ++h) {
+            const double a = (2.0 * h + 1.0) * kPi / s->count;
+            centres.push_back({dims->boltCircle / 2.0 * std::cos(a), dims->boltCircle / 2.0 * std::sin(a)});
+            studs.push_back({centres.back(), r});
+        }
+        // Studs: discs in the plane square to Y (frame normal +Y: in-plane x = -X, y = Z).
+        extrudeOn(part, frameAt({0, -s->length / 2.0, 0}, {0, 1, 0}), discs(studs), s->length);
+        Sketch nuts;
+        for (const Point2& c : centres) {
+            const double corner = flats / std::sqrt(3.0);
+            std::vector<Point2> hex;
+            for (int i = 0; i < 6; ++i) hex.push_back({c.x + corner * std::cos(kPi / 3.0 * i + kPi / 6.0), c.y + corner * std::sin(kPi / 3.0 * i + kPi / 6.0)});
+            const Sketch one = outline(hex);
+            nuts.lines.insert(nuts.lines.end(), one.lines.begin(), one.lines.end());
+        }
+        const double back = between / 2.0 + dims->thickness;
+        extrudeOn(part, frameAt({0, back, 0}, {0, 1, 0}), nuts, s->nut);
+        extrudeOn(part, frameAt({0, -back - s->nut, 0}, {0, 1, 0}), nuts, s->nut);
+        std::map<std::string, std::string> properties;
+        properties["Description"] = part.name();
+        properties["Thread"] = s->thread;
+        properties["Length"] = number(s->length);
+        properties["Quantity"] = std::to_string(s->count);
+        properties["Nuts"] = std::to_string(2 * s->count) + " x " + s->thread;
+        finish(part, "steel", properties);
+        return part;
+    }
     revolveOn(part, SketchFrame{}, outline({{0, 0}, {r - k, 0}, {r, k}, {r, s->length - k}, {r - k, s->length}, {0, s->length}}),
               {0, 0}, {0, 1}, 360.0);
     Feature sketch;

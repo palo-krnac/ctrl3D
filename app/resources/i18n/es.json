@@ -1980,5 +1980,7 @@
  "With a pump": "Con bomba",
  "the pump runs far from its rated flow (70 - 120 % is good): choose another pump or impeller": "la bomba trabaja lejos de su caudal nominal (70 – 120 % es bueno): elige otra bomba o rodete",
  "the pump runs out past its largest flow: the system asks less than its curve gives": "la bomba pasa de su caudal máximo: el sistema pide menos de lo que da su curva",
- "the pump's shut-off head does not reach the system's static head: no flow": "la altura a caudal cero no alcanza la altura estática: sin caudal"
+ "the pump's shut-off head does not reach the system's static head: no flow": "la altura a caudal cero no alcanza la altura estática: sin caudal",
+ "The joint's set with its nuts": "Juego de la unión con tuercas",
+ "One stud (threaded)": "Un espárrago (roscado)"
 }
