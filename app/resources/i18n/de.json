@@ -1910,5 +1910,18 @@
  "Pipe insulation": "Rohrdämmung",
  "Service": "Betrieb",
  "Stainless sheet": "Edelstahlblech",
- "Steam (over 180 °C)": "Dampf (über 180 °C)"
+ "Steam (over 180 °C)": "Dampf (über 180 °C)",
+ "Anchor (fixed point)": "Festpunkt",
+ "Anchor": "Festpunkt",
+ "Axial travel": "Axialer Hub",
+ "Effective area": "Wirksame Fläche",
+ "Expansion Joint": "Kompensator",
+ "Expansion joint": "Kompensator",
+ "Expansion": "Dehnung",
+ "Fixing": "Lagerung",
+ "Guide": "Führung",
+ "None (no expansion check)": "Keine (ohne Dehnungsprüfung)",
+ "Operating temperature": "Betriebstemperatur",
+ "Spring rate": "Federrate",
+ "Thermal Expansion": "Wärmedehnung"
 }
