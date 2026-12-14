@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -360,6 +361,39 @@ struct FlowSize {
     bool withinLimit = false, chosen = false;
 };
 std::vector<FlowSize> flowBySize(const FlowInput& input, const std::string& standard);
+
+// --- Pumps -------------------------------------------------------------------------------------
+
+// A pump's curve from three points of its data sheet: the head at no flow, at its rated flow and
+// at its largest flow (a parabola through them; m and m³/h), and the NPSH it needs at its rated
+// flow (m; it grows with the flow squared, at least half of it).
+struct PumpCurve {
+    double shutoffHead = 0.0, ratedFlow = 0.0, ratedHead = 0.0, maxFlow = 0.0, maxHead = 0.0, npshRequired = 0.0;
+};
+double pumpHead(const PumpCurve& pump, double flow);
+double pumpNpshRequired(const PumpCurve& pump, double flow);
+// Water's vapour pressure (bar) at a temperature (°C, Antoine).
+double waterVapourPressure(double temperature);
+// The suction side: the pressure on the liquid it draws from (bar absolute), how high that liquid
+// stands over the pump (m, negative when it lifts) and the suction line's loss at the rated flow (m).
+struct PumpSuction {
+    double pressure = 1.013, staticHead = 0.0, loss = 0.0;
+};
+// Where the pump's curve meets the system's (its head at a flow: static head plus the line's
+// losses), the NPSH there, and both curves sampled for a chart (flow, pump head, system head).
+struct PumpPoint {
+    bool found = false;
+    double flow = 0.0, head = 0.0;  // m³/h, m
+    double npshAvailable = 0.0, npshRequired = 0.0;
+    std::vector<std::array<double, 3>> curves;
+    std::vector<std::string> notes;
+};
+PumpPoint pumpPoint(const PumpCurve& pump, const std::function<double(double)>& systemHead, const FluidState& fluid,
+                    const PumpSuction& suction);
+// The system head of one pipe (as 'input' gives it, its flow ignored) or of a route's main run at a
+// flow (m³/h): the static head plus the pressure drop as head.
+double pipeSystemHead(const FlowInput& input, double flow, double staticHead);
+double routeSystemHead(const PipeRoute& route, const FlowInput& input, double flow, double staticHead);
 
 // The loss coefficient K of a route's piece (ASME/Crane typical values): an elbow by its angle
 // and radius, a tee's run (its branch takes 1.0), a reducer, a valve by its type; 0 for pipe,

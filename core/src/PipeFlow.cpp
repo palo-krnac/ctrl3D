@@ -289,4 +289,86 @@ std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, c
     return out;
 }
 
+double pumpHead(const PumpCurve& p, double q) {
+    // Lagrange through (0, H0), (Qr, Hr), (Qm, Hm).
+    const double x0 = 0.0, x1 = p.ratedFlow, x2 = p.maxFlow;
+    if (!(x1 > 0.0) || !(x2 > x1)) return p.shutoffHead;
+    const double l0 = (q - x1) * (q - x2) / ((x0 - x1) * (x0 - x2));
+    const double l1 = (q - x0) * (q - x2) / ((x1 - x0) * (x1 - x2));
+    const double l2 = (q - x0) * (q - x1) / ((x2 - x0) * (x2 - x1));
+    return p.shutoffHead * l0 + p.ratedHead * l1 + p.maxHead * l2;
+}
+
+double pumpNpshRequired(const PumpCurve& p, double q) {
+    if (!(p.npshRequired > 0.0) || !(p.ratedFlow > 0.0)) return 0.0;
+    return std::max(0.5 * p.npshRequired, p.npshRequired * (q / p.ratedFlow) * (q / p.ratedFlow));
+}
+
+double waterVapourPressure(double t) {
+    const double mmHg = std::pow(10.0, 8.07131 - 1730.63 / (233.426 + t));
+    return mmHg * 133.322 / 1e5;
+}
+
+double pipeSystemHead(const FlowInput& input, double flow, double staticHead) {
+    FlowInput in = input;
+    in.volumeFlow = flow;
+    in.massFlow = 0.0;
+    const FlowResult r = pipeFlow(in);
+    return staticHead + (r.state.density > 0.0 ? r.pressureDrop / (r.state.density * 9.81) : 0.0);
+}
+
+double routeSystemHead(const PipeRoute& route, const FlowInput& input, double flow, double staticHead) {
+    FlowInput in = input;
+    in.volumeFlow = flow;
+    in.massFlow = 0.0;
+    const auto runs = routeFlow(route, in);
+    if (runs.empty()) return staticHead;
+    const FlowResult& r = runs.front().result;
+    return staticHead + (r.state.density > 0.0 ? r.pressureDrop / (r.state.density * 9.81) : 0.0);
+}
+
+PumpPoint pumpPoint(const PumpCurve& pump, const std::function<double(double)>& systemHead, const FluidState& fluid, const PumpSuction& suction) {
+    PumpPoint out;
+    const double top = pump.maxFlow > 0.0 ? pump.maxFlow : pump.ratedFlow * 1.5;
+    for (int i = 0; i <= 40; ++i) {
+        const double q = top * i / 40.0;
+        out.curves.push_back({q, pumpHead(pump, q), systemHead(q)});
+    }
+    // Bisection on pump - system from no flow to the largest.
+    const auto gap = [&](double q) { return pumpHead(pump, q) - systemHead(q); };
+    double a = 0.0, b = top;
+    if (gap(a) <= 0.0) {
+        out.notes.push_back("the pump's shut-off head does not reach the system's static head: no flow");
+        return out;
+    }
+    if (gap(b) > 0.0) {
+        out.notes.push_back("the pump runs out past its largest flow: the system asks less than its curve gives");
+        out.flow = b;
+        out.head = pumpHead(pump, b);
+    } else {
+        for (int i = 0; i < 80; ++i) {
+            const double m = 0.5 * (a + b);
+            (gap(m) > 0.0 ? a : b) = m;
+        }
+        out.flow = 0.5 * (a + b);
+        out.head = pumpHead(pump, out.flow);
+    }
+    out.found = true;
+    if (pump.ratedFlow > 0.0 && (out.flow < 0.7 * pump.ratedFlow || out.flow > 1.2 * pump.ratedFlow)) {
+        out.notes.push_back("the pump runs far from its rated flow (70 - 120 % is good): choose another pump or impeller");
+    }
+    // NPSH available: the suction pressure and height, less the suction line's loss (with the
+    // flow squared) and the vapour pressure, as head.
+    if (fluid.fluid == "water" && fluid.density > 0.0) {
+        const double rho = fluid.density, g = 9.81;
+        const double loss = pump.ratedFlow > 0.0 ? suction.loss * (out.flow / pump.ratedFlow) * (out.flow / pump.ratedFlow) : suction.loss;
+        out.npshAvailable = (suction.pressure - waterVapourPressure(fluid.temperature)) * 1e5 / (rho * g) + suction.staticHead - loss;
+        out.npshRequired = pumpNpshRequired(pump, out.flow);
+        if (out.npshRequired > 0.0 && out.npshAvailable < out.npshRequired + 0.5) {
+            out.notes.push_back("NPSH available is less than needed plus 0.5 m: the pump cavitates - raise the tank, lower the pump, shorten or widen the suction line");
+        }
+    }
+    return out;
+}
+
 }  // namespace ctrl3d::core::piping

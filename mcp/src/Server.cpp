@@ -3175,6 +3175,86 @@ struct Server::Impl {
                 result["sizes"] = sizes;
                 return result;
             });
+        add("pump_point",
+            "A pump on a pipe or a route: its curve from 'pump' {shutoff_head, rated_flow, rated_head, max_flow, max_head, "
+            "npsh_required} (m, m³/h), the system's head (the 'static_head' m to lift plus the losses at each flow; the pipe as "
+            "pipe_flow takes it or the route 'name' / 'runs' and 'spec', its main run), the fluid as pipe_flow; 'suction' "
+            "{pressure bar abs, static_head m, loss m at the rated flow}. Returns the operating point (flow, head), NPSH "
+            "available and required (water), notes, and both curves sampled.",
+            objectSchema({{"fluid", {{"type", "string"}}},
+                          {"temperature", {{"type", "number"}}},
+                          {"pressure", {{"type", "number"}}},
+                          {"standard", {{"type", "string"}}},
+                          {"size", {{"type", "string"}}},
+                          {"inside", {{"type", "number"}}},
+                          {"length", {{"type", "number"}}},
+                          {"k", {{"type", "number"}}},
+                          {"name", {{"type", "string"}}},
+                          {"runs", {{"type", "array"}}},
+                          {"spec", {{"type", "object"}}},
+                          {"static_head", {{"type", "number"}}},
+                          {"pump", {{"type", "object"}}},
+                          {"suction", {{"type", "object"}}}},
+                         {"pump"}),
+            [this](const json& args) {
+                json withFlow = args;
+                withFlow["flow"] = 1.0;  // the flow is what is looked for
+                core::piping::FlowInput in = flowInputFrom(withFlow);
+                const std::string standard = args.value("standard", std::string("en10220"));
+                in.roughness = core::piping::pipeRoughness(standard);
+                if (args.contains("inside")) {
+                    in.inside = args["inside"].get<double>();
+                } else if (args.contains("size")) {
+                    const auto size = core::piping::findPipeSize(standard, args["size"].get<std::string>());
+                    if (!size) throw ParamError("No size " + args["size"].get<std::string>() + " in " + standard);
+                    const auto walls = core::piping::pipeWalls(standard, size->name);
+                    in.inside = size->outside - 2.0 * (walls.empty() ? 0.0 : walls.front().thickness);
+                }
+                const json& p = args["pump"];
+                core::piping::PumpCurve pump;
+                pump.shutoffHead = p.value("shutoff_head", 0.0);
+                pump.ratedFlow = p.value("rated_flow", 0.0);
+                pump.ratedHead = p.value("rated_head", 0.0);
+                pump.maxFlow = p.value("max_flow", 0.0);
+                pump.maxHead = p.value("max_head", 0.0);
+                pump.npshRequired = p.value("npsh_required", 0.0);
+                if (!(pump.ratedFlow > 0.0) || !(pump.maxFlow > pump.ratedFlow) || !(pump.shutoffHead > 0.0)) {
+                    throw ParamError("'pump' needs shutoff_head, rated_flow, rated_head, max_flow (over rated_flow) and max_head");
+                }
+                core::piping::PumpSuction suction;
+                if (args.contains("suction")) {
+                    suction.pressure = args["suction"].value("pressure", suction.pressure);
+                    suction.staticHead = args["suction"].value("static_head", 0.0);
+                    suction.loss = args["suction"].value("loss", 0.0);
+                }
+                const double staticHead = args.value("static_head", 0.0);
+                std::function<double(double)> system;
+                core::piping::PipeRoute route;
+                bool onRoute = false;
+                if (args.contains("runs")) {
+                    route = routeFrom(args);
+                    onRoute = true;
+                } else if (args.contains("name")) {
+                    for (const auto& kept : io::routesOf(document)) {
+                        if (kept.name == args["name"].get<std::string>()) {
+                            route = kept;
+                            onRoute = true;
+                        }
+                    }
+                    if (!onRoute) throw ToolError("No route '" + args["name"].get<std::string>() + "' in the open document");
+                }
+                if (onRoute) {
+                    system = [&](double q) { return core::piping::routeSystemHead(route, in, q, staticHead); };
+                } else {
+                    if (!(in.inside > 0.0)) throw ParamError("Give the pipe ('size' or 'inside') or a route");
+                    system = [&](double q) { return core::piping::pipeSystemHead(in, q, staticHead); };
+                }
+                const auto point = core::piping::pumpPoint(pump, system, core::piping::fluidState(in.fluid, in.temperature, in.pressure), suction);
+                json curves = json::array();
+                for (const auto& c : point.curves) curves.push_back({{"flow", c[0]}, {"pump", c[1]}, {"system", c[2]}});
+                return json{{"found", point.found}, {"flow", point.flow}, {"head", point.head}, {"npshAvailable", point.npshAvailable},
+                            {"npshRequired", point.npshRequired}, {"notes", point.notes}, {"curves", curves}};
+            });
         add("route_flow",
             "The flow through a pipe route: each run's length along its centre line, its fittings' and valves' K "
             "(elbows by angle and radius, tees, reducers, valves by type, a branch's tee 1.0), velocity and pressure "
