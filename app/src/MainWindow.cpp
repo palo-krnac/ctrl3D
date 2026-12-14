@@ -46,6 +46,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSlider>
+#include <QSpinBox>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QTimer>
@@ -2125,13 +2126,20 @@ void MainWindow::showMaterial() {
                          "Screws and other parts with an outer thread are left whole anyway."));
     whole->setChecked(current.wholeInSections);
     form->addRow(whole);
+    auto* opacity = new QSpinBox(&dialog);
+    opacity->setRange(5, 100);
+    opacity->setSuffix(QStringLiteral(" %"));
+    opacity->setValue(current.opacity);
+    opacity->setToolTip(tr("Less than 100 % lets the parts behind it show through (insulation, guards, covers)."));
+    form->addRow(tr("Opacity:"), opacity);
 
     const double volume = m_shape.isNull() ? 0.0 : m_kernel->volume(m_shape);
-    const auto chosen = [material, color, whole] {
+    const auto chosen = [material, color, whole, opacity] {
         ctrl3d::core::Appearance appearance;
         appearance.material = material->currentData().toString().toStdString();
         appearance.color = *color;
         appearance.wholeInSections = whole->isChecked();
+        appearance.opacity = opacity->value();
         return appearance;
     };
     const auto refresh = [=] {

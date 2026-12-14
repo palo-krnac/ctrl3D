@@ -1213,10 +1213,13 @@ std::string toJson(const Document& document) {
         }
     }
     const core::Appearance& appearance = document.appearance();
-    if (!appearance.material.empty() || appearance.color != 0 || appearance.wholeInSections) {
+    if (!appearance.material.empty() || appearance.color != 0 || appearance.wholeInSections || appearance.opacity < 100) {
         json look = json::object();
         if (appearance.wholeInSections) {
             look["whole_in_sections"] = true;
+        }
+        if (appearance.opacity < 100) {
+            look["opacity"] = appearance.opacity;
         }
         if (!appearance.material.empty()) {
             look["material"] = appearance.material;
@@ -1415,6 +1418,7 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 appearance.color = 0xFF000000u | (look.at("color").get<std::uint32_t>() & 0xFFFFFFu);
             }
             appearance.wholeInSections = look.value("whole_in_sections", false);
+            appearance.opacity = std::clamp(look.value("opacity", 100), 5, 100);
             loaded.setAppearance(std::move(appearance));
         }
         if (root.contains("properties") && root.at("properties").is_object()) {

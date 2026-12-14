@@ -1982,5 +1982,7 @@
  "the pump runs out past its largest flow: the system asks less than its curve gives": "pompa wychodzi poza największy przepływ: instalacja potrzebuje mniej niż daje jej charakterystyka",
  "the pump's shut-off head does not reach the system's static head: no flow": "wysokość przy zerowym przepływie nie osiąga wysokości statycznej: brak przepływu",
  "The joint's set with its nuts": "Komplet złącza z nakrętkami",
- "One stud (threaded)": "Jedna śruba dwustronna (z gwintem)"
+ "One stud (threaded)": "Jedna śruba dwustronna (z gwintem)",
+ "Opacity:": "Krycie:",
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Poniżej 100 % widać części za nim (izolacja, osłony)."
 }
