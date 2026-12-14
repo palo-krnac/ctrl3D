@@ -137,6 +137,23 @@
 namespace ctrl3d::geom {
 namespace {
 
+// A boolean that leaves its inputs as they are (their tolerances too), so the same model can be
+// cut in several threads at once.
+template <typename Operation>
+TopoDS_Shape keepingInputs(const TopoDS_Shape& a, const TopoDS_Shape& b, bool& done) {
+    Operation operation;
+    TopTools_ListOfShape arguments, tools;
+    arguments.Append(a);
+    tools.Append(b);
+    operation.SetArguments(arguments);
+    operation.SetTools(tools);
+    operation.SetNonDestructive(Standard_True);
+    operation.Build();
+    done = operation.IsDone();
+    return done ? operation.Shape() : TopoDS_Shape();
+}
+
+
 // Colours of faces, keyed by the face (with its location).
 using ColorMap = NCollection_DataMap<TopoDS_Shape, std::uint32_t, TopTools_ShapeMapHasher>;
 
@@ -1519,11 +1536,12 @@ public:
     template <typename Flat>
     static void cutLoops(const TopoDS_Shape& solid, const TopoDS_Shape& cutter, const Flat& flat, double step,
                          std::vector<std::vector<std::array<double, 2>>>& loops) {
-        BRepAlgoAPI_Common cut(solid, cutter);
-        if (!cut.IsDone()) {
+        bool done = false;
+        const TopoDS_Shape common = keepingInputs<BRepAlgoAPI_Common>(solid, cutter, done);
+        if (!done) {
             return;
         }
-        for (TopExp_Explorer faces(cut.Shape(), TopAbs_FACE); faces.More(); faces.Next()) {
+        for (TopExp_Explorer faces(common, TopAbs_FACE); faces.More(); faces.Next()) {
             const TopoDS_Face& face = TopoDS::Face(faces.Current());
             for (TopExp_Explorer wires(face, TopAbs_WIRE); wires.More(); wires.Next()) {
                 std::vector<std::array<double, 2>> loop;
@@ -1625,11 +1643,12 @@ public:
             }
             const TopoDS_Shape block = BRepPrimAPI_MakePrism(base.Face(), deep * (2.0 * size)).Shape();
             SectionCut out;
-            BRepAlgoAPI_Cut rest(occ, block);
-            if (!rest.IsDone()) {
+            bool done = false;
+            const TopoDS_Shape rest = keepingInputs<BRepAlgoAPI_Cut>(occ, block, done);
+            if (!done) {
                 return std::nullopt;
             }
-            out.rest = wrap(rest.Shape());
+            out.rest = wrap(rest);
             const auto flat = [&](const gp_Pnt& p) {
                 const gp_Vec v(gp_Pnt(0, 0, 0), p);
                 return std::array<double, 2>{v.Dot(gp_Vec(across)), v.Dot(gp_Vec(up))};
@@ -1716,8 +1735,8 @@ public:
                 polygon.Close();
                 const TopoDS_Shape block =
                     BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(polygon.Wire(), true).Face(), deep * (2.0 * size)).Shape();
-                BRepAlgoAPI_Common kept(occ, block);
-                return kept.IsDone() ? kept.Shape() : TopoDS_Shape();
+                bool done = false;
+                return keepingInputs<BRepAlgoAPI_Common>(occ, block, done);
             };
             const TopoDS_Shape one = piece(a, look1);
             const TopoDS_Shape twoInPlace = piece(b, look2);
@@ -1807,11 +1826,12 @@ public:
             const gp_Pnt behind = origin.Translated(gp_Vec(normal) * -1.0);
             const TopoDS_Solid half = BRepPrimAPI_MakeHalfSpace(cutter, behind).Solid();
             SectionCut out;
-            BRepAlgoAPI_Common rest(occ, half);
-            if (!rest.IsDone()) {
+            bool done = false;
+            const TopoDS_Shape rest = keepingInputs<BRepAlgoAPI_Common>(occ, half, done);
+            if (!done) {
                 return std::nullopt;
             }
-            out.rest = wrap(rest.Shape());
+            out.rest = wrap(rest);
             const auto flat = [&](const gp_Pnt& p) {
                 const gp_Vec v(origin, p);
                 return std::array<double, 2>{v.Dot(gp_Vec(across)) + gp_Vec(gp_Pnt(0, 0, 0), origin).Dot(gp_Vec(across)),
@@ -1873,12 +1893,13 @@ public:
             }
             const double reach = front - at + 10.0 + (front - back);
             const TopoDS_Shape prism = BRepPrimAPI_MakePrism(bottom.Face(), gp_Vec(normal) * reach).Shape();
-            BRepAlgoAPI_Cut rest(occ, prism);
-            if (!rest.IsDone()) {
+            bool done = false;
+            const TopoDS_Shape rest = keepingInputs<BRepAlgoAPI_Cut>(occ, prism, done);
+            if (!done) {
                 return std::nullopt;
             }
             SectionCut out;
-            out.rest = wrap(rest.Shape());
+            out.rest = wrap(rest);
             out.level = at;
             const auto flat = [&](const gp_Pnt& p) {
                 return std::array<double, 2>{gp_Vec(p.XYZ()).Dot(gp_Vec(across)), gp_Vec(p.XYZ()).Dot(gp_Vec(up))};

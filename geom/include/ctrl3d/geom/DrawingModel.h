@@ -332,6 +332,11 @@ private:
     std::map<std::string, Model> m_models;
     std::map<std::string, ProjectedView> m_projections;
     std::string m_cacheFolder;
+    // A section worked out (only through the kernel, so several can be at once) and its name.
+    Cut computeSection(const Model& found, const core::ViewOrientation& orientation, const core::ViewOrientation& parent,
+                       const std::vector<core::Vec3d>& path, bool aligned) const;
+    std::string sectionKey(const std::string& source, const core::ViewOrientation& orientation,
+                           const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path, bool aligned) const;
     std::size_t m_fromCache = 0;
     std::string cacheFile(const Model& model, const std::string& key, double tolerance) const;
 };

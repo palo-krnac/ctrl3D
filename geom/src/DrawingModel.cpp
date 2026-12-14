@@ -902,15 +902,64 @@ void DrawingBuilder::prefetchProjections(const core::Drawing& drawing, std::size
         }
         jobs.push_back({key, found.shape, looks, tolerance, {}, file});
     }
-    if (jobs.size() < 2) {
+    // Sections, whose cuts take as long as projections: worked out alongside them.
+    struct SectionJob {
+        std::string key;
+        const Model* found = nullptr;
+        core::ViewOrientation looks, above;
+        std::vector<core::Vec3d> path;
+        bool aligned = false;
+        Cut out;
+        std::string file;
+    };
+    std::vector<SectionJob> sections;
+    for (const core::DrawingView& view : drawing.sheets[sheetIndex].views) {
+        if (view.kind != core::ViewKind::Section) {
+            continue;
+        }
+        const core::DrawingView* parent = drawing.findView(view.parent);
+        if (parent == nullptr) {
+            continue;
+        }
+        const core::ViewOrientation above = drawing.viewOrientation(*parent);
+        const std::vector<core::Vec3d> path = core::sectionPath3d(above, view);
+        const std::string source = drawing.modelKey(view);
+        const core::ViewOrientation looks = drawing.viewOrientation(view);
+        const std::string key = sectionKey(source, looks, above, path, view.aligned);
+        if (path.size() < 2 || m_cuts.count(key) != 0 ||
+            std::any_of(sections.begin(), sections.end(), [&](const SectionJob& job) { return job.key == key; })) {
+            continue;
+        }
+        const Model& found = model(source);
+        if (found.shape.isNull()) {
+            continue;
+        }
+        const std::string file = cacheFile(found, "cut|" + key, 0.0);
+        if (const auto bytes = readBytes(file)) {
+            if (auto kept = cutFrom<Cut>(*bytes)) {
+                ++m_fromCache;
+                m_cuts.emplace(key, std::move(*kept));
+                continue;
+            }
+        }
+        sections.push_back({key, &found, looks, above, path, view.aligned, {}, file});
+    }
+    const std::size_t total = jobs.size() + sections.size();
+    if (total < 2) {
         return;  // one is worked out where it is wanted
     }
-    const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
+    const std::size_t threads = std::min<std::size_t>(total, std::max(1u, std::thread::hardware_concurrency()));
     std::atomic<std::size_t> next{0};
     const auto work = [&] {
-        for (std::size_t i = next++; i < jobs.size(); i = next++) {
-            Job& job = jobs[i];
-            job.out = m_kernel.projectEdges(job.shape, job.looks.eye, job.looks.right, true, true, job.tolerance);
+        // Sections first: they take longest.
+        for (std::size_t i = next++; i < total; i = next++) {
+            if (i < sections.size()) {
+                SectionJob& job = sections[i];
+                job.out = computeSection(*job.found, job.looks, job.above, job.path, job.aligned);
+            } else {
+                Job& job = jobs[i - sections.size()];
+                job.out = m_kernel.projectEdges(job.shape, job.looks.eye, job.looks.right, true, true, job.tolerance);
+            }
         }
     };
     std::vector<std::thread> running;
@@ -924,6 +973,10 @@ void DrawingBuilder::prefetchProjections(const core::Drawing& drawing, std::size
     for (Job& job : jobs) {
         writeCached(job.file, job.out);
         m_projections.emplace(job.key, std::move(job.out));
+    }
+    for (SectionJob& job : sections) {
+        writeBytes(job.file, cutBytes(job.out));
+        m_cuts.emplace(job.key, std::move(job.out));
     }
 }
 
@@ -4279,6 +4332,123 @@ ProjectedEdge roundEdge(const core::Point2& centre, double radius, double from, 
 
 }  // namespace
 
+std::string DrawingBuilder::sectionKey(const std::string& source, const core::ViewOrientation& orientation,
+                                      const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path,
+                                      bool aligned) const {
+    std::string key = keyOf(source, orientation) + "|" + pointKey(parent.eye) + (aligned ? "|aligned" : "");
+    for (const auto& p : path) {
+        key += "|" + pointKey(p);
+    }
+    return key;
+}
+
+DrawingBuilder::Cut DrawingBuilder::computeSection(const Model& found, const core::ViewOrientation& orientation,
+                                                   const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path,
+                                                   bool aligned) const {
+    Cut made;
+    const double extent = std::max(m_kernel.extent(found.shape), 1.0);
+    const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
+    const auto sectionOfShape = [&](const Shape& shape) {
+        return aligned && path.size() == 3
+                   ? m_kernel.sectionCutAligned(shape, path[0], path[1], path[2], parent.eye, orientation.eye,
+                                                orientation.right, tolerance)
+                   : m_kernel.sectionCutPath(shape, path, parent.eye, orientation.eye, orientation.right, tolerance);
+    };
+    // An assembly's screws, pins and shafts stay whole (ISO 128-50): those not wholly cut away.
+    const bool apart = !found.whole.empty();
+    const Shape cutting = apart ? found.cutShape : found.shape;
+    const auto cut = cutting.isNull() ? std::optional<Kernel::SectionCut>{} : sectionOfShape(cutting);
+    std::vector<Shape> shown;
+    if (cut) {
+        made.faces = cut->faces;
+        if (!cut->rest.isNull()) {
+            shown.push_back(cut->rest);
+        }
+    }
+    for (const Shape& part : found.whole) {
+        const auto left = sectionOfShape(part);
+        if (left && !left->rest.isNull() && m_kernel.volume(left->rest) > 1e-9) {
+            shown.push_back(part);
+        }
+    }
+    if (!shown.empty()) {
+        const Shape rest = shown.size() == 1 ? shown.front() : m_kernel.compound(shown);
+        made.view = m_kernel.projectEdges(rest, orientation.eye, orientation.right, true, true, tolerance);
+    }
+    // Where an aligned section split the body: those edges are not drawn.
+    if (cut && !cut->seams.empty()) {
+        const double near = std::max(tolerance * 5.0, 1e-3);
+        const auto onSeam = [&](const std::array<double, 2>& p) {
+            for (const auto& seam : cut->seams) {
+                for (std::size_t i = 0; i + 1 < seam.size(); ++i) {
+                    const double ex = seam[i + 1][0] - seam[i][0], ey = seam[i + 1][1] - seam[i][1];
+                    const double ll = ex * ex + ey * ey;
+                    const double t = ll < 1e-18 ? 0.0
+                                                : std::clamp(((p[0] - seam[i][0]) * ex + (p[1] - seam[i][1]) * ey) / ll, 0.0, 1.0);
+                    if (std::hypot(p[0] - seam[i][0] - t * ex, p[1] - seam[i][1] - t * ey) < near) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        std::erase_if(made.view.edges, [&](const ProjectedEdge& edge) {
+            return !edge.points.empty() && std::all_of(edge.points.begin(), edge.points.end(), onSeam);
+        });
+    }
+    // Where the line steps (square to the cut, so seen edge on as an upright line in the
+    // section) nothing is drawn (ISO 128-40): the edges standing there are left out.
+    const auto dot = [](const core::Vec3d& a, const core::Vec3d& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    core::Vec3d first{path[1][0] - path[0][0], path[1][1] - path[0][1], path[1][2] - path[0][2]};
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+        const core::Vec3d along{path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1], path[i + 1][2] - path[i][2]};
+        const double length = std::sqrt(dot(along, along));
+        const double square = std::abs(dot(along, first)) / std::max(1e-12, length * std::sqrt(dot(first, first)));
+        if (length < 1e-9 || square > 1.0 - 1e-6) {
+            continue;
+        }
+        made.steps.push_back(dot(path[i], orientation.right));
+    }
+    if (!made.steps.empty()) {
+        const double near = std::max(tolerance * 5.0, 1e-3);
+        std::erase_if(made.view.edges, [&](const ProjectedEdge& edge) {
+            for (const double x : made.steps) {
+                bool all = !edge.points.empty();
+                for (const auto& p : edge.points) {
+                    all = all && std::abs(p[0] - x) < near;
+                }
+                if (all) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+    // The cut faces' outlines alone, for a removed section.
+    bool none = true;
+    for (const auto& face : made.faces) {
+        for (const auto& loop : face) {
+            for (std::size_t i = 0; i < loop.size(); ++i) {
+                const auto& p = loop[i];
+                const auto& q = loop[(i + 1) % loop.size()];
+                if (std::hypot(q[0] - p[0], q[1] - p[1]) < 1e-9) {
+                    continue;
+                }
+                ProjectedEdge edge;
+                edge.points = {p, q};
+                made.profile.edges.push_back(std::move(edge));
+                if (none) {
+                    made.profile.box = {p[0], p[1], p[0], p[1]};
+                    none = false;
+                }
+                made.profile.box = {std::min(made.profile.box[0], p[0]), std::min(made.profile.box[1], p[1]),
+                                    std::max(made.profile.box[2], p[0]), std::max(made.profile.box[3], p[1])};
+            }
+        }
+    }
+    return made;
+}
+
 const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, const core::ViewOrientation& orientation,
                                                      const core::ViewOrientation& parent, const std::vector<core::Vec3d>& path,
                                                      bool aligned) {
@@ -4286,10 +4456,7 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
     if (found.shape.isNull() || path.size() < 2) {
         return nullptr;
     }
-    std::string key = keyOf(source, orientation) + "|" + pointKey(parent.eye) + (aligned ? "|aligned" : "");
-    for (const auto& p : path) {
-        key += "|" + pointKey(p);
-    }
+    const std::string key = sectionKey(source, orientation, parent, path, aligned);
     auto at = m_cuts.find(key);
     if (at == m_cuts.end()) {
         // Kept on disk from an earlier run while the model is as it was.
@@ -4300,107 +4467,7 @@ const DrawingBuilder::Cut* DrawingBuilder::sectionOf(const std::string& source, 
                 return &m_cuts.emplace(key, std::move(*kept)).first->second;
             }
         }
-        Cut made;
-        const double extent = std::max(m_kernel.extent(found.shape), 1.0);
-        const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
-        const auto sectionOfShape = [&](const Shape& shape) {
-            return aligned && path.size() == 3
-                       ? m_kernel.sectionCutAligned(shape, path[0], path[1], path[2], parent.eye, orientation.eye,
-                                                    orientation.right, tolerance)
-                       : m_kernel.sectionCutPath(shape, path, parent.eye, orientation.eye, orientation.right, tolerance);
-        };
-        // An assembly's screws, pins and shafts stay whole (ISO 128-50): those not wholly cut away.
-        const bool apart = !found.whole.empty();
-        const Shape cutting = apart ? found.cutShape : found.shape;
-        const auto cut = cutting.isNull() ? std::optional<Kernel::SectionCut>{} : sectionOfShape(cutting);
-        std::vector<Shape> shown;
-        if (cut) {
-            made.faces = cut->faces;
-            if (!cut->rest.isNull()) {
-                shown.push_back(cut->rest);
-            }
-        }
-        for (const Shape& part : found.whole) {
-            const auto left = sectionOfShape(part);
-            if (left && !left->rest.isNull() && m_kernel.volume(left->rest) > 1e-9) {
-                shown.push_back(part);
-            }
-        }
-        if (!shown.empty()) {
-            const Shape rest = shown.size() == 1 ? shown.front() : m_kernel.compound(shown);
-            made.view = m_kernel.projectEdges(rest, orientation.eye, orientation.right, true, true, tolerance);
-        }
-        // Where an aligned section split the body: those edges are not drawn.
-        if (cut && !cut->seams.empty()) {
-            const double near = std::max(tolerance * 5.0, 1e-3);
-            const auto onSeam = [&](const std::array<double, 2>& p) {
-                for (const auto& seam : cut->seams) {
-                    for (std::size_t i = 0; i + 1 < seam.size(); ++i) {
-                        const double ex = seam[i + 1][0] - seam[i][0], ey = seam[i + 1][1] - seam[i][1];
-                        const double ll = ex * ex + ey * ey;
-                        const double t = ll < 1e-18 ? 0.0
-                                                    : std::clamp(((p[0] - seam[i][0]) * ex + (p[1] - seam[i][1]) * ey) / ll, 0.0, 1.0);
-                        if (std::hypot(p[0] - seam[i][0] - t * ex, p[1] - seam[i][1] - t * ey) < near) {
-                            return true;
-                        }
-                    }
-                }
-                return false;
-            };
-            std::erase_if(made.view.edges, [&](const ProjectedEdge& edge) {
-                return !edge.points.empty() && std::all_of(edge.points.begin(), edge.points.end(), onSeam);
-            });
-        }
-        // Where the line steps (square to the cut, so seen edge on as an upright line in the
-        // section) nothing is drawn (ISO 128-40): the edges standing there are left out.
-        const auto dot = [](const core::Vec3d& a, const core::Vec3d& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
-        core::Vec3d first{path[1][0] - path[0][0], path[1][1] - path[0][1], path[1][2] - path[0][2]};
-        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
-            const core::Vec3d along{path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1], path[i + 1][2] - path[i][2]};
-            const double length = std::sqrt(dot(along, along));
-            const double square = std::abs(dot(along, first)) / std::max(1e-12, length * std::sqrt(dot(first, first)));
-            if (length < 1e-9 || square > 1.0 - 1e-6) {
-                continue;
-            }
-            made.steps.push_back(dot(path[i], orientation.right));
-        }
-        if (!made.steps.empty()) {
-            const double near = std::max(tolerance * 5.0, 1e-3);
-            std::erase_if(made.view.edges, [&](const ProjectedEdge& edge) {
-                for (const double x : made.steps) {
-                    bool all = !edge.points.empty();
-                    for (const auto& p : edge.points) {
-                        all = all && std::abs(p[0] - x) < near;
-                    }
-                    if (all) {
-                        return true;
-                    }
-                }
-                return false;
-            });
-        }
-        // The cut faces' outlines alone, for a removed section.
-        bool none = true;
-        for (const auto& face : made.faces) {
-            for (const auto& loop : face) {
-                for (std::size_t i = 0; i < loop.size(); ++i) {
-                    const auto& p = loop[i];
-                    const auto& q = loop[(i + 1) % loop.size()];
-                    if (std::hypot(q[0] - p[0], q[1] - p[1]) < 1e-9) {
-                        continue;
-                    }
-                    ProjectedEdge edge;
-                    edge.points = {p, q};
-                    made.profile.edges.push_back(std::move(edge));
-                    if (none) {
-                        made.profile.box = {p[0], p[1], p[0], p[1]};
-                        none = false;
-                    }
-                    made.profile.box = {std::min(made.profile.box[0], p[0]), std::min(made.profile.box[1], p[1]),
-                                        std::max(made.profile.box[2], p[0]), std::max(made.profile.box[3], p[1])};
-                }
-            }
-        }
+        Cut made = computeSection(found, orientation, parent, path, aligned);
         writeBytes(file, cutBytes(made));
         at = m_cuts.emplace(key, std::move(made)).first;
     }
