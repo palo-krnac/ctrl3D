@@ -1252,6 +1252,8 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "The joint's set with its nuts"),
+    QT_TRANSLATE_NOOP("Piping", "One stud (threaded)"),
     QT_TRANSLATE_NOOP("Piping", "the pump's shut-off head does not reach the system's static head: no flow"),
     QT_TRANSLATE_NOOP("Piping", "the pump runs out past its largest flow: the system asks less than its curve gives"),
     QT_TRANSLATE_NOOP("Piping", "the pump runs far from its rated flow (70 - 120 % is good): choose another pump or impeller"),

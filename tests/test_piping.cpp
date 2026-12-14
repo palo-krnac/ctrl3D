@@ -301,7 +301,10 @@ TEST_CASE("a pipe route becomes pipes cut to length, elbows, a tee, flanges and 
     const RoutePlan plan = planRoute(route);
     CHECK(plan.problems.empty());
     const auto count = [&](PipingKind kind) {
-        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) { return p.kind == kind; });
+        // (A joint's studs are one piece holding them all.)
+        int n = 0;
+        for (const RoutePiece& p : plan.pieces) n += p.kind == kind ? p.quantity : 0;
+        return n;
     };
     CHECK(count(PipingKind::Elbow) == 2);
     CHECK(count(PipingKind::Flange) == 2);
@@ -467,7 +470,10 @@ TEST_CASE("a route takes reducers where a run goes on in another size and flange
     const RoutePlan plan = planRoute(route);
     REQUIRE(plan.problems.empty());
     const auto count = [&](PipingKind kind) {
-        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) { return p.kind == kind; });
+        // (A joint's studs are one piece holding them all.)
+        int n = 0;
+        for (const RoutePiece& p : plan.pieces) n += p.kind == kind ? p.quantity : 0;
+        return n;
     };
     CHECK(count(PipingKind::Reducer) == 1);
     CHECK(count(PipingKind::Flange) == 2);
@@ -534,12 +540,16 @@ TEST_CASE("a route takes valves between flanges") {
     const RoutePlan plan = planRoute(route);
     REQUIRE(plan.problems.empty());
     const auto count = [&](PipingKind kind) {
-        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) { return p.kind == kind; });
+        // (A joint's studs are one piece holding them all.)
+        int n = 0;
+        for (const RoutePiece& p : plan.pieces) n += p.kind == kind ? p.quantity : 0;
+        return n;
     };
     CHECK(count(PipingKind::Valve) == 2);
     CHECK(count(PipingKind::Flange) == 4);
     CHECK(count(PipingKind::Gasket) == 4);
     CHECK(count(PipingKind::Studs) == 8 + 8 + 8);  // two sets on the gate valve, one long set through the wafer
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Studs; }) == 3);
     // The pipes: up to the flanges' necks (H2 52), the gaskets and the valves.
     CHECK(plan.pipeLength == Catch::Approx(3000.0 - 4 * 52.0 - 4 * 2.0 - 190.0 - 52.0).margin(0.5));
     CHECK(plan.welds.size() == 4);
@@ -1162,4 +1172,29 @@ TEST_CASE("a pump's operating point on a pipe and its NPSH") {
     // A static head the pump cannot reach: no flow.
     const PumpPoint none = pumpPoint(pump, [&](double q) { return pipeSystemHead(in, q, 40.0); }, fluidState("water", 20.0, 1.0), suction);
     CHECK_FALSE(none.found);
+}
+
+TEST_CASE("a joint's studs are one light piece with its nuts") {
+    std::string error;
+    const PipingChoice set = {{"size", "DN100"}, {"set", "joint"}};
+    CHECK(pipingDesignation(PipingKind::Studs, set) == "Stud bolts 8 x M16 x 80 with nuts (EN 1092-1 DN100 PN16)");
+    const auto part = pipingPart(PipingKind::Studs, set, &error);
+    REQUIRE(part.has_value());
+    // No modelled thread in the set (the single stud keeps its own).
+    CHECK(std::none_of(part->features().begin(), part->features().end(), [](const Feature& f) { return f.type == FeatureType::Thread; }));
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {300, 0, 0}, {600, 0, 0}};
+    run.flanges = {false, true, false};
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    const auto bill = routeBill(plan);
+    const auto studs = std::find_if(bill.begin(), bill.end(), [](const RouteBillLine& l) { return l.name.rfind("Stud bolt M16", 0) == 0; });
+    REQUIRE(studs != bill.end());
+    CHECK(studs->count == 8);
+    const auto nuts = std::find_if(bill.begin(), bill.end(), [](const RouteBillLine& l) { return l.name == "Hexagon nut ISO 4032 - M16"; });
+    REQUIRE(nuts != bill.end());
+    CHECK(nuts->count == 16);
+    CHECK(routePcf(route).find("BOLT-QUANTITY 8") != std::string::npos);
 }
