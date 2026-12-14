@@ -1068,6 +1068,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "en1514-1") return "EN 1514-1 - flat gaskets for PN flanges";
         if (value == "asme-b16.21") return "ASME B16.21 - flat gaskets for Class flanges";
         if (value == "asme-b16.20") return "ASME B16.20 - ring joint gaskets";
+        if (value == "asme-b16.20-sw") return "ASME B16.20 - spiral wound gaskets";
     }
     if (field == "type") {
         if (value == "11") return "Type 11 - weld neck";
@@ -1088,6 +1089,8 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "ff") return "Full face (FF)";
         if (value == "octagonal") return "Octagonal ring";
         if (value == "oval") return "Oval ring";
+        if (value == "cg") return "With centering ring (CG)";
+        if (value == "cgi") return "With centering and inner ring (CGI)";
     }
     if (field == "facing") {
         if (value == "A") return "Type A - flat face";
@@ -1098,6 +1101,12 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "rtj") return "Ring joint (RTJ)";
         if (value == "raised") return "Raised face";
         if (value == "flat") return "Flat face";
+        if (value == "C") return "Type C - tongue";
+        if (value == "D") return "Type D - groove";
+        if (value == "E") return "Type E - spigot";
+        if (value == "F") return "Type F - recess";
+        if (value == "G") return "Type G - O-ring spigot";
+        if (value == "H") return "Type H - O-ring groove";
     }
     if (field == "material") {
         if (value == "steel") return "Carbon steel";
@@ -1620,25 +1629,30 @@ std::vector<PipingField> flangeFields(const PipingChoice& chosen) {
 
 std::vector<PipingField> gasketFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
-    PipingField standard = choiceField("standard", "Standard", {"en1514-1", "asme-b16.21", "asme-b16.20"});
+    PipingField standard = choiceField("standard", "Standard", {"en1514-1", "asme-b16.21", "asme-b16.20", "asme-b16.20-sw"});
     pick(standard, chosen);
     fields.push_back(standard);
     const bool en = standard.value == "en1514-1", ring = standard.value == "asme-b16.20";
+    const bool spiral = standard.value == "asme-b16.20-sw";
     const std::string flangeStandard = en ? "en1092-1" : "asme-b16.5";
     PipingField rating = choiceField("rating", en ? "Pressure (PN)" : "Class", flangeRatings(flangeStandard, en ? "11" : "wn"));
     pick(rating, chosen, en ? "PN16" : "Class 150");
     fields.push_back(rating);
     PipingField size = choiceField("size", "Size");
     for (const std::string& s : flangeSizes(flangeStandard, en ? "11" : "wn", rating.value)) {
-        if (!ring || flangeDims(flangeStandard, "wn", rating.value, s, "rtj")) size.options.push_back(s);
+        if (spiral ? gasketDims("asme-b16.20-sw", "cg", rating.value, s, 0.0).has_value()
+                   : !ring || flangeDims(flangeStandard, "wn", rating.value, s, "rtj")) {
+            size.options.push_back(s);
+        }
     }
     pick(size, chosen, en ? "DN50" : "NPS 2");
     fields.push_back(size);
-    PipingField type = choiceField("type", "Type", ring ? std::vector<std::string>{"octagonal", "oval"}
-                                                        : std::vector<std::string>{"ibc", "ff"});
+    PipingField type = choiceField("type", "Type", ring     ? std::vector<std::string>{"octagonal", "oval"}
+                                                   : spiral ? std::vector<std::string>{"cg", "cgi"}
+                                                            : std::vector<std::string>{"ibc", "ff"});
     pick(type, chosen);
     fields.push_back(type);
-    if (!ring) {
+    if (!ring && !spiral) {
         PipingField thickness = choiceField("thickness", "Thickness", en ? std::vector<std::string>{"2", "1.5", "3"}
                                                                           : std::vector<std::string>{"1.6", "3.2"});
         pick(thickness, chosen);
@@ -1851,6 +1865,13 @@ std::optional<Document> makeFlange(const PipingChoice& chosen, std::string* erro
         half.back() = {0.0, top};
     }
     revolveOn(part, SketchFrame{}, outline(half), {0, 0}, {0, 1}, 360.0);
+    if (d.faceHeight != 0.0) {
+        // A tongue or spigot on the face, or a groove or recess in it.
+        const double inner = std::max(d.faceInner / 2.0, ri), outer = d.faceOuter / 2.0, h = d.faceHeight;
+        const std::vector<Point2> ringSection = h > 0.0 ? std::vector<Point2>{{inner, -h}, {outer, -h}, {outer, 0.0}, {inner, 0.0}}
+                                                         : std::vector<Point2>{{inner, -0.5}, {outer, -0.5}, {outer, -h}, {inner, -h}};
+        revolveOn(part, SketchFrame{}, outline(ringSection), {0, 0}, {0, 1}, 360.0, h < 0.0);
+    }
     if (!d.ring.empty()) {
         const double p = d.ringPitch / 2.0, w = d.ringWidth / 2.0, e = d.ringDepth, lift = 0.5;
         const std::vector<Point2> groove = {{p - w - lift * kFlankTan, -lift}, {p + w + lift * kFlankTan, -lift},
@@ -1915,10 +1936,34 @@ std::optional<Document> makeGasket(const PipingChoice& chosen, std::string* erro
         refuse(error, "no such gasket");
         return std::nullopt;
     }
-    const bool ring = standard == "asme-b16.20";
-    const std::string name = ring ? g->name : g->name + " - " + number(g->thickness);
+    const bool ring = standard == "asme-b16.20", spiral = standard == "asme-b16.20-sw";
+    const std::string name = ring || spiral ? g->name : g->name + " - " + number(g->thickness);
     Document part(DocumentType::Part, name);
-    if (ring) {
+    if (spiral) {
+        // The winding its full thickness; the centering ring (and the inner ring) thinner, in its middle.
+        const double t = g->thickness, r0 = (t - g->ringThickness) / 2.0, r1 = r0 + g->ringThickness;
+        std::vector<Point2> section;
+        const double in = (g->innerRing > 0.0 ? g->innerRing : g->windingInside) / 2.0;
+        section.push_back({in, r0});
+        if (g->innerRing > 0.0) section.push_back({g->windingInside / 2.0, r0});
+        section.push_back({g->windingInside / 2.0, 0.0});
+        section.push_back({g->windingOutside / 2.0, 0.0});
+        section.push_back({g->windingOutside / 2.0, r0});
+        section.push_back({g->centeringRing / 2.0, r0});
+        section.push_back({g->centeringRing / 2.0, r1});
+        section.push_back({g->windingOutside / 2.0, r1});
+        section.push_back({g->windingOutside / 2.0, t});
+        section.push_back({g->windingInside / 2.0, t});
+        if (g->innerRing > 0.0) {
+            section.push_back({g->windingInside / 2.0, r1});
+            section.push_back({in, r1});
+        } else {
+            section.back() = {in, t};
+            section[0] = {in, 0.0};
+            section.erase(section.begin() + 1);  // the winding is the inside: no step
+        }
+        revolveOn(part, SketchFrame{}, outline(section), {0, 0}, {0, 1}, 360.0);
+    } else if (ring) {
         const double p = g->ringPitch / 2.0, w = g->ringWidth / 2.0, h = g->ringHeight;
         std::vector<Point2> section;
         if (valueOf(fields, "type") == "oval") {
@@ -1941,12 +1986,17 @@ std::optional<Document> makeGasket(const PipingChoice& chosen, std::string* erro
     std::map<std::string, std::string> properties;
     properties["Description"] = name;
     properties["Standard"] = standard == "en1514-1" ? "EN 1514-1" : standard == "asme-b16.21" ? "ASME B16.21" : "ASME B16.20";
+    if (spiral) {
+        properties["Winding"] = number(g->windingInside) + " - " + number(g->windingOutside);
+        properties["Centering ring"] = number(g->centeringRing);
+        if (g->innerRing > 0.0) properties["Inner ring"] = number(g->innerRing);
+    }
     properties["Size"] = valueOf(fields, "size");
     properties["Pressure"] = valueOf(fields, "rating");
     properties["Inside diameter"] = number(g->inside);
     properties["Outside diameter"] = number(g->outside);
     properties["Thickness"] = number(g->thickness);
-    finish(part, ring ? "steel" : "rubber", properties);
+    finish(part, ring || spiral ? "steel" : "rubber", properties);
     return part;
 }
 
@@ -2045,7 +2095,8 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
             const auto dims = gasketDims(valueOf(g, "standard"), valueOf(g, "type"), valueOf(g, "rating"), valueOf(g, "size"),
                                          numberOf(g, "thickness"));
             if (!dims) return "Gasket";
-            return valueOf(g, "standard") == "asme-b16.20" ? dims->name : dims->name + " - " + number(dims->thickness);
+            const std::string standard = valueOf(g, "standard");
+            return standard == "asme-b16.20" || standard == "asme-b16.20-sw" ? dims->name : dims->name + " - " + number(dims->thickness);
         }
         case PipingKind::Studs: {
             const std::vector<PipingField> f = studFields(chosen);

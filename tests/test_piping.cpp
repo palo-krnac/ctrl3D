@@ -417,3 +417,39 @@ TEST_CASE("a route's isometric shows its pipes, welds, dimensions and lists") {
     CHECK(sheet.tables[0].cells.size() == routeBill(plan).size() + 1);
     CHECK(sheet.tables[1].cells.size() == routeCuts(plan).size() + 1);
 }
+
+TEST_CASE("EN 1092-1 facings C to H and spiral wound gaskets") {
+    // DN 100: tongue 129 to 149 standing 5 mm, groove 128 to 150 4.5 mm deep, spigot 149, recess 150.
+    const auto tongue = flangeDims("en1092-1", "11", "PN40", "DN100", "C");
+    REQUIRE(tongue);
+    CHECK(tongue->faceInner == Catch::Approx(129));
+    CHECK(tongue->faceOuter == Catch::Approx(149));
+    CHECK(tongue->faceHeight == Catch::Approx(5.0));
+    const auto groove = flangeDims("en1092-1", "11", "PN40", "DN100", "D");
+    CHECK(groove->faceInner == Catch::Approx(128));
+    CHECK(groove->faceOuter == Catch::Approx(150));
+    CHECK(groove->faceHeight == Catch::Approx(-4.5));
+    CHECK(flangeDims("en1092-1", "05", "PN16", "DN50", "E")->faceOuter == Catch::Approx(87));
+    CHECK(flangeDims("en1092-1", "11", "PN16", "DN50", "F")->faceOuter == Catch::Approx(88));
+    CHECK(flangeDims("en1092-1", "11", "PN16", "DN600", "H")->faceHeight == Catch::Approx(-4.0));
+    // The tongue fits the groove, the spigot the recess.
+    CHECK(groove->faceInner < tongue->faceInner);
+    CHECK(groove->faceOuter > tongue->faceOuter);
+    // Not for PN 6, nor for plate flanges.
+    CHECK_FALSE(flangeDims("en1092-1", "11", "PN6", "DN100", "C"));
+    CHECK_FALSE(flangeDims("en1092-1", "01", "PN16", "DN100", "C"));
+    // A loose flange clears its collar (DIN 2642 bores).
+    CHECK(flangeDims("en1092-1", "02", "PN16", "DN50")->bore == Catch::Approx(65));
+
+    // ASME B16.20 Class 300 NPS 4: winding 127 to 149.4, centering ring 181.1; inner ring 106.4.
+    const auto spiral = gasketDims("asme-b16.20-sw", "cgi", "Class 300", "NPS 4", 0.0);
+    REQUIRE(spiral);
+    CHECK(spiral->windingInside == Catch::Approx(127));
+    CHECK(spiral->windingOutside == Catch::Approx(149.4));
+    CHECK(spiral->centeringRing == Catch::Approx(181.1));
+    CHECK(spiral->innerRing == Catch::Approx(106.4));
+    CHECK(spiral->thickness == Catch::Approx(4.45));
+    CHECK(gasketDims("asme-b16.20-sw", "cg", "Class 300", "NPS 4", 0.0)->innerRing == 0.0);
+    CHECK_FALSE(gasketDims("asme-b16.20-sw", "cg", "Class 2500", "NPS 14", 0.0));
+    CHECK(pipingDesignation(PipingKind::Gasket, {{"standard", "asme-b16.20-sw"}}) == "Spiral wound gasket ASME B16.20 CG NPS 2 Class 150");
+}

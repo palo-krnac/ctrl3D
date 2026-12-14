@@ -206,6 +206,10 @@ struct FlangeDims {
     // and the diameter of the raised portion.
     std::string ring;
     double ringPitch = 0.0, ringDepth = 0.0, ringWidth = 0.0, ringRadius = 0.0, ringFace = 0.0;
+    // EN 1092-1 facings C to H: a ring (tongue C, O-ring spigot G... from 'inner' to 'outer'; a
+    // spigot E from the bore) standing 'height' above the face, or one cut 'height' deep into
+    // it (groove D, recess F, O-ring groove H: height < 0).
+    double faceInner = 0.0, faceOuter = 0.0, faceHeight = 0.0;
 };
 std::vector<std::string> flangeTypes(const std::string& standard);
 std::vector<std::string> flangeRatings(const std::string& standard, const std::string& type);
@@ -220,6 +224,9 @@ std::optional<FlangeDims> flangeDims(const std::string& standard, const std::str
 struct GasketDims {
     std::string standard, type, name;
     double inside = 0.0, outside = 0.0, thickness = 0.0;
+    // A spiral wound gasket (ASME B16.20): its inner ring's inside (0: none), the winding's inside
+    // and outside, the centering ring's outside, the rings' thickness.
+    double innerRing = 0.0, windingInside = 0.0, windingOutside = 0.0, centeringRing = 0.0, ringThickness = 0.0;
     int holes = 0;
     double hole = 0.0, boltCircle = 0.0;
     double ringPitch = 0.0, ringWidth = 0.0, ringHeight = 0.0;

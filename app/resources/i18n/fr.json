@@ -1774,5 +1774,14 @@
  "Pieces: %1, pipe: %2 m, welds: %3.": "Pièces : %1, tube : %2 m, soudures : %3.",
  "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Tracé %1 - pièces : %2, tube : %3 m, soudures : %4.",
  "Lay and Draw Isometric": "Poser et dessiner l'isométrie",
- "Isometric %1": "Isométrie %1"
+ "Isometric %1": "Isométrie %1",
+ "ASME B16.20 - spiral wound gaskets": "ASME B16.20 - joints spiralés",
+ "With centering ring (CG)": "Avec anneau de centrage (CG)",
+ "With centering and inner ring (CGI)": "Avec anneaux de centrage et intérieur (CGI)",
+ "Type C - tongue": "Type C - languette",
+ "Type D - groove": "Type D - rainure",
+ "Type E - spigot": "Type E - emboîtement mâle",
+ "Type F - recess": "Type F - emboîtement femelle",
+ "Type G - O-ring spigot": "Type G - mâle pour joint torique",
+ "Type H - O-ring groove": "Type H - gorge pour joint torique"
 }

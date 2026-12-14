@@ -1774,5 +1774,14 @@
  "Pieces: %1, pipe: %2 m, welds: %3.": "Darabok: %1, cső: %2 m, varratok: %3.",
  "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "%1 nyomvonal - darabok: %2, cső: %3 m, varratok: %4.",
  "Lay and Draw Isometric": "Fektetés és izometria rajzolása",
- "Isometric %1": "%1 izometria"
+ "Isometric %1": "%1 izometria",
+ "ASME B16.20 - spiral wound gaskets": "ASME B16.20 - spiráltömítések",
+ "With centering ring (CG)": "Központosító gyűrűvel (CG)",
+ "With centering and inner ring (CGI)": "Központosító és belső gyűrűvel (CGI)",
+ "Type C - tongue": "C forma - nút",
+ "Type D - groove": "D forma - horony",
+ "Type E - spigot": "E forma - csap",
+ "Type F - recess": "F forma - fészek",
+ "Type G - O-ring spigot": "G forma - csap O-gyűrűhöz",
+ "Type H - O-ring groove": "H forma - horony O-gyűrűhöz"
 }
