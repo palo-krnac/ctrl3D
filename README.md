@@ -424,6 +424,8 @@ Každá tvarovka má na všetkých koncoch zvolený úkos. Program pozná aj **p
 - Čo sa nedá urobiť, povie (úsek kratší, ako potrebujú tvarovky, otočenie späť, šikmá odbočka, rozmer bez T-kusu).
 - Diely sa uložia do priečinka `toolbox` vedľa zostavy (každý raz) a vložia ako pevné komponenty „Trasa1: …“. Definícia trasy ostáva v zostave: dialóg ju znova otvorí, po zmene ju položí nanovo (staré diely trasy nahradí) alebo ju odstráni. Všetko sa dá vrátiť (Späť).
 
+**Izometria trasy** (tlačidlo **Položiť a nakresliť izometriu** v dialógu trasy): výkres A3 vedľa zostavy („Zostava - Trasa1 isometric.ctrl3ddrw“) s jednočiarovou izometriou podľa ISO 6412-2, nie v mierke (dlhé úseky skrátené, aby krátke ostali čitateľné), v tom istom pohľade ako izometria v programe: rúry hrubou čiarou, príruby a dná na koncoch, **zvary** ako bodky očíslované W1, W2…, každý rovný úsek **okótovaný** medzi zlommi a odbočkami (osové rozmery), **čísla položiek** v krúžkoch podľa kusovníka, súradnice koncov, os X/Y/Z, trieda potrubia a počet zvarov; vpravo **kusovník** a **zoznam rezov**. Je to obyčajný výkres – dá sa upraviť, vytlačiť a exportovať (PDF, DXF, SVG).
+
 **Konce rúr (úkosy na zváranie):** rovný rez; V úkos 30° s otupením 1 mm podľa EN ISO 9692-1 (do 3 mm steny len zarovnaný); úkos 37,5° s otupením 1,6 mm podľa ASME B16.25 (nad 22 mm zložený: 37,5° do 19 mm od vnútra, potom 10°); J úkos (U drážka, polomer 3/6 mm, bok 10°); kužeľový rúrkový závit R podľa ISO 7-1 na závitových rúrach (skutočná skrutkovica).
 
 **Závity** sú skutočná skrutkovica: prvok **Závit** vyreže do valca závitovú drážku s profilom ISO (stúpanie hrubého radu, hĺbka podľa profilu). Majú ho skrutky aj matice z knižnice. Na vlastnom diele sa pridá tlačidlom **Závit** na karte Prvky: v skici nakresli kružnicu na osi čapu alebo otvoru (na jej veľkosti nezáleží), v dialógu vyber rozmer M3 až M24 alebo zadaj vlastný priemer a stúpanie, dĺžku, a či ide o závit v otvore. V dialógu **Diera** voľba **Závit (závitová diera)** vyvŕta dieru na priemer pre závitník a vyreže do nej závit; priemer je vtedy menovitý rozmer závitu (8 pre M8).
@@ -485,7 +487,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
 | `piping_list`, `piping_part` | Potrubia: druhy (rúry, tvarovky, príruby, tesnenia, svorníky), polia s možnosťami podľa noriem (norma, typ, tlak, rozmer, stena, konce…), vytvorenie dielu, porty |
-| `route_fields`, `pipe_route`, `pipe_routes`, `remove_route` | Trasy potrubia v zostave: trieda potrubia, položenie trasy po bodoch (rúry, kolená, T-kusy, príruby, dná), kusovník, zoznam rezov, zvary, odstránenie |
+| `route_fields`, `pipe_route`, `pipe_routes`, `remove_route`, `route_isometric` | Trasy potrubia v zostave: trieda potrubia, položenie trasy po bodoch (rúry, kolená, T-kusy, príruby, dná), kusovník, zoznam rezov, zvary, odstránenie, izometrický výkres |
 | `add_joint`, `set_joints`, `remove_joint` | Pohyb v zostave: otočný alebo posuvný kĺb medzi dvoma komponentmi, nastavenie hodnôt kĺbov (celá póza ramena jedným volaním) |
 | `collisions` | Dvojice komponentov zostavy, ktoré do seba zasahujú, v terajšej polohe kĺbov |
 | `reach` | Inverzná kinematika: bod komponentu na konci ramena príde na dané súradnice, kĺby sa dopočítajú |

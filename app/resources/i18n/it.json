@@ -1772,5 +1772,7 @@
  "The parts list and the cut list are on the clipboard.": "La distinta e la lista di taglio sono negli appunti.",
  "The route cannot be laid:\n%1": "Il percorso non può essere posato:\n%1",
  "Pieces: %1, pipe: %2 m, welds: %3.": "Pezzi: %1, tubo: %2 m, saldature: %3.",
- "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Percorso %1 - pezzi: %2, tubo: %3 m, saldature: %4."
+ "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Percorso %1 - pezzi: %2, tubo: %3 m, saldature: %4.",
+ "Lay and Draw Isometric": "Posa e disegna isometria",
+ "Isometric %1": "Isometria %1"
 }

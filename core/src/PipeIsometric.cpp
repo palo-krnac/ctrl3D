@@ -1,0 +1,345 @@
+// The isometric drawing of a pipe route (ISO 6412-2 single lines, not to scale): the pipes as
+// thick lines in the program's isometric view, flanges and caps at the ends, the welds as dots
+// numbered, every straight dimensioned between its bends and branches, each piece's item number,
+// the ends' coordinates, and beside it the parts list and the cut list.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <string>
+
+#include "ctrl3d/core/Piping.h"
+
+namespace ctrl3d::core::piping {
+
+namespace {
+
+using Vec3 = std::array<double, 3>;
+constexpr double kPi = 3.14159265358979323846;
+
+Vec3 sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+double dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
+Vec3 unit(const Vec3& a) {
+    const double l = norm(a);
+    return l > 1e-12 ? Vec3{a[0] / l, a[1] / l, a[2] / l} : Vec3{0, 0, 0};
+}
+Point2 plus(const Point2& a, const Point2& b, double k = 1.0) { return {a.x + k * b.x, a.y + k * b.y}; }
+Point2 lerp(const Point2& a, const Point2& b, double t) { return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}; }
+double length(const Point2& a) { return std::hypot(a.x, a.y); }
+Point2 unit2(const Point2& a) {
+    const double l = length(a);
+    return l > 1e-12 ? Point2{a.x / l, a.y / l} : Point2{1, 0};
+}
+
+// The program's isometric view: from +X, +Y, +Z, Y up.
+Point2 iso(const Vec3& v) { return {(v[0] - v[2]) / std::sqrt(2.0), (-v[0] + 2.0 * v[1] - v[2]) / std::sqrt(6.0)}; }
+
+std::string lengthText(double mm) {
+    char buffer[32];
+    const double rounded = std::round(mm * 10.0) / 10.0;
+    std::snprintf(buffer, sizeof buffer, std::fabs(rounded - std::round(rounded)) < 0.05 ? "%.0f" : "%.1f", rounded);
+    return buffer;
+}
+
+// A run's points as a plan takes them: a millimetre apart at least, no point on a straight line.
+std::vector<Vec3> cleaned(const PipeRun& run) {
+    std::vector<Vec3> points;
+    for (const auto& p : run.points) {
+        if (points.empty() || norm(sub(p, points.back())) > 1.0) points.push_back(p);
+    }
+    for (std::size_t i = 1; i + 1 < points.size();) {
+        const Vec3 a = unit(sub(points[i], points[i - 1])), b = unit(sub(points[i + 1], points[i]));
+        if (dot(a, b) > std::cos(0.25 * kPi / 180.0)) points.erase(points.begin() + static_cast<long>(i));
+        else ++i;
+    }
+    return points;
+}
+
+struct Picture {
+    Underlay drawn;
+    void line(std::vector<Point2> points, const char* layer, double width = 0.0, int kind = 1) {
+        Underlay::Path path;
+        path.points = std::move(points);
+        path.layer = layer;
+        path.width = width;
+        path.line = kind;
+        drawn.paths.push_back(std::move(path));
+    }
+    void dot(const Point2& at, double radius, const char* layer) {
+        Underlay::Path path;
+        for (int i = 0; i < 16; ++i) {
+            const double a = 2.0 * kPi * i / 16.0;
+            path.points.push_back({at.x + radius * std::cos(a), at.y + radius * std::sin(a)});
+        }
+        path.closed = path.filled = true;
+        path.layer = layer;
+        drawn.paths.push_back(std::move(path));
+    }
+    void circle(const Point2& at, double radius, const char* layer) {
+        Underlay::Path path;
+        for (int i = 0; i < 32; ++i) {
+            const double a = 2.0 * kPi * i / 32.0;
+            path.points.push_back({at.x + radius * std::cos(a), at.y + radius * std::sin(a)});
+        }
+        path.closed = true;
+        path.layer = layer;
+        drawn.paths.push_back(std::move(path));
+    }
+    void text(const Point2& at, std::string text, double height, double angle, int align, int valign, const char* layer) {
+        Underlay::Text t;
+        t.at = at;
+        t.text = std::move(text);
+        t.height = height;
+        t.angle = angle;
+        t.align = align;
+        t.valign = valign;
+        t.layer = layer;
+        drawn.texts.push_back(std::move(t));
+    }
+};
+
+}  // namespace
+
+Document routeIsometric(const PipeRoute& route, const std::string& title) {
+    const RoutePlan plan = planRoute(route);
+
+    // Each run's straights drawn not to scale: a straight as long as its length to the power 0.7
+    // (a long one does not crowd out the short ones), each the way it runs in the isometric view;
+    // a branch from where its tee sits on its run.
+    struct Run {
+        std::vector<Vec3> points;
+        std::vector<Point2> drawn;
+    };
+    std::vector<Run> runs(route.runs.size());
+    const auto drawnLength = [](double l) { return std::pow(std::max(l, 1.0), 0.7); };
+    // Where a point on a run lies in the drawing: run, straight and how far along it.
+    const auto locate = [&](const Vec3& p, std::size_t upTo, Point2& at) {
+        for (std::size_t r = 0; r < upTo; ++r) {
+            const Run& run = runs[r];
+            for (std::size_t i = 0; i + 1 < run.points.size() && i + 1 < run.drawn.size(); ++i) {
+                const Vec3 d = sub(run.points[i + 1], run.points[i]);
+                const double l = norm(d);
+                const double t = dot(sub(p, run.points[i]), d) / (l * l);
+                const Vec3 foot{run.points[i][0] + d[0] * t, run.points[i][1] + d[1] * t, run.points[i][2] + d[2] * t};
+                if (t >= -1e-6 && t <= 1.0 + 1e-6 && norm(sub(p, foot)) < 1.0) {
+                    at = lerp(run.drawn[i], run.drawn[i + 1], std::clamp(t, 0.0, 1.0));
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    double ratio = 0.0, measured = 0.0;  // drawn per true length, for a run that starts nowhere
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        Run& run = runs[r];
+        run.points = cleaned(route.runs[r]);
+        if (run.points.size() < 2) continue;
+        Point2 start{0, 0};
+        if (!locate(run.points.front(), r, start) && r > 0 && !runs[0].points.empty()) {
+            const Point2 off = iso(sub(run.points.front(), runs[0].points.front()));
+            const double k = measured > 0.0 ? ratio / measured : 1.0;
+            start = plus(runs[0].drawn.front(), off, k);
+        }
+        run.drawn.push_back(start);
+        for (std::size_t i = 0; i + 1 < run.points.size(); ++i) {
+            const Vec3 d = sub(run.points[i + 1], run.points[i]);
+            const double l = norm(d);
+            run.drawn.push_back(plus(run.drawn.back(), iso(unit(d)), drawnLength(l)));
+            ratio += drawnLength(l);
+            measured += l;
+        }
+    }
+
+    // Fitted into the sheet left of the lists, upright, as large as it goes.
+    Drawing drawing;
+    Sheet& sheet = drawing.sheets.front();
+    sheet.format = SheetFormat::A3;
+    sheet.landscape = true;
+    sheet.titleBlock.fields["title"] = title;
+    sheet.titleBlock.fields["number"] = route.name;
+    const Point2 low{45.0, 42.0}, high{235.0, 268.0};
+    Point2 min{1e300, 1e300}, max{-1e300, -1e300};
+    for (const Run& run : runs) {
+        for (const Point2& p : run.drawn) {
+            min = {std::min(min.x, p.x), std::min(min.y, p.y)};
+            max = {std::max(max.x, p.x), std::max(max.y, p.y)};
+        }
+    }
+    const double scale = max.x > min.x || max.y > min.y
+                             ? std::min((high.x - low.x) / std::max(max.x - min.x, 1e-9), (high.y - low.y) / std::max(max.y - min.y, 1e-9))
+                             : 1.0;
+    const Point2 middle{(low.x + high.x) / 2.0, (low.y + high.y) / 2.0}, centre{(min.x + max.x) / 2.0, (min.y + max.y) / 2.0};
+    for (Run& run : runs) {
+        for (Point2& p : run.drawn) p = {middle.x + (p.x - centre.x) * scale, middle.y + (p.y - centre.y) * scale};
+    }
+    const auto paperOf = [&](const Vec3& p, Point2& at) { return locate(p, runs.size(), at); };
+
+    Picture picture;
+    // The pipes; the flanges and caps at the runs' ends.
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        const Run& run = runs[r];
+        if (run.drawn.size() < 2) continue;
+        picture.line(run.drawn, "PIPE", 0.7);
+        const auto end = [&](const std::string& kind, const Point2& at, const Point2& inward) {
+            const Point2 along = unit2(inward), across{-along.y, along.x};
+            if (kind == "flange") {
+                for (const double back : {0.0, 1.2}) {
+                    const Point2 c = plus(at, along, back);
+                    picture.line({plus(c, across, -3.0), plus(c, across, 3.0)}, "PIPE", 0.7);
+                }
+            } else if (kind == "cap") {
+                std::vector<Point2> arc;
+                for (int i = 0; i <= 12; ++i) {
+                    const double a = kPi * i / 12.0;
+                    arc.push_back(plus(plus(at, across, 2.5 * std::cos(a)), along, -2.5 * std::sin(a)));
+                }
+                picture.line(arc, "PIPE", 0.7);
+            }
+        };
+        end(route.runs[r].start, run.drawn.front(), plus(run.drawn[1], run.drawn.front(), -1.0));
+        end(route.runs[r].finish, run.drawn.back(), plus(run.drawn[run.drawn.size() - 2], run.drawn.back(), -1.0));
+        // Where it starts and ends, in the assembly's coordinates.
+        const auto where = [&](const Vec3& p, const Point2& at, const Point2& inward) {
+            // Under the end, or over it when the pipe comes from below.
+            const bool over = inward.y < -1e-6 && std::fabs(inward.y) > std::fabs(inward.x);
+            picture.text(plus(at, {0.0, over ? 5.0 : -5.0}), "X " + lengthText(p[0]) + "  Y " + lengthText(p[1]) + "  Z " + lengthText(p[2]),
+                         1.8, 0.0, 1, over ? 0 : 2, "TEXT");
+        };
+        Point2 onRun;
+        if (r == 0 || !locate(run.points.front(), r, onRun) || route.runs[r].start != "open") {
+            where(run.points.front(), run.drawn.front(), plus(run.drawn[1], run.drawn.front(), -1.0));
+        }
+        where(run.points.back(), run.drawn.back(), plus(run.drawn[run.drawn.size() - 2], run.drawn.back(), -1.0));
+    }
+
+    // Dimensions: each straight between its bends and the branches on it, its true length.
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        const Run& run = runs[r];
+        for (std::size_t i = 0; i + 1 < run.points.size() && i + 1 < run.drawn.size(); ++i) {
+            const Vec3 d = sub(run.points[i + 1], run.points[i]);
+            const double l = norm(d);
+            std::vector<double> marks = {0.0, 1.0};
+            for (std::size_t b = r + 1; b < runs.size(); ++b) {
+                if (runs[b].points.empty()) continue;
+                const double t = dot(sub(runs[b].points.front(), run.points[i]), d) / (l * l);
+                const Vec3 foot{run.points[i][0] + d[0] * t, run.points[i][1] + d[1] * t, run.points[i][2] + d[2] * t};
+                if (t > 1e-6 && t < 1.0 - 1e-6 && norm(sub(runs[b].points.front(), foot)) < 1.0) marks.push_back(t);
+            }
+            std::sort(marks.begin(), marks.end());
+            const Point2 a = run.drawn[i], b = run.drawn[i + 1];
+            const Point2 along = unit2(plus(b, a, -1.0));
+            Point2 across{-along.y, along.x};
+            if (across.y < 0.0 || (std::fabs(across.y) < 1e-9 && across.x > 0.0)) across = {-across.x, -across.y};
+            const double off = 7.0;
+            for (std::size_t m = 0; m + 1 < marks.size(); ++m) {
+                const Point2 p0 = lerp(a, b, marks[m]), p1 = lerp(a, b, marks[m + 1]);
+                const Point2 q0 = plus(p0, across, off), q1 = plus(p1, across, off);
+                picture.line({plus(p0, across, 1.5), plus(q0, across, 1.5)}, "DIM");
+                picture.line({plus(p1, across, 1.5), plus(q1, across, 1.5)}, "DIM");
+                picture.line({q0, q1}, "DIM");
+                for (const Point2& q : {q0, q1}) {  // oblique strokes (ISO 129-1)
+                    const Point2 slash = unit2(plus(along, across));
+                    picture.line({plus(q, slash, -1.5), plus(q, slash, 1.5)}, "DIM");
+                }
+                double angle = std::atan2(along.y, along.x) * 180.0 / kPi;
+                if (angle > 90.0) angle -= 180.0;
+                if (angle < -90.0) angle += 180.0;
+                picture.text(plus(lerp(q0, q1, 0.5), across, 0.8), lengthText((marks[m + 1] - marks[m]) * l), 2.5, angle, 1, 0, "DIM");
+            }
+        }
+    }
+
+    // The welds, numbered along the route.
+    int weldNumber = 0;
+    for (const RouteWeld& weld : plan.welds) {
+        Point2 at;
+        if (!paperOf(weld.point, at)) continue;
+        ++weldNumber;
+        picture.dot(at, 0.9, "WELD");
+        picture.text(plus(at, {1.2, -1.2}), "W" + std::to_string(weldNumber), 1.8, 0.0, 0, 2, "WELD");
+    }
+
+    // Each piece's item number, as the parts list numbers it.
+    const std::vector<RouteBillLine> bill = routeBill(plan);
+    const auto itemOf = [&](const RoutePiece& piece) {
+        const std::string name = piece.kind == PipingKind::Pipe ? piece.name.substr(0, piece.name.rfind(" - ")) : piece.name;
+        for (std::size_t i = 0; i < bill.size(); ++i) {
+            if (bill[i].name == name) return static_cast<int>(i + 1);
+        }
+        return 0;
+    };
+    int side = 1;
+    for (const RoutePiece& piece : plan.pieces) {
+        const Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
+        Point2 at;
+        if (!paperOf(piece.placement.apply(local), at)) continue;
+        const Vec3 axis = sub(piece.placement.apply({0, 1, 0}), piece.placement.apply({0, 0, 0}));
+        const Point2 along = unit2(iso(axis));
+        Point2 across{-along.y, along.x};
+        across = {across.x * side, across.y * side};
+        side = -side;
+        const Point2 balloon = plus(at, across, 14.0);
+        picture.circle(balloon, 3.2, "ITEM");
+        picture.line({plus(at, across, 1.0), plus(balloon, across, -3.2)}, "ITEM");
+        picture.text(balloon, std::to_string(itemOf(piece)), 2.5, 0.0, 1, 1, "ITEM");
+    }
+
+    // The axes, and what the drawing is.
+    const Point2 axes{30.0, 22.0};
+    const std::pair<Vec3, const char*> directions[] = {{{1, 0, 0}, "X"}, {{0, 1, 0}, "Y"}, {{0, 0, 1}, "Z"}};
+    for (const auto& [direction, name] : directions) {
+        const Point2 tip = plus(axes, iso(direction), 10.0);
+        picture.line({axes, tip}, "TEXT");
+        picture.text(plus(axes, iso(direction), 12.5), name, 2.5, 0.0, 1, 1, "TEXT");
+    }
+    std::string pipeClass;
+    for (const PipingField& field : routeFields(route.spec)) {
+        if (field.id == "standard" || field.id == "size" || field.id == "wall" || field.id == "flangeRating") {
+            pipeClass += (pipeClass.empty() ? "" : ", ") + pipingOptionName(field.id == "flangeRating" ? "rating" : field.id, field.value);
+        }
+    }
+    picture.text({50.0, 24.0}, "Isometric, not to scale. Dimensions between centre lines in mm.", 2.5, 0.0, 0, 0, "TEXT");
+    picture.text({50.0, 19.0}, "Pipe class: " + pipeClass + ". Welds: " + std::to_string(weldNumber) + ".", 2.5, 0.0, 0, 0, "TEXT");
+    for (std::size_t i = 0; i < plan.problems.size(); ++i) {
+        picture.text({50.0, 29.0 + 3.5 * static_cast<double>(i)}, "Not made: " + plan.problems[i], 2.5, 0.0, 0, 0, "TEXT");
+    }
+    picture.drawn.source.clear();
+    picture.drawn.measure();
+
+    Annotation lines;
+    lines.kind = AnnotationKind::Underlay;
+    lines.view = 0;
+    lines.id = drawing.nextAnnotationId++;
+    lines.place = {0.0, 0.0};
+    lines.radius = 1.0;
+    lines.underlay = std::make_shared<const Underlay>(std::move(picture.drawn));
+    sheet.annotations.push_back(std::move(lines));
+
+    // The parts list and the cut list on the right, over the title block.
+    DrawingTable parts;
+    parts.id = 1;
+    parts.widths = {10.0, 112.0, 10.0, 18.0};
+    parts.cells.push_back({"Item", "Description", "Qty", "Length"});
+    for (std::size_t i = 0; i < bill.size(); ++i) {
+        parts.cells.push_back({std::to_string(i + 1), bill[i].name, std::to_string(bill[i].count),
+                               bill[i].length > 0.0 ? lengthText(bill[i].length) : std::string()});
+    }
+    DrawingTable cuts;
+    cuts.id = 2;
+    cuts.widths = {112.0, 20.0, 18.0};
+    cuts.cells.push_back({"Cut list", "Length", "Qty"});
+    for (const RouteCut& cut : routeCuts(plan)) {
+        cuts.cells.push_back({cut.pipe, lengthText(cut.length), std::to_string(cut.count)});
+    }
+    const double right = sheet.size()[0] - 10.0;
+    cuts.at = {right - 150.0, 52.0};
+    parts.at = {right - 150.0, cuts.at.y + cuts.rowHeight * static_cast<double>(cuts.cells.size()) + 6.0};
+    sheet.tables = {parts, cuts};
+
+    Document document(DocumentType::Drawing, title);
+    document.setDrawing(std::move(drawing));
+    return document;
+}
+
+}  // namespace ctrl3d::core::piping

@@ -1772,5 +1772,7 @@
  "The parts list and the cut list are on the clipboard.": "Wykaz części i lista cięć są w schowku.",
  "The route cannot be laid:\n%1": "Nie można ułożyć trasy:\n%1",
  "Pieces: %1, pipe: %2 m, welds: %3.": "Części: %1, rury: %2 m, spoiny: %3.",
- "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trasa %1 - części: %2, rury: %3 m, spoiny: %4."
+ "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trasa %1 - części: %2, rury: %3 m, spoiny: %4.",
+ "Lay and Draw Isometric": "Ułóż i narysuj izometrię",
+ "Isometric %1": "Izometria %1"
 }

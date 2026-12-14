@@ -1772,5 +1772,7 @@
  "The parts list and the cut list are on the clipboard.": "A darabjegyzék és a vágási lista a vágólapon van.",
  "The route cannot be laid:\n%1": "A nyomvonal nem fektethető:\n%1",
  "Pieces: %1, pipe: %2 m, welds: %3.": "Darabok: %1, cső: %2 m, varratok: %3.",
- "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "%1 nyomvonal - darabok: %2, cső: %3 m, varratok: %4."
+ "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "%1 nyomvonal - darabok: %2, cső: %3 m, varratok: %4.",
+ "Lay and Draw Isometric": "Fektetés és izometria rajzolása",
+ "Isometric %1": "%1 izometria"
 }
