@@ -21,6 +21,7 @@ add_library(ctrl3d_core STATIC
   src/PipeSpools.cpp
   src/PipeFlow.cpp
   src/PipeExpansion.cpp
+  src/PipePcf.cpp
   src/PipeIsometric.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)

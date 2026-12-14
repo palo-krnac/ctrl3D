@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Pipe routes export to PCF (Piping Component File) for Isogen, stress and bending programs, and a line list of an assembly's routes with the new medium of the pipe class (Potrubia 21).
 - Instruments on pipe routes: dial thermometers in thermowells and pressure gauges with their valves on thredolets at a route's points, magnetic flowmeters (ISO 13359) between flanges as a valve type; TI, PI and FE on the isometric (Potrubia 20).
 - Checking pipe routes: a laid route's clashes with the other components (shown red), level straights falling less than the class's slope (and Apply Slope to give a run its fall), high points without a vent and low points without a drain, or vents and drains added as thredolets with plugs; route_check (Potrubia 19).
 - Thermal expansion of pipe routes: anchors, guides and axial bellows expansion joints at a route's points; at the class's operating temperature each leg between fixed points checked for its side leg (guided cantilever), straights with nothing to give and the joints' travel, in the route dialog and as route_expansion (Potrubia 18).
