@@ -1783,5 +1783,10 @@
  "Type E - spigot": "Typ E - występ",
  "Type F - recess": "Typ F - wgłębienie",
  "Type G - O-ring spigot": "Typ G - występ pod O-ring",
- "Type H - O-ring groove": "Typ H - rowek pod O-ring"
+ "Type H - O-ring groove": "Typ H - rowek pod O-ring",
+ "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Punkt, który nie leży prosto wzdłuż osi od poprzedniego, dostaje narożniki pośrednie, więc rury biegną wzdłuż X, potem Y, potem Z.",
+ "Along X, Y, Z": "Wzdłuż X, Y, Z",
+ "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Ukrywa to okno; kliknij punkty trasy na modelu: narożniki, okrągłe krawędzie (ich środek), krawędzie lub ściany. Enter lub Esc je przywraca.",
+ "Pick in Model": "Wskaż w modelu",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Kliknij punkty trasy: narożnik, okrągłą krawędź (jej środek), krawędź lub ścianę. Na koniec Enter lub Esc."
 }

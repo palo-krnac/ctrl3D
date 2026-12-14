@@ -1783,5 +1783,10 @@
  "Type E - spigot": "Form E - Vorsprung",
  "Type F - recess": "Form F - Rücksprung",
  "Type G - O-ring spigot": "Form G - Vorsprung für O-Ring",
- "Type H - O-ring groove": "Form H - Nut für O-Ring"
+ "Type H - O-ring groove": "Form H - Nut für O-Ring",
+ "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Ein Punkt, der nicht gerade entlang einer Achse vom letzten liegt, bekommt die Ecken dazwischen, sodass die Rohre entlang X, dann Y, dann Z laufen.",
+ "Along X, Y, Z": "Entlang X, Y, Z",
+ "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Blendet dieses Fenster aus; die Punkte der Route am Modell anklicken: Ecken, runde Kanten (ihre Mitte), Kanten oder Flächen. Enter oder Esc holt es zurück.",
+ "Pick in Model": "Im Modell wählen",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Punkte der Route anklicken: eine Ecke, eine runde Kante (ihre Mitte), eine Kante oder eine Fläche. Zum Schluss Enter oder Esc."
 }
