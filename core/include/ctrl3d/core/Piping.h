@@ -21,6 +21,9 @@ enum class PipingKind {
     Reducer,  // concentric or eccentric
     Cap,      // dished end
     StubEnd,  // lap joint stub end, long (ASME B16.9) or short (MSS SP-43) pattern
+    Flange,   // EN 1092-1 (types 01, 02, 05, 11, 12, 13), ASME B16.5 (WN, SO, SW, THD, LJ, BL), or any
+    Gasket,   // EN 1514-1, ASME B16.21 flat; ASME B16.20 ring joint
+    Studs,    // the stud bolts of a flanged joint
 };
 
 struct PipingKindEntry {
@@ -97,6 +100,72 @@ const ButtWeldSizes* buttWeldSizes(const std::string& nps);
 // for a pair that is not made.
 std::optional<std::array<double, 2>> reducingTee(const std::string& run, const std::string& branch);
 std::optional<double> reducerLength(const std::string& large, const std::string& small);
+
+// --- Flanges (EN 1092-1, ASME B16.5) -------------------------------------------------------
+
+// The sizes of a flange, mm. The thickness and the length include the raised face; a flange
+// lies with its face at y = 0 and its bore along +Y.
+struct FlangeDims {
+    std::string standard;  // "en1092-1", "asme-b16.5", "custom"
+    std::string type;      // EN "01", "02", "05", "11", "12", "13"; ASME "wn", "so", "sw", "thd", "lj", "bl"
+    std::string rating;    // "PN16", "Class 300"
+    std::string size;      // "DN50", "NPS 2"
+    int dn = 0;
+    std::string nps;
+    double pipeOutside = 0.0;  // the pipe it takes (EN A, ASME OD)
+    double outside = 0.0;      // D (O)
+    double boltCircle = 0.0;   // K (W)
+    int holes = 0;
+    double hole = 0.0;         // L
+    std::string bolt;          // "M16", "5/8\""
+    double boltDiameter = 0.0;
+    double thickness = 0.0;    // C (tf)
+    double raisedFace = 0.0;   // d1 (R)
+    double raisedHeight = 0.0; // f1
+    double length = 0.0;       // face to the end of the hub (H2, Y); the thickness when it has none
+    double hub = 0.0;          // N1 (X): the hub at the back of the flange
+    double neck = 0.0;         // where a weld neck's hub ends: the pipe's outside
+    double straight = 0.0;     // H3: the straight neck at the welding end
+    double wall = 0.0;         // S: the neck's wall
+    double bore = 0.0;         // B: slip-on, loose and socket bores; 0: a weld neck's is the pipe's, a blind has none
+    double socketDepth = 0.0;
+    double radius = 0.0;       // R1, or a lap joint flange's corner at the bore
+    double studLength = 0.0;   // ASME B16.5 raised face stud length; 0: worked out
+    std::string thread;        // a threaded flange's: "Rp 1/2", "NPT 1/2"
+    // A ring joint's groove (ASME B16.5): ring number, pitch diameter, depth, width, bottom radius,
+    // and the diameter of the raised portion.
+    std::string ring;
+    double ringPitch = 0.0, ringDepth = 0.0, ringWidth = 0.0, ringRadius = 0.0, ringFace = 0.0;
+};
+std::vector<std::string> flangeTypes(const std::string& standard);
+std::vector<std::string> flangeRatings(const std::string& standard, const std::string& type);
+std::vector<std::string> flangeSizes(const std::string& standard, const std::string& type, const std::string& rating);
+std::vector<std::string> flangeFacings(const std::string& standard, const std::string& type, const std::string& rating);
+// The sizes of a flange with its facing ("A", "B1", "B2"; "rf", "ff", "rtj"), nothing for one not made.
+std::optional<FlangeDims> flangeDims(const std::string& standard, const std::string& type, const std::string& rating,
+                                     const std::string& size, const std::string& facing = {});
+
+// A gasket's sizes: inside and outside diameters, thickness; a full face one's holes; a ring's
+// pitch diameter, width and height.
+struct GasketDims {
+    std::string standard, type, name;
+    double inside = 0.0, outside = 0.0, thickness = 0.0;
+    int holes = 0;
+    double hole = 0.0, boltCircle = 0.0;
+    double ringPitch = 0.0, ringWidth = 0.0, ringHeight = 0.0;
+};
+std::optional<GasketDims> gasketDims(const std::string& standard, const std::string& type, const std::string& rating,
+                                     const std::string& size, double thickness);
+
+// The stud bolts of a joint of two flanges: how many, their thread and length (the length to
+// the next 5 mm, or as ASME B16.5 gives it).
+struct StudSet {
+    int count = 0;
+    std::string thread;  // "M16", "5/8\""
+    double diameter = 0.0, pitch = 0.0, length = 0.0, nut = 0.0;  // nut: its height
+};
+std::optional<StudSet> studSet(const std::string& standard, const std::string& type, const std::string& rating,
+                               const std::string& size, const std::string& facing, double gasket);
 
 // --- Pipes --------------------------------------------------------------------------------
 

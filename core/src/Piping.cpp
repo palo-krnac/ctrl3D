@@ -228,7 +228,9 @@ const std::vector<PipingKindEntry>& pipingKinds() {
     static const std::vector<PipingKindEntry> kinds = {
         {PipingKind::Pipe, "pipe", "Pipe"},       {PipingKind::Elbow, "elbow", "Elbow"},
         {PipingKind::Tee, "tee", "Tee"},          {PipingKind::Reducer, "reducer", "Reducer"},
-        {PipingKind::Cap, "cap", "Cap"},          {PipingKind::StubEnd, "stub_end", "Stub end"}};
+        {PipingKind::Cap, "cap", "Cap"},          {PipingKind::StubEnd, "stub_end", "Stub end"},
+        {PipingKind::Flange, "flange", "Flange"}, {PipingKind::Gasket, "gasket", "Gasket"},
+        {PipingKind::Studs, "studs", "Stud bolts"}};
     return kinds;
 }
 
@@ -1059,6 +1061,51 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "concentric") return "Concentric";
         if (value == "eccentric") return "Eccentric";
     }
+    if (field == "standard") {
+        if (value == "en1092-1") return "EN 1092-1 - steel flanges, PN";
+        if (value == "asme-b16.5") return "ASME B16.5 - flanges NPS 1/2 to 24, Class";
+        if (value == "custom") return "Own sizes (flange generator)";
+        if (value == "en1514-1") return "EN 1514-1 - flat gaskets for PN flanges";
+        if (value == "asme-b16.21") return "ASME B16.21 - flat gaskets for Class flanges";
+        if (value == "asme-b16.20") return "ASME B16.20 - ring joint gaskets";
+    }
+    if (field == "type") {
+        if (value == "11") return "Type 11 - weld neck";
+        if (value == "01") return "Type 01 - plate for welding";
+        if (value == "02") return "Type 02 - loose plate";
+        if (value == "05") return "Type 05 - blind";
+        if (value == "12") return "Type 12 - hubbed slip-on";
+        if (value == "13") return "Type 13 - hubbed threaded";
+        if (value == "wn") return "Weld neck (WN)";
+        if (value == "so") return "Slip-on (SO)";
+        if (value == "sw") return "Socket welding (SW)";
+        if (value == "thd") return "Threaded (THD)";
+        if (value == "lj") return "Lap joint (LJ)";
+        if (value == "bl") return "Blind (BL)";
+        if (value == "plate") return "Plate";
+        if (value == "blind") return "Blind";
+        if (value == "ibc") return "Inside the bolts (IBC)";
+        if (value == "ff") return "Full face (FF)";
+        if (value == "octagonal") return "Octagonal ring";
+        if (value == "oval") return "Oval ring";
+    }
+    if (field == "facing") {
+        if (value == "A") return "Type A - flat face";
+        if (value == "B1") return "Type B1 - raised face";
+        if (value == "B2") return "Type B2 - raised face, fine finish";
+        if (value == "rf") return "Raised face (RF)";
+        if (value == "ff") return "Flat face (FF)";
+        if (value == "rtj") return "Ring joint (RTJ)";
+        if (value == "raised") return "Raised face";
+        if (value == "flat") return "Flat face";
+    }
+    if (field == "material") {
+        if (value == "steel") return "Carbon steel";
+        if (value == "stainless") return "Stainless steel";
+    }
+    if (field == "end") {
+        if (const auto end = endFrom(value)) return endName(*end);
+    }
     if (field == "pattern") {
         if (value == "long") return "Long (ASME B16.9)";
         if (value == "short") return "Short (MSS SP-43)";
@@ -1271,7 +1318,7 @@ std::string fittingName(PipingKind kind, const Resolved& r) {
                    nameOfSize(*r.standard, r.other, r.otherWallName, r.otherWall);
         case PipingKind::Cap: return "Cap" + by + sizes;
         case PipingKind::StubEnd: return std::string("Stub end ") + r.values.at("pattern") + by + sizes;
-        case PipingKind::Pipe: break;
+        default: break;
     }
     return {};
 }
@@ -1469,10 +1516,483 @@ std::optional<Document> makeStubEnd(const Resolved& r, std::string* error) {
 
 }  // namespace
 
+// --- flanges, gaskets and stud bolts ---
+
+namespace {
+
+constexpr double kFlankTan = 0.42447481620960476;  // tan 23°, a ring groove's flanks
+
+std::string wallText(const std::string& name) { return name.substr(0, name.find(" /")); }
+
+std::vector<PipingField> flangeFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard", {"en1092-1", "asme-b16.5", "custom"});
+    pick(standard, chosen);
+    fields.push_back(standard);
+    const bool en = standard.value == "en1092-1", custom = standard.value == "custom";
+
+    PipingField type = choiceField("type", "Type", flangeTypes(standard.value));
+    pick(type, chosen);
+    fields.push_back(type);
+
+    if (!custom) {
+        PipingField rating = choiceField("rating", en ? "Pressure (PN)" : "Class", flangeRatings(standard.value, type.value));
+        pick(rating, chosen, en ? "PN16" : "Class 150");
+        fields.push_back(rating);
+        PipingField size = choiceField("size", "Size", flangeSizes(standard.value, type.value, rating.value));
+        pick(size, chosen, en ? "DN50" : "NPS 2");
+        fields.push_back(size);
+        PipingField facing = choiceField("facing", "Facing", flangeFacings(standard.value, type.value, rating.value));
+        pick(facing, chosen);
+        // A ring joint the size is not made with falls back to the raised face.
+        if (!flangeDims(standard.value, type.value, rating.value, size.value, facing.value)) facing.value = facing.options.front();
+        fields.push_back(facing);
+        const bool neck = type.value == "11" || type.value == "wn" || type.value == "sw";
+        if (neck) {
+            PipingField wall = choiceField("wall", "Wall");
+            if (const auto d = flangeDims(standard.value, type.value, rating.value, size.value, facing.value)) {
+                if (en) {
+                    wall.options.push_back(number(d->wall));
+                    if (const auto pipe = findPipeSize("en10220", size.value); pipe && std::fabs(pipe->outside - d->pipeOutside) < 0.05) {
+                        for (const PipeWall& w : pipeWalls("en10220", size.value)) {
+                            if (w.name != wall.options.front()) wall.options.push_back(w.name);
+                        }
+                    }
+                } else {
+                    for (const PipeWall& w : pipeWalls("asme-b36.10", size.value)) wall.options.push_back(w.name);
+                }
+            }
+            pick(wall, chosen);
+            fields.push_back(wall);
+        }
+        if (type.value == "11" || type.value == "wn") {
+            PipingField end = choiceField("end", "Welding end",
+                                          {endId(en ? EndKind::BevelIso : EndKind::BevelAsme), endId(en ? EndKind::BevelAsme : EndKind::BevelIso),
+                                           endId(EndKind::JBevel), endId(EndKind::Plain)});
+            pick(end, chosen);
+            fields.push_back(end);
+        }
+    } else {
+        PipingField facing = choiceField("facing", "Facing", flangeFacings("custom", type.value, {}));
+        pick(facing, chosen);
+        fields.push_back(facing);
+        // The flange generator: every size typed in; the first values are those of EN 1092-1 PN 16 DN 50.
+        const auto add = [&](const char* id, const char* label, double low, double high, const char* unit, const char* usual) {
+            PipingField field = numberField(id, label, low, high, unit);
+            pick(field, chosen, usual);
+            fields.push_back(field);
+        };
+        add("outside", "Outside diameter D", 10, 5000, "mm", "165");
+        add("boltCircle", "Bolt circle K", 5, 4900, "mm", "125");
+        add("holes", "Holes", 0, 128, "", "4");
+        add("hole", "Hole diameter L", 1, 200, "mm", "18");
+        add("thickness", "Thickness C", 1, 500, "mm", "18");
+        if (facing.value == "raised") {
+            add("raisedFace", "Raised face d1", 5, 4900, "mm", "102");
+            add("raisedHeight", "Raised face height f1", 0.5, 20, "mm", "3");
+        }
+        if (type.value != "blind") add("pipe", "Pipe outside", 3, 4800, "mm", "60.3");
+        if (type.value == "wn") {
+            add("wall", "Wall", 0.5, 200, "mm", "2.9");
+            add("hub", "Hub diameter N1", 5, 4900, "mm", "74");
+            add("length", "Length H", 1, 1000, "mm", "45");
+            add("straight", "Straight neck H3", 0, 500, "mm", "8");
+        } else if (type.value == "so") {
+            add("bore", "Bore B", 3, 4800, "mm", "61.5");
+            add("hub", "Hub diameter", 5, 4900, "mm", "84");
+            add("length", "Length H", 1, 1000, "mm", "28");
+        } else if (type.value == "plate") {
+            add("bore", "Bore B", 3, 4800, "mm", "61.5");
+        }
+    }
+    PipingField material = choiceField("material", "Material", {"steel", "stainless"});
+    pick(material, chosen);
+    fields.push_back(material);
+    return fields;
+}
+
+std::vector<PipingField> gasketFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard", {"en1514-1", "asme-b16.21", "asme-b16.20"});
+    pick(standard, chosen);
+    fields.push_back(standard);
+    const bool en = standard.value == "en1514-1", ring = standard.value == "asme-b16.20";
+    const std::string flangeStandard = en ? "en1092-1" : "asme-b16.5";
+    PipingField rating = choiceField("rating", en ? "Pressure (PN)" : "Class", flangeRatings(flangeStandard, en ? "11" : "wn"));
+    pick(rating, chosen, en ? "PN16" : "Class 150");
+    fields.push_back(rating);
+    PipingField size = choiceField("size", "Size");
+    for (const std::string& s : flangeSizes(flangeStandard, en ? "11" : "wn", rating.value)) {
+        if (!ring || flangeDims(flangeStandard, "wn", rating.value, s, "rtj")) size.options.push_back(s);
+    }
+    pick(size, chosen, en ? "DN50" : "NPS 2");
+    fields.push_back(size);
+    PipingField type = choiceField("type", "Type", ring ? std::vector<std::string>{"octagonal", "oval"}
+                                                        : std::vector<std::string>{"ibc", "ff"});
+    pick(type, chosen);
+    fields.push_back(type);
+    if (!ring) {
+        PipingField thickness = choiceField("thickness", "Thickness", en ? std::vector<std::string>{"2", "1.5", "3"}
+                                                                          : std::vector<std::string>{"1.6", "3.2"});
+        pick(thickness, chosen);
+        fields.push_back(thickness);
+    }
+    return fields;
+}
+
+std::vector<PipingField> studFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard", {"en1092-1", "asme-b16.5"});
+    pick(standard, chosen);
+    fields.push_back(standard);
+    const bool en = standard.value == "en1092-1";
+    PipingField type = choiceField("type", "Flanges", flangeTypes(standard.value));
+    pick(type, chosen);
+    fields.push_back(type);
+    PipingField rating = choiceField("rating", en ? "Pressure (PN)" : "Class", flangeRatings(standard.value, type.value));
+    pick(rating, chosen, en ? "PN16" : "Class 150");
+    fields.push_back(rating);
+    PipingField size = choiceField("size", "Size", flangeSizes(standard.value, type.value, rating.value));
+    pick(size, chosen, en ? "DN50" : "NPS 2");
+    fields.push_back(size);
+    PipingField facing = choiceField("facing", "Facing", flangeFacings(standard.value, type.value, rating.value));
+    pick(facing, chosen);
+    if (!flangeDims(standard.value, type.value, rating.value, size.value, facing.value)) facing.value = facing.options.front();
+    fields.push_back(facing);
+    PipingField gasket = numberField("gasket", "Gasket thickness", 0, 20, "mm");
+    pick(gasket, chosen, en ? "2" : "1.6");
+    fields.push_back(gasket);
+    return fields;
+}
+
+double numberOf(const std::vector<PipingField>& fields, const std::string& id) {
+    return std::atof(valueOf(fields, id).c_str());
+}
+
+// The flange a choice makes: its sizes, the pipe's wall at the neck and how its end is prepared.
+struct FlangeMade {
+    FlangeDims dims;
+    std::string facing, wallName, material;
+    double wall = 0.0;
+    EndKind end = EndKind::Plain;
+};
+
+std::optional<FlangeMade> flangeMade(const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = flangeFields(chosen);
+    FlangeMade made;
+    made.facing = valueOf(fields, "facing");
+    made.material = valueOf(fields, "material");
+    const std::string standard = valueOf(fields, "standard"), type = valueOf(fields, "type");
+    if (standard == "custom") {
+        FlangeDims& d = made.dims;
+        d.standard = standard;
+        d.type = type;
+        d.outside = numberOf(fields, "outside");
+        d.boltCircle = numberOf(fields, "boltCircle");
+        d.holes = static_cast<int>(std::lround(numberOf(fields, "holes")));
+        d.hole = numberOf(fields, "hole");
+        d.thickness = d.length = numberOf(fields, "thickness");
+        if (made.facing == "raised") {
+            d.raisedFace = numberOf(fields, "raisedFace");
+            d.raisedHeight = numberOf(fields, "raisedHeight");
+        }
+        d.pipeOutside = numberOf(fields, "pipe");
+        if (type == "wn") {
+            made.wall = d.wall = numberOf(fields, "wall");
+            made.wallName = number(made.wall);
+            d.neck = d.pipeOutside;
+            d.hub = numberOf(fields, "hub");
+            d.length = numberOf(fields, "length");
+            d.straight = numberOf(fields, "straight");
+            made.end = EndKind::BevelIso;
+        } else if (type == "so") {
+            d.bore = numberOf(fields, "bore");
+            d.hub = numberOf(fields, "hub");
+            d.length = numberOf(fields, "length");
+        } else if (type == "plate") {
+            d.bore = numberOf(fields, "bore");
+        }
+        d.size = "D" + number(d.outside);
+        const double inner = type == "wn" ? d.neck - 2.0 * d.wall : type == "blind" ? 0.0 : d.bore;
+        const double outer = std::max({d.raisedFace, d.hub, inner});
+        std::string why;
+        if (d.boltCircle + d.hole > d.outside + 1e-9) why = "the holes reach past the outside";
+        else if (d.holes > 0 && d.boltCircle - d.hole < outer - 1e-9) why = "the holes cut into the raised face, the hub or the bore";
+        else if (d.raisedFace > 0.0 && d.raisedFace >= d.outside) why = "the raised face is larger than the flange";
+        else if (d.raisedHeight >= d.thickness) why = "the raised face is as high as the flange is thick";
+        else if (type == "wn" && !(d.wall > 0.0 && 2.0 * d.wall < d.neck)) why = "no such wall";
+        else if (type == "wn" && (d.hub <= d.neck || d.length <= d.thickness + d.straight)) why = "the hub must be larger than the pipe and longer than the flange";
+        else if ((type == "so" || type == "plate") && (d.bore < d.pipeOutside || d.bore >= std::max(d.raisedFace, d.boltCircle - d.hole)))
+            why = "the bore must take the pipe and stay inside the face";
+        else if (type == "so" && (d.hub <= d.bore || d.length <= d.thickness)) why = "the hub must be larger than the bore and longer than the flange";
+        if (!why.empty()) {
+            refuse(error, why);
+            return std::nullopt;
+        }
+        return made;
+    }
+    const auto d = flangeDims(standard, type, valueOf(fields, "rating"), valueOf(fields, "size"), made.facing);
+    if (!d) {
+        refuse(error, "no such flange");
+        return std::nullopt;
+    }
+    made.dims = *d;
+    if (type == "11" || type == "wn" || type == "sw") {
+        made.wallName = valueOf(fields, "wall");
+        if (standard == "en1092-1") {
+            made.wall = std::atof(made.wallName.c_str());
+        } else {
+            made.wall = wallNamed("asme-b36.10", d->size, made.wallName);
+        }
+        if (!(made.wall > 0.0) || 2.0 * made.wall >= d->pipeOutside) {
+            refuse(error, "no such wall");
+            return std::nullopt;
+        }
+    }
+    if (type == "11" || type == "wn") {
+        made.end = endFrom(valueOf(fields, "end")).value_or(EndKind::Plain);
+    }
+    return made;
+}
+
+std::string flangeName(const FlangeMade& m) {
+    const FlangeDims& d = m.dims;
+    std::string name;
+    if (d.standard == "en1092-1") {
+        name = "Flange EN 1092-1/" + d.type + "/" + m.facing + "/" + d.size;
+        if (d.type == "11") name += " x " + number(m.wall);
+        name += "/" + d.rating;
+    } else if (d.standard == "asme-b16.5") {
+        std::string type = d.type;
+        for (char& c : type) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        std::string facing = m.facing;
+        for (char& c : facing) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        name = "Flange ASME B16.5 " + type + " " + facing + " " + d.size + " " + d.rating;
+        if (!m.wallName.empty()) name += " " + wallText(m.wallName);
+    } else {
+        name = "Flange " + number(d.outside) + " x " + number(d.thickness) + " - " + std::to_string(d.holes) + " x " +
+               number(d.hole) + " on " + number(d.boltCircle);
+        if (d.type == "wn") name += " - " + number(d.pipeOutside) + " x " + number(d.wall);
+        else if (d.type != "blind") name += " - bore " + number(d.bore);
+    }
+    if (m.material == "stainless") name += " - stainless";
+    return name;
+}
+
+// Bolt holes through the flange from its back (y = 'back') to its face, between the centre lines.
+void boltHoles(Document& part, double back, double circle, int count, double hole) {
+    if (count <= 0 || !(hole > 0.0)) return;
+    std::vector<std::pair<Point2, double>> holes;
+    for (int i = 0; i < count; ++i) {
+        const double a = (2.0 * i + 1.0) * kPi / count;
+        holes.push_back({{circle / 2.0 * std::cos(a), circle / 2.0 * std::sin(a)}, hole / 2.0});
+    }
+    extrudeOn(part, frameAt({0, back, 0}, {0, 1, 0}), discs(holes), back + 1.0, true);
+}
+
+std::optional<Document> makeFlange(const PipingChoice& chosen, std::string* error) {
+    const auto made = flangeMade(chosen, error);
+    if (!made) return std::nullopt;
+    const FlangeDims& d = made->dims;
+    const std::string& type = d.type;
+    const bool weldNeck = type == "11" || type == "wn";
+    const bool blind = type == "05" || type == "bl" || type == "blind";
+    const double c = d.thickness, f = d.raisedHeight, ro = d.outside / 2.0;
+    double ri = blind ? 0.0 : weldNeck ? d.neck / 2.0 - made->wall : d.bore / 2.0;
+    if (type == "sw") ri = d.pipeOutside / 2.0 - made->wall;
+    std::vector<Point2> half;
+    const double lap = type == "lj" ? std::min(d.radius, c / 3.0) : 0.0;
+    half.push_back({ri + lap, 0.0});
+    if (f > 0.0) {
+        half.push_back({d.raisedFace / 2.0, 0.0});
+        half.push_back({d.raisedFace / 2.0, f});
+        half.push_back({ro, f});
+    } else {
+        half.push_back({ro, 0.0});
+    }
+    half.push_back({ro, c});
+    double top = c;  // where the bore comes out at the back
+    if (d.hub > 0.0 && d.length > c + 1e-9) {
+        half.push_back({d.hub / 2.0, c});
+        if (weldNeck) {
+            double straight = d.straight;
+            if (made->end != EndKind::Plain) {
+                straight = std::max(straight, endProfile(made->end, d.neck, made->wall).points.back().y + 2.0);
+            }
+            straight = std::min(straight, (d.length - c) * 0.6);
+            half.push_back({d.neck / 2.0, d.length - straight});
+            half.push_back({d.neck / 2.0, d.length});
+        } else {
+            // A slip-on hub narrows by 7° to its end.
+            const double narrower = std::max(ri + 1.0, d.hub / 2.0 - (d.length - c) * 0.12278);
+            half.push_back({narrower, d.length});
+        }
+        top = d.length;
+    }
+    if (type == "sw") {
+        half.push_back({d.bore / 2.0, top});
+        half.push_back({d.bore / 2.0, top - d.socketDepth});
+        half.push_back({ri, top - d.socketDepth});
+    } else {
+        half.push_back({ri, top});
+    }
+    if (lap > 0.0) half.push_back({ri, lap});
+    Document part(DocumentType::Part, flangeName(*made));
+    if (blind) {
+        // From the axis: drop the bore's points.
+        half.front() = {0.0, 0.0};
+        half.back() = {0.0, top};
+    }
+    revolveOn(part, SketchFrame{}, outline(half), {0, 0}, {0, 1}, 360.0);
+    if (!d.ring.empty()) {
+        const double p = d.ringPitch / 2.0, w = d.ringWidth / 2.0, e = d.ringDepth, lift = 0.5;
+        const std::vector<Point2> groove = {{p - w - lift * kFlankTan, -lift}, {p + w + lift * kFlankTan, -lift},
+                                            {p + w - e * kFlankTan, e}, {p - w + e * kFlankTan, e}};
+        revolveOn(part, SketchFrame{}, outline(groove), {0, 0}, {0, 1}, 360.0, true);
+    }
+    boltHoles(part, c, d.boltCircle, d.holes, d.hole);
+    if (weldNeck) bevelEnd(part, {0, d.length, 0}, {0, -1, 0}, d.neck, made->wall, made->end);
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    if (d.standard != "custom") {
+        properties["Standard"] = d.standard == "en1092-1" ? "EN 1092-1" : "ASME B16.5";
+        properties["Size"] = d.size;
+        properties["Pressure"] = d.rating;
+    }
+    properties["Type"] = pipingOptionName("type", type);
+    properties["Facing"] = pipingOptionName("facing", made->facing);
+    properties["Outside diameter D"] = number(d.outside);
+    properties["Bolt circle K"] = number(d.boltCircle);
+    properties["Holes"] = std::to_string(d.holes) + " x " + number(d.hole);
+    if (!d.bolt.empty()) properties["Bolts"] = std::to_string(d.holes) + " x " + d.bolt;
+    properties["Thickness C"] = number(c);
+    if (d.length > c) properties["Length H"] = number(d.length);
+    if (f > 0.0) properties["Raised face"] = number(d.raisedFace) + " x " + number(f);
+    if (!d.thread.empty()) properties["Thread"] = d.thread;
+    if (!d.ring.empty()) properties["Ring"] = d.ring;
+    if (d.pipeOutside > 0.0 && !blind) properties["Pipe outside"] = number(d.pipeOutside);
+    if (made->wall > 0.0) properties["Wall"] = number(made->wall);
+    if (weldNeck) properties["Welding end"] = endName(made->end);
+    finish(part, made->material, properties);
+    return part;
+}
+
+std::vector<PipingPort> flangePorts(const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    const auto made = flangeMade(chosen, nullptr);
+    if (!made) return ports;
+    const FlangeDims& d = made->dims;
+    const std::string& type = d.type;
+    ports.push_back({{0, 0, 0}, {0, -1, 0}, d.pipeOutside, made->wall, d.size});
+    if (type == "11" || type == "wn") {
+        ports.push_back({{0, d.length, 0}, {0, 1, 0}, d.pipeOutside, made->wall, d.size});
+    } else if (type == "sw") {
+        ports.push_back({{0, d.length - d.socketDepth + 1.6, 0}, {0, 1, 0}, d.pipeOutside, made->wall, d.size});
+    } else if (type == "01" || type == "12" || type == "so" || type == "plate") {
+        // A slip-on: the pipe ends a little inside the face, where it is welded.
+        ports.push_back({{0, std::min(6.0, d.thickness / 3.0), 0}, {0, 1, 0}, d.pipeOutside, 0.0, d.size});
+    } else if (type == "13" || type == "thd") {
+        const auto thread = pipeThread(d.dn);
+        const double screwed = thread ? std::min(thread->length, d.length * 0.8) : d.length / 2.0;
+        ports.push_back({{0, d.length - screwed, 0}, {0, 1, 0}, d.pipeOutside, 0.0, d.size});
+    }
+    return ports;
+}
+
+std::optional<Document> makeGasket(const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = gasketFields(chosen);
+    const std::string standard = valueOf(fields, "standard");
+    const auto g = gasketDims(standard, valueOf(fields, "type"), valueOf(fields, "rating"), valueOf(fields, "size"),
+                              numberOf(fields, "thickness"));
+    if (!g) {
+        refuse(error, "no such gasket");
+        return std::nullopt;
+    }
+    const bool ring = standard == "asme-b16.20";
+    const std::string name = ring ? g->name : g->name + " - " + number(g->thickness);
+    Document part(DocumentType::Part, name);
+    if (ring) {
+        const double p = g->ringPitch / 2.0, w = g->ringWidth / 2.0, h = g->ringHeight;
+        std::vector<Point2> section;
+        if (valueOf(fields, "type") == "oval") {
+            for (int i = 0; i < 24; ++i) {
+                const double a = 2.0 * kPi * i / 24.0;
+                section.push_back({p + w * std::cos(a), h / 2.0 + h / 2.0 * std::sin(a)});
+            }
+        } else {
+            const double side = 0.25 * g->ringWidth, rise = side / kFlankTan;  // flanks at 23°, as the groove's
+            section = {{p - w + side, 0}, {p + w - side, 0}, {p + w, rise}, {p + w, h - rise},
+                       {p + w - side, h}, {p - w + side, h}, {p - w, h - rise}, {p - w, rise}};
+        }
+        revolveOn(part, SketchFrame{}, outline(section), {0, 0}, {0, 1}, 360.0);
+    } else {
+        const std::vector<Point2> section = {{g->inside / 2.0, 0}, {g->outside / 2.0, 0}, {g->outside / 2.0, g->thickness},
+                                             {g->inside / 2.0, g->thickness}};
+        revolveOn(part, SketchFrame{}, outline(section), {0, 0}, {0, 1}, 360.0);
+        boltHoles(part, g->thickness, g->boltCircle, g->holes, g->hole);
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = name;
+    properties["Standard"] = standard == "en1514-1" ? "EN 1514-1" : standard == "asme-b16.21" ? "ASME B16.21" : "ASME B16.20";
+    properties["Size"] = valueOf(fields, "size");
+    properties["Pressure"] = valueOf(fields, "rating");
+    properties["Inside diameter"] = number(g->inside);
+    properties["Outside diameter"] = number(g->outside);
+    properties["Thickness"] = number(g->thickness);
+    finish(part, ring ? "steel" : "rubber", properties);
+    return part;
+}
+
+std::string studName(const std::vector<PipingField>& fields, const StudSet& s) {
+    const bool en = valueOf(fields, "standard") == "en1092-1";
+    return "Stud bolts " + s.thread + " x " + number(s.length) + " - " + std::to_string(s.count) + " pcs, " +
+           std::to_string(2 * s.count) + " nuts (" + (en ? "EN 1092-1 " : "ASME B16.5 ") + valueOf(fields, "size") + " " +
+           valueOf(fields, "rating") + ")";
+}
+
+std::optional<Document> makeStuds(const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = studFields(chosen);
+    const auto s = studSet(valueOf(fields, "standard"), valueOf(fields, "type"), valueOf(fields, "rating"),
+                           valueOf(fields, "size"), valueOf(fields, "facing"), numberOf(fields, "gasket"));
+    if (!s) {
+        refuse(error, "no such joint");
+        return std::nullopt;
+    }
+    // One stud, threaded all along, with its ends chamfered; the parts list counts them.
+    const double r = s->diameter / 2.0, k = std::min(s->pitch, r / 2.0);
+    Document part(DocumentType::Part, studName(fields, *s));
+    revolveOn(part, SketchFrame{}, outline({{0, 0}, {r - k, 0}, {r, k}, {r, s->length - k}, {r - k, s->length}, {0, s->length}}),
+              {0, 0}, {0, 1}, 360.0);
+    Feature sketch;
+    sketch.type = FeatureType::Sketch;
+    sketch.sketch = Sketch{};
+    sketch.sketch->plane = SketchPlane::Top;
+    sketch.sketch->circles.push_back({{0.0, 0.0}, r});
+    const FeatureId id = part.addFeature(std::move(sketch));
+    Feature thread;
+    thread.type = FeatureType::Thread;
+    thread.sketches = {id};
+    thread.params = {{"diameter", s->diameter}, {"pitch", s->pitch}, {"depth", s->length}, {"flip", 1.0}};
+    part.addFeature(std::move(thread));
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Thread"] = s->thread;
+    properties["Length"] = number(s->length);
+    properties["Quantity"] = std::to_string(s->count);
+    properties["Nuts"] = std::to_string(2 * s->count) + " x " + s->thread + " (" + number(s->nut) + " high)";
+    finish(part, "steel", properties);
+    return part;
+}
+
+}  // namespace
+
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
     if (kind == PipingKind::Pipe) {
         return pipeFields(chosen);
     }
+    if (kind == PipingKind::Flange) return flangeFields(chosen);
+    if (kind == PipingKind::Gasket) return gasketFields(chosen);
+    if (kind == PipingKind::Studs) return studFields(chosen);
     return fittingFields(kind, chosen);
 }
 
@@ -1508,6 +2028,23 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
                 name += number(size->outside) + " x " + number(wall);
             }
             return name + " - " + number(std::atof(valueOf(fields, "length").c_str()));
+        }
+        case PipingKind::Flange: {
+            const auto made = flangeMade(chosen, nullptr);
+            return made ? flangeName(*made) : std::string("Flange");
+        }
+        case PipingKind::Gasket: {
+            const std::vector<PipingField> g = gasketFields(chosen);
+            const auto dims = gasketDims(valueOf(g, "standard"), valueOf(g, "type"), valueOf(g, "rating"), valueOf(g, "size"),
+                                         numberOf(g, "thickness"));
+            if (!dims) return "Gasket";
+            return valueOf(g, "standard") == "asme-b16.20" ? dims->name : dims->name + " - " + number(dims->thickness);
+        }
+        case PipingKind::Studs: {
+            const std::vector<PipingField> f = studFields(chosen);
+            const auto set = studSet(valueOf(f, "standard"), valueOf(f, "type"), valueOf(f, "rating"), valueOf(f, "size"),
+                                     valueOf(f, "facing"), numberOf(f, "gasket"));
+            return set ? studName(f, *set) : std::string("Stud bolts");
         }
         default: {
             const auto resolved = resolve(kind, chosen, nullptr);
@@ -1631,6 +2168,9 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Pipe) {
         return makePipe(chosen, error);
     }
+    if (kind == PipingKind::Flange) return makeFlange(chosen, error);
+    if (kind == PipingKind::Gasket) return makeGasket(chosen, error);
+    if (kind == PipingKind::Studs) return makeStuds(chosen, error);
     const auto resolved = resolve(kind, chosen, error);
     if (!resolved) {
         return std::nullopt;
@@ -1641,7 +2181,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
         case PipingKind::Reducer: return makeReducer(*resolved, error);
         case PipingKind::Cap: return makeCap(*resolved, error);
         case PipingKind::StubEnd: return makeStubEnd(*resolved, error);
-        case PipingKind::Pipe: break;
+        default: break;
     }
     refuse(error, "no such kind");
     return std::nullopt;
@@ -1663,6 +2203,8 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
         ports.push_back({{0, length, 0}, {0, 1, 0}, size->outside, wall, size->name});
         return ports;
     }
+    if (kind == PipingKind::Flange) return flangePorts(chosen);
+    if (kind == PipingKind::Gasket || kind == PipingKind::Studs) return ports;
     const auto r = resolve(kind, chosen, nullptr);
     if (!r) return ports;
     const PipingPort first{{0, 0, 0}, {0, -1, 0}, r->size.outside, r->wall, r->size.name};
@@ -1702,7 +2244,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
             ports.push_back({{0, f, 0}, {0, 1, 0}, r->row->lap, r->wall, r->size.name});  // the lap's face
             break;
         }
-        case PipingKind::Pipe: break;
+        default: break;
     }
     return ports;
 }

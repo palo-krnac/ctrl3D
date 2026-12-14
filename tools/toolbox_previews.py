@@ -72,6 +72,9 @@ PIPING = {
     "reducer": {"size": "DN100", "small": "DN65"},
     "cap": {"size": "DN100"},
     "stub_end": {"size": "DN100"},
+    "flange": {"size": "DN100"},
+    "gasket": {"size": "DN100", "type": "ff"},
+    "studs": {"size": "DN100"},
 }
 
 

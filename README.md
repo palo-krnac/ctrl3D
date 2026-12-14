@@ -375,7 +375,7 @@ Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako kom
 
 ## Potrubia
 
-V knižnici je kapitola **Potrubia**. Dvojklik na diel otvorí výber po poliach: norma → rozmer → stena → konce → dĺžka. Ďalšie pole sa vždy prispôsobí predchádzajúcim, a program si pamätá posledný výber. Diel je obyčajný diel (náčrt + rotácia), s materiálom a vlastnosťami (norma, rozmer, stena, konce, hmotnosť na meter) pre kusovník.
+V knižnici je kapitola **Potrubia**. Dvojklik na diel otvorí výber po poliach: norma → (typ → tlak →) rozmer → stena → konce → dĺžka. Ďalšie pole sa vždy prispôsobí predchádzajúcim, a program si pamätá posledný výber. Diel je obyčajný diel (náčrt + rotácia), s materiálom a vlastnosťami (norma, rozmer, stena, konce, hmotnosť na meter) pre kusovník.
 
 **Rúry** podľa noriem:
 
@@ -400,6 +400,22 @@ V knižnici je kapitola **Potrubia**. Dvojklik na diel otvorí výber po poliach
 - **Lemové nákružky** (stub end) dlhé (ASME B16.9) a krátke (MSS SP-43) s priemerom lemu G a zaoblením.
 
 Každá tvarovka má na všetkých koncoch zvolený úkos. Program pozná aj **pripojovacie miesta** (porty) – stred konca, smer von a rúru – pre budúce trasy potrubia (`piping_list` ich vracia).
+
+**Príruby** (pripojovacie rozmery D, K, otvory, skrutky, hrúbky, krky a tesniace lišty z tabuliek noriem):
+
+| Norma | Typy | Tlaky | Rozmery |
+|---|---|---|---|
+| EN 1092-1 | 11 s krkom na privarenie, 01 plochá na privarenie, 02 voľná, 05 zaslepovacia, 12 nasúvacia s krkom, 13 závitová s krkom (Rp) | PN 2,5 – PN 400 (typ 11), 01/02/12/13 do PN 40 | DN 10 – DN 3000 podľa PN |
+| ASME B16.5 | WN, SO, SW (do NPS 3), THD (NPT), LJ, BL | Class 150 – 2500 | NPS 1/2 – 24 (Class 2500 do NPS 12) |
+
+- **Tesniace plochy:** EN tvar A (rovná), B1 (s lištou, do PN 40), B2 (s lištou, od PN 63); ASME RF (lišta 1,6 mm do Class 300, 6,4 mm vyššie), FF, RTJ – drážka pre krúžok R11 – R79 (priemer, hĺbka, šírka, boky 23°) a vyvýšená časť podľa B16.5.
+- **Krk privarovacej príruby** má stenu rúry (EN: stena S z tabuľky alebo iná z EN 10220; ASME: schedule z B36.10M) a zvolený úkos na zváranie; SW príruba má hrdlo s hĺbkou podľa B16.5 a pod ním vŕtanie rúry.
+- **Generátor prírub:** norma **Vlastné rozmery** – druh (s krkom, nasúvacia, plochá, zaslepovacia), lišta alebo rovná plocha a všetky rozmery zadané číslom (D, K, počet a priemer otvorov, hrúbka, lišta d1 × f1, rúra, stena, krk N1, dĺžka H, rovný krk H3, vŕtanie). Program odmietne prírubu, ktorá sa nedá vyrobiť (otvory mimo príruby alebo v lište, krk menší ako rúra…).
+- Materiál uhlíková alebo nehrdzavejúca oceľ; vlastnosti pre kusovník (norma, typ, tlak, D, K, otvory, skrutky, hrúbka, lišta, závit, krúžok).
+
+**Tesnenia:** ploché EN 1514-1 (pre PN, vnútri skrutiek IBC alebo celoplošné FF s otvormi, hrúbka 1,5 / 2 / 3 mm), ploché ASME B16.21 (IBC, FF, 1,6 / 3,2 mm) a krúžkové ASME B16.20 (R, osemhranné alebo oválne, k drážke príruby).
+
+**Svorníky spoja:** počet, závit (M podľa EN, palcový UNC/8UN podľa ASME) a dĺžka – EN: dve príruby, tesnenie, dve matice a presah závitu, zaokrúhlené na 5 mm; ASME: dĺžka z B16.5 pre lištu, pri RTJ dlhšia o vyššie plochy a medzeru krúžku. Diel je jeden svorník so závitom po celej dĺžke, kusovník nesie počet a matice.
 
 **Konce rúr (úkosy na zváranie):** rovný rez; V úkos 30° s otupením 1 mm podľa EN ISO 9692-1 (do 3 mm steny len zarovnaný); úkos 37,5° s otupením 1,6 mm podľa ASME B16.25 (nad 22 mm zložený: 37,5° do 19 mm od vnútra, potom 10°); J úkos (U drážka, polomer 3/6 mm, bok 10°); kužeľový rúrkový závit R podľa ISO 7-1 na závitových rúrach (skutočná skrutkovica).
 
@@ -461,7 +477,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
-| `piping_list`, `piping_part` | Potrubia: druhy, polia s možnosťami podľa noriem (norma, rozmer, stena, konce…), vytvorenie dielu |
+| `piping_list`, `piping_part` | Potrubia: druhy (rúry, tvarovky, príruby, tesnenia, svorníky), polia s možnosťami podľa noriem (norma, typ, tlak, rozmer, stena, konce…), vytvorenie dielu, porty |
 | `add_joint`, `set_joints`, `remove_joint` | Pohyb v zostave: otočný alebo posuvný kĺb medzi dvoma komponentmi, nastavenie hodnôt kĺbov (celá póza ramena jedným volaním) |
 | `collisions` | Dvojice komponentov zostavy, ktoré do seba zasahujú, v terajšej polohe kĺbov |
 | `reach` | Inverzná kinematika: bod komponentu na konci ramena príde na dané súradnice, kĺby sa dopočítajú |
