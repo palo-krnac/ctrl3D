@@ -32,6 +32,7 @@ enum class PipingKind {
     PressFitting,     // copper press fittings (EN 1254-7)
     BentPipe,         // a pipe bent along a path of corners (a route's run bent instead of welded elbows)
     Olet,             // a branch outlet welded on a run pipe (MSS SP-97): weldolet, sockolet, thredolet
+    Insulation,       // the insulation round a pipe along a path (with its cladding)
 };
 
 struct PipingKindEntry {
@@ -128,6 +129,14 @@ BendTable bendTable(const std::vector<std::array<double, 3>>& corners, double ra
 std::string bendPathText(const std::vector<std::array<double, 3>>& corners);
 std::vector<std::array<double, 3>> bendPathFrom(const std::string& text);
 
+// --- Insulation -----------------------------------------------------------------------------------
+
+// The thickness (mm) of pipe insulation for a pipe of 'outside' and 'wall' in a service:
+// "heating" (to 90 °C, the GEG rule: 20 mm to a bore of 22, 30 to 35, the bore to 100, then 100),
+// "hot" (to 180 °C: one and a half times that), "steam" (twice, at most 200) or "cold" (chilled
+// water, closed-cell elastomer against condensation: 13 to 32 mm); rounded up to a made one.
+double insulationThickness(const std::string& service, double outside, double wall);
+
 // --- Pipe routes ------------------------------------------------------------------------------
 
 // A run of a route: a polyline through its points (mm, in the assembly). A run that starts on a
@@ -192,6 +201,7 @@ struct RouteBillLine {
     std::string name;
     int count = 0;
     double length = 0.0;  // pipes: the whole length
+    double area = 0.0;    // cladding: m²
 };
 std::vector<RouteBillLine> routeBill(const RoutePlan& plan);
 struct RouteCut {

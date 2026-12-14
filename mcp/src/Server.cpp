@@ -2792,6 +2792,7 @@ struct Server::Impl {
         for (const auto& line : core::piping::routeBill(plan)) {
             json item = {{"name", line.name}, {"count", line.count}};
             if (line.length > 0.0) item["length"] = line.length;
+            if (line.area > 0.0) item["area"] = line.area;
             bill.push_back(std::move(item));
         }
         json cuts = json::array();
