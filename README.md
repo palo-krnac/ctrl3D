@@ -391,6 +391,16 @@ V knižnici je kapitola **Potrubia**. Dvojklik na diel otvorí výber po poliach
 | EN 12201 / ISO 4427 (PE 100) | 16 – 630 mm | SDR 7,4 – 33 s PN |
 | EN ISO 1452 (PVC-U) | 12 – 630 mm | SDR 11 – 41 s PN |
 
+**Tvarovky na tupé zváranie** (ASME B16.9, MSS SP-43, EN 10253-2, EN 10253-4 – rozmery stredov a dĺžok z tabuliek B16.9, steny podľa zvolenej rúry):
+
+- **Kolená** 15°, 30°, 45°, 60°, 90°, 180°; veľký polomer 1,5D (LR, EN typ 3D), malý 1D (SR, EN typ 2D), 3D, 5D. Koleno 45° LR má dĺžku B podľa tabuľky (krátky rovný kúsok na koncoch).
+- **T-kusy** rovné a redukované – len odbočky, ktoré B16.9 vyrába, s rozmermi C a M z tabuľky.
+- **Redukcie** sústredné a výstredné (plochá strana), dĺžka H podľa tabuľky; menší koniec má stenu rovnakého schedule, pri metrických rúrach svoju bežnú stenu.
+- **Dná** (torisférické, blízke elipse 2:1), dĺžka E podľa tabuľky.
+- **Lemové nákružky** (stub end) dlhé (ASME B16.9) a krátke (MSS SP-43) s priemerom lemu G a zaoblením.
+
+Každá tvarovka má na všetkých koncoch zvolený úkos. Program pozná aj **pripojovacie miesta** (porty) – stred konca, smer von a rúru – pre budúce trasy potrubia (`piping_list` ich vracia).
+
 **Konce rúr (úkosy na zváranie):** rovný rez; V úkos 30° s otupením 1 mm podľa EN ISO 9692-1 (do 3 mm steny len zarovnaný); úkos 37,5° s otupením 1,6 mm podľa ASME B16.25 (nad 22 mm zložený: 37,5° do 19 mm od vnútra, potom 10°); J úkos (U drážka, polomer 3/6 mm, bok 10°); kužeľový rúrkový závit R podľa ISO 7-1 na závitových rúrach (skutočná skrutkovica).
 
 **Závity** sú skutočná skrutkovica: prvok **Závit** vyreže do valca závitovú drážku s profilom ISO (stúpanie hrubého radu, hĺbka podľa profilu). Majú ho skrutky aj matice z knižnice. Na vlastnom diele sa pridá tlačidlom **Závit** na karte Prvky: v skici nakresli kružnicu na osi čapu alebo otvoru (na jej veľkosti nezáleží), v dialógu vyber rozmer M3 až M24 alebo zadaj vlastný priemer a stúpanie, dĺžku, a či ide o závit v otvore. V dialógu **Diera** voľba **Závit (závitová diera)** vyvŕta dieru na priemer pre závitník a vyreže do nej závit; priemer je vtedy menovitý rozmer závitu (8 pre M8).

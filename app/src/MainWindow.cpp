@@ -1101,23 +1101,32 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Bevel 37.5° (ASME B16.25)"),
     QT_TRANSLATE_NOOP("Piping", "J bevel (U groove)"),
     QT_TRANSLATE_NOOP("Piping", "Pipe thread (ISO 7-1)"),
+    QT_TRANSLATE_NOOP("Piping", "Elbow"),
+    QT_TRANSLATE_NOOP("Piping", "Tee"),
+    QT_TRANSLATE_NOOP("Piping", "Reducer"),
+    QT_TRANSLATE_NOOP("Piping", "Cap"),
+    QT_TRANSLATE_NOOP("Piping", "Stub end"),
+    QT_TRANSLATE_NOOP("Piping", "Branch"),
+    QT_TRANSLATE_NOOP("Piping", "Small end"),
+    QT_TRANSLATE_NOOP("Piping", "Angle"),
+    QT_TRANSLATE_NOOP("Piping", "Radius"),
+    QT_TRANSLATE_NOOP("Piping", "Type"),
+    QT_TRANSLATE_NOOP("Piping", "Pattern"),
+    QT_TRANSLATE_NOOP("Piping", "Ends"),
+    QT_TRANSLATE_NOOP("Piping", "EN 10253-2 - steel (EN 10220 sizes)"),
+    QT_TRANSLATE_NOOP("Piping", "ASME B16.9 - steel (B36.10M schedules)"),
+    QT_TRANSLATE_NOOP("Piping", "EN 10253-4 - stainless (EN ISO 1127 sizes)"),
+    QT_TRANSLATE_NOOP("Piping", "MSS SP-43 / ASME B16.9 - stainless (5S, 10S, 40S, 80S)"),
+    QT_TRANSLATE_NOOP("Piping", "Long radius 1.5D (LR, EN 10253 type 3D)"),
+    QT_TRANSLATE_NOOP("Piping", "Short radius 1D (SR, EN 10253 type 2D)"),
+    QT_TRANSLATE_NOOP("Piping", "3D (R = 3 x NPS)"),
+    QT_TRANSLATE_NOOP("Piping", "5D (R = 5 x NPS)"),
+    QT_TRANSLATE_NOOP("Piping", "Concentric"),
+    QT_TRANSLATE_NOOP("Piping", "Eccentric"),
+    QT_TRANSLATE_NOOP("Piping", "Long (ASME B16.9)"),
+    QT_TRANSLATE_NOOP("Piping", "Short (MSS SP-43)"),
 };
 
-// What an option of a piping field reads as: a standard or an end by its name.
-std::string pipingOptionName(const std::string& field, const std::string& value) {
-    namespace piping = ctrl3d::core::piping;
-    if (field == "standard") {
-        if (const piping::PipeStandard* standard = piping::findPipeStandard(value)) {
-            return standard->name;
-        }
-    }
-    if (field == "end1" || field == "end2") {
-        if (const auto end = piping::endFrom(value)) {
-            return piping::endName(*end);
-        }
-    }
-    return value;
-}
 }  // namespace
 
 QString MainWindow::pipingText(const std::string& text) {
@@ -1184,7 +1193,7 @@ void MainWindow::insertPipingPart(const QString& kindId) {
             auto* box = new QComboBox(&dialog);
             box->setMaxVisibleItems(20);
             for (const std::string& option : field.options) {
-                box->addItem(pipingText(pipingOptionName(field.id, option)), QString::fromStdString(option));
+                box->addItem(pipingText(piping::pipingOptionName(field.id, option)), QString::fromStdString(option));
             }
             box->setCurrentIndex(std::max(0, box->findData(QString::fromStdString(field.value))));
             form->addRow(label, box);
