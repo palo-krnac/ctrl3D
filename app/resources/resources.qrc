@@ -163,6 +163,11 @@
     <file alias="rect_tube.png">toolbox/rect_tube.png</file>
     <file alias="round_tube.png">toolbox/round_tube.png</file>
     <file alias="piping_pipe.png">toolbox/piping_pipe.png</file>
+    <file alias="piping_stub_end.png">toolbox/piping_stub_end.png</file>
+    <file alias="piping_cap.png">toolbox/piping_cap.png</file>
+    <file alias="piping_reducer.png">toolbox/piping_reducer.png</file>
+    <file alias="piping_tee.png">toolbox/piping_tee.png</file>
+    <file alias="piping_elbow.png">toolbox/piping_elbow.png</file>
     <file alias="set_screw.png">toolbox/set_screw.png</file>
     <file alias="set_screw_cone.png">toolbox/set_screw_cone.png</file>
     <file alias="slotted_cheese_screw.png">toolbox/slotted_cheese_screw.png</file>

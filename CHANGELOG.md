@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Butt-welding fittings in the piping library by ASME B16.9, MSS SP-43, EN 10253-2 and EN 10253-4: elbows 15° to 180° (long and short radius, 3D, 5D; the 45° long radius one as long as B16.9's B), equal and reducing tees (only the outlets B16.9 makes, with its C and M), concentric and eccentric reducers, dished caps and long and short stub ends, each bevelled at every end; their ports for routing (Potrubia 2).
 - Piping in the library: pipes made to EN 10220 / ISO 4200, ASME B36.10M and B36.19M, EN ISO 1127, DIN 11850, EN 10255, EN 1057, EN 12201 / ISO 4427 and EN ISO 1452, chosen field by field (standard, size, wall or schedule or SDR, ends, length), with weld ends bevelled by EN ISO 9692-1 or ASME B16.25 (compound over 22 mm), J bevels and ISO 7-1 pipe threads; materials PE and PVC (Potrubia 1).
 - Sections worked out side by side with the views' projections when a drawing opens (their cuts leave the model untouched, so several run at once): 225 parts, 4 views and a section first open 2.9 s → 2.2 s on two cores (Výkresy 41).
 - Sections and broken-out views kept on disk too: a drawing of a big assembly with sections opens again at once while its models are as they were (225 parts, 4 views and a section: 2.8 s → 0.07 s); detail views come from the kept projections (Výkresy 40).

@@ -3841,4 +3841,17 @@ TEST_CASE("piping parts are listed field by field and made as bodies") {
         threads += feature["type"] == "Thread" ? 1 : 0;
     }
     CHECK(threads == 2);
+    // Fittings are bodies of the right size: a 90 degree elbow is a quarter of a torus.
+    const json elbow = call(server, "piping_part", {{"kind", "elbow"}, {"choice", {{"size", "DN100"}, {"ends", "plain"}}}});
+    const double ring = 3.14159265358979 / 4.0 * (114.3 * 114.3 - 107.1 * 107.1);
+    CHECK(elbow["model"]["volume"].get<double>() == Catch::Approx(ring * 152.4 * 3.14159265358979 / 2.0).epsilon(1e-3));
+    for (const char* kind : {"tee", "reducer", "cap", "stub_end"}) {
+        const json made = call(server, "piping_part", {{"kind", kind}, {"choice", {{"size", "DN100"}}}});
+        CHECK(made["model"]["errors"].empty());
+        CHECK(made["model"]["volume"].get<double>() > 1000.0);
+    }
+    const json eccentric = call(server, "piping_part", {{"kind", "reducer"}, {"choice", {{"size", "DN100"}, {"small", "DN50"}, {"type", "eccentric"}}}});
+    CHECK(eccentric["model"]["errors"].empty());
+    const json listed = call(server, "piping_list", {{"kind", "tee"}, {"choice", {{"size", "DN150"}, {"branch", "DN100"}}}});
+    CHECK(listed["ports"].size() == 3);
 }
