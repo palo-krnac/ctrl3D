@@ -175,6 +175,13 @@ struct PathTracer::Impl {
             return d.x * d.y + d.y * d.z + d.z * d.x;
         };
         constexpr int kSlices = 16;
+        // The slice a centre falls in. Kept in range: a centre worked out the other way round can
+        // lie a rounding below the lowest one (far from the origin, in floats), and a slice
+        // before the first wrote over the stack.
+        const auto sliceOf = [](float centre, float from, float width) {
+            const float at = (centre - from) / width * static_cast<float>(kSlices);
+            return at >= static_cast<float>(kSlices - 1) ? kSlices - 1 : at > 0.0f ? static_cast<int>(at) : 0;
+        };
         float bestCost = std::numeric_limits<float>::max();
         int bestAxis = -1, bestCut = 0;
         for (int k = 0; k < 3; ++k) {
@@ -188,7 +195,7 @@ struct PathTracer::Impl {
             } slices[kSlices];
             for (std::uint32_t i = first; i < first + count; ++i) {
                 const Triangle& t = triangles[i];
-                const int slice = std::min(kSlices - 1, static_cast<int>((centreOf(t, k) - from) / width * kSlices));
+                const int slice = sliceOf(centreOf(t, k), from, width);
                 Slice& into = slices[slice];
                 ++into.count;
                 const V points[3] = {t.p0, t.p0 + t.e1, t.p0 + t.e2};
@@ -236,7 +243,7 @@ struct PathTracer::Impl {
             const float from = axis(centreLow, bestAxis), width = axis(spread, bestAxis);
             const auto middle = std::partition(
                 triangles.begin() + first, triangles.begin() + first + count, [&](const Triangle& t) {
-                    return std::min(kSlices - 1, static_cast<int>((centreOf(t, bestAxis) - from) / width * kSlices)) < bestCut;
+                    return sliceOf(centreOf(t, bestAxis), from, width) < bestCut;
                 });
             half = static_cast<std::uint32_t>(middle - (triangles.begin() + first));
         }

@@ -1807,5 +1807,14 @@
  "Cast iron": "Öntöttvas",
  "Face to face": "Beépítési hossz",
  "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 14. sor (rövid, DIN 3202 F4)",
- "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 15. sor (hosszú, DIN 3202 F5)"
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 15. sor (hosszú, DIN 3202 F5)",
+ "Pipe support": "Csőtartó",
+ "Supports": "Tartók",
+ "Support span": "Alátámasztási táv",
+ "By the pipe (ASME B31.1)": "A cső szerint (ASME B31.1)",
+ "Pipe clamp with hanger rod": "Csőbilincs függesztőrúddal",
+ "Pipe shoe": "Csősaru",
+ "U-bolt (DIN 3570)": "U-csavar (DIN 3570)",
+ "U-bolt": "U-csavar",
+ "Galvanized steel": "Horganyzott acél"
 }
