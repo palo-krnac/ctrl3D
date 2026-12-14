@@ -77,6 +77,9 @@ PIPING = {
     "studs": {"size": "DN100"},
     "valve": {"size": "DN100", "type": "gate"},
     "support": {"size": "DN100", "type": "clamp"},
+    "plastic_fitting": {"standard": "pe-ef", "type": "tee", "size": "63"},
+    "threaded_fitting": {"type": "elbow90", "size": "1"},
+    "press_fitting": {"type": "elbow90", "size": "22"},
 }
 
 

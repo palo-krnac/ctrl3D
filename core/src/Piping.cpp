@@ -231,7 +231,10 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::Cap, "cap", "Cap"},          {PipingKind::StubEnd, "stub_end", "Stub end"},
         {PipingKind::Flange, "flange", "Flange"}, {PipingKind::Gasket, "gasket", "Gasket"},
         {PipingKind::Studs, "studs", "Stud bolts"}, {PipingKind::Valve, "valve", "Valve"},
-        {PipingKind::Support, "support", "Pipe support"}};
+        {PipingKind::Support, "support", "Pipe support"},
+        {PipingKind::PlasticFitting, "plastic_fitting", "Plastic fitting"},
+        {PipingKind::ThreadedFitting, "threaded_fitting", "Threaded fitting"},
+        {PipingKind::PressFitting, "press_fitting", "Press fitting"}};
     return kinds;
 }
 
@@ -1120,6 +1123,30 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "F") return "Type F - recess";
         if (value == "G") return "Type G - O-ring spigot";
         if (value == "H") return "Type H - O-ring groove";
+    }
+    if (field == "type") {
+        if (value == "elbow90") return "Elbow 90°";
+        if (value == "elbow45") return "Elbow 45°";
+        if (value == "coupler") return "Coupler";
+        if (value == "socket") return "Socket (coupling)";
+        if (value == "nipple") return "Hexagon nipple";
+        if (value == "plug") return "Plug";
+        if (value == "union") return "Union";
+        if (value == "tee") return "Tee";
+        if (value == "reducer") return "Reducer";
+        if (value == "cap") return "Cap";
+    }
+    if (field == "standard") {
+        if (value == "pe-ef") return "PE 100 electrofusion (EN 12201-3, EN 1555-3)";
+        if (value == "pvc-sc") return "PVC-U solvent cement (EN ISO 1452-3)";
+        if (value == "en10242") return "EN 10242 - malleable iron, Rp threads";
+        if (value == "en1254-7") return "EN 1254-7 - copper press";
+    }
+    if (field == "material") {
+        if (value == "pe") return "PE 100";
+        if (value == "pvc") return "PVC-U";
+        if (value == "black") return "Black";
+        if (value == "copper") return "Copper";
     }
     if (field == "supports") {
         if (value == "none") return "None";
@@ -2425,6 +2452,312 @@ std::optional<Document> makeSupport(const PipingChoice& chosen, std::string* err
     return part;
 }
 
+// --- Socket fittings: plastic (PE electrofusion, PVC-U solvent cement), threaded (EN 10242),
+// copper press (EN 1254-7). Typical sizes of the makers' ranges, built from arms out of the
+// centre: each arm a sleeve with the socket the pipe goes into. -----------------------------------
+
+struct SocketRow {
+    std::string size;   // "110", "1/2"
+    double pipe = 0.0;  // the pipe's outside (the thread's major diameter for a threaded one)
+    double z = 0.0;     // centre to the socket's bottom, a 90° elbow or a tee
+    double depth = 0.0; // the socket
+    double outside = 0.0;
+};
+
+// PE 100 electrofusion (EN 12201-3, EN 1555-3): socket ~ fusion zone and cold zones.
+const std::vector<SocketRow>& peRows() {
+    static const std::vector<SocketRow> rows = [] {
+        std::vector<SocketRow> out;
+        const std::vector<std::pair<double, double>> lengths = {{20, 72}, {25, 80}, {32, 84}, {40, 96}, {50, 106}, {63, 122}, {75, 140},
+                                                                {90, 160}, {110, 184}, {125, 196}, {160, 220}, {200, 240}, {225, 260},
+                                                                {250, 280}, {315, 320}};
+        for (const auto& [d, coupler] : lengths) {
+            out.push_back({number(d), d, 0.35 * d + 6.0, coupler / 2.0 - 3.0, std::round(d * 1.18 + 8.0)});
+        }
+        return out;
+    }();
+    return rows;
+}
+// PVC-U solvent cement (EN ISO 1452-3): the socket at least 0.5 d + 6.
+const std::vector<SocketRow>& pvcRows() {
+    static const std::vector<SocketRow> rows = [] {
+        std::vector<SocketRow> out;
+        for (const double d : {16.0, 20.0, 25.0, 32.0, 40.0, 50.0, 63.0, 75.0, 90.0, 110.0, 125.0, 140.0, 160.0, 200.0, 225.0, 250.0, 315.0}) {
+            out.push_back({number(d), d, 0.5 * d + 1.0, 0.5 * d + 6.0, std::round(d * 1.15 + 4.0)});
+        }
+        return out;
+    }();
+    return rows;
+}
+// Malleable iron (EN 10242), Rp threads (ISO 7-1): the thread's major diameter, centre to the end
+// a of A1 / B1 (the thread's length taken off for z), its length, and the body.
+struct ThreadRow {
+    const char* size;
+    double major, a, thread, socket;  // socket: the M2 coupling's length
+};
+const std::vector<ThreadRow>& threadRows() {
+    static const std::vector<ThreadRow> rows = {
+        {"1/8", 9.728, 19, 7, 22},     {"1/4", 13.157, 21, 9, 26},  {"3/8", 16.662, 25, 10, 30},  {"1/2", 20.955, 28, 13, 34},
+        {"3/4", 26.441, 33, 14, 39},   {"1", 33.249, 38, 16, 45},   {"1 1/4", 41.910, 45, 19, 50}, {"1 1/2", 47.803, 50, 19, 55},
+        {"2", 59.614, 58, 23, 65},     {"2 1/2", 75.184, 69, 26, 74}, {"3", 87.884, 78, 29, 80},  {"4", 113.03, 96, 35, 94}};
+    return rows;
+}
+// Copper press (EN 1254-7), tube outside d: the press socket's depth and the bead.
+const std::vector<SocketRow>& pressRows() {
+    static const std::vector<SocketRow> rows = {{"12", 12, 10, 18, 15},  {"15", 15, 12, 20, 18},  {"18", 18, 14, 21, 21.4},
+                                                {"22", 22, 16, 23, 25.6}, {"28", 28, 20, 25, 32},  {"35", 35, 26, 28, 39.6},
+                                                {"42", 42, 31, 33, 47},   {"54", 54, 40, 37, 59.6}};
+    return rows;
+}
+
+const std::vector<std::string>& socketTypes(PipingKind kind) {
+    static const std::vector<std::string> plastic = {"elbow90", "elbow45", "tee", "coupler", "reducer", "cap"};
+    static const std::vector<std::string> threaded = {"elbow90", "elbow45", "tee", "socket", "reducer", "nipple", "plug", "cap", "union"};
+    return kind == PipingKind::ThreadedFitting ? threaded : plastic;
+}
+
+std::string socketTypeName(const std::string& type) {
+    if (type == "elbow90") return "Elbow 90°";
+    if (type == "elbow45") return "Elbow 45°";
+    if (type == "tee") return "Tee";
+    if (type == "coupler") return "Coupler";
+    if (type == "socket") return "Socket";
+    if (type == "reducer") return "Reducer";
+    if (type == "nipple") return "Hexagon nipple";
+    if (type == "plug") return "Plug";
+    if (type == "cap") return "Cap";
+    if (type == "union") return "Union";
+    return type;
+}
+
+std::vector<SocketRow> socketRowsOf(PipingKind kind, const std::string& standard) {
+    if (kind == PipingKind::PressFitting) return pressRows();
+    if (kind == PipingKind::PlasticFitting) return standard == "pvc-sc" ? pvcRows() : peRows();
+    std::vector<SocketRow> out;
+    for (const ThreadRow& t : threadRows()) {
+        out.push_back({t.size, t.major, t.a - t.thread, t.thread + 1.0, std::round(1.22 * t.major + 6.0)});
+    }
+    return out;
+}
+
+std::vector<PipingField> socketFields(PipingKind kind, const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard");
+    if (kind == PipingKind::PlasticFitting) standard.options = {"pe-ef", "pvc-sc"};
+    else if (kind == PipingKind::ThreadedFitting) standard.options = {"en10242"};
+    else standard.options = {"en1254-7"};
+    pick(standard, chosen);
+    fields.push_back(standard);
+    PipingField type = choiceField("type", "Type", socketTypes(kind));
+    pick(type, chosen);
+    fields.push_back(type);
+    const std::vector<SocketRow> rows = socketRowsOf(kind, standard.value);
+    PipingField size = choiceField("size", "Size");
+    for (const SocketRow& r : rows) size.options.push_back(r.size);
+    if (type.value == "reducer") size.options.erase(size.options.begin());
+    pick(size, chosen, kind == PipingKind::ThreadedFitting ? "1/2" : kind == PipingKind::PressFitting ? "22" : "63");
+    fields.push_back(size);
+    if (type.value == "reducer") {
+        PipingField small = choiceField("small", "Small end");
+        for (const SocketRow& r : rows) {
+            if (r.size == size.value) break;
+            small.options.push_back(r.size);
+        }
+        pick(small, chosen, small.options.empty() ? std::string() : small.options.back());
+        fields.push_back(small);
+    }
+    PipingField material = choiceField("material", "Material");
+    if (kind == PipingKind::PlasticFitting) material.options = {standard.value == "pvc-sc" ? "pvc" : "pe"};
+    else if (kind == PipingKind::ThreadedFitting) material.options = {"black", "galvanized"};
+    else material.options = {"copper"};
+    pick(material, chosen);
+    fields.push_back(material);
+    return fields;
+}
+
+struct SocketMade {
+    PipingKind kind = PipingKind::PlasticFitting;
+    std::string standard, type, size, small, material;
+    SocketRow row, smallRow;
+    bool threaded = false;
+};
+
+std::optional<SocketMade> socketMade(PipingKind kind, const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = socketFields(kind, chosen);
+    SocketMade m;
+    m.kind = kind;
+    m.standard = valueOf(fields, "standard");
+    m.type = valueOf(fields, "type");
+    m.size = valueOf(fields, "size");
+    m.small = valueOf(fields, "small");
+    m.material = valueOf(fields, "material");
+    m.threaded = kind == PipingKind::ThreadedFitting;
+    bool found = false, foundSmall = m.small.empty();
+    for (const SocketRow& r : socketRowsOf(kind, m.standard)) {
+        if (r.size == m.size) {
+            m.row = r;
+            found = true;
+        }
+        if (r.size == m.small) {
+            m.smallRow = r;
+            foundSmall = true;
+        }
+    }
+    if (!found || !foundSmall) {
+        refuse(error, "no such size");
+        return std::nullopt;
+    }
+    return m;
+}
+
+std::string socketName(const SocketMade& m) {
+    std::string name;
+    const std::string sizes = m.small.empty() ? m.size : m.size + " x " + m.small;
+    if (m.kind == PipingKind::PlasticFitting) {
+        name = socketTypeName(m.type) + (m.standard == "pvc-sc" ? " PVC-U solvent cement EN ISO 1452-3 - d" : " PE 100 electrofusion - d") + sizes;
+    } else if (m.kind == PipingKind::ThreadedFitting) {
+        static const std::map<std::string, std::string> figures = {{"elbow90", "A1"}, {"elbow45", "A1/45°"}, {"tee", "B1"},
+                                                                   {"socket", "M2"},  {"reducer", "M2 R-L"}, {"nipple", "N8"},
+                                                                   {"plug", "T9"},    {"cap", "T1"},         {"union", "U1"}};
+        name = socketTypeName(m.type) + " EN 10242 " + figures.at(m.type) + " - " + sizes;
+        if (m.material == "galvanized") name += " - galvanized";
+    } else {
+        name = "Press " + socketTypeName(m.type) + " EN 1254-7 - " + sizes;
+        name[6] = static_cast<char>(std::tolower(name[6]));
+    }
+    return name;
+}
+
+// An arm out of the centre: its direction, the sleeve's outside, how far its mouth lies, the
+// socket (its bore and depth; none for a male end), and the through bore.
+struct Arm {
+    Vec3 direction;
+    double outside, reach, socket, depth, bore;
+    bool male = false;
+};
+
+std::vector<Arm> armsOf(const SocketMade& m) {
+    const SocketRow& r = m.row;
+    const SocketRow& s = m.small.empty() ? m.row : m.smallRow;
+    const double gap = m.threaded ? 0.0 : 0.3;  // the pipe's clearance in a socket
+    const double bore = m.threaded ? r.pipe - 2.0 * (r.pipe * 0.11 + 1.0) : r.pipe - 2.0 * std::max(1.5, r.pipe * 0.06);
+    const auto arm = [&](const Vec3& d, const SocketRow& row, double z) {
+        const double b = m.threaded ? row.pipe - 2.0 * (row.pipe * 0.11 + 1.0) : row.pipe - 2.0 * std::max(1.5, row.pipe * 0.06);
+        return Arm{d, row.outside, z + row.depth, (m.threaded ? row.pipe * 0.94 : row.pipe) + gap, row.depth, b, false};
+    };
+    const double s45 = std::sqrt(0.5);
+    if (m.type == "elbow90") return {arm({0, -1, 0}, r, r.z), arm({1, 0, 0}, r, r.z)};
+    if (m.type == "elbow45") return {arm({0, -1, 0}, r, 0.45 * r.z), arm({s45, s45, 0}, r, 0.45 * r.z)};
+    if (m.type == "tee") return {arm({0, -1, 0}, r, r.z), arm({0, 1, 0}, r, r.z), arm({1, 0, 0}, r, r.z)};
+    if (m.type == "coupler" || m.type == "socket" || m.type == "union") {
+        const double stop = m.type == "union" ? 0.3 * r.pipe + 6.0 : m.threaded ? 1.0 : 2.0;
+        return {arm({0, -1, 0}, r, stop), arm({0, 1, 0}, r, stop)};
+    }
+    if (m.type == "reducer") {
+        const double stop = 0.25 * (r.pipe - s.pipe) + 3.0;
+        return {arm({0, -1, 0}, r, stop), arm({0, 1, 0}, s, stop)};
+    }
+    if (m.type == "cap") return {arm({0, -1, 0}, r, 2.0)};
+    if (m.type == "nipple") {
+        Arm a{{0, -1, 0}, r.pipe, r.depth + 0.3 * r.pipe, 0.0, 0.0, bore, true};
+        Arm b = a;
+        b.direction = {0, 1, 0};
+        return {a, b};
+    }
+    if (m.type == "plug") return {Arm{{0, -1, 0}, r.pipe, r.depth + 1.0, 0.0, 0.0, 0.0, true}};
+    return {};
+}
+
+std::optional<Document> makeSocketFitting(PipingKind kind, const PipingChoice& chosen, std::string* error) {
+    const auto made = socketMade(kind, chosen, error);
+    if (!made) return std::nullopt;
+    const SocketMade& m = *made;
+    Document part(DocumentType::Part, socketName(m));
+    const std::vector<Arm> arms = armsOf(m);
+    const auto along = [&](const Arm& a) { return frameAlong({0, 0, 0}, a.direction, squareTo(a.direction)); };
+    // The sleeves, and a ball where they meet (a bend's or tee's body).
+    for (const Arm& a : arms) {
+        revolveOn(part, along(a), outline({{0.0, 0.0}, {a.outside / 2.0, 0.0}, {a.outside / 2.0, a.reach}, {0.0, a.reach}}), {0, 0}, {0, 1}, 360.0);
+    }
+    const SocketRow& r = m.row;
+    if (m.type == "elbow90" || m.type == "elbow45" || m.type == "tee") {
+        std::vector<Point2> half;
+        for (int i = 0; i <= 12; ++i) {
+            const double t = -kPi / 2.0 + kPi * i / 12.0;
+            half.push_back({r.outside / 2.0 * std::cos(t), r.outside / 2.0 * std::sin(t)});
+        }
+        revolveOn(part, SketchFrame{}, outline(half), {0, 0}, {0, 1}, 360.0);
+    }
+    if (m.type == "cap") {
+        // The closed end: a short dome over the socket's bottom.
+        revolveOn(part, SketchFrame{}, outline({{0.0, 0.0}, {r.outside / 2.0, 0.0}, {r.outside / 2.0 - 2.0, 0.12 * r.pipe + 3.0}, {0.0, 0.15 * r.pipe + 4.0}}),
+                  {0, 0}, {0, 1}, 360.0);
+    }
+    if (m.threaded && (m.type == "nipple" || m.type == "plug" || m.type == "union")) {
+        // The hexagon a spanner takes.
+        const double flats = m.type == "union" ? 1.45 * r.pipe + 8.0 : 1.12 * r.pipe + 4.0;
+        const double height = m.type == "plug" ? 0.45 * r.pipe + 5.0 : m.type == "union" ? 0.55 * r.pipe + 6.0 : 0.3 * r.pipe + 4.0;
+        const double corner = flats / std::sqrt(3.0);
+        std::vector<Point2> hex;
+        for (int i = 0; i < 6; ++i) hex.push_back({corner * std::cos(kPi / 3.0 * i), corner * std::sin(kPi / 3.0 * i)});
+        const double from = m.type == "plug" ? 0.0 : -height / 2.0;
+        extrudeOn(part, frameAt({0, from, 0}, {0, 1, 0}), outline(hex), height);
+    }
+    if (m.kind == PipingKind::PressFitting) {
+        // The bead round each socket where its O-ring lies.
+        for (const Arm& a : arms) {
+            const double at = a.reach - 0.35 * a.depth;
+            std::vector<Point2> bead;
+            for (int i = 0; i <= 10; ++i) {
+                const double t = kPi * i / 10.0;
+                bead.push_back({a.outside / 2.0 - 0.5 + 2.6 * std::sin(t), at - 3.0 * std::cos(t)});
+            }
+            revolveOn(part, along(a), outline(bead), {0, 0}, {0, 1}, 360.0);
+        }
+    }
+    if (m.kind == PipingKind::PlasticFitting && m.standard == "pe-ef") {
+        // The terminals for the welding unit's plugs, on top of the sleeve.
+        for (const Arm& a : arms) {
+            const Vec3 up{0, 0, 1};  // square to every arm (they lie in the XY plane)
+            const Vec3 base{a.direction[0] * (a.reach - 0.5 * a.depth), a.direction[1] * (a.reach - 0.5 * a.depth), a.outside / 2.0 - 1.0};
+            extrudeOn(part, frameAt(base, up), discs({{{0.0, 0.0}, 0.06 * r.pipe + 4.0}}), 0.08 * r.pipe + 9.0);
+        }
+    }
+    // The sockets and the bore through.
+    for (const Arm& a : arms) {
+        if (a.socket > 0.0) {
+            revolveOn(part, along(a), outline({{0.0, a.reach - a.depth}, {a.socket / 2.0, a.reach - a.depth}, {a.socket / 2.0, a.reach + 1.0}, {0.0, a.reach + 1.0}}),
+                      {0, 0}, {0, 1}, 360.0, true);
+        }
+        if (a.bore > 0.0) {
+            revolveOn(part, along(a), outline({{0.0, -0.01}, {a.bore / 2.0, -0.01}, {a.bore / 2.0, a.reach + 1.0}, {0.0, a.reach + 1.0}}),
+                      {0, 0}, {0, 1}, 360.0, true);
+        }
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Type"] = socketTypeName(m.type);
+    properties["Size"] = m.small.empty() ? m.size : m.size + " x " + m.small;
+    properties["Standard"] = m.kind == PipingKind::ThreadedFitting ? "EN 10242" : m.kind == PipingKind::PressFitting ? "EN 1254-7"
+                             : m.standard == "pvc-sc" ? "EN ISO 1452-3" : "EN 12201-3";
+    if (m.threaded) properties["Thread"] = "Rp " + m.size;
+    const std::string material = m.kind == PipingKind::PressFitting ? "copper" : m.threaded ? "steel" : "plastic";
+    finish(part, material, properties);
+    return part;
+}
+
+std::vector<PipingPort> socketPorts(PipingKind kind, const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    const auto made = socketMade(kind, chosen, nullptr);
+    if (!made) return ports;
+    for (const Arm& a : armsOf(*made)) {
+        const double d = a.direction[1] > 0.5 && !made->small.empty() ? made->smallRow.pipe : made->row.pipe;
+        ports.push_back({{a.direction[0] * a.reach, a.direction[1] * a.reach, a.direction[2] * a.reach}, {a.direction[0], a.direction[1], a.direction[2]}, d, 0.0,
+                         a.direction[1] > 0.5 && !made->small.empty() ? made->small : made->size});
+    }
+    return ports;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -2436,6 +2769,9 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Studs) return studFields(chosen);
     if (kind == PipingKind::Valve) return valveFields(chosen);
     if (kind == PipingKind::Support) return supportFields(chosen);
+    if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
+        return socketFields(kind, chosen);
+    }
     return fittingFields(kind, chosen);
 }
 
@@ -2487,6 +2823,12 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::Valve: {
             const auto made = valveMade(chosen, nullptr);
             return made ? valveName(*made) : std::string("Valve");
+        }
+        case PipingKind::PlasticFitting:
+        case PipingKind::ThreadedFitting:
+        case PipingKind::PressFitting: {
+            const auto made = socketMade(kind, chosen, nullptr);
+            return made ? socketName(*made) : std::string("Fitting");
         }
         case PipingKind::Support: {
             const auto made = supportMade(chosen, nullptr);
@@ -2625,6 +2967,9 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Studs) return makeStuds(chosen, error);
     if (kind == PipingKind::Valve) return makeValve(chosen, error);
     if (kind == PipingKind::Support) return makeSupport(chosen, error);
+    if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
+        return makeSocketFitting(kind, chosen, error);
+    }
     const auto resolved = resolve(kind, chosen, error);
     if (!resolved) {
         return std::nullopt;
@@ -2660,6 +3005,9 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Flange) return flangePorts(chosen);
     if (kind == PipingKind::Valve) return valvePorts(chosen);
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support) return ports;
+    if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
+        return socketPorts(kind, chosen);
+    }
     const auto r = resolve(kind, chosen, nullptr);
     if (!r) return ports;
     const PipingPort first{{0, 0, 0}, {0, -1, 0}, r->size.outside, r->wall, r->size.name};

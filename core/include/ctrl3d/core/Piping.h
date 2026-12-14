@@ -27,6 +27,9 @@ enum class PipingKind {
     Studs,    // the stud bolts of a flanged joint
     Valve,    // flanged gate, globe, ball, butterfly (wafer), check valve or Y strainer (EN 558, ASME B16.10)
     Support,  // a pipe clamp on a hanger rod, a welded pipe shoe or a U-bolt (DIN 3570)
+    PlasticFitting,   // PE 100 electrofusion or PVC-U solvent cement socket fittings
+    ThreadedFitting,  // malleable iron threaded fittings (EN 10242): elbow, tee, socket, nipple, plug, cap, union
+    PressFitting,     // copper press fittings (EN 1254-7)
 };
 
 struct PipingKindEntry {

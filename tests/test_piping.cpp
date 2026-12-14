@@ -720,3 +720,31 @@ TEST_CASE("flow in pipes: fluids, Darcy-Weisbach with Colebrook, sizes and a rou
     CHECK(runs[0].k == Catch::Approx(0.2 + 0.15));
     CHECK(runs[0].result.velocity > 1.0);
 }
+
+TEST_CASE("plastic, threaded and press fittings are made socket by socket") {
+    std::string error;
+    for (const PipingKind kind : {PipingKind::PlasticFitting, PipingKind::ThreadedFitting, PipingKind::PressFitting}) {
+        const auto types = pipingFields(kind, {})[1].options;
+        for (const std::string& type : types) {
+            INFO(static_cast<int>(kind) << " " << type);
+            CHECK(pipingPart(kind, {{"type", type}}, &error).has_value());
+        }
+    }
+    CHECK(pipingDesignation(PipingKind::ThreadedFitting, {{"type", "elbow90"}, {"size", "1"}}) == "Elbow 90° EN 10242 A1 - 1");
+    CHECK(pipingDesignation(PipingKind::PressFitting, {{"type", "tee"}, {"size", "22"}}) == "Press tee EN 1254-7 - 22");
+    CHECK(pipingDesignation(PipingKind::PlasticFitting, {{"standard", "pvc-sc"}, {"type", "reducer"}, {"size", "110"}, {"small", "90"}}) ==
+          "Reducer PVC-U solvent cement EN ISO 1452-3 - d110 x 90");
+    // A threaded elbow's ends: centre to end a = 38 for 1" (EN 10242 A1).
+    const auto elbow = pipingPorts(PipingKind::ThreadedFitting, {{"type", "elbow90"}, {"size", "1"}});
+    REQUIRE(elbow.size() == 2);
+    CHECK(elbow[0].point[1] == Catch::Approx(-38.0).margin(1.0));
+    CHECK(elbow[1].point[0] == Catch::Approx(38.0).margin(1.0));
+    // A PVC socket is at least 0.5 d + 6 deep: a tee's mouth lies that far past its socket's bottom.
+    const auto tee = pipingPorts(PipingKind::PlasticFitting, {{"standard", "pvc-sc"}, {"type", "tee"}, {"size", "110"}});
+    REQUIRE(tee.size() == 3);
+    CHECK(tee[2].point[0] == Catch::Approx(0.5 * 110 + 1.0 + 0.5 * 110 + 6.0));
+    // A reducer's small end is the smaller size.
+    const auto reducer = pipingPorts(PipingKind::PressFitting, {{"type", "reducer"}, {"size", "28"}, {"small", "22"}});
+    REQUIRE(reducer.size() == 2);
+    CHECK(reducer[1].outside == Catch::Approx(22.0));
+}
