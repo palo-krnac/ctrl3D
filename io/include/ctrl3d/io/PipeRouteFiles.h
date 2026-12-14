@@ -21,6 +21,7 @@ struct RouteMade {
     std::vector<core::Mate> mates;
     std::map<std::string, std::string> properties;
     int parts = 0;  // part files written
+    std::vector<std::string> relaid;  // the routes laid again on a rack's beams
 };
 std::optional<RouteMade> makeRoute(const core::Document& assembly, const core::piping::PipeRoute& route,
                                    const std::string& folder, std::string& error);
@@ -36,6 +37,8 @@ void withoutRoute(const core::Document& assembly, const std::string& name, std::
 std::optional<RouteMade> makeRack(const core::Document& assembly, const core::piping::PipeRack& rack, const std::string& folder,
                                   std::string& error);
 std::vector<core::piping::PipeRack> racksOf(const core::Document& assembly);
+// Without the rack: its members and definition gone, the routes with supports laid again off it.
+std::optional<RouteMade> removeRack(const core::Document& assembly, const std::string& name, std::string& error);
 void withoutRack(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                  std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
 

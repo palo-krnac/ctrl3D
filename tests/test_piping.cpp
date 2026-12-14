@@ -1433,3 +1433,46 @@ TEST_CASE("a pipe rack under routes") {
     riser.runs[0].points = {{0, 0, 0}, {0, 4000, 0}};
     CHECK_FALSE(rackUnder({riser}, {}, 0.0, &why));
 }
+
+TEST_CASE("a route's shoes stand on the rack beams it crosses") {
+    // A shoe's height is a choice (by the size unless set) and in its name.
+    std::string error;
+    const auto tall = pipingPart(PipingKind::Support, {{"type", "shoe"}, {"size", "DN100"}, {"height", "240"}}, &error);
+    REQUIRE(tall);
+    CHECK(tall->name().find("H240") != std::string::npos);
+    CHECK(pipingDesignation(PipingKind::Support, {{"type", "shoe"}, {"size", "DN100"}}).find("H100") != std::string::npos);
+
+    PipeRack rack;
+    rack.spec = {{"width", "2000"}, {"height", "3800"}, {"bay", "4000"}};
+    rack.start = {-1000, 0, 0};
+    rack.end = {11000, 0, 0};  // frames every 4 m from -1 m
+    const auto bearers = rackBearers(rack);
+    REQUIRE(bearers.size() == 4);
+    CHECK(bearers[0].a[1] == Catch::Approx(3800.0));
+
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "shoe"}};
+    PipeRun run;
+    run.points = {{0, 4000, 0}, {20000, 4000, 0}};
+    run.start = run.finish = "flange";
+    route.runs = {run};
+    route.bearers = bearers;
+    const RoutePlan plan = planRoute(route);
+    std::vector<double> rack3, standard;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind != PipingKind::Support) continue;
+        const double x = p.placement.apply({0, 0, 0})[0];
+        if (p.name.find("H143") != std::string::npos) rack3.push_back(x);  // 4000 - 57.15 - 3800
+        else standard.push_back(x);
+    }
+    std::sort(rack3.begin(), rack3.end());
+    REQUIRE(rack3.size() == 3);
+    CHECK(rack3[0] == Catch::Approx(3000.0));
+    CHECK(rack3[2] == Catch::Approx(11000.0));
+    // Past the rack's end (11 m) the pipe goes on 9 m: held by the span there.
+    REQUIRE_FALSE(standard.empty());
+    for (const double x : standard) CHECK(x > 11000.0);
+    // Beams farther apart than the span: a warning.
+    route.spec["supportSpan"] = "3000";
+    CHECK_FALSE(routeWarnings(route).empty());
+}

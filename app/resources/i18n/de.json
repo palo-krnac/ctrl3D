@@ -2030,5 +2030,6 @@
  "Cannot be made: %1": "Nicht machbar: %1",
  "No rack fits under the routes: %1": "Unter die Rohrleitungen passt keine Rohrbrücke: %1",
  "The rack cannot be laid:\n%1": "Die Rohrbrücke kann nicht angelegt werden:\n%1",
- "Rack %1 - members: %2.": "Rohrbrücke %1 – Träger: %2."
+ "Rack %1 - members: %2.": "Rohrbrücke %1 – Träger: %2.",
+ "Laid again on its beams: %1.": "Neu auf seine Träger gelegt: %1."
 }

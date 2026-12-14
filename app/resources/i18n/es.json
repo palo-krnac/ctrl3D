@@ -2030,5 +2030,6 @@
  "Cannot be made: %1": "No se puede hacer: %1",
  "No rack fits under the routes: %1": "No cabe un rack bajo las tuberías: %1",
  "The rack cannot be laid:\n%1": "No se puede colocar el rack:\n%1",
- "Rack %1 - members: %2.": "Rack %1 – elementos: %2."
+ "Rack %1 - members: %2.": "Rack %1 – elementos: %2.",
+ "Laid again on its beams: %1.": "Colocadas de nuevo sobre sus vigas: %1."
 }

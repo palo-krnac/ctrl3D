@@ -2030,5 +2030,6 @@
  "Cannot be made: %1": "Nelze vytvořit: %1",
  "No rack fits under the routes: %1": "Pod trasy se nevejde most: %1",
  "The rack cannot be laid:\n%1": "Most nelze položit:\n%1",
- "Rack %1 - members: %2.": "Most %1 – pruty: %2."
+ "Rack %1 - members: %2.": "Most %1 – pruty: %2.",
+ "Laid again on its beams: %1.": "Znovu položené na jeho nosníky: %1."
 }

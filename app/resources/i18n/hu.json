@@ -2030,5 +2030,6 @@
  "Cannot be made: %1": "Nem készíthető el: %1",
  "No rack fits under the routes: %1": "A csővezetékek alá nem fér csőhíd: %1",
  "The rack cannot be laid:\n%1": "A csőhíd nem helyezhető el:\n%1",
- "Rack %1 - members: %2.": "Csőhíd %1 – rudak: %2."
+ "Rack %1 - members: %2.": "Csőhíd %1 – rudak: %2.",
+ "Laid again on its beams: %1.": "Újra a tartóira fektetve: %1."
 }
