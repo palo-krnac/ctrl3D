@@ -3,12 +3,15 @@
 #include "MainWindow.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDialog>
+#include <QEventLoop>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
@@ -29,6 +32,7 @@
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
+#include "Viewport.h"
 
 namespace piping = ctrl3d::core::piping;
 
@@ -87,8 +91,20 @@ void MainWindow::pipeRoute() {
     auto* removeRun = new QPushButton(tr("Remove Run"), &dialog);
     auto* addPoint = new QPushButton(tr("Add Point"), &dialog);
     auto* removePoint = new QPushButton(tr("Remove Point"), &dialog);
-    runButtons->addWidget(addPoint);
-    runButtons->addWidget(removePoint);
+    auto* pickPoints = new QPushButton(tr("Pick in Model"), &dialog);
+    pickPoints->setToolTip(tr("Hide this window and click the route's points on the model: corners, round edges "
+                              "(their centre), edges or faces. Enter or Esc brings it back."));
+    auto* square = new QCheckBox(tr("Along X, Y, Z"), &dialog);
+    square->setToolTip(tr("A picked point that is not straight along an axis from the last one gets the corners "
+                          "between them, so the pipes run along X, then Y, then Z."));
+    square->setChecked(true);
+    auto* pointButtons = new QHBoxLayout;
+    pointButtons->addWidget(addPoint);
+    pointButtons->addWidget(removePoint);
+    pointButtons->addWidget(pickPoints);
+    pointButtons->addWidget(square);
+    pointButtons->addStretch();
+    right->addLayout(pointButtons);
     runButtons->addStretch();
     runButtons->addWidget(addRun);
     runButtons->addWidget(removeRun);
@@ -149,6 +165,15 @@ void MainWindow::pipeRoute() {
     std::function<void()> update;
     update = [&] {
         const piping::PipeRoute route = current();
+        std::vector<std::vector<QVector3D>> preview;
+        for (const piping::PipeRun& run : route.runs) {
+            std::vector<QVector3D> line;
+            for (const auto& p : run.points) {
+                line.emplace_back(static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2]));
+            }
+            preview.push_back(std::move(line));
+        }
+        m_viewport->setRoutePreview(std::move(preview));
         const piping::RoutePlan plan = piping::planRoute(route);
         QString text = tr("Pieces: %1, pipe: %2 m, welds: %3.")
                            .arg(plan.pieces.size())
@@ -318,6 +343,53 @@ void MainWindow::pipeRoute() {
         if (row >= 0) table->removeRow(row);
         update();
     });
+    // Picking in the model needs the main window: the dialog steps aside (ends its loop) and
+    // comes back with the points added.
+    constexpr int kPicking = 2;
+    connect(pickPoints, &QPushButton::clicked, &dialog, [&] { dialog.done(kPicking); });
+    const auto pickInModel = [&] {
+        const int index = runs->currentIndex();
+        if (index < 0 || index >= static_cast<int>(panes.size())) return;
+        QTableWidget* table = panes[static_cast<std::size_t>(index)].points;
+        const auto cell = [&](int row, int c) {
+            const QTableWidgetItem* item = table->item(row, c);
+            return item != nullptr ? item->text().replace(QLatin1Char(','), QLatin1Char('.')).toDouble() : 0.0;
+        };
+        const auto append = [&](const std::array<double, 3>& p) {
+            const int row = table->rowCount();
+            table->insertRow(row);
+            for (int c = 0; c < 3; ++c) {
+                table->setItem(row, c, new QTableWidgetItem(QString::number(std::round(p[c] * 10.0) / 10.0, 'g', 10)));
+            }
+        };
+        QEventLoop picking;
+        const QMetaObject::Connection picked = connect(m_viewport, &Viewport::pointPicked, &dialog, [&](const QVector3D& at) {
+            const std::array<double, 3> p{at.x(), at.y(), at.z()};
+            const QSignalBlocker block(table);
+            const int rows = table->rowCount();
+            if (square->isChecked() && rows > 0) {
+                // Corners between the last point and this one: along X, then Y, then Z.
+                std::array<double, 3> corner{cell(rows - 1, 0), cell(rows - 1, 1), cell(rows - 1, 2)};
+                for (int axis = 0; axis < 2; ++axis) {
+                    if (std::abs(p[axis] - corner[axis]) < 0.05) continue;
+                    corner[axis] = p[axis];
+                    bool more = false;
+                    for (int rest = axis + 1; rest < 3; ++rest) more = more || std::abs(p[rest] - corner[rest]) >= 0.05;
+                    if (more) append(corner);
+                }
+            }
+            append(p);
+            update();
+        });
+        const QMetaObject::Connection done = connect(m_viewport, &Viewport::pointPickingFinished, &picking, &QEventLoop::quit);
+        m_viewport->setFocus();
+        m_viewport->setPointPicking(true);
+        picking.exec();
+        m_viewport->setPointPicking(false);
+        disconnect(picked);
+        disconnect(done);
+        update();
+    };
     connect(copy, &QPushButton::clicked, &dialog, [&] {
         QString text = tr("Part") + QLatin1Char('\t') + tr("Quantity") + QLatin1Char('\t') + tr("Length (mm)") + QLatin1Char('\n');
         for (int i = 0; i < bill->rowCount(); ++i) {
@@ -344,7 +416,13 @@ void MainWindow::pipeRoute() {
 
     load(nameBox->currentText());
     dialog.resize(1180, 720);
-    if (dialog.exec() != QDialog::Accepted) {
+    int answer = dialog.exec();
+    while (answer == kPicking) {
+        pickInModel();
+        answer = dialog.exec();
+    }
+    m_viewport->setRoutePreview({});
+    if (answer != QDialog::Accepted) {
         return;
     }
     const piping::PipeRoute route = current();

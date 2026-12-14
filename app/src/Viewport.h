@@ -88,6 +88,13 @@ public:
     // selecting. The readings stay on screen until measuring ends.
     void setMeasuring(bool on);
     bool measuring() const { return m_measuring; }
+    // Picking points on the model (for a pipe route): a click on a corner gives the corner, on a
+    // round edge its centre, on another edge its nearest point, on a face the point under the
+    // cursor. Enter or Esc ends it.
+    void setPointPicking(bool on);
+    bool pointPicking() const { return m_pointPicking; }
+    // Polylines drawn over the model (a pipe route being laid out), each with its points marked.
+    void setRoutePreview(std::vector<std::vector<QVector3D>> runs);
     void setOptions(bool smoothing, bool gridSnap);
     // Which mouse buttons and keys turn, move and zoom the view, and how fast.
     void setNavigation(const Settings& settings);
@@ -198,6 +205,9 @@ signals:
     // The green tick was clicked, or Enter pressed.
     void confirmRequested();
     void measuringChanged();
+    // A point picked on the model while picking points; picking ended.
+    void pointPicked(const QVector3D& point);
+    void pointPickingFinished();
     // What was just measured, as a line of text.
     void measured(const QString& text);
     // The left button is dragged over the model, outside a sketch: how far,
@@ -456,6 +466,10 @@ private:
 
     bool m_planesVisible = true;
     bool m_measuring = false;
+    bool m_pointPicking = false;
+    std::vector<std::vector<QVector3D>> m_routePreview;
+    std::optional<QVector3D> modelPointAt(const QPointF& pos);
+    void drawRoutePreview(QPainter& painter) const;
     std::optional<ctrl3d::geom::MeasureTarget> m_measureFirst;  // waiting for a second pick
     std::optional<ctrl3d::geom::MeasureTarget> m_measureHover;  // under the cursor
     std::optional<ctrl3d::geom::Reading> m_measureCurrent;      // of the pick in progress
