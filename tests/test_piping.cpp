@@ -1127,3 +1127,39 @@ TEST_CASE("a route as a Piping Component File and the line list") {
     CHECK(rows[0].pressure == "PN16");
     CHECK(rows[0].pipeLength > 0.0);
 }
+
+TEST_CASE("a pump's operating point on a pipe and its NPSH") {
+    PumpCurve pump;
+    pump.shutoffHead = 32.0;
+    pump.ratedFlow = 40.0;
+    pump.ratedHead = 25.0;
+    pump.maxFlow = 60.0;
+    pump.maxHead = 17.0;
+    pump.npshRequired = 3.0;
+    CHECK(pumpHead(pump, 0.0) == Catch::Approx(32.0));
+    CHECK(pumpHead(pump, 40.0) == Catch::Approx(25.0));
+    CHECK(pumpHead(pump, 60.0) == Catch::Approx(17.0));
+    CHECK(waterVapourPressure(100.0) == Catch::Approx(1.013).margin(0.005));
+    CHECK(waterVapourPressure(60.0) == Catch::Approx(0.1992).margin(0.002));
+    FlowInput in;
+    in.inside = 82.5;  // DN80
+    in.length = 200.0;
+    in.k = 8.0;
+    in.temperature = 60.0;
+    const auto system = [&](double q) { return pipeSystemHead(in, q, 10.0); };
+    PumpSuction suction;
+    suction.staticHead = -2.0;
+    suction.loss = 0.8;
+    const PumpPoint point = pumpPoint(pump, system, fluidState("water", 60.0, 1.0), suction);
+    REQUIRE(point.found);
+    CHECK(pumpHead(pump, point.flow) == Catch::Approx(system(point.flow)).margin(0.01));
+    CHECK(point.flow > 35.0);
+    CHECK(point.flow < 50.0);
+    // NPSHa: (1.013 - 0.199) bar as head, 2 m of lift and the suction loss at that flow.
+    const double expected = (1.013 - waterVapourPressure(60.0)) * 1e5 / (983.2 * 9.81) - 2.0 - 0.8 * (point.flow / 40.0) * (point.flow / 40.0);
+    CHECK(point.npshAvailable == Catch::Approx(expected).margin(0.01));
+    CHECK(point.notes.empty());
+    // A static head the pump cannot reach: no flow.
+    const PumpPoint none = pumpPoint(pump, [&](double q) { return pipeSystemHead(in, q, 40.0); }, fluidState("water", 20.0, 1.0), suction);
+    CHECK_FALSE(none.found);
+}

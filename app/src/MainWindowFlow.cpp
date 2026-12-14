@@ -4,7 +4,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
+#include <QCheckBox>
+#include <QPainter>
+#include <QPainterPath>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -34,6 +38,58 @@ QDoubleSpinBox* numberBox(QWidget* parent, double low, double high, double value
 }
 
 QString bar(double pa) { return QString::number(pa / 1e5, 'f', pa < 1e4 ? 4 : 3) + QStringLiteral(" bar"); }
+
+// The pump's and the system's curves over the flow, and where they meet.
+class PumpChart : public QWidget {
+public:
+    explicit PumpChart(QWidget* parent) : QWidget(parent) { setMinimumHeight(220); }
+    void show(const piping::PumpPoint& point) {
+        m_point = point;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF area = QRectF(rect()).adjusted(46, 10, -12, -30);
+        painter.setPen(palette().color(QPalette::Mid));
+        painter.drawRect(area);
+        if (m_point.curves.size() < 2) return;
+        double qMax = 0.0, hMax = 0.0;
+        for (const auto& c : m_point.curves) {
+            qMax = std::max(qMax, c[0]);
+            hMax = std::max({hMax, c[1], std::min(c[2], 3.0 * c[1] + 1.0)});
+        }
+        hMax = std::max(hMax * 1.1, 1.0);
+        const auto at = [&](double q, double h) {
+            return QPointF(area.left() + area.width() * q / std::max(qMax, 1e-9), area.bottom() - area.height() * std::clamp(h / hMax, 0.0, 1.0));
+        };
+        painter.setPen(palette().color(QPalette::Text));
+        painter.drawText(QRectF(0, area.top() - 2, 42, 14), Qt::AlignRight, QString::number(hMax, 'f', 0) + QStringLiteral(" m"));
+        painter.drawText(QRectF(area.right() - 80, area.bottom() + 6, 80, 14), Qt::AlignRight, QString::number(qMax, 'f', 0) + QStringLiteral(" m³/h"));
+        for (const int k : {1, 2}) {
+            QPainterPath path;
+            for (std::size_t i = 0; i < m_point.curves.size(); ++i) {
+                const QPointF p = at(m_point.curves[i][0], m_point.curves[i][static_cast<std::size_t>(k)]);
+                i == 0 ? path.moveTo(p) : path.lineTo(p);
+            }
+            painter.setPen(QPen(k == 1 ? QColor(0x2e, 0x6d, 0xb4) : QColor(0xd3, 0x6b, 0x1c), 2.0));
+            painter.drawPath(path);
+        }
+        if (m_point.found) {
+            painter.setPen(QPen(palette().color(QPalette::Text), 1.0, Qt::DashLine));
+            const QPointF p = at(m_point.flow, m_point.head);
+            painter.drawLine(QPointF(p.x(), area.bottom()), p);
+            painter.drawLine(QPointF(area.left(), p.y()), p);
+            painter.setBrush(palette().color(QPalette::Text));
+            painter.drawEllipse(p, 4.0, 4.0);
+        }
+    }
+
+private:
+    piping::PumpPoint m_point;
+};
 
 }  // namespace
 
@@ -82,6 +138,37 @@ void MainWindow::pipeFlow() {
     auto* roughness = numberBox(&dialog, 0.0, 5.0, 0.045, 4, QStringLiteral(" mm"));
     form->addRow(tr("Roughness:"), roughness);
 
+    // A pump on it: its curve from three points of its sheet, what it lifts, its suction side.
+    auto* withPump = new QCheckBox(tr("With a pump"), &dialog);
+    form->addRow(QString(), withPump);
+    auto* staticHead = numberBox(&dialog, -1000.0, 2000.0, 10.0, 1, QStringLiteral(" m"));
+    staticHead->setToolTip(tr("How high the pump lifts and the pressure it must add at the end, as head"));
+    form->addRow(tr("Static head:"), staticHead);
+    auto* shutoff = numberBox(&dialog, 0.1, 2000.0, 32.0, 1, QStringLiteral(" m"));
+    form->addRow(tr("Head at no flow:"), shutoff);
+    auto* ratedFlow = numberBox(&dialog, 0.01, 1e6, 40.0, 2, QStringLiteral(" m³/h"));
+    auto* ratedHead = numberBox(&dialog, 0.1, 2000.0, 25.0, 1, QStringLiteral(" m"));
+    auto* ratedRow = new QHBoxLayout;
+    ratedRow->addWidget(ratedFlow);
+    ratedRow->addWidget(ratedHead);
+    form->addRow(tr("Rated point:"), ratedRow);
+    auto* maxFlow = numberBox(&dialog, 0.01, 1e6, 60.0, 2, QStringLiteral(" m³/h"));
+    auto* maxHead = numberBox(&dialog, 0.0, 2000.0, 17.0, 1, QStringLiteral(" m"));
+    auto* maxRow = new QHBoxLayout;
+    maxRow->addWidget(maxFlow);
+    maxRow->addWidget(maxHead);
+    form->addRow(tr("Largest flow:"), maxRow);
+    auto* npshr = numberBox(&dialog, 0.0, 50.0, 3.0, 1, QStringLiteral(" m"));
+    form->addRow(tr("NPSH required:"), npshr);
+    auto* suctionPressure = numberBox(&dialog, 0.01, 100.0, 1.013, 3, tr(" bar abs"));
+    form->addRow(tr("Suction tank:"), suctionPressure);
+    auto* suctionHead = numberBox(&dialog, -50.0, 200.0, 0.0, 1, QStringLiteral(" m"));
+    suctionHead->setToolTip(tr("How high the liquid stands over the pump (negative when the pump lifts it)"));
+    form->addRow(tr("Suction height:"), suctionHead);
+    auto* suctionLoss = numberBox(&dialog, 0.0, 100.0, 0.5, 2, QStringLiteral(" m"));
+    form->addRow(tr("Suction line loss:"), suctionLoss);
+    const std::vector<QWidget*> pumpWidgets = {staticHead, shutoff, ratedFlow, ratedHead, maxFlow, maxHead, npshr, suctionPressure, suctionHead, suctionLoss};
+
     auto* right = new QVBoxLayout;
     outer->addLayout(right, 1);
     auto* result = new QLabel(&dialog);
@@ -95,6 +182,12 @@ void MainWindow::pipeFlow() {
     table->verticalHeader()->hide();
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     right->addWidget(table, 1);
+    auto* pumpResult = new QLabel(&dialog);
+    pumpResult->setTextFormat(Qt::RichText);
+    pumpResult->setWordWrap(true);
+    right->addWidget(pumpResult);
+    auto* chart = new PumpChart(&dialog);
+    right->addWidget(chart, 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     right->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -192,6 +285,56 @@ void MainWindow::pipeFlow() {
         }
         if (chosenRow >= 0) table->scrollToItem(table->item(chosenRow, 0), QAbstractItemView::PositionAtCenter);
     };
+    // The pump's operating point on the pipe or the route.
+    const auto updatePump = [&] {
+        const bool on = withPump->isChecked();
+        for (QWidget* w : pumpWidgets) w->setEnabled(on);
+        pumpResult->setVisible(on);
+        chart->setVisible(on);
+        if (!on) return;
+        piping::FlowInput in = input();
+        piping::PumpCurve pump;
+        pump.shutoffHead = shutoff->value();
+        pump.ratedFlow = ratedFlow->value();
+        pump.ratedHead = ratedHead->value();
+        pump.maxFlow = maxFlow->value();
+        pump.maxHead = maxHead->value();
+        pump.npshRequired = npshr->value();
+        piping::PumpSuction suction;
+        suction.pressure = suctionPressure->value();
+        suction.staticHead = suctionHead->value();
+        suction.loss = suctionLoss->value();
+        std::function<double(double)> system;
+        const QString routeName = route->currentData().toString();
+        const auto found = std::find_if(routes.begin(), routes.end(), [&](const piping::PipeRoute& r) { return QString::fromStdString(r.name) == routeName; });
+        if (found != routes.end()) {
+            system = [&, r = *found](double q) { return piping::routeSystemHead(r, in, q, staticHead->value()); };
+        } else {
+            const std::string id = standard->currentData().toString().toStdString();
+            if (const auto s = piping::findPipeSize(id, size->currentData().toString().toStdString())) {
+                const auto walls = piping::pipeWalls(id, s->name);
+                in.inside = s->outside - 2.0 * (walls.empty() ? 0.0 : walls.front().thickness);
+            }
+            system = [&](double q) { return piping::pipeSystemHead(in, q, staticHead->value()); };
+        }
+        if (!(pump.maxFlow > pump.ratedFlow)) {
+            pumpResult->setText(QStringLiteral("<span style='color:#c0392b'>") + tr("The largest flow must be over the rated one.") + QStringLiteral("</span>"));
+            return;
+        }
+        const auto point = piping::pumpPoint(pump, system, piping::fluidState(in.fluid, in.temperature, in.pressure), suction);
+        QString text;
+        if (point.found) {
+            text = tr("Operating point: <b>%1 m³/h at %2 m</b>").arg(point.flow, 0, 'f', 1).arg(point.head, 0, 'f', 1);
+            if (point.npshRequired > 0.0 || point.npshAvailable != 0.0) {
+                text += QStringLiteral("<br>") + tr("NPSH available %1 m, needed %2 m").arg(point.npshAvailable, 0, 'f', 2).arg(point.npshRequired, 0, 'f', 2);
+            }
+        }
+        for (const std::string& note : point.notes) {
+            text += QStringLiteral("<br><span style='color:#c0392b'>") + pipingText(note).toHtmlEscaped() + QStringLiteral("</span>");
+        }
+        pumpResult->setText(text);
+        chart->show(point);
+    };
     fillSizes();
     connect(standard, &QComboBox::currentIndexChanged, &dialog, [&] {
         fillSizes();
@@ -215,7 +358,15 @@ void MainWindow::pipeFlow() {
         if (!route->currentData().toString().isEmpty() || table->item(row, 0) == nullptr) return;
         size->setCurrentIndex(std::max(0, size->findData(table->item(row, 0)->text())));
     });
+    connect(withPump, &QCheckBox::toggled, &dialog, [&] { updatePump(); });
+    for (QDoubleSpinBox* box : {staticHead, shutoff, ratedFlow, ratedHead, maxFlow, maxHead, npshr, suctionPressure, suctionHead, suctionLoss}) {
+        connect(box, &QDoubleSpinBox::valueChanged, &dialog, [&] { updatePump(); });
+    }
+    // The pipe's own changes move the pump's point too.
+    for (QComboBox* box : {fluid, standard, size, route, flowUnit}) connect(box, &QComboBox::currentIndexChanged, &dialog, [&] { updatePump(); });
+    for (QDoubleSpinBox* box : {temperature, pressure, length, k, roughness}) connect(box, &QDoubleSpinBox::valueChanged, &dialog, [&] { updatePump(); });
     update();
-    dialog.resize(1000, 560);
+    updatePump();
+    dialog.resize(1100, 760);
     dialog.exec();
 }
