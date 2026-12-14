@@ -672,3 +672,51 @@ TEST_CASE("a route parts into spools at bolted joints and field welds, with a we
     CHECK(std::any_of(slipList.begin(), slipList.end(), [](const RouteWeldLine& l) { return l.type == "FW"; }));
     CHECK(routeSpools(route, slip).size() == 3);
 }
+
+TEST_CASE("flow in pipes: fluids, Darcy-Weisbach with Colebrook, sizes and a route") {
+    const FluidState water = fluidState("water", 20.0, 1.0);
+    CHECK(water.density == Catch::Approx(998.2));
+    CHECK(water.viscosity == Catch::Approx(1.002e-3));
+    CHECK(fluidState("air", 20.0, 1.01325).density == Catch::Approx(1.204).margin(0.002));
+    const FluidState steam = fluidState("steam", 0.0, 10.0);
+    CHECK(steam.temperature == Catch::Approx(179.9));
+    CHECK(steam.density == Catch::Approx(5.145));
+    CHECK_FALSE(fluidState("water", 150.0, 1.0).problem.empty());
+
+    FlowInput in;
+    in.volumeFlow = 36.0;  // m³/h of water through a 100 mm bore
+    in.inside = 100.0;
+    in.length = 100.0;
+    in.k = 2.0;
+    in.roughness = 0.045;
+    const FlowResult r = pipeFlow(in);
+    CHECK(r.velocity == Catch::Approx(36.0 / 3600.0 / (3.14159265358979 * 0.01 / 4.0)));
+    CHECK(r.regime == "turbulent");
+    // Colebrook at Re 127 000, e/D 0.00045: f = 0.0199 (Moody).
+    CHECK(r.friction == Catch::Approx(0.0199).margin(0.0004));
+    CHECK(r.pressureDropFittings == Catch::Approx(2.0 * 998.2 * r.velocity * r.velocity / 2.0));
+    CHECK(r.pressureDrop == Catch::Approx(r.pressureDropPipe + r.pressureDropFittings));
+    // Laminar.
+    in.volumeFlow = 0.05;
+    CHECK(pipeFlow(in).friction == Catch::Approx(64.0 / pipeFlow(in).reynolds));
+    // The sizes: the smallest within 2 m/s for 36 m³/h of water is DN80.
+    in.volumeFlow = 36.0;
+    const auto sizes = flowBySize(in, "en10220");
+    const auto chosen = std::find_if(sizes.begin(), sizes.end(), [](const FlowSize& s) { return s.chosen; });
+    REQUIRE(chosen != sizes.end());
+    CHECK(chosen->size == "DN80");
+    // A route: its centre line and its elbows' and valves' K.
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {2000, 0, 0}, {4000, 0, 0}, {4000, 3000, 0}};
+    run.valves = {"", "gate", "", ""};
+    route.runs = {run};
+    FlowInput flow;
+    flow.volumeFlow = 36.0;
+    const auto runs = routeFlow(route, flow);
+    REQUIRE(runs.size() == 1);
+    CHECK(runs[0].length == Catch::Approx(7.0));
+    CHECK(runs[0].k == Catch::Approx(0.2 + 0.15));
+    CHECK(runs[0].result.velocity > 1.0);
+}

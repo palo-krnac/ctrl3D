@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Pipe Flow (Assembly tab): velocity and pressure drop of water, air or saturated / superheated steam in a pipe (Darcy-Weisbach, Colebrook), every size of a standard with its velocity and loss per 100 m and the smallest within the usual velocity, and each run of a pipe route with the K of its elbows, tees, reducers and valves (Potrubia 12).
 - Spool drawings of a pipe route: the route split into spools (welded in the shop, parted at flanged joints, valves and field welds marked at any point of a straight), a weld list (shop or field, butt or fillet weld, the pipe and the pieces it joins) and a sheet for each spool with the rest of the route thin, its welds, items, parts list and cut list (Potrubia 11).
 - Pipe supports: pipe clamps on hanger rods, welded pipe shoes and DIN 3570 U-bolts in the Piping library; a pipe route lays them itself at most a span apart (by the pipe, ASME B31.1 table 121.5, or a set span), clear of fittings, flanges and valves, with clamps on vertical runs; they are in the parts list and on the isometric (Potrubia 10).
 - Fixed: rendering an assembly far from the origin (a long pipe route) could crash the path tracer.
