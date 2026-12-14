@@ -2802,6 +2802,27 @@ struct Server::Impl {
                     {"pipeLength", plan.pipeLength}, {"bill", bill}, {"cuts", cuts}};
     }
 
+    static core::piping::FlowInput flowInputFrom(const json& args) {
+        core::piping::FlowInput in;
+        in.fluid = args.value("fluid", std::string("water"));
+        const auto& fluids = core::piping::flowFluids();
+        if (std::find(fluids.begin(), fluids.end(), in.fluid) == fluids.end()) throw ParamError("'fluid' is water, air or steam");
+        in.temperature = args.value("temperature", in.fluid == "steam" ? 0.0 : 20.0);
+        in.pressure = args.value("pressure", in.fluid == "steam" ? 6.0 : 1.0);
+        in.volumeFlow = args.value("flow", 0.0);
+        in.massFlow = args.value("mass_flow", 0.0);
+        if (!(in.volumeFlow > 0.0) && !(in.massFlow > 0.0)) throw ParamError("Give 'flow' (m³/h) or 'mass_flow' (kg/h)");
+        in.length = args.value("length", 0.0);
+        in.k = args.value("k", 0.0);
+        return in;
+    }
+    static json flowJson(const core::piping::FlowResult& r) {
+        return {{"density", r.state.density}, {"viscosity", r.state.viscosity}, {"temperature", r.state.temperature},
+                {"velocity", r.velocity}, {"reynolds", r.reynolds}, {"friction", r.friction}, {"regime", r.regime},
+                {"pressureDropPipe", r.pressureDropPipe}, {"pressureDropFittings", r.pressureDropFittings},
+                {"pressureDrop", r.pressureDrop}, {"pressureDropBar", r.pressureDrop / 1e5}, {"perHundred", r.perHundred},
+                {"velocityLimit", r.velocityLimit}, {"notes", r.notes}};
+    }
     static core::piping::PipeRoute routeFrom(const json& args) {
         core::piping::PipeRoute route;
         if (args.contains("name") && args["name"].is_string()) route.name = args["name"].get<std::string>();
@@ -3067,6 +3088,98 @@ struct Server::Impl {
                     shape = {};
                 }
                 return result;
+            });
+        add("pipe_flow",
+            "Flow through a pipe (Darcy-Weisbach, Colebrook): 'fluid' water (0 - 100 °C), air or steam (saturated at the "
+            "pressure, 1 - 40 bar abs; hotter: superheated), 'temperature' °C, 'pressure' bar absolute, 'flow' m³/h or "
+            "'mass_flow' kg/h, the pipe by 'standard' and 'size' (its usual wall, or 'wall') or 'inside' mm, 'length' m, "
+            "the fittings' summed 'k', 'roughness' mm (else by the standard). Returns the density, viscosity, velocity, "
+            "Reynolds number, friction factor, pressure drop (Pa and bar) and notes; and 'sizes': every size of the "
+            "standard with its velocity and loss per 100 m, the smallest within the usual velocity marked.",
+            objectSchema({{"fluid", {{"type", "string"}}},
+                          {"temperature", {{"type", "number"}}},
+                          {"pressure", {{"type", "number"}}},
+                          {"flow", {{"type", "number"}}},
+                          {"mass_flow", {{"type", "number"}}},
+                          {"standard", {{"type", "string"}}},
+                          {"size", {{"type", "string"}}},
+                          {"wall", {{"type", "string"}}},
+                          {"inside", {{"type", "number"}}},
+                          {"length", {{"type", "number"}}},
+                          {"k", {{"type", "number"}}},
+                          {"roughness", {{"type", "number"}}}},
+                         {}),
+            [](const json& args) {
+                core::piping::FlowInput in = flowInputFrom(args);
+                const std::string standard = args.value("standard", std::string("en10220"));
+                in.roughness = args.value("roughness", core::piping::pipeRoughness(standard));
+                if (args.contains("inside")) {
+                    in.inside = args["inside"].get<double>();
+                } else if (args.contains("size")) {
+                    const auto size = core::piping::findPipeSize(standard, args["size"].get<std::string>());
+                    if (!size) throw ParamError("No size " + args["size"].get<std::string>() + " in " + standard);
+                    const auto walls = core::piping::pipeWalls(standard, size->name);
+                    double wall = walls.empty() ? 0.0 : walls.front().thickness;
+                    for (const auto& w : walls) {
+                        if (w.name == args.value("wall", std::string())) wall = w.thickness;
+                    }
+                    in.inside = size->outside - 2.0 * wall;
+                }
+                json result = json::object();
+                if (in.inside > 0.0) result = flowJson(core::piping::pipeFlow(in));
+                json sizes = json::array();
+                for (const auto& f : core::piping::flowBySize(in, standard)) {
+                    sizes.push_back({{"size", f.size}, {"inside", f.inside}, {"velocity", f.velocity}, {"perHundred", f.perHundred},
+                                     {"withinLimit", f.withinLimit}, {"chosen", f.chosen}});
+                }
+                result["sizes"] = sizes;
+                return result;
+            });
+        add("route_flow",
+            "The flow through a pipe route: each run's length along its centre line, its fittings' and valves' K "
+            "(elbows by angle and radius, tees, reducers, valves by type, a branch's tee 1.0), velocity and pressure "
+            "drop for the flow (pipe_flow's fluid, temperature, pressure, flow or mass_flow; 'run_flows' "
+            "{run index: flow} for a run's own). The route is 'name' in the open assembly or given ('runs', 'spec').",
+            objectSchema({{"name", {{"type", "string"}}},
+                          {"runs", {{"type", "array"}}},
+                          {"spec", {{"type", "object"}}},
+                          {"fluid", {{"type", "string"}}},
+                          {"temperature", {{"type", "number"}}},
+                          {"pressure", {{"type", "number"}}},
+                          {"flow", {{"type", "number"}}},
+                          {"mass_flow", {{"type", "number"}}},
+                          {"run_flows", {{"type", "object"}}}},
+                         {}),
+            [this](const json& args) {
+                core::piping::PipeRoute route;
+                if (args.contains("runs")) {
+                    route = routeFrom(args);
+                } else {
+                    const std::string name = args.value("name", std::string());
+                    bool found = false;
+                    for (const auto& kept : io::routesOf(document)) {
+                        if (kept.name == name) {
+                            route = kept;
+                            found = true;
+                        }
+                    }
+                    if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
+                }
+                std::map<int, double> own;
+                if (args.contains("run_flows") && args["run_flows"].is_object()) {
+                    for (const auto& [key, value] : args["run_flows"].items()) own[std::atoi(key.c_str())] = value.get<double>();
+                }
+                json runs = json::array();
+                double total = 0.0;
+                for (const auto& run : core::piping::routeFlow(route, flowInputFrom(args), own)) {
+                    json item = flowJson(run.result);
+                    item["run"] = run.run;
+                    item["length"] = run.length;
+                    item["k"] = run.k;
+                    runs.push_back(item);
+                    if (run.run == 0) total = run.result.pressureDrop;
+                }
+                return json{{"runs", runs}, {"mainRunPressureDrop", total}, {"problems", core::piping::planRoute(route).problems}};
             });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
