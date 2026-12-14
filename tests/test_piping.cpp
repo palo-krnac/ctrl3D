@@ -893,7 +893,7 @@ TEST_CASE("olets and set-in branches: a hole in the run pipe instead of a tee") 
     // Its end: the run pipe's outside and the outlet's height (NPS 2: 38 mm).
     const auto ports = pipingPorts(PipingKind::Olet, {{"size", "DN150"}, {"branch", "DN50"}});
     REQUIRE(ports.size() == 1);
-    CHECK(ports[0].point[1] == Catch::Approx(168.3 / 2.0 + 38.0));
+    CHECK(ports[0].point[1] == Catch::Approx(168.3 / 2.0 + 38.1));
     // No sockolet over NPS 2; no olet as large as its run pipe.
     CHECK(completeChoice(PipingKind::Olet, {{"type", "sockolet"}, {"branch", "DN80"}}).at("branch") != "DN80");
     // A pipe with holes is a part of its own.
@@ -924,7 +924,7 @@ TEST_CASE("olets and set-in branches: a hole in the run pipe instead of a tee") 
         CHECK(run->length == Catch::Approx(3000.0));
         REQUIRE(run->choice.count("holes"));
         CHECK(run->choice.at("holes").rfind("1000 ", 0) == 0);
-        const double start = kind == "olets" ? 168.3 / 2.0 + 38.0 : std::sqrt(84.15 * 84.15 - 30.15 * 30.15);
+        const double start = kind == "olets" ? 168.3 / 2.0 + 38.1 : std::sqrt(84.15 * 84.15 - 30.15 * 30.15);
         CHECK(plan.pipeLength == Catch::Approx(3000.0 + 800.0 - start).margin(0.2));
         // One spool: the branch is welded to the run pipe.
         CHECK(routeSpools(route, plan).size() == 1);
@@ -1104,9 +1104,9 @@ TEST_CASE("instruments on the pipe and a magnetic flowmeter between flanges") {
     const auto thermometer = std::find_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) {
         return p.kind == PipingKind::Instrument && p.choice.at("type") == "thermometer";
     });
-    // Its well reaches to 10 mm short of the pipe's axis: the boss's top is 114.3 / 2 + 25 up.
-    CHECK(thermometer->choice.at("stem") == "72");
-    CHECK(thermometer->placement.apply({0, 0, 0})[1] == Catch::Approx(114.3 / 2.0 + 25.0));
+    // Its well reaches to 10 mm short of the pipe's axis: the boss's top is 114.3 / 2 + 25.4 up.
+    CHECK(thermometer->choice.at("stem") == "73");
+    CHECK(thermometer->placement.apply({0, 0, 0})[1] == Catch::Approx(114.3 / 2.0 + 25.4));
     const auto again = routeFromText(routeText(route));
     REQUIRE(again);
     CHECK(again->runs[0].instrumentAt(3) == "gauge");
@@ -1275,4 +1275,39 @@ TEST_CASE("the wall a pipe needs for its design pressure") {
     checks = routeWallChecks(pe, planRoute(pe));
     REQUIRE(checks.size() == 1);
     CHECK_FALSE(checks[0].ok);  // PE is not for 60 °C
+}
+
+TEST_CASE("valve, olet and PCF data checked against their standards") {
+    // ASME B16.10: gate Class 300 NPS 3 is 282, NPS 14 572; ball long pattern NPS 6 394 (short 267);
+    // swing check Class 150 NPS 6 356 (the globe 406).
+    CHECK(*valveLength("asme-b16.10", "gate", "Class 300", "NPS 3") == Catch::Approx(282.0));
+    CHECK(*valveLength("asme-b16.10", "gate", "Class 300", "NPS 14") == Catch::Approx(572.0));
+    CHECK(*valveLength("asme-b16.10", "ball", "Class 150", "NPS 6", "long") == Catch::Approx(394.0));
+    CHECK(*valveLength("asme-b16.10", "ball", "Class 150", "NPS 6") == Catch::Approx(267.0));
+    CHECK(*valveLength("asme-b16.10", "ball", "Class 300", "NPS 8", "long") == Catch::Approx(502.0));
+    CHECK(*valveLength("asme-b16.10", "check", "Class 150", "NPS 6") == Catch::Approx(356.0));
+    CHECK(*valveLength("asme-b16.10", "globe", "Class 150", "NPS 6") == Catch::Approx(406.0));
+    CHECK(*valveLength("asme-b16.10", "check", "Class 300", "NPS 8") == Catch::Approx(533.0));
+    // EN 558: series 1 DN 400 1100, series 14 DN 800 470, series 15 DN 1000 1200, ball (series 27) DN 125 325.
+    CHECK(*valveLength("en558", "globe", "PN16", "DN400") == Catch::Approx(1100.0));
+    CHECK(*valveLength("en558", "ball", "PN16", "DN125") == Catch::Approx(325.0));
+    CHECK(*valveLength("en558", "gate", "PN10", "DN1000", "long") == Catch::Approx(1200.0));
+    // The ball valve's pattern is a choice in ASME and named.
+    const PipingChoice ball = {{"standard", "asme-b16.10"}, {"type", "ball"}, {"rating", "Class 150"}, {"size", "NPS 6"}, {"series", "long"}};
+    CHECK(pipingDesignation(PipingKind::Valve, ball).find("long pattern") != std::string::npos);
+    // MSS SP-97: a thredolet is made to NPS 4 (height 2-1/4"), a weldolet NPS 3/8 is 3/4" high.
+    std::string error;
+    const auto thredolet = pipingPart(PipingKind::Olet, {{"type", "thredolet"}, {"standard", "asme-b36.10"}, {"size", "NPS 10"}, {"branch", "NPS 4"}}, &error);
+    INFO(error);
+    REQUIRE(thredolet.has_value());
+    // PCF: Isogen's SKEYs.
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {2000, 0, 0}};
+    run.start = "cap";
+    route.runs = {run};
+    const std::string pcf = routePcf(route);
+    CHECK(pcf.find("SKEY KABW") != std::string::npos);
+    CHECK(pcf.find("SKEY CPBW") == std::string::npos);
 }
