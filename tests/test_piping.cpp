@@ -501,3 +501,70 @@ TEST_CASE("a route takes reducers where a run goes on in another size and flange
     route.runs = {elbowed};
     CHECK(planRoute(route).problems.size() == 1);
 }
+
+TEST_CASE("valves take their face-to-face length from EN 558 and ASME B16.10") {
+    CHECK(*valveLength("en558", "gate", "PN16", "DN100") == Catch::Approx(190.0));          // series 14
+    CHECK(*valveLength("en558", "gate", "PN16", "DN100", "long") == Catch::Approx(300.0));  // series 15
+    CHECK(*valveLength("en558", "globe", "PN16", "DN100") == Catch::Approx(350.0));         // series 1
+    CHECK(*valveLength("en558", "butterfly", "PN16", "DN100") == Catch::Approx(52.0));      // series 20
+    CHECK(*valveLength("asme-b16.10", "gate", "Class 150", "NPS 4") == Catch::Approx(229.0));
+    CHECK_FALSE(valveLength("en558", "gate", "PN100", "DN100"));
+    CHECK(valveSeries("ball", "") == 27);
+    CHECK(pipingDesignation(PipingKind::Valve, {{"type", "gate"}}) == "Gate valve EN 558 series 14 - DN100 PN16");
+    std::string error;
+    for (const std::string& standard : {"en558", "asme-b16.10"}) {
+        for (const std::string& type : valveTypes()) {
+            INFO(standard << " " << type);
+            CHECK(pipingPart(PipingKind::Valve, {{"standard", standard}, {"type", type}}, &error).has_value());
+            const auto ports = pipingPorts(PipingKind::Valve, {{"standard", standard}, {"type", type}});
+            REQUIRE(ports.size() == 2);
+            const PipingChoice made = completeChoice(PipingKind::Valve, {{"standard", standard}, {"type", type}});
+            CHECK(ports[1].point[1] == Catch::Approx(*valveLength(standard, type, made.at("rating"), made.at("size"))));
+        }
+    }
+}
+
+TEST_CASE("a route takes valves between flanges") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {2000, 0, 0}, {3000, 0, 0}};
+    run.valves = {"", "gate", "butterfly", ""};
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    const auto count = [&](PipingKind kind) {
+        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) { return p.kind == kind; });
+    };
+    CHECK(count(PipingKind::Valve) == 2);
+    CHECK(count(PipingKind::Flange) == 4);
+    CHECK(count(PipingKind::Gasket) == 4);
+    CHECK(count(PipingKind::Studs) == 8 + 8 + 8);  // two sets on the gate valve, one long set through the wafer
+    // The pipes: up to the flanges' necks (H2 52), the gaskets and the valves.
+    CHECK(plan.pipeLength == Catch::Approx(3000.0 - 4 * 52.0 - 4 * 2.0 - 190.0 - 52.0).margin(0.5));
+    CHECK(plan.welds.size() == 4);
+    const auto bill = routeBill(plan);
+    const auto line = [&](const std::string& name) {
+        return std::find_if(bill.begin(), bill.end(), [&](const RouteBillLine& l) { return l.name == name; });
+    };
+    CHECK(line("Gate valve EN 558 series 14 - DN100 PN16") != bill.end());
+    CHECK(line("Butterfly valve EN 558 series 20 - DN100 PN16") != bill.end());
+    // Kept as text.
+    const auto again = routeFromText(routeText(route));
+    REQUIRE(again);
+    CHECK(again->runs[0].valveAt(1) == "gate");
+    CHECK(again->runs[0].valveAt(2) == "butterfly");
+    CHECK(again->runs[0].valveAt(3).empty());
+    // A valve at a bend is refused, and a pressure no valve is made for.
+    PipeRun bent;
+    bent.points = {{0, 0, 0}, {1000, 0, 0}, {1000, 1000, 0}};
+    bent.valves = {"", "ball", ""};
+    route.runs = {bent};
+    CHECK(planRoute(route).problems.size() == 1);
+    route.runs = {run};
+    route.spec["flangeRating"] = "PN100";
+    CHECK(planRoute(route).problems.size() == 2);
+    // The isometric draws them.
+    route.spec.erase("flangeRating");
+    CHECK(routeIsometric(route, "V").drawing().sheets.front().annotations.size() == 1);
+}

@@ -1197,6 +1197,20 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Type F - recess"),
     QT_TRANSLATE_NOOP("Piping", "Type G - O-ring spigot"),
     QT_TRANSLATE_NOOP("Piping", "Type H - O-ring groove"),
+    QT_TRANSLATE_NOOP("Piping", "Valve"),
+    QT_TRANSLATE_NOOP("Piping", "EN 558 - PN valves (flanged)"),
+    QT_TRANSLATE_NOOP("Piping", "ASME B16.10 - Class valves (flanged)"),
+    QT_TRANSLATE_NOOP("Piping", "Gate valve"),
+    QT_TRANSLATE_NOOP("Piping", "Globe valve"),
+    QT_TRANSLATE_NOOP("Piping", "Ball valve"),
+    QT_TRANSLATE_NOOP("Piping", "Butterfly valve (wafer)"),
+    QT_TRANSLATE_NOOP("Piping", "Butterfly valve"),
+    QT_TRANSLATE_NOOP("Piping", "Swing check valve"),
+    QT_TRANSLATE_NOOP("Piping", "Y strainer"),
+    QT_TRANSLATE_NOOP("Piping", "Cast iron"),
+    QT_TRANSLATE_NOOP("Piping", "Face to face"),
+    QT_TRANSLATE_NOOP("Piping", "EN 558 series 14 (short, DIN 3202 F4)"),
+    QT_TRANSLATE_NOOP("Piping", "EN 558 series 15 (long, DIN 3202 F5)"),
 };
 
 }  // namespace
