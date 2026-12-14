@@ -1148,6 +1148,13 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "black") return "Black";
         if (value == "copper") return "Copper";
     }
+    if (field == "system") {
+        if (value == "butt-weld") return "Steel, butt welded";
+        if (value == "pe-ef") return "PE 100, electrofusion";
+        if (value == "pvc-sc") return "PVC-U, solvent cement";
+        if (value == "threaded") return "Steel tube EN 10255, threaded (EN 10242)";
+        if (value == "press") return "Copper EN 1057, press (EN 1254-7)";
+    }
     if (field == "supports") {
         if (value == "none") return "None";
         return supportTypeName(value);
@@ -2753,7 +2760,7 @@ std::vector<PipingPort> socketPorts(PipingKind kind, const PipingChoice& chosen)
     for (const Arm& a : armsOf(*made)) {
         const double d = a.direction[1] > 0.5 && !made->small.empty() ? made->smallRow.pipe : made->row.pipe;
         ports.push_back({{a.direction[0] * a.reach, a.direction[1] * a.reach, a.direction[2] * a.reach}, {a.direction[0], a.direction[1], a.direction[2]}, d, 0.0,
-                         a.direction[1] > 0.5 && !made->small.empty() ? made->small : made->size});
+                         a.direction[1] > 0.5 && !made->small.empty() ? made->small : made->size, a.male ? 0.0 : a.depth});
     }
     return ports;
 }

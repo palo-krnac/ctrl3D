@@ -1866,5 +1866,11 @@
  "Press fitting": "Lisovacia tvarovka",
  "Socket (coupling)": "Nátrubok (spojka)",
  "Threaded fitting": "Závitová tvarovka",
- "Union": "Šróbenie"
+ "Union": "Šróbenie",
+ "Copper EN 1057, press (EN 1254-7)": "Meď EN 1057, lisovaná (EN 1254-7)",
+ "PE 100, electrofusion": "PE 100, elektrotvarovky",
+ "PVC-U, solvent cement": "PVC-U, lepené",
+ "Steel tube EN 10255, threaded (EN 10242)": "Oceľová rúrka EN 10255, závitová (EN 10242)",
+ "Steel, butt welded": "Oceľ, zváraná na tupo",
+ "System": "Systém"
 }

@@ -363,7 +363,7 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
                 if (t > 1e-6 && t < 1.0 - 1e-6 && norm(sub(runs[b].points.front(), foot)) < 1.0) marks.push_back(t);
             }
             for (std::size_t k = 0; k < route.runs[r].points.size(); ++k) {
-                if (!route.runs[r].flangedAt(k) && route.runs[r].valveAt(k).empty()) continue;
+                if (!route.runs[r].flangedAt(k) && route.runs[r].valveAt(k).empty() && !route.runs[r].fieldWeldAt(k)) continue;
                 const Vec3& p = route.runs[r].points[k];
                 const double t = dot(sub(p, run.points[i]), d) / (l * l);
                 const Vec3 foot{run.points[i][0] + d[0] * t, run.points[i][1] + d[1] * t, run.points[i][2] + d[2] * t};
@@ -478,12 +478,13 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
     }
     std::string pipeClass;
     for (const PipingField& field : routeFields(route.spec)) {
-        if (field.id == "standard" || field.id == "size" || field.id == "wall" || field.id == "flangeRating") {
+        if ((field.id == "system" && field.value != "butt-weld") || field.id == "standard" || field.id == "size" || field.id == "wall" ||
+            field.id == "flangeRating") {
             pipeClass += (pipeClass.empty() ? "" : ", ") + pipingOptionName(field.id == "flangeRating" ? "rating" : field.id, field.value);
         }
     }
     picture.text({50.0, 24.0}, "Isometric, not to scale. Dimensions between centre lines in mm.", 2.5, 0.0, 0, 0, "TEXT");
-    picture.text({50.0, 19.0}, "Pipe class: " + pipeClass + ". Welds: " + std::to_string(weldNumber) + ".", 2.5, 0.0, 0, 0, "TEXT");
+    picture.text({50.0, 19.0}, "Pipe class: " + pipeClass + (plan.welds.empty() || plan.welds.front().joint == "BW" ? ". Welds: " : ". Joints: ") + std::to_string(weldNumber) + ".", 2.5, 0.0, 0, 0, "TEXT");
     if (spool != nullptr) {
         picture.text({50.0, 29.0}, "Spool " + spool->name + " (thick), shop welds " + std::to_string(spool->welds.size()) + "; the rest of the route thin.",
                      2.5, 0.0, 0, 0, "TEXT");
