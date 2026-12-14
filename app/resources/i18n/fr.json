@@ -1982,5 +1982,7 @@
  "the pump runs out past its largest flow: the system asks less than its curve gives": "la pompe dépasse son débit maximal : le réseau demande moins que sa courbe",
  "the pump's shut-off head does not reach the system's static head: no flow": "la hauteur à débit nul n'atteint pas la hauteur statique : pas de débit",
  "The joint's set with its nuts": "Jeu du joint avec écrous",
- "One stud (threaded)": "Un goujon (fileté)"
+ "One stud (threaded)": "Un goujon (fileté)",
+ "Opacity:": "Opacité :",
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Moins de 100 % laisse voir les pièces derrière (isolation, carters)."
 }

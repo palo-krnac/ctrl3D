@@ -1982,5 +1982,7 @@
  "the pump runs out past its largest flow: the system asks less than its curve gives": "la bomba pasa de su caudal máximo: el sistema pide menos de lo que da su curva",
  "the pump's shut-off head does not reach the system's static head: no flow": "la altura a caudal cero no alcanza la altura estática: sin caudal",
  "The joint's set with its nuts": "Juego de la unión con tuercas",
- "One stud (threaded)": "Un espárrago (roscado)"
+ "One stud (threaded)": "Un espárrago (roscado)",
+ "Opacity:": "Opacidad:",
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Menos del 100 % deja ver las piezas de detrás (aislamiento, protecciones)."
 }

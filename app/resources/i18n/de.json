@@ -1982,5 +1982,7 @@
  "the pump runs out past its largest flow: the system asks less than its curve gives": "die Pumpe läuft über ihren größten Förderstrom: die Anlage braucht weniger, als die Kennlinie gibt",
  "the pump's shut-off head does not reach the system's static head: no flow": "die Nullförderhöhe erreicht die statische Höhe nicht: kein Durchfluss",
  "The joint's set with its nuts": "Satz der Verbindung mit Muttern",
- "One stud (threaded)": "Ein Stehbolzen (mit Gewinde)"
+ "One stud (threaded)": "Ein Stehbolzen (mit Gewinde)",
+ "Opacity:": "Deckkraft:",
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Unter 100 % scheinen die Teile dahinter durch (Dämmung, Schutzhauben)."
 }
