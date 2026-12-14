@@ -1992,5 +1992,7 @@
  "ASME B31.3 (process piping)": "ASME B31.3 (tuyauteries de procédé)",
  "EN 13480-3 (industrial piping)": "EN 13480-3 (tuyauteries industrielles)",
  "Use Needed Wall": "Utiliser l'épaisseur requise",
- "Set the class's wall to the thinnest one that holds the design pressure.": "Met dans la classe l'épaisseur la plus fine qui tient la pression de calcul."
+ "Set the class's wall to the thinnest one that holds the design pressure.": "Met dans la classe l'épaisseur la plus fine qui tient la pression de calcul.",
+ "Short pattern (ASME B16.10)": "Modèle court (ASME B16.10)",
+ "Long pattern (full bore, ASME B16.10)": "Modèle long (passage intégral, ASME B16.10)"
 }

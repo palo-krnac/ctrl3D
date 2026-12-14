@@ -1081,7 +1081,11 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "5d") return "5D (R = 5 x NPS)";
     }
     if (field == "angle") return value + "°";
-    if (field == "series") return value == "15" ? "EN 558 series 15 (long, DIN 3202 F5)" : "EN 558 series 14 (short, DIN 3202 F4)";
+    if (field == "series") {
+        if (value == "short") return "Short pattern (ASME B16.10)";
+        if (value == "long") return "Long pattern (full bore, ASME B16.10)";
+        return value == "15" ? "EN 558 series 15 (long, DIN 3202 F5)" : "EN 558 series 14 (short, DIN 3202 F4)";
+    }
     if (field == "type") {
         if (value == "concentric") return "Concentric";
         if (value == "eccentric") return "Eccentric";
@@ -2242,7 +2246,14 @@ std::vector<PipingField> valveFields(const PipingChoice& chosen) {
         pick(series, chosen);
         fields.push_back(series);
     }
-    const std::string pattern = valueOf(fields, "series") == "15" ? "long" : "short";
+    if (type.value == "ball" && !en) {
+        // Short pattern (as the gate) or long (full bore, from NPS 6 longer).
+        PipingField series = choiceField("series", "Face to face", {"short", "long"});
+        pick(series, chosen);
+        fields.push_back(series);
+    }
+    const std::string series = valueOf(fields, "series");
+    const std::string pattern = series == "15" || series == "long" ? "long" : "short";
     PipingField rating = choiceField("rating", en ? "Pressure (PN)" : "Class");
     for (const std::string& r : flangeRatings(flangeStandard, "11")) {
         if (en ? (std::atof(r.c_str() + 2) >= 6 && std::atof(r.c_str() + 2) <= 40) : (r == "Class 150" || r == "Class 300")) rating.options.push_back(r);
@@ -2296,7 +2307,7 @@ std::optional<ValveMade> valveMade(const PipingChoice& chosen, std::string* erro
     ValveMade v;
     v.standard = valueOf(fields, "standard");
     v.type = valueOf(fields, "type");
-    v.pattern = valueOf(fields, "series") == "15" ? "long" : "short";
+    v.pattern = valueOf(fields, "series") == "15" || valueOf(fields, "series") == "long" ? "long" : "short";
     v.rating = valueOf(fields, "rating");
     v.size = valueOf(fields, "size");
     v.facing = valueOf(fields, "facing");
@@ -2331,7 +2342,7 @@ std::string valveName(const ValveMade& v) {
     } else if (v.standard == "en558") {
         name += " EN 558 series " + std::to_string(valveSeries(v.type, v.pattern)) + " - " + v.size + " " + v.rating;
     } else {
-        name += " ASME B16.10 - " + v.size + " " + v.rating;
+        name += std::string(" ASME B16.10") + (v.type == "ball" && v.pattern == "long" ? " long pattern" : "") + " - " + v.size + " " + v.rating;
     }
     if (!v.facing.empty() && v.facing != "B1" && v.facing != "rf") name += " " + v.facing;
     if (v.material != "steel") name += " - " + v.material;
@@ -3073,20 +3084,24 @@ std::vector<PipingPort> bentPorts(const PipingChoice& chosen) {
 
 // --- Branch outlets (MSS SP-97) -----------------------------------------------------------------
 
-// By the branch's NPS: the height from the run pipe's outside to the outlet's end (weldolet,
-// standard weight; sockolet and thredolet, class 3000) and the socket's depth (ASME B16.11).
+// By the branch's NPS (MSS SP-97, Bonney Forge tables): the height from the run pipe's outside to
+// the outlet's end (weldolet, standard weight; sockolet and thredolet, class 3000), the socket's
+// depth (ASME B16.11) and a thredolet's thread (NPT effective length above NPS 2).
 struct OletRow {
     const char* nps;
-    double weld, socket, depth;  // 0: not made
+    double weld, socket, thread, depth, threadDepth;  // 0: not made
 };
 const std::vector<OletRow>& oletRows() {
     static const std::vector<OletRow> rows = {
-        {"1/4", 16, 25, 10},  {"3/8", 16, 25, 10}, {"1/2", 19, 25, 10}, {"3/4", 22, 27, 13}, {"1", 27, 33, 13},
-        {"1-1/4", 32, 33, 13}, {"1-1/2", 33, 35, 13}, {"2", 38, 38, 16},  {"2-1/2", 41, 0, 0}, {"3", 44, 0, 0},
-        {"4", 51, 0, 0},      {"5", 57, 0, 0},     {"6", 60, 0, 0},     {"8", 70, 0, 0},    {"10", 78, 0, 0},
-        {"12", 86, 0, 0}};
+        {"1/4", 15.9, 25.4, 25.4, 10, 0},  {"3/8", 19.1, 25.4, 25.4, 10, 0}, {"1/2", 19.1, 25.4, 25.4, 10, 0},
+        {"3/4", 22.2, 27.0, 27.0, 13, 0},  {"1", 27.0, 33.3, 33.3, 13, 0},   {"1-1/4", 31.8, 33.3, 33.3, 13, 0},
+        {"1-1/2", 33.3, 34.9, 34.9, 13, 0}, {"2", 38.1, 38.1, 38.1, 16, 0},  {"2-1/2", 41.3, 0, 48.4, 0, 28.9},
+        {"3", 44.5, 0, 50.8, 0, 30.5},     {"4", 50.8, 0, 57.2, 0, 33.0},    {"5", 57.2, 0, 0, 0, 0},
+        {"6", 60.3, 0, 0, 0, 0},           {"8", 69.9, 0, 0, 0, 0},          {"10", 77.8, 0, 0, 0, 0},
+        {"12", 85.7, 0, 0, 0, 0}};
     return rows;
 }
+double oletHeight(const OletRow& r, const std::string& type) { return type == "weldolet" ? r.weld : type == "thredolet" ? r.thread : r.socket; }
 
 std::vector<PipingField> oletFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
@@ -3098,7 +3113,7 @@ std::vector<PipingField> oletFields(const PipingChoice& chosen) {
     fields.push_back(standard);
     const auto row = [&](const PipeSize& p) -> const OletRow* {
         for (const OletRow& r : oletRows()) {
-            if (p.nps == r.nps && (type.value == "weldolet" ? r.weld : r.socket) > 0.0) return &r;
+            if (p.nps == r.nps && oletHeight(r, type.value) > 0.0) return &r;
         }
         return nullptr;
     };
@@ -3151,8 +3166,8 @@ std::optional<OletMade> oletMade(const PipingChoice& chosen, std::string* error)
     m.bore = m.outside - 2.0 * (walls.empty() ? m.outside * 0.06 : walls.front().thickness);
     for (const OletRow& r : oletRows()) {
         if (branch->nps == r.nps) {
-            m.height = m.type == "weldolet" ? r.weld : r.socket;
-            m.depth = m.type == "sockolet" ? r.depth : m.type == "thredolet" ? r.depth + 3.0 : 0.0;
+            m.height = oletHeight(r, m.type);
+            m.depth = m.type == "sockolet" ? r.depth : m.type == "thredolet" ? (r.threadDepth > 0.0 ? r.threadDepth : r.depth + 3.0) : 0.0;
         }
     }
     if (!(m.height > 0.0)) {
