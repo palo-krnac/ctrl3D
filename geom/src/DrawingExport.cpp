@@ -1,4 +1,5 @@
 #include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/DxfImport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -838,7 +839,15 @@ std::string lowerName(const std::filesystem::path& path) {
 
 }  // namespace
 
-std::string dwgConverter() {
+namespace {
+std::string findConverter(const std::vector<const char*>& programs);
+}
+
+std::string dwgConverter() { return findConverter({"ODAFileConverter", "dxf2dwg"}); }
+std::string dwgReader() { return findConverter({"ODAFileConverter", "dwg2dxf"}); }
+
+namespace {
+std::string findConverter(const std::vector<const char*>& programs) {
     if (const char* own = std::getenv("CTRL3D_DWG_CONVERTER"); own != nullptr && *own != '\0') {
         return own;
     }
@@ -867,7 +876,7 @@ std::string dwgConverter() {
 #endif
         std::string all = path;
         std::size_t start = 0;
-        for (const char* program : {"ODAFileConverter", "dxf2dwg"}) {
+        for (const char* program : programs) {
             start = 0;
             while (start <= all.size()) {
                 const std::size_t end = all.find(separator, start);
@@ -889,6 +898,61 @@ std::string dwgConverter() {
         }
     }
     return {};
+}
+
+}  // namespace
+
+bool dwgToDxf(const std::string& dwg, const std::string& dxf, std::string& error, const std::string& converter) {
+    const std::string program = converter.empty() ? dwgReader() : converter;
+    if (program.empty()) {
+        error = "DWG needs a converter: install the free ODA File Converter (or LibreDWG's dwg2dxf) or name it in "
+                "CTRL3D_DWG_CONVERTER, or save the drawing as a DXF";
+        return false;
+    }
+    std::error_code failed;
+    std::random_device seed;
+    const std::filesystem::path work =
+        std::filesystem::temp_directory_path(failed) / ("ctrl3d-dwg-" + std::to_string(seed()) + std::to_string(seed()));
+    const std::filesystem::path in = work / "in", out = work / "out";
+    std::filesystem::create_directories(in, failed);
+    std::filesystem::create_directories(out, failed);
+    if (failed) {
+        error = "no room to convert the DWG: " + failed.message();
+        return false;
+    }
+    const auto cleanUp = [&] {
+        std::error_code ignored;
+        std::filesystem::remove_all(work, ignored);
+    };
+    const std::filesystem::path copy = in / "drawing.dwg", made = out / "drawing.dxf";
+    std::filesystem::copy_file(pathOf(dwg), copy, std::filesystem::copy_options::overwrite_existing, failed);
+    if (failed) {
+        cleanUp();
+        error = "cannot read " + dwg;
+        return false;
+    }
+    const std::string name = lowerName(pathOf(program));
+    int status = 0;
+    if (name.find("odafileconverter") != std::string::npos) {
+        status = runCommand({program, textOf(in), textOf(out), "ACAD2018", "DXF", "0", "1", "*.DWG"});
+    } else if (name.find("dwg2dxf") != std::string::npos) {
+        status = runCommand({program, "-y", "-o", textOf(made), textOf(copy)});
+    } else {
+        status = runCommand({program, textOf(copy), textOf(made)});
+    }
+    std::error_code ignored;
+    if (!std::filesystem::is_regular_file(made, ignored) || std::filesystem::file_size(made, ignored) == 0) {
+        cleanUp();
+        error = "the converter (" + program + ") made no DXF" + (status != 0 ? " (it ended with " + std::to_string(status) + ")" : "");
+        return false;
+    }
+    std::filesystem::copy_file(made, pathOf(dxf), std::filesystem::copy_options::overwrite_existing, failed);
+    cleanUp();
+    if (failed) {
+        error = "the DXF could not be put in its place: " + failed.message();
+        return false;
+    }
+    return true;
 }
 
 bool writeDwg(const SheetPicture& picture, const std::string& path, std::string& error, const std::string& converter) {

@@ -1,6 +1,7 @@
 #include "ctrl3d/core/Drawing.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -602,6 +603,7 @@ const char* toString(AnnotationKind kind) {
         case AnnotationKind::CentreLine: return "centre_line";
         case AnnotationKind::WeldBead: return "weld_bead";
         case AnnotationKind::Sketch: return "sketch";
+        case AnnotationKind::Underlay: return "underlay";
     }
     return "aligned";
 }
@@ -613,7 +615,7 @@ std::optional<AnnotationKind> annotationKindFrom(const std::string& name) {
           AnnotationKind::Balloon, AnnotationKind::HoleTable, AnnotationKind::OrdinateHorizontal,
           AnnotationKind::OrdinateVertical, AnnotationKind::Geometric, AnnotationKind::Datum, AnnotationKind::Weld,
           AnnotationKind::RevisionMark, AnnotationKind::Chamfer, AnnotationKind::CentreLine, AnnotationKind::WeldBead,
-          AnnotationKind::Sketch}) {
+          AnnotationKind::Sketch, AnnotationKind::Underlay}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -764,6 +766,7 @@ std::optional<double> measuredValue(const Annotation& annotation) {
         case AnnotationKind::CentreLine:
         case AnnotationKind::WeldBead:
         case AnnotationKind::Sketch:
+        case AnnotationKind::Underlay:
             break;
     }
     return std::nullopt;
@@ -975,6 +978,31 @@ std::string formatValue(double value, int decimals, DrawingStandard standard) {
         std::replace(text.begin(), text.end(), '.', ',');
     }
     return text;
+}
+
+void Underlay::measure() {
+    bool none = true;
+    const auto grow = [&](const Point2& p) {
+        if (none) {
+            low = high = p;
+            none = false;
+        } else {
+            low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+            high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+        }
+    };
+    for (const Path& path : paths) {
+        for (const Point2& p : path.points) {
+            grow(p);
+        }
+    }
+    for (const Text& text : texts) {
+        grow(text.at);
+        grow({text.at.x + 0.6 * text.height * static_cast<double>(text.text.size()), text.at.y + text.height});
+    }
+    if (none) {
+        low = high = {};
+    }
 }
 
 const char* toString(SketchShape shape) {
@@ -1330,6 +1358,14 @@ std::string dimensionText(const Annotation& annotation, DrawingStandard standard
     }
     if (annotation.kind == AnnotationKind::Datum || annotation.kind == AnnotationKind::RevisionMark) {
         return annotation.text;
+    }
+    if (annotation.kind == AnnotationKind::Underlay) {
+        if (!annotation.underlay) {
+            return {};
+        }
+        const std::string& source = annotation.underlay->source;
+        const std::u8string name = std::filesystem::path(std::u8string(source.begin(), source.end())).filename().u8string();
+        return std::string(name.begin(), name.end());
     }
     if (annotation.kind == AnnotationKind::Weld) {
         // "a5 fillet 4×50 / other: ... | 135": each side as written, then the tail.
