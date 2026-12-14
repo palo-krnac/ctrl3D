@@ -1994,5 +1994,10 @@
  "Use Needed Wall": "Usa lo spessore necessario",
  "Set the class's wall to the thinnest one that holds the design pressure.": "Imposta nella classe lo spessore più sottile che regge la pressione di progetto.",
  "Short pattern (ASME B16.10)": "Scartamento corto (ASME B16.10)",
- "Long pattern (full bore, ASME B16.10)": "Scartamento lungo (passaggio totale, ASME B16.10)"
+ "Long pattern (full bore, ASME B16.10)": "Scartamento lungo (passaggio totale, ASME B16.10)",
+ "P&&ID": "P&&ID",
+ "P&ID": "P&ID",
+ "P&ID %1": "P&ID %1",
+ "The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, reducers, vents and drains in their order along each line, with a legend and the line list": "Lo schema di processo e strumentazione (P&ID) delle tubazioni dell'assieme: valvole, strumenti, riduzioni, sfiati e drenaggi nell'ordine lungo ogni linea, con legenda ed elenco linee",
+ "The assembly has no pipe routes. Lay one with Pipe Route first.": "L'assieme non ha tubazioni. Traccia prima una con Percorso tubazione."
 }

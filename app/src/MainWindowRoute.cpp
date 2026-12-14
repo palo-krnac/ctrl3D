@@ -831,3 +831,26 @@ void MainWindow::pipeRoute() {
                                  .arg(made->plan.welds.size()),
                              8000);
 }
+
+// The P&ID of the assembly's routes, saved beside it ("Plant - P&ID") and opened in its own tab.
+void MainWindow::pipePid() {
+    namespace piping = ctrl3d::core::piping;
+    const std::vector<piping::PipeRoute> routes = ctrl3d::io::routesOf(m_document);
+    if (routes.empty()) {
+        QMessageBox::information(this, tr("P&ID"), tr("The assembly has no pipe routes. Lay one with Pipe Route first."));
+        return;
+    }
+    const QString base = m_filePath.isEmpty() ? QStringLiteral("Assembly") : QFileInfo(m_filePath).completeBaseName();
+    QString file = QString::fromStdString(ctrl3d::io::partFileName((base + QStringLiteral(" - PID.ctrl3ddrw")).toStdString()));
+    file.chop(7);  // partFileName's ".ctrl3d"
+    const QString folder = m_filePath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) : QFileInfo(m_filePath).absolutePath();
+    QDir().mkpath(folder);
+    const QString target = QDir(folder).filePath(file);
+    const ctrl3d::core::Document pid = piping::routesPid(routes, tr("P&ID %1").arg(base).toStdString());
+    std::string error;
+    if (!ctrl3d::io::save(pid, target.toStdString(), error)) {
+        QMessageBox::warning(this, tr("P&ID"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    openFile(target);
+}

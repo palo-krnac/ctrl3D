@@ -592,6 +592,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a "
                       "flow needs"),
                    [this] { pipeFlow(); });
+    assemblyAction("pipe-pid", "pid", tr("P&&ID"),
+                   tr("The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, "
+                      "reducers, vents and drains in their order along each line, with a legend and the line list"),
+                   [this] { pipePid(); });
     QToolBar* assemblyBar = assembly;
     assembly = addRibbonTab(tr("Motion"));
     m_motionTab = m_ribbon->count() - 1;

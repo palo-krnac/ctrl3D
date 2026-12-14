@@ -334,6 +334,12 @@ struct LineListRow {
 std::vector<LineListRow> lineList(const std::vector<PipeRoute>& routes);
 
 Document routeIsometric(const PipeRoute& route, const std::string& title);
+// The P&ID of routes (ISO 10628-2 symbols, ISO 14617 / ISA-5.1 instrument bubbles), not to
+// scale: each route's main run straight across, its branches square off where their tees sit, the
+// valves, instruments (tagged TI / PI / FE from 101), reducers, expansion joints, vents and drains
+// in their order along the pipe, the line labels (size-line-class, -I insulated) and the flow
+// arrows; the routes one under another on A3 sheets with a legend, and a sheet with the line list.
+Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title);
 
 // --- Flow in pipes (Darcy-Weisbach, Colebrook) ---------------------------------------------------
 
