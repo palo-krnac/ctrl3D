@@ -181,6 +181,19 @@ double pieceLossCoefficient(const RoutePiece& piece) {
             if (angle >= 179.0) return 1.65 * k90;
             return k90 * std::clamp(angle > 0.0 ? angle : 90.0, 0.0, 90.0) / 90.0;
         }
+        case PipingKind::PlasticFitting:
+        case PipingKind::ThreadedFitting:
+        case PipingKind::PressFitting: {
+            // Socket fittings turn sharper than butt-welding ones (threaded elbow 0.7, press 0.5).
+            const std::string type = value("type");
+            const bool threaded = piece.kind == PipingKind::ThreadedFitting;
+            if (type == "elbow90") return threaded ? 0.7 : 0.5;
+            if (type == "elbow45") return threaded ? 0.35 : 0.3;
+            if (type == "tee") return threaded ? 0.6 : 0.4;
+            if (type == "reducer") return 0.15;
+            if (type == "union" || type == "coupler" || type == "socket") return 0.05;
+            return 0.0;
+        }
         case PipingKind::Tee: return 0.2;  // through the run
         case PipingKind::Reducer: return 0.1;
         case PipingKind::Valve: {
@@ -208,6 +221,14 @@ std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, c
     for (const FittingStandard& f : fittingStandards()) {
         if (f.id == standard) pipeStandard = f.pipe;
     }
+    std::string system;
+    for (const PipingField& field : routeFields(route.spec)) {
+        if (field.id == "system") system = field.value;
+    }
+    if (system == "pe-ef") pipeStandard = "en12201";
+    if (system == "pvc-sc") pipeStandard = "iso1452";
+    if (system == "threaded") pipeStandard = "en10255";
+    if (system == "press") pipeStandard = "en1057";
     for (std::size_t r = 0; r < route.runs.size(); ++r) {
         RunFlow run;
         run.run = static_cast<int>(r);
@@ -235,7 +256,9 @@ std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, c
         }
         // Into a branch from its tee's side.
         for (const RoutePiece& piece : plan.pieces) {
-            if (piece.kind != PipingKind::Tee || pr.points.empty()) continue;
+            const bool tee = piece.kind == PipingKind::Tee || (piece.choice.count("type") && piece.choice.at("type") == "tee" &&
+                                                               piece.kind != PipingKind::Support);
+            if (!tee || pr.points.empty()) continue;
             const auto o = piece.placement.apply({0, 0, 0});
             const auto& p = pr.points.front();
             if (std::hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2]) < 1.0) run.k += 1.0;

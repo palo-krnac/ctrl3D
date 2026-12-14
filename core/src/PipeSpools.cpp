@@ -20,7 +20,8 @@ double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
 // Pieces welded into a spool: pipes and butt welding fittings, flanges.
 bool welded(PipingKind kind) {
     return kind == PipingKind::Pipe || kind == PipingKind::Elbow || kind == PipingKind::Tee || kind == PipingKind::Reducer ||
-           kind == PipingKind::Cap || kind == PipingKind::StubEnd || kind == PipingKind::Flange;
+           kind == PipingKind::Cap || kind == PipingKind::StubEnd || kind == PipingKind::Flange || kind == PipingKind::PlasticFitting ||
+           kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting;
 }
 
 // The ends of a piece in the assembly.
@@ -29,7 +30,11 @@ std::vector<Vec3> endsOf(const RoutePiece& piece) {
     if (piece.kind == PipingKind::Pipe) {
         ends = {piece.placement.apply({0, 0, 0}), piece.placement.apply({0, piece.length, 0})};
     } else {
-        for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) ends.push_back(piece.placement.apply(port.point));
+        // A socket's end: where the pipe sits in it, its bottom.
+        for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) {
+            ends.push_back(piece.placement.apply({port.point[0] - port.direction[0] * port.socket, port.point[1] - port.direction[1] * port.socket,
+                                                  port.point[2] - port.direction[2] * port.socket}));
+        }
     }
     return ends;
 }
@@ -103,7 +108,7 @@ std::vector<RouteWeldLine> routeWeldList(const PipeRoute& route, const RoutePlan
         line.number = "W" + std::to_string(w + 1);
         line.field = weld.field;
         line.outside = weld.outside;
-        line.type = "BW";
+        line.type = weld.joint;
         std::vector<std::string> names;
         for (const std::size_t i : joinedBy(plan, weld)) {
             const RoutePiece& piece = plan.pieces[i];
