@@ -1849,5 +1849,22 @@
  "Velocity (m/s)": "Geschwindigkeit (m/s)",
  "Velocity <b>%1 m/s</b> (usual up to %2), Reynolds %3, friction factor %4": "Geschwindigkeit <b>%1 m/s</b> (üblich bis %2), Reynolds %3, Reibungszahl %4",
  "Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a flow needs": "Geschwindigkeit und Druckverlust von Wasser, Luft oder Dampf in einem Rohr oder entlang einer Trasse; die nötige Nennweite",
- "Water": "Wasser"
+ "Water": "Wasser",
+ "Copper": "Kupfer",
+ "Coupler": "Muffe",
+ "EN 10242 - malleable iron, Rp threads": "EN 10242 - Temperguss, Gewinde Rp",
+ "EN 1254-7 - copper press": "EN 1254-7 - Kupfer-Pressfittings",
+ "Elbow 45°": "Bogen 45°",
+ "Elbow 90°": "Bogen 90°",
+ "Hexagon nipple": "Sechskantdoppelnippel",
+ "PE 100 electrofusion (EN 12201-3, EN 1555-3)": "PE 100 Heizwendel (EN 12201-3, EN 1555-3)",
+ "PE 100": "PE 100",
+ "PVC-U solvent cement (EN ISO 1452-3)": "PVC-U Klebemuffe (EN ISO 1452-3)",
+ "PVC-U": "PVC-U",
+ "Plastic fitting": "Kunststoff-Formteil",
+ "Plug": "Stopfen",
+ "Press fitting": "Pressfitting",
+ "Socket (coupling)": "Muffe",
+ "Threaded fitting": "Gewindefitting",
+ "Union": "Verschraubung"
 }

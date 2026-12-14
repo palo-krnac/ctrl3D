@@ -1849,5 +1849,22 @@
  "Velocity (m/s)": "Rychlost (m/s)",
  "Velocity <b>%1 m/s</b> (usual up to %2), Reynolds %3, friction factor %4": "Rychlost <b>%1 m/s</b> (běžně do %2), Reynolds %3, součinitel tření %4",
  "Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a flow needs": "Rychlost a tlaková ztráta vody, vzduchu nebo páry v trubce nebo po trase potrubí; rozměr, který průtok potřebuje",
- "Water": "Voda"
+ "Water": "Voda",
+ "Copper": "Měď",
+ "Coupler": "Spojka",
+ "EN 10242 - malleable iron, Rp threads": "EN 10242 - temperovaná litina, závity Rp",
+ "EN 1254-7 - copper press": "EN 1254-7 - měděné lisovací",
+ "Elbow 45°": "Koleno 45°",
+ "Elbow 90°": "Koleno 90°",
+ "Hexagon nipple": "Šestihranná vsuvka",
+ "PE 100 electrofusion (EN 12201-3, EN 1555-3)": "PE 100 elektrotvarovky (EN 12201-3, EN 1555-3)",
+ "PE 100": "PE 100",
+ "PVC-U solvent cement (EN ISO 1452-3)": "PVC-U lepené (EN ISO 1452-3)",
+ "PVC-U": "PVC-U",
+ "Plastic fitting": "Plastová tvarovka",
+ "Plug": "Zátka",
+ "Press fitting": "Lisovací tvarovka",
+ "Socket (coupling)": "Nátrubek (spojka)",
+ "Threaded fitting": "Závitová tvarovka",
+ "Union": "Šroubení"
 }

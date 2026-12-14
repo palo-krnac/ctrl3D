@@ -171,6 +171,9 @@
     <file alias="piping_studs.png">toolbox/piping_studs.png</file>
     <file alias="piping_valve.png">toolbox/piping_valve.png</file>
     <file alias="piping_support.png">toolbox/piping_support.png</file>
+    <file alias="piping_plastic_fitting.png">toolbox/piping_plastic_fitting.png</file>
+    <file alias="piping_threaded_fitting.png">toolbox/piping_threaded_fitting.png</file>
+    <file alias="piping_press_fitting.png">toolbox/piping_press_fitting.png</file>
     <file alias="piping_cap.png">toolbox/piping_cap.png</file>
     <file alias="piping_reducer.png">toolbox/piping_reducer.png</file>
     <file alias="piping_tee.png">toolbox/piping_tee.png</file>
