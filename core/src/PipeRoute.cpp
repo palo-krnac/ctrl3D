@@ -100,6 +100,30 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         field.label = field.id == "flangeType" ? "Flanges" : field.label;
         fields.push_back(field);
     }
+    // Supports laid along the route by the longest span.
+    PipingField supports;
+    supports.id = "supports";
+    supports.label = "Supports";
+    supports.options = {"none"};
+    for (const std::string& type : supportTypes()) supports.options.push_back(type);
+    supports.value = supports.options.front();
+    if (const auto given = chosen.find("supports"); given != chosen.end() &&
+        std::find(supports.options.begin(), supports.options.end(), given->second) != supports.options.end()) {
+        supports.value = given->second;
+    }
+    fields.push_back(supports);
+    if (supports.value != "none") {
+        PipingField span;
+        span.id = "supportSpan";
+        span.label = "Support span";
+        span.options = {"auto", "1500", "2000", "2500", "3000", "4000", "5000", "6000"};
+        span.value = "auto";
+        if (const auto given = chosen.find("supportSpan"); given != chosen.end() &&
+            std::find(span.options.begin(), span.options.end(), given->second) != span.options.end()) {
+            span.value = given->second;
+        }
+        fields.push_back(span);
+    }
     return fields;
 }
 
@@ -479,6 +503,54 @@ RoutePlan planRoute(const PipeRoute& route) {
     next:;
     }
 
+    // The supports: at most a span apart along each straight, on the pipe between its fittings
+    // (clear of them), up against gravity (+Y); a vertical straight is held by clamps.
+    const auto laySupports = [&](const Straight& st, const std::vector<std::pair<double, double>>& taken, const Sized& s, int run) {
+        if (spec["supports"].empty() || spec["supports"] == "none") return;
+        const double span = spec["supportSpan"] == "auto" || spec["supportSpan"].empty() ? supportSpan(s.pipe.outside)
+                                                                                           : std::atof(spec["supportSpan"].c_str());
+        if (!(span > 0.0)) return;
+        const Vec3 d = st.direction;
+        const bool vertical = std::fabs(d[1]) > 0.7;
+        const std::string type = vertical ? std::string("clamp") : spec["supports"];
+        PipingChoice choice = {{"type", type}, {"standard", fitting->pipe}, {"size", s.size}};
+        const double clear = type == "shoe" ? (s.pipe.outside <= 170.0 ? 150.0 : s.pipe.outside <= 325.0 ? 200.0 : 250.0) + 20.0 : 50.0;
+        std::vector<std::pair<double, double>> free;
+        for (std::size_t k = 0; k + 1 < taken.size(); ++k) {
+            const double a = taken[k].second + clear, b = taken[k + 1].first - clear;
+            if (b >= a) free.push_back({a, b});
+        }
+        if (free.empty()) return;
+        const int n = std::max(1, static_cast<int>(std::ceil(st.length / span - 1e-9)));
+        Vec3 up = vertical ? Vec3{1, 0, 0} : sub(Vec3{0, 1, 0}, Vec3{d[0] * d[1], d[1] * d[1], d[2] * d[1]});
+        if (vertical) up = sub(up, Vec3{d[0] * d[0], d[1] * d[0], d[2] * d[0]});
+        up = norm(up) > 1e-6 ? unit(up) : squareTo(d);
+        std::vector<double> placedAt;
+        for (int i = 0; i < n; ++i) {
+            const double want = st.length * (i + 0.5) / n;
+            double best = -1.0, miss = 1e18;
+            for (const auto& [a, b] : free) {
+                const double at = std::clamp(want, a, b);
+                if (std::fabs(at - want) < miss) {
+                    miss = std::fabs(at - want);
+                    best = at;
+                }
+            }
+            if (best < 0.0) continue;
+            bool twice = false;
+            for (const double other : placedAt) twice = twice || std::fabs(other - best) < 2.0 * clear;
+            if (twice) continue;
+            placedAt.push_back(best);
+            RoutePiece piece;
+            piece.kind = PipingKind::Support;
+            piece.choice = completeChoice(PipingKind::Support, choice);
+            piece.name = pipingDesignation(PipingKind::Support, choice);
+            piece.placement = placed(add(st.from, d, best), up, d);
+            piece.run = run;
+            plan.pieces.push_back(piece);
+        }
+    };
+
     // The pipes: between whatever stands on each straight.
     for (std::size_t r = 0; r < route.runs.size(); ++r) {
         const Sized* s = runSize[r];
@@ -501,6 +573,7 @@ RoutePlan planRoute(const PipeRoute& route) {
             taken.push_back({st.length - st.tail.reach, st.length});
             pieces.push_back(st.tail.piece);
             slips.push_back(false);
+            laySupports(st, taken, *s, static_cast<int>(r));
             for (std::size_t k = 0; k + 1 < taken.size(); ++k) {
                 const double from = taken[k].second, to = taken[k + 1].first;
                 const std::string label = "run " + std::to_string(r + 1) + ", straight " + std::to_string(i + 1);

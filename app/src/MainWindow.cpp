@@ -1211,6 +1211,16 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Face to face"),
     QT_TRANSLATE_NOOP("Piping", "EN 558 series 14 (short, DIN 3202 F4)"),
     QT_TRANSLATE_NOOP("Piping", "EN 558 series 15 (long, DIN 3202 F5)"),
+    QT_TRANSLATE_NOOP("Piping", "Pipe support"),
+    QT_TRANSLATE_NOOP("Piping", "Supports"),
+    QT_TRANSLATE_NOOP("Piping", "Support span"),
+    QT_TRANSLATE_NOOP("Piping", "By the pipe (ASME B31.1)"),
+    QT_TRANSLATE_NOOP("Piping", "Pipe clamp with hanger rod"),
+    QT_TRANSLATE_NOOP("Piping", "Pipe shoe"),
+    QT_TRANSLATE_NOOP("Piping", "U-bolt (DIN 3570)"),
+    QT_TRANSLATE_NOOP("Piping", "U-bolt"),
+    QT_TRANSLATE_NOOP("Piping", "Galvanized steel"),
+    QT_TRANSLATE_NOOP("Piping", "None"),
 };
 
 }  // namespace

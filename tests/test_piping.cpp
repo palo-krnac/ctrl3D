@@ -568,3 +568,58 @@ TEST_CASE("a route takes valves between flanges") {
     route.spec.erase("flangeRating");
     CHECK(routeIsometric(route, "V").drawing().sheets.front().annotations.size() == 1);
 }
+
+TEST_CASE("pipe supports are made and laid along a route by the span") {
+    std::string error;
+    for (const std::string& type : supportTypes()) {
+        INFO(type);
+        CHECK(pipingPart(PipingKind::Support, {{"type", type}}, &error).has_value());
+    }
+    CHECK(pipingDesignation(PipingKind::Support, {{"type", "ubolt"}, {"size", "DN100"}}) == "U-bolt DIN 3570 - 114.3 M12");
+    CHECK(pipingDesignation(PipingKind::Support, {{"type", "shoe"}, {"size", "DN200"}}) == "Pipe shoe 219.1 - H150 x 400");
+    CHECK(supportSpan(114.3) == Catch::Approx(4300.0));
+    CHECK(supportSpan(141.3) == Catch::Approx(4300.0 + (141.3 - 114.3) / (168.3 - 114.3) * 900.0).margin(1.0));
+
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "shoe"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {10000, 0, 0}, {10000, 3000, 0}};
+    route.runs = {run};
+    const auto supports = [](const RoutePlan& plan) {
+        std::vector<const RoutePiece*> found;
+        for (const RoutePiece& p : plan.pieces) {
+            if (p.kind == PipingKind::Support) found.push_back(&p);
+        }
+        return found;
+    };
+    RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    auto laid = supports(plan);
+    // 10 m level at 4.3 m: three shoes; the 3 m riser: one clamp.
+    REQUIRE(laid.size() == 4);
+    int shoes = 0;
+    for (const RoutePiece* p : laid) {
+        const auto o = p->placement.apply({0, 0, 0});
+        if (p->choice.at("type") == "shoe") {
+            ++shoes;
+            CHECK(o[1] == Catch::Approx(0.0));
+            // The shoe's up is world up: it lies under the pipe.
+            const auto up = p->placement.apply({1, 0, 0});
+            CHECK(up[1] - o[1] == Catch::Approx(1.0));
+        }
+    }
+    CHECK(shoes == 3);
+    // A shorter span lays more, and none stands on a fitting: a valve in the middle.
+    route.spec["supportSpan"] = "2000";
+    route.runs[0].valves = {"", "", ""};
+    route.runs[0].points = {{0, 0, 0}, {5000, 0, 0}, {10000, 0, 0}};
+    route.runs[0].valves = {"", "gate", ""};
+    plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    laid = supports(plan);
+    CHECK(laid.size() == 5);
+    for (const RoutePiece* p : laid) CHECK(std::fabs(p->placement.apply({0, 0, 0})[0] - 5000.0) > 95.0 + 170.0);
+    // None unless asked.
+    route.spec.erase("supports");
+    CHECK(supports(planRoute(route)).empty());
+}

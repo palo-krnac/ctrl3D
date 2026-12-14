@@ -2923,7 +2923,9 @@ struct Server::Impl {
             "straight from the open end of an earlier one in another 'size', a flanged joint (two flanges, a gasket, "
             "the studs) at each point listed in the run's 'flanges' (indices of its points, on a straight), a valve "
             "between flanges at each point of 'valves' ({index: gate, globe, ball, butterfly, check, strainer}), and at "
-            "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields). Every part is saved once "
+            "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields); its 'supports' "
+            "(clamp, shoe, ubolt) lays supports at most 'supportSpan' apart (auto: ASME B31.1) on the pipe between the fittings. "
+            "Every part is saved once "
             "into 'folder' and placed as a component named '<name>: <part>'; laying a route of the same 'name' "
             "again replaces it, and its definition is kept in the assembly. Returns the pieces, welds, parts list, "
             "cut list and what could not be made. 'plan_only' only works it out. Undoable.",
