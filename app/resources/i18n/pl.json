@@ -1774,5 +1774,14 @@
  "Pieces: %1, pipe: %2 m, welds: %3.": "Części: %1, rury: %2 m, spoiny: %3.",
  "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trasa %1 - części: %2, rury: %3 m, spoiny: %4.",
  "Lay and Draw Isometric": "Ułóż i narysuj izometrię",
- "Isometric %1": "Izometria %1"
+ "Isometric %1": "Izometria %1",
+ "ASME B16.20 - spiral wound gaskets": "ASME B16.20 - uszczelki spiralne",
+ "With centering ring (CG)": "Z pierścieniem centrującym (CG)",
+ "With centering and inner ring (CGI)": "Z pierścieniem centrującym i wewnętrznym (CGI)",
+ "Type C - tongue": "Typ C - występ (pióro)",
+ "Type D - groove": "Typ D - rowek",
+ "Type E - spigot": "Typ E - występ",
+ "Type F - recess": "Typ F - wgłębienie",
+ "Type G - O-ring spigot": "Typ G - występ pod O-ring",
+ "Type H - O-ring groove": "Typ H - rowek pod O-ring"
 }

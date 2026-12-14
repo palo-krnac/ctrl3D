@@ -1774,5 +1774,14 @@
  "Pieces: %1, pipe: %2 m, welds: %3.": "Teile: %1, Rohr: %2 m, Schweißnähte: %3.",
  "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Route %1 - Teile: %2, Rohr: %3 m, Schweißnähte: %4.",
  "Lay and Draw Isometric": "Verlegen und Isometrie zeichnen",
- "Isometric %1": "Isometrie %1"
+ "Isometric %1": "Isometrie %1",
+ "ASME B16.20 - spiral wound gaskets": "ASME B16.20 - Spiraldichtungen",
+ "With centering ring (CG)": "Mit Zentrierring (CG)",
+ "With centering and inner ring (CGI)": "Mit Zentrier- und Innenring (CGI)",
+ "Type C - tongue": "Form C - Feder",
+ "Type D - groove": "Form D - Nut",
+ "Type E - spigot": "Form E - Vorsprung",
+ "Type F - recess": "Form F - Rücksprung",
+ "Type G - O-ring spigot": "Form G - Vorsprung für O-Ring",
+ "Type H - O-ring groove": "Form H - Nut für O-Ring"
 }

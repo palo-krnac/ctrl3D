@@ -2,6 +2,7 @@
 // with type 01, 05 and 13 thicknesses and hubs) and ASME B16.5 (weld neck, slip-on and hub
 // sizes, bores, sockets and ring joint grooves), with gaskets and stud bolts worked out from them.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -716,6 +717,163 @@ const RingRow kRings[] = {
     {"24", {76, 77, 78, 79, 0}, {711, 749, 772, 794, 0}},
 };
 
+// EN 1092-1 facings C to H (table 8): tongue w to x, groove z to y, spigot x, recess y, by DN.
+struct EnFacing {
+    int dn;
+    double w, x, y, z;
+};
+const EnFacing kEnFacings[] = {
+    {10, 24, 34, 35, 23},      {15, 29, 39, 40, 28},      {20, 36, 50, 51, 35},      {25, 43, 57, 58, 42},
+    {32, 51, 65, 66, 50},      {40, 61, 75, 76, 60},      {50, 73, 87, 88, 72},      {65, 95, 109, 110, 94},
+    {80, 106, 120, 121, 105},  {100, 129, 149, 150, 128}, {125, 155, 175, 176, 154}, {150, 183, 203, 204, 182},
+    {200, 239, 259, 260, 238}, {250, 292, 312, 313, 291}, {300, 343, 363, 364, 342}, {350, 395, 421, 422, 394},
+    {400, 447, 473, 474, 446}, {450, 497, 523, 524, 496}, {500, 549, 575, 576, 548}, {600, 649, 675, 676, 648},
+    {700, 751, 777, 778, 750}, {800, 856, 882, 883, 855}, {900, 961, 987, 988, 960}, {1000, 1062, 1092, 1094, 1060},
+};
+const EnFacing* enFacing(int dn) {
+    for (const EnFacing& f : kEnFacings) {
+        if (f.dn == dn) return &f;
+    }
+    return nullptr;
+}
+// The heights of those facings by DN: f2 (tongue, spigot), f3 (groove, recess), f4 (O-ring groove).
+std::array<double, 3> enFacingHeights(int dn) {
+    if (dn <= 80) return {4.5, 4.0, 2.0};
+    if (dn <= 250) return {5.0, 4.5, 2.5};
+    if (dn <= 500) return {5.5, 5.0, 3.0};
+    return {6.5, 6.0, 4.0};
+}
+// The bores of type 02 loose flanges for welding collars (DIN 2642), by DN: they clear the collar's
+// corner.
+double looseBore(int dn) {
+    static const std::pair<int, double> bores[] = {{10, 19},  {15, 24},  {20, 30},  {25, 37},  {32, 46},
+                                                   {40, 54},  {50, 65},  {65, 81},  {80, 94},  {100, 119},
+                                                   {125, 145}, {150, 173}, {200, 225}, {250, 279}, {300, 329}};
+    for (const auto& [n, bore] : bores) {
+        if (n == dn) return bore;
+    }
+    return 0.0;
+}
+
+// ASME B16.20 spiral wound gaskets for B16.5 raised faces: inner ring inside d1, winding inside d2
+// and outside d3, centering ring outside d4, by class (900 to NPS 2-1/2 as 1500).
+struct Spiral {
+    int rating;
+    const char* nps;
+    double d1, d2, d3, d4;
+};
+const Spiral kSpirals[] = {
+    {150, "1/2", 14.2, 19.1, 31.8, 47.8},
+    {150, "3/4", 20.6, 25.4, 39.6, 57.2},
+    {150, "1", 26.9, 31.8, 47.8, 66.8},
+    {150, "1-1/4", 38.1, 47.8, 60.5, 76.2},
+    {150, "1-1/2", 44.5, 54.1, 69.9, 85.9},
+    {150, "2", 55.6, 69.9, 85.9, 104.9},
+    {150, "2-1/2", 66.5, 82.6, 98.6, 124},
+    {150, "3", 81, 101.6, 120.7, 136.7},
+    {150, "4", 106.4, 127, 149.4, 174.8},
+    {150, "5", 131.8, 155.7, 177.8, 196.9},
+    {150, "6", 157.2, 182.6, 209.6, 222.3},
+    {150, "8", 215.9, 233.4, 263.7, 279.4},
+    {150, "10", 268.2, 287.3, 317.5, 339.9},
+    {150, "12", 317.5, 339.9, 374.7, 409.7},
+    {150, "14", 349.3, 371.6, 406.4, 450.9},
+    {150, "16", 400.1, 422.4, 463.6, 514.4},
+    {150, "18", 449.3, 474.7, 527.1, 549.4},
+    {150, "20", 500.1, 525.5, 577.9, 606.6},
+    {150, "24", 603.3, 628.7, 685.8, 717.6},
+    {300, "1/2", 14.2, 19.1, 31.8, 54.1},
+    {300, "3/4", 20.6, 25.4, 39.6, 66.8},
+    {300, "1", 26.9, 31.8, 47.8, 73.2},
+    {300, "1-1/4", 38.1, 47.8, 60.5, 82.6},
+    {300, "1-1/2", 44.5, 54.1, 69.9, 95.3},
+    {300, "2", 55.6, 69.9, 85.9, 111.3},
+    {300, "2-1/2", 66.5, 82.6, 98.6, 130.3},
+    {300, "3", 81, 101.6, 120.7, 149.4},
+    {300, "4", 106.4, 127, 149.4, 181.1},
+    {300, "5", 131.8, 155.7, 177.8, 215.9},
+    {300, "6", 157.2, 182.6, 209.6, 251},
+    {300, "8", 215.9, 233.4, 263.7, 308.1},
+    {300, "10", 268.2, 287.3, 317.5, 362},
+    {300, "12", 317.5, 339.9, 374.7, 422.4},
+    {300, "14", 349.3, 371.6, 406.4, 485.9},
+    {300, "16", 400.1, 422.4, 463.6, 539.8},
+    {300, "18", 449.3, 474.7, 527.1, 596.9},
+    {300, "20", 500.1, 525.6, 577.9, 654.1},
+    {300, "24", 603.3, 628.7, 685.8, 774.7},
+    {600, "1/2", 14.2, 19.1, 31.8, 54.1},
+    {600, "3/4", 20.6, 25.4, 39.6, 66.8},
+    {600, "1", 26.9, 31.8, 47.8, 73.2},
+    {600, "1-1/4", 38.1, 47.8, 60.5, 82.6},
+    {600, "1-1/2", 44.5, 54.1, 69.9, 95.3},
+    {600, "2", 55.6, 69.9, 85.9, 111.3},
+    {600, "2-1/2", 66.5, 82.6, 98.6, 130.3},
+    {600, "3", 78.7, 101.6, 120.7, 149.4},
+    {600, "4", 102.6, 120.7, 149.4, 193.8},
+    {600, "5", 128.3, 147.6, 177.8, 241.3},
+    {600, "6", 154.9, 174.8, 209.6, 266.7},
+    {600, "8", 205.7, 225.6, 263.7, 320.8},
+    {600, "10", 255.3, 274.6, 317.5, 400.1},
+    {600, "12", 307.3, 327.2, 374.7, 457.2},
+    {600, "14", 342.9, 362, 406.4, 492.3},
+    {600, "16", 389.9, 412.8, 463.6, 565.2},
+    {600, "18", 438.2, 469.9, 527.1, 612.9},
+    {600, "20", 489, 520.7, 577.9, 682.8},
+    {600, "24", 590.6, 628.7, 685.8, 790.7},
+    {900, "1/2", 14.2, 19.1, 31.8, 63.5},
+    {900, "3/4", 20.6, 25.4, 39.6, 69.9},
+    {900, "1", 26.9, 31.8, 47.8, 79.5},
+    {900, "1-1/4", 33.3, 39.6, 60.5, 88.9},
+    {900, "1-1/2", 41.4, 47.8, 69.9, 98.6},
+    {900, "2", 52.3, 58.7, 85.9, 143},
+    {900, "2-1/2", 63.5, 69.9, 98.6, 165.1},
+    {900, "3", 78.7, 95.3, 120.7, 168.4},
+    {900, "4", 102.6, 120.7, 149.4, 206.5},
+    {900, "5", 128.3, 147.6, 177.8, 247.7},
+    {900, "6", 154.9, 174.8, 209.6, 289.1},
+    {900, "8", 196.9, 222.3, 257.3, 358.9},
+    {900, "10", 246.1, 276.4, 311.2, 435.1},
+    {900, "12", 292.1, 323.9, 368.3, 498.6},
+    {900, "14", 320.8, 355.6, 400.1, 520.7},
+    {900, "16", 374.7, 412.8, 457.2, 574.8},
+    {900, "18", 425.5, 463.6, 520.7, 638.3},
+    {900, "20", 482.6, 520.7, 571.5, 698.5},
+    {900, "24", 590.6, 628.7, 679.5, 838.2},
+    {1500, "1/2", 14.2, 19.1, 31.8, 63.5},
+    {1500, "3/4", 20.6, 25.4, 39.6, 69.9},
+    {1500, "1", 26.9, 31.8, 47.8, 79.5},
+    {1500, "1-1/4", 33.3, 39.6, 60.5, 88.9},
+    {1500, "1-1/2", 41.4, 47.8, 69.9, 98.6},
+    {1500, "2", 52.3, 58.7, 85.9, 143},
+    {1500, "2-1/2", 63.5, 69.9, 98.6, 165.1},
+    {1500, "3", 78.7, 92.2, 120.7, 174.8},
+    {1500, "4", 97.8, 117.6, 149.4, 209.6},
+    {1500, "5", 124.5, 143, 177.8, 254},
+    {1500, "6", 147.3, 171.5, 209.6, 282.7},
+    {1500, "8", 196.9, 215.9, 257.3, 352.6},
+    {1500, "10", 246.1, 266.7, 311.2, 435.1},
+    {1500, "12", 292.1, 323.9, 368.3, 520.7},
+    {1500, "14", 320.8, 362, 400.1, 577.9},
+    {1500, "16", 374.7, 406.4, 457.2, 641.4},
+    {1500, "18", 425.5, 463.6, 520.7, 704.9},
+    {1500, "20", 476.3, 514.4, 571.5, 755.7},
+    {1500, "24", 577.9, 616, 679.5, 901.7},
+    {2500, "1/2", 14.2, 19.1, 31.8, 69.9},
+    {2500, "3/4", 20.6, 25.4, 39.6, 76.2},
+    {2500, "1", 26.9, 31.8, 47.8, 85.9},
+    {2500, "1-1/4", 33.3, 39.6, 60.5, 104.9},
+    {2500, "1-1/2", 41.4, 47.8, 69.9, 117.6},
+    {2500, "2", 52.3, 58.7, 85.9, 146},
+    {2500, "2-1/2", 63.5, 69.9, 98.6, 168.4},
+    {2500, "3", 78.7, 92.2, 120.7, 196.9},
+    {2500, "4", 97.8, 117.6, 149.4, 235},
+    {2500, "5", 124.5, 143, 177.8, 279.4},
+    {2500, "6", 147.3, 171.5, 209.6, 317.5},
+    {2500, "8", 196.9, 215.9, 257.3, 387.4},
+    {2500, "10", 246.1, 270, 311.2, 476.3},
+    {2500, "12", 292.1, 317.5, 368.3, 549.4},
+};
+
 const std::vector<double>& enRatings() {
     static const std::vector<double> ratings = {2.5, 6, 10, 16, 25, 40, 63, 100, 160, 250, 400};
     return ratings;
@@ -923,7 +1081,13 @@ std::vector<std::string> flangeSizes(const std::string& standard, const std::str
 std::vector<std::string> flangeFacings(const std::string& standard, const std::string& type, const std::string& rating) {
     if (standard == "en1092-1") {
         if (type == "02") return {"A"};
-        return {pnOf(rating) <= 40 ? "B1" : "B2", "A"};
+        std::vector<std::string> facings = {pnOf(rating) <= 40 ? "B1" : "B2", "A"};
+        // Tongue and groove, spigot and recess, O-ring spigot and groove: PN 10 to PN 160.
+        const double pn = pnOf(rating);
+        if ((type == "11" || type == "05") && pn >= 10 && pn <= 160) {
+            for (const char* f : {"C", "D", "E", "F", "G", "H"}) facings.push_back(f);
+        }
+        return facings;
     }
     if (standard == "asme-b16.5") {
         if (type == "lj") return {"ff"};
@@ -971,7 +1135,7 @@ std::optional<FlangeDims> flangeDims(const std::string& standard, const std::str
             if (plate == nullptr) return std::nullopt;
             d.thickness = d.length = plate->thickness;
             // A loose flange (type 02) clears the collar's neck.
-            d.bore = type == "01" ? plate->bore : plate->neck + (plate->neck <= 168.3 ? 2.0 : 4.0);
+            d.bore = type == "01" ? plate->bore : looseBore(dn) > 0.0 ? looseBore(dn) : plate->neck + (plate->neck <= 168.3 ? 2.0 : 4.0);
             d.hub = 0.0;
         } else if (type == "05") {
             const EnBlind* blind = enBlind(pn, dn);
@@ -1012,6 +1176,18 @@ std::optional<FlangeDims> flangeDims(const std::string& standard, const std::str
         if (facing == "A") {
             d.raisedFace = 0.0;
             d.raisedHeight = 0.0;
+        } else if (facing.size() == 1 && facing[0] >= 'C' && facing[0] <= 'H') {
+            const EnFacing* f = enFacing(dn);
+            if (f == nullptr) return std::nullopt;
+            const auto [f2, f3, f4] = enFacingHeights(dn);
+            switch (facing[0]) {
+                case 'C': d.faceInner = f->w; d.faceOuter = f->x; d.faceHeight = f2; break;   // tongue
+                case 'D': d.faceInner = f->z; d.faceOuter = f->y; d.faceHeight = -f3; break;  // groove
+                case 'E': d.faceInner = 0.0; d.faceOuter = f->x; d.faceHeight = f2; break;    // spigot
+                case 'F': d.faceInner = 0.0; d.faceOuter = f->y; d.faceHeight = -f3; break;   // recess
+                case 'G': d.faceInner = 0.0; d.faceOuter = f->x; d.faceHeight = f2; break;    // O-ring spigot
+                default: d.faceInner = f->z; d.faceOuter = f->y; d.faceHeight = -f4; break;   // O-ring groove
+            }
         }
         return d;
     }
@@ -1120,6 +1296,25 @@ std::optional<GasketDims> gasketDims(const std::string& standard, const std::str
         }
         g.name = std::string(en ? "Gasket EN 1514-1 " : "Gasket ASME B16.21 ") + (type == "ibc" ? "IBC " : "FF ") + size + " " +
                  rating;
+        return g;
+    }
+    if (standard == "asme-b16.20-sw") {
+        const int c = classOf(rating);
+        const std::string nps = npsOf(size);
+        const Spiral* found = nullptr;
+        for (const Spiral& each : kSpirals) {
+            if (each.rating == c && nps == each.nps) found = &each;
+        }
+        if (found == nullptr || (type != "cg" && type != "cgi")) return std::nullopt;
+        g.windingInside = found->d2;
+        g.windingOutside = found->d3;
+        g.centeringRing = found->d4;
+        g.innerRing = type == "cgi" ? found->d1 : 0.0;
+        g.ringThickness = 3.0;
+        g.thickness = 4.45;
+        g.inside = type == "cgi" ? found->d1 : found->d2;
+        g.outside = found->d4;
+        g.name = std::string("Spiral wound gasket ASME B16.20 ") + (type == "cgi" ? "CGI " : "CG ") + size + " " + rating;
         return g;
     }
     if (standard == "asme-b16.20") {
