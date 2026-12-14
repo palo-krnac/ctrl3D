@@ -1774,5 +1774,14 @@
  "Pieces: %1, pipe: %2 m, welds: %3.": "Piezas: %1, tubo: %2 m, soldaduras: %3.",
  "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trazado %1 - piezas: %2, tubo: %3 m, soldaduras: %4.",
  "Lay and Draw Isometric": "Tender y dibujar isométrico",
- "Isometric %1": "Isométrico %1"
+ "Isometric %1": "Isométrico %1",
+ "ASME B16.20 - spiral wound gaskets": "ASME B16.20 - juntas espirometálicas",
+ "With centering ring (CG)": "Con anillo centrador (CG)",
+ "With centering and inner ring (CGI)": "Con anillo centrador e interior (CGI)",
+ "Type C - tongue": "Tipo C - lengüeta",
+ "Type D - groove": "Tipo D - ranura",
+ "Type E - spigot": "Tipo E - macho",
+ "Type F - recess": "Tipo F - hembra",
+ "Type G - O-ring spigot": "Tipo G - macho para junta tórica",
+ "Type H - O-ring groove": "Tipo H - ranura para junta tórica"
 }

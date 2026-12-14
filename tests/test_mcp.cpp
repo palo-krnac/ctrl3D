@@ -3891,6 +3891,18 @@ TEST_CASE("flanges, gaskets and stud bolts are made as bodies") {
     CHECK(gasket["model"]["volume"].get<double>() == Catch::Approx(pi / 4.0 * (107.0 * 107.0 - 61.0 * 61.0) * 2.0).epsilon(1e-3));
     const json studs = call(server, "piping_part", {{"kind", "studs"}});
     CHECK(studs["model"]["errors"].empty());
+    // A tongue adds its ring, a groove takes one out.
+    const json b1 = call(server, "piping_part", {{"kind", "flange"}, {"choice", {{"size", "DN100"}, {"rating", "PN40"}}}});
+    const json tongue = call(server, "piping_part", {{"kind", "flange"}, {"choice", {{"size", "DN100"}, {"rating", "PN40"}, {"facing", "C"}}}});
+    const json groove = call(server, "piping_part", {{"kind", "flange"}, {"choice", {{"size", "DN100"}, {"rating", "PN40"}, {"facing", "D"}}}});
+    CHECK(tongue["model"]["volume"].get<double>() - b1["model"]["volume"].get<double>() ==
+          Catch::Approx(pi / 4.0 * (149.0 * 149.0 - 129.0 * 129.0) * 5.0).epsilon(1e-3));
+    CHECK(b1["model"]["volume"].get<double>() - groove["model"]["volume"].get<double>() ==
+          Catch::Approx(pi / 4.0 * (150.0 * 150.0 - 128.0 * 128.0) * 4.5).epsilon(1e-3));
+    // A spiral wound gasket: the winding and its centering ring.
+    const json spiral = call(server, "piping_part", {{"kind", "gasket"}, {"choice", {{"standard", "asme-b16.20-sw"}}}});
+    CHECK(spiral["model"]["volume"].get<double>() ==
+          Catch::Approx(pi / 4.0 * ((85.9 * 85.9 - 69.9 * 69.9) * 4.45 + (104.9 * 104.9 - 85.9 * 85.9) * 3.0)).epsilon(1e-3));
 }
 
 TEST_CASE("a pipe route is laid in an assembly, kept, listed and taken out") {

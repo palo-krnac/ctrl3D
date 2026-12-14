@@ -1188,6 +1188,15 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Flat face"),
     QT_TRANSLATE_NOOP("Piping", "Carbon steel"),
     QT_TRANSLATE_NOOP("Piping", "Stainless steel"),
+    QT_TRANSLATE_NOOP("Piping", "ASME B16.20 - spiral wound gaskets"),
+    QT_TRANSLATE_NOOP("Piping", "With centering ring (CG)"),
+    QT_TRANSLATE_NOOP("Piping", "With centering and inner ring (CGI)"),
+    QT_TRANSLATE_NOOP("Piping", "Type C - tongue"),
+    QT_TRANSLATE_NOOP("Piping", "Type D - groove"),
+    QT_TRANSLATE_NOOP("Piping", "Type E - spigot"),
+    QT_TRANSLATE_NOOP("Piping", "Type F - recess"),
+    QT_TRANSLATE_NOOP("Piping", "Type G - O-ring spigot"),
+    QT_TRANSLATE_NOOP("Piping", "Type H - O-ring groove"),
 };
 
 }  // namespace
