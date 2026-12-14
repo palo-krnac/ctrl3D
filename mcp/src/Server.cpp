@@ -3353,6 +3353,9 @@ struct Server::Impl {
                     }
                 }
                 if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
+                for (const auto& rack : io::racksOf(document)) {
+                    for (const auto& bearer : core::piping::rackBearers(rack)) route.bearers.push_back(bearer);
+                }
                 const std::string prefix = name + ": ";
                 const auto ours = [&](core::ComponentId id) {
                     const core::Component* c = document.findComponent(id);
@@ -3468,7 +3471,8 @@ struct Server::Impl {
             "lists the spec). With 'under_routes' (true for all routes, or their names) instead of start and end, it goes under "
             "the routes' level straights: as long and wide as they lie, its top 'shoe' mm (100) under the lowest pipe, its feet "
             "at 'ground' (0). Its parts are saved into 'folder', its members named '<name>: <part>'; laying one of the same "
-            "'name' replaces it. Undoable.",
+            "'name' replaces it. The routes whose class lays supports are laid again: a shoe on each rack beam they "
+            "cross, as high as the gap ('relaid' names them). Undoable.",
             objectSchema({{"name", {{"type", "string"}}},
                           {"spec", {{"type", "object"}}},
                           {"start", {{"type", "array"}}},
@@ -3527,6 +3531,7 @@ struct Server::Impl {
                             {"end", rack.end},
                             {"spec", spec},
                             {"members", made->plan.pieces.size()},
+                            {"relaid", made->relaid},
                             {"bill", bill},
                             {"partsSaved", made->parts},
                             {"model", modelJson()}};
@@ -3540,16 +3545,16 @@ struct Server::Impl {
             }
             return json{{"racks", racks}};
         });
-        add("remove_rack", "Takes a pipe rack out of the open assembly: its members and its definition. Undoable.",
+        add("remove_rack", "Takes a pipe rack out of the open assembly: its members and its definition; the routes with "
+            "supports are laid again off it. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 const std::string name = args["name"].get<std::string>();
                 if (document.properties().count(core::piping::kRackProperty + name) == 0) throw ToolError("No rack " + name);
-                std::vector<core::Component> components;
-                std::vector<core::Mate> mates;
-                std::map<std::string, std::string> properties;
-                io::withoutRack(document, name, components, mates, properties);
-                history.execute(document, std::make_unique<core::SetRouteCommand>(components, mates, properties, "Remove rack " + name));
-                return json{{"components", document.components().size()}};
+                std::string error;
+                auto made = io::removeRack(document, name, error);
+                if (!made) throw ToolError("The rack cannot be removed: " + error);
+                history.execute(document, std::make_unique<core::SetRouteCommand>(made->components, made->mates, made->properties, "Remove rack " + name));
+                return json{{"components", document.components().size()}, {"relaid", made->relaid}};
             });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {

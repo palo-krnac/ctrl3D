@@ -669,6 +669,31 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
 
 }  // namespace
 
+// Where a level straight crosses over a bearer: how far along it, and the gap from the pipe's
+// bottom down to the bearer's top (0 to 1.5 m).
+// 'reach' lets it count beams up to that far past the straight's ends (where the pipe is held next).
+static std::vector<std::pair<double, double>> bearerCrossings(const std::vector<RouteBearer>& bearers, const Vec3& from, const Vec3& d,
+                                                              double length, double outside, double reach = 0.0) {
+    std::vector<std::pair<double, double>> out;
+    if (std::fabs(d[1]) > 0.05) return out;
+    for (const RouteBearer& bearer : bearers) {
+        const Vec3 e = sub(bearer.b, bearer.a);
+        // In plan (X, Z): from + t d = a + u e.
+        const double det = d[0] * (-e[2]) - d[2] * (-e[0]);
+        if (std::fabs(det) < 1e-9) continue;
+        const double rx = bearer.a[0] - from[0], rz = bearer.a[2] - from[2];
+        const double t = (rx * (-e[2]) - rz * (-e[0])) / det;
+        const double u = (d[0] * rz - d[2] * rx) / det;
+        if (t < -reach || t > length + reach || u < 0.0 || u > 1.0) continue;
+        const double top = bearer.a[1] + u * e[1];
+        const double gap = from[1] + t * d[1] - outside / 2.0 - top;
+        if (gap < -1.0 || gap > 1500.0) continue;
+        out.push_back({t, std::max(gap, 0.0)});
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 static RoutePlan planRouteParts(const PipeRoute& route) {
     RoutePlan plan;
     std::map<std::string, std::string> spec;
@@ -1287,8 +1312,7 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
         if (vertical) up = sub(up, Vec3{d[0] * d[0], d[1] * d[0], d[2] * d[0]});
         up = norm(up) > 1e-6 ? unit(up) : squareTo(d);
         std::vector<double> placedAt;
-        for (int i = 0; i < n; ++i) {
-            const double want = st.length * (i + 0.5) / n;
+        const auto nearestFree = [&](double want) {
             double best = -1.0, miss = 1e18;
             for (const auto& [a, b] : free) {
                 const double at = std::clamp(want, a, b);
@@ -1297,6 +1321,37 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
                     best = at;
                 }
             }
+            return best;
+        };
+        // Over a rack: a shoe on each beam it crosses, as high as the gap; the rest by the span
+        // out from the first and last beam.
+        const auto crossings =
+            vertical ? std::vector<std::pair<double, double>>{} : bearerCrossings(route.bearers, st.from, d, st.length, s.pipe.outside, span);
+        std::vector<double> wanted;
+        if (!crossings.empty()) {
+            const std::string onRack = type == "anchor" || type == "guide" ? type : std::string("shoe");
+            for (const auto& [at, gap] : crossings) {
+                if (at < 0.0 || at > st.length) continue;  // a beam past the end: only holds the pipe beyond
+                if (gap < 50.0) continue;  // resting on the beam itself
+                const bool fits = std::any_of(free.begin(), free.end(), [&](const auto& f) { return at >= f.first && at <= f.second; });
+                if (!fits) continue;
+                PipingChoice rest = {{"type", onRack}, {"standard", fitting->pipe}, {"size", s.size}, {"height", number(std::round(gap))}};
+                RoutePiece piece;
+                piece.kind = PipingKind::Support;
+                piece.choice = completeChoice(PipingKind::Support, rest);
+                piece.name = pipingDesignation(PipingKind::Support, rest);
+                piece.placement = placed(add(st.from, d, at), up, d);
+                piece.run = run;
+                plan.pieces.push_back(piece);
+                placedAt.push_back(at);
+            }
+            for (double at = crossings.front().first - span; at > 0.0; at -= span) wanted.push_back(at);
+            for (double at = crossings.back().first + span; at < st.length; at += span) wanted.push_back(at);
+        } else {
+            for (int i = 0; i < n; ++i) wanted.push_back(st.length * (i + 0.5) / n);
+        }
+        for (const double want : wanted) {
+            const double best = nearestFree(want);
             if (best < 0.0) continue;
             bool twice = false;
             for (const double other : placedAt) twice = twice || std::fabs(other - best) < 2.0 * clear;
@@ -1650,6 +1705,37 @@ std::vector<std::string> routeWarnings(const PipeRoute& route) {
                 std::snprintf(buffer, sizeof buffer, "run %zu: straight %zu-%zu falls %.2f %%, less than %.1f %% (%.0f mm short)", r + 1, i + 1, i + 2,
                               fall * 100.0, slope * 100.0, (slope - fall) * level);
                 out.push_back(buffer);
+            }
+        }
+    }
+    // Over a rack: a pipe whose beams lie farther apart than its span.
+    if (!route.bearers.empty() && spec["supports"] != "none" && !spec["supports"].empty()) {
+        for (std::size_t r = 0; r < route.runs.size(); ++r) {
+            const std::string size = route.runs[r].size.empty() ? spec["size"] : route.runs[r].size;
+            std::string pipeStandard = "en10220";
+            for (const FittingStandard& each : fittingStandards()) {
+                if (spec["standard"] == each.id) pipeStandard = each.pipe;
+            }
+            const auto pipe = findPipeSize(pipeStandard, size);
+            if (!pipe) continue;
+            const double span = spec["supportSpan"] == "auto" || spec["supportSpan"].empty() ? supportSpan(pipe->outside)
+                                                                                               : std::atof(spec["supportSpan"].c_str());
+            const auto& p = route.runs[r].points;
+            for (std::size_t i = 0; i + 1 < p.size(); ++i) {
+                const Vec3 d = sub(p[i + 1], p[i]);
+                const double length = norm(d);
+                if (length < 1.0) continue;
+                const auto crossings = bearerCrossings(route.bearers, p[i], unit(d), length, pipe->outside, span);
+                for (std::size_t k = 0; k + 1 < crossings.size(); ++k) {
+                    const double apart = crossings[k + 1].first - crossings[k].first;
+                    if (apart > span * 1.05) {
+                        char buffer[256];
+                        std::snprintf(buffer, sizeof buffer, "run %zu: straight %zu-%zu rests on rack beams %.0f mm apart, more than its %.0f mm span", r + 1,
+                                      i + 1, i + 2, apart, span);
+                        out.push_back(buffer);
+                        break;
+                    }
+                }
             }
         }
     }

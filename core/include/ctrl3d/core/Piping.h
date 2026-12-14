@@ -172,10 +172,17 @@ struct PipeRun {
 };
 // A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
 // standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).
+// A level beam's top a route's pipes can rest on (a pipe rack's cross beam), from end to end.
+struct RouteBearer {
+    std::array<double, 3> a{}, b{};
+};
 struct PipeRoute {
     std::string name = "Route1";
     PipingChoice spec;
     std::vector<PipeRun> runs;
+    // Not kept with it: the beams under it, filled in when it is laid. Its level straights' supports
+    // go where they cross one (shoes as high as the gap), the rest by the span as before.
+    std::vector<RouteBearer> bearers;
 };
 std::vector<PipingField> routeFields(const PipingChoice& chosen = {});
 
@@ -352,6 +359,8 @@ std::string rackMemberName(const PipingChoice& chosen);
 std::optional<Document> makeRackMember(const PipingChoice& chosen, std::string* error);
 // Its members as pieces (kind RackMember), as a route's plan holds them.
 RoutePlan planRack(const PipeRack& rack);
+// The tops of its cross beams, for the routes over it to rest on.
+std::vector<RouteBearer> rackBearers(const PipeRack& rack);
 std::string rackText(const PipeRack& rack);
 std::optional<PipeRack> rackFromText(const std::string& text);
 constexpr const char* kRackProperty = "Pipe rack ";

@@ -207,11 +207,14 @@ void MainWindow::pipeRack() {
     if (dialog.exec() != QDialog::Accepted) return;
     const piping::PipeRack rack = current();
     if (removing) {
-        std::vector<ctrl3d::core::Component> components;
-        std::vector<ctrl3d::core::Mate> mates;
-        std::map<std::string, std::string> properties;
-        ctrl3d::io::withoutRack(m_document, rack.name, components, mates, properties);
-        m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(components, mates, properties, "Remove rack " + rack.name));
+        std::string error;
+        auto made = ctrl3d::io::removeRack(m_document, rack.name, error);
+        if (!made) {
+            QMessageBox::warning(this, tr("Pipe Rack"), tr("The rack cannot be laid:\n%1").arg(QString::fromStdString(error)));
+            return;
+        }
+        m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(made->components, made->mates, made->properties,
+                                                                                      "Remove rack " + rack.name));
         refreshAll();
         return;
     }
@@ -231,5 +234,11 @@ void MainWindow::pipeRack() {
     m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(made->components, made->mates, made->properties,
                                                                                   "Pipe rack " + rack.name));
     refreshAll(true);
-    statusBar()->showMessage(tr("Rack %1 - members: %2.").arg(QString::fromStdString(rack.name)).arg(made->plan.pieces.size()), 8000);
+    QString message = tr("Rack %1 - members: %2.").arg(QString::fromStdString(rack.name)).arg(made->plan.pieces.size());
+    if (!made->relaid.empty()) {
+        QStringList names;
+        for (const std::string& n : made->relaid) names << QString::fromStdString(n);
+        message += QLatin1Char(' ') + tr("Laid again on its beams: %1.").arg(names.join(QStringLiteral(", ")));
+    }
+    statusBar()->showMessage(message, 10000);
 }

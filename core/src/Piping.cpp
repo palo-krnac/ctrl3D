@@ -2514,6 +2514,15 @@ std::vector<PipingField> supportFields(const PipingChoice& chosen) {
     PipingField material = choiceField("material", "Material", {"steel", "galvanized", "stainless"});
     pick(material, chosen);
     fields.push_back(material);
+    if (type.value == "shoe" || type.value == "anchor" || type.value == "guide") {
+        // From the pipe's bottom to the steel it stands on; by the size unless set (a rack's beam lower).
+        const auto pipe = findPipeSize(standard.value, size.value);
+        const double d = pipe ? pipe->outside : 114.3;
+        PipingField height = numberField("height", "Height", 50.0, 1500.0, "mm");
+        pick(height, chosen, number(d <= 170.0 ? 100.0 : d <= 325.0 ? 150.0 : 200.0));
+        height.value = number(std::clamp(std::atof(height.value.c_str()), 50.0, 1500.0));
+        fields.push_back(height);
+    }
     return fields;
 }
 
@@ -2535,6 +2544,7 @@ std::optional<SupportMade> supportMade(const PipingChoice& chosen, std::string* 
     m.band = d <= 62.0 ? 30.0 : d <= 170.0 ? 40.0 : d <= 325.0 ? 50.0 : 60.0;
     m.bandThick = d <= 62.0 ? 4.0 : d <= 170.0 ? 6.0 : d <= 325.0 ? 8.0 : 10.0;
     m.height = d <= 170.0 ? 100.0 : d <= 325.0 ? 150.0 : 200.0;
+    if (const std::string h = valueOf(fields, "height"); !h.empty()) m.height = std::atof(h.c_str());
     m.length = d <= 170.0 ? 300.0 : d <= 325.0 ? 400.0 : 500.0;
     m.base = std::max(100.0, std::round(0.6 * d / 10.0) * 10.0);
     m.plate = d <= 170.0 ? 10.0 : d <= 325.0 ? 12.0 : 15.0;

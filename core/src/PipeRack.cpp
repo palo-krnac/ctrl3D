@@ -360,6 +360,28 @@ RoutePlan planRack(const PipeRack& rack) {
     return plan;
 }
 
+std::vector<RouteBearer> rackBearers(const PipeRack& rack) {
+    std::vector<RouteBearer> out;
+    const RoutePlan plan = planRack(rack);
+    const auto fields = rackFields(rack.spec);
+    const auto beam = sectionOf(valueIn(fields, "profile"), valueIn(fields, "beam"));
+    if (!beam) return out;
+    const std::string cross = rackMemberName({{"profile", valueIn(fields, "profile")}, {"size", valueIn(fields, "beam")}, {"length", "1"}});
+    const std::string prefix = cross.substr(0, cross.rfind(" - ") + 3);
+    Vec3 along = sub(rack.end, rack.start);
+    along[1] = 0.0;
+    along = unit(along);
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.name.rfind(prefix, 0) != 0) continue;
+        // A cross beam runs along 'side' (its part's Y); a longitudinal one along the rack: not a bearer.
+        const auto a = p.placement.apply({0, 0, beam->h / 2.0});
+        const auto b = p.placement.apply({0, p.length > 0.0 ? p.length : std::atof(p.choice.at("length").c_str()), beam->h / 2.0});
+        if (std::fabs(dot(unit(sub(b, a)), along)) > 0.5) continue;
+        out.push_back({a, b});
+    }
+    return out;
+}
+
 std::string rackText(const PipeRack& rack) {
     std::ostringstream out;
     out << "rack " << rack.name << "\n";
@@ -405,6 +427,7 @@ std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const Pi
         double outside;
     };
     std::vector<Straight> straights;
+    double shortest = 1e300;  // the shortest span of the pipes on it
     for (const PipeRoute& route : routes) {
         std::map<std::string, std::string> fields;
         for (const PipingField& f : routeFields(route.spec)) fields[f.id] = f.value;
@@ -417,9 +440,14 @@ std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const Pi
                     break;
                 }
             }
+            const double span = fields["supportSpan"].empty() || fields["supportSpan"] == "auto" ? supportSpan(outside)
+                                                                                                : std::atof(fields["supportSpan"].c_str());
             for (std::size_t i = 0; i + 1 < run.points.size(); ++i) {
                 const Vec3 d = sub(run.points[i + 1], run.points[i]);
-                if (norm(d) > 300.0 && std::fabs(d[1]) < 0.05 * norm(d)) straights.push_back({run.points[i], run.points[i + 1], outside});
+                if (norm(d) > 300.0 && std::fabs(d[1]) < 0.05 * norm(d)) {
+                    straights.push_back({run.points[i], run.points[i + 1], outside});
+                    shortest = std::min(shortest, span);
+                }
             }
         }
     }
@@ -468,6 +496,8 @@ std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const Pi
     rack.spec["width"] = number(width);
     rack.spec["height"] = number(std::round(top - ground));
     if (!rack.spec.count("levels")) rack.spec["levels"] = "1";
+    // Bays no longer than the pipes on it may span (3 to 6 m), unless set.
+    if (!rack.spec.count("bay") && shortest < 1e299) rack.spec["bay"] = number(std::clamp(std::floor(shortest / 100.0) * 100.0, 3000.0, 6000.0));
     rack.start = {0, ground, 0};
     rack.end = {0, ground, 0};
     rack.start[ax] = from - 500.0;

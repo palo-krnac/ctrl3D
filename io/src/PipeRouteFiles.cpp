@@ -79,7 +79,53 @@ bool layPieces(const piping::RoutePlan& plan, const std::string& name, const std
     return true;
 }
 
+// The routes with supports laid again on 'bearers', in place of their components in 'made'; their
+// parts beside their old ones.
+bool relayRoutes(const core::Document& assembly, const std::vector<piping::RouteBearer>& bearers, const std::string& fallback,
+                 RouteMade& made, std::string& error) {
+    for (piping::PipeRoute route : routesOf(assembly)) {
+        std::map<std::string, std::string> spec;
+        for (const auto& f : piping::routeFields(route.spec)) spec[f.id] = f.value;
+        if (spec["supports"].empty() || spec["supports"] == "none") continue;
+        route.bearers = bearers;
+        const piping::RoutePlan plan = piping::planRoute(route);
+        const std::string mark = route.name + ": ";
+        std::string folder = fallback;
+        std::set<core::ComponentId> gone;
+        std::vector<core::Component> kept;
+        for (const core::Component& c : made.components) {
+            if (c.name.rfind(mark, 0) == 0) {
+                if (c.id != 0) gone.insert(c.id);
+                if (!c.path.empty()) folder = std::filesystem::path(c.path).parent_path().string();
+            } else {
+                kept.push_back(c);
+            }
+        }
+        made.components = std::move(kept);
+        std::vector<core::Mate> mates;
+        for (const core::Mate& mate : made.mates) {
+            if (gone.count(mate.a.component) == 0 && gone.count(mate.b.component) == 0) mates.push_back(mate);
+        }
+        made.mates = std::move(mates);
+        if (!layPieces(plan, route.name, folder, made, error)) return false;
+        made.relaid.push_back(route.name);
+    }
+    return true;
+}
+
 }  // namespace
+
+std::optional<RouteMade> removeRack(const core::Document& assembly, const std::string& name, std::string& error) {
+    RouteMade made;
+    withoutRack(assembly, name, made.components, made.mates, made.properties);
+    std::vector<piping::RouteBearer> bearers;
+    for (const piping::PipeRack& other : racksOf(assembly)) {
+        if (other.name == name) continue;
+        for (const auto& bearer : piping::rackBearers(other)) bearers.push_back(bearer);
+    }
+    if (!relayRoutes(assembly, bearers, std::filesystem::temp_directory_path().string(), made, error)) return std::nullopt;
+    return made;
+}
 
 std::vector<piping::PipeRack> racksOf(const core::Document& assembly) {
     std::vector<piping::PipeRack> racks;
@@ -120,6 +166,13 @@ std::optional<RouteMade> makeRack(const core::Document& assembly, const piping::
     withoutRack(assembly, rack.name, made.components, made.mates, made.properties);
     if (!layPieces(made.plan, rack.name, folder, made, error)) return std::nullopt;
     made.properties[piping::kRackProperty + rack.name] = piping::rackText(rack);
+    // The routes with supports laid again, so that they stand on its beams (and no longer on the old ones).
+    std::vector<piping::RouteBearer> bearers = piping::rackBearers(rack);
+    for (const piping::PipeRack& other : racksOf(assembly)) {
+        if (other.name == rack.name) continue;
+        for (const auto& bearer : piping::rackBearers(other)) bearers.push_back(bearer);
+    }
+    if (!relayRoutes(assembly, bearers, folder, made, error)) return std::nullopt;
     return made;
 }
 
@@ -138,7 +191,13 @@ std::optional<RouteMade> makeRoute(const core::Document& assembly, const piping:
         return std::nullopt;
     }
     RouteMade made;
-    made.plan = piping::planRoute(route);
+    // Its supports go on the beams of the assembly's racks it crosses.
+    piping::PipeRoute laid = route;
+    laid.bearers.clear();
+    for (const piping::PipeRack& rack : racksOf(assembly)) {
+        for (const auto& bearer : piping::rackBearers(rack)) laid.bearers.push_back(bearer);
+    }
+    made.plan = piping::planRoute(laid);
     withoutRoute(assembly, route.name, made.components, made.mates, made.properties);
     std::error_code ec;
     std::filesystem::create_directories(folder, ec);
