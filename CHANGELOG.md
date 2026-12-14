@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Sections worked out side by side with the views' projections when a drawing opens (their cuts leave the model untouched, so several run at once): 225 parts, 4 views and a section first open 2.9 s → 2.2 s on two cores (Výkresy 41).
 - Sections and broken-out views kept on disk too: a drawing of a big assembly with sections opens again at once while its models are as they were (225 parts, 4 views and a section: 2.8 s → 0.07 s); detail views come from the kept projections (Výkresy 40).
 - Faster drawings of big assemblies: the views' projections are worked out side by side (one thread per view) and kept on disk, so a drawing opens again at once while its models and every file under them are as they were; measured on 225 parts and four views: first open 2.8 s → 1.5 s on two cores, opening again 0.07 s (Výkresy 39).
 - Alternate positions of an assembly in a drawing view (view › Positions…): the view shows the assembly in a pose of its joints, and the parts that move are drawn where other poses put them in double chain lines (ISO 128-2), on the view and its projected views (Výkresy 38).
