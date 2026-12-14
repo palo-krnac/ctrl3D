@@ -1872,5 +1872,16 @@
  "PVC-U, solvent cement": "PVC-U, encolado",
  "Steel tube EN 10255, threaded (EN 10242)": "Tubo de acero EN 10255, roscado (EN 10242)",
  "Steel, butt welded": "Acero, soldado a tope",
- "System": "Sistema"
+ "System": "Sistema",
+ "B Turn (°)": "B giro (°)",
+ "Bending": "Curvado",
+ "Bends": "Curvas",
+ "Bent Pipe": "Tubo curvado",
+ "Bent pipe": "Tubo curvado",
+ "Bent pipe, R = 3 D": "Tubo curvado, R = 3 D",
+ "Bent pipe, R = 5 D": "Tubo curvado, R = 5 D",
+ "C Bend (°)": "C curvado (°)",
+ "Step": "Paso",
+ "Welded elbows": "Codos soldados",
+ "Y Feed (mm)": "Y avance (mm)"
 }

@@ -194,6 +194,17 @@ double pieceLossCoefficient(const RoutePiece& piece) {
             if (type == "union" || type == "coupler" || type == "socket") return 0.05;
             return 0.0;
         }
+        case PipingKind::BentPipe: {
+            // Each bend: 3D 0.17, 5D 0.15 at 90°, in proportion to its angle.
+            const double radius = std::atof(value("radius").c_str());
+            const auto corners = bendPathFrom(value("path"));
+            const auto table = bendTable(corners, radius);
+            double k = 0.0, outside = 0.0;
+            for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) outside = port.outside;
+            const double k90 = outside > 0.0 && radius / outside >= 4.5 ? 0.15 : 0.17;
+            for (const BendStep& step : table.steps) k += k90 * std::min(step.angle, 90.0) / 90.0;
+            return k;
+        }
         case PipingKind::Tee: return 0.2;  // through the run
         case PipingKind::Reducer: return 0.1;
         case PipingKind::Valve: {
@@ -242,7 +253,7 @@ std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, c
         for (const RoutePiece& piece : plan.pieces) {
             if (piece.run != run.run) continue;
             run.k += pieceLossCoefficient(piece);
-            if (piece.kind == PipingKind::Pipe && inside == 0.0) {
+            if ((piece.kind == PipingKind::Pipe || piece.kind == PipingKind::BentPipe) && inside == 0.0) {
                 const auto size = findPipeSize(piece.choice.count("standard") ? piece.choice.at("standard") : pipeStandard,
                                                piece.choice.count("size") ? piece.choice.at("size") : std::string());
                 double wall = 0.0;
