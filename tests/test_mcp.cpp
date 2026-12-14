@@ -3855,3 +3855,40 @@ TEST_CASE("piping parts are listed field by field and made as bodies") {
     const json listed = call(server, "piping_list", {{"kind", "tee"}, {"choice", {{"size", "DN150"}, {"branch", "DN100"}}}});
     CHECK(listed["ports"].size() == 3);
 }
+
+TEST_CASE("flanges, gaskets and stud bolts are made as bodies") {
+    Server server;
+    const json list = call(server, "piping_list", {{"kind", "flange"}, {"choice", {{"standard", "asme-b16.5"}}}});
+    CHECK(list["designation"] == "Flange ASME B16.5 WN RF NPS 2 Class 150 Sch 40");
+    // A plate flange with a flat face: a ring with its holes.
+    const json plate = call(server, "piping_part", {{"kind", "flange"}, {"choice", {{"type", "01"}, {"facing", "A"}}}});
+    CHECK(plate["document"]["name"] == "Flange EN 1092-1/01/A/DN50/PN16");
+    if (!plate["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const double pi = 3.14159265358979;
+    const double ring = pi / 4.0 * (165.0 * 165.0 - 61.5 * 61.5) * 20.0 - 4.0 * pi / 4.0 * 18.0 * 18.0 * 20.0;
+    CHECK(plate["model"]["volume"].get<double>() == Catch::Approx(ring).epsilon(1e-3));
+    // The raised face: the plate thinner by f1 with a ring of d1 on it.
+    const json raised = call(server, "piping_part", {{"kind", "flange"}, {"choice", {{"type", "01"}}}});
+    const double withFace = pi / 4.0 * (165.0 * 165.0 - 61.5 * 61.5) * 17.0 - 4.0 * pi / 4.0 * 18.0 * 18.0 * 17.0 +
+                            pi / 4.0 * (102.0 * 102.0 - 61.5 * 61.5) * 3.0;
+    CHECK(raised["model"]["volume"].get<double>() == Catch::Approx(withFace).epsilon(1e-3));
+    // Every type, the ring joint groove and the generator make one body.
+    for (const json& choice : {json{{"type", "11"}}, json{{"type", "02"}}, json{{"type", "05"}}, json{{"type", "12"}},
+                               json{{"type", "13"}}, json{{"standard", "asme-b16.5"}, {"type", "sw"}, {"size", "NPS 1"}},
+                               json{{"standard", "asme-b16.5"}, {"type", "lj"}},
+                               json{{"standard", "asme-b16.5"}, {"rating", "Class 600"}, {"facing", "rtj"}},
+                               json{{"standard", "custom"}, {"type", "so"}}}) {
+        const json made = call(server, "piping_part", {{"kind", "flange"}, {"choice", choice}});
+        CHECK(made["model"]["errors"].empty());
+        CHECK(made["model"]["volume"].get<double>() > 0.0);
+    }
+    const json rf = call(server, "piping_part", {{"kind", "flange"}, {"choice", {{"standard", "asme-b16.5"}, {"rating", "Class 600"}}}});
+    const json rtj = call(server, "piping_part", {{"kind", "flange"}, {"choice", {{"standard", "asme-b16.5"}, {"rating", "Class 600"}, {"facing", "rtj"}}}});
+    CHECK(std::fabs(rtj["model"]["volume"].get<double>() - rf["model"]["volume"].get<double>()) > 100.0);  // another face, a groove
+    const json gasket = call(server, "piping_part", {{"kind", "gasket"}});
+    CHECK(gasket["model"]["volume"].get<double>() == Catch::Approx(pi / 4.0 * (107.0 * 107.0 - 61.0 * 61.0) * 2.0).epsilon(1e-3));
+    const json studs = call(server, "piping_part", {{"kind", "studs"}});
+    CHECK(studs["model"]["errors"].empty());
+}
