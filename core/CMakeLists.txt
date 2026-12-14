@@ -16,6 +16,7 @@ add_library(ctrl3d_core STATIC
   src/Toolbox.cpp
   src/Piping.cpp
   src/PipingFlanges.cpp
+  src/PipeRoute.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)
 

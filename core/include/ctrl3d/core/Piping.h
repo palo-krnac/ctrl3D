@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Assembly.h"
 #include "ctrl3d/core/Document.h"
 
 // Piping: pipes, fittings and flanges made to the standards, each an ordinary part built from
@@ -74,6 +75,70 @@ struct PipingPort {
     std::string size;
 };
 std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen);
+
+// --- Pipe routes ------------------------------------------------------------------------------
+
+// A run of a route: a polyline through its points (mm, in the assembly). A run that starts on a
+// straight of an earlier run branches off it with a tee (square to it); its own size, when it has
+// one, makes that a reducing tee. Its ends are left open, get a flange or a cap.
+struct PipeRun {
+    std::vector<std::array<double, 3>> points;
+    std::string size;               // empty: the route's
+    std::string start = "open";     // "open", "flange", "cap"
+    std::string finish = "open";
+};
+// A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
+// standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).
+struct PipeRoute {
+    std::string name = "Route1";
+    PipingChoice spec;
+    std::vector<PipeRun> runs;
+};
+std::vector<PipingField> routeFields(const PipingChoice& chosen = {});
+
+// What a route is made of: each piece with its part's choice and where it lies, every weld, and
+// what could not be made.
+struct RoutePiece {
+    PipingKind kind = PipingKind::Pipe;
+    PipingChoice choice;
+    std::string name;     // the part's designation
+    Transform placement;  // from the part's own coordinates into the assembly
+    double length = 0.0;  // a pipe's cut length
+    int run = 0;
+};
+struct RouteWeld {
+    std::array<double, 3> point{};
+    std::array<double, 3> direction{0, 1, 0};  // along the pipe
+    double outside = 0.0;
+    int run = 0;
+};
+struct RoutePlan {
+    std::vector<RoutePiece> pieces;
+    std::vector<RouteWeld> welds;
+    std::vector<std::string> problems;
+    double pipeLength = 0.0;
+};
+RoutePlan planRoute(const PipeRoute& route);
+
+// The parts list of a plan (each part and how many; pipes by their size and wall with the whole
+// length) and its cut list (each length of pipe and how many, longest first).
+struct RouteBillLine {
+    std::string name;
+    int count = 0;
+    double length = 0.0;  // pipes: the whole length
+};
+std::vector<RouteBillLine> routeBill(const RoutePlan& plan);
+struct RouteCut {
+    std::string pipe;  // "Pipe EN 10220 - 114.3 x 3.6"
+    double length = 0.0;
+    int count = 0;
+};
+std::vector<RouteCut> routeCuts(const RoutePlan& plan);
+
+// A route as text, kept in its assembly's properties ("Pipe route <name>"), and back.
+std::string routeText(const PipeRoute& route);
+std::optional<PipeRoute> routeFromText(const std::string& text);
+constexpr const char* kRouteProperty = "Pipe route ";
 
 // --- Butt-welding fittings (ASME B16.9, MSS SP-43, EN 10253) --------------------------------
 

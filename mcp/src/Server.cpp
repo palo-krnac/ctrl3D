@@ -32,6 +32,7 @@
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
+#include "ctrl3d/io/PipeRouteFiles.h"
 #include "ctrl3d/view/PathTracer.h"
 
 namespace ctrl3d::mcp {
@@ -2774,6 +2775,67 @@ struct Server::Impl {
         return out;
     }
 
+    static json routePlanJson(const core::piping::RoutePlan& plan) {
+        json pieces = json::array();
+        for (const auto& piece : plan.pieces) {
+            const auto kind = std::find_if(core::piping::pipingKinds().begin(), core::piping::pipingKinds().end(),
+                                            [&](const auto& e) { return e.kind == piece.kind; });
+            json item = {{"kind", kind->id}, {"name", piece.name}, {"run", piece.run + 1}, {"placement", piece.placement.m}};
+            if (piece.kind == core::piping::PipingKind::Pipe) item["length"] = piece.length;
+            pieces.push_back(std::move(item));
+        }
+        json welds = json::array();
+        for (const auto& weld : plan.welds) {
+            welds.push_back({{"point", weld.point}, {"direction", weld.direction}, {"outside", weld.outside}, {"run", weld.run + 1}});
+        }
+        json bill = json::array();
+        for (const auto& line : core::piping::routeBill(plan)) {
+            json item = {{"name", line.name}, {"count", line.count}};
+            if (line.length > 0.0) item["length"] = line.length;
+            bill.push_back(std::move(item));
+        }
+        json cuts = json::array();
+        for (const auto& cut : core::piping::routeCuts(plan)) {
+            cuts.push_back({{"pipe", cut.pipe}, {"length", cut.length}, {"count", cut.count}});
+        }
+        return json{{"pieces", pieces}, {"welds", welds}, {"weldCount", plan.welds.size()}, {"problems", plan.problems},
+                    {"pipeLength", plan.pipeLength}, {"bill", bill}, {"cuts", cuts}};
+    }
+
+    static core::piping::PipeRoute routeFrom(const json& args) {
+        core::piping::PipeRoute route;
+        if (args.contains("name") && args["name"].is_string()) route.name = args["name"].get<std::string>();
+        if (args.contains("spec") && args["spec"].is_object()) {
+            for (const auto& [key, value] : args["spec"].items()) {
+                route.spec[key] = value.is_string() ? value.get<std::string>() : value.dump();
+            }
+        }
+        if (!args.contains("runs") || !args["runs"].is_array() || args["runs"].empty()) {
+            throw ParamError("'runs' is an array of runs, each {points: [[x, y, z], ...], size?, start?, end?}");
+        }
+        for (const json& item : args["runs"]) {
+            core::piping::PipeRun run;
+            if (!item.is_object() || !item.contains("points") || !item["points"].is_array()) {
+                throw ParamError("each run has 'points': [[x, y, z], ...]");
+            }
+            for (const json& p : item["points"]) {
+                if (!p.is_array() || p.size() != 3) throw ParamError("a point is [x, y, z]");
+                run.points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
+            }
+            if (item.contains("size") && item["size"].is_string()) run.size = item["size"].get<std::string>();
+            for (const char* end : {"start", "end"}) {
+                if (!item.contains(end)) continue;
+                const std::string value = item[end].get<std::string>();
+                if (value != "open" && value != "flange" && value != "cap") {
+                    throw ParamError("a run's start and end are open, flange or cap");
+                }
+                (std::string(end) == "start" ? run.start : run.finish) = value;
+            }
+            route.runs.push_back(std::move(run));
+        }
+        return route;
+    }
+
     void registerPipingTools() {
         add("piping_list",
             "The piping parts made to the standards (pipes; butt-welding elbows, tees, reducers, caps and stub ends "
@@ -2828,6 +2890,87 @@ struct Server::Impl {
                 json choice = json::object();
                 for (const auto& [key, value] : chosen) choice[key] = value;
                 return json{{"document", documentJson()}, {"model", modelJson()}, {"choice", choice}};
+            });
+        add("route_fields",
+            "The pipe class of a pipe route, field by field as piping_list gives them: fitting standard, size, wall, "
+            "elbow radius, welding ends, and the flanges' type, pressure and facing. 'choice' sets fields.",
+            objectSchema({{"choice", {{"type", "object"}}}}, {}),
+            [](const json& args) { return json{{"fields", fieldsJson(core::piping::routeFields(choiceFrom(args)))}}; });
+        add("pipe_route",
+            "Lays a pipe route in the open assembly: each run a polyline through 'points' (mm) - pipes cut to length, "
+            "an elbow at every bend (any angle, cut from an elbow), a tee where a run starts on a straight of an "
+            "earlier one (square to it; a smaller 'size' makes it a reducing tee), and at its 'start' and 'end' a "
+            "flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields). Every part is saved once "
+            "into 'folder' and placed as a component named '<name>: <part>'; laying a route of the same 'name' "
+            "again replaces it, and its definition is kept in the assembly. Returns the pieces, welds, parts list, "
+            "cut list and what could not be made. 'plan_only' only works it out. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}},
+                          {"spec", {{"type", "object"}}},
+                          {"runs", {{"type", "array"}}},
+                          {"folder", {{"type", "string"}}},
+                          {"plan_only", {{"type", "boolean"}}}},
+                         {"runs"}),
+            [this](const json& args) {
+                const core::piping::PipeRoute route = routeFrom(args);
+                if (args.value("plan_only", false)) {
+                    return routePlanJson(core::piping::planRoute(route));
+                }
+                if (document.type() != DocumentType::Assembly) {
+                    throw ToolError("The open document is not an assembly; use new_assembly");
+                }
+                if (!args.contains("folder") || !args["folder"].is_string()) {
+                    throw ParamError("'folder' is where the route's parts are saved");
+                }
+                std::string error;
+                auto made = io::makeRoute(document, route, args["folder"].get<std::string>(), error);
+                if (!made) {
+                    throw ToolError("The route cannot be made: " + error);
+                }
+                for (auto& component : made->components) {
+                    if (component.id == 0) component.fixed = true;
+                }
+                if (!history.execute(document, std::make_unique<core::SetRouteCommand>(made->components, made->mates,
+                                                                                     made->properties, "Pipe route " + route.name))) {
+                    throw ToolError("The route could not be placed");
+                }
+                json result = routePlanJson(made->plan);
+                result["partsSaved"] = made->parts;
+                result["model"] = modelJson();
+                return result;
+            });
+        add("pipe_routes",
+            "The pipe routes kept in the open assembly: each with its definition (name, spec, runs) and, worked "
+            "out again, its parts list, cut list, welds and problems.",
+            objectSchema({}, {}), [this](const json&) {
+                json routes = json::array();
+                for (const auto& route : io::routesOf(document)) {
+                    json runs = json::array();
+                    for (const auto& run : route.runs) {
+                        runs.push_back({{"points", run.points}, {"size", run.size}, {"start", run.start}, {"end", run.finish}});
+                    }
+                    json spec = json::object();
+                    for (const auto& [key, value] : route.spec) spec[key] = value;
+                    json item = routePlanJson(core::piping::planRoute(route));
+                    item["name"] = route.name;
+                    item["spec"] = spec;
+                    item["runs"] = runs;
+                    item.erase("pieces");
+                    routes.push_back(std::move(item));
+                }
+                return json{{"routes", routes}};
+            });
+        add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
+                const std::string name = args["name"].get<std::string>();
+                if (document.properties().count(core::piping::kRouteProperty + name) == 0) {
+                    throw ToolError("No route " + name);
+                }
+                std::vector<core::Component> components;
+                std::vector<core::Mate> mates;
+                std::map<std::string, std::string> properties;
+                io::withoutRoute(document, name, components, mates, properties);
+                history.execute(document, std::make_unique<core::SetRouteCommand>(components, mates, properties, "Remove route " + name));
+                return json{{"components", document.components().size()}};
             });
     }
 

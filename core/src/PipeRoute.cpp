@@ -1,0 +1,469 @@
+// Pipe routes: polylines turned into pipes cut to length, elbows at the bends, tees where a run
+// branches off another, and flanges or caps at the ends, each placed where it lies.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <sstream>
+#include <string>
+
+#include "ctrl3d/core/Piping.h"
+
+namespace ctrl3d::core::piping {
+
+namespace {
+
+using Vec3 = std::array<double, 3>;
+constexpr double kPi = 3.14159265358979323846;
+
+Vec3 add(const Vec3& a, const Vec3& b, double k = 1.0) { return {a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]}; }
+Vec3 sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+double dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+Vec3 cross(const Vec3& a, const Vec3& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
+Vec3 unit(const Vec3& a) {
+    const double l = norm(a);
+    return l > 1e-12 ? Vec3{a[0] / l, a[1] / l, a[2] / l} : Vec3{0, 0, 0};
+}
+
+std::string number(double value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%.6g", std::round(value * 1000.0) / 1000.0);
+    return buffer;
+}
+
+// The placement that takes a part's X and Y axes to 'x' and 'y' (unit, square to each other) and
+// its origin to 'origin'.
+Transform placed(const Vec3& origin, const Vec3& x, const Vec3& y) {
+    const Vec3 z = cross(x, y);
+    Transform t;
+    t.m = {x[0], y[0], z[0], origin[0], x[1], y[1], z[1], origin[1], x[2], y[2], z[2], origin[2]};
+    return t;
+}
+// Some direction square to 'y': level when it can be (a flange's holes then straddle the
+// vertical, as they are drawn).
+Vec3 squareTo(const Vec3& y) {
+    const Vec3 up{0, 0, 1};
+    Vec3 x = cross(y, up);
+    if (norm(x) < 1e-6) x = cross(y, Vec3{0, 1, 0});
+    return unit(x);
+}
+
+// A fitting's ports as a part lies, without making it.
+std::vector<PipingPort> portsOf(PipingKind kind, const PipingChoice& choice) { return pipingPorts(kind, choice); }
+
+// What stands at one end of a straight: how far it reaches into it, and whether a piece is there
+// (a weld at its end) or the run is left open.
+struct Stop {
+    double reach = 0.0;
+    bool piece = false;
+};
+
+}  // namespace
+
+std::vector<PipingField> routeFields(const PipingChoice& chosen) {
+    // The pipe class: the elbow's fields (standard, size, wall, radius, ends) and the flange's.
+    std::vector<PipingField> fields;
+    for (const PipingField& field : pipingFields(PipingKind::Elbow, chosen)) {
+        if (field.id == "angle") continue;
+        fields.push_back(field);
+    }
+    std::string standard, size, ends;
+    for (const PipingField& field : fields) {
+        if (field.id == "standard") standard = field.value;
+        if (field.id == "size") size = field.value;
+        if (field.id == "ends") ends = field.value;
+    }
+    const bool metric = size.rfind("DN", 0) == 0;
+    const std::string flangeStandard = metric ? "en1092-1" : "asme-b16.5";
+    PipingChoice flange;
+    flange["standard"] = flangeStandard;
+    for (const char* id : {"type", "rating", "facing"}) {
+        const std::string key = std::string("flange") + static_cast<char>(std::toupper(id[0])) + (id + 1);
+        if (const auto given = chosen.find(key); given != chosen.end()) flange[id] = given->second;
+    }
+    if (flange.count("type") == 0) flange["type"] = metric ? "11" : "wn";
+    if (flange["type"] != "11" && flange["type"] != "wn" && flange["type"] != "01" && flange["type"] != "so") {
+        flange["type"] = metric ? "11" : "wn";
+    }
+    flange["size"] = size;
+    for (PipingField field : pipingFields(PipingKind::Flange, flange)) {
+        if (field.id == "type") {
+            field.options = metric ? std::vector<std::string>{"11", "01"} : std::vector<std::string>{"wn", "so"};
+        } else if (field.id != "rating" && field.id != "facing") {
+            continue;
+        }
+        field.id = std::string("flange") + static_cast<char>(std::toupper(field.id[0])) + field.id.substr(1);
+        field.label = field.id == "flangeType" ? "Flanges" : field.label;
+        fields.push_back(field);
+    }
+    return fields;
+}
+
+RoutePlan planRoute(const PipeRoute& route) {
+    RoutePlan plan;
+    std::map<std::string, std::string> spec;
+    for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+    const FittingStandard* fitting = nullptr;
+    for (const FittingStandard& each : fittingStandards()) {
+        if (spec["standard"] == each.id) fitting = &each;
+    }
+    if (fitting == nullptr) {
+        plan.problems.push_back("no such pipe standard");
+        return plan;
+    }
+    const bool metric = spec["size"].rfind("DN", 0) == 0;
+    const std::string flangeStandard = metric ? "en1092-1" : "asme-b16.5";
+
+    // The choices of the pieces of a size.
+    struct Sized {
+        std::string size;
+        PipeSize pipe;
+        std::string wallName;
+        double wall = 0.0;
+        PipingChoice elbow, pipeChoice, flange, cap;
+    };
+    std::map<std::string, Sized> sizes;
+    const auto sized = [&](std::string size) -> const Sized* {
+        if (size.empty()) size = spec["size"];
+        if (const auto found = sizes.find(size); found != sizes.end()) return &found->second;
+        const auto pipe = findPipeSize(fitting->pipe, size);
+        if (!pipe) return nullptr;
+        Sized s;
+        s.size = size;
+        s.pipe = *pipe;
+        // The route's wall at its own size; the same schedule, or the usual wall, at another.
+        s.wallName = spec["wall"];
+        bool found = false;
+        for (const PipeWall& w : pipeWalls(fitting->pipe, size)) {
+            // Metric pipe of another size takes its own usual wall (as a reducing tee's branch does).
+            if (w.name == s.wallName && (!metric || size == spec["size"])) {
+                s.wall = w.thickness;
+                found = true;
+            }
+        }
+        if (!found) {
+            const auto walls = pipeWalls(fitting->pipe, size);
+            if (walls.empty()) return nullptr;
+            const std::string schedule = s.wallName.substr(0, s.wallName.find(" /"));
+            const auto same = std::find_if(walls.begin(), walls.end(), [&](const PipeWall& w) {
+                return !metric && w.name.find(schedule) != std::string::npos;
+            });
+            s.wallName = same != walls.end() ? same->name : walls.front().name;
+            s.wall = same != walls.end() ? same->thickness : walls.front().thickness;
+        }
+        s.elbow = {{"standard", spec["standard"]}, {"size", size}, {"wall", s.wallName}, {"radius", spec["radius"]}, {"ends", spec["ends"]}};
+        s.pipeChoice = {{"standard", fitting->pipe}, {"size", size}, {"wall", s.wallName}};
+        s.flange = {{"standard", flangeStandard}, {"type", spec["flangeType"]}, {"rating", spec["flangeRating"]},
+                    {"size", size}, {"facing", spec["flangeFacing"]}, {"wall", s.wallName}, {"end", spec["ends"]}};
+        s.cap = {{"standard", spec["standard"]}, {"size", size}, {"wall", s.wallName}, {"ends", spec["ends"]}};
+        return &sizes.emplace(size, s).first->second;
+    };
+
+    // Each run's straights, and what stands at the ends of each and on it (tees).
+    struct Straight {
+        Vec3 from, to, direction;
+        double length = 0.0;
+        Stop head, tail;  // at 'from' and at 'to'
+        struct Tee { double at, reach; };
+        std::vector<Tee> tees;
+    };
+    std::vector<std::vector<Straight>> straights(route.runs.size());
+    std::vector<const Sized*> runSize(route.runs.size(), nullptr);
+
+    const auto addWeld = [&](const Vec3& point, const Vec3& direction, double outside, int run) {
+        plan.welds.push_back({point, direction, outside, run});
+    };
+
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        const PipeRun& run = route.runs[r];
+        const Sized* s = sized(run.size);
+        runSize[r] = s;
+        const std::string label = "run " + std::to_string(r + 1);
+        if (s == nullptr) {
+            plan.problems.push_back(label + ": no such size " + run.size);
+            continue;
+        }
+        // Points closer than a millimetre are one.
+        std::vector<Vec3> points;
+        for (const auto& p : run.points) {
+            if (points.empty() || norm(sub(p, points.back())) > 1.0) points.push_back(p);
+        }
+        // Points on a straight line are no bend.
+        for (std::size_t i = 1; i + 1 < points.size();) {
+            const Vec3 a = unit(sub(points[i], points[i - 1])), b = unit(sub(points[i + 1], points[i]));
+            if (dot(a, b) > std::cos(0.25 * kPi / 180.0)) points.erase(points.begin() + static_cast<long>(i));
+            else ++i;
+        }
+        if (points.size() < 2) {
+            plan.problems.push_back(label + ": needs two points");
+            continue;
+        }
+        std::vector<Straight>& line = straights[r];
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            Straight st;
+            st.from = points[i];
+            st.to = points[i + 1];
+            st.direction = unit(sub(st.to, st.from));
+            st.length = norm(sub(st.to, st.from));
+            line.push_back(st);
+        }
+        // The bends: an elbow at each, its legs reaching into the straights on both sides.
+        for (std::size_t i = 1; i < line.size(); ++i) {
+            const Vec3 in = line[i - 1].direction, out = line[i].direction;
+            const double angle = std::acos(std::clamp(dot(in, out), -1.0, 1.0)) * 180.0 / kPi;
+            if (angle > 179.5) {
+                plan.problems.push_back(label + ": turns back on itself at point " + std::to_string(i + 1));
+                continue;
+            }
+            PipingChoice elbow = s->elbow;
+            elbow["angle"] = number(std::round(angle * 100.0) / 100.0);
+            const auto ports = portsOf(PipingKind::Elbow, elbow);
+            if (ports.size() != 2) {
+                plan.problems.push_back(label + ": no elbow of " + elbow["angle"] + "° at point " + std::to_string(i + 1));
+                continue;
+            }
+            // Where the legs meet: on the part's Y axis, as far up as the second end's line reaches it.
+            const Vec3 e = ports[1].point, t = ports[1].direction;
+            const double up = std::fabs(t[0]) > 1e-9 ? e[1] - e[0] / t[0] * t[1] : e[1];
+            const double second = norm(sub(e, Vec3{0, up, 0}));
+            const Vec3 x = unit(sub(out, Vec3{in[0] * dot(out, in), in[1] * dot(out, in), in[2] * dot(out, in)}));
+            const Vec3 vertex = line[i].from;
+            RoutePiece piece;
+            piece.kind = PipingKind::Elbow;
+            piece.choice = completeChoice(PipingKind::Elbow, elbow);
+            piece.name = pipingDesignation(PipingKind::Elbow, elbow);
+            piece.placement = placed(add(vertex, in, -up), x, in);
+            piece.run = static_cast<int>(r);
+            plan.pieces.push_back(piece);
+            line[i - 1].tail = {up, true};
+            line[i].head = {second, true};
+        }
+        // The ends: a flange or a cap, or left open.
+        const auto finishEnd = [&](const std::string& kind, bool atStart) {
+            Straight& st = atStart ? line.front() : line.back();
+            const Vec3 point = atStart ? st.from : st.to;
+            const Vec3 inward = atStart ? st.direction : Vec3{-st.direction[0], -st.direction[1], -st.direction[2]};
+            Stop& stop = atStart ? st.head : st.tail;
+            if (kind == "flange") {
+                const auto ports = portsOf(PipingKind::Flange, s->flange);
+                std::string error;
+                if (ports.size() < 2 || !pipingPart(PipingKind::Flange, s->flange, &error)) {
+                    plan.problems.push_back(label + ": no flange " + s->size + " " + spec["flangeRating"]);
+                    return;
+                }
+                RoutePiece piece;
+                piece.kind = PipingKind::Flange;
+                piece.choice = completeChoice(PipingKind::Flange, s->flange);
+                piece.name = pipingDesignation(PipingKind::Flange, s->flange);
+                piece.placement = placed(point, squareTo(inward), inward);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+                stop = {ports[1].point[1], true};
+            } else if (kind == "cap") {
+                RoutePiece piece;
+                piece.kind = PipingKind::Cap;
+                piece.choice = completeChoice(PipingKind::Cap, s->cap);
+                piece.name = pipingDesignation(PipingKind::Cap, s->cap);
+                const Vec3 outward{-inward[0], -inward[1], -inward[2]};
+                piece.placement = placed(point, squareTo(outward), outward);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+                stop = {0.0, true};
+            }
+        };
+        finishEnd(run.start, true);
+        finishEnd(run.finish, false);
+    }
+
+    // Branches: a run that starts on a straight of an earlier one takes a tee there.
+    for (std::size_t r = 1; r < route.runs.size(); ++r) {
+        if (straights[r].empty() || runSize[r] == nullptr) continue;
+        const Vec3 start = straights[r].front().from;
+        const Vec3 branch = straights[r].front().direction;
+        for (std::size_t j = 0; j < r; ++j) {
+            if (runSize[j] == nullptr) continue;
+            for (Straight& st : straights[j]) {
+                const double along = dot(sub(start, st.from), st.direction);
+                const Vec3 foot = add(st.from, st.direction, along);
+                if (along <= 1.0 || along >= st.length - 1.0 || norm(sub(start, foot)) > 1.0) continue;
+                const std::string label = "run " + std::to_string(r + 1);
+                if (std::fabs(dot(branch, st.direction)) > std::sin(0.5 * kPi / 180.0)) {
+                    plan.problems.push_back(label + ": a tee's branch is square to its run");
+                    goto next;
+                }
+                {
+                    const Sized* main = runSize[j];
+                    const Sized* side = runSize[r];
+                    PipingChoice tee = {{"standard", spec["standard"]}, {"size", main->size}, {"branch", side->size},
+                                        {"wall", main->wallName}, {"ends", spec["ends"]}};
+                    const auto cm = reducingTee(main->pipe.nps, side->pipe.nps);
+                    if (!cm) {
+                        plan.problems.push_back(label + ": no tee " + main->size + " / " + side->size);
+                        goto next;
+                    }
+                    RoutePiece piece;
+                    piece.kind = PipingKind::Tee;
+                    piece.choice = completeChoice(PipingKind::Tee, tee);
+                    piece.name = pipingDesignation(PipingKind::Tee, tee);
+                    piece.placement = placed(foot, branch, st.direction);
+                    piece.run = static_cast<int>(j);
+                    plan.pieces.push_back(piece);
+                    st.tees.push_back({along, (*cm)[0]});
+                    straights[r].front().head = {(*cm)[1], true};
+                }
+                goto next;
+            }
+        }
+    next:;
+    }
+
+    // The pipes: between whatever stands on each straight.
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        const Sized* s = runSize[r];
+        if (s == nullptr) continue;
+        for (std::size_t i = 0; i < straights[r].size(); ++i) {
+            const Straight& st = straights[r][i];
+            // What is taken, in order: the head, the tees, the tail.
+            std::vector<std::pair<double, double>> taken;  // [from, to] along the straight
+            std::vector<bool> pieces;
+            taken.push_back({0.0, st.head.reach});
+            pieces.push_back(st.head.piece);
+            std::vector<Straight::Tee> tees = st.tees;
+            std::sort(tees.begin(), tees.end(), [](const auto& a, const auto& b) { return a.at < b.at; });
+            for (const auto& tee : tees) {
+                taken.push_back({tee.at - tee.reach, tee.at + tee.reach});
+                pieces.push_back(true);
+            }
+            taken.push_back({st.length - st.tail.reach, st.length});
+            pieces.push_back(st.tail.piece);
+            for (std::size_t k = 0; k + 1 < taken.size(); ++k) {
+                const double from = taken[k].second, to = taken[k + 1].first;
+                const std::string label = "run " + std::to_string(r + 1) + ", straight " + std::to_string(i + 1);
+                if (to < from - 0.5) {
+                    plan.problems.push_back(label + " is " + number(from - to) + " mm too short for its fittings");
+                    continue;
+                }
+                const Vec3 a = add(st.from, st.direction, from), b = add(st.from, st.direction, to);
+                if (to - from < 0.5) {
+                    // Two fittings welded straight together.
+                    if (pieces[k] && pieces[k + 1]) addWeld(a, st.direction, s->pipe.outside, static_cast<int>(r));
+                    continue;
+                }
+                const double length = std::round((to - from) * 10.0) / 10.0;
+                PipingChoice pipe = s->pipeChoice;
+                const bool slipOnBefore = k == 0 && i == 0 && route.runs[r].start == "flange" &&
+                                          (spec["flangeType"] == "01" || spec["flangeType"] == "so");
+                const bool slipOnAfter = k + 2 == taken.size() && i + 1 == straights[r].size() && route.runs[r].finish == "flange" &&
+                                         (spec["flangeType"] == "01" || spec["flangeType"] == "so");
+                pipe["end1"] = pieces[k] && !slipOnBefore ? spec["ends"] : "plain";
+                pipe["end2"] = pieces[k + 1] && !slipOnAfter ? spec["ends"] : "plain";
+                pipe["length"] = number(length);
+                RoutePiece piece;
+                piece.kind = PipingKind::Pipe;
+                piece.choice = completeChoice(PipingKind::Pipe, pipe);
+                piece.name = pipingDesignation(PipingKind::Pipe, pipe);
+                piece.placement = placed(a, squareTo(st.direction), st.direction);
+                piece.length = length;
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+                plan.pipeLength += length;
+                if (pieces[k]) addWeld(a, st.direction, s->pipe.outside, static_cast<int>(r));
+                if (pieces[k + 1]) addWeld(b, st.direction, s->pipe.outside, static_cast<int>(r));
+            }
+        }
+    }
+    return plan;
+}
+
+std::vector<RouteBillLine> routeBill(const RoutePlan& plan) {
+    std::vector<RouteBillLine> lines;
+    for (const RoutePiece& piece : plan.pieces) {
+        std::string name = piece.name;
+        if (piece.kind == PipingKind::Pipe) {
+            name = name.substr(0, name.rfind(" - "));  // without its length
+        }
+        auto line = std::find_if(lines.begin(), lines.end(), [&](const RouteBillLine& l) { return l.name == name; });
+        if (line == lines.end()) {
+            lines.push_back({name, 0, 0.0});
+            line = lines.end() - 1;
+        }
+        ++line->count;
+        line->length += piece.length;
+    }
+    return lines;
+}
+
+std::vector<RouteCut> routeCuts(const RoutePlan& plan) {
+    std::vector<RouteCut> cuts;
+    for (const RoutePiece& piece : plan.pieces) {
+        if (piece.kind != PipingKind::Pipe) continue;
+        const std::string pipe = piece.name.substr(0, piece.name.rfind(" - "));
+        auto cut = std::find_if(cuts.begin(), cuts.end(), [&](const RouteCut& c) {
+            return c.pipe == pipe && std::fabs(c.length - piece.length) < 0.05;
+        });
+        if (cut == cuts.end()) {
+            cuts.push_back({pipe, piece.length, 0});
+            cut = cuts.end() - 1;
+        }
+        ++cut->count;
+    }
+    std::sort(cuts.begin(), cuts.end(), [](const RouteCut& a, const RouteCut& b) {
+        return a.pipe != b.pipe ? a.pipe < b.pipe : a.length > b.length;
+    });
+    return cuts;
+}
+
+// name=...; spec lines "key=value"; each run: "run size start finish" and its points "x y z".
+std::string routeText(const PipeRoute& route) {
+    std::ostringstream out;
+    out << "route " << route.name << "\n";
+    for (const auto& [key, value] : route.spec) out << "spec " << key << "=" << value << "\n";
+    for (const PipeRun& run : route.runs) {
+        out << "run " << (run.size.empty() ? "-" : run.size) << ";" << run.start << ";" << run.finish << "\n";
+        for (const auto& p : run.points) out << "point " << number(p[0]) << " " << number(p[1]) << " " << number(p[2]) << "\n";
+    }
+    return out.str();
+}
+
+std::optional<PipeRoute> routeFromText(const std::string& text) {
+    PipeRoute route;
+    std::istringstream in(text);
+    bool named = false;
+    for (std::string line; std::getline(in, line);) {
+        if (line.rfind("route ", 0) == 0) {
+            route.name = line.substr(6);
+            named = true;
+        } else if (line.rfind("spec ", 0) == 0) {
+            const std::size_t eq = line.find('=');
+            if (eq == std::string::npos) return std::nullopt;
+            route.spec[line.substr(5, eq - 5)] = line.substr(eq + 1);
+        } else if (line.rfind("run ", 0) == 0) {
+            PipeRun run;
+            std::istringstream parts(line.substr(4));
+            std::string size, start, finish;
+            std::getline(parts, size, ';');
+            std::getline(parts, start, ';');
+            std::getline(parts, finish, ';');
+            run.size = size == "-" ? std::string() : size;
+            run.start = start.empty() ? "open" : start;
+            run.finish = finish.empty() ? "open" : finish;
+            route.runs.push_back(run);
+        } else if (line.rfind("point ", 0) == 0) {
+            if (route.runs.empty()) return std::nullopt;
+            std::istringstream parts(line.substr(6));
+            std::array<double, 3> p{};
+            if (!(parts >> p[0] >> p[1] >> p[2])) return std::nullopt;
+            route.runs.back().points.push_back(p);
+        } else if (!line.empty()) {
+            return std::nullopt;
+        }
+    }
+    if (!named) return std::nullopt;
+    return route;
+}
+
+}  // namespace ctrl3d::core::piping

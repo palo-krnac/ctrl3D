@@ -1186,6 +1186,13 @@ std::vector<PipingField> fittingFields(PipingKind kind, const PipingChoice& chos
     const ButtWeldSizes* row = buttWeldSizes(chosenSize.nps);
     if (kind == PipingKind::Elbow) {
         PipingField angle = choiceField("angle", "Angle", angleOptions());
+        // Any other angle up to 180° is cut from an elbow (as a route needs it).
+        if (const auto given = chosen.find("angle"); given != chosen.end()) {
+            const double a = std::atof(given->second.c_str());
+            if (a > 0.0 && a <= 180.0 && std::find(angle.options.begin(), angle.options.end(), given->second) == angle.options.end()) {
+                angle.options.push_back(given->second);
+            }
+        }
         pick(angle, chosen, "90");
         fields.push_back(angle);
         PipingField radius = choiceField("radius", "Radius");

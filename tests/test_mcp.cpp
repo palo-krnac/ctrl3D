@@ -3892,3 +3892,33 @@ TEST_CASE("flanges, gaskets and stud bolts are made as bodies") {
     const json studs = call(server, "piping_part", {{"kind", "studs"}});
     CHECK(studs["model"]["errors"].empty());
 }
+
+TEST_CASE("a pipe route is laid in an assembly, kept, listed and taken out") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_route_test";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const json fields = call(server, "route_fields", {{"choice", {{"size", "NPS 4"}, {"standard", "asme-b16.9"}}}});
+    CHECK(fields["fields"].size() >= 8);
+    const json runs = json::array({{{"points", {{0, 0, 0}, {1500, 0, 0}, {1500, 0, 1200}}}, {"start", "flange"}, {"end", "cap"}}});
+    const json planned = call(server, "pipe_route", {{"runs", runs}, {"plan_only", true}});
+    CHECK(planned["problems"].empty());
+    CHECK(call(server, "get_model", {})["components"] == 0);
+    const json laid = call(server, "pipe_route", {{"name", "Steam"}, {"runs", runs}, {"folder", folder.string()}});
+    CHECK(laid["pieces"].size() == 5);  // flange, pipe, elbow, pipe, cap
+    CHECK(laid["weldCount"] == 4);
+    CHECK(laid["partsSaved"] == 5);
+    const json routes = call(server, "pipe_routes", {});
+    REQUIRE(routes["routes"].size() == 1);
+    CHECK(routes["routes"][0]["name"] == "Steam");
+    CHECK(routes["routes"][0]["runs"][0]["end"] == "cap");
+    // Laid again it replaces itself.
+    call(server, "pipe_route", {{"name", "Steam"}, {"runs", runs}, {"folder", folder.string()}, {"spec", {{"size", "DN80"}}}});
+    CHECK(call(server, "get_document", {})["components"].size() == 5);
+    call(server, "remove_route", {{"name", "Steam"}});
+    CHECK(call(server, "get_document", {})["components"].empty());
+    CHECK(call(server, "pipe_routes", {})["routes"].empty());
+    call(server, "undo", {});
+    CHECK(call(server, "get_document", {})["components"].size() == 5);
+    std::filesystem::remove_all(folder);
+}

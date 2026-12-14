@@ -582,6 +582,11 @@ QWidget* MainWindow::buildRibbon() {
     assemblyAction("angle", "angle", tr("Angle"),
                    tr("Mate: a given angle between the normals of two faces or between two axes"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Angle); });
+    assembly->addSeparator();
+    assemblyAction("pipe-route", "route", tr("Pipe Route"),
+                   tr("Lay pipes along a route of points: pipes cut to length, elbows at the bends, tees for "
+                      "branches, flanges or caps at the ends; with its parts list and cut list"),
+                   [this] { pipeRoute(); });
     QToolBar* assemblyBar = assembly;
     assembly = addRibbonTab(tr("Motion"));
     m_motionTab = m_ribbon->count() - 1;
