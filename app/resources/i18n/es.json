@@ -1783,5 +1783,10 @@
  "Type E - spigot": "Tipo E - macho",
  "Type F - recess": "Tipo F - hembra",
  "Type G - O-ring spigot": "Tipo G - macho para junta tórica",
- "Type H - O-ring groove": "Tipo H - ranura para junta tórica"
+ "Type H - O-ring groove": "Tipo H - ranura para junta tórica",
+ "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Un punto que no está en línea recta a lo largo de un eje desde el último recibe las esquinas intermedias, de modo que los tubos van por X, luego Y, luego Z.",
+ "Along X, Y, Z": "Por los ejes X, Y, Z",
+ "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Oculta esta ventana y haz clic en los puntos del trazado en el modelo: esquinas, aristas redondas (su centro), aristas o caras. Intro o Esc la devuelve.",
+ "Pick in Model": "Elegir en el modelo",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Haz clic en los puntos del trazado: una esquina, una arista redonda (su centro), una arista o una cara. Intro o Esc para terminar."
 }
