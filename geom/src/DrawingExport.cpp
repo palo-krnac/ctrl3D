@@ -72,6 +72,41 @@ std::vector<double> dashesOf(const DrawingStyle& style, Pen pen) {
     return {};
 }
 
+// A colour as #rrggbb, or black.
+std::string hexColour(int colour) {
+    if (colour < 0) {
+        return "black";
+    }
+    char text[8];
+    std::snprintf(text, sizeof text, "#%06x", colour & 0xFFFFFF);
+    return text;
+}
+
+// The AutoCAD colour index nearest a colour (the first nine and the greys), for DXF R12.
+int aciOf(int colour) {
+    if (colour < 0) {
+        return 7;
+    }
+    struct Entry {
+        int index, r, g, b;
+    };
+    static constexpr Entry palette[] = {{1, 255, 0, 0},     {2, 255, 255, 0},   {3, 0, 255, 0},     {4, 0, 255, 255},
+                                        {5, 0, 0, 255},     {6, 255, 0, 255},   {7, 0, 0, 0},       {8, 128, 128, 128},
+                                        {9, 192, 192, 192}, {30, 255, 127, 0},  {130, 0, 127, 255}, {250, 51, 51, 51},
+                                        {94, 0, 127, 0},    {14, 127, 0, 0},    {174, 0, 0, 127},   {40, 255, 191, 0}};
+    const int r = (colour >> 16) & 0xFF, g = (colour >> 8) & 0xFF, b = colour & 0xFF;
+    int best = 7;
+    long nearest = 1L << 30;
+    for (const Entry& e : palette) {
+        const long d = (r - e.r) * (r - e.r) + (g - e.g) * (g - e.g) + (b - e.b) * (b - e.b);
+        if (d < nearest) {
+            nearest = d;
+            best = e.index;
+        }
+    }
+    return best;
+}
+
 std::string number(double value) {
     char text[32];
     std::snprintf(text, sizeof text, "%.4f", value);
@@ -276,8 +311,12 @@ std::string drawingSvg(const SheetPicture& picture) {
         << "<rect x=\"0\" y=\"0\" width=\"" << number(picture.width) << "\" height=\"" << number(H)
         << "\" fill=\"white\"/>\n"
         << "<g fill=\"none\" stroke=\"black\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n";
-    const auto stroke = [&](Pen pen) {
-        std::string attributes = " stroke-width=\"" + number(penWidth(style, pen)) + "\"";
+    const auto stroke = [&](const Item& item) {
+        const Pen pen = item.pen;
+        std::string attributes = " stroke-width=\"" + number(item.width > 0.0 ? item.width : penWidth(style, pen)) + "\"";
+        if (item.colour >= 0) {
+            attributes += " stroke=\"" + hexColour(item.colour) + "\"";
+        }
         const auto dashes = dashesOf(style, pen);
         if (!dashes.empty()) {
             attributes += " stroke-linecap=\"butt\" stroke-dasharray=\"";
@@ -290,23 +329,26 @@ std::string drawingSvg(const SheetPicture& picture) {
     };
     const auto point = [&](const std::array<double, 2>& p) { return number(p[0]) + "," + number(H - p[1]); };
     for (const Item& item : picture.items) {
+        if (!item.printed) {
+            continue;
+        }
         switch (item.kind) {
             case Item::Kind::Line:
                 out << "<line x1=\"" << number(item.points[0][0]) << "\" y1=\"" << number(H - item.points[0][1])
                     << "\" x2=\"" << number(item.points[1][0]) << "\" y2=\"" << number(H - item.points[1][1]) << "\""
-                    << stroke(item.pen) << "/>\n";
+                    << stroke(item) << "/>\n";
                 break;
             case Item::Kind::Polyline: {
                 out << "<polyline points=\"";
                 for (std::size_t i = 0; i < item.points.size(); ++i) {
                     out << (i > 0 ? " " : "") << point(item.points[i]);
                 }
-                out << "\"" << stroke(item.pen) << (item.filled ? " fill=\"black\"" : "") << "/>\n";
+                out << "\"" << stroke(item) << (item.filled ? " fill=\"" + hexColour(item.colour) + "\"" : std::string()) << "/>\n";
                 break;
             }
             case Item::Kind::Circle:
                 out << "<circle cx=\"" << number(item.centre[0]) << "\" cy=\"" << number(H - item.centre[1])
-                    << "\" r=\"" << number(item.radius) << "\"" << stroke(item.pen) << "/>\n";
+                    << "\" r=\"" << number(item.radius) << "\"" << stroke(item) << "/>\n";
                 break;
             case Item::Kind::Arc: {
                 // Counter-clockwise on the paper is clockwise once y points down.
@@ -316,7 +358,7 @@ std::string drawingSvg(const SheetPicture& picture) {
                                               item.centre[1] + item.radius * std::sin(item.to)};
                 const bool large = item.to - item.from > kPi;
                 out << "<path d=\"M " << point(a) << " A " << number(item.radius) << ' ' << number(item.radius) << " 0 "
-                    << (large ? 1 : 0) << " 0 " << point(b) << "\"" << stroke(item.pen) << "/>\n";
+                    << (large ? 1 : 0) << " 0 " << point(b) << "\"" << stroke(item) << "/>\n";
                 break;
             }
             case Item::Kind::Text: {
@@ -468,10 +510,16 @@ std::string drawingDxf(const SheetPicture& picture) {
         return pen == Pen::Hidden ? "HIDDEN" : pen == Pen::Centre ? "CENTER" : pen == Pen::Phantom ? "PHANTOM" : nullptr;
     };
     for (const Item& item : picture.items) {
+        if (!item.printed) {
+            continue;
+        }
         const char* type = typeOf(item.pen);
         const auto common = [&](const char* entity) {
             group(0, entity);
             group(8, item.layer);
+            if (item.colour >= 0) {
+                group(62, aciOf(item.colour));
+            }
             if (type != nullptr && item.layer != "HIDDEN" && item.layer != "CENTER") {
                 group(6, type);
             }
@@ -582,14 +630,30 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
         // Millimetres from here on.
         out << number(toPoints) << " 0 0 " << number(toPoints) << " 0 0 cm\n1 J 1 j 0 G 0 g\n";
         Pen current = Pen::Text;
+        int colour = -2;
+        double width = -1.0;
         bool first = true;
-        const auto use = [&](Pen pen) {
-            if (!first && pen == current) {
+        const auto paint = [&](int wanted) {
+            if (wanted == colour) {
+                return;
+            }
+            colour = wanted;
+            const double r = wanted < 0 ? 0.0 : ((wanted >> 16) & 0xFF) / 255.0, g = wanted < 0 ? 0.0 : ((wanted >> 8) & 0xFF) / 255.0,
+                         b = wanted < 0 ? 0.0 : (wanted & 0xFF) / 255.0;
+            out << number(r) << ' ' << number(g) << ' ' << number(b) << " RG " << number(r) << ' ' << number(g) << ' ' << number(b)
+                << " rg\n";
+        };
+        const auto use = [&](const Item& item) {
+            const Pen pen = item.pen;
+            paint(item.colour);
+            const double wanted = item.width > 0.0 ? item.width : penWidth(style, pen);
+            if (!first && pen == current && wanted == width) {
                 return;
             }
             first = false;
             current = pen;
-            out << number(penWidth(style, pen)) << " w\n";
+            width = wanted;
+            out << number(wanted) << " w\n";
             const auto dashes = dashesOf(style, pen);
             out << '[';
             for (std::size_t i = 0; i < dashes.size(); ++i) {
@@ -604,7 +668,7 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
             out << "S\n";
         };
         for (const Item& item : picture.items) {
-            if (item.kind == Item::Kind::Text) {
+            if (item.kind == Item::Kind::Text || !item.printed) {
                 continue;
             }
             if (item.kind == Item::Kind::Image) {
@@ -618,7 +682,7 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
                 }
                 continue;
             }
-            use(item.pen);
+            use(item);
             switch (item.kind) {
                 case Item::Kind::Line:
                 case Item::Kind::Polyline:
@@ -657,9 +721,10 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
         }
         // Lettering: the font size is the height over the cap height of Helvetica (0.718).
         for (const Item& item : picture.items) {
-            if (item.kind != Item::Kind::Text || item.text.empty()) {
+            if (item.kind != Item::Kind::Text || item.text.empty() || !item.printed) {
                 continue;
             }
+            paint(item.colour);
             const double size = item.height / 0.718;
             const double width = helveticaWidth(item.text) * size;
             double dx = item.align == 1 ? -width / 2.0 : item.align == 2 ? -width : 0.0;

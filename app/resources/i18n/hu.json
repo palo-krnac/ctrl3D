@@ -1595,5 +1595,22 @@
  "Template saved: %1": "Sablon mentve: %1",
  "Template:": "Sablon:",
  "The drawing template could not be read; the settings are used instead.": "A rajzsablon nem olvasható; a beállítások érvényesek.",
- "The open drawing's sheets, title block and settings as a template for new drawings": "A megnyitott rajz lapjai, szövegmezője és beállításai sablonként új rajzokhoz"
+ "The open drawing's sheets, title block and settings as a template for new drawings": "A megnyitott rajz lapjai, szövegmezője és beállításai sablonként új rajzokhoz",
+ "Black": "Fekete",
+ "By Layer": "Fólia szerint",
+ "By its kind": "Típus szerint",
+ "By layer": "Fólia szerint",
+ "Colour": "Szín",
+ "Double-click a colour to change it.": "Kattintson duplán egy színre a módosításhoz.",
+ "LAYER%1": "FÓLIA%1",
+ "Layer": "Fólia",
+ "Layer:": "Fólia:",
+ "Layers": "Fóliák",
+ "Layers...": "Fóliák...",
+ "Line width": "Vonalvastagság",
+ "Line width:": "Vonalvastagság:",
+ "New Layer": "Új fólia",
+ "Printed": "Nyomtatva",
+ "The drawing's layers: colour, line width, shown, printed; layers of your own": "A rajz fóliái: szín, vonalvastagság, látható, nyomtatott; saját fóliák",
+ "The program's own layers and layers of your own (put annotations on them in their panel). A layer not printed shows on the screen only.": "A program fóliái és saját fóliák (a megjegyzéseket a paneljükön teheti rájuk). A nem nyomtatott fólia csak a képernyőn látszik."
 }

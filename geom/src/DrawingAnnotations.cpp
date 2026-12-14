@@ -273,10 +273,15 @@ private:
         if (m_pen && item.pen != Pen::Text && !item.filled) {
             item.pen = *m_pen;
         }
-        item.layer = m_annotation.kind == core::AnnotationKind::CentreLine ? "CENTER"
+        item.layer = !m_annotation.layer.empty()                           ? m_annotation.layer
+                     : m_annotation.kind == core::AnnotationKind::CentreLine ? "CENTER"
                      : m_annotation.kind == core::AnnotationKind::WeldBead ? "WELDS"
                      : m_annotation.kind == core::AnnotationKind::Sketch   ? "SKETCH"
                                                                            : "DIMENSIONS";
+        item.colour = m_annotation.colour;
+        if (m_annotation.lineWidth > 0.0 && item.pen != Pen::Text) {
+            item.width = m_annotation.lineWidth;
+        }
         item.view = m_annotation.view;
         item.annotation = m_annotation.id;
         m_picture.items.push_back(std::move(item));

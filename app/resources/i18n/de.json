@@ -1595,5 +1595,22 @@
  "Template saved: %1": "Vorlage gespeichert: %1",
  "Template:": "Vorlage:",
  "The drawing template could not be read; the settings are used instead.": "Die Zeichnungsvorlage konnte nicht gelesen werden; die Einstellungen werden verwendet.",
- "The open drawing's sheets, title block and settings as a template for new drawings": "Blätter, Schriftfeld und Einstellungen der offenen Zeichnung als Vorlage für neue Zeichnungen"
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Blätter, Schriftfeld und Einstellungen der offenen Zeichnung als Vorlage für neue Zeichnungen",
+ "Black": "Schwarz",
+ "By Layer": "Nach Layer",
+ "By its kind": "Nach Art",
+ "By layer": "Nach Layer",
+ "Colour": "Farbe",
+ "Double-click a colour to change it.": "Doppelklick auf eine Farbe ändert sie.",
+ "LAYER%1": "LAYER%1",
+ "Layer": "Layer",
+ "Layer:": "Layer:",
+ "Layers": "Layer",
+ "Layers...": "Layer...",
+ "Line width": "Linienbreite",
+ "Line width:": "Linienbreite:",
+ "New Layer": "Neuer Layer",
+ "Printed": "Gedruckt",
+ "The drawing's layers: colour, line width, shown, printed; layers of your own": "Layer der Zeichnung: Farbe, Linienbreite, sichtbar, gedruckt; eigene Layer",
+ "The program's own layers and layers of your own (put annotations on them in their panel). A layer not printed shows on the screen only.": "Die Layer des Programms und eigene Layer (Beschriftungen in ihrem Fenster darauf legen). Ein nicht gedruckter Layer erscheint nur am Bildschirm."
 }

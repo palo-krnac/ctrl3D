@@ -2686,6 +2686,53 @@ TEST_CASE("balloons go on every part of an assembly's view at once") {
           std::string::npos);
 }
 
+TEST_CASE("layers colour, widen, hide and keep from print what is on them") {
+    Server server;
+    call(server, "new_drawing", {});
+    call(server, "add_drawing_shape", {{"shape", "line"}, {"points", {{30.0, 30.0}, {120.0, 30.0}}}});
+    call(server, "add_drawing_shape", {{"shape", "circle"}, {"centre", {200.0, 50.0}}, {"radius", 10.0}, {"layer", "AUX"}});
+    call(server, "add_drawing_shape", {{"shape", "line"}, {"points", {{30.0, 60.0}, {120.0, 60.0}}}, {"colour", "#00aa00"}, {"line_width", 1.0}});
+    call(server, "set_layer", {{"name", "SKETCH"}, {"colour", "#cc0000"}, {"width", 0.5}});
+    const json layered = call(server, "set_layer", {{"name", "AUX"}, {"printed", false}});
+    REQUIRE(layered["layers"].size() == 2);
+    CHECK(layered["layers"][0]["colour"] == "#cc0000");
+    CHECK(rpc(server, "tools/call", {{"name", "set_layer"}, {"arguments", {{"name", "X"}, {"colour", "red"}}}}).contains("error"));
+    const std::string svg = tempFile("ctrl3d_layers.svg");
+    call(server, "export_drawing", {{"path", svg}});
+    std::string text;
+    {
+        std::ifstream in(svg);
+        text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    CHECK(text.find("stroke=\"#cc0000\"") != std::string::npos);    // the layer's colour
+    CHECK(text.find("stroke-width=\"0.5\"") != std::string::npos);   // and width
+    CHECK(text.find("stroke=\"#00aa00\"") != std::string::npos);    // its own over the layer's
+    CHECK(text.find("stroke-width=\"1\"") != std::string::npos);
+    CHECK(text.find("<circle cx=\"200\"") == std::string::npos);     // not printed
+    // Hidden: gone from the sheet too.
+    const std::size_t before = layered["sheets"][0]["lines"].get<std::size_t>();
+    (void)before;
+    call(server, "set_layer", {{"name", "SKETCH"}, {"shown", false}});
+    call(server, "export_drawing", {{"path", svg}});
+    {
+        std::ifstream in(svg);
+        text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    CHECK(text.find("#cc0000") == std::string::npos);
+    const std::string drawing = tempFile("ctrl3d_layers.ctrl3ddrw");
+    call(server, "save_document", {{"path", drawing}});
+    call(server, "open_document", {{"path", drawing}});
+    const json again = call(server, "get_drawing", {});
+    CHECK(again["layers"].size() == 2);
+    bool own = false;
+    for (const json& a : again["sheets"][0]["annotations"]) {
+        own = own || (a.contains("colour") && a["colour"] == "#00aa00" && a["lineWidth"].get<double>() == Catch::Approx(1.0));
+    }
+    CHECK(own);
+    std::filesystem::remove(svg);
+    std::filesystem::remove(drawing);
+}
+
 TEST_CASE("drawing templates are saved from a drawing and new drawings start from them") {
     Server server;
     call(server, "new_drawing", {{"format", "A2"}, {"title_block", {{"company", "inovaea"}, {"title", "Old"}}}});
