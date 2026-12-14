@@ -1361,3 +1361,118 @@ TEST_CASE("the P&ID of routes") {
     for (std::size_t i = 0; i < many.size(); ++i) many[i].name = "L-" + std::to_string(i);
     CHECK(routesPid(many, "Many").drawing().sheets.size() > 2);
 }
+
+TEST_CASE("a pipe rack of portal frames") {
+    PipeRack rack;
+    rack.name = "PR-1";
+    rack.spec = {{"width", "3000"}, {"height", "5000"}, {"bay", "6000"}};
+    rack.start = {0, 0, 0};
+    rack.end = {15000, 0, 0};  // three bays of 5 m
+    const RoutePlan plan = planRack(rack);
+    REQUIRE(plan.problems.empty());
+    const auto count = [&](const std::string& start) {
+        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) { return p.name.rfind(start, 0) == 0; });
+    };
+    CHECK(count("Base plate") == 8);       // four frames, two columns each
+    CHECK(count("HEA 200 - 4980") == 8);   // the columns over their 20 mm plates
+    CHECK(count("HEA 160 - 2810") == 4);   // a cross beam per frame, between the columns' flanges (HEA 200: 190 deep)
+    CHECK(count("HEA 160 - 4800") == 6);   // longitudinal beams at the top, both sides of three bays
+    CHECK(count("L 60 x 6") == 8);         // X bracing in the two end bays, both sides
+    // A column stands upright on its plate; a cross beam's top is at the rack's height.
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.name.rfind("HEA 200", 0) == 0) {
+            const auto foot = p.placement.apply({0, 0, 0}), head = p.placement.apply({0, 4980, 0});
+            CHECK(foot[1] == Catch::Approx(20.0));
+            CHECK(head[1] == Catch::Approx(5000.0));
+        }
+        if (p.name.rfind("HEA 160 - 2810", 0) == 0) {
+            CHECK(p.placement.apply({0, 0, 76.0})[1] == Catch::Approx(5000.0).margin(0.01));  // HEA 160 is 152 deep
+        }
+    }
+    // Its parts are made, and it keeps as text.
+    std::string error;
+    CHECK(pipingPart(PipingKind::RackMember, plan.pieces[1].choice, &error).has_value());
+    const auto again = rackFromText(rackText(rack));
+    REQUIRE(again);
+    CHECK(again->name == "PR-1");
+    CHECK(again->end[0] == 15000.0);
+    CHECK(again->spec.at("width") == "3000");
+    // Two levels: twice the cross beams.
+    rack.spec["levels"] = "2";
+    const RoutePlan two = planRack(rack);
+    CHECK(std::count_if(two.pieces.begin(), two.pieces.end(), [](const RoutePiece& p) { return p.name.rfind("HEA 160 - 2810", 0) == 0; }) == 8);
+    // Too short.
+    rack.end = {50, 0, 0};
+    CHECK_FALSE(planRack(rack).problems.empty());
+}
+
+TEST_CASE("a pipe rack under routes") {
+    PipeRoute a;
+    a.name = "L-1";
+    a.spec = {{"size", "DN150"}};
+    PipeRun run;
+    run.points = {{0, 4000, 0}, {12000, 4000, 0}};
+    a.runs = {run};
+    PipeRoute b = a;
+    b.name = "L-2";
+    b.spec = {{"size", "DN80"}};
+    b.runs[0].points = {{1000, 4000, 600}, {9000, 4000, 600}};
+    std::string why;
+    const auto rack = rackUnder({a, b}, {}, 0.0, &why);
+    REQUIRE(rack);
+    CHECK(rack->start[0] == Catch::Approx(-500.0));
+    CHECK(rack->end[0] == Catch::Approx(12500.0));
+    // Its top a shoe (100) under the DN150's bottom (168.3 / 2).
+    CHECK(std::atof(rack->spec.at("height").c_str()) == Catch::Approx(4000.0 - 84.15 - 100.0).margin(1.0));
+    // Wide enough for both and the columns, centred between them.
+    const double width = std::atof(rack->spec.at("width").c_str());
+    CHECK(width >= 600.0 + 84.15 + 44.45 + 2 * 300.0);
+    CHECK(rack->start[2] == Catch::Approx((-84.15 + 600.0 + 44.45) / 2.0));
+    // Nothing level: no rack.
+    PipeRoute riser = a;
+    riser.runs[0].points = {{0, 0, 0}, {0, 4000, 0}};
+    CHECK_FALSE(rackUnder({riser}, {}, 0.0, &why));
+}
+
+TEST_CASE("a route's shoes stand on the rack beams it crosses") {
+    // A shoe's height is a choice (by the size unless set) and in its name.
+    std::string error;
+    const auto tall = pipingPart(PipingKind::Support, {{"type", "shoe"}, {"size", "DN100"}, {"height", "240"}}, &error);
+    REQUIRE(tall);
+    CHECK(tall->name().find("H240") != std::string::npos);
+    CHECK(pipingDesignation(PipingKind::Support, {{"type", "shoe"}, {"size", "DN100"}}).find("H100") != std::string::npos);
+
+    PipeRack rack;
+    rack.spec = {{"width", "2000"}, {"height", "3800"}, {"bay", "4000"}};
+    rack.start = {-1000, 0, 0};
+    rack.end = {11000, 0, 0};  // frames every 4 m from -1 m
+    const auto bearers = rackBearers(rack);
+    REQUIRE(bearers.size() == 4);
+    CHECK(bearers[0].a[1] == Catch::Approx(3800.0));
+
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "shoe"}};
+    PipeRun run;
+    run.points = {{0, 4000, 0}, {20000, 4000, 0}};
+    run.start = run.finish = "flange";
+    route.runs = {run};
+    route.bearers = bearers;
+    const RoutePlan plan = planRoute(route);
+    std::vector<double> rack3, standard;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind != PipingKind::Support) continue;
+        const double x = p.placement.apply({0, 0, 0})[0];
+        if (p.name.find("H143") != std::string::npos) rack3.push_back(x);  // 4000 - 57.15 - 3800
+        else standard.push_back(x);
+    }
+    std::sort(rack3.begin(), rack3.end());
+    REQUIRE(rack3.size() == 3);
+    CHECK(rack3[0] == Catch::Approx(3000.0));
+    CHECK(rack3[2] == Catch::Approx(11000.0));
+    // Past the rack's end (11 m) the pipe goes on 9 m: held by the span there.
+    REQUIRE_FALSE(standard.empty());
+    for (const double x : standard) CHECK(x > 11000.0);
+    // Beams farther apart than the span: a warning.
+    route.spec["supportSpan"] = "3000";
+    CHECK_FALSE(routeWarnings(route).empty());
+}

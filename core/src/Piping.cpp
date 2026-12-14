@@ -239,7 +239,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::Olet, "olet", "Branch outlet (olet)"},
         {PipingKind::Insulation, "insulation", "Pipe insulation"},
         {PipingKind::ExpansionJoint, "expansion_joint", "Expansion joint"},
-        {PipingKind::Instrument, "instrument", "Instrument"}};
+        {PipingKind::Instrument, "instrument", "Instrument"},
+        {PipingKind::RackMember, "rack_member", "Pipe rack member"}};
     return kinds;
 }
 
@@ -1236,6 +1237,10 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "slope") return value == "none" ? "None" : value + " %";
     if (field == "ventsDrains") return value == "add" ? "Add (thredolet and plug)" : "None";
     if (field == "temperature") return value == "none" ? "None (no expansion check)" : value + " °C";
+    if (field == "rackprofile") return value == "heb" ? "HEB" : value == "ipe" ? "IPE" : "HEA";
+    if (field == "racklongitudinal") return value == "all" ? "At every level" : value == "none" ? "None" : "At the top level";
+    if (field == "rackbracing") return value == "none" ? "None" : "X bracing in the end bays";
+    if (field == "rackbasePlates") return value == "no" ? "No" : "Yes";
     if (field == "designPressure") return value == "none" ? "None (no wall check)" : value + " bar";
     if (field == "designCode") return value == "asme-b31.3" ? "ASME B31.3 (process piping)" : "EN 13480-3 (industrial piping)";
     if (field == "corrosion") return value + " mm";
@@ -2509,6 +2514,15 @@ std::vector<PipingField> supportFields(const PipingChoice& chosen) {
     PipingField material = choiceField("material", "Material", {"steel", "galvanized", "stainless"});
     pick(material, chosen);
     fields.push_back(material);
+    if (type.value == "shoe" || type.value == "anchor" || type.value == "guide") {
+        // From the pipe's bottom to the steel it stands on; by the size unless set (a rack's beam lower).
+        const auto pipe = findPipeSize(standard.value, size.value);
+        const double d = pipe ? pipe->outside : 114.3;
+        PipingField height = numberField("height", "Height", 50.0, 1500.0, "mm");
+        pick(height, chosen, number(d <= 170.0 ? 100.0 : d <= 325.0 ? 150.0 : 200.0));
+        height.value = number(std::clamp(std::atof(height.value.c_str()), 50.0, 1500.0));
+        fields.push_back(height);
+    }
     return fields;
 }
 
@@ -2530,6 +2544,7 @@ std::optional<SupportMade> supportMade(const PipingChoice& chosen, std::string* 
     m.band = d <= 62.0 ? 30.0 : d <= 170.0 ? 40.0 : d <= 325.0 ? 50.0 : 60.0;
     m.bandThick = d <= 62.0 ? 4.0 : d <= 170.0 ? 6.0 : d <= 325.0 ? 8.0 : 10.0;
     m.height = d <= 170.0 ? 100.0 : d <= 325.0 ? 150.0 : 200.0;
+    if (const std::string h = valueOf(fields, "height"); !h.empty()) m.height = std::atof(h.c_str());
     m.length = d <= 170.0 ? 300.0 : d <= 325.0 ? 400.0 : 500.0;
     m.base = std::max(100.0, std::round(0.6 * d / 10.0) * 10.0);
     m.plate = d <= 170.0 ? 10.0 : d <= 325.0 ? 12.0 : 15.0;
@@ -3534,6 +3549,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Insulation) return insulationFields(chosen);
     if (kind == PipingKind::ExpansionJoint) return joinFields(chosen);
     if (kind == PipingKind::Instrument) return instrumentFields(chosen);
+    if (kind == PipingKind::RackMember) return rackMemberFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -3607,6 +3623,7 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
             return made ? socketName(*made) : std::string("Fitting");
         }
         case PipingKind::Instrument: return instrumentName(instrumentFields(chosen));
+        case PipingKind::RackMember: return rackMemberName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -3778,6 +3795,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Insulation) return makeInsulation(chosen, error);
     if (kind == PipingKind::ExpansionJoint) return makeExpansionJoint(chosen, error);
     if (kind == PipingKind::Instrument) return makeInstrument(chosen, error);
+    if (kind == PipingKind::RackMember) return makeRackMember(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -3815,7 +3833,8 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     }
     if (kind == PipingKind::Flange) return flangePorts(chosen);
     if (kind == PipingKind::Valve) return valvePorts(chosen);
-    if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation || kind == PipingKind::Instrument) return ports;
+    if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation || kind == PipingKind::Instrument ||
+        kind == PipingKind::RackMember) return ports;
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
     if (kind == PipingKind::Olet) return oletPorts(chosen);
     if (kind == PipingKind::ExpansionJoint) return jointPorts(chosen);

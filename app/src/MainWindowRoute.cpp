@@ -263,10 +263,16 @@ void MainWindow::pipeRoute() {
     outer->addWidget(buttons);
 
     // The route as the dialog stands.
+    // The racks' beams, for the supports to stand on (as laying it will).
+    std::vector<piping::RouteBearer> bearers;
+    for (const piping::PipeRack& rack : ctrl3d::io::racksOf(m_document)) {
+        for (const auto& bearer : piping::rackBearers(rack)) bearers.push_back(bearer);
+    }
     const auto current = [&]() {
         piping::PipeRoute route;
         route.name = nameBox->currentText().trimmed().toStdString();
         route.spec = spec;
+        route.bearers = bearers;
         for (const RunPane& pane : panes) {
             piping::PipeRun run;
             run.size = pane.size->currentData().toString().toStdString();

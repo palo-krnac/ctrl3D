@@ -36,6 +36,7 @@ enum class PipingKind {
     Insulation,       // the insulation round a pipe along a path (with its cladding)
     ExpansionJoint,   // an axial bellows expansion joint with weld ends
     Instrument,       // a dial thermometer in its thermowell or a pressure gauge with its valve, G 1/2
+    RackMember,       // a pipe rack's member: an HEA, HEB, IPE or angle cut to length, or a base plate
 };
 
 struct PipingKindEntry {
@@ -171,10 +172,17 @@ struct PipeRun {
 };
 // A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
 // standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).
+// A level beam's top a route's pipes can rest on (a pipe rack's cross beam), from end to end.
+struct RouteBearer {
+    std::array<double, 3> a{}, b{};
+};
 struct PipeRoute {
     std::string name = "Route1";
     PipingChoice spec;
     std::vector<PipeRun> runs;
+    // Not kept with it: the beams under it, filled in when it is laid. Its level straights' supports
+    // go where they cross one (shoes as high as the gap), the rest by the span as before.
+    std::vector<RouteBearer> bearers;
 };
 std::vector<PipingField> routeFields(const PipingChoice& chosen = {});
 
@@ -332,6 +340,35 @@ struct LineListRow {
     int welds = 0, problems = 0;
 };
 std::vector<LineListRow> lineList(const std::vector<PipeRoute>& routes);
+
+// --- Pipe racks -----------------------------------------------------------------------------------
+
+// A pipe rack: portal frames along the level line from 'start' to 'end' (their feet, on the
+// ground), as many bays as the most a bay may be ("bay") asks, each frame two columns "width"
+// apart and "height" high with one to three "levels" of cross beams ("levelSpacing" apart, the
+// highest's top at the height); longitudinal beams between the frames ("top", "all" levels or
+// "none"), X bracing of L 60 x 6 in the end bays, base plates under the columns. HEA, HEB or IPE.
+struct PipeRack {
+    std::string name = "Rack1";
+    PipingChoice spec;
+    std::array<double, 3> start{0, 0, 0}, end{6000, 0, 0};
+};
+std::vector<PipingField> rackFields(const PipingChoice& chosen = {});
+std::vector<PipingField> rackMemberFields(const PipingChoice& chosen);
+std::string rackMemberName(const PipingChoice& chosen);
+std::optional<Document> makeRackMember(const PipingChoice& chosen, std::string* error);
+// Its members as pieces (kind RackMember), as a route's plan holds them.
+RoutePlan planRack(const PipeRack& rack);
+// The tops of its cross beams, for the routes over it to rest on.
+std::vector<RouteBearer> rackBearers(const PipeRack& rack);
+std::string rackText(const PipeRack& rack);
+std::optional<PipeRack> rackFromText(const std::string& text);
+constexpr const char* kRackProperty = "Pipe rack ";
+// The rack that carries routes: along the way most of their level straights run (X or Z), 500 mm
+// past their ends, as wide as they lie with room for the columns, its top a shoe ("shoe" in
+// 'spec', 100 mm) under the lowest pipe, its feet at 'ground'. Nothing, with 'why', when the
+// routes have no level straights or lie less than a metre over the ground.
+std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const PipingChoice& spec, double ground, std::string* why = nullptr);
 
 Document routeIsometric(const PipeRoute& route, const std::string& title);
 // The P&ID of routes (ISO 10628-2 symbols, ISO 14617 / ISA-5.1 instrument bubbles), not to
