@@ -3420,7 +3420,9 @@ struct Server::Impl {
             "The P&ID of the open assembly's pipe routes (or those named in 'names'): each route a line schematic, not to "
             "scale, with ISO 10628-2 symbols - valves, instruments in ISO 14617 / ISA-5.1 bubbles tagged TI / PI / FE from "
             "101, reducers, expansion joints, vents and drains in their order along the pipe, the line labels "
-            "(size-line-class, -I insulated), flow arrows, a legend - and a sheet with the line list. Saved to 'path' "
+            "(size-line-class, -I insulated), flow arrows, the equipment the lines end at (a component, not a route's or a "
+            "rack's, whose box holds a run's open end: pump, vessel, heat exchanger, compressor, filter by its name; listed "
+            "in 'equipment'), a legend - and a sheet with the line list. Saved to 'path' "
             "(*.ctrl3ddrw); 'open' makes it the open document (to export it with export_drawing).",
             objectSchema({{"names", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                           {"path", {{"type", "string"}}},
@@ -3440,10 +3442,14 @@ struct Server::Impl {
                     routes = all;
                 }
                 if (routes.empty()) throw ToolError("The open document has no pipe routes");
-                Document drawing = core::piping::routesPid(routes, args.value("title", std::string("P&ID")));
+                // The equipment the lines end at, from the assembly's other components.
+                const auto equipment = geom::pidEquipment(document, assemblyBuilder.build(document), routes);
+                Document drawing = core::piping::routesPid(routes, args.value("title", std::string("P&ID")), equipment);
                 std::string error;
                 if (!io::save(drawing, args["path"].get<std::string>(), error)) throw ToolError("The drawing could not be saved: " + error);
-                json result = {{"path", args["path"]}, {"routes", routes.size()}, {"sheets", drawing.drawing().sheets.size()}};
+                json found = json::array();
+                for (const auto& e : equipment) found.push_back({{"name", e.name}, {"kind", e.kind}, {"route", e.route}, {"run", e.run}, {"atStart", e.atStart}});
+                json result = {{"path", args["path"]}, {"routes", routes.size()}, {"sheets", drawing.drawing().sheets.size()}, {"equipment", found}};
                 if (args.value("open", false)) {
                     document = std::move(drawing);
                     history.clear();

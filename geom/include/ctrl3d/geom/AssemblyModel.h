@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/Piping.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
 
@@ -113,5 +114,11 @@ private:
     std::map<std::string, Source> m_sources;
     std::string m_cacheFolder;
 };
+
+// The equipment the routes' lines end at, for their P&ID: for each run's open end (a branch's start
+// sits on its tee) the smallest component, not laid by a route or a rack, whose box (25 mm wider)
+// holds it; its kind from its name (piping::equipmentKind).
+std::vector<core::piping::PidEquipment> pidEquipment(const core::Document& assembly, const AssemblyResult& built,
+                                                     const std::vector<core::piping::PipeRoute>& routes);
 
 }  // namespace ctrl3d::geom

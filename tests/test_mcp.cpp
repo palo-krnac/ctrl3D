@@ -3978,3 +3978,35 @@ TEST_CASE("a pipe rack under routes carries their shoes, and they come off it wi
     call(server, "undo", {});
     CHECK(shoes("PR-1:") > 0);
 }
+
+TEST_CASE("the P&ID finds the pump and the tank the line runs between") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_pid_equipment";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const auto block = [&](const std::string& name, const std::string& file, double w, double h, double d) {
+        call(server, "new_document", {{"name", name}});
+        const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, 0, w, 0}, {w, 0, w, d}, {w, d, 0, d}, {0, d, 0, 0}}}});
+        call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", h}});
+        call(server, "save_document", {{"path", (folder / file).string()}});
+    };
+    block("Pump P-1", "pump.ctrl3d", 400, 300, 300);
+    block("Tank T-1", "tank.ctrl3d", 1000, 2000, 1000);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    call(server, "add_component", {{"path", (folder / "pump.ctrl3d").string()}, {"name", "Pump P-1"}, {"position", {-400, -150, 150}}});
+    call(server, "add_component", {{"path", (folder / "tank.ctrl3d").string()}, {"name", "Tank T-1"}, {"position", {5000, -1000, 500}}});
+    const json runs = json::array({{{"points", {{0, 0, 0}, {5000, 0, 0}}}, {"start", "flange"}, {"end", "flange"}}});
+    call(server, "pipe_route", {{"name", "L-101"}, {"runs", runs}, {"folder", folder.string()}});
+    const json pid = call(server, "route_pid", {{"path", (folder / "pid.ctrl3ddrw").string()}});
+    if (!call(server, "get_model", {})["exactKernel"].get<bool>()) return;  // no meshes to find them by
+    REQUIRE(pid["equipment"].size() == 2);
+    for (const auto& e : pid["equipment"]) {
+        if (e["atStart"].get<bool>()) {
+            CHECK(e["name"] == "Pump P-1");
+            CHECK(e["kind"] == "pump");
+        } else {
+            CHECK(e["name"] == "Tank T-1");
+            CHECK(e["kind"] == "vessel");
+        }
+    }
+}

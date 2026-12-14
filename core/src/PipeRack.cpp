@@ -338,21 +338,25 @@ RoutePlan planRack(const PipeRack& rack) {
             }
         }
     }
-    // X bracing of angles in the end bays, in the planes of the columns, the two diagonals beside each other.
+    // X bracing of angles in the end bays, in the planes of the columns, the two diagonals beside
+    // each other: a cross in every storey, from the ground to the lowest level and between levels.
     if (valueIn(fields, "bracing") == "ends") {
         std::vector<int> braced = {0};
         if (bays > 1) braced.push_back(bays - 1);
-        const double low = plate + 300.0, high = tops.back() - beam->h - 100.0;
-        for (const int b : braced) {
-            for (const double s : {-0.5, 0.5}) {
-                for (const int diagonal : {0, 1}) {
-                    const double from = b * bay + column->b / 2.0, to = (b + 1) * bay - column->b / 2.0;
-                    // In the plane of the columns, the two diagonals 35 mm either side of it.
-                    const Vec3 offset = add({0, 0, 0}, side, s * width + (diagonal ? 35.0 : -35.0));
-                    const Vec3 a = add(add(add(rack.start, along, diagonal ? from : to), up, low), offset);
-                    const Vec3 c = add(add(add(rack.start, along, diagonal ? to : from), up, high), offset);
-                    const Vec3 d = unit(sub(c, a));
-                    piece(member("angle", "60 x 6", norm(sub(c, a))), placed(a, side, d));
+        std::vector<std::pair<double, double>> storeys = {{plate + 300.0, tops.back() - beam->h - 100.0}};
+        for (std::size_t k = tops.size(); k-- > 1;) storeys.push_back({tops[k] + 100.0, tops[k - 1] - beam->h - 100.0});
+        for (const auto& [low, high] : storeys) {
+            if (high - low < 300.0) continue;
+            for (const int b : braced) {
+                for (const double s : {-0.5, 0.5}) {
+                    for (const int diagonal : {0, 1}) {
+                        const double from = b * bay + column->b / 2.0, to = (b + 1) * bay - column->b / 2.0;
+                        const Vec3 offset = add({0, 0, 0}, side, s * width + (diagonal ? 35.0 : -35.0));
+                        const Vec3 a = add(add(add(rack.start, along, diagonal ? from : to), up, low), offset);
+                        const Vec3 c = add(add(add(rack.start, along, diagonal ? to : from), up, high), offset);
+                        const Vec3 d = unit(sub(c, a));
+                        piece(member("angle", "60 x 6", norm(sub(c, a))), placed(a, side, d));
+                    }
                 }
             }
         }

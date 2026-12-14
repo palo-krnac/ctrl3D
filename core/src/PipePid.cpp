@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
@@ -185,9 +186,78 @@ void flowArrow(Picture& p, const Point2& at, const Point2& along) {
 
 std::string number(int n) { return std::to_string(n); }
 
+// A piece of equipment (ISO 10628-2) where a line ends at 'at', going on 'outward', its name under it.
+void equipmentSymbol(Picture& p, const PidEquipment& e, const Point2& at, const Point2& outward) {
+    const Point2 across = left(outward);
+    const double r = 6.0;
+    const Point2 c = plus(at, outward, r);
+    if (e.kind == "pump") {
+        // A circle, the delivery tangent out of its top, its feet under it.
+        p.circle(c, r, "PIPE", false, 0.5);
+        p.line({{c.x - r * 0.6, c.y + r * 0.8}, {c.x + r * 0.6, c.y + r * 0.8}}, "PIPE", 0.35);
+        p.line({{c.x - r * 0.8, c.y - r * 0.6}, {c.x - r, c.y - r - 1.5}, {c.x + r, c.y - r - 1.5}, {c.x + r * 0.8, c.y - r * 0.6}}, "PIPE", 0.35);
+    } else if (e.kind == "compressor") {
+        p.circle(c, r, "PIPE", false, 0.5);
+        p.line({plus(plus(c, outward, -r * 0.8), across, r * 0.55), plus(plus(c, outward, r * 0.8), across, r * 0.3)}, "PIPE", 0.35);
+        p.line({plus(plus(c, outward, -r * 0.8), across, -r * 0.55), plus(plus(c, outward, r * 0.8), across, -r * 0.3)}, "PIPE", 0.35);
+    } else if (e.kind == "exchanger") {
+        p.circle(c, r, "PIPE", false, 0.5);
+        std::vector<Point2> zig;
+        for (int i = 0; i <= 6; ++i) zig.push_back(plus(plus(c, outward, -r + i * r / 3.0), across, i % 2 ? 2.2 : -2.2));
+        p.line(zig, "PIPE", 0.35);
+    } else if (e.kind == "vessel") {
+        // Upright, with dished ends.
+        const double w = 6.0, h = 10.0;
+        std::vector<Point2> outline;
+        for (int i = 0; i <= 12; ++i) {
+            const double a = kPi * i / 12.0;
+            outline.push_back({c.x + w * std::cos(a), c.y + h + 3.0 * std::sin(a)});
+        }
+        for (int i = 0; i <= 12; ++i) {
+            const double a = kPi + kPi * i / 12.0;
+            outline.push_back({c.x + w * std::cos(a), c.y - h + 3.0 * std::sin(a)});
+        }
+        p.line(outline, "PIPE", 0.5, 1, true);
+    } else if (e.kind == "filter") {
+        p.line({{c.x - r, c.y - r * 0.7}, {c.x + r, c.y - r * 0.7}, {c.x + r, c.y + r * 0.7}, {c.x - r, c.y + r * 0.7}}, "PIPE", 0.5, 1, true);
+        p.line({{c.x - r, c.y - r * 0.7}, {c.x + r, c.y + r * 0.7}}, "PIPE", 0.25, 2);
+    } else {
+        p.line({{c.x - r, c.y - r * 0.7}, {c.x + r, c.y - r * 0.7}, {c.x + r, c.y + r * 0.7}, {c.x - r, c.y + r * 0.7}}, "PIPE", 0.5, 1, true);
+    }
+    const double under = e.kind == "vessel" ? 14.5 : r + 3.0;
+    p.text({c.x, c.y - under}, e.name, 2.2, 0.0, 1, 2, "TEXT");
+}
+
 }  // namespace
 
-Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title) {
+std::string equipmentKind(const std::string& name) {
+    std::string low;
+    for (const unsigned char ch : name) low += static_cast<char>(std::tolower(ch));
+    // The capitals with accents the program's languages use, lowered too (UTF-8).
+    static const std::pair<const char*, const char*> capitals[] = {
+        {"Č", "č"}, {"Š", "š"}, {"Ž", "ž"}, {"Ý", "ý"}, {"Á", "á"}, {"É", "é"}, {"Í", "í"}, {"Ó", "ó"}, {"Ú", "ú"},
+        {"Ň", "ň"}, {"Ť", "ť"}, {"Ď", "ď"}, {"Ľ", "ľ"}, {"Ř", "ř"}, {"Ő", "ő"}, {"Ű", "ű"}, {"Ä", "ä"}, {"Ö", "ö"},
+        {"Ü", "ü"}, {"Ł", "ł"}, {"Ś", "ś"}, {"Ź", "ź"}, {"Ż", "ż"}, {"Ô", "ô"}, {"Ů", "ů"}, {"Ě", "ě"}};
+    for (const auto& [upper, lower] : capitals) {
+        for (std::size_t at = low.find(upper); at != std::string::npos; at = low.find(upper, at)) low.replace(at, std::strlen(upper), lower);
+    }
+    const auto has = [&](std::initializer_list<const char*> words) {
+        for (const char* w : words) {
+            if (low.find(w) != std::string::npos) return true;
+        }
+        return false;
+    };
+    if (has({"compressor", "kompresor", "kompressor", "compresseur", "compresor", "compressore", "sprężarka", "sprezarka"})) return "compressor";
+    if (has({"pump", "čerpad", "cerpad", "pumpe", "bomba", "pompe", "pompa", "szivatty"})) return "pump";
+    if (has({"exchanger", "výmenník", "vymennik", "výměník", "vymenik", "tauscher", "intercambiador", "échangeur", "echangeur", "hőcserél",
+             "hocserel", "scambiatore", "wymiennik"})) return "exchanger";
+    if (has({"tank", "vessel", "nádrž", "nadrz", "nádob", "nadob", "zásobník", "zasobnik", "behälter", "behalter", "kessel", "boiler",
+             "kotol", "kotel", "depósito", "deposito", "réservoir", "reservoir", "cuve", "tartály", "tartaly", "serbatoio", "zbiornik"})) return "vessel";
+    if (has({"filter", "filtr", "filtro", "filtre", "szűrő"})) return "filter";
+    return "equipment";
+}
+
+Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title, const std::vector<PidEquipment>& equipment) {
     Drawing drawing;
     Sheet blank = drawing.sheets.front();
     blank.format = SheetFormat::A3;
@@ -255,6 +325,13 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
             double length = 0.0, toLeft = 0.0, toRight = 0.0;
         };
         std::vector<Layout> layouts(count);
+        // The equipment a run ends at.
+        const auto equipmentAt = [&](std::size_t r, bool start) -> const PidEquipment* {
+            for (const PidEquipment& e : equipment) {
+                if (e.route == route.name && e.run == static_cast<int>(r) && e.atStart == start) return &e;
+            }
+            return nullptr;
+        };
         std::function<void(std::size_t)> measure = [&](std::size_t r) {
             Layout& layout = layouts[r];
             double x = parent[r] >= 0 ? kBranch : kStep;
@@ -287,6 +364,12 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
                 x += after + kStep;
             }
             layout.length = std::max(x, parent[r] >= 0 ? 24.0 : 60.0);
+            const bool held = equipmentAt(r, false) != nullptr || (parent[r] < 0 && equipmentAt(r, true) != nullptr);
+            if (equipmentAt(r, false) != nullptr) layout.length += 14.0;  // its symbol and name past the end
+            if (held) {
+                layout.toLeft = std::max(layout.toLeft, 15.0);
+                layout.toRight = std::max(layout.toRight, 18.0);
+            }
             layout.toLeft = std::max(layout.toLeft, 8.0);   // the line's label
             layout.toRight = std::max(layout.toRight, 4.0);
         };
@@ -294,7 +377,8 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
         measure(0);
         const Layout& main = layouts[0];
         // Squeezed along to fit across the sheet; the symbols keep their size.
-        const double room = areaRight - areaLeft - 24.0;
+        const double lead = equipmentAt(0, true) != nullptr ? 14.0 : 0.0;  // equipment before the start
+        const double room = areaRight - areaLeft - 24.0 - lead;
         // Squeezed (or stretched, to twice) along to fit across the sheet and under its height; the
         // symbols keep their size.
         const double squeeze = std::min({2.0, room / main.length, (areaTop - areaBottom - 14.0) / (main.toLeft + main.toRight)});
@@ -305,7 +389,7 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
             cursor = areaTop;
         }
         Picture& picture = pictures.back();
-        const Point2 origin{areaLeft + 8.0, cursor - main.toLeft * grown - 6.0};
+        const Point2 origin{areaLeft + 8.0 + lead, cursor - main.toLeft * grown - 6.0};
         cursor -= lane;
 
         std::function<void(std::size_t, Point2, Point2)> draw = [&](std::size_t r, Point2 start, Point2 along) {
@@ -328,8 +412,18 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
                 picture.text(anchor, label, 2.2, horizontal ? 0.0 : 90.0, forward ? 0 : 2, below ? 2 : 0, "TEXT");
             }
             // Its ends: the start of a branch is its tee; a reducer after it when it is smaller.
-            if (parent[r] < 0) endSymbol(picture, run.start, start, {-along.x, -along.y});
-            endSymbol(picture, run.finish, end, along);
+            if (parent[r] < 0) {
+                if (const PidEquipment* e = equipmentAt(r, true)) {
+                    equipmentSymbol(picture, *e, start, {-along.x, -along.y});
+                } else {
+                    endSymbol(picture, run.start, start, {-along.x, -along.y});
+                }
+            }
+            if (const PidEquipment* e = equipmentAt(r, false)) {
+                equipmentSymbol(picture, *e, end, along);
+            } else {
+                endSymbol(picture, run.finish, end, along);
+            }
             if (parent[r] >= 0 && !run.size.empty()) {
                 const std::string parentSize = route.runs[static_cast<std::size_t>(parent[r])].size.empty()
                                                    ? spec["size"]
@@ -365,7 +459,7 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
         draw(0, origin, {1.0, 0.0});
         // The line's name and medium over its start.
         std::string medium = pipingOptionName("medium", spec["medium"]);
-        picture.text({origin.x - 4.0, origin.y + 4.5}, route.name + (medium.empty() ? std::string() : "  " + medium), 3.0, 0.0, 0, 0, "TEXT");
+        picture.text({origin.x - 4.0 - lead, origin.y + (lead > 0.0 ? 8.5 : 4.5)}, route.name + (medium.empty() ? std::string() : "  " + medium), 3.0, 0.0, 0, 0, "TEXT");
     }
 
     // The legend under the diagram on each sheet.
@@ -397,11 +491,22 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
                  p.line({{at.x, at.y - 2.0}, {at.x, at.y + 2.5}}, "PIPE", 0.35);
                  p.line({{at.x - 1.5, at.y + 2.5}, {at.x + 1.5, at.y + 2.5}}, "PIPE", 0.5);
              }},
+            {"Pump", [&](const Point2& at) {
+                 p.circle(at, 2.6, "PIPE", false, 0.35);
+                 p.line({{at.x - 1.6, at.y + 2.0}, {at.x + 1.6, at.y + 2.0}}, "PIPE", 0.25);
+             }},
+            {"Vessel, tank", [&](const Point2& at) {
+                 p.line({{at.x - 2.0, at.y - 2.6}, {at.x + 2.0, at.y - 2.6}, {at.x + 2.0, at.y + 2.6}, {at.x - 2.0, at.y + 2.6}}, "PIPE", 0.35, 1, true);
+             }},
+            {"Heat exchanger", [&](const Point2& at) {
+                 p.circle(at, 2.6, "PIPE", false, 0.35);
+                 p.line({{at.x - 2.6, at.y}, {at.x - 1.3, at.y + 1.2}, {at.x, at.y - 1.2}, {at.x + 1.3, at.y + 1.2}, {at.x + 2.6, at.y}}, "PIPE", 0.25);
+             }},
             {"Line: size-line-class(-I insulated)", [&](const Point2& at) { p.line({{at.x - 5.0, at.y}, {at.x + 5.0, at.y}}, "PIPE", 0.7); }},
         };
         for (std::size_t i = 0; i < items.size(); ++i) {
-            const double column = static_cast<double>(i / 6), row = static_cast<double>(i % 6);
-            const Point2 at{areaLeft + column * 62.0, top - 6.0 - row * 7.5};
+            const double column = static_cast<double>(i / 7), row = static_cast<double>(i % 7);
+            const Point2 at{areaLeft + column * 64.0, top - 5.5 - row * 6.2};
             p.line({{at.x - 7.0, at.y}, {at.x + 7.0, at.y}}, "PIPE", 0.35);
             items[i].draw(at);
             p.text({at.x + 11.0, at.y}, items[i].name, 2.0, 0.0, 0, 1, "TEXT");
