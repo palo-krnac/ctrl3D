@@ -408,12 +408,12 @@ Každá tvarovka má na všetkých koncoch zvolený úkos. Program pozná aj **p
 | EN 1092-1 | 11 s krkom na privarenie, 01 plochá na privarenie, 02 voľná, 05 zaslepovacia, 12 nasúvacia s krkom, 13 závitová s krkom (Rp) | PN 2,5 – PN 400 (typ 11), 01/02/12/13 do PN 40 | DN 10 – DN 3000 podľa PN |
 | ASME B16.5 | WN, SO, SW (do NPS 3), THD (NPT), LJ, BL | Class 150 – 2500 | NPS 1/2 – 24 (Class 2500 do NPS 12) |
 
-- **Tesniace plochy:** EN tvar A (rovná), B1 (s lištou, do PN 40), B2 (s lištou, od PN 63); ASME RF (lišta 1,6 mm do Class 300, 6,4 mm vyššie), FF, RTJ – drážka pre krúžok R11 – R79 (priemer, hĺbka, šírka, boky 23°) a vyvýšená časť podľa B16.5.
+- **Tesniace plochy:** EN tvar A (rovná), B1 (s lištou, do PN 40), B2 (s lištou, od PN 63), pri type 11 a 05 od PN 10 do PN 160 aj C pero, D drážka, E osadenie, F vybranie, G výstupok a H drážka pre O-krúžok (priemery w, x, y, z a výšky f2, f3, f4 podľa DN); ASME RF (lišta 1,6 mm do Class 300, 6,4 mm vyššie), FF, RTJ – drážka pre krúžok R11 – R79 (priemer, hĺbka, šírka, boky 23°) a vyvýšená časť podľa B16.5.
 - **Krk privarovacej príruby** má stenu rúry (EN: stena S z tabuľky alebo iná z EN 10220; ASME: schedule z B36.10M) a zvolený úkos na zváranie; SW príruba má hrdlo s hĺbkou podľa B16.5 a pod ním vŕtanie rúry.
 - **Generátor prírub:** norma **Vlastné rozmery** – druh (s krkom, nasúvacia, plochá, zaslepovacia), lišta alebo rovná plocha a všetky rozmery zadané číslom (D, K, počet a priemer otvorov, hrúbka, lišta d1 × f1, rúra, stena, krk N1, dĺžka H, rovný krk H3, vŕtanie). Program odmietne prírubu, ktorá sa nedá vyrobiť (otvory mimo príruby alebo v lište, krk menší ako rúra…).
 - Materiál uhlíková alebo nehrdzavejúca oceľ; vlastnosti pre kusovník (norma, typ, tlak, D, K, otvory, skrutky, hrúbka, lišta, závit, krúžok).
 
-**Tesnenia:** ploché EN 1514-1 (pre PN, vnútri skrutiek IBC alebo celoplošné FF s otvormi, hrúbka 1,5 / 2 / 3 mm), ploché ASME B16.21 (IBC, FF, 1,6 / 3,2 mm) a krúžkové ASME B16.20 (R, osemhranné alebo oválne, k drážke príruby).
+**Tesnenia:** ploché EN 1514-1 (pre PN, vnútri skrutiek IBC alebo celoplošné FF s otvormi, hrúbka 1,5 / 2 / 3 mm), ploché ASME B16.21 (IBC, FF, 1,6 / 3,2 mm), krúžkové ASME B16.20 (R, osemhranné alebo oválne, k drážke príruby) a špirálové ASME B16.20 (so strediacim krúžkom CG alebo aj s vnútorným CGI, Class 150 – 2500, vinutie 4,45 mm, krúžky 3 mm). Voľná príruba (typ 02) má vŕtanie podľa DIN 2642, aby prešla cez lem nákružku.
 
 **Svorníky spoja:** počet, závit (M podľa EN, palcový UNC/8UN podľa ASME) a dĺžka – EN: dve príruby, tesnenie, dve matice a presah závitu, zaokrúhlené na 5 mm; ASME: dĺžka z B16.5 pre lištu, pri RTJ dlhšia o vyššie plochy a medzeru krúžku. Diel je jeden svorník so závitom po celej dĺžke, kusovník nesie počet a matice.
 

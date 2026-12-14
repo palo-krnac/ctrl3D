@@ -1774,5 +1774,14 @@
  "Pieces: %1, pipe: %2 m, welds: %3.": "Diely: %1, rúry: %2 m, zvary: %3.",
  "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trasa %1 - diely: %2, rúry: %3 m, zvary: %4.",
  "Lay and Draw Isometric": "Položiť a nakresliť izometriu",
- "Isometric %1": "Izometria %1"
+ "Isometric %1": "Izometria %1",
+ "ASME B16.20 - spiral wound gaskets": "ASME B16.20 - špirálové tesnenia",
+ "With centering ring (CG)": "So strediacim krúžkom (CG)",
+ "With centering and inner ring (CGI)": "So strediacim a vnútorným krúžkom (CGI)",
+ "Type C - tongue": "Tvar C - pero",
+ "Type D - groove": "Tvar D - drážka",
+ "Type E - spigot": "Tvar E - osadenie (výstupok)",
+ "Type F - recess": "Tvar F - vybranie",
+ "Type G - O-ring spigot": "Tvar G - výstupok pre O-krúžok",
+ "Type H - O-ring groove": "Tvar H - drážka pre O-krúžok"
 }
