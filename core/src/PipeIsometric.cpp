@@ -289,11 +289,40 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
         }
     }
 
-    // Supports: a short stroke down from the line onto a base (a hanger's clamp: a stroke up).
+    // Expansion joints: a zigzag across the line.
+    for (const RoutePiece& piece : plan.pieces) {
+        if (piece.kind != PipingKind::ExpansionJoint) continue;
+        Point2 a, b;
+        const auto ports = pipingPorts(piece.kind, piece.choice);
+        if (ports.size() < 2 || !paperOf(piece.placement.apply(ports[0].point), a) || !paperOf(piece.placement.apply(ports[1].point), b)) continue;
+        const Point2 mid = lerp(a, b, 0.5);
+        const Point2 along = unit2(plus(b, a, -1.0)), across{-along.y, along.x};
+        std::vector<Point2> zig;
+        for (int i = 0; i <= 6; ++i) zig.push_back(plus(plus(mid, along, -3.0 + i), across, i % 2 ? 2.2 : -2.2));
+        picture.line(zig, "PIPE", 0.5);
+    }
+    // Supports: a short stroke down from the line onto a base (a hanger's clamp: a stroke up); an
+    // anchor a cross in a box, a guide two strokes beside the line.
     for (const RoutePiece& piece : plan.pieces) {
         if (piece.kind != PipingKind::Support) continue;
         Point2 at;
         if (!paperOf(piece.placement.apply({0, 0, 0}), at)) continue;
+        const std::string supportType = piece.choice.count("type") ? piece.choice.at("type") : std::string();
+        if (supportType == "anchor") {
+            picture.line({{at.x - 2.5, at.y - 2.5}, {at.x + 2.5, at.y - 2.5}, {at.x + 2.5, at.y + 2.5}, {at.x - 2.5, at.y + 2.5}, {at.x - 2.5, at.y - 2.5}},
+                         "PIPE", 0.5);
+            picture.line({{at.x - 2.5, at.y - 2.5}, {at.x + 2.5, at.y + 2.5}}, "PIPE", 0.5);
+            picture.line({{at.x - 2.5, at.y + 2.5}, {at.x + 2.5, at.y - 2.5}}, "PIPE", 0.5);
+            continue;
+        }
+        if (supportType == "guide") {
+            const Vec3 axis = sub(piece.placement.apply({0, 1, 0}), piece.placement.apply({0, 0, 0}));
+            const Point2 along = unit2(iso(axis)), across{-along.y, along.x};
+            for (const double side : {-1.8, 1.8}) {
+                picture.line({plus(plus(at, across, side), along, -2.5), plus(plus(at, across, side), along, 2.5)}, "PIPE", 0.5);
+            }
+            continue;
+        }
         const double sign = piece.choice.count("type") && piece.choice.at("type") == "clamp" ? 1.0 : -1.0;
         const Point2 foot{at.x, at.y + sign * 3.5};
         picture.line({at, foot}, "PIPE", 0.35);

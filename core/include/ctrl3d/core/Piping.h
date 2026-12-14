@@ -33,6 +33,7 @@ enum class PipingKind {
     BentPipe,         // a pipe bent along a path of corners (a route's run bent instead of welded elbows)
     Olet,             // a branch outlet welded on a run pipe (MSS SP-97): weldolet, sockolet, thredolet
     Insulation,       // the insulation round a pipe along a path (with its cladding)
+    ExpansionJoint,   // an axial bellows expansion joint with weld ends
 };
 
 struct PipingKindEntry {
@@ -158,6 +159,10 @@ struct PipeRun {
     // spools part there.
     std::vector<bool> fieldWelds;
     bool fieldWeldAt(std::size_t i) const { return i < fieldWelds.size() && fieldWelds[i]; }
+    // What holds the pipe at a point: "anchor" (a fixed point), "guide", "compensator" (an axial
+    // expansion joint in the straight); empty for nothing.
+    std::vector<std::string> fixings;
+    std::string fixingAt(std::size_t i) const { return i < fixings.size() ? fixings[i] : std::string(); }
 };
 // A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
 // standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).
@@ -247,6 +252,27 @@ Document routeSpoolDrawing(const PipeRoute& route, const std::string& title);
 // The isometric drawing of a route (ISO 6412-2 single lines, not to scale): one A3 sheet with the
 // pipes, flanges and caps, the welds numbered, every straight dimensioned, each piece's item
 // number, the ends' coordinates, and the parts list and cut list.
+// --- Thermal expansion -------------------------------------------------------------------------------
+
+// A route warmed from 10 °C to its operating temperature (the class's "temperature"): between its
+// fixed points (anchors, and flanged ends taken as fixed to their equipment) each straight grows
+// by alpha dT L. Its side legs take that up if they are as long as a guided cantilever needs,
+// L = sqrt(3 E D dL / S); else it needs a U-loop (legs of half that) or an expansion joint, whose
+// travel must cover it. Free ends just move.
+struct ExpansionCheck {
+    int run = 0;
+    std::string what;     // "free", "leg", "straight", "compensator"
+    int from = 0, to = 0; // the points (1-based) the leg or section runs between
+    double length = 0.0, growth = 0.0, needed = 0.0;  // mm
+    bool ok = true;
+    std::string text;     // one line saying it
+};
+struct RouteExpansion {
+    double temperature = 0.0, alpha = 0.0;  // °C, 1/K
+    std::vector<ExpansionCheck> checks;
+};
+RouteExpansion routeExpansion(const PipeRoute& route);
+
 Document routeIsometric(const PipeRoute& route, const std::string& title);
 
 // --- Flow in pipes (Darcy-Weisbach, Colebrook) ---------------------------------------------------

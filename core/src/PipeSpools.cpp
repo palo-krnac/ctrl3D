@@ -21,7 +21,7 @@ double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
 bool welded(PipingKind kind) {
     return kind == PipingKind::Pipe || kind == PipingKind::BentPipe || kind == PipingKind::Elbow || kind == PipingKind::Tee || kind == PipingKind::Reducer ||
            kind == PipingKind::Cap || kind == PipingKind::StubEnd || kind == PipingKind::Flange || kind == PipingKind::PlasticFitting ||
-           kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::Olet;
+           kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::Olet || kind == PipingKind::ExpansionJoint;
 }
 
 // The ends of a piece in the assembly.

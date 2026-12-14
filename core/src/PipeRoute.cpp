@@ -111,6 +111,13 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     choose(system, "butt-weld");
     // Supports laid along the route by the longest span.
     const auto addSupports = [&](std::vector<PipingField>& fields) {
+        // The operating temperature, for the expansion between the fixed points.
+        PipingField temperature;
+        temperature.id = "temperature";
+        temperature.label = "Operating temperature";
+        temperature.options = {"none", "40", "60", "90", "120", "150", "200", "250", "300", "400"};
+        choose(temperature, "none");
+        fields.push_back(temperature);
         // Insulation: its material, the service it is for (or a thickness) and its cladding.
         PipingField insulation;
         insulation.id = "insulation";
@@ -143,6 +150,7 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         supports.label = "Supports";
         supports.options = {"none"};
         for (const std::string& type : supportTypes()) {
+            if (type == "anchor" || type == "guide") continue;  // set at points, not laid along
             if (system.value == "butt-weld" || type == "clamp") supports.options.push_back(type);
         }
         choose(supports, "none");
@@ -395,6 +403,36 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
                 }
             }
             if (!on) plan.problems.push_back(label + ": the joint at point " + std::to_string(k + 1) + " is not on a straight");
+        }
+        // Anchors and guides at their points (an expansion joint goes on a welded steel run).
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            const std::string fixing = run.fixingAt(k);
+            if (fixing.empty()) continue;
+            if (fixing == "compensator") {
+                plan.problems.push_back(label + ": an expansion joint goes on a welded steel run (point " + std::to_string(k + 1) + ")");
+                continue;
+            }
+            const Straight* on = nullptr;
+            for (const Straight& st : line) {
+                const double along = dot(sub(run.points[k], st.from), st.direction);
+                if (along > 1.0 && along < st.length - 1.0 && norm(sub(run.points[k], add(st.from, st.direction, along))) < 1.0) on = &st;
+            }
+            if (on == nullptr) {
+                plan.problems.push_back(label + ": the " + fixing + " at point " + std::to_string(k + 1) + " is not on a straight");
+                continue;
+            }
+            const Vec3 d = on->direction;
+            Vec3 up = std::fabs(d[1]) > 0.7 ? Vec3{1, 0, 0} : sub(Vec3{0, 1, 0}, Vec3{d[0] * d[1], d[1] * d[1], d[2] * d[1]});
+            if (std::fabs(d[1]) > 0.7) up = sub(up, Vec3{d[0] * d[0], d[1] * d[0], d[2] * d[0]});
+            up = norm(up) > 1e-6 ? unit(up) : squareTo(d);
+            const PipingChoice choice = {{"type", fixing}, {"standard", pipeStandard}, {"size", size}};
+            RoutePiece piece;
+            piece.kind = PipingKind::Support;
+            piece.choice = completeChoice(PipingKind::Support, choice);
+            piece.name = pipingDesignation(PipingKind::Support, choice);
+            piece.placement = placed(run.points[k], up, d);
+            piece.run = static_cast<int>(r);
+            plan.pieces.push_back(piece);
         }
     }
 
@@ -789,6 +827,56 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
                 }
             }
             if (!on) plan.problems.push_back(label + ": the field weld at point " + std::to_string(k + 1) + " is not on a straight");
+        }
+
+        // What holds it at its points: an expansion joint in the straight, an anchor or a guide under it.
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            const std::string fixing = run.fixingAt(k);
+            if (fixing.empty()) continue;
+            Straight* on = nullptr;
+            double along = 0.0;
+            for (Straight& st : line) {
+                along = dot(sub(run.points[k], st.from), st.direction);
+                if (along > 1.0 && along < st.length - 1.0 && norm(sub(run.points[k], add(st.from, st.direction, along))) < 1.0) {
+                    on = &st;
+                    break;
+                }
+            }
+            if (on == nullptr) {
+                plan.problems.push_back(label + ": the " + fixing + " at point " + std::to_string(k + 1) + " is not on a straight");
+                continue;
+            }
+            const Vec3 d = on->direction;
+            if (fixing == "compensator") {
+                const PipingChoice joint = {{"standard", fitting->pipe}, {"size", s->size},
+                                            {"rating", spec["flangeRating"].rfind("PN", 0) == 0 ? spec["flangeRating"] : "PN16"}};
+                const auto ports = pipingPorts(PipingKind::ExpansionJoint, joint);
+                if (ports.size() != 2) {
+                    plan.problems.push_back(label + ": no expansion joint " + s->size);
+                    continue;
+                }
+                const double l = ports[1].point[1];
+                RoutePiece piece;
+                piece.kind = PipingKind::ExpansionJoint;
+                piece.choice = completeChoice(PipingKind::ExpansionJoint, joint);
+                piece.name = pipingDesignation(PipingKind::ExpansionJoint, joint);
+                piece.placement = placed(add(run.points[k], d, -l / 2.0), squareTo(d), d);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+                on->tees.push_back({along, l / 2.0, false});
+                continue;
+            }
+            Vec3 up = std::fabs(d[1]) > 0.7 ? Vec3{1, 0, 0} : sub(Vec3{0, 1, 0}, Vec3{d[0] * d[1], d[1] * d[1], d[2] * d[1]});
+            if (std::fabs(d[1]) > 0.7) up = sub(up, Vec3{d[0] * d[0], d[1] * d[0], d[2] * d[0]});
+            up = norm(up) > 1e-6 ? unit(up) : squareTo(d);
+            const PipingChoice choice = {{"type", fixing}, {"standard", fitting->pipe}, {"size", s->size}};
+            RoutePiece piece;
+            piece.kind = PipingKind::Support;
+            piece.choice = completeChoice(PipingKind::Support, choice);
+            piece.name = pipingDesignation(PipingKind::Support, choice);
+            piece.placement = placed(run.points[k], up, d);
+            piece.run = static_cast<int>(r);
+            plan.pieces.push_back(piece);
         }
 
         // Flanged joints and valves on the straights: two flanges face to face with a gasket and the
@@ -1432,7 +1520,8 @@ std::string routeText(const PipeRoute& route) {
         for (std::size_t i = 0; i < run.points.size(); ++i) {
             const auto& p = run.points[i];
             out << "point " << number(p[0]) << " " << number(p[1]) << " " << number(p[2]) << (run.flangedAt(i) ? " flange" : "")
-                << (run.valveAt(i).empty() ? "" : " valve=" + run.valveAt(i)) << (run.fieldWeldAt(i) ? " field" : "") << "\n";
+                << (run.valveAt(i).empty() ? "" : " valve=" + run.valveAt(i)) << (run.fieldWeldAt(i) ? " field" : "")
+                << (run.fixingAt(i).empty() ? "" : " fix=" + run.fixingAt(i)) << "\n";
         }
     }
     return out.str();
@@ -1471,9 +1560,11 @@ std::optional<PipeRoute> routeFromText(const std::string& text) {
             run.flanges.resize(run.points.size(), false);
             run.valves.resize(run.points.size());
             run.fieldWelds.resize(run.points.size(), false);
+            run.fixings.resize(run.points.size());
             for (std::string mark; parts >> mark;) {
                 if (mark == "flange") run.flanges.back() = true;
                 else if (mark == "field") run.fieldWelds.back() = true;
+                else if (mark.rfind("fix=", 0) == 0) run.fixings.back() = mark.substr(4);
                 else if (mark.rfind("valve=", 0) == 0) run.valves.back() = mark.substr(6);
             }
         } else if (!line.empty()) {

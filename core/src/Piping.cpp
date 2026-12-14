@@ -237,7 +237,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::PressFitting, "press_fitting", "Press fitting"},
         {PipingKind::BentPipe, "bent_pipe", "Bent pipe"},
         {PipingKind::Olet, "olet", "Branch outlet (olet)"},
-        {PipingKind::Insulation, "insulation", "Pipe insulation"}};
+        {PipingKind::Insulation, "insulation", "Pipe insulation"},
+        {PipingKind::ExpansionJoint, "expansion_joint", "Expansion joint"}};
     return kinds;
 }
 
@@ -1212,6 +1213,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "galvanized") return "Galvanized sheet";
         if (value == "stainless") return "Stainless sheet";
     }
+    if (field == "temperature") return value == "none" ? "None (no expansion check)" : value + " °C";
     if (field == "insulationThickness" && value == "auto") return "By the service and the pipe";
     if (field == "insulationThickness") return value + " mm";
     if (field == "material") {
@@ -2451,6 +2453,10 @@ std::string supportName(const SupportMade& m) {
         name = "Pipe clamp " + pipe + " with hanger rod M" + std::to_string(m.thread);
     } else if (m.type == "shoe") {
         name = "Pipe shoe " + pipe + " - H" + number(m.height) + " x " + number(m.length);
+    } else if (m.type == "anchor") {
+        name = "Anchor " + pipe + " - H" + number(m.height) + " x " + number(m.length);
+    } else if (m.type == "guide") {
+        name = "Guide " + pipe + " - H" + number(m.height) + " x " + number(m.length);
     } else {
         name = "U-bolt DIN 3570 - " + pipe + " M" + std::to_string(m.thread);
     }
@@ -2481,13 +2487,34 @@ std::optional<Document> makeSupport(const PipingChoice& chosen, std::string* err
         // The eye on top and the rod.
         upright(part, {r + t - 1.0, 0, 0}, rod + 4.0, 2.0 * rod + 6.0);
         upright(part, {r + t + 2.0 * rod + 4.0, 0, 0}, rod, 300.0);
-    } else if (m.type == "shoe") {
+    } else if (m.type == "shoe" || m.type == "anchor" || m.type == "guide") {
         // A T: the base plate and the web up to the pipe's underside.
-        const double l = m.length, b = m.base, tw = m.plate, bottom = -(r + m.height);
+        const double l = m.length, tw = m.plate, bottom = -(r + m.height);
+        const double b = m.type == "shoe" ? m.base : std::round(1.6 * m.base);
         extrudeOn(part, frameAt({bottom, 0, 0}, {1, 0, 0}), outline({{-l / 2.0, -b / 2.0}, {l / 2.0, -b / 2.0}, {l / 2.0, b / 2.0}, {-l / 2.0, b / 2.0}}), m.plate);
         const double top = -std::sqrt(std::max(r * r - tw * tw / 4.0, 1.0));
         extrudeOn(part, frameAt({bottom + m.plate - 0.01, 0, 0}, {1, 0, 0}),
                   outline({{-l / 2.0, -tw / 2.0}, {l / 2.0, -tw / 2.0}, {l / 2.0, tw / 2.0}, {-l / 2.0, tw / 2.0}}), top - bottom - m.plate + 0.01);
+        if (m.type == "anchor") {
+            // Welded to the pipe: a collar at each end of the shoe, the plate bolted down at its corners.
+            for (const double y : {-l / 2.0, l / 2.0 - 15.0}) {
+                revolveOn(part, SketchFrame{}, outline({{r, y}, {r + 10.0, y}, {r + 10.0, y + 15.0}, {r, y + 15.0}}), {0, 0}, {0, 1}, 360.0);
+            }
+            std::vector<std::pair<Point2, double>> holes;
+            for (const double u : {-l / 2.0 + 25.0, l / 2.0 - 25.0}) {
+                for (const double v : {-b / 2.0 + 25.0, b / 2.0 - 25.0}) holes.push_back({{u, v}, 9.0});
+            }
+            extrudeOn(part, frameAt({bottom + m.plate + 1.0, 0, 0}, {1, 0, 0}), discs(holes), m.plate + 2.0, true);
+        } else if (m.type == "guide") {
+            // Two stops on the plate either side of the web: the shoe slides along, not across.
+            for (const double side : {-1.0, 1.0}) {
+                const double inner = side * (tw / 2.0 + 3.0), outer = side * (tw / 2.0 + 3.0 + 12.0);
+                extrudeOn(part, frameAt({bottom + m.plate - 0.01, 0, 0}, {1, 0, 0}),
+                          outline({{-l / 2.0 + 20.0, std::min(inner, outer)}, {l / 2.0 - 20.0, std::min(inner, outer)},
+                                   {l / 2.0 - 20.0, std::max(inner, outer)}, {-l / 2.0 + 20.0, std::max(inner, outer)}}),
+                          0.4 * m.height);
+            }
+        }
     } else {
         // The U round the top of the pipe, its two legs down through a flat bar.
         const double bend = r + rod + 1.0, below = r + 40.0;
@@ -3230,6 +3257,105 @@ std::optional<Document> makeInsulation(const PipingChoice& chosen, std::string* 
     return part;
 }
 
+// --- Axial expansion joints (bellows) -------------------------------------------------------------
+
+std::vector<PipingField> joinFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard");
+    for (const PipeStandard& s : pipeStandards()) standard.options.push_back(s.id);
+    pick(standard, chosen, "en10220");
+    fields.push_back(standard);
+    PipingField size = choiceField("size", "Size");
+    for (const PipeSize& p : pipeSizes(standard.value)) {
+        if (p.outside >= 20.0 && p.outside <= 1220.0) size.options.push_back(p.name);
+    }
+    pick(size, chosen, standard.value == "en10220" ? "DN100" : "");
+    fields.push_back(size);
+    PipingField rating = choiceField("rating", "Pressure (PN)", {"PN6", "PN10", "PN16", "PN25", "PN40"});
+    pick(rating, chosen, "PN16");
+    fields.push_back(rating);
+    PipingField material = choiceField("material", "Material", {"stainless"});
+    pick(material, chosen);
+    fields.push_back(material);
+    return fields;
+}
+
+struct JointMade {
+    std::string standard, size, rating;
+    double outside = 0.0, wall = 0.0, length = 0.0, bellows = 0.0, travel = 0.0, rate = 0.0, area = 0.0;
+    int waves = 0;
+};
+
+std::optional<JointMade> jointMade(const PipingChoice& chosen, std::string* error) {
+    const auto fields = joinFields(chosen);
+    JointMade m;
+    m.standard = valueOf(fields, "standard");
+    m.size = valueOf(fields, "size");
+    m.rating = valueOf(fields, "rating");
+    const auto pipe = findPipeSize(m.standard, m.size);
+    if (!pipe) {
+        refuse(error, "no such pipe size");
+        return std::nullopt;
+    }
+    const double d = pipe->outside;
+    m.outside = d;
+    const auto walls = pipeWalls(m.standard, m.size);
+    m.wall = walls.empty() ? 0.05 * d : walls.front().thickness;
+    // Typical makers' axial joints with weld ends: length, bellows, travel (±, mm) and spring rate.
+    m.length = d <= 62.0 ? 200.0 : d <= 115.0 ? 250.0 : d <= 220.0 ? 300.0 : d <= 330.0 ? 350.0 : 400.0;
+    m.travel = d <= 62.0 ? 15.0 : d <= 115.0 ? 20.0 : d <= 220.0 ? 25.0 : 30.0;
+    const double pn = std::atof(m.rating.c_str() + 2);
+    m.bellows = std::round(d * 1.3 + 20.0);
+    m.waves = static_cast<int>(std::clamp(std::round(m.length * 0.45 / (0.12 * d + 10.0)), 4.0, 14.0));
+    m.rate = std::round(2.0 * d * (1.0 + pn / 40.0));
+    const double mean = (d + m.bellows) / 2.0;
+    m.area = kPi * mean * mean / 4.0;  // mm², the pressure thrust is p A
+    return m;
+}
+
+std::string jointName(const JointMade& m) {
+    return "Axial expansion joint " + m.size + " " + m.rating + " - L" + number(m.length) + " ±" + number(m.travel);
+}
+
+// Along +Y from the origin: a weld end, the bellows' waves, a weld end.
+std::optional<Document> makeExpansionJoint(const PipingChoice& chosen, std::string* error) {
+    const auto made = jointMade(chosen, error);
+    if (!made) return std::nullopt;
+    const JointMade& m = *made;
+    Document part(DocumentType::Part, jointName(m));
+    const double ro = m.outside / 2.0, ri = ro - m.wall, rb = m.bellows / 2.0, l = m.length;
+    const double end = 0.25 * l, span = l - 2.0 * end;
+    std::vector<Point2> half = {{ri, 0.0}, {ro, 0.0}, {ro, end}};
+    const int steps = m.waves * 8;
+    for (int i = 0; i <= steps; ++i) {
+        const double t = static_cast<double>(i) / steps;
+        const double wave = 0.5 - 0.5 * std::cos(2.0 * kPi * m.waves * t);
+        half.push_back({ro + 2.0 + (rb - ro - 2.0) * wave, end + span * t});
+    }
+    half.push_back({ro, l - end});
+    half.push_back({ro, l});
+    half.push_back({ri, l});
+    revolveOn(part, SketchFrame{}, outline(half), {0, 0}, {0, 1}, 360.0);
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Size"] = m.size;
+    properties["Pressure"] = m.rating;
+    properties["Axial travel"] = "±" + number(m.travel) + " mm";
+    properties["Spring rate"] = number(m.rate) + " N/mm";
+    properties["Effective area"] = number(std::round(m.area / 100.0)) + " cm²";
+    finish(part, "stainless", properties);
+    return part;
+}
+
+std::vector<PipingPort> jointPorts(const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    const auto m = jointMade(chosen, nullptr);
+    if (!m) return ports;
+    ports.push_back({{0, 0, 0}, {0, -1, 0}, m->outside, m->wall, m->size});
+    ports.push_back({{0, m->length, 0}, {0, 1, 0}, m->outside, m->wall, m->size});
+    return ports;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -3244,6 +3370,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::BentPipe) return bentFields(chosen);
     if (kind == PipingKind::Olet) return oletFields(chosen);
     if (kind == PipingKind::Insulation) return insulationFields(chosen);
+    if (kind == PipingKind::ExpansionJoint) return joinFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -3315,6 +3442,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::PressFitting: {
             const auto made = socketMade(kind, chosen, nullptr);
             return made ? socketName(*made) : std::string("Fitting");
+        }
+        case PipingKind::ExpansionJoint: {
+            const auto made = jointMade(chosen, nullptr);
+            return made ? jointName(*made) : std::string("Expansion joint");
         }
         case PipingKind::Insulation: {
             const auto made = insulationMade(chosen, nullptr);
@@ -3481,6 +3612,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::BentPipe) return makeBentPipe(chosen, error);
     if (kind == PipingKind::Olet) return makeOlet(chosen, error);
     if (kind == PipingKind::Insulation) return makeInsulation(chosen, error);
+    if (kind == PipingKind::ExpansionJoint) return makeExpansionJoint(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -3521,6 +3653,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation) return ports;
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
     if (kind == PipingKind::Olet) return oletPorts(chosen);
+    if (kind == PipingKind::ExpansionJoint) return jointPorts(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketPorts(kind, chosen);
     }
@@ -3569,7 +3702,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
 }
 
 const std::vector<std::string>& supportTypes() {
-    static const std::vector<std::string> types = {"clamp", "shoe", "ubolt"};
+    static const std::vector<std::string> types = {"clamp", "shoe", "ubolt", "anchor", "guide"};
     return types;
 }
 
@@ -3577,6 +3710,8 @@ const char* supportTypeName(const std::string& type) {
     if (type == "clamp") return "Pipe clamp with hanger rod";
     if (type == "shoe") return "Pipe shoe";
     if (type == "ubolt") return "U-bolt";
+    if (type == "anchor") return "Anchor (fixed point)";
+    if (type == "guide") return "Guide";
     return "Pipe support";
 }
 

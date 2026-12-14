@@ -1910,5 +1910,18 @@
  "Pipe insulation": "Izolácia potrubia",
  "Service": "Prevádzka",
  "Stainless sheet": "Nerezový plech",
- "Steam (over 180 °C)": "Para (nad 180 °C)"
+ "Steam (over 180 °C)": "Para (nad 180 °C)",
+ "Anchor (fixed point)": "Pevný bod",
+ "Anchor": "Pevný bod",
+ "Axial travel": "Axiálny zdvih",
+ "Effective area": "Účinná plocha",
+ "Expansion Joint": "Kompenzátor",
+ "Expansion joint": "Kompenzátor",
+ "Expansion": "Dilatácia",
+ "Fixing": "Uloženie",
+ "Guide": "Vedenie",
+ "None (no expansion check)": "Žiadna (bez kontroly dilatácie)",
+ "Operating temperature": "Prevádzková teplota",
+ "Spring rate": "Tuhosť",
+ "Thermal Expansion": "Tepelná dilatácia"
 }

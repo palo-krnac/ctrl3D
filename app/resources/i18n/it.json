@@ -1910,5 +1910,18 @@
  "Pipe insulation": "Isolamento tubazioni",
  "Service": "Servizio",
  "Stainless sheet": "Lamiera inox",
- "Steam (over 180 °C)": "Vapore (oltre 180 °C)"
+ "Steam (over 180 °C)": "Vapore (oltre 180 °C)",
+ "Anchor (fixed point)": "Punto fisso",
+ "Anchor": "Punto fisso",
+ "Axial travel": "Corsa assiale",
+ "Effective area": "Area efficace",
+ "Expansion Joint": "Compensatore",
+ "Expansion joint": "Compensatore",
+ "Expansion": "Dilatazione",
+ "Fixing": "Vincolo",
+ "Guide": "Guida",
+ "None (no expansion check)": "Nessuna (senza verifica dilatazione)",
+ "Operating temperature": "Temperatura di esercizio",
+ "Spring rate": "Rigidezza",
+ "Thermal Expansion": "Dilatazione termica"
 }
