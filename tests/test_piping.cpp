@@ -1401,6 +1401,15 @@ TEST_CASE("a pipe rack of portal frames") {
     rack.spec["levels"] = "2";
     const RoutePlan two = planRack(rack);
     CHECK(std::count_if(two.pieces.begin(), two.pieces.end(), [](const RoutePiece& p) { return p.name.rfind("HEA 160 - 2810", 0) == 0; }) == 8);
+    // ...and a brace cross in each storey: under the lower level and between the two.
+    CHECK(std::count_if(two.pieces.begin(), two.pieces.end(), [](const RoutePiece& p) { return p.name.rfind("L 60 x 6", 0) == 0; }) == 16);
+    for (const RoutePiece& p : two.pieces) {
+        if (p.name.rfind("L 60 x 6", 0) != 0) continue;
+        const double l = std::atof(p.choice.at("length").c_str());
+        const double y0 = p.placement.apply({0, 0, 0})[1], y1 = p.placement.apply({0, l, 0})[1];
+        // Clear of the levels' beams: under 3500 - 152 or between 3500 and 5000 - 152.
+        CHECK(((std::max(y0, y1) <= 3500.0 - 152.0 - 99.0) || (std::min(y0, y1) >= 3500.0 + 99.0 && std::max(y0, y1) <= 5000.0 - 152.0 - 99.0)));
+    }
     // Too short.
     rack.end = {50, 0, 0};
     CHECK_FALSE(planRack(rack).problems.empty());
@@ -1475,4 +1484,28 @@ TEST_CASE("a route's shoes stand on the rack beams it crosses") {
     // Beams farther apart than the span: a warning.
     route.spec["supportSpan"] = "3000";
     CHECK_FALSE(routeWarnings(route).empty());
+}
+
+TEST_CASE("the P&ID shows the equipment its lines end at") {
+    CHECK(equipmentKind("Pump P-1") == "pump");
+    CHECK(equipmentKind("Čerpadlo Grundfos") == "pump");
+    CHECK(equipmentKind("Nádrž T-1") == "vessel");
+    CHECK(equipmentKind("Výmenník tepla") == "exchanger");
+    CHECK(equipmentKind("Kompresor K1") == "compressor");
+    CHECK(equipmentKind("Rozvádzač") == "equipment");
+    PipeRoute route;
+    route.name = "L-101";
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {3000, 0, 0}};
+    route.runs = {run};
+    const Document pid = routesPid({route}, "P&ID", {{"Pump P-1", "pump", "L-101", 0, true}, {"Tank T-1", "vessel", "L-101", 0, false}});
+    std::vector<std::string> texts;
+    for (const auto& a : pid.drawing().sheets[0].annotations) {
+        if (a.underlay) {
+            for (const auto& t : a.underlay->texts) texts.push_back(t.text);
+        }
+    }
+    CHECK(std::find(texts.begin(), texts.end(), "Pump P-1") != texts.end());
+    CHECK(std::find(texts.begin(), texts.end(), "Tank T-1") != texts.end());
 }

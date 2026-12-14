@@ -34,6 +34,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
 #include "Viewport.h"
 
@@ -852,7 +853,10 @@ void MainWindow::pipePid() {
     const QString folder = m_filePath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) : QFileInfo(m_filePath).absolutePath();
     QDir().mkpath(folder);
     const QString target = QDir(folder).filePath(file);
-    const ctrl3d::core::Document pid = piping::routesPid(routes, tr("P&ID %1").arg(base).toStdString());
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto equipment = ctrl3d::geom::pidEquipment(m_document, m_assemblyBuilder->build(m_document), routes);
+    const ctrl3d::core::Document pid = piping::routesPid(routes, tr("P&ID %1").arg(base).toStdString(), equipment);
+    QApplication::restoreOverrideCursor();
     std::string error;
     if (!ctrl3d::io::save(pid, target.toStdString(), error)) {
         QMessageBox::warning(this, tr("P&ID"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
