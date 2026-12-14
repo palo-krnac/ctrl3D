@@ -2823,6 +2823,18 @@ struct Server::Impl {
                 run.points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
             }
             if (item.contains("size") && item["size"].is_string()) run.size = item["size"].get<std::string>();
+            if (item.contains("valves") && item["valves"].is_object()) {
+                run.valves.assign(run.points.size(), std::string());
+                for (const auto& [key, value] : item["valves"].items()) {
+                    const int i = std::atoi(key.c_str());
+                    const std::string type = value.get<std::string>();
+                    const auto& types = core::piping::valveTypes();
+                    if (i < 0 || i >= static_cast<int>(run.points.size()) || std::find(types.begin(), types.end(), type) == types.end()) {
+                        throw ParamError("'valves' is {point index: gate, globe, ball, butterfly, check or strainer}");
+                    }
+                    run.valves[static_cast<std::size_t>(i)] = type;
+                }
+            }
             if (item.contains("flanges") && item["flanges"].is_array()) {
                 run.flanges.assign(run.points.size(), false);
                 for (const json& index : item["flanges"]) {
@@ -2909,7 +2921,8 @@ struct Server::Impl {
             "an elbow at every bend (any angle, cut from an elbow), a tee where a run starts on a straight of an "
             "earlier one (square to it; a smaller 'size' makes it a reducing tee), a reducer where a run goes on "
             "straight from the open end of an earlier one in another 'size', a flanged joint (two flanges, a gasket, "
-            "the studs) at each point listed in the run's 'flanges' (indices of its points, on a straight), and at "
+            "the studs) at each point listed in the run's 'flanges' (indices of its points, on a straight), a valve "
+            "between flanges at each point of 'valves' ({index: gate, globe, ball, butterfly, check, strainer}), and at "
             "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields). Every part is saved once "
             "into 'folder' and placed as a component named '<name>: <part>'; laying a route of the same 'name' "
             "again replaces it, and its definition is kept in the assembly. Returns the pieces, welds, parts list, "
@@ -2960,8 +2973,12 @@ struct Server::Impl {
                         for (std::size_t i = 0; i < run.points.size(); ++i) {
                             if (run.flangedAt(i)) flanges.push_back(i);
                         }
+                        json valves = json::object();
+                        for (std::size_t i = 0; i < run.points.size(); ++i) {
+                            if (!run.valveAt(i).empty()) valves[std::to_string(i)] = run.valveAt(i);
+                        }
                         runs.push_back({{"points", run.points}, {"size", run.size}, {"start", run.start}, {"end", run.finish},
-                                        {"flanges", flanges}});
+                                        {"flanges", flanges}, {"valves", valves}});
                     }
                     json spec = json::object();
                     for (const auto& [key, value] : route.spec) spec[key] = value;

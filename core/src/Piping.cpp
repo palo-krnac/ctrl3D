@@ -230,7 +230,7 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::Tee, "tee", "Tee"},          {PipingKind::Reducer, "reducer", "Reducer"},
         {PipingKind::Cap, "cap", "Cap"},          {PipingKind::StubEnd, "stub_end", "Stub end"},
         {PipingKind::Flange, "flange", "Flange"}, {PipingKind::Gasket, "gasket", "Gasket"},
-        {PipingKind::Studs, "studs", "Stud bolts"}};
+        {PipingKind::Studs, "studs", "Stud bolts"}, {PipingKind::Valve, "valve", "Valve"}};
     return kinds;
 }
 
@@ -1057,6 +1057,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "5d") return "5D (R = 5 x NPS)";
     }
     if (field == "angle") return value + "°";
+    if (field == "series") return value == "15" ? "EN 558 series 15 (long, DIN 3202 F5)" : "EN 558 series 14 (short, DIN 3202 F4)";
     if (field == "type") {
         if (value == "concentric") return "Concentric";
         if (value == "eccentric") return "Eccentric";
@@ -1069,6 +1070,8 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "asme-b16.21") return "ASME B16.21 - flat gaskets for Class flanges";
         if (value == "asme-b16.20") return "ASME B16.20 - ring joint gaskets";
         if (value == "asme-b16.20-sw") return "ASME B16.20 - spiral wound gaskets";
+        if (value == "en558") return "EN 558 - PN valves (flanged)";
+        if (value == "asme-b16.10") return "ASME B16.10 - Class valves (flanged)";
     }
     if (field == "type") {
         if (value == "11") return "Type 11 - weld neck";
@@ -1090,6 +1093,12 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "octagonal") return "Octagonal ring";
         if (value == "oval") return "Oval ring";
         if (value == "cg") return "With centering ring (CG)";
+        if (value == "gate") return "Gate valve";
+        if (value == "globe") return "Globe valve";
+        if (value == "ball") return "Ball valve";
+        if (value == "butterfly") return "Butterfly valve (wafer)";
+        if (value == "check") return "Swing check valve";
+        if (value == "strainer") return "Y strainer";
         if (value == "cgi") return "With centering and inner ring (CGI)";
     }
     if (field == "facing") {
@@ -1111,6 +1120,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "material") {
         if (value == "steel") return "Carbon steel";
         if (value == "stainless") return "Stainless steel";
+        if (value == "cast-iron") return "Cast iron";
     }
     if (field == "end") {
         if (const auto end = endFrom(value)) return endName(*end);
@@ -2043,6 +2053,237 @@ std::optional<Document> makeStuds(const PipingChoice& chosen, std::string* error
 
 }  // namespace
 
+// --- valves ---
+
+namespace {
+
+std::vector<PipingField> valveFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard", {"en558", "asme-b16.10"});
+    pick(standard, chosen);
+    fields.push_back(standard);
+    const bool en = standard.value == "en558";
+    const std::string flangeStandard = en ? "en1092-1" : "asme-b16.5";
+    PipingField type = choiceField("type", "Type", valveTypes());
+    pick(type, chosen);
+    fields.push_back(type);
+    if (type.value == "gate" && en) {
+        PipingField series = choiceField("series", "Face to face", {"14", "15"});
+        pick(series, chosen);
+        fields.push_back(series);
+    }
+    const std::string pattern = valueOf(fields, "series") == "15" ? "long" : "short";
+    PipingField rating = choiceField("rating", en ? "Pressure (PN)" : "Class");
+    for (const std::string& r : flangeRatings(flangeStandard, "11")) {
+        if (en ? (std::atof(r.c_str() + 2) >= 6 && std::atof(r.c_str() + 2) <= 40) : (r == "Class 150" || r == "Class 300")) rating.options.push_back(r);
+    }
+    pick(rating, chosen, en ? "PN16" : "Class 150");
+    fields.push_back(rating);
+    PipingField size = choiceField("size", "Size");
+    for (const std::string& s : flangeSizes(flangeStandard, en ? "11" : "wn", rating.value)) {
+        if (valveLength(standard.value, type.value, rating.value, s, pattern)) size.options.push_back(s);
+    }
+    pick(size, chosen, en ? "DN100" : "NPS 4");
+    fields.push_back(size);
+    if (type.value != "butterfly") {
+        std::vector<std::string> facings;
+        for (const std::string& f : flangeFacings(flangeStandard, en ? "11" : "wn", rating.value)) {
+            if (f == "B1" || f == "B2" || f == "A" || f == "rf" || f == "ff") facings.push_back(f);
+        }
+        PipingField facing = choiceField("facing", "Facing", facings);
+        pick(facing, chosen);
+        fields.push_back(facing);
+    }
+    PipingField material = choiceField("material", "Material", {"steel", "stainless", "cast-iron"});
+    pick(material, chosen);
+    fields.push_back(material);
+    return fields;
+}
+
+}  // namespace
+
+const char* valveTypeName(const std::string& type) {
+    if (type == "gate") return "Gate valve";
+    if (type == "globe") return "Globe valve";
+    if (type == "ball") return "Ball valve";
+    if (type == "butterfly") return "Butterfly valve";
+    if (type == "check") return "Swing check valve";
+    return "Y strainer";
+}
+
+namespace {
+
+struct ValveMade {
+    std::string standard, type, pattern, rating, size, facing, material;
+    double length = 0.0;
+    FlangeDims flange;  // the end flanges' sizes (a wafer valve: the flanges it sits between)
+    double bore = 0.0, pipe = 0.0;
+};
+
+std::optional<ValveMade> valveMade(const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = valveFields(chosen);
+    ValveMade v;
+    v.standard = valueOf(fields, "standard");
+    v.type = valueOf(fields, "type");
+    v.pattern = valueOf(fields, "series") == "15" ? "long" : "short";
+    v.rating = valueOf(fields, "rating");
+    v.size = valueOf(fields, "size");
+    v.facing = valueOf(fields, "facing");
+    v.material = valueOf(fields, "material");
+    const bool en = v.standard == "en558";
+    const auto length = valveLength(v.standard, v.type, v.rating, v.size, v.pattern);
+    const auto flange = flangeDims(en ? "en1092-1" : "asme-b16.5", en ? "11" : "wn", v.rating, v.size, v.facing);
+    if (!length || !flange) {
+        refuse(error, "no such valve");
+        return std::nullopt;
+    }
+    v.length = *length;
+    v.flange = *flange;
+    v.pipe = flange->pipeOutside;
+    double wall = flange->wall;
+    if (!en) {
+        const auto walls = pipeWalls("asme-b36.10", v.size);
+        wall = walls.empty() ? flange->pipeOutside * 0.06 : walls.front().thickness;
+    }
+    v.bore = v.pipe - 2.0 * wall;
+    if (v.type != "butterfly" && 2.0 * flange->thickness + 4.0 > v.length) {
+        refuse(error, "the valve is shorter than its flanges");
+        return std::nullopt;
+    }
+    return v;
+}
+
+std::string valveName(const ValveMade& v) {
+    std::string name = valveTypeName(v.type);
+    if (v.standard == "en558") {
+        name += " EN 558 series " + std::to_string(valveSeries(v.type, v.pattern)) + " - " + v.size + " " + v.rating;
+    } else {
+        name += " ASME B16.10 - " + v.size + " " + v.rating;
+    }
+    if (!v.facing.empty() && v.facing != "B1" && v.facing != "rf") name += " " + v.facing;
+    if (v.material != "steel") name += " - " + v.material;
+    return name;
+}
+
+// Holes through a flange from 'top' down 'depth' along -Y.
+void holesDown(Document& part, double top, double depth, double circle, int count, double hole) {
+    if (count <= 0 || !(hole > 0.0)) return;
+    std::vector<std::pair<Point2, double>> holes;
+    for (int i = 0; i < count; ++i) {
+        const double a = (2.0 * i + 1.0) * kPi / count;
+        holes.push_back({{circle / 2.0 * std::cos(a), circle / 2.0 * std::sin(a)}, hole / 2.0});
+    }
+    extrudeOn(part, frameAt({0, top, 0}, {0, 1, 0}), discs(holes), depth, true);
+}
+
+// A cylinder along +X from 'from' (its base's centre), 'radius' and 'height'.
+void upright(Document& part, const Vec3& from, double radius, double height) {
+    extrudeOn(part, frameAt(from, {1, 0, 0}), discs({{{0.0, 0.0}, radius}}), height);
+}
+
+std::optional<Document> makeValve(const PipingChoice& chosen, std::string* error) {
+    const auto made = valveMade(chosen, error);
+    if (!made) return std::nullopt;
+    const ValveMade& v = *made;
+    const FlangeDims& f = v.flange;
+    const double l = v.length, p = v.pipe, rb = v.bore / 2.0, mid = l / 2.0;
+    Document part(DocumentType::Part, valveName(v));
+    if (v.type == "butterfly") {
+        // A wafer body inside the bolts, the neck and a lever box on top, the disc in the bore.
+        const double ro = (f.boltCircle - f.hole) / 2.0 - 1.0;
+        revolveOn(part, SketchFrame{}, outline({{rb, 0}, {ro, 0}, {ro, l}, {rb, l}}), {0, 0}, {0, 1}, 360.0);
+        upright(part, {ro - 2.0, mid, 0}, std::max(0.18 * p, 8.0), 0.55 * p + 20.0);
+        const double top = ro + 0.55 * p + 18.0;
+        // The gearbox: along the pipe (the frame's first axis is the part's Y), across it.
+        const double along = 0.35 * p + 15.0, across = 0.2 * p + 10.0;
+        extrudeOn(part, frameAt({top, mid, 0}, {1, 0, 0}),
+                  outline({{-along, -across}, {along, -across}, {along, across}, {-along, across}}), 0.25 * p + 12.0);
+        extrudeOn(part, frameAt({0, mid - 0.04 * p - 1.0, 0}, {0, 1, 0}), discs({{{0.0, 0.0}, rb - 0.5}}), 0.08 * p + 2.0);
+    } else {
+        // The two flanges and the body between, turned about the bore.
+        const double c = f.thickness, rf = f.raisedHeight, d1 = f.raisedFace / 2.0, ro = f.outside / 2.0;
+        std::vector<Point2> half;
+        half.push_back({rb, 0});
+        if (rf > 0.0) {
+            half.insert(half.end(), {{d1, 0}, {d1, rf}, {ro, rf}});
+        } else {
+            half.push_back({ro, 0});
+        }
+        half.push_back({ro, c});
+        // The body's outline between the flanges.
+        const double neck = std::max(0.62 * p, rb + 0.08 * p + 2.0);
+        const double bulge = v.type == "globe" ? 0.95 * p : v.type == "check" ? 1.0 * p : v.type == "ball" ? 0.85 * p : neck;
+        const int steps = 8;
+        for (int i = 0; i <= steps; ++i) {
+            const double t = static_cast<double>(i) / steps;
+            const double y = c + (l - 2.0 * c) * t;
+            half.push_back({neck + (bulge - neck) * std::sin(kPi * t), y});
+        }
+        half.push_back({ro, l - c});
+        if (rf > 0.0) {
+            half.insert(half.end(), {{ro, l - rf}, {d1, l - rf}, {d1, l}});
+        } else {
+            half.push_back({ro, l});
+        }
+        half.push_back({rb, l});
+        revolveOn(part, SketchFrame{}, outline(half), {0, 0}, {0, 1}, 360.0);
+        holesDown(part, c, c + 1.0, f.boltCircle, f.holes, f.hole);
+        holesDown(part, l + 1.0, c + 1.0, f.boltCircle, f.holes, f.hole);
+        if (v.type == "gate" || v.type == "globe") {
+            // Bonnet, stem and handwheel on top.
+            const double bonnet = v.type == "gate" ? 1.5 * p : 0.9 * p, hb = v.type == "gate" ? 0.42 * p : 0.48 * p;
+            upright(part, {0.5 * p, mid, 0}, hb, bonnet);
+            const double stemTop = 0.5 * p + bonnet + 0.9 * p;
+            upright(part, {0.5 * p + bonnet - 1.0, mid, 0}, std::max(0.06 * p, 4.0), stemTop - (0.5 * p + bonnet) + 1.0);
+            Sketch wheel = discs({{{0.0, 0.0}, 0.95 * p + 10.0}, {{0.0, 0.0}, 0.82 * p + 8.0}});
+            extrudeOn(part, frameAt({stemTop - 0.06 * p - 3.0, mid, 0}, {1, 0, 0}), wheel, 0.06 * p + 3.0);
+            extrudeOn(part, frameAt({stemTop - 0.06 * p - 3.0, mid, 0}, {1, 0, 0}),
+                      outline({{-0.9 * p - 9.0, -0.03 * p - 1.5}, {0.9 * p + 9.0, -0.03 * p - 1.5}, {0.9 * p + 9.0, 0.03 * p + 1.5}, {-0.9 * p - 9.0, 0.03 * p + 1.5}}),
+                      0.06 * p + 3.0);
+        } else if (v.type == "ball") {
+            // Stem and lever along the pipe.
+            const double top = 0.85 * p + 0.35 * p + 10.0;
+            upright(part, {0.7 * p, mid, 0}, std::max(0.12 * p, 6.0), top - 0.7 * p);
+            // The lever lies along the pipe: open.
+            const double w = 0.06 * p + 4.0;
+            extrudeOn(part, frameAt({top, mid, 0}, {1, 0, 0}),
+                      outline({{-0.15 * p - 6.0, -w}, {2.6 * p + 60.0, -w}, {2.6 * p + 60.0, w}, {-0.15 * p - 6.0, w}}), 0.05 * p + 4.0);
+        } else if (v.type == "check") {
+            upright(part, {0.6 * p, mid, 0}, 0.55 * p, 0.55 * p);  // the cover over the disc's hinge
+        } else if (v.type == "strainer") {
+            // The screen's leg at 45° below, with its cap.
+            const Vec3 axis{-std::sqrt(0.5), std::sqrt(0.5), 0.0};
+            const double legLength = 1.4 * p + 20.0, legRadius = 0.42 * p;
+            extrudeOn(part, frameAt({0, mid - 0.25 * p, 0}, axis), discs({{{0.0, 0.0}, legRadius}}), legLength);
+            const Vec3 end = add({0, mid - 0.25 * p, 0}, axis, legLength);
+            extrudeOn(part, frameAt(end, axis), discs({{{0.0, 0.0}, legRadius * 0.7}}), 0.2 * p + 8.0);
+        }
+        // The bore through again (what the bonnet and the screen's leg closed).
+        revolveOn(part, SketchFrame{}, outline({{0.0, -1.0}, {rb, -1.0}, {rb, l + 1.0}, {0.0, l + 1.0}}), {0, 0}, {0, 1}, 360.0, true);
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Standard"] = v.standard == "en558" ? "EN 558 series " + std::to_string(valveSeries(v.type, v.pattern)) : "ASME B16.10";
+    properties["Type"] = valveTypeName(v.type);
+    properties["Size"] = v.size;
+    properties["Pressure"] = v.rating;
+    properties["Face to face"] = number(l);
+    properties["Flanges"] = v.standard == "en558" ? "EN 1092-1" : "ASME B16.5";
+    finish(part, v.material, properties);
+    return part;
+}
+
+std::vector<PipingPort> valvePorts(const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    const auto v = valveMade(chosen, nullptr);
+    if (!v) return ports;
+    ports.push_back({{0, 0, 0}, {0, -1, 0}, v->pipe, 0.0, v->size});
+    ports.push_back({{0, v->length, 0}, {0, 1, 0}, v->pipe, 0.0, v->size});
+    return ports;
+}
+
+}  // namespace
+
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
     if (kind == PipingKind::Pipe) {
         return pipeFields(chosen);
@@ -2050,6 +2291,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Flange) return flangeFields(chosen);
     if (kind == PipingKind::Gasket) return gasketFields(chosen);
     if (kind == PipingKind::Studs) return studFields(chosen);
+    if (kind == PipingKind::Valve) return valveFields(chosen);
     return fittingFields(kind, chosen);
 }
 
@@ -2097,6 +2339,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
             if (!dims) return "Gasket";
             const std::string standard = valueOf(g, "standard");
             return standard == "asme-b16.20" || standard == "asme-b16.20-sw" ? dims->name : dims->name + " - " + number(dims->thickness);
+        }
+        case PipingKind::Valve: {
+            const auto made = valveMade(chosen, nullptr);
+            return made ? valveName(*made) : std::string("Valve");
         }
         case PipingKind::Studs: {
             const std::vector<PipingField> f = studFields(chosen);
@@ -2229,6 +2475,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Flange) return makeFlange(chosen, error);
     if (kind == PipingKind::Gasket) return makeGasket(chosen, error);
     if (kind == PipingKind::Studs) return makeStuds(chosen, error);
+    if (kind == PipingKind::Valve) return makeValve(chosen, error);
     const auto resolved = resolve(kind, chosen, error);
     if (!resolved) {
         return std::nullopt;
@@ -2262,6 +2509,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
         return ports;
     }
     if (kind == PipingKind::Flange) return flangePorts(chosen);
+    if (kind == PipingKind::Valve) return valvePorts(chosen);
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs) return ports;
     const auto r = resolve(kind, chosen, nullptr);
     if (!r) return ports;

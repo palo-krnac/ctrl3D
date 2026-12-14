@@ -48,8 +48,9 @@ struct RunPane {
 
 QString lengthText(double mm) { return QString::number(mm, 'f', 1); }
 
-// A row of a run's table: the point and whether a flanged joint stands there.
-void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, bool flange) {
+// A row of a run's table: the point, whether a flanged joint stands there, and the valve (the
+// choice sits in the cell's item too, so changing it tells the table as typing does).
+void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, bool flange, const std::string& valve = {}) {
     for (int c = 0; c < 3; ++c) {
         table->setItem(row, c, new QTableWidgetItem(QString::number(std::round(p[c] * 10.0) / 10.0, 'g', 10)));
     }
@@ -57,6 +58,25 @@ void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, b
     joint->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     joint->setCheckState(flange ? Qt::Checked : Qt::Unchecked);
     table->setItem(row, 3, joint);
+    auto* kept = new QTableWidgetItem;
+    kept->setFlags(Qt::ItemIsEnabled);
+    kept->setData(Qt::UserRole, QString::fromStdString(valve));
+    table->setItem(row, 4, kept);
+    auto* choice = new QComboBox;
+    choice->addItem(QCoreApplication::translate("MainWindow", QT_TRANSLATE_NOOP("MainWindow", "None")), QString());
+    for (const std::string& type : piping::valveTypes()) {
+        choice->addItem(QCoreApplication::translate("Piping", piping::valveTypeName(type)), QString::fromStdString(type));
+    }
+    choice->setCurrentIndex(std::max(0, choice->findData(QString::fromStdString(valve))));
+    QObject::connect(choice, &QComboBox::currentIndexChanged, table, [table, kept, choice] {
+        if (table->indexFromItem(kept).isValid()) kept->setData(Qt::UserRole, choice->currentData());
+    });
+    table->setCellWidget(row, 4, choice);
+}
+
+std::string valveIn(const QTableWidget* table, int row) {
+    const QTableWidgetItem* item = table->item(row, 4);
+    return item != nullptr ? item->data(Qt::UserRole).toString().toStdString() : std::string();
 }
 
 }  // namespace
@@ -176,6 +196,7 @@ void MainWindow::pipeRoute() {
                     run.points.push_back(p);
                     const QTableWidgetItem* joint = pane.points->item(row, 3);
                     run.flanges.push_back(joint != nullptr && joint->checkState() == Qt::Checked);
+                    run.valves.push_back(valveIn(pane.points, row));
                 }
             }
             route.runs.push_back(run);
@@ -250,14 +271,16 @@ void MainWindow::pipeRoute() {
         pane.finish = ends(run.finish);
         form->addRow(tr("Start:"), pane.start);
         form->addRow(tr("End:"), pane.finish);
-        pane.points = new QTableWidget(0, 4, page);
-        pane.points->setHorizontalHeaderLabels({QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)"), tr("Flanged Joint")});
+        pane.points = new QTableWidget(0, 5, page);
+        pane.points->setHorizontalHeaderLabels(
+            {QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)"), tr("Flanged Joint"), tr("Valve")});
         pane.points->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         pane.points->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+        pane.points->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
         for (std::size_t i = 0; i < run.points.size(); ++i) {
             const int row = pane.points->rowCount();
             pane.points->insertRow(row);
-            setPointRow(pane.points, row, run.points[i], run.flangedAt(i));
+            setPointRow(pane.points, row, run.points[i], run.flangedAt(i), run.valveAt(i));
         }
         pageLayout->addWidget(pane.points, 1);
         connect(pane.size, &QComboBox::currentIndexChanged, &dialog, [&] { update(); });
@@ -456,7 +479,7 @@ void MainWindow::pipeRoute() {
             if (t == nullptr || index >= t->rowCount()) return;
             const QSignalBlocker block(t);
             const bool flange = t->item(index, 3) != nullptr && t->item(index, 3)->checkState() == Qt::Checked;
-            setPointRow(t, index, {at.x(), at.y(), at.z()}, flange);
+            setPointRow(t, index, {at.x(), at.y(), at.z()}, flange, valveIn(t, index));
             update();
         });
         const QMetaObject::Connection inserted = connect(m_viewport, &Viewport::routePointInserted, &dialog, [&](int run, int index, const QVector3D& at) {

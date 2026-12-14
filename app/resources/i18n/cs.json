@@ -1793,5 +1793,19 @@
  "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Bod, který neleží rovně po ose od posledního, dostane mezi nimi zlomy: trubky vedou po X, pak Y, pak Z, nebo po ose a pak pod 45°, nebo rovně k němu.",
  "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Klikni body trasy: roh, kruhovou hranu (její střed), hranu nebo plochu. Bod tažením přesuneš, Ctrl a klik na úsek přidá bod, Shift a klik bod odstraní. Na konci Enter nebo Esc.",
  "Continue Run": "Pokračovat větví",
- "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Větev, která pokračuje rovně z konce této, o rozměr menší: spojí je redukce."
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Větev, která pokračuje rovně z konce této, o rozměr menší: spojí je redukce.",
+ "Valve": "Armatura",
+ "EN 558 - PN valves (flanged)": "EN 558 - armatury PN (přírubové)",
+ "ASME B16.10 - Class valves (flanged)": "ASME B16.10 - armatury Class (přírubové)",
+ "Gate valve": "Šoupátko",
+ "Globe valve": "Ventil",
+ "Ball valve": "Kulový kohout",
+ "Butterfly valve (wafer)": "Klapka (mezipřírubová)",
+ "Butterfly valve": "Klapka",
+ "Swing check valve": "Zpětná klapka",
+ "Y strainer": "Filtr Y",
+ "Cast iron": "Litina",
+ "Face to face": "Stavební délka",
+ "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 řada 14 (krátká, DIN 3202 F4)",
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 řada 15 (dlouhá, DIN 3202 F5)"
 }

@@ -1793,5 +1793,19 @@
  "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Ein Punkt, der nicht gerade entlang einer Achse vom letzten liegt, bekommt die Ecken dazwischen: die Rohre laufen entlang X, dann Y, dann Z, oder entlang einer Achse und dann unter 45°, oder gerade zu ihm.",
  "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Punkte der Route anklicken: eine Ecke, eine runde Kante (ihre Mitte), eine Kante oder eine Fläche. Einen Punkt ziehen verschiebt ihn, Strg und Klick auf eine Gerade fügt einen hinzu, Umschalt und Klick nimmt einen weg. Zum Schluss Enter oder Esc.",
  "Continue Run": "Strang fortsetzen",
- "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Ein Strang, der gerade vom Ende dieses weitergeht, eine Größe kleiner: ein Reduzierstück verbindet sie."
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Ein Strang, der gerade vom Ende dieses weitergeht, eine Größe kleiner: ein Reduzierstück verbindet sie.",
+ "Valve": "Armatur",
+ "EN 558 - PN valves (flanged)": "EN 558 - Armaturen PN (Flansch)",
+ "ASME B16.10 - Class valves (flanged)": "ASME B16.10 - Armaturen Class (Flansch)",
+ "Gate valve": "Absperrschieber",
+ "Globe valve": "Absperrventil",
+ "Ball valve": "Kugelhahn",
+ "Butterfly valve (wafer)": "Absperrklappe (Zwischenflansch)",
+ "Butterfly valve": "Absperrklappe",
+ "Swing check valve": "Rückschlagklappe",
+ "Y strainer": "Schmutzfänger Y-Form",
+ "Cast iron": "Gusseisen",
+ "Face to face": "Baulänge",
+ "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 Grundreihe 14 (kurz, DIN 3202 F4)",
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 Grundreihe 15 (lang, DIN 3202 F5)"
 }

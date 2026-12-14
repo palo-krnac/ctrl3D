@@ -75,6 +75,7 @@ PIPING = {
     "flange": {"size": "DN100"},
     "gasket": {"size": "DN100", "type": "ff"},
     "studs": {"size": "DN100"},
+    "valve": {"size": "DN100", "type": "gate"},
 }
 
 

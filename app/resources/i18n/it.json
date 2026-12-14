@@ -1793,5 +1793,19 @@
  "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Un punto non allineato lungo un asse con l'ultimo riceve gli angoli intermedi: i tubi seguono X, poi Y, poi Z, o un asse e poi 45°, o dritti fino a lui.",
  "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Clicca i punti del percorso: uno spigolo, un bordo circolare (il suo centro), un bordo o una faccia. Trascina un punto per spostarlo, Ctrl e clic su un tratto ne aggiunge uno, Maiusc e clic ne toglie uno. Invio o Esc per finire.",
  "Continue Run": "Prosegui tratto",
- "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Un tratto che prosegue dritto dalla fine di questo, di una misura più piccola: una riduzione li unisce."
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Un tratto che prosegue dritto dalla fine di questo, di una misura più piccola: una riduzione li unisce.",
+ "Valve": "Valvola",
+ "EN 558 - PN valves (flanged)": "EN 558 - valvole PN (flangiate)",
+ "ASME B16.10 - Class valves (flanged)": "ASME B16.10 - valvole Class (flangiate)",
+ "Gate valve": "Saracinesca",
+ "Globe valve": "Valvola a globo",
+ "Ball valve": "Valvola a sfera",
+ "Butterfly valve (wafer)": "Valvola a farfalla (wafer)",
+ "Butterfly valve": "Valvola a farfalla",
+ "Swing check valve": "Valvola di ritegno a clapet",
+ "Y strainer": "Filtro a Y",
+ "Cast iron": "Ghisa",
+ "Face to face": "Scartamento",
+ "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 serie 14 (corta, DIN 3202 F4)",
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 serie 15 (lunga, DIN 3202 F5)"
 }
