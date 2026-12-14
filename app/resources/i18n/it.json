@@ -1631,5 +1631,18 @@
  "Origin Y:": "Origine Y:",
  "Read the file again (after it was changed), keeping where it is": "Rileggi il file (dopo una modifica), mantenendo la posizione",
  "Rotation:": "Rotazione:",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Il cartiglio del foglio non viene disegnato: questo disegno (il cartiglio aziendale) lo sostituisce"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Il cartiglio del foglio non viene disegnato: questo disegno (il cartiglio aziendale) lo sostituisce",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Quote che hanno perso i loro spigoli (il modello è cambiato): %n – in ambra, Controlla disegno le riaggancia",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "Dopo una modifica del modello: le quote che hanno perso i loro spigoli, riagganciate ai più vicini",
+ "Check Drawing": "Controlla disegno",
+ "Check Drawing...": "Controlla disegno...",
+ "Every dimension of this sheet lies on its edges.": "Tutte le quote di questo foglio stanno sui loro spigoli.",
+ "Moves by": "Spostamento",
+ "Now": "Ora",
+ "Put Back": "Riaggancia",
+ "Put back dimensions": "Riaggancia quote",
+ "Put back": "Riagganciata",
+ "Remove dimensions": "Rimuovi quote",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Queste quote non stanno più sugli spigoli della loro vista: il modello è cambiato. Riagganciale agli angoli e cerchi più vicini o rimuovile.",
+ "nothing near": "niente vicino"
 }
