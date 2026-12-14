@@ -2002,9 +2002,9 @@ std::optional<Document> makeGasket(const PipingChoice& chosen, std::string* erro
 
 std::string studName(const std::vector<PipingField>& fields, const StudSet& s) {
     const bool en = valueOf(fields, "standard") == "en1092-1";
-    return "Stud bolts " + s.thread + " x " + number(s.length) + " - " + std::to_string(s.count) + " pcs, " +
-           std::to_string(2 * s.count) + " nuts (" + (en ? "EN 1092-1 " : "ASME B16.5 ") + valueOf(fields, "size") + " " +
-           valueOf(fields, "rating") + ")";
+    // One stud of the joint's set (the parts list counts them; the set's count is a property).
+    return "Stud bolt " + s.thread + " x " + number(s.length) + " (" + (en ? "EN 1092-1 " : "ASME B16.5 ") + valueOf(fields, "size") +
+           " " + valueOf(fields, "rating") + ")";
 }
 
 std::optional<Document> makeStuds(const PipingChoice& chosen, std::string* error) {

@@ -281,7 +281,7 @@ TEST_CASE("a flange is chosen field by field, named and joins its pipe") {
     CHECK_FALSE(pipingPart(PipingKind::Flange, {{"standard", "custom"}, {"boltCircle", "160"}}, &error));
     CHECK(error.find("outside") != std::string::npos);
     CHECK(pipingPart(PipingKind::Flange, {{"standard", "custom"}}, &error));
-    CHECK(pipingDesignation(PipingKind::Studs, {}) == "Stud bolts M16 x 75 - 4 pcs, 8 nuts (EN 1092-1 DN50 PN16)");
+    CHECK(pipingDesignation(PipingKind::Studs, {}) == "Stud bolt M16 x 75 (EN 1092-1 DN50 PN16)");
     CHECK(pipingDesignation(PipingKind::Gasket, {}) == "Gasket EN 1514-1 IBC DN50 PN16 - 2");
 }
 
@@ -452,4 +452,52 @@ TEST_CASE("EN 1092-1 facings C to H and spiral wound gaskets") {
     CHECK(gasketDims("asme-b16.20-sw", "cg", "Class 300", "NPS 4", 0.0)->innerRing == 0.0);
     CHECK_FALSE(gasketDims("asme-b16.20-sw", "cg", "Class 2500", "NPS 14", 0.0));
     CHECK(pipingDesignation(PipingKind::Gasket, {{"standard", "asme-b16.20-sw"}}) == "Spiral wound gasket ASME B16.20 CG NPS 2 Class 150");
+}
+
+TEST_CASE("a route takes reducers where a run goes on in another size and flanged joints anywhere") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}};
+    PipeRun main;
+    main.points = {{0, 0, 0}, {1000, 0, 0}, {2000, 0, 0}};
+    main.flanges = {false, true, false};  // a flanged joint halfway
+    PipeRun smaller;
+    smaller.points = {{2000, 0, 0}, {3000, 0, 0}};
+    smaller.size = "DN50";
+    route.runs = {main, smaller};
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    const auto count = [&](PipingKind kind) {
+        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) { return p.kind == kind; });
+    };
+    CHECK(count(PipingKind::Reducer) == 1);
+    CHECK(count(PipingKind::Flange) == 2);
+    CHECK(count(PipingKind::Gasket) == 1);
+    CHECK(count(PipingKind::Studs) == 8);  // DN 100 PN 16: 8 x M16
+    // The pipes: up to the flanges' necks (H2 52) and the gasket, the reducer's length H on the small side.
+    const auto h = reducerLength("4", "2");
+    REQUIRE(h);
+    CHECK(plan.pipeLength == Catch::Approx(2000.0 - 2 * 52.0 - 2.0 + 1000.0 - *h).margin(0.5));
+    // Welds: two flange necks, the pipe to the reducer, the reducer to the small pipe; the flanged
+    // joint itself is bolted.
+    CHECK(plan.welds.size() == 4);
+    // The parts list counts two nuts to each stud.
+    const auto bill = routeBill(plan);
+    const auto nuts = std::find_if(bill.begin(), bill.end(), [](const RouteBillLine& l) { return l.name == "Hexagon nut ISO 4032 - M16"; });
+    REQUIRE(nuts != bill.end());
+    CHECK(nuts->count == 16);
+    // The flanged joint is kept as text.
+    const auto again = routeFromText(routeText(route));
+    REQUIRE(again);
+    CHECK(again->runs[0].flangedAt(1));
+    CHECK_FALSE(again->runs[0].flangedAt(0));
+    // A run going on bent is refused; a flanged joint at a bend too.
+    PipeRun bent = smaller;
+    bent.points = {{2000, 0, 0}, {2000, 1000, 0}};
+    route.runs = {main, bent};
+    CHECK(planRoute(route).problems.size() == 1);
+    PipeRun elbowed;
+    elbowed.points = {{0, 0, 0}, {1000, 0, 0}, {1000, 1000, 0}};
+    elbowed.flanges = {false, true, false};
+    route.runs = {elbowed};
+    CHECK(planRoute(route).problems.size() == 1);
 }

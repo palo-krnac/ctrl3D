@@ -1784,9 +1784,14 @@
  "Type F - recess": "Tvar F - vybrání",
  "Type G - O-ring spigot": "Tvar G - výstupek pro O-kroužek",
  "Type H - O-ring groove": "Tvar H - drážka pro O-kroužek",
- "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Bod, který neleží rovně ve směru osy od posledního, dostane mezi nimi zlomy, takže trubky vedou po X, pak Y, pak Z.",
  "Along X, Y, Z": "Po osách X, Y, Z",
  "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Skryje toto okno, body trasy klikneš na modelu: rohy, kruhové hrany (jejich střed), hrany nebo plochy. Enter nebo Esc ho vrátí.",
  "Pick in Model": "Vybrat v modelu",
- "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Klikni body trasy: roh, kruhovou hranu (její střed), hranu nebo plochu. Na konci Enter nebo Esc."
+ "Flanged Joint": "Přírubový spoj",
+ "With 45° bends": "Se zlomy 45°",
+ "Straight to the point": "Rovně do bodu",
+ "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Bod, který neleží rovně po ose od posledního, dostane mezi nimi zlomy: trubky vedou po X, pak Y, pak Z, nebo po ose a pak pod 45°, nebo rovně k němu.",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Klikni body trasy: roh, kruhovou hranu (její střed), hranu nebo plochu. Bod tažením přesuneš, Ctrl a klik na úsek přidá bod, Shift a klik bod odstraní. Na konci Enter nebo Esc.",
+ "Continue Run": "Pokračovat větví",
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Větev, která pokračuje rovně z konce této, o rozměr menší: spojí je redukce."
 }

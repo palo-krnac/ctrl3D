@@ -208,6 +208,11 @@ signals:
     // A point picked on the model while picking points; picking ended.
     void pointPicked(const QVector3D& point);
     void pointPickingFinished();
+    // While picking points: a point of the route drawn over the model dragged elsewhere, one put
+    // on a straight with Ctrl and a click, one taken away with Shift and a click on it.
+    void routePointMoved(int run, int index, const QVector3D& point);
+    void routePointInserted(int run, int index, const QVector3D& point);
+    void routePointRemoved(int run, int index);
     // What was just measured, as a line of text.
     void measured(const QString& text);
     // The left button is dragged over the model, outside a sketch: how far,
@@ -468,6 +473,13 @@ private:
     bool m_measuring = false;
     bool m_pointPicking = false;
     std::vector<std::vector<QVector3D>> m_routePreview;
+    int m_routeDragRun = -1, m_routeDragIndex = -1;
+    bool m_routeDragMoved = false;
+    // The route's point under the cursor, and the straight: run and index (of its first point).
+    std::optional<std::pair<int, int>> routeHandleAt(const QPointF& pos) const;
+    std::optional<std::pair<int, int>> routeSegmentAt(const QPointF& pos, QVector3D& on) const;
+    // Where the cursor is on the plane through 'through' square to the view.
+    QVector3D onViewPlane(const QPointF& pos, const QVector3D& through) const;
     std::optional<QVector3D> modelPointAt(const QPointF& pos);
     void drawRoutePreview(QPainter& painter) const;
     std::optional<ctrl3d::geom::MeasureTarget> m_measureFirst;  // waiting for a second pick

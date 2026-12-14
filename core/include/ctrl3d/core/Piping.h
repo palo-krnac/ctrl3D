@@ -86,6 +86,10 @@ struct PipeRun {
     std::string size;               // empty: the route's
     std::string start = "open";     // "open", "flange", "cap"
     std::string finish = "open";
+    // A flanged joint at a point (true at its index): two flanges face to face with a gasket and
+    // the stud bolts, on a straight (the point is no bend).
+    std::vector<bool> flanges;
+    bool flangedAt(std::size_t i) const { return i < flanges.size() && flanges[i]; }
 };
 // A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
 // standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).
