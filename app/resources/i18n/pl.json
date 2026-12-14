@@ -1910,5 +1910,18 @@
  "Pipe insulation": "Izolacja rurociągu",
  "Service": "Eksploatacja",
  "Stainless sheet": "Blacha nierdzewna",
- "Steam (over 180 °C)": "Para (powyżej 180 °C)"
+ "Steam (over 180 °C)": "Para (powyżej 180 °C)",
+ "Anchor (fixed point)": "Punkt stały",
+ "Anchor": "Punkt stały",
+ "Axial travel": "Skok osiowy",
+ "Effective area": "Powierzchnia efektywna",
+ "Expansion Joint": "Kompensator",
+ "Expansion joint": "Kompensator",
+ "Expansion": "Wydłużenie",
+ "Fixing": "Zamocowanie",
+ "Guide": "Prowadnica",
+ "None (no expansion check)": "Brak (bez sprawdzania wydłużenia)",
+ "Operating temperature": "Temperatura robocza",
+ "Spring rate": "Sztywność",
+ "Thermal Expansion": "Wydłużenie cieplne"
 }

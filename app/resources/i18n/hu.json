@@ -1910,5 +1910,18 @@
  "Pipe insulation": "Csőszigetelés",
  "Service": "Üzem",
  "Stainless sheet": "Rozsdamentes lemez",
- "Steam (over 180 °C)": "Gőz (180 °C felett)"
+ "Steam (over 180 °C)": "Gőz (180 °C felett)",
+ "Anchor (fixed point)": "Fix pont",
+ "Anchor": "Fix pont",
+ "Axial travel": "Axiális elmozdulás",
+ "Effective area": "Hatásos felület",
+ "Expansion Joint": "Kompenzátor",
+ "Expansion joint": "Kompenzátor",
+ "Expansion": "Hőtágulás",
+ "Fixing": "Rögzítés",
+ "Guide": "Vezetés",
+ "None (no expansion check)": "Nincs (hőtágulás ellenőrzés nélkül)",
+ "Operating temperature": "Üzemi hőmérséklet",
+ "Spring rate": "Rugómerevség",
+ "Thermal Expansion": "Hőtágulás"
 }
