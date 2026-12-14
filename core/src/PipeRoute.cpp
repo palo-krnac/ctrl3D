@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -167,6 +168,13 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         if (field.id == "angle") continue;
         fields.push_back(field);
     }
+    // Bends: welded elbows, or the pipe bent (radius 3 or 5 times its outside).
+    PipingField bends;
+    bends.id = "bends";
+    bends.label = "Bends";
+    bends.options = {"elbows", "bent3d", "bent5d"};
+    choose(bends, "elbows");
+    fields.push_back(bends);
     std::string standard, size, ends;
     for (const PipingField& field : fields) {
         if (field.id == "standard") standard = field.value;
@@ -609,6 +617,15 @@ RoutePlan planRoute(const PipeRoute& route) {
     };
     std::vector<std::vector<Straight>> straights(route.runs.size());
     std::vector<const Sized*> runSize(route.runs.size(), nullptr);
+    std::vector<std::set<std::size_t>> bentAt(route.runs.size());  // the straights a bend starts (its index)
+    // The pipes in the order they lie along each run, to be joined round the bends.
+    struct Segment {
+        std::size_t piece, straight;
+        bool head, tail;
+        Vec3 a, b;
+    };
+    std::vector<std::vector<Segment>> segments(route.runs.size());
+    constexpr std::size_t kNone = static_cast<std::size_t>(-1);
 
     const auto addWeld = [&](const Vec3& point, const Vec3& direction, double outside, int run) {
         plan.welds.push_back({point, direction, outside, run});
@@ -653,6 +670,15 @@ RoutePlan planRoute(const PipeRoute& route) {
             const double angle = std::acos(std::clamp(dot(in, out), -1.0, 1.0)) * 180.0 / kPi;
             if (angle > 179.5) {
                 plan.problems.push_back(label + ": turns back on itself at point " + std::to_string(i + 1));
+                continue;
+            }
+            if (spec["bends"] == "bent3d" || spec["bends"] == "bent5d") {
+                // Bent, not welded: the pipe runs on round the bend; its legs give up the tangents.
+                const double radius = (spec["bends"] == "bent5d" ? 5.0 : 3.0) * s->pipe.outside;
+                const double tangent = radius * std::tan(angle * kPi / 360.0);
+                line[i - 1].tail = {tangent, false};
+                line[i].head = {tangent, false};
+                bentAt[r].insert(i);
                 continue;
             }
             PipingChoice elbow = s->elbow;
@@ -1012,8 +1038,10 @@ RoutePlan planRoute(const PipeRoute& route) {
                 if (to - from < 0.5) {
                     // Two fittings welded straight together.
                     if (pieces[k] && pieces[k + 1]) addWeld(a, st.direction, s->pipe.outside, static_cast<int>(r));
+                    segments[r].push_back({kNone, i, k == 0, k + 2 == taken.size(), a, b});
                     continue;
                 }
+                segments[r].push_back({plan.pieces.size(), i, k == 0, k + 2 == taken.size(), a, b});
                 const double length = std::round((to - from) * 10.0) / 10.0;
                 PipingChoice pipe = s->pipeChoice;
                 const bool slipOnBefore = slips[k] || (k == 0 && i == 0 && route.runs[r].start == "flange" &&
@@ -1037,6 +1065,58 @@ RoutePlan planRoute(const PipeRoute& route) {
                 if (pieces[k + 1]) addWeld(b, st.direction, s->pipe.outside, static_cast<int>(r));
             }
         }
+    }
+    // Bent: the pipes that meet round a bend made one bent pipe, cut to its developed length.
+    std::vector<bool> joined(plan.pieces.size(), false);
+    std::vector<RoutePiece> bent;
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        const auto& segs = segments[r];
+        const Sized* s = runSize[r];
+        if (s == nullptr || bentAt[r].empty()) continue;
+        for (std::size_t first = 0; first < segs.size();) {
+            std::size_t last = first;
+            std::vector<Vec3> corners = {segs[first].a};
+            while (last + 1 < segs.size() && segs[last].tail && segs[last + 1].head && segs[last + 1].straight == segs[last].straight + 1 &&
+                   bentAt[r].count(segs[last + 1].straight)) {
+                corners.push_back(straights[r][segs[last + 1].straight].from);
+                ++last;
+            }
+            if (last > first) {
+                corners.push_back(segs[last].b);
+                const double radius = (spec["bends"] == "bent5d" ? 5.0 : 3.0) * s->pipe.outside;
+                const Vec3 y = unit(sub(corners[1], corners[0])), x = squareTo(y), z = cross(x, y);
+                std::vector<std::array<double, 3>> local;
+                for (const Vec3& c : corners) {
+                    const Vec3 d = sub(c, corners[0]);
+                    local.push_back({dot(d, x), dot(d, y), dot(d, z)});
+                }
+                PipingChoice choice = {{"standard", fitting->pipe}, {"size", s->size}, {"wall", s->wallName}, {"radius", number(radius)},
+                                       {"path", bendPathText(local)}};
+                RoutePiece piece;
+                piece.kind = PipingKind::BentPipe;
+                piece.choice = completeChoice(PipingKind::BentPipe, choice);
+                piece.name = pipingDesignation(PipingKind::BentPipe, choice);
+                piece.placement = placed(corners[0], x, y);
+                piece.length = std::round(bendTable(local, radius).developed * 10.0) / 10.0;
+                piece.run = static_cast<int>(r);
+                for (std::size_t k = first; k <= last; ++k) {
+                    if (segs[k].piece == kNone) continue;
+                    joined[segs[k].piece] = true;
+                    plan.pipeLength -= plan.pieces[segs[k].piece].length;
+                }
+                plan.pipeLength += piece.length;
+                bent.push_back(piece);
+            }
+            first = last + 1;
+        }
+    }
+    if (!bent.empty()) {
+        std::vector<RoutePiece> kept;
+        for (std::size_t i = 0; i < plan.pieces.size(); ++i) {
+            if (!joined[i]) kept.push_back(plan.pieces[i]);
+        }
+        kept.insert(kept.end(), bent.begin(), bent.end());
+        plan.pieces = std::move(kept);
     }
     // A joint is welded once, whichever pieces meet there.
     std::vector<RouteWeld> welds;
@@ -1091,8 +1171,10 @@ std::vector<RouteBillLine> routeBill(const RoutePlan& plan) {
 std::vector<RouteCut> routeCuts(const RoutePlan& plan) {
     std::vector<RouteCut> cuts;
     for (const RoutePiece& piece : plan.pieces) {
-        if (piece.kind != PipingKind::Pipe) continue;
-        const std::string pipe = piece.name.substr(0, piece.name.rfind(" - "));
+        if (piece.kind != PipingKind::Pipe && piece.kind != PipingKind::BentPipe) continue;
+        // A bent pipe is cut straight to its developed length, then bent.
+        const std::string pipe = piece.kind == PipingKind::Pipe ? piece.name.substr(0, piece.name.rfind(" - "))
+                                                                 : "Pipe " + piece.name.substr(10, piece.name.find(" - R") - 10) + " (bent)";
         auto cut = std::find_if(cuts.begin(), cuts.end(), [&](const RouteCut& c) {
             return c.pipe == pipe && std::fabs(c.length - piece.length) < 0.05;
         });

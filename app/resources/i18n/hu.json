@@ -1872,5 +1872,16 @@
  "PVC-U, solvent cement": "PVC-U, ragasztott",
  "Steel tube EN 10255, threaded (EN 10242)": "Acélcső EN 10255, menetes (EN 10242)",
  "Steel, butt welded": "Acél, tompahegesztett",
- "System": "Rendszer"
+ "System": "Rendszer",
+ "B Turn (°)": "B elfordítás (°)",
+ "Bending": "Hajlítás",
+ "Bends": "Ívek",
+ "Bent Pipe": "Hajlított cső",
+ "Bent pipe": "Hajlított cső",
+ "Bent pipe, R = 3 D": "Hajlított cső, R = 3 D",
+ "Bent pipe, R = 5 D": "Hajlított cső, R = 5 D",
+ "C Bend (°)": "C hajlítás (°)",
+ "Step": "Lépés",
+ "Welded elbows": "Hegesztett ívek",
+ "Y Feed (mm)": "Y előtolás (mm)"
 }

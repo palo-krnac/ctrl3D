@@ -310,6 +310,16 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
         for (const std::size_t i : spool->pieces) {
             const RoutePiece& piece = plan.pieces[i];
             std::vector<Vec3> ends;
+            if (piece.kind == PipingKind::BentPipe) {
+                // Through its corners, which lie on the route's lines.
+                std::vector<Point2> path;
+                for (const auto& c : bendPathFrom(piece.choice.at("path"))) {
+                    Point2 at;
+                    if (paperOf(piece.placement.apply(c), at)) path.push_back(at);
+                }
+                if (path.size() >= 2) picture.line(path, "PIPE", 0.9);
+                continue;
+            }
             if (piece.kind == PipingKind::Pipe) {
                 ends = {piece.placement.apply({0, 0, 0}), piece.placement.apply({0, piece.length, 0})};
             } else {
@@ -442,7 +452,12 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
     for (std::size_t index = 0; index < plan.pieces.size(); ++index) {
         const RoutePiece& piece = plan.pieces[index];
         if (!inSpool[index] || piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support) continue;
-        const Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
+        Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
+        if (piece.kind == PipingKind::BentPipe) {
+            // Halfway along its first leg.
+            const auto corners = bendPathFrom(piece.choice.at("path"));
+            if (corners.size() >= 2) local = {corners[1][0] / 2.0, corners[1][1] / 2.0, corners[1][2] / 2.0};
+        }
         Point2 at;
         if (!paperOf(piece.placement.apply(local), at)) continue;
         const int item = itemOf(piece);
@@ -569,6 +584,37 @@ Document routeSpoolDrawing(const PipeRoute& route, const std::string& title) {
         sheet.tables = {table};
         drawing.sheets.push_back(sheet);
         if (welds.empty()) break;
+    }
+    // The bending tables of the bent pipes.
+    const std::vector<RouteBend> bends = routeBends(plan);
+    if (!bends.empty()) {
+        Sheet sheet = blank;
+        sheet.name = "Bending";
+        sheet.titleBlock.fields["title"] = title + " - bending";
+        double top = sheet.size()[1] - 20.0;
+        int id = 1;
+        for (const RouteBend& bend : bends) {
+            DrawingTable table;
+            table.id = id++;
+            table.widths = {150.0, 26.0, 26.0, 26.0, 26.0};
+            table.cells.push_back({bend.name + " (R " + lengthText(bend.radius) + ", cut " + lengthText(bend.table.developed) + ")", "Step",
+                                   "Y feed", "B turn", "C bend"});
+            for (std::size_t i = 0; i < bend.table.steps.size(); ++i) {
+                const BendStep& step = bend.table.steps[i];
+                table.cells.push_back({"", std::to_string(i + 1), lengthText(step.feed), step.angle > 0.0 ? lengthText(step.rotation) + "°" : "",
+                                       step.angle > 0.0 ? lengthText(step.angle) + "°" : ""});
+            }
+            const double height = table.rowHeight * static_cast<double>(table.cells.size());
+            if (top - height < 60.0 && top < sheet.size()[1] - 20.0) {
+                drawing.sheets.push_back(sheet);
+                sheet.tables.clear();
+                top = sheet.size()[1] - 20.0;
+            }
+            table.at = {25.0, top - height};
+            top -= height + 6.0;
+            sheet.tables.push_back(table);
+        }
+        drawing.sheets.push_back(sheet);
     }
     // A sheet for each spool.
     for (const RouteSpool& spool : routeSpools(route, plan)) {

@@ -1872,5 +1872,16 @@
  "PVC-U, solvent cement": "PVC-U, klejone",
  "Steel tube EN 10255, threaded (EN 10242)": "Rura stalowa EN 10255, gwintowana (EN 10242)",
  "Steel, butt welded": "Stal, spawana doczołowo",
- "System": "System"
+ "System": "System",
+ "B Turn (°)": "B obrót (°)",
+ "Bending": "Gięcie",
+ "Bends": "Łuki",
+ "Bent Pipe": "Rura gięta",
+ "Bent pipe": "Rura gięta",
+ "Bent pipe, R = 3 D": "Rura gięta, R = 3 D",
+ "Bent pipe, R = 5 D": "Rura gięta, R = 5 D",
+ "C Bend (°)": "C gięcie (°)",
+ "Step": "Krok",
+ "Welded elbows": "Kolana spawane",
+ "Y Feed (mm)": "Y posuw (mm)"
 }
