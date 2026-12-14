@@ -2959,6 +2959,48 @@ struct Server::Impl {
                 }
                 return json{{"routes", routes}};
             });
+        add("route_isometric",
+            "The isometric drawing of a pipe route (ISO 6412-2 single lines, not to scale): one A3 sheet with the "
+            "pipes, flanges and caps, the welds numbered, every straight dimensioned between its bends and branches, "
+            "each piece's item number, the ends' coordinates, the parts list and the cut list. The route is 'name' "
+            "kept in the open assembly, or given as pipe_route takes it ('runs', 'spec'). Saved to 'path' "
+            "(*.ctrl3ddrw); 'open' makes it the open document (to export it with export_drawing).",
+            objectSchema({{"name", {{"type", "string"}}},
+                          {"runs", {{"type", "array"}}},
+                          {"spec", {{"type", "object"}}},
+                          {"path", {{"type", "string"}}},
+                          {"open", {{"type", "boolean"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                core::piping::PipeRoute route;
+                if (args.contains("runs")) {
+                    route = routeFrom(args);
+                } else {
+                    const std::string name = args.value("name", std::string());
+                    bool found = false;
+                    for (const auto& kept : io::routesOf(document)) {
+                        if (kept.name == name) {
+                            route = kept;
+                            found = true;
+                        }
+                    }
+                    if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
+                }
+                Document drawing = core::piping::routeIsometric(route, "Isometric " + route.name);
+                std::string error;
+                if (!io::save(drawing, args["path"].get<std::string>(), error)) {
+                    throw ToolError("The drawing could not be saved: " + error);
+                }
+                const core::piping::RoutePlan plan = core::piping::planRoute(route);
+                json result = {{"path", args["path"]}, {"welds", plan.welds.size()}, {"items", core::piping::routeBill(plan).size()},
+                               {"problems", plan.problems}};
+                if (args.value("open", false)) {
+                    document = std::move(drawing);
+                    history.clear();
+                    shape = {};
+                }
+                return result;
+            });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 const std::string name = args["name"].get<std::string>();

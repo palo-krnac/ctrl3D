@@ -1772,5 +1772,7 @@
  "The parts list and the cut list are on the clipboard.": "Stückliste und Zuschnittliste sind in der Zwischenablage.",
  "The route cannot be laid:\n%1": "Die Route kann nicht verlegt werden:\n%1",
  "Pieces: %1, pipe: %2 m, welds: %3.": "Teile: %1, Rohr: %2 m, Schweißnähte: %3.",
- "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Route %1 - Teile: %2, Rohr: %3 m, Schweißnähte: %4."
+ "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Route %1 - Teile: %2, Rohr: %3 m, Schweißnähte: %4.",
+ "Lay and Draw Isometric": "Verlegen und Isometrie zeichnen",
+ "Isometric %1": "Isometrie %1"
 }

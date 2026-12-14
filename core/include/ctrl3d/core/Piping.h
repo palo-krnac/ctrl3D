@@ -140,6 +140,11 @@ std::string routeText(const PipeRoute& route);
 std::optional<PipeRoute> routeFromText(const std::string& text);
 constexpr const char* kRouteProperty = "Pipe route ";
 
+// The isometric drawing of a route (ISO 6412-2 single lines, not to scale): one A3 sheet with the
+// pipes, flanges and caps, the welds numbered, every straight dimensioned, each piece's item
+// number, the ends' coordinates, and the parts list and cut list.
+Document routeIsometric(const PipeRoute& route, const std::string& title);
+
 // --- Butt-welding fittings (ASME B16.9, MSS SP-43, EN 10253) --------------------------------
 
 // The fitting standards and the pipe standard whose sizes and walls each takes.
