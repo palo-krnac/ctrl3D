@@ -99,10 +99,19 @@ struct Picture {
     }
 };
 
-}  // namespace
-
-Document routeIsometric(const PipeRoute& route, const std::string& title) {
-    const RoutePlan plan = planRoute(route);
+// One isometric sheet of a route: the whole of it, or with 'spool' the route thin and the
+// spool's pieces thick, with only its welds, items and lists.
+void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const RoutePlan& plan, const std::string& title,
+                   const RouteSpool* spool) {
+    const double thick = spool != nullptr ? 0.25 : 0.7;
+    std::vector<bool> inSpool(plan.pieces.size(), spool == nullptr);
+    if (spool != nullptr) {
+        for (const std::size_t i : spool->pieces) inSpool[i] = true;
+    }
+    RoutePlan shown;  // what the lists hold
+    for (std::size_t i = 0; i < plan.pieces.size(); ++i) {
+        if (inSpool[i]) shown.pieces.push_back(plan.pieces[i]);
+    }
 
     // Each run's straights drawn not to scale: a straight as long as its length to the power 0.7
     // (a long one does not crowd out the short ones), each the way it runs in the isometric view;
@@ -152,8 +161,6 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     }
 
     // Fitted into the sheet left of the lists, upright, as large as it goes.
-    Drawing drawing;
-    Sheet& sheet = drawing.sheets.front();
     sheet.format = SheetFormat::A3;
     sheet.landscape = true;
     sheet.titleBlock.fields["title"] = title;
@@ -180,13 +187,13 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     for (std::size_t r = 0; r < runs.size(); ++r) {
         const Run& run = runs[r];
         if (run.drawn.size() < 2) continue;
-        picture.line(run.drawn, "PIPE", 0.7);
+        picture.line(run.drawn, "PIPE", thick);
         const auto end = [&](const std::string& kind, const Point2& at, const Point2& inward) {
             const Point2 along = unit2(inward), across{-along.y, along.x};
             if (kind == "flange") {
                 for (const double back : {0.0, 1.2}) {
                     const Point2 c = plus(at, along, back);
-                    picture.line({plus(c, across, -3.0), plus(c, across, 3.0)}, "PIPE", 0.7);
+                    picture.line({plus(c, across, -3.0), plus(c, across, 3.0)}, "PIPE", thick);
                 }
             } else if (kind == "cap") {
                 std::vector<Point2> arc;
@@ -194,7 +201,7 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
                     const double a = kPi * i / 12.0;
                     arc.push_back(plus(plus(at, across, 2.5 * std::cos(a)), along, -2.5 * std::sin(a)));
                 }
-                picture.line(arc, "PIPE", 0.7);
+                picture.line(arc, "PIPE", thick);
             }
         };
         end(route.runs[r].start, run.drawn.front(), plus(run.drawn[1], run.drawn.front(), -1.0));
@@ -230,7 +237,7 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
             const Point2 across{-along.y, along.x};
             for (const double off : {-0.7, 0.7}) {
                 const Point2 c = plus(at, along, off);
-                picture.line({plus(c, across, -3.0), plus(c, across, 3.0)}, "PIPE", 0.7);
+                picture.line({plus(c, across, -3.0), plus(c, across, 3.0)}, "PIPE", thick);
             }
         }
     }
@@ -293,6 +300,55 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
         picture.line({{foot.x - 2.0, foot.y}, {foot.x + 2.0, foot.y}}, "PIPE", 0.5);
     }
 
+    // The spool over the route: each of its pieces thick along its centre line, a bend through
+    // its corner, a tee from its middle to its ends.
+    if (spool != nullptr) {
+        std::vector<Vec3> corners;
+        for (const PipeRun& r : route.runs) {
+            for (const auto& p : r.points) corners.push_back(p);
+        }
+        for (const std::size_t i : spool->pieces) {
+            const RoutePiece& piece = plan.pieces[i];
+            std::vector<Vec3> ends;
+            if (piece.kind == PipingKind::Pipe) {
+                ends = {piece.placement.apply({0, 0, 0}), piece.placement.apply({0, piece.length, 0})};
+            } else {
+                for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) ends.push_back(piece.placement.apply(port.point));
+            }
+            if (ends.size() < 2) continue;
+            std::vector<Point2> drawnEnds;
+            for (const Vec3& e : ends) {
+                Point2 at;
+                if (paperOf(e, at)) drawnEnds.push_back(at);
+            }
+            if (drawnEnds.size() < 2) continue;
+            if (piece.kind == PipingKind::Elbow) {
+                const Vec3* best = nullptr;
+                double nearest = 1e300;
+                for (const Vec3& c : corners) {
+                    const double d = norm(sub(c, ends[0])) + norm(sub(c, ends[1]));
+                    if (d < nearest) {
+                        nearest = d;
+                        best = &c;
+                    }
+                }
+                Point2 corner;
+                if (best != nullptr && paperOf(*best, corner)) {
+                    picture.line({drawnEnds[0], corner, drawnEnds[1]}, "PIPE", 0.9);
+                    continue;
+                }
+            }
+            if (piece.kind == PipingKind::Tee) {
+                Point2 middle;
+                if (paperOf(piece.placement.apply({0, 0, 0}), middle)) {
+                    for (const Point2& e : drawnEnds) picture.line({middle, e}, "PIPE", 0.9);
+                    continue;
+                }
+            }
+            picture.line({drawnEnds.front(), drawnEnds.back()}, "PIPE", 0.9);
+        }
+    }
+
     // Dimensions: each straight between its bends and the branches on it, its true length.
     for (std::size_t r = 0; r < runs.size(); ++r) {
         const Run& run = runs[r];
@@ -338,17 +394,38 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     }
 
     // The welds, numbered along the route.
+    // Numbered as the weld list numbers them; a field weld a ring. A spool's sheet shows its own
+    // welds and the field welds at its ends.
+    std::vector<bool> weldShown(plan.welds.size(), spool == nullptr);
+    if (spool != nullptr) {
+        for (const std::size_t w : spool->welds) weldShown[w] = true;
+        for (std::size_t w = 0; w < plan.welds.size(); ++w) {
+            if (!plan.welds[w].field) continue;
+            for (const std::size_t i : spool->pieces) {
+                const RoutePiece& piece = plan.pieces[i];
+                if (piece.kind != PipingKind::Pipe) continue;
+                for (const double y : {0.0, piece.length}) {
+                    if (norm(sub(piece.placement.apply({0, y, 0}), plan.welds[w].point)) < 1.0) weldShown[w] = true;
+                }
+            }
+        }
+    }
     int weldNumber = 0;
-    for (const RouteWeld& weld : plan.welds) {
-        Point2 at;
-        if (!paperOf(weld.point, at)) continue;
+    for (std::size_t w = 0; w < plan.welds.size(); ++w) {
+        const RouteWeld& weld = plan.welds[w];
         ++weldNumber;
-        picture.dot(at, 0.9, "WELD");
-        picture.text(plus(at, {1.2, -1.2}), "W" + std::to_string(weldNumber), 1.8, 0.0, 0, 2, "WELD");
+        Point2 at;
+        if (!weldShown[w] || !paperOf(weld.point, at)) continue;
+        if (weld.field) {
+            picture.circle(at, 1.2, "WELD");
+        } else {
+            picture.dot(at, 0.9, "WELD");
+        }
+        picture.text(plus(at, {1.2, -1.2}), "W" + std::to_string(weldNumber) + (weld.field ? " F" : ""), 1.8, 0.0, 0, 2, "WELD");
     }
 
     // Each piece's item number, as the parts list numbers it.
-    const std::vector<RouteBillLine> bill = routeBill(plan);
+    const std::vector<RouteBillLine> bill = routeBill(shown);
     const auto itemOf = [&](const RoutePiece& piece) {
         const std::string name = piece.kind == PipingKind::Pipe ? piece.name.substr(0, piece.name.rfind(" - ")) : piece.name;
         for (std::size_t i = 0; i < bill.size(); ++i) {
@@ -362,15 +439,16 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     std::vector<std::pair<Point2, int>> pointed;
     std::vector<Point2> balloons;
     const auto apart = [](Point2 a, Point2 b) { return std::hypot(a.x - b.x, a.y - b.y); };
-    for (const RoutePiece& piece : plan.pieces) {
-        if (piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support) continue;
+    for (std::size_t index = 0; index < plan.pieces.size(); ++index) {
+        const RoutePiece& piece = plan.pieces[index];
+        if (!inSpool[index] || piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support) continue;
         const Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
         Point2 at;
         if (!paperOf(piece.placement.apply(local), at)) continue;
         const int item = itemOf(piece);
-        bool shown = false;
-        for (const auto& [p, i] : pointed) shown = shown || (i == item && apart(p, at) < 12.0);
-        if (shown) continue;
+        bool twice = false;
+        for (const auto& [p, i] : pointed) twice = twice || (i == item && apart(p, at) < 12.0);
+        if (twice) continue;
         pointed.push_back({at, item});
         const Vec3 axis = sub(piece.placement.apply({0, 1, 0}), piece.placement.apply({0, 0, 0}));
         const Point2 along = unit2(iso(axis));
@@ -406,7 +484,11 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     }
     picture.text({50.0, 24.0}, "Isometric, not to scale. Dimensions between centre lines in mm.", 2.5, 0.0, 0, 0, "TEXT");
     picture.text({50.0, 19.0}, "Pipe class: " + pipeClass + ". Welds: " + std::to_string(weldNumber) + ".", 2.5, 0.0, 0, 0, "TEXT");
-    for (std::size_t i = 0; i < plan.problems.size(); ++i) {
+    if (spool != nullptr) {
+        picture.text({50.0, 29.0}, "Spool " + spool->name + " (thick), shop welds " + std::to_string(spool->welds.size()) + "; the rest of the route thin.",
+                     2.5, 0.0, 0, 0, "TEXT");
+    }
+    for (std::size_t i = 0; spool == nullptr && i < plan.problems.size(); ++i) {
         picture.text({50.0, 29.0 + 3.5 * static_cast<double>(i)}, "Not made: " + plan.problems[i], 2.5, 0.0, 0, 0, "TEXT");
     }
     picture.drawn.source.clear();
@@ -434,7 +516,7 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     cuts.id = 2;
     cuts.widths = {112.0, 20.0, 18.0};
     cuts.cells.push_back({"Cut list", "Length", "Qty"});
-    for (const RouteCut& cut : routeCuts(plan)) {
+    for (const RouteCut& cut : routeCuts(shown)) {
         cuts.cells.push_back({cut.pipe, lengthText(cut.length), std::to_string(cut.count)});
     }
     const double right = sheet.size()[0] - 10.0;
@@ -442,6 +524,59 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     parts.at = {right - 150.0, cuts.at.y + cuts.rowHeight * static_cast<double>(cuts.cells.size()) + 6.0};
     sheet.tables = {parts, cuts};
 
+}
+
+}  // namespace
+
+Document routeIsometric(const PipeRoute& route, const std::string& title) {
+    const RoutePlan plan = planRoute(route);
+    Drawing drawing;
+    drawIsometric(drawing, drawing.sheets.front(), route, plan, title, nullptr);
+    Document document(DocumentType::Drawing, title);
+    document.setDrawing(std::move(drawing));
+    return document;
+}
+
+Document routeSpoolDrawing(const PipeRoute& route, const std::string& title) {
+    const RoutePlan plan = planRoute(route);
+    Drawing drawing;
+    drawIsometric(drawing, drawing.sheets.front(), route, plan, title, nullptr);
+    drawing.sheets.front().name = "Route";
+    const Sheet blank = [&] {
+        Sheet sheet;
+        sheet.format = SheetFormat::A3;
+        sheet.landscape = true;
+        sheet.titleBlock = drawing.sheets.front().titleBlock;
+        return sheet;
+    }();
+    // The weld list, as many sheets as it takes.
+    const std::vector<RouteWeldLine> welds = routeWeldList(route, plan);
+    constexpr std::size_t kRows = 28;
+    for (std::size_t first = 0; first < welds.size() || first == 0; first += kRows) {
+        Sheet sheet = blank;
+        sheet.name = "Welds" + (welds.size() > kRows ? " " + std::to_string(first / kRows + 1) : std::string());
+        sheet.titleBlock.fields["title"] = title + " - weld list";
+        DrawingTable table;
+        table.id = 1;
+        table.widths = {14.0, 34.0, 14.0, 12.0, 18.0, 190.0};
+        table.cells.push_back({"Weld", "Spool", "Shop", "Type", "Pipe", "Joins"});
+        for (std::size_t i = first; i < std::min(welds.size(), first + kRows); ++i) {
+            const RouteWeldLine& w = welds[i];
+            table.cells.push_back({w.number, w.spool, w.field ? "Field" : "Shop", w.type, lengthText(w.outside), w.joins});
+        }
+        table.at = {25.0, sheet.size()[1] - 20.0 - table.rowHeight * static_cast<double>(table.cells.size())};
+        sheet.tables = {table};
+        drawing.sheets.push_back(sheet);
+        if (welds.empty()) break;
+    }
+    // A sheet for each spool.
+    for (const RouteSpool& spool : routeSpools(route, plan)) {
+        Sheet sheet = blank;
+        sheet.name = spool.name;
+        drawing.sheets.push_back(sheet);
+        drawIsometric(drawing, drawing.sheets.back(), route, plan, "Spool " + spool.name, &spool);
+        drawing.sheets.back().titleBlock.fields["number"] = spool.name;
+    }
     Document document(DocumentType::Drawing, title);
     document.setDrawing(std::move(drawing));
     return document;

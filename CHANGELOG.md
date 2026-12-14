@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Spool drawings of a pipe route: the route split into spools (welded in the shop, parted at flanged joints, valves and field welds marked at any point of a straight), a weld list (shop or field, butt or fillet weld, the pipe and the pieces it joins) and a sheet for each spool with the rest of the route thin, its welds, items, parts list and cut list (Potrubia 11).
 - Pipe supports: pipe clamps on hanger rods, welded pipe shoes and DIN 3570 U-bolts in the Piping library; a pipe route lays them itself at most a span apart (by the pipe, ASME B31.1 table 121.5, or a set span), clear of fittings, flanges and valves, with clamps on vertical runs; they are in the parts list and on the isometric (Potrubia 10).
 - Fixed: rendering an assembly far from the origin (a long pipe route) could crash the path tracer.
 - Flanged valves in the Piping library and in pipe routes: gate, globe, ball, wafer butterfly, swing check valves and Y strainers, face to face by EN 558 (basic series 14/15, 1, 27, 20) or ASME B16.10 (Class 150 and 300); in a route a valve sits at any point of a straight between two mating flanges with gaskets and studs, and the isometric draws its symbol (Potrubia 9).
