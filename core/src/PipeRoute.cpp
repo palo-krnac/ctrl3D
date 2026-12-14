@@ -175,6 +175,13 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     bends.options = {"elbows", "bent3d", "bent5d"};
     choose(bends, "elbows");
     fields.push_back(bends);
+    // Smaller branches: reducing tees, weldolets, or set in (stub-in).
+    PipingField branches;
+    branches.id = "branches";
+    branches.label = "Branches";
+    branches.options = {"tees", "olets", "stub-in"};
+    choose(branches, "tees");
+    fields.push_back(branches);
     std::string standard, size, ends;
     for (const PipingField& field : fields) {
         if (field.id == "standard") standard = field.value;
@@ -614,6 +621,8 @@ RoutePlan planRoute(const PipeRoute& route) {
         Stop head, tail;  // at 'from' and at 'to'
         struct Tee { double at, reach; bool slipOn = false; };
         std::vector<Tee> tees;
+        struct Hole { double at; Vec3 direction; double diameter; };
+        std::vector<Hole> holes;  // for olets and set-in branches
     };
     std::vector<std::vector<Straight>> straights(route.runs.size());
     std::vector<const Sized*> runSize(route.runs.size(), nullptr);
@@ -933,6 +942,34 @@ RoutePlan planRoute(const PipeRoute& route) {
                 {
                     const Sized* main = runSize[j];
                     const Sized* side = runSize[r];
+                    // A smaller branch on an olet or set in (stub-in), as the class says: a hole in the run pipe.
+                    if (spec["branches"] != "tees" && side->pipe.outside < main->pipe.outside - 1.0) {
+                        const double rr = main->pipe.outside / 2.0, rb = side->pipe.outside / 2.0;
+                        const double bore = side->pipe.outside - 2.0 * side->wall;
+                        if (spec["branches"] == "olets") {
+                            const PipingChoice olet = {{"type", "weldolet"}, {"standard", fitting->pipe}, {"size", main->size}, {"branch", side->size}};
+                            const PipingChoice full = completeChoice(PipingKind::Olet, olet);
+                            const auto ports = pipingPorts(PipingKind::Olet, olet);
+                            if (!ports.empty() && full.at("size") == main->size && full.at("branch") == side->size) {
+                                RoutePiece piece;
+                                piece.kind = PipingKind::Olet;
+                                piece.choice = full;
+                                piece.name = pipingDesignation(PipingKind::Olet, olet);
+                                piece.placement = placed(foot, unit(cross(branch, st.direction)), branch);
+                                piece.run = static_cast<int>(j);
+                                plan.pieces.push_back(piece);
+                                addWeld(foot, branch, side->pipe.outside, static_cast<int>(r));  // onto the run pipe
+                                st.holes.push_back({along, branch, bore});
+                                straights[r].front().head = {ports[0].point[1], true};
+                                goto next;
+                            }
+                        } else {
+                            // Set in: the branch's end meets the run pipe's outside, welded round.
+                            st.holes.push_back({along, branch, bore});
+                            straights[r].front().head = {std::sqrt(std::max(rr * rr - rb * rb, 0.0)), true};
+                            goto next;
+                        }
+                    }
                     PipingChoice tee = {{"standard", spec["standard"]}, {"size", main->size}, {"branch", side->size},
                                         {"wall", main->wallName}, {"ends", spec["ends"]}};
                     const auto cm = reducingTee(main->pipe.nps, side->pipe.nps);
@@ -1052,6 +1089,17 @@ RoutePlan planRoute(const PipeRoute& route) {
                 pipe["end1"] = pieces[k] && !slipOnBefore ? spec["ends"] : "plain";
                 pipe["end2"] = pieces[k + 1] && !slipOnAfter ? spec["ends"] : "plain";
                 pipe["length"] = number(length);
+                {
+                    // The branch holes in this length: where along it, which way out (its own X, Z).
+                    const Vec3 x = squareTo(st.direction), z = cross(x, st.direction);
+                    std::string holes;
+                    for (const auto& hole : st.holes) {
+                        if (hole.at <= from || hole.at >= to) continue;
+                        holes += (holes.empty() ? "" : ";") + number(hole.at - from) + " " + number(dot(hole.direction, x)) + " " +
+                                 number(dot(hole.direction, z)) + " " + number(hole.diameter);
+                    }
+                    if (!holes.empty()) pipe["holes"] = holes;
+                }
                 RoutePiece piece;
                 piece.kind = PipingKind::Pipe;
                 piece.choice = completeChoice(PipingKind::Pipe, pipe);
@@ -1076,8 +1124,10 @@ RoutePlan planRoute(const PipeRoute& route) {
         for (std::size_t first = 0; first < segs.size();) {
             std::size_t last = first;
             std::vector<Vec3> corners = {segs[first].a};
+            // (A pipe with a branch's hole stays straight: the bent pipe would lose the hole.)
+            const auto holed = [&](std::size_t k) { return segs[k].piece != kNone && plan.pieces[segs[k].piece].choice.count("holes") > 0; };
             while (last + 1 < segs.size() && segs[last].tail && segs[last + 1].head && segs[last + 1].straight == segs[last].straight + 1 &&
-                   bentAt[r].count(segs[last + 1].straight)) {
+                   bentAt[r].count(segs[last + 1].straight) && !holed(last) && !holed(last + 1)) {
                 corners.push_back(straights[r][segs[last + 1].straight].from);
                 ++last;
             }

@@ -267,8 +267,8 @@ std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, c
         }
         // Into a branch from its tee's side.
         for (const RoutePiece& piece : plan.pieces) {
-            const bool tee = piece.kind == PipingKind::Tee || (piece.choice.count("type") && piece.choice.at("type") == "tee" &&
-                                                               piece.kind != PipingKind::Support);
+            const bool tee = piece.kind == PipingKind::Tee || piece.kind == PipingKind::Olet ||
+                             (piece.choice.count("type") && piece.choice.at("type") == "tee" && piece.kind != PipingKind::Support);
             if (!tee || pr.points.empty()) continue;
             const auto o = piece.placement.apply({0, 0, 0});
             const auto& p = pr.points.front();

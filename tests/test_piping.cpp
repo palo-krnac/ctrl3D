@@ -871,3 +871,60 @@ TEST_CASE("bent pipes: the bender's table and a route bent instead of welded") {
     CHECK(cuts[0].length == Catch::Approx(bends[0].table.developed).margin(0.1));
     CHECK(plan.pipeLength == Catch::Approx(cuts[0].length));
 }
+
+TEST_CASE("olets and set-in branches: a hole in the run pipe instead of a tee") {
+    std::string error;
+    for (const std::string& type : {"weldolet", "sockolet", "thredolet"}) {
+        INFO(type);
+        CHECK(pipingPart(PipingKind::Olet, {{"type", type}}, &error).has_value());
+    }
+    CHECK(pipingDesignation(PipingKind::Olet, {{"size", "DN150"}, {"branch", "DN50"}}) == "Weldolet MSS SP-97 - DN150 x DN50");
+    // Its end: the run pipe's outside and the outlet's height (NPS 2: 38 mm).
+    const auto ports = pipingPorts(PipingKind::Olet, {{"size", "DN150"}, {"branch", "DN50"}});
+    REQUIRE(ports.size() == 1);
+    CHECK(ports[0].point[1] == Catch::Approx(168.3 / 2.0 + 38.0));
+    // No sockolet over NPS 2; no olet as large as its run pipe.
+    CHECK(completeChoice(PipingKind::Olet, {{"type", "sockolet"}, {"branch", "DN80"}}).at("branch") != "DN80");
+    // A pipe with holes is a part of its own.
+    const PipingChoice holed = {{"size", "DN100"}, {"length", "600"}, {"holes", "300 1 0 30"}};
+    CHECK(pipingPart(PipingKind::Pipe, holed, &error).has_value());
+    CHECK(pipingDesignation(PipingKind::Pipe, holed).find("(1 hole ") != std::string::npos);
+
+    for (const std::string& kind : {"olets", "stub-in"}) {
+        INFO(kind);
+        PipeRoute route;
+        route.spec = {{"size", "DN150"}, {"branches", kind}};
+        PipeRun main;
+        main.points = {{0, 0, 0}, {3000, 0, 0}};
+        PipeRun branch;
+        branch.points = {{1000, 0, 0}, {1000, 800, 0}};
+        branch.size = "DN50";
+        route.runs = {main, branch};
+        const RoutePlan plan = planRoute(route);
+        REQUIRE(plan.problems.empty());
+        CHECK(std::none_of(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Tee; }));
+        CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Olet; }) ==
+              (kind == "olets" ? 1 : 0));
+        // The run pipe whole, with the branch's hole; the branch from the olet's end or the run pipe's outside.
+        const auto run = std::find_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) {
+            return p.kind == PipingKind::Pipe && p.choice.count("size") && p.choice.at("size") == "DN150";
+        });
+        REQUIRE(run != plan.pieces.end());
+        CHECK(run->length == Catch::Approx(3000.0));
+        REQUIRE(run->choice.count("holes"));
+        CHECK(run->choice.at("holes").rfind("1000 ", 0) == 0);
+        const double start = kind == "olets" ? 168.3 / 2.0 + 38.0 : std::sqrt(84.15 * 84.15 - 30.15 * 30.15);
+        CHECK(plan.pipeLength == Catch::Approx(3000.0 + 800.0 - start).margin(0.2));
+        // One spool: the branch is welded to the run pipe.
+        CHECK(routeSpools(route, plan).size() == 1);
+    }
+    // An equal branch still takes a tee.
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"branches", "olets"}};
+    PipeRun main, branch;
+    main.points = {{0, 0, 0}, {3000, 0, 0}};
+    branch.points = {{1000, 0, 0}, {1000, 800, 0}};
+    route.runs = {main, branch};
+    const RoutePlan plan = planRoute(route);
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Tee; }) == 1);
+}

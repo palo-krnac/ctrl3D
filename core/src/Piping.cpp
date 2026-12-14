@@ -235,7 +235,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::PlasticFitting, "plastic_fitting", "Plastic fitting"},
         {PipingKind::ThreadedFitting, "threaded_fitting", "Threaded fitting"},
         {PipingKind::PressFitting, "press_fitting", "Press fitting"},
-        {PipingKind::BentPipe, "bent_pipe", "Bent pipe"}};
+        {PipingKind::BentPipe, "bent_pipe", "Bent pipe"},
+        {PipingKind::Olet, "olet", "Branch outlet (olet)"}};
     return kinds;
 }
 
@@ -662,6 +663,13 @@ std::vector<PipingField> pipeFields(const PipingChoice& chosen) {
     PipingField length = numberField("length", "Length", 1.0, 24000.0, "mm");
     pick(length, "1000");
     fields.push_back(length);
+    // Holes for branches set on or into it (a route's olets and stub-ins): "y ax az d;..." - how
+    // far along, the direction out (in the pipe's X and Z) and the diameter.
+    PipingField holes = choiceField("holes", "Holes");
+    const auto given = chosen.find("holes");
+    holes.options = {given != chosen.end() ? given->second : std::string()};
+    holes.value = holes.options.front();
+    if (!holes.value.empty()) fields.push_back(holes);
     return fields;
 }
 
@@ -1141,6 +1149,9 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "nipple") return "Hexagon nipple";
         if (value == "plug") return "Plug";
         if (value == "union") return "Union";
+        if (value == "weldolet") return "Weldolet (butt weld)";
+        if (value == "sockolet") return "Sockolet (socket weld, 3000)";
+        if (value == "thredolet") return "Thredolet (threaded, 3000)";
         if (value == "tee") return "Tee";
         if (value == "reducer") return "Reducer";
         if (value == "cap") return "Cap";
@@ -1156,6 +1167,11 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "pvc") return "PVC-U";
         if (value == "black") return "Black";
         if (value == "copper") return "Copper";
+    }
+    if (field == "branches") {
+        if (value == "tees") return "Tees";
+        if (value == "olets") return "Weldolets on the run pipe";
+        if (value == "stub-in") return "Set in (stub-in)";
     }
     if (field == "bends") {
         if (value == "elbows") return "Welded elbows";
@@ -2928,6 +2944,155 @@ std::vector<PipingPort> bentPorts(const PipingChoice& chosen) {
     return ports;
 }
 
+// --- Branch outlets (MSS SP-97) -----------------------------------------------------------------
+
+// By the branch's NPS: the height from the run pipe's outside to the outlet's end (weldolet,
+// standard weight; sockolet and thredolet, class 3000) and the socket's depth (ASME B16.11).
+struct OletRow {
+    const char* nps;
+    double weld, socket, depth;  // 0: not made
+};
+const std::vector<OletRow>& oletRows() {
+    static const std::vector<OletRow> rows = {
+        {"1/4", 16, 25, 10},  {"3/8", 16, 25, 10}, {"1/2", 19, 25, 10}, {"3/4", 22, 27, 13}, {"1", 27, 33, 13},
+        {"1-1/4", 32, 33, 13}, {"1-1/2", 33, 35, 13}, {"2", 38, 38, 16},  {"2-1/2", 41, 0, 0}, {"3", 44, 0, 0},
+        {"4", 51, 0, 0},      {"5", 57, 0, 0},     {"6", 60, 0, 0},     {"8", 70, 0, 0},    {"10", 78, 0, 0},
+        {"12", 86, 0, 0}};
+    return rows;
+}
+
+std::vector<PipingField> oletFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Type", {"weldolet", "sockolet", "thredolet"});
+    pick(type, chosen);
+    fields.push_back(type);
+    PipingField standard = choiceField("standard", "Standard", {"en10220", "asme-b36.10", "iso1127", "asme-b36.19"});
+    pick(standard, chosen);
+    fields.push_back(standard);
+    const auto row = [&](const PipeSize& p) -> const OletRow* {
+        for (const OletRow& r : oletRows()) {
+            if (p.nps == r.nps && (type.value == "weldolet" ? r.weld : r.socket) > 0.0) return &r;
+        }
+        return nullptr;
+    };
+    PipingField branch = choiceField("branch", "Branch");
+    for (const PipeSize& p : pipeSizes(standard.value)) {
+        if (row(p)) branch.options.push_back(p.name);
+    }
+    PipingField size = choiceField("size", "Run pipe");
+    // The run pipe: larger than the branch.
+    const std::vector<PipeSize> sizes = pipeSizes(standard.value);
+    pick(branch, chosen, standard.value == "en10220" || standard.value == "iso1127" ? "DN25" : "NPS 1");
+    double branchOutside = 0.0;
+    for (const PipeSize& p : sizes) {
+        if (p.name == branch.value) branchOutside = p.outside;
+    }
+    for (const PipeSize& p : sizes) {
+        if (p.outside > branchOutside + 1.0 && p.outside <= 1220.0) size.options.push_back(p.name);
+    }
+    pick(size, chosen, standard.value == "en10220" || standard.value == "iso1127" ? "DN100" : "NPS 4");
+    fields.push_back(size);
+    fields.push_back(branch);
+    PipingField material = choiceField("material", "Material", {"steel", "stainless"});
+    pick(material, chosen, standard.value == "iso1127" || standard.value == "asme-b36.19" ? "stainless" : "steel");
+    fields.push_back(material);
+    return fields;
+}
+
+struct OletMade {
+    std::string type, standard, size, branch, material;
+    double run = 0.0, outside = 0.0, bore = 0.0, height = 0.0, depth = 0.0;
+};
+
+std::optional<OletMade> oletMade(const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = oletFields(chosen);
+    OletMade m;
+    m.type = valueOf(fields, "type");
+    m.standard = valueOf(fields, "standard");
+    m.size = valueOf(fields, "size");
+    m.branch = valueOf(fields, "branch");
+    m.material = valueOf(fields, "material");
+    const auto run = findPipeSize(m.standard, m.size);
+    const auto branch = findPipeSize(m.standard, m.branch);
+    if (!run || !branch || !(run->outside > branch->outside)) {
+        refuse(error, "an olet's branch is smaller than its run pipe");
+        return std::nullopt;
+    }
+    m.run = run->outside;
+    m.outside = branch->outside;
+    const auto walls = pipeWalls(m.standard, m.branch);
+    m.bore = m.outside - 2.0 * (walls.empty() ? m.outside * 0.06 : walls.front().thickness);
+    for (const OletRow& r : oletRows()) {
+        if (branch->nps == r.nps) {
+            m.height = m.type == "weldolet" ? r.weld : r.socket;
+            m.depth = m.type == "sockolet" ? r.depth : m.type == "thredolet" ? r.depth + 3.0 : 0.0;
+        }
+    }
+    if (!(m.height > 0.0)) {
+        refuse(error, "no such olet size");
+        return std::nullopt;
+    }
+    return m;
+}
+
+std::string oletName(const OletMade& m) {
+    const std::string type = m.type == "weldolet" ? "Weldolet" : m.type == "sockolet" ? "Sockolet 3000" : "Thredolet 3000";
+    return type + " MSS SP-97 - " + m.size + " x " + m.branch + (m.material == "stainless" ? " - stainless" : "");
+}
+
+// It stands on the run pipe (its axis the part's Z through the origin), the branch out along +Y.
+std::optional<Document> makeOlet(const PipingChoice& chosen, std::string* error) {
+    const auto made = oletMade(chosen, error);
+    if (!made) return std::nullopt;
+    const OletMade& m = *made;
+    Document part(DocumentType::Part, oletName(m));
+    const double rr = m.run / 2.0, top = rr + m.height;
+    const double base = std::min(m.outside / 2.0 + 0.45 * m.outside + 3.0, rr * 0.98);
+    const double neck = m.type == "weldolet" ? m.outside / 2.0 : m.outside / 2.0 + 0.25 * m.outside + 3.0;
+    const double low = std::sqrt(std::max(rr * rr - base * base, 0.0)) - 2.0;
+    // Turned about Y: wide at the run pipe, narrowing to the branch's end (a weldolet's bevel 37.5°).
+    std::vector<Point2> outline_;
+    outline_.push_back({0.0, low});
+    outline_.push_back({base, low});
+    outline_.push_back({base, rr + 0.25 * m.height});
+    if (m.type == "weldolet") {
+        const double bevel = std::max(0.0, (neck - m.bore / 2.0 - 1.6)) * std::tan(37.5 * kPi / 180.0);
+        outline_.push_back({neck, top - bevel});
+        outline_.push_back({m.bore / 2.0 + 1.6, top});
+    } else {
+        outline_.push_back({neck, rr + 0.45 * m.height});
+        outline_.push_back({neck, top});
+    }
+    outline_.push_back({0.0, top});
+    revolveOn(part, SketchFrame{}, outline(outline_), {0, 0}, {0, 1}, 360.0);
+    // The saddle: the run pipe taken out, so it sits on it.
+    extrudeOn(part, frameAt({0.0, 0.0, -m.run}, {0.0, 0.0, -1.0}), discs({{{0.0, 0.0}, rr}}), 2.0 * m.run, true);
+    // The bore, and the socket (a thredolet's thread as its minor diameter).
+    revolveOn(part, SketchFrame{}, outline({{0.0, low - 1.0}, {m.bore / 2.0, low - 1.0}, {m.bore / 2.0, top + 1.0}, {0.0, top + 1.0}}), {0, 0},
+              {0, 1}, 360.0, true);
+    if (m.depth > 0.0) {
+        const double socket = m.type == "sockolet" ? m.outside / 2.0 + 0.4 : m.outside / 2.0 * 0.94;
+        revolveOn(part, SketchFrame{}, outline({{0.0, top - m.depth}, {socket, top - m.depth}, {socket, top + 1.0}, {0.0, top + 1.0}}), {0, 0},
+                  {0, 1}, 360.0, true);
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Standard"] = "MSS SP-97";
+    properties["Run pipe"] = m.size;
+    properties["Branch"] = m.branch;
+    properties["Height"] = number(m.height);
+    finish(part, m.material, properties);
+    return part;
+}
+
+std::vector<PipingPort> oletPorts(const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    const auto m = oletMade(chosen, nullptr);
+    if (!m) return ports;
+    ports.push_back({{0.0, m->run / 2.0 + m->height, 0.0}, {0, 1, 0}, m->outside, 0.0, m->branch, m->depth});
+    return ports;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -2940,6 +3105,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Valve) return valveFields(chosen);
     if (kind == PipingKind::Support) return supportFields(chosen);
     if (kind == PipingKind::BentPipe) return bentFields(chosen);
+    if (kind == PipingKind::Olet) return oletFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -2977,7 +3143,18 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
             } else {
                 name += number(size->outside) + " x " + number(wall);
             }
-            return name + " - " + number(std::atof(valueOf(fields, "length").c_str()));
+            name += " - " + number(std::atof(valueOf(fields, "length").c_str()));
+            const std::string holes = valueOf(fields, "holes");
+            if (!holes.empty()) {
+                // A pipe with holes is a part of its own: the holes and a mark of where they are.
+                std::uint32_t hash = 2166136261u;
+                for (const char c : holes) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+                char mark[8];
+                std::snprintf(mark, sizeof mark, "%04X", static_cast<unsigned>(hash & 0xffff));
+                const auto count = 1 + std::count(holes.begin(), holes.end(), ';');
+                name += " (" + std::to_string(count) + (count == 1 ? " hole " : " holes ") + mark + ")";
+            }
+            return name;
         }
         case PipingKind::Flange: {
             const auto made = flangeMade(chosen, nullptr);
@@ -3000,6 +3177,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::PressFitting: {
             const auto made = socketMade(kind, chosen, nullptr);
             return made ? socketName(*made) : std::string("Fitting");
+        }
+        case PipingKind::Olet: {
+            const auto made = oletMade(chosen, nullptr);
+            return made ? oletName(*made) : std::string("Olet");
         }
         case PipingKind::BentPipe: {
             const auto made = bentMade(chosen, nullptr);
@@ -3113,6 +3294,19 @@ std::optional<Document> makePipe(const PipingChoice& chosen, std::string* error)
     turned(part, section);
     if (*first == EndKind::Threaded) outsideThread(part, *thread, size->outside, 0.0);
     if (*second == EndKind::Threaded) outsideThread(part, *thread, size->outside, length - thread->length);
+    // The branch holes, through the wall from the axis out.
+    const std::string holes = valueOf(fields, "holes");
+    std::size_t at = 0;
+    while (!holes.empty() && at <= holes.size()) {
+        const std::size_t end = std::min(holes.find(';', at), holes.size());
+        double y = 0.0, ax = 0.0, az = 0.0, d = 0.0;
+        if (std::sscanf(holes.substr(at, end - at).c_str(), "%lf %lf %lf %lf", &y, &ax, &az, &d) == 4 && d > 0.0) {
+            const Vec3 out = unitOf({ax, 0.0, az});
+            // A cut goes against its plane's normal: the plane faces in, the cut goes out.
+            extrudeOn(part, frameAt({0.0, y, 0.0}, scaled(out, -1.0)), discs({{{0.0, 0.0}, d / 2.0}}), size->outside / 2.0 + 1.0, true);
+        }
+        at = end + 1;
+    }
     Appearance look;
     look.material = standard->material;
     part.setAppearance(look);
@@ -3143,6 +3337,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Valve) return makeValve(chosen, error);
     if (kind == PipingKind::Support) return makeSupport(chosen, error);
     if (kind == PipingKind::BentPipe) return makeBentPipe(chosen, error);
+    if (kind == PipingKind::Olet) return makeOlet(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -3182,6 +3377,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Valve) return valvePorts(chosen);
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support) return ports;
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
+    if (kind == PipingKind::Olet) return oletPorts(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketPorts(kind, chosen);
     }
