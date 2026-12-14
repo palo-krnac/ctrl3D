@@ -1816,5 +1816,9 @@
  "Pipe shoe": "Patin de tuyauterie",
  "U-bolt (DIN 3570)": "Étrier en U (DIN 3570)",
  "U-bolt": "Étrier en U",
- "Galvanized steel": "Acier galvanisé"
+ "Galvanized steel": "Acier galvanisé",
+ "Field Weld": "Soudure sur site",
+ "Lay and Draw Spools": "Poser et dessiner les tronçons",
+ "Spools %1": "Tronçons %1",
+ "The route, the weld list and a drawing of each spool (welded in the shop, parted at flanges, valves and field welds).": "Le tracé, la liste des soudures et un plan de chaque tronçon (soudé en atelier, séparé aux brides, vannes et soudures sur site)."
 }

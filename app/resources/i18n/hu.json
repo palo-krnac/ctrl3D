@@ -1816,5 +1816,9 @@
  "Pipe shoe": "Csősaru",
  "U-bolt (DIN 3570)": "U-csavar (DIN 3570)",
  "U-bolt": "U-csavar",
- "Galvanized steel": "Horganyzott acél"
+ "Galvanized steel": "Horganyzott acél",
+ "Field Weld": "Helyszíni varrat",
+ "Lay and Draw Spools": "Lefektetés és szakaszrajzok",
+ "Spools %1": "Szakaszok %1",
+ "The route, the weld list and a drawing of each spool (welded in the shop, parted at flanges, valves and field welds).": "A nyomvonal, a varratlista és minden szakasz rajza (műhelyben hegesztve, karimáknál, szelepeknél és helyszíni varratoknál bontva)."
 }

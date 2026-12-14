@@ -302,6 +302,21 @@ RoutePlan planRoute(const PipeRoute& route) {
         finishEnd(run.start, true);
         finishEnd(run.finish, false);
 
+        // Field welds: the pipe parted there, welded on site.
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            if (!run.fieldWeldAt(k) || run.flangedAt(k) || !run.valveAt(k).empty()) continue;
+            bool on = false;
+            for (Straight& st : line) {
+                const double along = dot(sub(run.points[k], st.from), st.direction);
+                if (along > 1.0 && along < st.length - 1.0 && norm(sub(run.points[k], add(st.from, st.direction, along))) < 1.0) {
+                    st.tees.push_back({along, 0.0, false});
+                    on = true;
+                    break;
+                }
+            }
+            if (!on) plan.problems.push_back(label + ": the field weld at point " + std::to_string(k + 1) + " is not on a straight");
+        }
+
         // Flanged joints and valves on the straights: two flanges face to face with a gasket and the
         // studs, or a valve between two flanges (a gasket and studs on each side; a wafer valve
         // between the flanges, long studs through both).
@@ -619,6 +634,14 @@ RoutePlan planRoute(const PipeRoute& route) {
         }
     }
     plan.welds = std::move(welds);
+    for (const PipeRun& run : route.runs) {
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            if (!run.fieldWeldAt(k)) continue;
+            for (RouteWeld& weld : plan.welds) {
+                if (norm(sub(weld.point, run.points[k])) < 0.5) weld.field = true;
+            }
+        }
+    }
     return plan;
 }
 
@@ -683,7 +706,7 @@ std::string routeText(const PipeRoute& route) {
         for (std::size_t i = 0; i < run.points.size(); ++i) {
             const auto& p = run.points[i];
             out << "point " << number(p[0]) << " " << number(p[1]) << " " << number(p[2]) << (run.flangedAt(i) ? " flange" : "")
-                << (run.valveAt(i).empty() ? "" : " valve=" + run.valveAt(i)) << "\n";
+                << (run.valveAt(i).empty() ? "" : " valve=" + run.valveAt(i)) << (run.fieldWeldAt(i) ? " field" : "") << "\n";
         }
     }
     return out.str();
@@ -721,8 +744,10 @@ std::optional<PipeRoute> routeFromText(const std::string& text) {
             run.points.push_back(p);
             run.flanges.resize(run.points.size(), false);
             run.valves.resize(run.points.size());
+            run.fieldWelds.resize(run.points.size(), false);
             for (std::string mark; parts >> mark;) {
                 if (mark == "flange") run.flanges.back() = true;
+                else if (mark == "field") run.fieldWelds.back() = true;
                 else if (mark.rfind("valve=", 0) == 0) run.valves.back() = mark.substr(6);
             }
         } else if (!line.empty()) {

@@ -623,3 +623,52 @@ TEST_CASE("pipe supports are made and laid along a route by the span") {
     route.spec.erase("supports");
     CHECK(supports(planRoute(route)).empty());
 }
+
+TEST_CASE("a route parts into spools at bolted joints and field welds, with a weld list") {
+    PipeRoute route;
+    route.name = "L1";
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {2000, 0, 0}, {4000, 0, 0}, {4000, 0, 1500}, {4000, 0, 3000}};
+    run.start = "flange";
+    run.flanges = {false, true, false, false, false};     // a bolted joint at 2 m
+    run.fieldWelds = {false, false, false, true, false};  // a field weld halfway along the second leg
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    // Welds: start flange, joint flanges (2), elbow (2), the field weld.
+    REQUIRE(plan.welds.size() == 6);
+    CHECK(std::count_if(plan.welds.begin(), plan.welds.end(), [](const RouteWeld& w) { return w.field; }) == 1);
+    const auto spools = routeSpools(route, plan);
+    REQUIRE(spools.size() == 3);
+    CHECK(spools[0].name == "L1-S1");
+    std::size_t shop = 0;
+    for (const auto& spool : spools) shop += spool.welds.size();
+    CHECK(shop == 5);
+    // Every welded piece in one spool; gaskets and studs in none.
+    std::size_t pieces = 0;
+    for (const auto& spool : spools) pieces += spool.pieces.size();
+    CHECK(pieces == static_cast<std::size_t>(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) {
+              return p.kind != PipingKind::Gasket && p.kind != PipingKind::Studs;
+          })));
+    const auto list = routeWeldList(route, plan);
+    REQUIRE(list.size() == 6);
+    CHECK(list[0].number == "W1");
+    const auto field = std::find_if(list.begin(), list.end(), [](const RouteWeldLine& l) { return l.field; });
+    REQUIRE(field != list.end());
+    CHECK(field->spool.find(" / ") != std::string::npos);
+    CHECK(field->joins == "Pipe EN 10220 - 114.3 x 3.6 + Pipe EN 10220 - 114.3 x 3.6");
+    CHECK(list[0].type == "BW");
+    // Kept as text; the drawing has the route, the weld list and a sheet for each spool.
+    const auto again = routeFromText(routeText(route));
+    REQUIRE(again);
+    CHECK(again->runs[0].fieldWeldAt(3));
+    const Document drawing = routeSpoolDrawing(route, "Spools L1");
+    CHECK(drawing.drawing().sheets.size() == 1 + 1 + 3);
+    // A slip-on flange's weld is a fillet weld.
+    route.spec["flangeType"] = "01";
+    const RoutePlan slip = planRoute(route);
+    const auto slipList = routeWeldList(route, slip);
+    CHECK(std::any_of(slipList.begin(), slipList.end(), [](const RouteWeldLine& l) { return l.type == "FW"; }));
+    CHECK(routeSpools(route, slip).size() == 3);
+}
