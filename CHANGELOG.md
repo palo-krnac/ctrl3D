@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Flanged valves in the Piping library and in pipe routes: gate, globe, ball, wafer butterfly, swing check valves and Y strainers, face to face by EN 558 (basic series 14/15, 1, 27, 20) or ASME B16.10 (Class 150 and 300); in a route a valve sits at any point of a straight between two mating flanges with gaskets and studs, and the isometric draws its symbol (Potrubia 9).
 - Pipe routes changed on the model: points dragged, put on a straight with Ctrl and a click, taken away with Shift and a click; picked points joined along X, Y and Z, with 45° bends or straight; flanged joints at any point of a straight (two flanges, a gasket and a stud in every hole, the nuts in the parts list); runs that go on from another's end in another size through a reducer (Potrubia 8).
 - The points of a pipe route picked on the model (Pipe Route › Pick in Model): a corner, the centre of a round edge, the nearest point of an edge or the point of a face under the cursor; picked along X, Y and Z the corners between are added; the route is drawn over the model while it is entered (Potrubia 7).
 - EN 1092-1 facings C to H on weld neck and blind flanges from PN 10 to PN 160 (tongue, groove, spigot, recess, O-ring spigot and groove, by the standard's diameters and heights), ASME B16.20 spiral wound gaskets with a centering ring or also an inner ring for Class 150 to 2500, and loose flanges bored to clear their collars (DIN 2642) (Potrubia 6).

@@ -1793,5 +1793,19 @@
  "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Ha a pont nem tengely mentén egyenesen az előzőtől van, közéjük töréspontok kerülnek: X, majd Y, majd Z mentén, vagy tengely mentén, majd 45°-ban, vagy egyenesen hozzá.",
  "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Kattints a nyomvonal pontjaira: sarok, kör él (középpontja), él vagy lap. Pontot húzással mozgatsz, Ctrl és kattintás egy szakaszon pontot ad, Shift és kattintás pontot töröl. Végül Enter vagy Esc.",
  "Continue Run": "Ág folytatása",
- "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Egy ág, amely egyenesen folytatódik ennek a végéből, egy mérettel kisebb: szűkítő köti össze őket."
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Egy ág, amely egyenesen folytatódik ennek a végéből, egy mérettel kisebb: szűkítő köti össze őket.",
+ "Valve": "Szelep",
+ "EN 558 - PN valves (flanged)": "EN 558 - PN szelepek (karimás)",
+ "ASME B16.10 - Class valves (flanged)": "ASME B16.10 - Class szelepek (karimás)",
+ "Gate valve": "Tolózár",
+ "Globe valve": "Szelep (ülékes)",
+ "Ball valve": "Golyóscsap",
+ "Butterfly valve (wafer)": "Pillangószelep (közbefogott)",
+ "Butterfly valve": "Pillangószelep",
+ "Swing check valve": "Visszacsapó csappantyú",
+ "Y strainer": "Y-szűrő",
+ "Cast iron": "Öntöttvas",
+ "Face to face": "Beépítési hossz",
+ "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 14. sor (rövid, DIN 3202 F4)",
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 15. sor (hosszú, DIN 3202 F5)"
 }

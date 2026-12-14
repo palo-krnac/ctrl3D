@@ -168,6 +168,7 @@
     <file alias="piping_flange.png">toolbox/piping_flange.png</file>
     <file alias="piping_gasket.png">toolbox/piping_gasket.png</file>
     <file alias="piping_studs.png">toolbox/piping_studs.png</file>
+    <file alias="piping_valve.png">toolbox/piping_valve.png</file>
     <file alias="piping_cap.png">toolbox/piping_cap.png</file>
     <file alias="piping_reducer.png">toolbox/piping_reducer.png</file>
     <file alias="piping_tee.png">toolbox/piping_tee.png</file>

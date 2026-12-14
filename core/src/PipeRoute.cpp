@@ -278,9 +278,13 @@ RoutePlan planRoute(const PipeRoute& route) {
         finishEnd(run.start, true);
         finishEnd(run.finish, false);
 
-        // Flanged joints on the straights: two flanges face to face, a gasket between, the studs.
+        // Flanged joints and valves on the straights: two flanges face to face with a gasket and the
+        // studs, or a valve between two flanges (a gasket and studs on each side; a wafer valve
+        // between the flanges, long studs through both).
         for (std::size_t k = 0; k < run.points.size(); ++k) {
-            if (!run.flangedAt(k)) continue;
+            const std::string valveType = run.valveAt(k);
+            if (!run.flangedAt(k) && valveType.empty()) continue;
+            const std::string what = valveType.empty() ? "the flanged joint" : "the valve";
             const Vec3 at = run.points[k];
             Straight* on = nullptr;
             double along = 0.0;
@@ -292,7 +296,7 @@ RoutePlan planRoute(const PipeRoute& route) {
                 }
             }
             if (on == nullptr) {
-                plan.problems.push_back(label + ": the flanged joint at point " + std::to_string(k + 1) + " is not on a straight");
+                plan.problems.push_back(label + ": " + what + " at point " + std::to_string(k + 1) + " is not on a straight");
                 continue;
             }
             const auto ports = portsOf(PipingKind::Flange, s->flange);
@@ -301,44 +305,79 @@ RoutePlan planRoute(const PipeRoute& route) {
                 continue;
             }
             const bool en = flangeStandard == "en1092-1";
-            const std::string gasketStandard = en ? "en1514-1" : "asme-b16.21";
-            const double gasketThickness = en ? 2.0 : 1.6;
-            const PipingChoice gasket = {{"standard", gasketStandard}, {"rating", spec["flangeRating"]}, {"size", s->size},
+            const double gap = en ? 2.0 : 1.6;
+            const PipingChoice gasket = {{"standard", en ? "en1514-1" : "asme-b16.21"}, {"rating", spec["flangeRating"]}, {"size", s->size},
                                          {"type", "ibc"}, {"thickness", en ? "2" : "1.6"}};
             const PipingChoice flangeChoice = completeChoice(PipingKind::Flange, s->flange);
-            const double gap = gasketThickness;
+            const std::string facing = flangeChoice.count("facing") ? flangeChoice.at("facing") : std::string();
             const Vec3 d = on->direction;
             const Vec3 back{-d[0], -d[1], -d[2]};
             const Vec3 x = squareTo(d);
+            // The valve between the gaskets: its length, and up (its stem) where the pipe lies level.
+            double body = 0.0;
+            bool wafer = false;
+            if (!valveType.empty()) {
+                PipingChoice valve = {{"standard", en ? "en558" : "asme-b16.10"}, {"type", valveType}, {"rating", spec["flangeRating"]},
+                                      {"size", s->size}, {"facing", facing}};
+                const auto valvePorts = portsOf(PipingKind::Valve, valve);
+                const PipingChoice made = completeChoice(PipingKind::Valve, valve);
+                if (valvePorts.size() < 2 || made.at("size") != s->size || made.at("rating") != spec["flangeRating"]) {
+                    plan.problems.push_back(label + ": no " + valveType + " valve " + s->size + " " + spec["flangeRating"]);
+                    continue;
+                }
+                body = valvePorts[1].point[1];
+                wafer = valveType == "butterfly";
+                Vec3 up = sub(Vec3{0, 1, 0}, Vec3{d[0] * d[1], d[1] * d[1], d[2] * d[1]});
+                up = norm(up) > 1e-6 ? unit(up) : squareTo(d);
+                RoutePiece piece;
+                piece.kind = PipingKind::Valve;
+                piece.choice = made;
+                piece.name = pipingDesignation(PipingKind::Valve, made);
+                piece.placement = placed(add(at, d, -body / 2.0), up, d);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+            }
+            // The flanges' faces: at the gasket(s) on either side of the valve, or of the joint.
+            const double face = valveType.empty() ? gap / 2.0 : body / 2.0 + gap;
             for (const int side : {-1, 1}) {
-                // The face at the gasket, the neck away from it.
-                const Vec3 neck = side < 0 ? back : d;
                 RoutePiece piece;
                 piece.kind = PipingKind::Flange;
                 piece.choice = flangeChoice;
                 piece.name = pipingDesignation(PipingKind::Flange, s->flange);
-                piece.placement = placed(add(at, d, side * gap / 2.0), x, neck);
+                piece.placement = placed(add(at, d, side * face), x, side < 0 ? back : d);
                 piece.run = static_cast<int>(r);
                 plan.pieces.push_back(piece);
             }
-            RoutePiece seal;
-            seal.kind = PipingKind::Gasket;
-            seal.choice = completeChoice(PipingKind::Gasket, gasket);
-            seal.name = pipingDesignation(PipingKind::Gasket, gasket);
-            seal.placement = placed(add(at, d, -gap / 2.0), x, d);
-            seal.run = static_cast<int>(r);
-            plan.pieces.push_back(seal);
-            // The studs, one at each hole (between the centre lines, as the flange drills them).
-            const std::string facing = flangeChoice.count("facing") ? flangeChoice.at("facing") : std::string();
-            const auto set = studSet(flangeStandard, spec["flangeType"], spec["flangeRating"], s->size, facing, gap);
+            std::vector<double> gaskets;  // where each gasket starts along d
+            if (valveType.empty()) gaskets = {-gap / 2.0};
+            else gaskets = {-body / 2.0 - gap, body / 2.0};
+            for (const double g : gaskets) {
+                RoutePiece seal;
+                seal.kind = PipingKind::Gasket;
+                seal.choice = completeChoice(PipingKind::Gasket, gasket);
+                seal.name = pipingDesignation(PipingKind::Gasket, gasket);
+                seal.placement = placed(add(at, d, g), x, d);
+                seal.run = static_cast<int>(r);
+                plan.pieces.push_back(seal);
+            }
+            // The studs, one at each hole (between the centre lines, as the flanges drill them): a
+            // set on each side of a flanged valve; through both flanges and the wafer otherwise.
             const auto dims = flangeDims(flangeStandard, spec["flangeType"], spec["flangeRating"], s->size, facing);
-            if (set && dims) {
+            std::vector<std::pair<double, double>> sets;  // the middle of a set along d, and what lies between its flanges
+            if (valveType.empty()) sets = {{0.0, gap}};
+            else if (wafer) sets = {{0.0, body + 2.0 * gap}};
+            else sets = {{-body / 2.0 - gap / 2.0, gap}, {body / 2.0 + gap / 2.0, gap}};
+            for (const auto& [middle, between] : sets) {
+                // A flanged valve's flange is about as thick as the mating one: the joint's studs.
+                const auto set = studSet(flangeStandard, spec["flangeType"], spec["flangeRating"], s->size, facing, between);
+                if (!set || !dims) continue;
                 const PipingChoice studs = {{"standard", flangeStandard}, {"type", spec["flangeType"]}, {"rating", spec["flangeRating"]},
-                                            {"size", s->size}, {"facing", facing}, {"gasket", number(gap)}};
+                                            {"size", s->size}, {"facing", facing}, {"gasket", number(between)}};
                 const Vec3 y = cross(d, x);
+                const Vec3 centre = add(at, d, middle);
                 for (int h = 0; h < set->count; ++h) {
                     const double a = (2.0 * h + 1.0) * kPi / set->count;
-                    const Vec3 c = add(add(at, x, dims->boltCircle / 2.0 * std::cos(a)), y, dims->boltCircle / 2.0 * std::sin(a));
+                    const Vec3 c = add(add(centre, x, dims->boltCircle / 2.0 * std::cos(a)), y, dims->boltCircle / 2.0 * std::sin(a));
                     RoutePiece stud;
                     stud.kind = PipingKind::Studs;
                     stud.choice = completeChoice(PipingKind::Studs, studs);
@@ -349,7 +388,7 @@ RoutePlan planRoute(const PipeRoute& route) {
                 }
             }
             const bool slipOn = spec["flangeType"] == "01" || spec["flangeType"] == "so";
-            on->tees.push_back({along, gap / 2.0 + ports[1].point[1], slipOn});
+            on->tees.push_back({along, face + ports[1].point[1], slipOn});
         }
     }
 
@@ -570,7 +609,8 @@ std::string routeText(const PipeRoute& route) {
         out << "run " << (run.size.empty() ? "-" : run.size) << ";" << run.start << ";" << run.finish << "\n";
         for (std::size_t i = 0; i < run.points.size(); ++i) {
             const auto& p = run.points[i];
-            out << "point " << number(p[0]) << " " << number(p[1]) << " " << number(p[2]) << (run.flangedAt(i) ? " flange" : "") << "\n";
+            out << "point " << number(p[0]) << " " << number(p[1]) << " " << number(p[2]) << (run.flangedAt(i) ? " flange" : "")
+                << (run.valveAt(i).empty() ? "" : " valve=" + run.valveAt(i)) << "\n";
         }
     }
     return out.str();
@@ -604,12 +644,14 @@ std::optional<PipeRoute> routeFromText(const std::string& text) {
             std::istringstream parts(line.substr(6));
             std::array<double, 3> p{};
             if (!(parts >> p[0] >> p[1] >> p[2])) return std::nullopt;
-            std::string mark;
-            parts >> mark;
             PipeRun& run = route.runs.back();
             run.points.push_back(p);
             run.flanges.resize(run.points.size(), false);
-            run.flanges.back() = mark == "flange";
+            run.valves.resize(run.points.size());
+            for (std::string mark; parts >> mark;) {
+                if (mark == "flange") run.flanges.back() = true;
+                else if (mark.rfind("valve=", 0) == 0) run.valves.back() = mark.substr(6);
+            }
         } else if (!line.empty()) {
             return std::nullopt;
         }

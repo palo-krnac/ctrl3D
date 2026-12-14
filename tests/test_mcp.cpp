@@ -3820,7 +3820,7 @@ TEST_CASE("piping parts are listed field by field and made as bodies") {
     const json fields = call(server, "piping_list", {{"kind", "pipe"}, {"choice", {{"standard", "asme-b36.10"}, {"size", "NPS 4"}}}});
     CHECK(fields["designation"] == "Pipe ASME B36.10M - NPS 4 Sch 40 - 1000");
     CHECK(fields["fields"][2]["options"].size() == 6);  // Sch 30 to XXS
-    CHECK(rpc(server, "tools/call", {{"name", "piping_part"}, {"arguments", {{"kind", "valve"}}}}).contains("error"));
+    CHECK(rpc(server, "tools/call", {{"name", "piping_part"}, {"arguments", {{"kind", "pump"}}}}).contains("error"));
     const json made = call(server, "piping_part",
                            {{"kind", "pipe"}, {"choice", {{"standard", "en10220"}, {"size", "DN100"}, {"end1", "plain"}, {"end2", "plain"}, {"length", 500}}}});
     CHECK(made["document"]["name"] == "Pipe EN 10220 - 114.3 x 3.6 - 500");

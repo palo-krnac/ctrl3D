@@ -235,6 +235,53 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
         }
     }
 
+    // Valves: two triangles point to point across the line (ISO 6412-2), the stem's tick for
+    // valves worked by a stem, a filled one for a check valve, a leg for a strainer.
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        for (std::size_t k = 0; k < route.runs[r].points.size(); ++k) {
+            const std::string type = route.runs[r].valveAt(k);
+            if (type.empty()) continue;
+            bool made = false;  // a valve that could not be made is not drawn
+            for (const RoutePiece& piece : plan.pieces) {
+                if (piece.kind != PipingKind::Valve) continue;
+                const Vec3 o = piece.placement.apply({0, 0, 0});
+                const Vec3 axis = sub(piece.placement.apply({0, 1, 0}), o);
+                const Vec3 v = sub(route.runs[r].points[k], o);
+                const double t = dot(v, axis);
+                made = made || (t > 0.0 && t < 2000.0 && norm(sub(v, Vec3{axis[0] * t, axis[1] * t, axis[2] * t})) < 1.0);
+            }
+            if (!made) continue;
+            Point2 at;
+            if (!locate(route.runs[r].points[k], runs.size(), at)) continue;
+            Point2 along{1, 0};
+            const Run& run = runs[r];
+            for (std::size_t i = 0; i + 1 < run.drawn.size(); ++i) {
+                const Vec3 d = sub(run.points[i + 1], run.points[i]);
+                const double t = dot(sub(route.runs[r].points[k], run.points[i]), d) / dot(d, d);
+                if (t > 0.0 && t < 1.0) along = unit2(plus(run.drawn[i + 1], run.drawn[i], -1.0));
+            }
+            const Point2 across{-along.y, along.x};
+            const double half = 3.5, wide = 2.2;
+            const Point2 a = plus(at, along, -half), b = plus(at, along, half);
+            picture.line({plus(a, across, -wide), plus(a, across, wide), plus(b, across, -wide), plus(b, across, wide), plus(a, across, -wide)},
+                         "PIPE", 0.5);
+            if (type == "check") {
+                Underlay::Path fill;
+                fill.points = {plus(a, across, -wide), plus(a, across, wide), at};
+                fill.closed = fill.filled = true;
+                fill.layer = "PIPE";
+                picture.drawn.paths.push_back(fill);
+            } else if (type == "strainer") {
+                picture.line({at, plus(plus(at, across, -4.0), along, 2.0)}, "PIPE", 0.5);
+            } else if (type == "butterfly") {
+                picture.line({plus(at, across, -wide), plus(at, across, wide)}, "PIPE", 0.5);
+            } else {
+                picture.line({at, plus(at, across, 4.0)}, "PIPE", 0.5);
+                picture.line({plus(plus(at, across, 4.0), along, -1.5), plus(plus(at, across, 4.0), along, 1.5)}, "PIPE", 0.5);
+            }
+        }
+    }
+
     // Dimensions: each straight between its bends and the branches on it, its true length.
     for (std::size_t r = 0; r < runs.size(); ++r) {
         const Run& run = runs[r];
@@ -249,7 +296,7 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
                 if (t > 1e-6 && t < 1.0 - 1e-6 && norm(sub(runs[b].points.front(), foot)) < 1.0) marks.push_back(t);
             }
             for (std::size_t k = 0; k < route.runs[r].points.size(); ++k) {
-                if (!route.runs[r].flangedAt(k)) continue;
+                if (!route.runs[r].flangedAt(k) && route.runs[r].valveAt(k).empty()) continue;
                 const Vec3& p = route.runs[r].points[k];
                 const double t = dot(sub(p, run.points[i]), d) / (l * l);
                 const Vec3 foot{run.points[i][0] + d[0] * t, run.points[i][1] + d[1] * t, run.points[i][2] + d[2] * t};
@@ -298,17 +345,35 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
         }
         return 0;
     };
+    // One balloon for the same item at one spot (the two flanges and gaskets at a valve), and
+    // balloons that would overlap moved further out.
     int side = 1;
+    std::vector<std::pair<Point2, int>> pointed;
+    std::vector<Point2> balloons;
+    const auto apart = [](Point2 a, Point2 b) { return std::hypot(a.x - b.x, a.y - b.y); };
     for (const RoutePiece& piece : plan.pieces) {
+        if (piece.kind == PipingKind::Studs) continue;
         const Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
         Point2 at;
         if (!paperOf(piece.placement.apply(local), at)) continue;
+        const int item = itemOf(piece);
+        bool shown = false;
+        for (const auto& [p, i] : pointed) shown = shown || (i == item && apart(p, at) < 12.0);
+        if (shown) continue;
+        pointed.push_back({at, item});
         const Vec3 axis = sub(piece.placement.apply({0, 1, 0}), piece.placement.apply({0, 0, 0}));
         const Point2 along = unit2(iso(axis));
         Point2 across{-along.y, along.x};
         across = {across.x * side, across.y * side};
         side = -side;
-        const Point2 balloon = plus(at, across, 14.0);
+        Point2 balloon = plus(at, across, 14.0);
+        for (double out = 14.0; out < 60.0; out += 8.0) {
+            balloon = plus(at, across, out);
+            bool free = true;
+            for (const Point2& b : balloons) free = free && apart(b, balloon) > 7.0;
+            if (free) break;
+        }
+        balloons.push_back(balloon);
         picture.circle(balloon, 3.2, "ITEM");
         picture.line({plus(at, across, 1.0), plus(balloon, across, -3.2)}, "ITEM");
         picture.text(balloon, std::to_string(itemOf(piece)), 2.5, 0.0, 1, 1, "ITEM");
