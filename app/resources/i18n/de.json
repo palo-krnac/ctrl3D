@@ -1980,5 +1980,7 @@
  "With a pump": "Mit Pumpe",
  "the pump runs far from its rated flow (70 - 120 % is good): choose another pump or impeller": "die Pumpe läuft weit vom Nennstrom (70 – 120 % ist gut): andere Pumpe oder Laufrad wählen",
  "the pump runs out past its largest flow: the system asks less than its curve gives": "die Pumpe läuft über ihren größten Förderstrom: die Anlage braucht weniger, als die Kennlinie gibt",
- "the pump's shut-off head does not reach the system's static head: no flow": "die Nullförderhöhe erreicht die statische Höhe nicht: kein Durchfluss"
+ "the pump's shut-off head does not reach the system's static head: no flow": "die Nullförderhöhe erreicht die statische Höhe nicht: kein Durchfluss",
+ "The joint's set with its nuts": "Satz der Verbindung mit Muttern",
+ "One stud (threaded)": "Ein Stehbolzen (mit Gewinde)"
 }

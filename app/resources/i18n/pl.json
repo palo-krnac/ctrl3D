@@ -1980,5 +1980,7 @@
  "With a pump": "Z pompą",
  "the pump runs far from its rated flow (70 - 120 % is good): choose another pump or impeller": "pompa pracuje daleko od przepływu znamionowego (dobrze 70 – 120 %): wybierz inną pompę lub wirnik",
  "the pump runs out past its largest flow: the system asks less than its curve gives": "pompa wychodzi poza największy przepływ: instalacja potrzebuje mniej niż daje jej charakterystyka",
- "the pump's shut-off head does not reach the system's static head: no flow": "wysokość przy zerowym przepływie nie osiąga wysokości statycznej: brak przepływu"
+ "the pump's shut-off head does not reach the system's static head: no flow": "wysokość przy zerowym przepływie nie osiąga wysokości statycznej: brak przepływu",
+ "The joint's set with its nuts": "Komplet złącza z nakrętkami",
+ "One stud (threaded)": "Jedna śruba dwustronna (z gwintem)"
 }

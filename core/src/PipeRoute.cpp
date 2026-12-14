@@ -1107,21 +1107,17 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
                 // A flanged valve's flange is about as thick as the mating one: the joint's studs.
                 const auto set = studSet(flangeStandard, spec["flangeType"], spec["flangeRating"], s->size, facing, between);
                 if (!set || !dims) continue;
+                // The joint's whole set, its nuts too, as one light piece (a route has hundreds of studs).
                 const PipingChoice studs = {{"standard", flangeStandard}, {"type", spec["flangeType"]}, {"rating", spec["flangeRating"]},
-                                            {"size", s->size}, {"facing", facing}, {"gasket", number(between)}};
-                const Vec3 y = cross(d, x);
-                const Vec3 centre = add(at, d, middle);
-                for (int h = 0; h < set->count; ++h) {
-                    const double a = (2.0 * h + 1.0) * kPi / set->count;
-                    const Vec3 c = add(add(centre, x, dims->boltCircle / 2.0 * std::cos(a)), y, dims->boltCircle / 2.0 * std::sin(a));
-                    RoutePiece stud;
-                    stud.kind = PipingKind::Studs;
-                    stud.choice = completeChoice(PipingKind::Studs, studs);
-                    stud.name = pipingDesignation(PipingKind::Studs, studs);
-                    stud.placement = placed(add(c, d, -set->length / 2.0), x, d);
-                    stud.run = static_cast<int>(r);
-                    plan.pieces.push_back(stud);
-                }
+                                            {"size", s->size}, {"facing", facing}, {"gasket", number(between)}, {"set", "joint"}};
+                RoutePiece stud;
+                stud.kind = PipingKind::Studs;
+                stud.choice = completeChoice(PipingKind::Studs, studs);
+                stud.name = pipingDesignation(PipingKind::Studs, studs);
+                stud.placement = placed(add(at, d, middle), x, d);
+                stud.run = static_cast<int>(r);
+                stud.quantity = set->count;
+                plan.pieces.push_back(stud);
             }
             const bool slipOn = spec["flangeType"] == "01" || spec["flangeType"] == "so";
             on->tees.push_back({along, face + ports[1].point[1], slipOn});
@@ -1648,6 +1644,14 @@ std::vector<RouteBillLine> routeBill(const RoutePlan& plan) {
         if (piece.kind == PipingKind::Pipe) {
             name = name.substr(0, name.rfind(" - "));  // without its length
         }
+        int quantity = 1;
+        if (piece.kind == PipingKind::Studs && piece.choice.count("set") && piece.choice.at("set") == "joint") {
+            // A joint's set: its studs counted one by one, as one stud's designation.
+            PipingChoice one = piece.choice;
+            one["set"] = "one";
+            name = pipingDesignation(PipingKind::Studs, one);
+            quantity = piece.quantity;
+        }
         if (piece.kind == PipingKind::Insulation) {
             // By the metre; its cladding by the square metre.
             name = name.substr(0, name.rfind(" - "));
@@ -1672,7 +1676,7 @@ std::vector<RouteBillLine> routeBill(const RoutePlan& plan) {
             lines.push_back({name, 0, 0.0, 0.0});
             line = lines.end() - 1;
         }
-        ++line->count;
+        line->count += quantity;
         line->length += piece.length;
     }
     // Two nuts on every stud: ISO 4032 hexagon nuts on metric studs, ASME heavy hex nuts (2H) on inch ones.
