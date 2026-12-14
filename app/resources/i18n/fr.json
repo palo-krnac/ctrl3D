@@ -1631,5 +1631,18 @@
  "Origin Y:": "Origine Y :",
  "Read the file again (after it was changed), keeping where it is": "Relire le fichier (après modification), en gardant sa position",
  "Rotation:": "Rotation :",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Le cartouche de la feuille n'est pas dessiné : ce dessin (le cartouche de l'entreprise) le remplace"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "Le cartouche de la feuille n'est pas dessiné : ce dessin (le cartouche de l'entreprise) le remplace",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Cotes ayant perdu leurs arêtes (le modèle a changé) : %n – en orange, Vérifier le dessin les replace",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "Après un changement du modèle : les cotes ayant perdu leurs arêtes, replacées sur les plus proches",
+ "Check Drawing": "Vérifier le dessin",
+ "Check Drawing...": "Vérifier le dessin...",
+ "Every dimension of this sheet lies on its edges.": "Toutes les cotes de cette feuille sont sur leurs arêtes.",
+ "Moves by": "Déplacement",
+ "Now": "Maintenant",
+ "Put Back": "Replacer",
+ "Put back dimensions": "Replacer les cotes",
+ "Put back": "Replacée",
+ "Remove dimensions": "Supprimer les cotes",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Ces cotes ne sont plus sur les arêtes de leur vue : le modèle a changé. Replacez-les sur les coins et cercles les plus proches ou supprimez-les.",
+ "nothing near": "rien à proximité"
 }

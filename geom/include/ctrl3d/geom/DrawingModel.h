@@ -43,6 +43,7 @@ struct DrawingItem {
     int colour = -1;
     double width = 0.0;
     bool printed = true;
+    bool lost = false;  // a dimension's that lost its edges: drawn in a warning colour on the screen
     // The dimension or note the item draws (0: none).
     core::AnnotationId annotation = 0;
     // Image: its lower left and upper right corners in 'points', the PNG (base64) in 'text', its
@@ -124,6 +125,19 @@ struct SheetPicture {
     std::optional<std::array<double, 4>> fitTable;  // the sheet's fit table, when it has one
     std::map<int, std::array<double, 4>> tables;     // each table of one's own, by its id
     std::vector<std::string> warnings;
+    // Dimensions that lost the edges they were put on (the model changed), drawn so on the screen.
+    std::vector<core::AnnotationId> lost;
+};
+
+// A dimension that has lost the geometry it was put on (the model changed): which of its points
+// lie on nothing the view shows any more and, when the nearest geometry is near enough, the
+// dimension put back on it.
+struct LostAnnotation {
+    core::AnnotationId id = 0;
+    core::ViewId view = 0;
+    std::vector<int> points;  // its points that lie on nothing; -1: its circle (centre and size)
+    std::optional<core::Annotation> reattached;
+    double moved = 0.0;  // how far its points move (model mm) when put back
 };
 
 // What can be dimensioned in a view, in its own plane: the ends of its straight edges and the
@@ -233,6 +247,12 @@ public:
     // in the sketch) and the depths of extrusions and cuts seen from the side. Those the view
     // has already are left out. Empty for an assembly.
     std::vector<core::Annotation> modelDimensions(const core::Drawing& drawing, core::ViewId view);
+    // The dimensions of a sheet whose points no longer lie on the edges of their view (the model
+    // changed under them), each with where it would go back to.
+    std::vector<LostAnnotation> lostAnnotations(const core::Drawing& drawing, std::size_t sheet);
+    // Notes what each new dimension's points were put on (a corner, a circle's centre, an edge),
+    // so a change of the model that moves them is found.
+    void anchorAnnotations(core::Drawing& drawing);
     // The callout of the hole seen end on round a point of a view (in the view's plane, model
     // mm): its size and depth, thread, counterbore or countersink, and how many holes alike the
     // view shows ("4× M10 ↧15"); nothing when there is no hole there.

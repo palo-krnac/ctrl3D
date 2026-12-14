@@ -8,6 +8,7 @@
 #include <functional>
 #include <istream>
 #include <map>
+#include <set>
 #include <ostream>
 #include <stdexcept>
 #include <string_view>
@@ -3354,6 +3355,7 @@ struct Server::Impl {
 
     // Applies a changed drawing as one undoable step and answers with the drawing.
     json commitDrawing(core::Drawing drawing, const char* name) {
+        drawingBuilder.anchorAnnotations(drawing);
         if (!history.execute(document, std::make_unique<core::SetDrawingCommand>(std::move(drawing), name))) {
             throw ToolError("The drawing could not be changed");
         }
@@ -5271,6 +5273,64 @@ struct Server::Impl {
                     }
                     json answer = commitDrawing(std::move(drawing), "Model dimensions");
                     answer["added"] = added;
+                    return answer;
+                });
+            add("check_drawing",
+                "Checks a sheet ('sheet', the first when not given) after its models changed: the dimensions whose points "
+                "no longer lie on the edges of their view (or whose circle is gone), each with whether it can be put back "
+                "on the nearest geometry ('reattachable'), how far its points would move and its value now and then.",
+                objectSchema({{"sheet", {{"type", "integer"}}}}, {}), [this](const json& args) {
+                    const core::Drawing& drawing = requireDrawingDocument();
+                    const std::size_t sheet = sheetIndex(args, drawing);
+                    const core::DrawingStandard standard = drawing.sheets[sheet].numbers();
+                    json lost = json::array();
+                    for (const geom::LostAnnotation& each : drawingBuilder.lostAnnotations(drawing, sheet)) {
+                        const core::Annotation* annotation = drawing.findAnnotation(each.id);
+                        json item = {{"id", each.id},
+                                     {"view", each.view},
+                                     {"kind", core::toString(annotation->kind)},
+                                     {"points", each.points},
+                                     {"text", core::dimensionText(*annotation, standard)},
+                                     {"reattachable", each.reattached.has_value()}};
+                        if (each.reattached) {
+                            item["moved"] = each.moved;
+                            item["textAfter"] = core::dimensionText(*each.reattached, standard);
+                        }
+                        lost.push_back(std::move(item));
+                    }
+                    return json{{"lost", std::move(lost)}};
+                });
+            add("reattach_annotations",
+                "Puts the dimensions check_drawing finds lost back on the nearest geometry of their view (only 'ids' when "
+                "given); with 'remove_rest' those that cannot be put back are removed. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}}}, {"ids", {{"type", "array"}}}, {"remove_rest", {{"type", "boolean"}}}}, {}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    const std::size_t sheet = sheetIndex(args, drawing);
+                    std::set<core::AnnotationId> only;
+                    if (args.contains("ids")) {
+                        for (const json& id : args["ids"]) only.insert(id.get<int>());
+                    }
+                    json reattached = json::array(), removed = json::array();
+                    for (const geom::LostAnnotation& each : drawingBuilder.lostAnnotations(drawing, sheet)) {
+                        if (!only.empty() && only.count(each.id) == 0) {
+                            continue;
+                        }
+                        if (each.reattached) {
+                            *drawing.findAnnotation(each.id) = *each.reattached;
+                            reattached.push_back(each.id);
+                        } else if (args.value("remove_rest", false)) {
+                            auto& list = drawing.sheets[sheet].annotations;
+                            std::erase_if(list, [&](const core::Annotation& a) { return a.id == each.id; });
+                            removed.push_back(each.id);
+                        }
+                    }
+                    if (reattached.empty() && removed.empty()) {
+                        throw ToolError("no lost dimensions to put back");
+                    }
+                    json answer = commitDrawing(std::move(drawing), "Reattach dimensions");
+                    answer["reattached"] = reattached;
+                    answer["removed"] = removed;
                     return answer;
                 });
             add("auto_dimension",

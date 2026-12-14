@@ -366,6 +366,21 @@ struct Annotation {
     ViewId view = 0;
     AnnotationKind kind = AnnotationKind::Aligned;
     std::vector<Point2> points;
+    // What each point was put on in its view: 1 a corner, 2 an edge, 3 a circle's centre, 0 not
+    // known; good while the points are still those noted with them in 'anchored'.
+    std::vector<std::uint8_t> anchors;
+    std::vector<Point2> anchored;
+    bool anchorsHold() const {
+        if (anchors.size() != points.size() || anchored.size() != points.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            if (anchored[i].x != points[i].x || anchored[i].y != points[i].y) {
+                return false;
+            }
+        }
+        return true;
+    }
     Point2 centre{};
     double radius = 0.0;
     // Where the dimension line, the arc or the text goes (in the view's plane, like the points).

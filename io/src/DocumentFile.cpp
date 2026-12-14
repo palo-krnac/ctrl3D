@@ -210,6 +210,12 @@ json drawingJson(const core::Drawing& drawing) {
                 item["centre"] = json::array({annotation.centre.x, annotation.centre.y});
                 item["radius"] = annotation.radius;
             }
+            if (annotation.anchorsHold() &&
+                std::any_of(annotation.anchors.begin(), annotation.anchors.end(), [](std::uint8_t k) { return k != 0; })) {
+                json anchors = json::array();
+                for (const std::uint8_t k : annotation.anchors) anchors.push_back(static_cast<int>(k));
+                item["anchors"] = std::move(anchors);
+            }
             if (!annotation.layer.empty()) item["layer"] = annotation.layer;
             if (annotation.colour >= 0) item["colour"] = annotation.colour;
             if (annotation.lineWidth > 0.0) item["lineWidth"] = annotation.lineWidth;
@@ -604,6 +610,10 @@ core::Drawing drawingFrom(const json& root) {
             annotation.fit = entry.value("fit", std::string());
             annotation.fitDisplay = core::fitDisplayFrom(entry.value("fitDisplay", std::string("code"))).value_or(core::FitDisplay::Code);
             annotation.decimals = entry.value("decimals", -1);
+            if (entry.contains("anchors") && entry["anchors"].is_array() && entry["anchors"].size() == annotation.points.size()) {
+                for (const json& k : entry["anchors"]) annotation.anchors.push_back(static_cast<std::uint8_t>(std::clamp(k.get<int>(), 0, 3)));
+                annotation.anchored = annotation.points;
+            }
             annotation.layer = entry.value("layer", std::string());
             annotation.colour = entry.value("colour", -1);
             annotation.lineWidth = entry.value("lineWidth", 0.0);

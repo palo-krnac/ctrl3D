@@ -1631,5 +1631,18 @@
  "Origin Y:": "Origó Y:",
  "Read the file again (after it was changed), keeping where it is": "A fájl újraolvasása (változás után), a helye megmarad",
  "Rotation:": "Elforgatás:",
- "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "A lap saját szövegmezője nem rajzolódik: ez a rajz (céges szövegmező) helyettesíti"
+ "The sheet's own title block is not drawn: this drawing (a company's title block) stands in for it": "A lap saját szövegmezője nem rajzolódik: ez a rajz (céges szövegmező) helyettesíti",
+ "%n dimension(s) lost their edges (the model changed): drawn in amber - Check Drawing puts them back": "Élét vesztett méretek (a modell változott): %n – borostyánszínűek, a Rajz ellenőrzése visszateszi őket",
+ "After the model changed: the dimensions that lost their edges, put back on the nearest ones": "A modell változása után: az élüket vesztett méretek visszahelyezése a legközelebbiekre",
+ "Check Drawing": "Rajz ellenőrzése",
+ "Check Drawing...": "Rajz ellenőrzése...",
+ "Every dimension of this sheet lies on its edges.": "A lap minden mérete az élein van.",
+ "Moves by": "Elmozdulás",
+ "Now": "Most",
+ "Put Back": "Visszahelyezés",
+ "Put back dimensions": "Méretek visszahelyezése",
+ "Put back": "Visszahelyezve",
+ "Remove dimensions": "Méretek törlése",
+ "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Ezek a méretek már nincsenek a nézetük élein: a modell megváltozott. Helyezze vissza őket a legközelebbi sarkokra és körökre, vagy törölje őket.",
+ "nothing near": "semmi a közelben"
 }
