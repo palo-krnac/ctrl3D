@@ -3812,3 +3812,33 @@ TEST_CASE("cropped views through the server") {
     CHECK_FALSE(back["sheets"][0]["views"][index]["cropped"].get<bool>());
     CHECK(back["sheets"][0]["lines"].get<std::size_t>() == lines);
 }
+
+TEST_CASE("piping parts are listed field by field and made as bodies") {
+    Server server;
+    const json kinds = call(server, "piping_list", {});
+    CHECK(kinds["kinds"][0]["kind"] == "pipe");
+    const json fields = call(server, "piping_list", {{"kind", "pipe"}, {"choice", {{"standard", "asme-b36.10"}, {"size", "NPS 4"}}}});
+    CHECK(fields["designation"] == "Pipe ASME B36.10M - NPS 4 Sch 40 - 1000");
+    CHECK(fields["fields"][2]["options"].size() == 6);  // Sch 30 to XXS
+    CHECK(rpc(server, "tools/call", {{"name", "piping_part"}, {"arguments", {{"kind", "valve"}}}}).contains("error"));
+    const json made = call(server, "piping_part",
+                           {{"kind", "pipe"}, {"choice", {{"standard", "en10220"}, {"size", "DN100"}, {"end1", "plain"}, {"end2", "plain"}, {"length", 500}}}});
+    CHECK(made["document"]["name"] == "Pipe EN 10220 - 114.3 x 3.6 - 500");
+    if (!made["model"]["exactKernel"].get<bool>()) {
+        return;
+    }
+    const double volume = 3.14159265358979 / 4.0 * (114.3 * 114.3 - 107.1 * 107.1) * 500.0;
+    CHECK(made["model"]["volume"].get<double>() == Catch::Approx(volume).epsilon(1e-3));
+    // Bevelled ends take a little off; a threaded pipe is threaded at both ends.
+    const json bevelled = call(server, "piping_part",
+                               {{"kind", "pipe"}, {"choice", {{"standard", "en10220"}, {"size", "DN100"}, {"length", 500}}}});
+    CHECK(bevelled["model"]["volume"].get<double>() < volume);
+    const json threaded = call(server, "piping_part",
+                               {{"kind", "pipe"}, {"choice", {{"standard", "en10255"}, {"size", "DN25"}, {"end1", "threaded"}, {"end2", "threaded"}}}});
+    CHECK(threaded["model"]["errors"].empty());
+    int threads = 0;
+    for (const json& feature : threaded["document"]["features"]) {
+        threads += feature["type"] == "Thread" ? 1 : 0;
+    }
+    CHECK(threads == 2);
+}

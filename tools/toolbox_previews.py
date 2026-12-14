@@ -6,6 +6,7 @@ of the command line program, a profile is extruded to a short bar, and the
 part is rendered. Run it after adding a kind, from the top of the repository:
 
     python3 tools/toolbox_previews.py build/full/cli/ctrl3d-cli
+    python3 tools/toolbox_previews.py build/full/cli/ctrl3d-cli --piping   (the piping parts only)
 
 The pictures are written uncompressed; pack them afterwards, for example
 with ImageMagick: mogrify -strip -define png:compression-level=9 *.png
@@ -60,7 +61,29 @@ def main():
                                            "floor": False, "perspective": False}))
         result = run(cli, messages)[-1]["result"]
         print(kind, size, "failed: " + result["content"][0]["text"] if result.get("isError") else "ok")
+    pictures_of_piping(cli, folder)
+
+
+# The piping parts in a typical size: piping_<kind>.png.
+PIPING = {
+    "pipe": {"standard": "en10220", "size": "DN100", "length": "160"},
+}
+
+
+def pictures_of_piping(cli, folder):
+    kinds = run(cli, [call(1, "piping_list", {})])[-1]["result"]["structuredContent"]["kinds"]
+    for entry in kinds:
+        kind = entry["kind"]
+        target = os.path.abspath(os.path.join(folder, "piping_" + kind + ".png"))
+        messages = [call(1, "piping_part", {"kind": kind, "choice": PIPING.get(kind, {})}),
+                    call(3, "render", {"path": target, "width": 192, "height": 192, "samples": 64,
+                                       "floor": False, "perspective": False})]
+        result = run(cli, messages)[-1]["result"]
+        print("piping", kind, "failed: " + result["content"][0]["text"] if result.get("isError") else "ok")
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 2 and sys.argv[2] == "--piping":
+        pictures_of_piping(sys.argv[1], os.path.join("app", "resources", "toolbox"))
+    else:
+        main()

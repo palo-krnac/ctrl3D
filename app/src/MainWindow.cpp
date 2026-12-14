@@ -62,6 +62,7 @@
 #include <QVBoxLayout>
 
 #include "ctrl3d/core/DriveSizing.h"
+#include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
@@ -1075,6 +1076,163 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     }
 }
 
+namespace {
+// The texts of the piping parts, written in the core in English: listed here for the tables.
+[[maybe_unused]] const char* const kPipingTexts[] = {
+    QT_TRANSLATE_NOOP("Piping", "Pipe"),
+    QT_TRANSLATE_NOOP("Piping", "Standard"),
+    QT_TRANSLATE_NOOP("Piping", "Size"),
+    QT_TRANSLATE_NOOP("Piping", "Wall"),
+    QT_TRANSLATE_NOOP("Piping", "SDR"),
+    QT_TRANSLATE_NOOP("Piping", "First end"),
+    QT_TRANSLATE_NOOP("Piping", "Second end"),
+    QT_TRANSLATE_NOOP("Piping", "Length"),
+    QT_TRANSLATE_NOOP("Piping", "EN 10220 / ISO 4200 - steel (EN 10216, EN 10217)"),
+    QT_TRANSLATE_NOOP("Piping", "ASME B36.10M - steel, schedules"),
+    QT_TRANSLATE_NOOP("Piping", "ASME B36.19M - stainless, schedules"),
+    QT_TRANSLATE_NOOP("Piping", "EN ISO 1127 - stainless (EN 10216-5, EN 10217-7)"),
+    QT_TRANSLATE_NOOP("Piping", "DIN 11850 - stainless, food and pharma (series 2)"),
+    QT_TRANSLATE_NOOP("Piping", "EN 10255 - threaded steel (DIN 2440, DIN 2441)"),
+    QT_TRANSLATE_NOOP("Piping", "EN 1057 - copper"),
+    QT_TRANSLATE_NOOP("Piping", "EN 12201 / ISO 4427 - PE 100"),
+    QT_TRANSLATE_NOOP("Piping", "EN ISO 1452 - PVC-U"),
+    QT_TRANSLATE_NOOP("Piping", "Plain (square cut)"),
+    QT_TRANSLATE_NOOP("Piping", "V bevel 30° (EN ISO 9692-1)"),
+    QT_TRANSLATE_NOOP("Piping", "Bevel 37.5° (ASME B16.25)"),
+    QT_TRANSLATE_NOOP("Piping", "J bevel (U groove)"),
+    QT_TRANSLATE_NOOP("Piping", "Pipe thread (ISO 7-1)"),
+};
+
+// What an option of a piping field reads as: a standard or an end by its name.
+std::string pipingOptionName(const std::string& field, const std::string& value) {
+    namespace piping = ctrl3d::core::piping;
+    if (field == "standard") {
+        if (const piping::PipeStandard* standard = piping::findPipeStandard(value)) {
+            return standard->name;
+        }
+    }
+    if (field == "end1" || field == "end2") {
+        if (const auto end = piping::endFrom(value)) {
+            return piping::endName(*end);
+        }
+    }
+    return value;
+}
+}  // namespace
+
+QString MainWindow::pipingText(const std::string& text) {
+    return QCoreApplication::translate("Piping", text.c_str());
+}
+
+void MainWindow::insertPipingPart(const QString& kindId) {
+    namespace piping = ctrl3d::core::piping;
+    const piping::PipingKindEntry* entry = piping::findPipingKind(kindId.toStdString());
+    if (entry == nullptr) {
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(pipingText(entry->name));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout;
+    layout->addLayout(form);
+    auto* name = new QLabel(&dialog);
+    name->setWordWrap(true);
+    QFont bold = name->font();
+    bold.setBold(true);
+    name->setFont(bold);
+    layout->addWidget(name);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    // The fields, asked again whenever one changes: a later one's options follow the earlier ones.
+    piping::PipingChoice chosen;
+    QSettings remembered;
+    const QString memory = QStringLiteral("piping/%1/").arg(kindId);
+    for (const piping::PipingField& field : piping::pipingFields(entry->kind)) {
+        const QString kept = remembered.value(memory + QString::fromStdString(field.id)).toString();
+        if (!kept.isEmpty()) {
+            chosen[field.id] = kept.toStdString();
+        }
+    }
+    std::function<void()> rebuild;
+    rebuild = [&] {
+        while (form->rowCount() > 0) {
+            form->removeRow(0);
+        }
+        const auto fields = piping::pipingFields(entry->kind, chosen);
+        chosen.clear();
+        for (const piping::PipingField& field : fields) {
+            chosen[field.id] = field.value;
+        }
+        for (const piping::PipingField& field : fields) {
+            const QString label = pipingText(field.label) + QLatin1Char(':');
+            if (field.number) {
+                auto* box = new QDoubleSpinBox(&dialog);
+                box->setRange(field.low, field.high);
+                box->setDecimals(1);
+                box->setSuffix(QStringLiteral(" ") + QString::fromStdString(field.unit));
+                box->setValue(std::atof(field.value.c_str()));
+                form->addRow(label, box);
+                const std::string id = field.id;
+                connect(box, &QDoubleSpinBox::valueChanged, &dialog, [&chosen, &name, entry, id](double value) {
+                    chosen[id] = QString::number(value, 'g', 10).toStdString();
+                    name->setText(QString::fromStdString(piping::pipingDesignation(entry->kind, chosen)));
+                });
+                continue;
+            }
+            auto* box = new QComboBox(&dialog);
+            box->setMaxVisibleItems(20);
+            for (const std::string& option : field.options) {
+                box->addItem(pipingText(pipingOptionName(field.id, option)), QString::fromStdString(option));
+            }
+            box->setCurrentIndex(std::max(0, box->findData(QString::fromStdString(field.value))));
+            form->addRow(label, box);
+            const std::string id = field.id;
+            connect(box, &QComboBox::currentIndexChanged, &dialog, [&chosen, &rebuild, &dialog, box, id](int) {
+                chosen[id] = box->currentData().toString().toStdString();
+                QTimer::singleShot(0, &dialog, [&rebuild] { rebuild(); });
+            });
+        }
+        name->setText(QString::fromStdString(piping::pipingDesignation(entry->kind, chosen)));
+    };
+    rebuild();
+    dialog.resize(520, dialog.sizeHint().height());
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    for (const auto& [id, value] : chosen) {
+        remembered.setValue(memory + QString::fromStdString(id), QString::fromStdString(value));
+    }
+    std::string error;
+    const auto part = piping::pipingPart(entry->kind, chosen, &error);
+    if (!part) {
+        statusBar()->showMessage(tr("The part cannot be made: %1").arg(QString::fromStdString(error)), 7000);
+        return;
+    }
+    // Kept beside a saved assembly, like the toolbox's parts; otherwise in the program's folder.
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/toolbox");
+    if (isAssembly() && !m_filePath.isEmpty()) {
+        folder = QFileInfo(m_filePath).dir().filePath(QStringLiteral("toolbox"));
+    }
+    QDir().mkpath(folder);
+    QString file = QString::fromStdString(part->name());
+    for (const QChar bad : {QLatin1Char('/'), QLatin1Char('\\'), QLatin1Char(':'), QLatin1Char('*'), QLatin1Char('?'),
+                            QLatin1Char('"'), QLatin1Char('<'), QLatin1Char('>'), QLatin1Char('|')}) {
+        file.replace(bad, QLatin1Char('-'));
+    }
+    const QString path = QDir(folder).filePath(file + QStringLiteral(".ctrl3d"));
+    if (!ctrl3d::io::save(*part, path.toStdString(), error)) {
+        QMessageBox::warning(this, pipingText(entry->name), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    if (isAssembly()) {
+        insertComponentFiles({path});
+    } else if (openFile(path)) {
+        statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
+    }
+}
+
 QWidget* MainWindow::buildTaskPane() {
     auto* pane = new QTabWidget(this);
     pane->setDocumentMode(true);
@@ -1143,6 +1301,25 @@ QWidget* MainWindow::buildTaskPane() {
                                       .arg(picture, hint.toHtmlEscaped())
                                 : hint);
     }
+    // Piping: pipes, fittings and flanges made to their standards, chosen field by field.
+    {
+        QTreeWidgetItem* pipingRoot = heading(tr("Piping"), QStringLiteral("piping"));
+        for (const auto& entry : ctrl3d::core::piping::pipingKinds()) {
+            auto* item = new QTreeWidgetItem(pipingRoot);
+            item->setText(0, pipingText(entry.name));
+            item->setData(0, Qt::UserRole, -1);
+            item->setData(0, Qt::UserRole + 3, QString::fromStdString(entry.id));
+            const QString picture = QStringLiteral(":/toolbox/piping_%1.png").arg(QString::fromStdString(entry.id));
+            if (QFile::exists(picture)) {
+                item->setIcon(0, QIcon(picture));
+            }
+            const QString hint = tr("Double click to choose the standard, size, wall and ends and add the part");
+            item->setToolTip(0, QFile::exists(picture)
+                                    ? QStringLiteral("<p><img src=\"%1\" width=\"192\" height=\"192\"></p><p>%2</p>")
+                                          .arg(picture, hint.toHtmlEscaped())
+                                    : hint);
+        }
+    }
     m_ownRoot = heading(tr("My parts"), QStringLiteral("own"));
     refreshOwnLibrary();
     // Chapters and groups open as they were left; the first time the
@@ -1177,7 +1354,10 @@ QWidget* MainWindow::buildTaskPane() {
     });
     connect(m_library, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         const QString own = item->data(0, Qt::UserRole + 1).toString();
-        if (!own.isEmpty()) {
+        const QString piping = item->data(0, Qt::UserRole + 3).toString();
+        if (!piping.isEmpty()) {
+            insertPipingPart(piping);
+        } else if (!own.isEmpty()) {
             useOwnLibraryPart(own);
         } else if (item->data(0, Qt::UserRole).toInt() >= 0) {
             insertToolboxPart(item->data(0, Qt::UserRole).toInt());

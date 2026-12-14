@@ -373,6 +373,26 @@ Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako kom
 
 **Profily** (nosníky, jäkle, rúry) vytvoria len skicu prierezu na prednej rovine otvoreného dielu. Vysunutím ju vytiahneš na dĺžku, akú potrebuješ. Prierezy majú zaoblenia podľa normy; ich plocha sedí s tabuľkami výrobcov.
 
+## Potrubia
+
+V knižnici je kapitola **Potrubia**. Dvojklik na diel otvorí výber po poliach: norma → rozmer → stena → konce → dĺžka. Ďalšie pole sa vždy prispôsobí predchádzajúcim, a program si pamätá posledný výber. Diel je obyčajný diel (náčrt + rotácia), s materiálom a vlastnosťami (norma, rozmer, stena, konce, hmotnosť na meter) pre kusovník.
+
+**Rúry** podľa noriem:
+
+| Norma | Rozmery | Steny |
+|---|---|---|
+| EN 10220 / ISO 4200 (oceľ, EN 10216, EN 10217) | DN 6 – DN 1200, vonkajší priemer radu 1 | rad stien EN 10220, predvolená „normálna“ stena DIN 2448 |
+| ASME B36.10M (oceľ) | NPS 1/8 – 48 | schedule 10 – 160, STD, XS, XXS |
+| ASME B36.19M (nerez) | NPS 1/8 – 30 | 5S, 10S, 40S, 80S |
+| EN ISO 1127 (nerez, EN 10216-5, EN 10217-7) | DN 6 – DN 600 | 1,0 – 12,5 mm, predvolená 2,0 |
+| DIN 11850 rad 2 (nerez, potravinárstvo) | DN 10 – DN 150 | 1,5 / 2,0 |
+| EN 10255 (závitové, DIN 2440/2441) | DN 6 – DN 150 | L, M, H |
+| EN 1057 (meď) | 6 – 267 mm | podľa priemeru |
+| EN 12201 / ISO 4427 (PE 100) | 16 – 630 mm | SDR 7,4 – 33 s PN |
+| EN ISO 1452 (PVC-U) | 12 – 630 mm | SDR 11 – 41 s PN |
+
+**Konce rúr (úkosy na zváranie):** rovný rez; V úkos 30° s otupením 1 mm podľa EN ISO 9692-1 (do 3 mm steny len zarovnaný); úkos 37,5° s otupením 1,6 mm podľa ASME B16.25 (nad 22 mm zložený: 37,5° do 19 mm od vnútra, potom 10°); J úkos (U drážka, polomer 3/6 mm, bok 10°); kužeľový rúrkový závit R podľa ISO 7-1 na závitových rúrach (skutočná skrutkovica).
+
 **Závity** sú skutočná skrutkovica: prvok **Závit** vyreže do valca závitovú drážku s profilom ISO (stúpanie hrubého radu, hĺbka podľa profilu). Majú ho skrutky aj matice z knižnice. Na vlastnom diele sa pridá tlačidlom **Závit** na karte Prvky: v skici nakresli kružnicu na osi čapu alebo otvoru (na jej veľkosti nezáleží), v dialógu vyber rozmer M3 až M24 alebo zadaj vlastný priemer a stúpanie, dĺžku, a či ide o závit v otvore. V dialógu **Diera** voľba **Závit (závitová diera)** vyvŕta dieru na priemer pre závitník a vyreže do nej závit; priemer je vtedy menovitý rozmer závitu (8 pre M8).
 
 **Guľkové ložisko** má vnútorný a vonkajší krúžok s obežnými dráhami, guľôčky a klietku. **Ložiskové jednotky** majú liatinové teleso s guľovým sedlom a vložené ložisko UC so širokým vnútorným krúžkom; hriadeľ ide v smere osi Z, pätka alebo príruba leží tak, ako sa priskrutkuje.
@@ -431,6 +451,7 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
 | `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
+| `piping_list`, `piping_part` | Potrubia: druhy, polia s možnosťami podľa noriem (norma, rozmer, stena, konce…), vytvorenie dielu |
 | `add_joint`, `set_joints`, `remove_joint` | Pohyb v zostave: otočný alebo posuvný kĺb medzi dvoma komponentmi, nastavenie hodnôt kĺbov (celá póza ramena jedným volaním) |
 | `collisions` | Dvojice komponentov zostavy, ktoré do seba zasahujú, v terajšej polohe kĺbov |
 | `reach` | Inverzná kinematika: bod komponentu na konci ramena príde na dané súradnice, kĺby sa dopočítajú |
