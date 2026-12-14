@@ -1783,5 +1783,10 @@
  "Type E - spigot": "Tvar E - osadenie (výstupok)",
  "Type F - recess": "Tvar F - vybranie",
  "Type G - O-ring spigot": "Tvar G - výstupok pre O-krúžok",
- "Type H - O-ring groove": "Tvar H - drážka pre O-krúžok"
+ "Type H - O-ring groove": "Tvar H - drážka pre O-krúžok",
+ "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Bod, ktorý neleží rovno v smere osi od posledného, dostane medzi nimi zlomy, takže rúry idú po X, potom Y, potom Z.",
+ "Along X, Y, Z": "Po osiach X, Y, Z",
+ "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Skryje toto okno, body trasy klikneš na modeli: rohy, kruhové hrany (ich stred), hrany alebo plochy. Enter alebo Esc ho vráti.",
+ "Pick in Model": "Vybrať v modeli",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Klikni body trasy: roh, kruhovú hranu (jej stred), hranu alebo plochu. Na konci Enter alebo Esc."
 }

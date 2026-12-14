@@ -1492,6 +1492,108 @@ void Viewport::setMeasuring(bool on) {
     update();
 }
 
+void Viewport::setPointPicking(bool on) {
+    if (m_pointPicking == on) {
+        return;
+    }
+    m_pointPicking = on;
+    m_measureHover.reset();
+    if (!m_inSketch) {
+        setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+    }
+    emit statusMessage(on ? tr("Pick the route's points: a corner, a round edge (its centre), an edge or a face. "
+                               "Enter or Esc when done.")
+                          : QString());
+    update();
+}
+
+void Viewport::setRoutePreview(std::vector<std::vector<QVector3D>> runs) {
+    m_routePreview = std::move(runs);
+    update();
+}
+
+std::optional<QVector3D> Viewport::modelPointAt(const QPointF& pos) {
+    using Kind = ctrl3d::geom::MeasureTarget::Kind;
+    const auto target = measureTargetAt(pos);
+    if (!target) {
+        return std::nullopt;
+    }
+    if (target->kind == Kind::Vertex) {
+        return QVector3D(static_cast<float>(target->point[0]), static_cast<float>(target->point[1]),
+                         static_cast<float>(target->point[2]));
+    }
+    if (target->kind == Kind::Edge && target->index >= 0 && target->index < static_cast<int>(m_mesh.edges.size())) {
+        const std::vector<float>& line = m_mesh.edges[static_cast<std::size_t>(target->index)];
+        if (line.size() < 6) {
+            return std::nullopt;
+        }
+        const std::size_t last = line.size() - 3;
+        const QVector3D first(line[0], line[1], line[2]), end(line[last], line[last + 1], line[last + 2]);
+        if ((first - end).length() < 1e-4f) {
+            // A closed edge, a circle: its centre.
+            QVector3D sum;
+            int count = 0;
+            for (std::size_t i = 0; i + 2 < last; i += 3) {
+                sum += QVector3D(line[i], line[i + 1], line[i + 2]);
+                ++count;
+            }
+            return count > 0 ? sum / static_cast<float>(count) : first;
+        }
+        // Another edge: its point nearest the cursor on the screen.
+        double best = 1e300;
+        QVector3D nearest = first;
+        for (std::size_t i = 0; i + 5 < line.size(); i += 3) {
+            const QVector3D a(line[i], line[i + 1], line[i + 2]), b(line[i + 3], line[i + 4], line[i + 5]);
+            const QPointF sa = project(a), sb = project(b);
+            const QPointF ab = sb - sa;
+            const double l2 = ab.x() * ab.x() + ab.y() * ab.y();
+            double t = l2 > 1e-12 ? ((pos.x() - sa.x()) * ab.x() + (pos.y() - sa.y()) * ab.y()) / l2 : 0.0;
+            t = std::clamp(t, 0.0, 1.0);
+            const QPointF on = sa + ab * t;
+            const double d = std::hypot(on.x() - pos.x(), on.y() - pos.y());
+            if (d < best) {
+                best = d;
+                nearest = a + (b - a) * static_cast<float>(t);
+            }
+        }
+        return nearest;
+    }
+    // A face: the point under the cursor, from the depth of the picture.
+    const PickView view = pickView(pos);
+    const ctrl3d::view::Camera& cam = view.camera;
+    const int px = static_cast<int>(view.x), py = static_cast<int>(view.y);
+    if (px < 0 || py < 0 || px >= view.frame->width || py >= view.frame->height) {
+        return std::nullopt;
+    }
+    const float vx = (view.x - cam.cx) / cam.scale;
+    const float vy = -(view.y - cam.cy) / cam.scale;
+    const float vz = view.frame->depth[static_cast<std::size_t>(py) * static_cast<std::size_t>(view.frame->width) +
+                                       static_cast<std::size_t>(px)];
+    const auto& r = cam.rotation;
+    return QVector3D(r[0] * vx + r[3] * vy + r[6] * vz, r[1] * vx + r[4] * vy + r[7] * vz, r[2] * vx + r[5] * vy + r[8] * vz);
+}
+
+void Viewport::drawRoutePreview(QPainter& painter) const {
+    if (m_routePreview.empty()) {
+        return;
+    }
+    const QColor colour(0xE0, 0x7A, 0x10);
+    for (const auto& run : m_routePreview) {
+        QPolygonF line;
+        for (const QVector3D& p : run) line << project(p);
+        painter.setPen(QPen(colour, 3.0, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPolyline(line);
+        painter.setPen(QPen(colour, 1.5));
+        painter.setBrush(Theme::background());
+        for (int i = 0; i < line.size(); ++i) {
+            painter.drawEllipse(line[i], 4.0, 4.0);
+            painter.drawText(line[i] + QPointF(6.0, -6.0), QString::number(i + 1));
+        }
+    }
+    painter.setBrush(Qt::NoBrush);
+}
+
 std::optional<ctrl3d::geom::MeasureTarget> Viewport::measureTargetAt(const QPointF& pos) {
     using ctrl3d::geom::MeasureTarget;
     if (m_mesh.empty()) {
@@ -2499,6 +2601,10 @@ void Viewport::paintGL() {
     drawSketches(painter);
     drawPreview(painter);
     drawMeasurements(painter);
+    drawRoutePreview(painter);
+    if (m_pointPicking && m_measureHover) {
+        drawMeasureTarget(painter, *m_measureHover);
+    }
     drawTriad(painter);
 }
 
@@ -3367,6 +3473,12 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     }
 
     if (event->button() == Qt::LeftButton) {
+        if (!m_inSketch && m_pointPicking) {
+            if (const auto point = modelPointAt(event->position())) {
+                emit pointPicked(*point);
+            }
+            return;
+        }
         if (!m_inSketch && m_measuring) {
             measureClick(event->position());
         } else if (!m_inSketch) {
@@ -3460,7 +3572,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     } else {
         m_hoverModelLine = -1;
     }
-    if (m_measuring && !m_inSketch && event->buttons() == Qt::NoButton) {
+    if ((m_measuring || m_pointPicking) && !m_inSketch && event->buttons() == Qt::NoButton) {
         const auto hover = measureTargetAt(event->position());
         if (!(hover == m_measureHover)) {
             m_measureHover = hover;
@@ -3563,6 +3675,11 @@ void Viewport::wheelEvent(QWheelEvent* event) {
 }
 
 void Viewport::keyPressEvent(QKeyEvent* event) {
+    if (m_pointPicking && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Escape)) {
+        setPointPicking(false);
+        emit pointPickingFinished();
+        return;
+    }
     if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_confirm != nullptr &&
         m_confirm->isVisible()) {
         // With a drawing or dimension tool at work, Enter only puts the tool

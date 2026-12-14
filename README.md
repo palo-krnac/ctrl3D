@@ -419,6 +419,7 @@ Každá tvarovka má na všetkých koncoch zvolený úkos. Program pozná aj **p
 
 **Trasy potrubia** (karta Zostava › **Trasa potrubia**): potrubie po bodoch v zostave. Trieda potrubia – norma tvaroviek, rozmer, stena, polomer kolien, úkosy, príruby (typ s krkom alebo plochá, tlak, tesniaca plocha) – a vetvy: hlavná vetva a odbočky, každá s tabuľkou bodov X, Y, Z (mm), vlastným rozmerom a začiatkom a koncom otvoreným, s prírubou alebo dnom.
 
+- Body sa dajú **vybrať priamo v modeli** (tlačidlo Vybrať v modeli): klik na roh dá roh, na kruhovú hranu jej stred (napr. stred príruby alebo otvoru), na inú hranu najbližší bod, na plochu bod pod kurzorom; Enter alebo Esc vráti dialóg. Pri voľbe **Po osiach X, Y, Z** program sám pridá zlomy, aby rúry išli rovno po osiach. Trasa sa počas zadávania kreslí oranžovou čiarou s číslami bodov.
 - Program narežie **rúry na dĺžku**, do každého zlomu dá **koleno** (ľubovoľný uhol – koleno odrezané z 90°, napr. „Elbow 30° LR“), kde odbočka začína na rovnom úseku inej vetvy, dá **T-kus** (rovný alebo redukovaný podľa rozmeru odbočky; odbočka musí byť kolmá), na koncoch **príruby** (s krkom: rúra začína za krkom; plochá: rúra vojde do príruby) alebo **dná**.
 - Pri zadávaní hneď ukáže počet dielov, metre rúr a **zvary**, **kusovník** (každý diel a počet, rúry podľa rozmeru s celkovou dĺžkou) a **zoznam rezov** (dĺžky od najdlhšej s počtom); tlačidlo Kopírovať zoznamy ich dá do schránky (tabuľka pre Excel).
 - Čo sa nedá urobiť, povie (úsek kratší, ako potrebujú tvarovky, otočenie späť, šikmá odbočka, rozmer bez T-kusu).

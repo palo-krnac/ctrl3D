@@ -1783,5 +1783,10 @@
  "Type E - spigot": "E forma - csap",
  "Type F - recess": "F forma - fészek",
  "Type G - O-ring spigot": "G forma - csap O-gyűrűhöz",
- "Type H - O-ring groove": "H forma - horony O-gyűrűhöz"
+ "Type H - O-ring groove": "H forma - horony O-gyűrűhöz",
+ "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Ha a pont nem tengely mentén egyenesen az előzőtől van, közéjük töréspontok kerülnek, így a csövek X, majd Y, majd Z mentén haladnak.",
+ "Along X, Y, Z": "X, Y, Z tengely mentén",
+ "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Elrejti ezt az ablakot; kattints a nyomvonal pontjaira a modellen: sarkok, kör élek (középpontjuk), élek vagy lapok. Enter vagy Esc visszahozza.",
+ "Pick in Model": "Kijelölés a modellen",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Kattints a nyomvonal pontjaira: sarok, kör él (középpontja), él vagy lap. Végül Enter vagy Esc."
 }

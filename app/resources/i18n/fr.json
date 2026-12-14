@@ -1783,5 +1783,10 @@
  "Type E - spigot": "Type E - emboîtement mâle",
  "Type F - recess": "Type F - emboîtement femelle",
  "Type G - O-ring spigot": "Type G - mâle pour joint torique",
- "Type H - O-ring groove": "Type H - gorge pour joint torique"
+ "Type H - O-ring groove": "Type H - gorge pour joint torique",
+ "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Un point qui n'est pas dans l'axe du précédent reçoit les coudes intermédiaires : les tubes suivent X, puis Y, puis Z.",
+ "Along X, Y, Z": "Selon X, Y, Z",
+ "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Masque cette fenêtre ; cliquez les points du tracé sur le modèle : sommets, arêtes rondes (leur centre), arêtes ou faces. Entrée ou Échap la rappelle.",
+ "Pick in Model": "Choisir dans le modèle",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Cliquez les points du tracé : un sommet, une arête ronde (son centre), une arête ou une face. Entrée ou Échap pour finir."
 }

@@ -1783,5 +1783,10 @@
  "Type E - spigot": "Tipo E - maschio",
  "Type F - recess": "Tipo F - femmina",
  "Type G - O-ring spigot": "Tipo G - maschio per O-ring",
- "Type H - O-ring groove": "Tipo H - sede per O-ring"
+ "Type H - O-ring groove": "Tipo H - sede per O-ring",
+ "A picked point that is not straight along an axis from the last one gets the corners between them, so the pipes run along X, then Y, then Z.": "Un punto non allineato lungo un asse con l'ultimo riceve gli angoli intermedi, così i tubi seguono X, poi Y, poi Z.",
+ "Along X, Y, Z": "Lungo X, Y, Z",
+ "Hide this window and click the route's points on the model: corners, round edges (their centre), edges or faces. Enter or Esc brings it back.": "Nasconde questa finestra; clicca i punti del percorso sul modello: spigoli, bordi circolari (il loro centro), bordi o facce. Invio o Esc la riporta.",
+ "Pick in Model": "Scegli nel modello",
+ "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Enter or Esc when done.": "Clicca i punti del percorso: uno spigolo, un bordo circolare (il suo centro), un bordo o una faccia. Invio o Esc per finire."
 }
