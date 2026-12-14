@@ -187,6 +187,7 @@ struct RoutePiece {
     Transform placement;  // from the part's own coordinates into the assembly
     double length = 0.0;  // a pipe's cut length
     int run = 0;
+    int quantity = 1;     // a joint's stud bolts are one piece: how many studs it holds
 };
 struct RouteWeld {
     std::array<double, 3> point{};

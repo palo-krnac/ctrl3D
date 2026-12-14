@@ -167,10 +167,12 @@ std::string routePcf(const PipeRoute& route) {
             }
             case PipingKind::Studs: {
                 // One stud each; their thread and length from the name ("Stud bolt M16 x 80 ...").
-                int diameter = 0, length = 0;
-                std::sscanf(piece.name.c_str(), "Stud bolt M%d x %d", &diameter, &length);
-                out << "BOLT\n    BOLT-DIA " << diameter << "\n    BOLT-LENGTH " << length << "\n    BOLT-QUANTITY 1\n    BOLT-ITEM-DESCRIPTION " << piece.name
-                    << "\n";
+                int diameter = 0, length = 0, count = 0;
+                if (std::sscanf(piece.name.c_str(), "Stud bolts %d x M%d x %d", &count, &diameter, &length) != 3) {
+                    std::sscanf(piece.name.c_str(), "Stud bolt M%d x %d", &diameter, &length);
+                }
+                out << "BOLT\n    BOLT-DIA " << diameter << "\n    BOLT-LENGTH " << length << "\n    BOLT-QUANTITY " << piece.quantity
+                    << "\n    BOLT-ITEM-DESCRIPTION " << piece.name << "\n";
                 break;
             }
             case PipingKind::Valve: {

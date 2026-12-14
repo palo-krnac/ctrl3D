@@ -1980,5 +1980,7 @@
  "With a pump": "Con una pompa",
  "the pump runs far from its rated flow (70 - 120 % is good): choose another pump or impeller": "la pompa lavora lontano dalla portata nominale (70 – 120 % va bene): scegli un'altra pompa o girante",
  "the pump runs out past its largest flow: the system asks less than its curve gives": "la pompa supera la portata massima: l'impianto chiede meno della sua curva",
- "the pump's shut-off head does not reach the system's static head: no flow": "la prevalenza a portata nulla non raggiunge quella statica: nessuna portata"
+ "the pump's shut-off head does not reach the system's static head: no flow": "la prevalenza a portata nulla non raggiunge quella statica: nessuna portata",
+ "The joint's set with its nuts": "Set del giunto con dadi",
+ "One stud (threaded)": "Un prigioniero (filettato)"
 }

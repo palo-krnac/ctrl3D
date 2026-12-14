@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Faster pipe routes: a joint's stud bolts are one light piece with their nuts (no modelled thread) - a route with 60 flanged joints has 297 components instead of 703 and a tenth of the triangles, and lays in 0.5 s instead of 3.7 s (Potrubia 23).
 - A pump on a pipe or a route: its curve from three points of its data sheet against the system's curve, the operating point in a chart, NPSH available against required with water's vapour pressure; pump_point (Potrubia 22).
 - Pipe routes export to PCF (Piping Component File) for Isogen, stress and bending programs, and a line list of an assembly's routes with the new medium of the pipe class (Potrubia 21).
 - Instruments on pipe routes: dial thermometers in thermowells and pressure gauges with their valves on thredolets at a route's points, magnetic flowmeters (ISO 13359) between flanges as a valve type; TI, PI and FE on the isometric (Potrubia 20).
