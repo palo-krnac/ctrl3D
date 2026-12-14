@@ -376,7 +376,18 @@ Document routeIsometric(const PipeRoute& route, const std::string& title);
 // valves, instruments (tagged TI / PI / FE from 101), reducers, expansion joints, vents and drains
 // in their order along the pipe, the line labels (size-line-class, -I insulated) and the flow
 // arrows; the routes one under another on A3 sheets with a legend, and a sheet with the line list.
-Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title);
+// A piece of equipment a route's run ends at (a pump, a vessel, a heat exchanger...): drawn there
+// in its ISO 10628-2 symbol with its name. 'kind' as equipmentKind gives it.
+struct PidEquipment {
+    std::string name, kind;
+    std::string route;
+    int run = 0;
+    bool atStart = false;  // or at its finish
+};
+// From a component's name in any of the program's languages: "pump", "vessel", "exchanger",
+// "compressor", "filter" or "equipment".
+std::string equipmentKind(const std::string& name);
+Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title, const std::vector<PidEquipment>& equipment = {});
 
 // --- Flow in pipes (Darcy-Weisbach, Colebrook) ---------------------------------------------------
 
