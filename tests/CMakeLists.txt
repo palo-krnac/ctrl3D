@@ -29,6 +29,7 @@ add_executable(ctrl3d_tests
   test_solver.cpp
   test_drive.cpp
   test_toolbox.cpp
+  test_piping.cpp
   test_weldment.cpp
 )
 target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom ctrl3d::io ctrl3d::mcp ctrl3d::view

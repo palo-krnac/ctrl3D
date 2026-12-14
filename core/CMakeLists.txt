@@ -14,6 +14,7 @@ add_library(ctrl3d_core STATIC
   src/Weldment.cpp
   src/DriveSizing.cpp
   src/Toolbox.cpp
+  src/Piping.cpp
 )
 add_library(ctrl3d::core ALIAS ctrl3d_core)
 
