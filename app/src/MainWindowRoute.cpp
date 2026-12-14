@@ -15,6 +15,8 @@
 #include <QEventLoop>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFileDialog>
+#include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -240,6 +242,10 @@ void MainWindow::pipeRoute() {
     QPushButton* spoolButton = buttons->addButton(tr("Lay and Draw Spools"), QDialogButtonBox::ActionRole);
     spoolButton->setToolTip(tr("The route, the weld list and a drawing of each spool (welded in the shop, parted at "
                                "flanges, valves and field welds)."));
+    QPushButton* pcf = buttons->addButton(tr("Export PCF..."), QDialogButtonBox::ActionRole);
+    pcf->setToolTip(tr("The route as a Piping Component File (PCF) for isometric, stress and bending programs."));
+    QPushButton* lineListButton = buttons->addButton(tr("Copy Line List"), QDialogButtonBox::ActionRole);
+    lineListButton->setToolTip(tr("The line list of all the assembly's routes onto the clipboard (a table for Excel)."));
     QPushButton* remove = buttons->addButton(tr("Remove Route"), QDialogButtonBox::DestructiveRole);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -657,6 +663,38 @@ void MainWindow::pipeRoute() {
         }
         QApplication::clipboard()->setText(text);
         statusBar()->showMessage(tr("The parts list and the cut list are on the clipboard."), 5000);
+    });
+    connect(pcf, &QPushButton::clicked, &dialog, [&] {
+        const piping::PipeRoute route = current();
+        const QString base = m_filePath.isEmpty() ? QString::fromStdString(route.name) : QFileInfo(m_filePath).dir().filePath(QString::fromStdString(route.name));
+        const QString path = QFileDialog::getSaveFileName(&dialog, tr("Export PCF"), base + QStringLiteral(".pcf"), tr("Piping Component File (*.pcf)"));
+        if (path.isEmpty()) return;
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QMessageBox::warning(&dialog, tr("Export PCF"), tr("The file could not be saved:\n%1").arg(path));
+            return;
+        }
+        file.write(QByteArray::fromStdString(piping::routePcf(route)));
+        statusBar()->showMessage(tr("Saved %1.").arg(QDir::toNativeSeparators(path)), 5000);
+    });
+    connect(lineListButton, &QPushButton::clicked, &dialog, [&] {
+        // The routes as kept, with the one in the dialog as it now is.
+        std::vector<piping::PipeRoute> all = ctrl3d::io::routesOf(m_document);
+        const piping::PipeRoute now = current();
+        const auto same = std::find_if(all.begin(), all.end(), [&](const piping::PipeRoute& r) { return r.name == now.name; });
+        if (same != all.end()) *same = now;
+        else all.push_back(now);
+        QString text = tr("Line") + QLatin1Char('\t') + tr("Sizes") + QLatin1Char('\t') + tr("Pipe Class") + QLatin1Char('\t') + tr("Medium") +
+                       QLatin1Char('\t') + tr("Pressure") + QLatin1Char('\t') + tr("Temperature") + QLatin1Char('\t') + tr("Insulation") +
+                       QLatin1Char('\t') + tr("Pipe (m)") + QLatin1Char('\t') + tr("Welds") + QLatin1Char('\n');
+        for (const auto& row : piping::lineList(all)) {
+            text += QString::fromStdString(row.line) + QLatin1Char('\t') + QString::fromStdString(row.sizes) + QLatin1Char('\t') +
+                    pipingText(row.pipeClass) + QLatin1Char('\t') + pipingText(row.medium) + QLatin1Char('\t') + QString::fromStdString(row.pressure) +
+                    QLatin1Char('\t') + QString::fromStdString(row.temperature) + QLatin1Char('\t') + pipingText(row.insulation) + QLatin1Char('\t') +
+                    QString::number(row.pipeLength / 1000.0, 'f', 2) + QLatin1Char('\t') + QString::number(row.welds) + QLatin1Char('\n');
+        }
+        QApplication::clipboard()->setText(text);
+        statusBar()->showMessage(tr("The line list is on the clipboard."), 5000);
     });
     bool removing = false, drawing = false, spoolDrawing = false;
     connect(isometric, &QPushButton::clicked, &dialog, [&] {

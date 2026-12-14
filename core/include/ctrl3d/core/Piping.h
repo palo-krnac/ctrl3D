@@ -295,6 +295,19 @@ struct RouteExpansion {
 };
 RouteExpansion routeExpansion(const PipeRoute& route);
 
+// A route as a Piping Component File (PCF) for Isogen, other isometric tools and benders: each
+// piece with its end points (east = X, north = -Z, up = Y; bores in mm), centre and branch
+// points, bends with angle and radius, SKEYs.
+std::string routePcf(const PipeRoute& route);
+// The line list of an assembly's routes: each line (route) with its sizes, class, medium,
+// pressure, temperature, insulation, pipe length and welds.
+struct LineListRow {
+    std::string line, sizes, pipeClass, medium, pressure, temperature, insulation;
+    double pipeLength = 0.0;
+    int welds = 0, problems = 0;
+};
+std::vector<LineListRow> lineList(const std::vector<PipeRoute>& routes);
+
 Document routeIsometric(const PipeRoute& route, const std::string& title);
 
 // --- Flow in pipes (Darcy-Weisbach, Colebrook) ---------------------------------------------------

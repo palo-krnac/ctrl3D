@@ -1217,6 +1217,17 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "galvanized") return "Galvanized sheet";
         if (value == "stainless") return "Stainless sheet";
     }
+    if (field == "medium") {
+        if (value == "water") return "Water";
+        if (value == "heating water") return "Heating water";
+        if (value == "chilled water") return "Chilled water";
+        if (value == "steam") return "Steam";
+        if (value == "condensate") return "Condensate";
+        if (value == "compressed air") return "Compressed air";
+        if (value == "gas") return "Gas";
+        if (value == "oil") return "Oil";
+        if (value == "other") return "Other";
+    }
     if (field == "slope") return value == "none" ? "None" : value + " %";
     if (field == "ventsDrains") return value == "add" ? "Add (thredolet and plug)" : "None";
     if (field == "temperature") return value == "none" ? "None (no expansion check)" : value + " °C";

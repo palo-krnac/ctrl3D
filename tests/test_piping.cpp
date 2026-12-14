@@ -1097,3 +1097,33 @@ TEST_CASE("instruments on the pipe and a magnetic flowmeter between flanges") {
     route.spec = {{"system", "press"}, {"size", "22"}};
     CHECK_FALSE(planRoute(route).problems.empty());
 }
+
+TEST_CASE("a route as a Piping Component File and the line list") {
+    PipeRoute route;
+    route.name = "L-101";
+    route.spec = {{"size", "DN100"}, {"medium", "steam"}, {"bends", "bent3d"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {2000, 0, 0}, {2000, 0, 1500}};
+    run.start = "flange";
+    run.valves = {"", "", ""};
+    PipeRun branch;
+    branch.points = {{1000, 0, 0}, {1000, 600, 0}};
+    branch.size = "DN50";
+    route.runs = {run, branch};
+    const std::string pcf = routePcf(route);
+    CHECK(pcf.find("PIPELINE-REFERENCE L-101") != std::string::npos);
+    CHECK(pcf.find("UNITS-BORE MM") != std::string::npos);
+    CHECK(pcf.find("FLANGE\n    END-POINT 0.0 0.0 0.0 100.0\n") != std::string::npos);
+    CHECK(pcf.find("TEE\n") != std::string::npos);
+    CHECK(pcf.find("BRANCH1-POINT 1000.0 0.0 89.0 50.0") != std::string::npos);  // up is PCF's third
+    CHECK(pcf.find("BEND\n") != std::string::npos);
+    CHECK(pcf.find("BEND-RADIUS 342.9") != std::string::npos);
+    CHECK(pcf.find("-0.0") == std::string::npos);
+    const auto rows = lineList({route});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].line == "L-101");
+    CHECK(rows[0].sizes == "DN100, DN50");
+    CHECK(rows[0].medium == "Steam");
+    CHECK(rows[0].pressure == "PN16");
+    CHECK(rows[0].pipeLength > 0.0);
+}
