@@ -236,7 +236,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::ThreadedFitting, "threaded_fitting", "Threaded fitting"},
         {PipingKind::PressFitting, "press_fitting", "Press fitting"},
         {PipingKind::BentPipe, "bent_pipe", "Bent pipe"},
-        {PipingKind::Olet, "olet", "Branch outlet (olet)"}};
+        {PipingKind::Olet, "olet", "Branch outlet (olet)"},
+        {PipingKind::Insulation, "insulation", "Pipe insulation"}};
     return kinds;
 }
 
@@ -1193,6 +1194,26 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "auto") return "By the pipe (ASME B31.1)";
         return value + " mm";
     }
+    if (field == "insulation" || field == "material") {
+        if (value == "none") return "None";
+        if (value == "mineral-wool") return "Mineral wool";
+        if (value == "elastomer") return "Elastomer (closed cell)";
+        if (value == "pu-foam") return "PU foam";
+    }
+    if (field == "service") {
+        if (value == "heating") return "Heating, hot water (to 90 °C)";
+        if (value == "hot") return "Hot (to 180 °C)";
+        if (value == "steam") return "Steam (over 180 °C)";
+        if (value == "cold") return "Chilled water";
+    }
+    if (field == "cladding") {
+        if (value == "none") return "None";
+        if (value == "aluminium") return "Aluminium sheet";
+        if (value == "galvanized") return "Galvanized sheet";
+        if (value == "stainless") return "Stainless sheet";
+    }
+    if (field == "insulationThickness" && value == "auto") return "By the service and the pipe";
+    if (field == "insulationThickness") return value + " mm";
     if (field == "material") {
         if (value == "steel") return "Carbon steel";
         if (value == "stainless") return "Stainless steel";
@@ -3093,6 +3114,122 @@ std::vector<PipingPort> oletPorts(const PipingChoice& chosen) {
     return ports;
 }
 
+// --- Insulation -------------------------------------------------------------------------------------
+
+std::vector<PipingField> insulationFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField material = choiceField("material", "Material", {"mineral-wool", "elastomer", "pu-foam"});
+    pick(material, chosen);
+    fields.push_back(material);
+    PipingField outside = numberField("outside", "Pipe outside", 5.0, 2000.0, "mm");
+    pick(outside, chosen, "114.3");
+    fields.push_back(outside);
+    PipingField thickness = numberField("thickness", "Thickness", 5.0, 300.0, "mm");
+    pick(thickness, chosen, "50");
+    fields.push_back(thickness);
+    PipingField cladding = choiceField("cladding", "Cladding", {"none", "aluminium", "galvanized", "stainless"});
+    pick(cladding, chosen);
+    fields.push_back(cladding);
+    PipingField radius = numberField("radius", "Bend radius", 5.0, 20000.0, "mm");
+    pick(radius, chosen, "250");
+    fields.push_back(radius);
+    PipingField path = choiceField("path", "Path");
+    const auto given = chosen.find("path");
+    path.options = {given != chosen.end() && bendPathFrom(given->second).size() >= 2 ? given->second : std::string("0 0 0;0 1000 0")};
+    pick(path, chosen);
+    fields.push_back(path);
+    return fields;
+}
+
+struct InsulationMade {
+    std::string material, cladding;
+    double outside = 0.0, thickness = 0.0, radius = 0.0;
+    std::vector<Vec3> corners;
+    BendTable table;
+};
+
+std::optional<InsulationMade> insulationMade(const PipingChoice& chosen, std::string* error) {
+    const auto fields = insulationFields(chosen);
+    InsulationMade m;
+    m.material = valueOf(fields, "material");
+    m.cladding = valueOf(fields, "cladding");
+    m.outside = std::atof(valueOf(fields, "outside").c_str());
+    m.thickness = std::atof(valueOf(fields, "thickness").c_str());
+    m.radius = std::atof(valueOf(fields, "radius").c_str());
+    for (const auto& c : bendPathFrom(valueOf(fields, "path"))) m.corners.push_back(c);
+    m.table = bendTable(m.corners, m.radius);
+    if (!m.table.problems.empty() || m.corners.size() < 2) {
+        refuse(error, m.table.problems.empty() ? "an insulation needs two points" : m.table.problems.front());
+        return std::nullopt;
+    }
+    if (m.corners.size() > 2 && m.radius <= m.outside / 2.0 + m.thickness) {
+        refuse(error, "the bend is tighter than the insulation");
+        return std::nullopt;
+    }
+    return m;
+}
+
+std::string insulationMaterialName(const std::string& material) {
+    return material == "elastomer" ? "elastomer" : material == "pu-foam" ? "PU foam" : "mineral wool";
+}
+
+std::string insulationName(const InsulationMade& m) {
+    std::uint32_t hash = 2166136261u;
+    for (const Vec3& c : m.corners) {
+        for (const double v : c) {
+            const long q = std::lround(v * 10.0);
+            for (int b = 0; b < 8; ++b) hash = (hash ^ static_cast<std::uint32_t>((q >> (8 * b)) & 0xff)) * 16777619u;
+        }
+    }
+    char mark[8];
+    std::snprintf(mark, sizeof mark, "%04X", static_cast<unsigned>(hash & 0xffff));
+    std::string name = "Insulation " + insulationMaterialName(m.material) + " " + number(m.thickness) + " mm - pipe " + number(m.outside);
+    if (m.cladding != "none") name += " - " + m.cladding + " cladding";
+    return name + " - " + number(std::round(m.table.developed * 10.0) / 10.0) + " - " + mark;
+}
+
+// A tube round the pipe along the path, bent round its corners.
+std::optional<Document> makeInsulation(const PipingChoice& chosen, std::string* error) {
+    const auto made = insulationMade(chosen, error);
+    if (!made) return std::nullopt;
+    const InsulationMade& m = *made;
+    Document part(DocumentType::Part, insulationName(m));
+    const auto& c = m.corners;
+    const std::size_t n = c.size();
+    std::vector<Vec3> dir(n - 1);
+    for (std::size_t i = 0; i + 1 < n; ++i) dir[i] = unitOf(sub(c[i + 1], c[i]));
+    std::vector<double> tangent(n, 0.0);
+    for (std::size_t i = 1; i + 1 < n; ++i) tangent[i] = m.radius * std::tan(std::acos(std::clamp(dot(dir[i - 1], dir[i]), -1.0, 1.0)) / 2.0);
+    const double ro = m.outside / 2.0 + m.thickness, ri = m.outside / 2.0;
+    const Sketch ring = discs({{{0.0, 0.0}, ro}, {{0.0, 0.0}, ri}});
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        const double from = tangent[i], to = norm(sub(c[i + 1], c[i])) - tangent[i + 1];
+        if (to - from > 1e-6) extrudeOn(part, frameAt(add(c[i], dir[i], from), dir[i]), ring, to - from);
+        if (i + 2 < n) {
+            const Vec3 in = dir[i], out = dir[i + 1];
+            const double cosine = std::clamp(dot(in, out), -1.0, 1.0);
+            const double angle = std::acos(cosine) * 180.0 / kPi;
+            if (angle < 0.01) continue;
+            const Vec3 inward = unitOf(sub(out, scaled(in, cosine)));
+            revolveOn(part, frameAlong(add(c[i + 1], in, -tangent[i + 1]), unitOf(cross(in, inward)), inward), ring, {m.radius, 0.0}, {0.0, 1.0},
+                      angle);
+        }
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Material"] = insulationMaterialName(m.material);
+    properties["Thickness"] = number(m.thickness);
+    properties["Pipe outside"] = number(m.outside);
+    properties["Length"] = number(std::round(m.table.developed * 10.0) / 10.0);
+    if (m.cladding != "none") {
+        properties["Cladding"] = m.cladding;
+        properties["Cladding area"] = number(std::round(kPi * 2.0 * ro * m.table.developed / 1e6 * 100.0) / 100.0) + " m²";
+    }
+    finish(part, m.cladding == "aluminium" ? "aluminium" : m.cladding == "galvanized" ? "steel" : m.cladding == "stainless" ? "stainless" : m.material,
+           properties);
+    return part;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -3106,6 +3243,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Support) return supportFields(chosen);
     if (kind == PipingKind::BentPipe) return bentFields(chosen);
     if (kind == PipingKind::Olet) return oletFields(chosen);
+    if (kind == PipingKind::Insulation) return insulationFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -3177,6 +3315,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::PressFitting: {
             const auto made = socketMade(kind, chosen, nullptr);
             return made ? socketName(*made) : std::string("Fitting");
+        }
+        case PipingKind::Insulation: {
+            const auto made = insulationMade(chosen, nullptr);
+            return made ? insulationName(*made) : std::string("Insulation");
         }
         case PipingKind::Olet: {
             const auto made = oletMade(chosen, nullptr);
@@ -3338,6 +3480,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Support) return makeSupport(chosen, error);
     if (kind == PipingKind::BentPipe) return makeBentPipe(chosen, error);
     if (kind == PipingKind::Olet) return makeOlet(chosen, error);
+    if (kind == PipingKind::Insulation) return makeInsulation(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -3375,7 +3518,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     }
     if (kind == PipingKind::Flange) return flangePorts(chosen);
     if (kind == PipingKind::Valve) return valvePorts(chosen);
-    if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support) return ports;
+    if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation) return ports;
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
     if (kind == PipingKind::Olet) return oletPorts(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
@@ -3512,6 +3655,23 @@ BendTable bendTable(const std::vector<std::array<double, 3>>& corners, double ra
         t.steps.push_back(step);
     }
     return t;
+}
+
+double insulationThickness(const std::string& service, double outside, double wall) {
+    static const std::vector<double> made = {9, 13, 19, 20, 25, 30, 40, 50, 60, 70, 80, 100, 120, 150, 180, 200};
+    double t = 0.0;
+    if (service == "cold") {
+        t = outside <= 28.0 ? 13.0 : outside <= 54.0 ? 19.0 : outside <= 114.3 ? 25.0 : 32.0;
+        return t;
+    }
+    const double bore = outside - 2.0 * wall;
+    t = bore <= 22.0 ? 20.0 : bore <= 35.0 ? 30.0 : bore <= 100.0 ? bore : 100.0;
+    if (service == "hot") t *= 1.5;
+    if (service == "steam") t = std::min(2.0 * t, 200.0);
+    for (const double m : made) {
+        if (m >= t - 0.01) return m;
+    }
+    return made.back();
 }
 
 }  // namespace ctrl3d::core::piping

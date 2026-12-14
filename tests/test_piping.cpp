@@ -928,3 +928,47 @@ TEST_CASE("olets and set-in branches: a hole in the run pipe instead of a tee") 
     const RoutePlan plan = planRoute(route);
     CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Tee; }) == 1);
 }
+
+TEST_CASE("pipe insulation: its thickness by service, along the route clear of flanges, by the metre and the square metre") {
+    CHECK(insulationThickness("heating", 21.3, 2.6) == Catch::Approx(20.0));    // bore 16.1
+    CHECK(insulationThickness("heating", 60.3, 2.9) == Catch::Approx(60.0));    // bore 54.5, made 60
+    CHECK(insulationThickness("heating", 114.3, 3.6) == Catch::Approx(100.0));  // bore over 100
+    CHECK(insulationThickness("steam", 114.3, 3.6) == Catch::Approx(200.0));
+    CHECK(insulationThickness("cold", 42.0, 1.5) == Catch::Approx(19.0));
+    std::string error;
+    CHECK(pipingPart(PipingKind::Insulation, {{"path", "0 0 0;0 500 0;500 500 0"}, {"outside", "60.3"}, {"thickness", "40"}, {"radius", "120"}},
+                     &error)
+              .has_value());
+    CHECK_FALSE(pipingPart(PipingKind::Insulation, {{"path", "0 0 0;0 500 0;500 500 0"}, {"outside", "60.3"}, {"thickness", "40"}, {"radius", "50"}},
+                           &error)
+                    .has_value());  // the bend tighter than the insulation
+
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"insulation", "mineral-wool"}, {"service", "heating"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {3000, 0, 0}, {3000, 0, 2000}};
+    run.start = "flange";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    std::vector<const RoutePiece*> insulation;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind == PipingKind::Insulation) insulation.push_back(&p);
+    }
+    REQUIRE(insulation.size() == 1);
+    CHECK(insulation[0]->choice.at("thickness") == "100");
+    CHECK(insulation[0]->choice.at("cladding") == "aluminium");
+    // Clear of the flange: it starts past the flange and room for its bolts.
+    CHECK(insulation[0]->placement.apply({0, 0, 0})[0] > 100.0);
+    const auto bill = routeBill(plan);
+    const auto wool = std::find_if(bill.begin(), bill.end(), [](const RouteBillLine& l) { return l.name == "Insulation mineral wool 100 mm - pipe 114.3"; });
+    REQUIRE(wool != bill.end());
+    CHECK(wool->length == Catch::Approx(insulation[0]->length));
+    const auto sheet = std::find_if(bill.begin(), bill.end(), [](const RouteBillLine& l) { return l.name.rfind("Cladding aluminium sheet", 0) == 0; });
+    REQUIRE(sheet != bill.end());
+    CHECK(sheet->area == Catch::Approx(3.14159265358979 * 0.3143 * wool->length / 1000.0).epsilon(0.001));
+    // None asked, none laid.
+    route.spec.erase("insulation");
+    const RoutePlan bare = planRoute(route);
+    CHECK(std::none_of(bare.pieces.begin(), bare.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Insulation; }));
+}
