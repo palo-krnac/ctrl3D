@@ -167,3 +167,120 @@ TEST_CASE("fittings have their ports where the pipes join them") {
         CHECK(pipingPart(kind, {}, &error).has_value());
     }
 }
+
+TEST_CASE("flanges follow EN 1092-1 and ASME B16.5") {
+    // EN 1092-1 type 11, PN 16 DN 50: D 165, K 125, 4 x 18 for M16, C2 18, H2 45, d1 102 x 3.
+    const auto en = flangeDims("en1092-1", "11", "PN16", "DN50");
+    REQUIRE(en);
+    CHECK(en->outside == Catch::Approx(165));
+    CHECK(en->boltCircle == Catch::Approx(125));
+    CHECK(en->holes == 4);
+    CHECK(en->hole == Catch::Approx(18));
+    CHECK(en->bolt == "M16");
+    CHECK(en->thickness == Catch::Approx(18));
+    CHECK(en->length == Catch::Approx(45));
+    CHECK(en->raisedFace == Catch::Approx(102));
+    CHECK(en->raisedHeight == Catch::Approx(3));
+    CHECK(en->pipeOutside == Catch::Approx(60.3));
+    // PN 40 from DN 100 is larger; PN 2.5 takes PN 6; PN 10 and PN 16 part from DN 200.
+    CHECK(flangeDims("en1092-1", "11", "PN40", "DN100")->outside == Catch::Approx(235));
+    CHECK(flangeDims("en1092-1", "11", "PN2.5", "DN100")->outside == Catch::Approx(210));
+    CHECK(flangeDims("en1092-1", "11", "PN10", "DN200")->holes == 8);
+    CHECK(flangeDims("en1092-1", "11", "PN16", "DN200")->holes == 12);
+    CHECK(flangeDims("en1092-1", "11", "PN400", "DN200")->bolt == "M45");
+    // Plate (01), blind (05), hubbed threaded (13), and the facings.
+    const auto plate = flangeDims("en1092-1", "01", "PN16", "DN50");
+    CHECK(plate->thickness == Catch::Approx(20));
+    CHECK(plate->bore == Catch::Approx(61.5));
+    CHECK(flangeDims("en1092-1", "05", "PN6", "DN100")->thickness == Catch::Approx(16));
+    CHECK(flangeDims("en1092-1", "13", "PN16", "DN50")->thread == "Rp 2");
+    CHECK_FALSE(flangeDims("en1092-1", "13", "PN16", "DN200"));
+    CHECK_FALSE(flangeDims("en1092-1", "01", "PN63", "DN50"));
+    CHECK(flangeDims("en1092-1", "11", "PN16", "DN50", "A")->raisedHeight == 0.0);
+    CHECK(flangeFacings("en1092-1", "11", "PN100").front() == "B2");
+    CHECK(flangeRatings("en1092-1", "11").size() == 11);
+
+    // ASME B16.5 Class 300 NPS 4 weld neck: O 255, W 200, 8 x 22.2 for 3/4", tf 31.8, Y 85.6.
+    const auto wn = flangeDims("asme-b16.5", "wn", "Class 300", "NPS 4");
+    REQUIRE(wn);
+    CHECK(wn->outside == Catch::Approx(255));
+    CHECK(wn->boltCircle == Catch::Approx(200));
+    CHECK(wn->holes == 8);
+    CHECK(wn->bolt == "3/4\"");
+    CHECK(wn->boltDiameter == Catch::Approx(19.05));
+    CHECK(wn->thickness == Catch::Approx(31.8));
+    CHECK(wn->raisedHeight == Catch::Approx(1.6));
+    CHECK(flangeDims("asme-b16.5", "wn", "Class 600", "NPS 4")->raisedHeight == Catch::Approx(6.4));
+    // A ring joint: R37 at Class 300 NPS 4, its groove and raised portion.
+    const auto rtj = flangeDims("asme-b16.5", "wn", "Class 300", "NPS 4", "rtj");
+    REQUIRE(rtj);
+    CHECK(rtj->ring == "R37");
+    CHECK(rtj->ringPitch == Catch::Approx(149.23));
+    CHECK(rtj->ringDepth == Catch::Approx(7.92));
+    CHECK(rtj->raisedFace == Catch::Approx(175));
+    CHECK(rtj->thickness == Catch::Approx(31.8 - 1.6 + 6.4));
+    CHECK_FALSE(flangeDims("asme-b16.5", "wn", "Class 150", "NPS 1/2", "rtj"));
+    // No Class 2500 above NPS 12; socket welding up to NPS 3; slip-on bores.
+    CHECK_FALSE(flangeDims("asme-b16.5", "wn", "Class 2500", "NPS 14"));
+    CHECK(flangeDims("asme-b16.5", "sw", "Class 150", "NPS 1")->socketDepth == Catch::Approx(13));
+    CHECK_FALSE(flangeDims("asme-b16.5", "sw", "Class 150", "NPS 4"));
+    CHECK(flangeDims("asme-b16.5", "so", "Class 150", "NPS 2")->bore == Catch::Approx(62.0));
+    CHECK(flangeDims("asme-b16.5", "lj", "Class 150", "NPS 2")->raisedHeight == 0.0);
+}
+
+TEST_CASE("gaskets and stud bolts fit their flanges") {
+    // EN 1514-1 IBC DN 50 PN 16: 61 x 107; full face to the flange's outside with its holes.
+    const auto ibc = gasketDims("en1514-1", "ibc", "PN16", "DN50", 2.0);
+    REQUIRE(ibc);
+    CHECK(ibc->inside == Catch::Approx(61));
+    CHECK(ibc->outside == Catch::Approx(107));
+    const auto ff = gasketDims("en1514-1", "ff", "PN16", "DN50", 2.0);
+    CHECK(ff->outside == Catch::Approx(165));
+    CHECK(ff->holes == 4);
+    // ASME B16.21 Class 150 NPS 2: 104.8 outside (to the studs).
+    CHECK(gasketDims("asme-b16.21", "ibc", "Class 150", "NPS 2", 1.6)->outside == Catch::Approx(104.8).margin(0.1));
+    const auto ring = gasketDims("asme-b16.20", "octagonal", "Class 600", "NPS 2", 0.0);
+    REQUIRE(ring);
+    CHECK(ring->name == "Ring gasket ASME B16.20 R23 octagonal");
+    CHECK(ring->ringWidth == Catch::Approx(11.11));
+
+    // EN: M16 to the next 5 mm over two flanges, a gasket, two nuts and some thread.
+    const auto en = studSet("en1092-1", "11", "PN16", "DN50", "B1", 2.0);
+    REQUIRE(en);
+    CHECK(en->count == 4);
+    CHECK(en->thread == "M16");
+    CHECK(en->pitch == Catch::Approx(2.0));
+    CHECK(en->length == Catch::Approx(75));
+    // ASME: the B16.5 length for raised faces; longer for a ring joint.
+    const auto asme = studSet("asme-b16.5", "wn", "Class 150", "NPS 2", "rf", 1.6);
+    CHECK(asme->length == Catch::Approx(85));
+    CHECK(studSet("asme-b16.5", "wn", "Class 600", "NPS 2", "rtj", 0.0)->length > studSet("asme-b16.5", "wn", "Class 600", "NPS 2", "rf", 1.6)->length);
+}
+
+TEST_CASE("a flange is chosen field by field, named and joins its pipe") {
+    const PipingChoice en = completeChoice(PipingKind::Flange, {});
+    CHECK(en.at("standard") == "en1092-1");
+    CHECK(en.at("wall") == "2.9");
+    CHECK(pipingDesignation(PipingKind::Flange, {}) == "Flange EN 1092-1/11/B1/DN50 x 2.9/PN16");
+    CHECK(pipingDesignation(PipingKind::Flange, {{"standard", "asme-b16.5"}, {"rating", "Class 300"}, {"size", "NPS 4"}}) ==
+          "Flange ASME B16.5 WN RF NPS 4 Class 300 Sch 40");
+    CHECK(pipingDesignation(PipingKind::Flange, {{"standard", "custom"}}) == "Flange 165 x 18 - 4 x 18 on 125 - 60.3 x 2.9");
+    // A ring joint a size is not made with falls back to its first facing.
+    CHECK(completeChoice(PipingKind::Flange, {{"standard", "asme-b16.5"}, {"size", "NPS 1/2"}, {"facing", "rtj"}}).at("facing") == "rf");
+
+    const auto ports = pipingPorts(PipingKind::Flange, {});
+    REQUIRE(ports.size() == 2);
+    CHECK(ports[0].point[1] == 0.0);
+    CHECK(ports[0].direction[1] == -1.0);
+    CHECK(ports[1].point[1] == Catch::Approx(45));
+    CHECK(ports[1].wall == Catch::Approx(2.9));
+    CHECK(pipingPorts(PipingKind::Flange, {{"type", "05"}}).size() == 1);
+
+    // The generator refuses a flange that cannot be.
+    std::string error;
+    CHECK_FALSE(pipingPart(PipingKind::Flange, {{"standard", "custom"}, {"boltCircle", "160"}}, &error));
+    CHECK(error.find("outside") != std::string::npos);
+    CHECK(pipingPart(PipingKind::Flange, {{"standard", "custom"}}, &error));
+    CHECK(pipingDesignation(PipingKind::Studs, {}) == "Stud bolts M16 x 75 - 4 pcs, 8 nuts (EN 1092-1 DN50 PN16)");
+    CHECK(pipingDesignation(PipingKind::Gasket, {}) == "Gasket EN 1514-1 IBC DN50 PN16 - 2");
+}
