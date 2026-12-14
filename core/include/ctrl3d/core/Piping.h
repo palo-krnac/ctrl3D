@@ -25,6 +25,7 @@ enum class PipingKind {
     Flange,   // EN 1092-1 (types 01, 02, 05, 11, 12, 13), ASME B16.5 (WN, SO, SW, THD, LJ, BL), or any
     Gasket,   // EN 1514-1, ASME B16.21 flat; ASME B16.20 ring joint
     Studs,    // the stud bolts of a flanged joint
+    Valve,    // flanged gate, globe, ball, butterfly (wafer), check valve or Y strainer (EN 558, ASME B16.10)
 };
 
 struct PipingKindEntry {
@@ -76,6 +77,21 @@ struct PipingPort {
 };
 std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen);
 
+// --- Valves (EN 558, ASME B16.10) --------------------------------------------------------------
+
+// The kinds of valve: "gate", "globe", "ball", "butterfly", "check", "strainer".
+const std::vector<std::string>& valveTypes();
+// A valve type's name ("Gate valve"), as the parts list writes it.
+const char* valveTypeName(const std::string& type);
+// The face-to-face length of a valve: EN 558 basic series (14, 15 gate; 1 globe, check, strainer;
+// 27 ball; 20 wafer butterfly) by DN, or ASME B16.10 by NPS and Class (150, 300); nothing for
+// one not made. 'pattern' picks between a short and a long one where there are both ("short",
+// "long").
+std::optional<double> valveLength(const std::string& standard, const std::string& type, const std::string& rating,
+                                  const std::string& size, const std::string& pattern = {});
+// The EN 558 basic series a valve is made in.
+int valveSeries(const std::string& type, const std::string& pattern);
+
 // --- Pipe routes ------------------------------------------------------------------------------
 
 // A run of a route: a polyline through its points (mm, in the assembly). A run that starts on a
@@ -90,6 +106,9 @@ struct PipeRun {
     // the stud bolts, on a straight (the point is no bend).
     std::vector<bool> flanges;
     bool flangedAt(std::size_t i) const { return i < flanges.size() && flanges[i]; }
+    // A valve at a point (its type at its index, empty for none), between flanges like a joint.
+    std::vector<std::string> valves;
+    std::string valveAt(std::size_t i) const { return i < valves.size() ? valves[i] : std::string(); }
 };
 // A route: its runs and the pipe class they are made in (the fields of routeFields: fitting
 // standard, size, wall, elbow radius, welding ends; the flange's type, pressure and facing).

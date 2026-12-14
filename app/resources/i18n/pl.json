@@ -1793,5 +1793,19 @@
  "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Punkt, który nie leży prosto wzdłuż osi od poprzedniego, dostaje narożniki pośrednie: rury biegną wzdłuż X, potem Y, potem Z, albo wzdłuż osi i potem pod 45°, albo prosto do niego.",
  "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Kliknij punkty trasy: narożnik, okrągłą krawędź (jej środek), krawędź lub ścianę. Przeciągnij punkt, by go przesunąć, Ctrl i klik na odcinku dodaje punkt, Shift i klik usuwa punkt. Na koniec Enter lub Esc.",
  "Continue Run": "Kontynuuj odcinek",
- "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Odcinek, który biegnie prosto z końca tego, o rozmiar mniejszy: łączy je zwężka."
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Odcinek, który biegnie prosto z końca tego, o rozmiar mniejszy: łączy je zwężka.",
+ "Valve": "Zawór",
+ "EN 558 - PN valves (flanged)": "EN 558 - armatura PN (kołnierzowa)",
+ "ASME B16.10 - Class valves (flanged)": "ASME B16.10 - armatura Class (kołnierzowa)",
+ "Gate valve": "Zasuwa",
+ "Globe valve": "Zawór grzybkowy",
+ "Ball valve": "Zawór kulowy",
+ "Butterfly valve (wafer)": "Przepustnica (międzykołnierzowa)",
+ "Butterfly valve": "Przepustnica",
+ "Swing check valve": "Zawór zwrotny klapowy",
+ "Y strainer": "Filtr siatkowy Y",
+ "Cast iron": "Żeliwo",
+ "Face to face": "Długość zabudowy",
+ "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 szereg 14 (krótka, DIN 3202 F4)",
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 szereg 15 (długa, DIN 3202 F5)"
 }

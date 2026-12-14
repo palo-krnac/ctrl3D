@@ -1793,5 +1793,19 @@
  "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Un punto que no está en línea recta por un eje desde el último recibe esquinas intermedias: los tubos van por X, luego Y, luego Z, o por un eje y luego a 45°, o recto hasta él.",
  "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Haz clic en los puntos del trazado: una esquina, una arista redonda (su centro), una arista o una cara. Arrastra un punto para moverlo, Ctrl y clic en un tramo añade uno, Mayús y clic quita uno. Intro o Esc para terminar.",
  "Continue Run": "Continuar tramo",
- "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Un tramo que sigue recto desde el final de este, una medida menor: los une una reducción."
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Un tramo que sigue recto desde el final de este, una medida menor: los une una reducción.",
+ "Valve": "Válvula",
+ "EN 558 - PN valves (flanged)": "EN 558 - válvulas PN (con bridas)",
+ "ASME B16.10 - Class valves (flanged)": "ASME B16.10 - válvulas Class (con bridas)",
+ "Gate valve": "Válvula de compuerta",
+ "Globe valve": "Válvula de globo",
+ "Ball valve": "Válvula de bola",
+ "Butterfly valve (wafer)": "Válvula de mariposa (wafer)",
+ "Butterfly valve": "Válvula de mariposa",
+ "Swing check valve": "Válvula de retención de clapeta",
+ "Y strainer": "Filtro en Y",
+ "Cast iron": "Fundición",
+ "Face to face": "Longitud entre caras",
+ "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 serie 14 (corta, DIN 3202 F4)",
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 serie 15 (larga, DIN 3202 F5)"
 }

@@ -1793,5 +1793,19 @@
  "A picked point that is not straight along an axis from the last one gets the corners between them: so that the pipes run along X, then Y, then Z, or along an axis and then at 45°, or straight to it.": "Un point qui n'est pas dans l'axe du précédent reçoit des coudes intermédiaires : les tubes suivent X, puis Y, puis Z, ou un axe puis 45°, ou vont droit à lui.",
  "Pick the route's points: a corner, a round edge (its centre), an edge or a face. Drag a point to move it, Ctrl and a click on a straight adds one, Shift and a click takes one away. Enter or Esc when done.": "Cliquez les points du tracé : un sommet, une arête ronde (son centre), une arête ou une face. Glissez un point pour le déplacer, Ctrl et clic sur un tronçon en ajoute un, Maj et clic en retire un. Entrée ou Échap pour finir.",
  "Continue Run": "Prolonger la ligne",
- "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Une ligne qui continue droit depuis la fin de celle-ci, un diamètre plus petit : une réduction les relie."
+ "A run that goes on straight from the end of this one, a size smaller: a reducer joins them.": "Une ligne qui continue droit depuis la fin de celle-ci, un diamètre plus petit : une réduction les relie.",
+ "Valve": "Vanne",
+ "EN 558 - PN valves (flanged)": "EN 558 - robinetterie PN (à brides)",
+ "ASME B16.10 - Class valves (flanged)": "ASME B16.10 - robinetterie Class (à brides)",
+ "Gate valve": "Robinet-vanne",
+ "Globe valve": "Robinet à soupape",
+ "Ball valve": "Robinet à tournant sphérique",
+ "Butterfly valve (wafer)": "Vanne papillon (wafer)",
+ "Butterfly valve": "Vanne papillon",
+ "Swing check valve": "Clapet anti-retour à battant",
+ "Y strainer": "Filtre en Y",
+ "Cast iron": "Fonte",
+ "Face to face": "Longueur face à face",
+ "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 série 14 (courte, DIN 3202 F4)",
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 série 15 (longue, DIN 3202 F5)"
 }
