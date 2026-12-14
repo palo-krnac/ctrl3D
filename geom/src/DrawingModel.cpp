@@ -2719,6 +2719,21 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
             picture.revisionTable = std::array<double, 4>{x0, y, fx1, fy1};
         }
     }
+    // The drawing's layers: their colours and widths for what has none of its own, those not
+    // shown taken out, those not printed marked.
+    if (!drawing.layers.empty()) {
+        std::erase_if(picture.items, [&](const Item& item) {
+            const core::DrawingLayer* layer = drawing.findLayer(item.layer);
+            return layer != nullptr && !layer->shown;
+        });
+        for (Item& item : picture.items) {
+            if (const core::DrawingLayer* layer = drawing.findLayer(item.layer)) {
+                if (item.colour < 0) item.colour = layer->colour;
+                if (item.width <= 0.0 && item.pen != Pen::Text) item.width = layer->width;
+                item.printed = layer->printed;
+            }
+        }
+    }
     return picture;
 }
 

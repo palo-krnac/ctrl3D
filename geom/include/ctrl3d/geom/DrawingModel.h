@@ -38,6 +38,11 @@ struct DrawingItem {
     core::ViewId view = 0;
     // A closed polyline filled (arrowheads).
     bool filled = false;
+    // Its own colour (0xRRGGBB, -1: black) and line width (mm, 0: by its pen); whether it goes
+    // into what is printed and exported (a layer can be kept to the screen).
+    int colour = -1;
+    double width = 0.0;
+    bool printed = true;
     // The dimension or note the item draws (0: none).
     core::AnnotationId annotation = 0;
     // Image: its lower left and upper right corners in 'points', the PNG (base64) in 'text', its

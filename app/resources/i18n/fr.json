@@ -1595,5 +1595,22 @@
  "Template saved: %1": "Modèle enregistré : %1",
  "Template:": "Modèle :",
  "The drawing template could not be read; the settings are used instead.": "Le modèle de mise en plan n'a pu être lu ; les réglages sont utilisés.",
- "The open drawing's sheets, title block and settings as a template for new drawings": "Les feuilles, le cartouche et les réglages de la mise en plan ouverte comme modèle pour les nouvelles"
+ "The open drawing's sheets, title block and settings as a template for new drawings": "Les feuilles, le cartouche et les réglages de la mise en plan ouverte comme modèle pour les nouvelles",
+ "Black": "Noir",
+ "By Layer": "Par calque",
+ "By its kind": "Selon son type",
+ "By layer": "Par calque",
+ "Colour": "Couleur",
+ "Double-click a colour to change it.": "Double-cliquez sur une couleur pour la changer.",
+ "LAYER%1": "CALQUE%1",
+ "Layer": "Calque",
+ "Layer:": "Calque :",
+ "Layers": "Calques",
+ "Layers...": "Calques...",
+ "Line width": "Épaisseur de trait",
+ "Line width:": "Épaisseur de trait :",
+ "New Layer": "Nouveau calque",
+ "Printed": "Imprimé",
+ "The drawing's layers: colour, line width, shown, printed; layers of your own": "Calques du dessin : couleur, épaisseur, affichés, imprimés ; calques personnels",
+ "The program's own layers and layers of your own (put annotations on them in their panel). A layer not printed shows on the screen only.": "Les calques du programme et vos propres calques (placez-y les annotations dans leur panneau). Un calque non imprimé n'apparaît qu'à l'écran."
 }
