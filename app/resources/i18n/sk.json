@@ -1984,5 +1984,13 @@
  "The joint's set with its nuts": "Sada spoja s maticami",
  "One stud (threaded)": "Jeden svorník (so závitom)",
  "Opacity:": "Nepriehľadnosť:",
- "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Menej ako 100 % nechá presvitať diely za ním (izolácia, kryty)."
+ "Less than 100 % lets the parts behind it show through (insulation, guards, covers).": "Menej ako 100 % nechá presvitať diely za ním (izolácia, kryty).",
+ "Design pressure": "Výpočtový tlak",
+ "Design code": "Výpočtová norma",
+ "Corrosion allowance": "Prídavok na koróziu",
+ "None (no wall check)": "Žiadny (bez kontroly steny)",
+ "ASME B31.3 (process piping)": "ASME B31.3 (procesné potrubia)",
+ "EN 13480-3 (industrial piping)": "EN 13480-3 (priemyselné potrubia)",
+ "Use Needed Wall": "Použiť potrebnú stenu",
+ "Set the class's wall to the thinnest one that holds the design pressure.": "Nastaví v triede potrubia najtenšiu stenu, ktorá vydrží výpočtový tlak."
 }

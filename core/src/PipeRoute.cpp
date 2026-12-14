@@ -139,6 +139,31 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         temperature.options = {"none", "40", "60", "90", "120", "150", "200", "250", "300", "400"};
         choose(temperature, "none");
         fields.push_back(temperature);
+        // The design pressure, for the wall it needs (EN 13480-3 or ASME B31.3) and the flange's rating.
+        PipingField pressure;
+        pressure.id = "designPressure";
+        pressure.label = "Design pressure";
+        pressure.options = {"none", "1", "2.5", "4", "6", "10", "16", "25", "40", "63", "100", "160"};
+        choose(pressure, "none");
+        fields.push_back(pressure);
+        const bool steel = system.value == "butt-weld" || system.value == "threaded";
+        if (pressure.value != "none" && steel) {
+            PipingField code;
+            code.id = "designCode";
+            code.label = "Design code";
+            code.options = {"en13480", "asme-b31.3"};
+            const auto standard = chosen.find("standard");
+            const bool asme = system.value == "butt-weld" && standard != chosen.end() &&
+                             (standard->second.rfind("asme", 0) == 0 || standard->second == "mss-sp43");
+            choose(code, asme ? "asme-b31.3" : "en13480");
+            fields.push_back(code);
+            PipingField corrosion;
+            corrosion.id = "corrosion";
+            corrosion.label = "Corrosion allowance";
+            corrosion.options = {"0", "0.5", "1", "1.5", "2", "3"};
+            choose(corrosion, "1");
+            fields.push_back(corrosion);
+        }
         // Insulation: its material, the service it is for (or a thickness) and its cladding.
         PipingField insulation;
         insulation.id = "insulation";

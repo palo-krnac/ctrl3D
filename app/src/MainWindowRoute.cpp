@@ -232,7 +232,18 @@ void MainWindow::pipeRoute() {
     checks->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     checks->verticalHeader()->hide();
     checks->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    lists->addTab(checks, tr("Check"));
+    auto* checkPage = new QWidget(&dialog);
+    auto* checkLayout = new QVBoxLayout(checkPage);
+    checkLayout->setContentsMargins(0, 0, 0, 0);
+    checkLayout->addWidget(checks);
+    auto* wallButton = new QPushButton(tr("Use Needed Wall"), checkPage);
+    wallButton->setToolTip(tr("Set the class's wall to the thinnest one that holds the design pressure."));
+    auto* wallButtons = new QHBoxLayout;
+    wallButtons->addWidget(wallButton);
+    wallButtons->addStretch();
+    checkLayout->addLayout(wallButtons);
+    std::string neededWall;
+    lists->addTab(checkPage, tr("Check"));
     layout->addWidget(lists, 1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -349,14 +360,27 @@ void MainWindow::pipeRoute() {
         expansion->resizeRowsToContents();
         lists->setTabVisible(3, !grown.checks.empty());
         // Slope, vents and drains (clashes with the model are checked when it is laid).
+        // and the wall the design pressure needs.
         const auto warnings = piping::routeWarnings(route);
-        checks->setRowCount(static_cast<int>(warnings.size()));
-        for (std::size_t i = 0; i < warnings.size(); ++i) {
-            auto* item = new QTableWidgetItem(QString::fromStdString(warnings[i]));
-            item->setForeground(QColor(0xc0, 0x39, 0x2b));
-            checks->setItem(static_cast<int>(i), 0, item);
+        const auto walls = piping::routeWallChecks(route, plan);
+        checks->setRowCount(static_cast<int>(warnings.size() + walls.size()));
+        int row = 0;
+        neededWall.clear();
+        for (const auto& w : walls) {
+            if (!w.ok && !w.suggested.empty() && w.size == spec["size"] && neededWall.empty()) neededWall = w.suggested;
+
+            auto* item = new QTableWidgetItem(QString::fromStdString(w.text));
+            item->setForeground(w.ok ? QColor(0x1e, 0x84, 0x49) : QColor(0xc0, 0x39, 0x2b));
+            item->setToolTip(QString::fromStdString(w.basis));
+            checks->setItem(row++, 0, item);
         }
-        lists->setTabVisible(4, !warnings.empty());
+        for (const std::string& warning : warnings) {
+            auto* item = new QTableWidgetItem(QString::fromStdString(warning));
+            item->setForeground(QColor(0xc0, 0x39, 0x2b));
+            checks->setItem(row++, 0, item);
+        }
+        lists->setTabVisible(4, row > 0);
+        wallButton->setEnabled(!neededWall.empty());
     };
 
     const auto fillSizes = [&](QComboBox* box, const std::string& chosen) {
@@ -439,6 +463,12 @@ void MainWindow::pipeRoute() {
         for (RunPane& pane : panes) fillSizes(pane.size, pane.size->currentData().toString().toStdString());
         update();
     };
+
+    connect(wallButton, &QPushButton::clicked, &dialog, [&] {
+        if (neededWall.empty()) return;
+        spec["wall"] = neededWall;
+        rebuildSpec();
+    });
 
     // An existing route is shown as it was laid; a new one starts with a run of two points.
     const auto load = [&](const QString& name) {
