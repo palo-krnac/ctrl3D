@@ -1644,5 +1644,13 @@
  "Put back": "Visszahelyezve",
  "Remove dimensions": "Méretek törlése",
  "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Ezek a méretek már nincsenek a nézetük élein: a modell megváltozott. Helyezze vissza őket a legközelebbi sarkokra és körökre, vagy törölje őket.",
- "nothing near": "semmi a közelben"
+ "nothing near": "semmi a közelben",
+ "As saved": "Ahogy mentve",
+ "Other positions\n(double chain lines):": "Más helyzetek\n(kétpont-vonalas):",
+ "Positions (%1)...": "Helyzetek (%1)...",
+ "Positions": "Helyzetek",
+ "Positions...": "Helyzetek...",
+ "The assembly has no poses. Save poses of its joints in the assembly (Motion) first.": "Az összeállításnak nincsenek pózai. Először mentse el a csuklói pózait az összeállításban (Mozgás).",
+ "The pose the view shows and other positions drawn over it in double chain lines": "A nézet által mutatott póz és más helyzetek kétpont-vonallal fölé rajzolva",
+ "The view shows:": "A nézet mutatja:"
 }

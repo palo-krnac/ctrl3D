@@ -1644,5 +1644,13 @@
  "Put back": "Po vrácení",
  "Remove dimensions": "Odstranění kót",
  "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Tyto kóty už nesedí na hranách svého pohledu: model se změnil. Vraťte je na nejbližší rohy a kružnice nebo je odstraňte.",
- "nothing near": "nic poblíž"
+ "nothing near": "nic poblíž",
+ "As saved": "Jak je uložená",
+ "Other positions\n(double chain lines):": "Jiné polohy\n(čára se dvěma tečkami):",
+ "Positions (%1)...": "Polohy (%1)...",
+ "Positions": "Polohy",
+ "Positions...": "Polohy...",
+ "The assembly has no poses. Save poses of its joints in the assembly (Motion) first.": "Sestava nemá žádné pózy. Nejprve v sestavě uložte pózy jejích kloubů (Pohyb).",
+ "The pose the view shows and other positions drawn over it in double chain lines": "Póza, kterou pohled ukazuje, a jiné polohy nakreslené čárou se dvěma tečkami",
+ "The view shows:": "Pohled ukazuje:"
 }

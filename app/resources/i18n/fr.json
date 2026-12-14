@@ -1644,5 +1644,13 @@
  "Put back": "Replacée",
  "Remove dimensions": "Supprimer les cotes",
  "These dimensions no longer lie on the edges of their view: the model changed. Put them back on the nearest corners and circles, or remove them.": "Ces cotes ne sont plus sur les arêtes de leur vue : le modèle a changé. Replacez-les sur les coins et cercles les plus proches ou supprimez-les.",
- "nothing near": "rien à proximité"
+ "nothing near": "rien à proximité",
+ "As saved": "Comme enregistré",
+ "Other positions\n(double chain lines):": "Autres positions\n(traits mixtes à deux points) :",
+ "Positions (%1)...": "Positions (%1)...",
+ "Positions": "Positions",
+ "Positions...": "Positions...",
+ "The assembly has no poses. Save poses of its joints in the assembly (Motion) first.": "L'assemblage n'a pas de poses. Enregistrez d'abord des poses de ses articulations dans l'assemblage (Mouvement).",
+ "The pose the view shows and other positions drawn over it in double chain lines": "La pose montrée par la vue et d'autres positions dessinées par-dessus en traits mixtes à deux points",
+ "The view shows:": "La vue montre :"
 }

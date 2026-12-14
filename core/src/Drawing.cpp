@@ -558,7 +558,7 @@ std::string Drawing::viewSource(const DrawingView& view) const {
 }
 
 std::string Drawing::modelKey(const DrawingView& view) const {
-    if (view.projected() && view.explode.empty()) {
+    if (view.projected() && view.explode.empty() && view.pose.empty()) {
         // A projected view shows its parent as exploded.
         const DrawingView* parent = findView(view.parent);
         if (parent != nullptr && parent != &view) {
@@ -575,7 +575,20 @@ std::string Drawing::modelKey(const DrawingView& view) const {
             key += part;
         }
     }
+    if (!view.pose.empty()) {
+        key += "#pose:" + view.pose;
+    }
     return key;
+}
+
+std::string Drawing::alternateKey(const DrawingView& view, const std::string& pose) const {
+    std::string key = modelKey(view);
+    std::string against;
+    if (const std::size_t at = key.find("#pose:"); at != std::string::npos) {
+        against = key.substr(at + 6);
+        key.erase(at);
+    }
+    return key + "#pose:" + pose + "#against:" + against;
 }
 
 // ---------------------------------------------------------------------------
