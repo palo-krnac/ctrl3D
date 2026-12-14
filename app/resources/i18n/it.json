@@ -1866,5 +1866,11 @@
  "Press fitting": "Raccordo a pressare",
  "Socket (coupling)": "Manicotto",
  "Threaded fitting": "Raccordo filettato",
- "Union": "Bocchettone"
+ "Union": "Bocchettone",
+ "Copper EN 1057, press (EN 1254-7)": "Rame EN 1057, a pressare (EN 1254-7)",
+ "PE 100, electrofusion": "PE 100, elettrofusione",
+ "PVC-U, solvent cement": "PVC-U, incollato",
+ "Steel tube EN 10255, threaded (EN 10242)": "Tubo acciaio EN 10255, filettato (EN 10242)",
+ "Steel, butt welded": "Acciaio, saldato di testa",
+ "System": "Sistema"
 }

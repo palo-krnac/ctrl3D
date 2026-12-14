@@ -55,6 +55,36 @@ Vec3 squareTo(const Vec3& y) {
 // A fitting's ports as a part lies, without making it.
 std::vector<PipingPort> portsOf(PipingKind kind, const PipingChoice& choice) { return pipingPorts(kind, choice); }
 
+// The joined systems a route can be made in: butt-welded steel, or socket fittings.
+const std::vector<std::string>& routeSystems() {
+    static const std::vector<std::string> systems = {"butt-weld", "pe-ef", "pvc-sc", "threaded", "press"};
+    return systems;
+}
+std::string systemPipeStandard(const std::string& system) {
+    if (system == "pe-ef") return "en12201";
+    if (system == "pvc-sc") return "iso1452";
+    if (system == "threaded") return "en10255";
+    if (system == "press") return "en1057";
+    return {};
+}
+PipingKind systemKind(const std::string& system) {
+    return system == "threaded" ? PipingKind::ThreadedFitting : system == "press" ? PipingKind::PressFitting : PipingKind::PlasticFitting;
+}
+std::string systemFittingStandard(const std::string& system) {
+    if (system == "threaded") return "en10242";
+    if (system == "press") return "en1254-7";
+    return system;
+}
+// A threaded fitting's size for a tube's DN (EN 10255 / ISO 7).
+std::string fittingSizeFor(const std::string& system, const std::string& pipeSize) {
+    if (system != "threaded") return pipeSize;
+    static const std::map<std::string, std::string> inches = {{"DN6", "1/8"},  {"DN8", "1/4"},     {"DN10", "3/8"},     {"DN15", "1/2"},
+                                                              {"DN20", "3/4"}, {"DN25", "1"},      {"DN32", "1 1/4"},   {"DN40", "1 1/2"},
+                                                              {"DN50", "2"},   {"DN65", "2 1/2"},  {"DN80", "3"},       {"DN100", "4"}};
+    const auto found = inches.find(pipeSize);
+    return found != inches.end() ? found->second : std::string();
+}
+
 // What stands at one end of a straight: how far it reaches into it, and whether a piece is there
 // (a weld at its end) or the run is left open.
 struct Stop {
@@ -65,8 +95,74 @@ struct Stop {
 }  // namespace
 
 std::vector<PipingField> routeFields(const PipingChoice& chosen) {
+    const auto choose = [&](PipingField& field, const std::string& fallback) {
+        const auto given = chosen.find(field.id);
+        field.value = given != chosen.end() && std::find(field.options.begin(), field.options.end(), given->second) != field.options.end()
+                          ? given->second
+                          : std::find(field.options.begin(), field.options.end(), fallback) != field.options.end() ? fallback
+                          : field.options.empty() ? std::string() : field.options.front();
+    };
+    // How it is joined: butt-welded steel (the fields below) or a socket system.
+    PipingField system;
+    system.id = "system";
+    system.label = "System";
+    system.options = routeSystems();
+    choose(system, "butt-weld");
+    // Supports laid along the route by the longest span.
+    const auto addSupports = [&](std::vector<PipingField>& fields) {
+        PipingField supports;
+        supports.id = "supports";
+        supports.label = "Supports";
+        supports.options = {"none"};
+        for (const std::string& type : supportTypes()) {
+            if (system.value == "butt-weld" || type == "clamp") supports.options.push_back(type);
+        }
+        choose(supports, "none");
+        fields.push_back(supports);
+        if (supports.value != "none") {
+            PipingField span;
+            span.id = "supportSpan";
+            span.label = "Support span";
+            span.options = {"auto", "500", "750", "1000", "1500", "2000", "2500", "3000", "4000", "5000", "6000"};
+            choose(span, "auto");
+            fields.push_back(span);
+        }
+    };
+    if (system.value != "butt-weld") {
+        // A socket system: the pipe's size and wall; the fittings go with them.
+        std::vector<PipingField> fields = {system};
+        const std::string pipeStandard = systemPipeStandard(system.value);
+        const PipingKind kind = systemKind(system.value);
+        const std::vector<PipingField> fitting =
+            pipingFields(kind, {{"standard", systemFittingStandard(system.value)}, {"type", kind == PipingKind::ThreadedFitting ? "socket" : "coupler"}});
+        const auto& made = fitting[2].options;
+        PipingField size;
+        size.id = "size";
+        size.label = "Size";
+        for (const PipeSize& p : pipeSizes(pipeStandard)) {
+            if (std::find(made.begin(), made.end(), fittingSizeFor(system.value, p.name)) != made.end()) size.options.push_back(p.name);
+        }
+        choose(size, system.value == "threaded" ? "DN25" : system.value == "press" ? "22" : "63");
+        fields.push_back(size);
+        PipingField wall;
+        wall.id = "wall";
+        wall.label = system.value == "pe-ef" || system.value == "pvc-sc" ? "SDR" : "Wall";
+        for (const PipeWall& w : pipeWalls(pipeStandard, size.value)) wall.options.push_back(w.name);
+        choose(wall, wall.options.empty() ? std::string() : wall.options.front());
+        fields.push_back(wall);
+        if (system.value == "threaded") {
+            PipingField finish;
+            finish.id = "material";
+            finish.label = "Material";
+            finish.options = {"galvanized", "black"};
+            choose(finish, "galvanized");
+            fields.push_back(finish);
+        }
+        addSupports(fields);
+        return fields;
+    }
     // The pipe class: the elbow's fields (standard, size, wall, radius, ends) and the flange's.
-    std::vector<PipingField> fields;
+    std::vector<PipingField> fields = {system};
     for (const PipingField& field : pipingFields(PipingKind::Elbow, chosen)) {
         if (field.id == "angle") continue;
         fields.push_back(field);
@@ -100,37 +196,353 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         field.label = field.id == "flangeType" ? "Flanges" : field.label;
         fields.push_back(field);
     }
-    // Supports laid along the route by the longest span.
-    PipingField supports;
-    supports.id = "supports";
-    supports.label = "Supports";
-    supports.options = {"none"};
-    for (const std::string& type : supportTypes()) supports.options.push_back(type);
-    supports.value = supports.options.front();
-    if (const auto given = chosen.find("supports"); given != chosen.end() &&
-        std::find(supports.options.begin(), supports.options.end(), given->second) != supports.options.end()) {
-        supports.value = given->second;
-    }
-    fields.push_back(supports);
-    if (supports.value != "none") {
-        PipingField span;
-        span.id = "supportSpan";
-        span.label = "Support span";
-        span.options = {"auto", "1500", "2000", "2500", "3000", "4000", "5000", "6000"};
-        span.value = "auto";
-        if (const auto given = chosen.find("supportSpan"); given != chosen.end() &&
-            std::find(span.options.begin(), span.options.end(), given->second) != span.options.end()) {
-            span.value = given->second;
-        }
-        fields.push_back(span);
-    }
+    addSupports(fields);
     return fields;
 }
+
+namespace {
+
+// A route of socket fittings: pipes cut to their sockets' bottoms, an elbow (90° or 45°) at each
+// bend, a tee where a branch starts (a smaller branch: a short pipe and a reducer on), a reducer
+// where a run goes on in another size, caps; couplers at field joints, unions (threaded) at
+// "flanged" joints. Every socket is a joint of the system's kind.
+RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::string> spec) {
+    RoutePlan plan;
+    const std::string system = spec["system"];
+    const PipingKind kind = systemKind(system);
+    const std::string pipeStandard = systemPipeStandard(system);
+    const std::string joint = system == "pe-ef" ? "EF" : system == "pvc-sc" ? "SC" : system == "threaded" ? "TH" : "PR";
+    const std::string systemName = system == "pe-ef" ? "PE electrofusion" : system == "pvc-sc" ? "PVC-U" : system == "threaded" ? "threaded" : "press";
+    const auto fitting = [&](const std::string& type, const std::string& size, const std::string& small = {}) {
+        PipingChoice c = {{"standard", systemFittingStandard(system)}, {"type", type}, {"size", fittingSizeFor(system, size)}};
+        if (!small.empty()) c["small"] = fittingSizeFor(system, small);
+        if (system == "threaded") c["material"] = spec["material"];
+        return c;
+    };
+    // How far each arm takes a pipe: from the centre to its socket's bottom.
+    const auto takes = [&](const PipingChoice& c) {
+        std::vector<double> out;
+        for (const PipingPort& p : pipingPorts(kind, c)) out.push_back(norm(p.point) - p.socket);
+        return out;
+    };
+    const auto made = [&](const PipingChoice& c, std::size_t arms) {
+        const PipingChoice full = completeChoice(kind, c);
+        return pipingPorts(kind, c).size() == arms && full.at("size") == c.at("size") &&
+               (c.count("small") == 0 || (full.count("small") && full.at("small") == c.at("small")));
+    };
+    const auto addPiece = [&](const PipingChoice& c, const Transform& placement, int run) {
+        RoutePiece piece;
+        piece.kind = kind;
+        piece.choice = completeChoice(kind, c);
+        piece.name = pipingDesignation(kind, c);
+        piece.placement = placement;
+        piece.run = run;
+        plan.pieces.push_back(piece);
+    };
+    struct Straight {
+        Vec3 from, to, direction;
+        double length = 0.0;
+        Stop head, tail;
+        struct On { double at, reach; bool field = false; };
+        std::vector<On> on;
+    };
+    std::vector<std::vector<Straight>> straights(route.runs.size());
+    std::vector<std::string> runSize(route.runs.size());
+    std::vector<double> outsideOf(route.runs.size(), 0.0);
+    std::vector<std::string> wallOf(route.runs.size());
+
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        const PipeRun& run = route.runs[r];
+        const std::string label = "run " + std::to_string(r + 1);
+        const std::string size = run.size.empty() ? spec["size"] : run.size;
+        const auto pipe = findPipeSize(pipeStandard, size);
+        if (!pipe || !made(fitting(system == "threaded" ? "socket" : "coupler", size), 2)) {
+            plan.problems.push_back(label + ": no " + systemName + " size " + size);
+            continue;
+        }
+        runSize[r] = size;
+        outsideOf[r] = pipe->outside;
+        wallOf[r] = spec["wall"];
+        const auto walls = pipeWalls(pipeStandard, size);
+        if (std::none_of(walls.begin(), walls.end(), [&](const PipeWall& w) { return w.name == wallOf[r]; }) && !walls.empty()) {
+            wallOf[r] = walls.front().name;
+        }
+        std::vector<Vec3> points;
+        for (const auto& p : run.points) {
+            if (points.empty() || norm(sub(p, points.back())) > 1.0) points.push_back(p);
+        }
+        for (std::size_t i = 1; i + 1 < points.size();) {
+            const Vec3 a = unit(sub(points[i], points[i - 1])), b = unit(sub(points[i + 1], points[i]));
+            if (dot(a, b) > std::cos(0.25 * kPi / 180.0)) points.erase(points.begin() + static_cast<long>(i));
+            else ++i;
+        }
+        if (points.size() < 2) {
+            plan.problems.push_back(label + ": needs two points");
+            runSize[r].clear();
+            continue;
+        }
+        std::vector<Straight>& line = straights[r];
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            Straight st;
+            st.from = points[i];
+            st.to = points[i + 1];
+            st.direction = unit(sub(st.to, st.from));
+            st.length = norm(sub(st.to, st.from));
+            line.push_back(st);
+        }
+        // The bends: 90° or 45° elbows, their centre on the corner.
+        for (std::size_t i = 1; i < line.size(); ++i) {
+            const Vec3 in = line[i - 1].direction, out = line[i].direction;
+            const double angle = std::acos(std::clamp(dot(in, out), -1.0, 1.0)) * 180.0 / kPi;
+            const std::string type = std::fabs(angle - 90.0) < 0.5 ? "elbow90" : std::fabs(angle - 45.0) < 0.5 ? "elbow45" : "";
+            if (type.empty()) {
+                plan.problems.push_back(label + ": a " + systemName + " bend is 90° or 45°, not " + number(std::round(angle * 10.0) / 10.0) +
+                                        "° (point " + std::to_string(i + 1) + ")");
+                continue;
+            }
+            const PipingChoice c = fitting(type, size);
+            const auto t = takes(c);
+            if (t.size() != 2) continue;
+            const Vec3 x = unit(sub(out, Vec3{in[0] * dot(out, in), in[1] * dot(out, in), in[2] * dot(out, in)}));
+            addPiece(c, placed(line[i].from, x, in), static_cast<int>(r));
+            line[i - 1].tail = {t[0], true};
+            line[i].head = {t[1], true};
+        }
+        // The ends: a cap, or open.
+        const auto finishEnd = [&](const std::string& end, bool atStart) {
+            if (end == "open") return;
+            if (end != "cap") {
+                plan.problems.push_back(label + ": a " + systemName + " run ends open or with a cap");
+                return;
+            }
+            Straight& st = atStart ? line.front() : line.back();
+            const Vec3 point = atStart ? st.from : st.to;
+            const Vec3 outward = atStart ? Vec3{-st.direction[0], -st.direction[1], -st.direction[2]} : st.direction;
+            const PipingChoice c = fitting("cap", size);
+            const auto t = takes(c);
+            if (t.empty()) return;
+            // The cap's socket faces back into the pipe (its arm is the part's -Y).
+            addPiece(c, placed(point, squareTo(outward), outward), static_cast<int>(r));
+            (atStart ? st.head : st.tail) = Stop{t[0], true};
+        };
+        finishEnd(run.start, true);
+        finishEnd(run.finish, false);
+        // Couplers at field joints; unions (threaded) at flanged joints; no valves.
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            const bool union_ = run.flangedAt(k), coupler = run.fieldWeldAt(k);
+            if (!run.valveAt(k).empty()) {
+                plan.problems.push_back(label + ": valves go on flanged steel runs (point " + std::to_string(k + 1) + ")");
+                continue;
+            }
+            if (!union_ && !coupler) continue;
+            if (union_ && system != "threaded") {
+                plan.problems.push_back(label + ": a flanged joint on a " + systemName + " run: use a field joint (a coupler)");
+                continue;
+            }
+            bool on = false;
+            for (Straight& st : line) {
+                const double along = dot(sub(run.points[k], st.from), st.direction);
+                if (along > 1.0 && along < st.length - 1.0 && norm(sub(run.points[k], add(st.from, st.direction, along))) < 1.0) {
+                    const PipingChoice c = fitting(union_ ? "union" : system == "threaded" ? "socket" : "coupler", size);
+                    const auto t = takes(c);
+                    if (t.size() != 2) break;
+                    addPiece(c, placed(run.points[k], squareTo(st.direction), st.direction), static_cast<int>(r));
+                    st.on.push_back({along, t[0], coupler && !union_});
+                    on = true;
+                    break;
+                }
+            }
+            if (!on) plan.problems.push_back(label + ": the joint at point " + std::to_string(k + 1) + " is not on a straight");
+        }
+    }
+
+    // Branches and runs going on from another's end.
+    for (std::size_t r = 1; r < route.runs.size(); ++r) {
+        if (runSize[r].empty() || straights[r].empty()) continue;
+        const std::string label = "run " + std::to_string(r + 1);
+        const Vec3 start = straights[r].front().from, branch = straights[r].front().direction;
+        bool done = false;
+        for (std::size_t j = 0; j < r && !done; ++j) {
+            if (runSize[j].empty() || straights[j].empty()) continue;
+            Straight& last = straights[j].back();
+            if (norm(sub(last.to, start)) < 1.0 && route.runs[j].finish == "open") {
+                done = true;
+                if (dot(last.direction, branch) < std::cos(0.5 * kPi / 180.0)) {
+                    plan.problems.push_back(label + ": a run that goes on from the end of another goes on straight");
+                    break;
+                }
+                if (runSize[j] == runSize[r]) {
+                    const PipingChoice c = fitting(system == "threaded" ? "socket" : "coupler", runSize[r]);
+                    const auto t = takes(c);
+                    addPiece(c, placed(start, squareTo(branch), branch), static_cast<int>(j));
+                    last.tail = {t[0], true};
+                    straights[r].front().head = {t[1], true};
+                    break;
+                }
+                const bool smaller = outsideOf[r] < outsideOf[j];
+                const std::string big = smaller ? runSize[j] : runSize[r], small = smaller ? runSize[r] : runSize[j];
+                const PipingChoice c = fitting("reducer", big, small);
+                if (!made(c, 2)) {
+                    plan.problems.push_back(label + ": no " + systemName + " reducer " + big + " x " + small);
+                    break;
+                }
+                const auto t = takes(c);  // big, small
+                const Vec3 y = smaller ? branch : Vec3{-branch[0], -branch[1], -branch[2]};
+                addPiece(c, placed(start, squareTo(y), y), static_cast<int>(j));
+                last.tail = {smaller ? t[0] : t[1], true};
+                straights[r].front().head = {smaller ? t[1] : t[0], true};
+                break;
+            }
+            for (Straight& st : straights[j]) {
+                const double along = dot(sub(start, st.from), st.direction);
+                const Vec3 foot = add(st.from, st.direction, along);
+                if (along <= 1.0 || along >= st.length - 1.0 || norm(sub(start, foot)) > 1.0) continue;
+                done = true;
+                if (std::fabs(dot(branch, st.direction)) > std::sin(0.5 * kPi / 180.0)) {
+                    plan.problems.push_back(label + ": a tee's branch is square to its run");
+                    break;
+                }
+                if (outsideOf[r] > outsideOf[j]) {
+                    plan.problems.push_back(label + ": a branch is no larger than its run");
+                    break;
+                }
+                const PipingChoice tee = fitting("tee", runSize[j]);
+                const auto t = takes(tee);  // run, run, branch
+                if (t.size() != 3) break;
+                addPiece(tee, placed(foot, branch, st.direction), static_cast<int>(j));
+                st.on.push_back({along, t[0]});
+                double reach = t[2];
+                if (runSize[j] != runSize[r]) {
+                    // A short pipe out of the tee's branch into a reducer.
+                    const PipingChoice c = fitting("reducer", runSize[j], runSize[r]);
+                    if (!made(c, 2)) {
+                        plan.problems.push_back(label + ": no " + systemName + " reducer " + runSize[j] + " x " + runSize[r]);
+                        break;
+                    }
+                    const auto rt = takes(c);
+                    const auto teePorts = pipingPorts(kind, tee);
+                    const auto reducerPorts = pipingPorts(kind, c);
+                    const double nipple = std::round(teePorts[2].socket + reducerPorts[0].socket + 10.0);
+                    RoutePiece piece;
+                    piece.kind = PipingKind::Pipe;
+                    piece.choice = completeChoice(PipingKind::Pipe, {{"standard", pipeStandard}, {"size", runSize[j]}, {"wall", wallOf[j]},
+                                                                     {"length", number(nipple)},
+                                                                     {"end1", system == "threaded" ? "threaded" : "plain"},
+                                                                     {"end2", system == "threaded" ? "threaded" : "plain"}});
+                    piece.name = pipingDesignation(PipingKind::Pipe, piece.choice);
+                    piece.length = nipple;
+                    piece.placement = placed(add(foot, branch, reach), squareTo(branch), branch);
+                    piece.run = static_cast<int>(r);
+                    plan.pieces.push_back(piece);
+                    plan.pipeLength += nipple;
+                    plan.welds.push_back({add(foot, branch, reach), branch, outsideOf[j], static_cast<int>(r), false, joint});
+                    plan.welds.push_back({add(foot, branch, reach + nipple), branch, outsideOf[j], static_cast<int>(r), false, joint});
+                    reach += nipple + rt[0];
+                    addPiece(c, placed(add(foot, branch, reach), squareTo(branch), branch), static_cast<int>(r));
+                    reach += rt[1];
+                }
+                straights[r].front().head = {reach, true};
+                break;
+            }
+        }
+    }
+
+    // The pipes between the fittings, a joint at each end that goes into one; the supports.
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        if (runSize[r].empty()) continue;
+        for (std::size_t i = 0; i < straights[r].size(); ++i) {
+            const Straight& st = straights[r][i];
+            std::vector<std::pair<double, double>> taken = {{0.0, st.head.reach}};
+            std::vector<bool> pieces = {st.head.piece}, fields = {false};
+            auto on = st.on;
+            std::sort(on.begin(), on.end(), [](const auto& a, const auto& b) { return a.at < b.at; });
+            for (const auto& o : on) {
+                taken.push_back({o.at - o.reach, o.at + o.reach});
+                pieces.push_back(true);
+                fields.push_back(o.field);
+            }
+            taken.push_back({st.length - st.tail.reach, st.length});
+            pieces.push_back(st.tail.piece);
+            fields.push_back(false);
+            for (std::size_t k = 0; k + 1 < taken.size(); ++k) {
+                const double from = taken[k].second, to = taken[k + 1].first;
+                if (to < from + 2.0) {
+                    plan.problems.push_back("run " + std::to_string(r + 1) + ", straight " + std::to_string(i + 1) + " is " +
+                                            number(from + 2.0 - to) + " mm too short for its fittings");
+                    continue;
+                }
+                const double length = std::round((to - from) * 10.0) / 10.0;
+                const Vec3 a = add(st.from, st.direction, from), b = add(st.from, st.direction, to);
+                RoutePiece piece;
+                piece.kind = PipingKind::Pipe;
+                piece.choice = completeChoice(PipingKind::Pipe, {{"standard", pipeStandard}, {"size", runSize[r]}, {"wall", wallOf[r]},
+                                                                 {"length", number(length)},
+                                                                 {"end1", pieces[k] && system == "threaded" ? "threaded" : "plain"},
+                                                                 {"end2", pieces[k + 1] && system == "threaded" ? "threaded" : "plain"}});
+                piece.name = pipingDesignation(PipingKind::Pipe, piece.choice);
+                piece.length = length;
+                piece.placement = placed(a, squareTo(st.direction), st.direction);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+                plan.pipeLength += length;
+                if (pieces[k]) plan.welds.push_back({a, st.direction, outsideOf[r], static_cast<int>(r), fields[k], joint});
+                if (pieces[k + 1]) plan.welds.push_back({b, st.direction, outsideOf[r], static_cast<int>(r), fields[k + 1], joint});
+            }
+            // Clamps at most a span apart: plastic and copper need them closer than steel.
+            if (spec["supports"].empty() || spec["supports"] == "none") continue;
+            const double d = outsideOf[r];
+            const double span = spec["supportSpan"] != "auto" && !spec["supportSpan"].empty() ? std::atof(spec["supportSpan"].c_str())
+                                : system == "pe-ef"    ? std::clamp(12.0 * d, 500.0, 3000.0)
+                                : system == "pvc-sc"   ? std::clamp(15.0 * d, 500.0, 3000.0)
+                                : system == "press"    ? std::clamp(1000.0 + 32.0 * d, 1250.0, 3500.0)
+                                                       : supportSpan(d);
+            std::vector<std::pair<double, double>> free;
+            for (std::size_t k = 0; k + 1 < taken.size(); ++k) {
+                const double a = taken[k].second + 40.0, b = taken[k + 1].first - 40.0;
+                if (b >= a) free.push_back({a, b});
+            }
+            if (free.empty()) continue;
+            const Vec3 dir = st.direction;
+            const bool vertical = std::fabs(dir[1]) > 0.7;
+            Vec3 up = vertical ? Vec3{1, 0, 0} : sub(Vec3{0, 1, 0}, Vec3{dir[0] * dir[1], dir[1] * dir[1], dir[2] * dir[1]});
+            if (vertical) up = sub(up, Vec3{dir[0] * dir[0], dir[1] * dir[0], dir[2] * dir[0]});
+            up = norm(up) > 1e-6 ? unit(up) : squareTo(dir);
+            const int n = std::max(1, static_cast<int>(std::ceil(st.length / span - 1e-9)));
+            std::vector<double> at;
+            for (int m = 0; m < n; ++m) {
+                const double want = st.length * (m + 0.5) / n;
+                double best = -1.0, miss = 1e18;
+                for (const auto& [a, b] : free) {
+                    const double x = std::clamp(want, a, b);
+                    if (std::fabs(x - want) < miss) {
+                        miss = std::fabs(x - want);
+                        best = x;
+                    }
+                }
+                if (best < 0.0 || std::any_of(at.begin(), at.end(), [&](double o) { return std::fabs(o - best) < 80.0; })) continue;
+                at.push_back(best);
+                const PipingChoice clamp = {{"type", "clamp"}, {"standard", pipeStandard}, {"size", runSize[r]},
+                                            {"material", system == "press" || system == "threaded" ? "galvanized" : "steel"}};
+                RoutePiece piece;
+                piece.kind = PipingKind::Support;
+                piece.choice = completeChoice(PipingKind::Support, clamp);
+                piece.name = pipingDesignation(PipingKind::Support, clamp);
+                piece.placement = placed(add(st.from, dir, best), up, dir);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+            }
+        }
+    }
+    return plan;
+}
+
+}  // namespace
 
 RoutePlan planRoute(const PipeRoute& route) {
     RoutePlan plan;
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+    if (spec["system"] != "butt-weld") return planSocketRoute(route, spec);
     const FittingStandard* fitting = nullptr;
     for (const FittingStandard& each : fittingStandards()) {
         if (spec["standard"] == each.id) fitting = &each;

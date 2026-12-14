@@ -748,3 +748,80 @@ TEST_CASE("plastic, threaded and press fittings are made socket by socket") {
     REQUIRE(reducer.size() == 2);
     CHECK(reducer[1].outside == Catch::Approx(22.0));
 }
+
+TEST_CASE("routes of socket systems: PE, PVC-U, threaded and copper press") {
+    const auto count = [](const RoutePlan& plan, PipingKind kind, const std::string& type = {}) {
+        return std::count_if(plan.pieces.begin(), plan.pieces.end(), [&](const RoutePiece& p) {
+            return p.kind == kind && (type.empty() || (p.choice.count("type") && p.choice.at("type") == type));
+        });
+    };
+    // Copper press: a 90° bend, the pipes to the sockets' bottoms (z = 16 for 22 mm).
+    PipeRoute press;
+    press.spec = {{"system", "press"}, {"size", "22"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {1000, 0, 1000}};
+    press.runs = {run};
+    RoutePlan plan = planRoute(press);
+    REQUIRE(plan.problems.empty());
+    CHECK(count(plan, PipingKind::PressFitting, "elbow90") == 1);
+    CHECK(plan.pipeLength == Catch::Approx(2 * (1000.0 - 16.0)));
+    REQUIRE(plan.welds.size() == 2);
+    CHECK(plan.welds[0].joint == "PR");
+    // A 60° bend has no socket elbow; a flange end neither.
+    press.runs[0].points = {{0, 0, 0}, {1000, 0, 0}, {1500, 0, 866.03}};
+    press.runs[0].finish = "flange";
+    CHECK(planRoute(press).problems.size() == 2);
+
+    // PE electrofusion: a smaller branch through a short pipe and a reducer, a coupler at a field joint, clamps.
+    PipeRoute pe;
+    pe.spec = {{"system", "pe-ef"}, {"size", "110"}, {"supports", "clamp"}};
+    PipeRun main;
+    main.points = {{0, 0, 0}, {2000, 0, 0}, {4000, 0, 0}};
+    main.fieldWelds = {false, true, false};
+    main.finish = "cap";
+    PipeRun branch;
+    branch.points = {{1000, 0, 0}, {1000, 0, 1500}};
+    branch.size = "63";
+    pe.runs = {main, branch};
+    plan = planRoute(pe);
+    REQUIRE(plan.problems.empty());
+    CHECK(count(plan, PipingKind::PlasticFitting, "tee") == 1);
+    CHECK(count(plan, PipingKind::PlasticFitting, "reducer") == 1);
+    CHECK(count(plan, PipingKind::PlasticFitting, "coupler") == 1);
+    CHECK(count(plan, PipingKind::PlasticFitting, "cap") == 1);
+    CHECK(count(plan, PipingKind::Support) >= 4);  // 4 m of d110 at 1.32 m, the branch too
+    CHECK(std::count_if(plan.welds.begin(), plan.welds.end(), [](const RouteWeld& w) { return w.field; }) == 2);
+    CHECK(std::all_of(plan.welds.begin(), plan.welds.end(), [](const RouteWeld& w) { return w.joint == "EF"; }));
+    // Spools part at the coupler's site joints: either side, and the coupler loose between.
+    CHECK(routeSpools(pe, plan).size() == 3);
+
+    // Threaded: a union at a "flanged" joint, a run going on smaller through a reducing socket.
+    PipeRoute threaded;
+    threaded.spec = {{"system", "threaded"}, {"size", "DN25"}};
+    PipeRun line;
+    line.points = {{0, 0, 0}, {1000, 0, 0}, {2000, 0, 0}};
+    line.flanges = {false, true, false};
+    PipeRun on;
+    on.points = {{2000, 0, 0}, {3000, 0, 0}};
+    on.size = "DN15";
+    threaded.runs = {line, on};
+    plan = planRoute(threaded);
+    REQUIRE(plan.problems.empty());
+    CHECK(count(plan, PipingKind::ThreadedFitting, "union") == 1);
+    CHECK(count(plan, PipingKind::ThreadedFitting, "reducer") == 1);
+    CHECK(plan.welds.front().joint == "TH");
+    const auto pipe = std::find_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Pipe; });
+    REQUIRE(pipe != plan.pieces.end());
+    CHECK(pipe->choice.at("end2") == "threaded");
+    // PVC-U can't take a valve.
+    PipeRoute pvc;
+    pvc.spec = {{"system", "pvc-sc"}, {"size", "63"}};
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {2000, 0, 0}};
+    run.valves = {"", "ball", ""};
+    pvc.runs = {run};
+    CHECK(planRoute(pvc).problems.size() == 1);
+    // The fields: a socket system asks only the size and the wall.
+    const auto fields = routeFields({{"system", "pvc-sc"}});
+    CHECK(fields[1].id == "size");
+    CHECK(fields[2].id == "wall");
+}

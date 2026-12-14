@@ -1866,5 +1866,11 @@
  "Press fitting": "Préselhető idom",
  "Socket (coupling)": "Karmantyú",
  "Threaded fitting": "Menetes idom",
- "Union": "Hollandi"
+ "Union": "Hollandi",
+ "Copper EN 1057, press (EN 1254-7)": "Réz EN 1057, préselt (EN 1254-7)",
+ "PE 100, electrofusion": "PE 100, elektrofúzió",
+ "PVC-U, solvent cement": "PVC-U, ragasztott",
+ "Steel tube EN 10255, threaded (EN 10242)": "Acélcső EN 10255, menetes (EN 10242)",
+ "Steel, butt welded": "Acél, tompahegesztett",
+ "System": "Rendszer"
 }

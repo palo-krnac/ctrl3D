@@ -1247,6 +1247,12 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "PVC-U"),
     QT_TRANSLATE_NOOP("Piping", "Black"),
     QT_TRANSLATE_NOOP("Piping", "Copper"),
+    QT_TRANSLATE_NOOP("Piping", "System"),
+    QT_TRANSLATE_NOOP("Piping", "Steel, butt welded"),
+    QT_TRANSLATE_NOOP("Piping", "PE 100, electrofusion"),
+    QT_TRANSLATE_NOOP("Piping", "PVC-U, solvent cement"),
+    QT_TRANSLATE_NOOP("Piping", "Steel tube EN 10255, threaded (EN 10242)"),
+    QT_TRANSLATE_NOOP("Piping", "Copper EN 1057, press (EN 1254-7)"),
 };
 
 }  // namespace

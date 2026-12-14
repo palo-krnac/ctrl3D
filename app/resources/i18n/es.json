@@ -1866,5 +1866,11 @@
  "Press fitting": "Accesorio de presión",
  "Socket (coupling)": "Manguito roscado",
  "Threaded fitting": "Accesorio roscado",
- "Union": "Racor de unión"
+ "Union": "Racor de unión",
+ "Copper EN 1057, press (EN 1254-7)": "Cobre EN 1057, prensado (EN 1254-7)",
+ "PE 100, electrofusion": "PE 100, electrofusión",
+ "PVC-U, solvent cement": "PVC-U, encolado",
+ "Steel tube EN 10255, threaded (EN 10242)": "Tubo de acero EN 10255, roscado (EN 10242)",
+ "Steel, butt welded": "Acero, soldado a tope",
+ "System": "Sistema"
 }
