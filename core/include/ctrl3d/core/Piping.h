@@ -205,6 +205,71 @@ Document routeSpoolDrawing(const PipeRoute& route, const std::string& title);
 // number, the ends' coordinates, and the parts list and cut list.
 Document routeIsometric(const PipeRoute& route, const std::string& title);
 
+// --- Flow in pipes (Darcy-Weisbach, Colebrook) ---------------------------------------------------
+
+// A fluid at a temperature (°C) and pressure (bar absolute): "water" (0 - 100 °C), "air" (an
+// ideal gas, Sutherland's viscosity) or "steam" (saturated at the pressure, 1 - 40 bar; hotter
+// than that, superheated as a gas). 'problem' tells what is out of range.
+struct FluidState {
+    std::string fluid;
+    double temperature = 20.0, pressure = 1.0;
+    double density = 0.0;    // kg/m³
+    double viscosity = 0.0;  // Pa s
+    std::string problem;
+};
+FluidState fluidState(const std::string& fluid, double temperature, double pressure);
+const std::vector<std::string>& flowFluids();
+
+struct FlowInput {
+    std::string fluid = "water";
+    double temperature = 20.0, pressure = 1.0;  // °C, bar absolute
+    double volumeFlow = 0.0;  // m³/h at the line's state; or
+    double massFlow = 0.0;    // kg/h (used when the volume flow is 0)
+    double inside = 0.0;      // the pipe's bore, mm
+    double length = 0.0;      // m of straight pipe
+    double k = 0.0;           // the fittings' and valves' loss coefficients, summed
+    double roughness = 0.045; // mm (steel 0.045, stainless 0.015, plastic 0.007, copper 0.0015)
+};
+struct FlowResult {
+    FluidState state;
+    double velocity = 0.0;  // m/s
+    double reynolds = 0.0;
+    double friction = 0.0;  // Darcy
+    std::string regime;     // "laminar", "transitional", "turbulent"
+    double pressureDropPipe = 0.0, pressureDropFittings = 0.0, pressureDrop = 0.0;  // Pa
+    double perHundred = 0.0;     // Pa per 100 m of straight pipe
+    double velocityLimit = 0.0;  // m/s, the usual upper bound for the fluid
+    std::vector<std::string> notes;
+};
+FlowResult pipeFlow(const FlowInput& input);
+// The usual highest velocity in a line: water 2 m/s, air 20 m/s, steam 30 m/s.
+double flowVelocityLimit(const std::string& fluid);
+// The roughness of a pipe standard's material (mm).
+double pipeRoughness(const std::string& standard);
+
+// The flow through each size of a standard (its usual wall): velocity and pressure drop per
+// 100 m; 'chosen' marks the smallest within the velocity limit.
+struct FlowSize {
+    std::string size;
+    double inside = 0.0, velocity = 0.0, perHundred = 0.0;
+    bool withinLimit = false, chosen = false;
+};
+std::vector<FlowSize> flowBySize(const FlowInput& input, const std::string& standard);
+
+// The loss coefficient K of a route's piece (ASME/Crane typical values): an elbow by its angle
+// and radius, a tee's run (its branch takes 1.0), a reducer, a valve by its type; 0 for pipe,
+// flanges, gaskets and supports.
+double pieceLossCoefficient(const RoutePiece& piece);
+// Each run of a route with the flow (the same through every run unless 'runFlows' gives a
+// run's own, m³/h or kg/h as the input says): its straight length along the centre line, its
+// fittings' K and the result; a branch adds a tee's branch K = 1.
+struct RunFlow {
+    int run = 0;
+    double length = 0.0, k = 0.0;
+    FlowResult result;
+};
+std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, const std::map<int, double>& runFlows = {});
+
 // --- Butt-welding fittings (ASME B16.9, MSS SP-43, EN 10253) --------------------------------
 
 // The fitting standards and the pipe standard whose sizes and walls each takes.

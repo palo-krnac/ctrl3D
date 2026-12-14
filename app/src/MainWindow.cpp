@@ -587,6 +587,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Lay pipes along a route of points: pipes cut to length, elbows at the bends, tees for "
                       "branches, flanges or caps at the ends; with its parts list and cut list"),
                    [this] { pipeRoute(); });
+    assemblyAction("pipe-flow", "droplet", tr("Pipe Flow"),
+                   tr("Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a "
+                      "flow needs"),
+                   [this] { pipeFlow(); });
     QToolBar* assemblyBar = assembly;
     assembly = addRibbonTab(tr("Motion"));
     m_motionTab = m_ribbon->count() - 1;
