@@ -1,0 +1,90 @@
+// The equipment the routes' lines end at, for the P&ID: the component (not a route's or a rack's)
+// whose box holds a run's open end.
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "ctrl3d/core/Piping.h"
+#include "ctrl3d/geom/AssemblyModel.h"
+
+namespace ctrl3d::geom {
+
+namespace piping = core::piping;
+
+namespace {
+
+using Vec3 = std::array<double, 3>;
+
+double distanceToSegment(const Vec3& p, const Vec3& a, const Vec3& b) {
+    const Vec3 d{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    const double l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    double t = 0.0;
+    if (l2 > 1e-12) t = std::clamp(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / l2, 0.0, 1.0);
+    const Vec3 f{a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1], a[2] + d[2] * t - p[2]};
+    return std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+}
+
+}  // namespace
+
+std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, const AssemblyResult& built,
+                                               const std::vector<piping::PipeRoute>& routes) {
+    // The names of what the routes and racks laid: not equipment.
+    std::vector<std::string> laid;
+    for (const auto& route : routes) laid.push_back(route.name + ": ");
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(piping::kRouteProperty, 0) == 0) laid.push_back(key.substr(std::string(piping::kRouteProperty).size()) + ": ");
+        if (key.rfind(piping::kRackProperty, 0) == 0) laid.push_back(key.substr(std::string(piping::kRackProperty).size()) + ": ");
+    }
+    struct Box {
+        std::string name;
+        Vec3 low, high;
+        double volume;
+    };
+    std::vector<Box> boxes;
+    for (const AssemblyPart& part : built.parts) {
+        const core::Component* c = assembly.findComponent(part.component);
+        if (c == nullptr || part.vertices == 0) continue;
+        if (std::any_of(laid.begin(), laid.end(), [&](const std::string& mark) { return c->name.rfind(mark, 0) == 0; })) continue;
+        Box box{c->name, {1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}, 0.0};
+        for (std::size_t v = part.firstVertex; v < part.firstVertex + part.vertices && 3 * v + 2 < built.mesh.positions.size(); ++v) {
+            for (int k = 0; k < 3; ++k) {
+                box.low[k] = std::min(box.low[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+                box.high[k] = std::max(box.high[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+            }
+        }
+        if (box.low[0] > box.high[0]) continue;
+        box.volume = (box.high[0] - box.low[0]) * (box.high[1] - box.low[1]) * (box.high[2] - box.low[2]);
+        // Its name without a file's extension.
+        if (const auto dot = box.name.rfind('.'); dot != std::string::npos && dot + 8 >= box.name.size()) box.name.erase(dot);
+        boxes.push_back(std::move(box));
+    }
+    std::vector<piping::PidEquipment> out;
+    for (const auto& route : routes) {
+        for (std::size_t r = 0; r < route.runs.size(); ++r) {
+            const auto& points = route.runs[r].points;
+            if (points.size() < 2) continue;
+            for (const bool start : {true, false}) {
+                const Vec3 end = start ? points.front() : points.back();
+                // A branch's start sits on another run: that is its tee, not an end.
+                bool onRun = false;
+                for (std::size_t o = 0; o < route.runs.size() && start; ++o) {
+                    if (o == r) continue;
+                    const auto& q = route.runs[o].points;
+                    for (std::size_t i = 0; i + 1 < q.size(); ++i) onRun = onRun || distanceToSegment(end, q[i], q[i + 1]) < 1.0;
+                }
+                if (onRun) continue;
+                const Box* best = nullptr;
+                for (const Box& box : boxes) {
+                    bool inside = true;
+                    for (int k = 0; k < 3; ++k) inside = inside && end[k] >= box.low[k] - 25.0 && end[k] <= box.high[k] + 25.0;
+                    if (inside && (best == nullptr || box.volume < best->volume)) best = &box;
+                }
+                if (best == nullptr) continue;
+                out.push_back({best->name, piping::equipmentKind(best->name), route.name, static_cast<int>(r), start});
+            }
+        }
+    }
+    return out;
+}
+
+}  // namespace ctrl3d::geom
