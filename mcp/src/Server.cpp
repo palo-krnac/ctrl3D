@@ -3353,6 +3353,9 @@ struct Server::Impl {
                     }
                 }
                 if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
+                for (const auto& rack : io::racksOf(document)) {
+                    for (const auto& bearer : core::piping::rackBearers(rack)) route.bearers.push_back(bearer);
+                }
                 const std::string prefix = name + ": ";
                 const auto ours = [&](core::ComponentId id) {
                     const core::Component* c = document.findComponent(id);
@@ -3447,6 +3450,111 @@ struct Server::Impl {
                     shape = {};
                 }
                 return result;
+            });
+        add("rack_fields", "The fields of a pipe rack (profile HEA / HEB / IPE, column and cross beam sizes, longitudinal "
+            "beams, width, height, levels, level spacing, the most a bay may be, bracing, base plates) with what 'spec' sets.",
+            objectSchema({{"spec", {{"type", "object"}}}}), [this](const json& args) {
+                core::piping::PipingChoice spec;
+                if (args.contains("spec") && args["spec"].is_object()) {
+                    for (const auto& [key, value] : args["spec"].items()) spec[key] = value.is_string() ? value.get<std::string>() : value.dump();
+                }
+                json fields = json::array();
+                for (const auto& f : core::piping::rackFields(spec)) {
+                    fields.push_back({{"id", f.id}, {"label", f.label}, {"options", f.options}, {"value", f.value}, {"number", f.number}, {"unit", f.unit}});
+                }
+                return json{{"fields", fields}};
+            });
+        add("pipe_rack",
+            "Lays a pipe rack in the open assembly: portal frames of HEA / HEB / IPE along the level line from 'start' to "
+            "'end' (the feet of the columns, mm), bays no longer than spec 'bay', cross beams on one to three levels (the "
+            "highest's top at 'height'), longitudinal beams, X bracing of L 60 x 6 in the end bays and base plates (rack_fields "
+            "lists the spec). With 'under_routes' (true for all routes, or their names) instead of start and end, it goes under "
+            "the routes' level straights: as long and wide as they lie, its top 'shoe' mm (100) under the lowest pipe, its feet "
+            "at 'ground' (0). Its parts are saved into 'folder', its members named '<name>: <part>'; laying one of the same "
+            "'name' replaces it. The routes whose class lays supports are laid again: a shoe on each rack beam they "
+            "cross, as high as the gap ('relaid' names them). Undoable.",
+            objectSchema({{"name", {{"type", "string"}}},
+                          {"spec", {{"type", "object"}}},
+                          {"start", {{"type", "array"}}},
+                          {"end", {{"type", "array"}}},
+                          {"under_routes", {}},
+                          {"ground", {{"type", "number"}}},
+                          {"shoe", {{"type", "number"}}},
+                          {"folder", {{"type", "string"}}}},
+                         {"folder"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly; use new_assembly");
+                core::piping::PipeRack rack;
+                rack.name = args.value("name", std::string("Rack1"));
+                if (args.contains("spec") && args["spec"].is_object()) {
+                    for (const auto& [key, value] : args["spec"].items()) rack.spec[key] = value.is_string() ? value.get<std::string>() : value.dump();
+                }
+                const auto point = [](const json& p) {
+                    if (!p.is_array() || p.size() != 3) throw ParamError("a point is [x, y, z]");
+                    return std::array<double, 3>{p[0].get<double>(), p[1].get<double>(), p[2].get<double>()};
+                };
+                if (args.contains("under_routes") && !(args["under_routes"].is_boolean() && !args["under_routes"].get<bool>())) {
+                    std::vector<core::piping::PipeRoute> routes;
+                    for (const auto& route : io::routesOf(document)) {
+                        bool wanted = !args["under_routes"].is_array();
+                        if (args["under_routes"].is_array()) {
+                            for (const auto& name : args["under_routes"]) wanted = wanted || name == route.name;
+                        }
+                        if (wanted) routes.push_back(route);
+                    }
+                    if (routes.empty()) throw ToolError("The open assembly has no such pipe routes");
+                    core::piping::PipingChoice spec = rack.spec;
+                    if (args.contains("shoe")) spec["shoe"] = std::to_string(args["shoe"].get<double>());
+                    std::string why;
+                    auto under = core::piping::rackUnder(routes, spec, args.value("ground", 0.0), &why);
+                    if (!under) throw ToolError("No rack fits under the routes: " + why);
+                    under->name = rack.name;
+                    rack = *under;
+                } else {
+                    if (!args.contains("start") || !args.contains("end")) throw ParamError("give 'start' and 'end', or 'under_routes'");
+                    rack.start = point(args["start"]);
+                    rack.end = point(args["end"]);
+                }
+                std::string error;
+                auto made = io::makeRack(document, rack, args["folder"].get<std::string>(), error);
+                if (!made) throw ToolError("The rack cannot be made: " + error);
+                if (!history.execute(document, std::make_unique<core::SetRouteCommand>(made->components, made->mates, made->properties,
+                                                                                     "Pipe rack " + rack.name))) {
+                    throw ToolError("The rack could not be placed");
+                }
+                json spec = json::object();
+                for (const auto& f : core::piping::rackFields(rack.spec)) spec[f.id] = f.value;
+                json bill = json::array();
+                for (const auto& line : core::piping::routeBill(made->plan)) bill.push_back({{"name", line.name}, {"count", line.count}});
+                return json{{"name", rack.name},
+                            {"start", rack.start},
+                            {"end", rack.end},
+                            {"spec", spec},
+                            {"members", made->plan.pieces.size()},
+                            {"relaid", made->relaid},
+                            {"bill", bill},
+                            {"partsSaved", made->parts},
+                            {"model", modelJson()}};
+            });
+        add("pipe_racks", "The pipe racks kept in the open assembly: name, spec, start and end.", objectSchema(), [this](const json&) {
+            json racks = json::array();
+            for (const auto& rack : io::racksOf(document)) {
+                json spec = json::object();
+                for (const auto& f : core::piping::rackFields(rack.spec)) spec[f.id] = f.value;
+                racks.push_back({{"name", rack.name}, {"spec", spec}, {"start", rack.start}, {"end", rack.end}});
+            }
+            return json{{"racks", racks}};
+        });
+        add("remove_rack", "Takes a pipe rack out of the open assembly: its members and its definition; the routes with "
+            "supports are laid again off it. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
+                const std::string name = args["name"].get<std::string>();
+                if (document.properties().count(core::piping::kRackProperty + name) == 0) throw ToolError("No rack " + name);
+                std::string error;
+                auto made = io::removeRack(document, name, error);
+                if (!made) throw ToolError("The rack cannot be removed: " + error);
+                history.execute(document, std::make_unique<core::SetRouteCommand>(made->components, made->mates, made->properties, "Remove rack " + name));
+                return json{{"components", document.components().size()}, {"relaid", made->relaid}};
             });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {

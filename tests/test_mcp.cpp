@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <tuple>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -3939,4 +3940,41 @@ TEST_CASE("a pipe route is laid in an assembly, kept, listed and taken out") {
     CHECK(std::filesystem::exists(drawing));
     CHECK(call(server, "get_document", {})["type"] == "Drawing");
     std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("a pipe rack under routes carries their shoes, and they come off it with it") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_rack_test";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    for (const auto& [name, z, size] : {std::tuple{"L-1", 0.0, "DN150"}, std::tuple{"L-2", 600.0, "DN80"}}) {
+        const json runs = json::array({{{"points", {{0, 4000, z}, {12000, 4000, z}}}, {"start", "flange"}, {"end", "flange"}}});
+        call(server, "pipe_route", {{"name", name}, {"runs", runs}, {"folder", folder.string()}, {"spec", {{"size", size}, {"supports", "shoe"}}}});
+    }
+    const json rack = call(server, "pipe_rack", {{"name", "PR-1"}, {"under_routes", true}, {"folder", folder.string()}});
+    CHECK(rack["relaid"].size() == 2);
+    CHECK(rack["spec"]["bay"] == "3700");  // the DN80's span
+    // Its top 100 mm under the DN150; the DN80's shoes fill the higher gap.
+    CHECK(rack["spec"]["height"] == "3816");
+    const auto shoes = [&](const std::string& start) {
+        int n = 0;
+        const json document = call(server, "get_document", {});  // kept: a temporary's member would dangle
+        for (const auto& c : document["components"]) {
+            if (c["name"].get<std::string>().rfind(start, 0) == 0) ++n;
+        }
+        return n;
+    };
+    // 13 m in 4 bays: frames at -500, 2750, 6000, 9250, 12500; the pipes cross the middle three.
+    CHECK(shoes("L-1: Pipe shoe 168.3 - H100") == 3);
+    CHECK(shoes("L-2: Pipe shoe 88.9 - H140") == 3);
+    CHECK(call(server, "route_check", {{"name", "L-2"}})["warnings"].empty());
+    CHECK(call(server, "pipe_racks", {})["racks"].size() == 1);
+    // Taken out, the routes stand on their own supports again.
+    const json removed = call(server, "remove_rack", {{"name", "PR-1"}});
+    CHECK(removed["relaid"].size() == 2);
+    CHECK(shoes("L-2: Pipe shoe 88.9 - H140") == 0);
+    CHECK(shoes("L-2: Pipe shoe 88.9 - H100") > 0);
+    CHECK(shoes("PR-1:") == 0);
+    call(server, "undo", {});
+    CHECK(shoes("PR-1:") > 0);
 }

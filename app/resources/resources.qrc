@@ -108,6 +108,7 @@
     <file alias="route.svg">icons/route.svg</file>
     <file alias="droplet.svg">icons/droplet.svg</file>
     <file alias="pid.svg">icons/pid.svg</file>
+    <file alias="rack.svg">icons/rack.svg</file>
     <file alias="file.svg">icons/file.svg</file>
     <file alias="settings.svg">icons/settings.svg</file>
     <file alias="pointer.svg">icons/pointer.svg</file>
@@ -180,6 +181,7 @@
     <file alias="piping_insulation.png">toolbox/piping_insulation.png</file>
     <file alias="piping_expansion_joint.png">toolbox/piping_expansion_joint.png</file>
     <file alias="piping_instrument.png">toolbox/piping_instrument.png</file>
+    <file alias="piping_rack_member.png">toolbox/piping_rack_member.png</file>
     <file alias="piping_cap.png">toolbox/piping_cap.png</file>
     <file alias="piping_reducer.png">toolbox/piping_reducer.png</file>
     <file alias="piping_tee.png">toolbox/piping_tee.png</file>
