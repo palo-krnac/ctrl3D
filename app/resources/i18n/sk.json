@@ -1772,5 +1772,7 @@
  "The parts list and the cut list are on the clipboard.": "Kusovník a zoznam rezov sú v schránke.",
  "The route cannot be laid:\n%1": "Trasu nemožno položiť:\n%1",
  "Pieces: %1, pipe: %2 m, welds: %3.": "Diely: %1, rúry: %2 m, zvary: %3.",
- "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trasa %1 - diely: %2, rúry: %3 m, zvary: %4."
+ "Route %1 - pieces: %2, pipe: %3 m, welds: %4.": "Trasa %1 - diely: %2, rúry: %3 m, zvary: %4.",
+ "Lay and Draw Isometric": "Položiť a nakresliť izometriu",
+ "Isometric %1": "Izometria %1"
 }
