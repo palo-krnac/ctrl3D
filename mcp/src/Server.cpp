@@ -3233,6 +3233,39 @@ struct Server::Impl {
                 }
                 return json{{"temperature", e.temperature}, {"alpha", e.alpha}, {"checks", checks}};
             });
+        add("route_check",
+            "Checks a pipe route laid in the open assembly: its components that run into other components (other "
+            "routes' too), straights not falling by the class's 'slope', high points without a vent and low points "
+            "without a drain. Returns 'clashes' (the route's component and what it hits) and 'warnings'.",
+            objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("A route is checked in an assembly");
+                const std::string name = args["name"].get<std::string>();
+                core::piping::PipeRoute route;
+                bool found = false;
+                for (const auto& kept : io::routesOf(document)) {
+                    if (kept.name == name) {
+                        route = kept;
+                        found = true;
+                    }
+                }
+                if (!found) throw ToolError("No route '" + name + "' in the open document; pipe_routes lists them");
+                const std::string prefix = name + ": ";
+                const auto ours = [&](core::ComponentId id) {
+                    const core::Component* c = document.findComponent(id);
+                    return c != nullptr && c->name.rfind(prefix, 0) == 0;
+                };
+                const geom::AssemblyResult built = assemblyBuilder.build(document);
+                geom::CollisionChecker checker;
+                json clashes = json::array();
+                for (const geom::CollisionPair& pair : checker.check(built.mesh, built.parts, document.components(), document.components(), {}, {})) {
+                    if (ours(pair.a) == ours(pair.b)) continue;  // within the route, or none of it
+                    const core::ComponentId mine = ours(pair.a) ? pair.a : pair.b, other = ours(pair.a) ? pair.b : pair.a;
+                    clashes.push_back({{"component", document.findComponent(mine)->name},
+                                       {"hits", document.findComponent(other) ? document.findComponent(other)->name : std::string()},
+                                       {"a", mine}, {"b", other}});
+                }
+                return json{{"clashes", clashes}, {"warnings", core::piping::routeWarnings(route)}};
+            });
         add("remove_route", "Takes a pipe route out of the open assembly: its components and its definition. Undoable.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 const std::string name = args["name"].get<std::string>();

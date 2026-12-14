@@ -1025,3 +1025,42 @@ TEST_CASE("thermal expansion between fixed points: side legs, straights, expansi
     REQUIRE(e.checks.size() == 1);
     CHECK(e.checks[0].what == "free");
 }
+
+TEST_CASE("checking a route: slope, high and low points, vents and drains") {
+    PipeRoute route;
+    route.spec = {{"size", "DN80"}, {"slope", "0.5"}};
+    PipeRun run;
+    // Up 800 at 2 m, level 3 m (a high stretch), down to -300, level 3 m (a low one), up again.
+    run.points = {{0, 0, 0}, {2000, 0, 0}, {2000, 800, 0}, {5000, 800, 0}, {5000, -300, 0}, {8000, -300, 0}, {8000, 500, 0}};
+    route.runs = {run};
+    const auto highLows = routeHighLows(route);
+    REQUIRE(highLows.size() == 2);
+    CHECK(highLows[0].high);
+    CHECK(highLows[0].from == 2);
+    CHECK(highLows[0].to == 3);
+    CHECK_FALSE(highLows[1].high);
+    auto warnings = routeWarnings(route);
+    CHECK(warnings.size() == 3 + 2);  // three level straights, a vent and a drain missing
+    // Sloped: the level straights fall 0.5 %, the rest follows.
+    const PipeRun sloped = slopedRun(run, 0.005);
+    CHECK(sloped.points[1][1] == Catch::Approx(-10.0));
+    CHECK(sloped.points[3][1] == Catch::Approx(800.0 - 10.0 - 15.0));
+    route.runs = {sloped};
+    warnings = routeWarnings(route);
+    for (const auto& w : warnings) INFO(w);
+    // Sloped this way the pipe falls to the riser's foot: a low point there too.
+    CHECK(warnings.size() == 3);
+    // Vents and drains added: a thredolet and a plug at each, a hole under each.
+    route.spec["ventsDrains"] = "add";
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Olet; }) == 3);
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::ThreadedFitting; }) == 3);
+    CHECK(routeWarnings(route).empty());
+    std::vector<double> ups;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind == PipingKind::Olet) ups.push_back(p.placement.apply({0, 1, 0})[1] - p.placement.apply({0, 0, 0})[1]);
+    }
+    CHECK(std::count_if(ups.begin(), ups.end(), [](double u) { return u > 0.99; }) == 1);   // one vent up
+    CHECK(std::count_if(ups.begin(), ups.end(), [](double u) { return u < -0.99; }) == 2);  // two drains down
+}

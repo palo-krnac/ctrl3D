@@ -1923,5 +1923,13 @@
  "None (no expansion check)": "Brak (bez sprawdzania wydłużenia)",
  "Operating temperature": "Temperatura robocza",
  "Spring rate": "Sztywność",
- "Thermal Expansion": "Wydłużenie cieplne"
+ "Thermal Expansion": "Wydłużenie cieplne",
+ "Add (thredolet and plug)": "Dodaj (thredolet i korek)",
+ "Apply Slope": "Zastosuj spadek",
+ "Check": "Kontrola",
+ "Choose a slope in the pipe class first.": "Najpierw wybierz spadek w klasie rurociągu.",
+ "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Poziome odcinki tej linii dostaną spadek klasy w jej kierunku (punkty za nimi opadną razem z nimi). Odgałęzienia na niej trzeba potem wybrać ponownie.",
+ "Slope": "Spadek",
+ "The route runs into other components (shown red):\n%1": "Trasa koliduje z innymi komponentami (na czerwono):\n%1",
+ "Vents and drains": "Odpowietrzenia i odwodnienia"
 }
