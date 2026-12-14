@@ -80,6 +80,7 @@ PIPING = {
     "plastic_fitting": {"standard": "pe-ef", "type": "tee", "size": "63"},
     "threaded_fitting": {"type": "elbow90", "size": "1"},
     "press_fitting": {"type": "elbow90", "size": "22"},
+    "bent_pipe": {"size": "DN50"},
 }
 
 

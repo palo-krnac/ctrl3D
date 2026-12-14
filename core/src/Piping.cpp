@@ -234,7 +234,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::Support, "support", "Pipe support"},
         {PipingKind::PlasticFitting, "plastic_fitting", "Plastic fitting"},
         {PipingKind::ThreadedFitting, "threaded_fitting", "Threaded fitting"},
-        {PipingKind::PressFitting, "press_fitting", "Press fitting"}};
+        {PipingKind::PressFitting, "press_fitting", "Press fitting"},
+        {PipingKind::BentPipe, "bent_pipe", "Bent pipe"}};
     return kinds;
 }
 
@@ -886,6 +887,14 @@ Vec3 add(const Vec3& a, const Vec3& b, double k = 1.0) { return {a[0] + k * b[0]
 Vec3 cross(const Vec3& a, const Vec3& b) {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
+Vec3 sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+Vec3 scaled(const Vec3& a, double k) { return {a[0] * k, a[1] * k, a[2] * k}; }
+double dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
+Vec3 unitOf(const Vec3& a) {
+    const double l = norm(a);
+    return l > 1e-12 ? Vec3{a[0] / l, a[1] / l, a[2] / l} : Vec3{0, 0, 0};
+}
 // Any unit vector square to a unit 'axis'.
 Vec3 squareTo(const Vec3& axis) {
     const Vec3 helper = std::fabs(axis[2]) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
@@ -1147,6 +1156,11 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "pvc") return "PVC-U";
         if (value == "black") return "Black";
         if (value == "copper") return "Copper";
+    }
+    if (field == "bends") {
+        if (value == "elbows") return "Welded elbows";
+        if (value == "bent3d") return "Bent pipe, R = 3 D";
+        if (value == "bent5d") return "Bent pipe, R = 5 D";
     }
     if (field == "system") {
         if (value == "butt-weld") return "Steel, butt welded";
@@ -2765,6 +2779,155 @@ std::vector<PipingPort> socketPorts(PipingKind kind, const PipingChoice& chosen)
     return ports;
 }
 
+// --- Bent pipes ------------------------------------------------------------------------------------
+
+std::vector<PipingField> bentFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField standard = choiceField("standard", "Standard");
+    for (const PipeStandard& s : pipeStandards()) standard.options.push_back(s.id);
+    pick(standard, chosen, "en10220");
+    fields.push_back(standard);
+    PipingField size = choiceField("size", "Size");
+    for (const PipeSize& s : pipeSizes(standard.value)) size.options.push_back(s.name);
+    pick(size, chosen, standard.value == "en10220" ? "DN50" : "");
+    fields.push_back(size);
+    PipingField wall = choiceField("wall", "Wall");
+    for (const PipeWall& w : pipeWalls(standard.value, size.value)) wall.options.push_back(w.name);
+    pick(wall, chosen);
+    fields.push_back(wall);
+    const auto pipe = findPipeSize(standard.value, size.value);
+    PipingField radius = numberField("radius", "Bend radius", 5.0, 20000.0, "mm");
+    pick(radius, chosen, number(3.0 * (pipe ? pipe->outside : 60.3)));
+    fields.push_back(radius);
+    PipingField path = choiceField("path", "Path");
+    const auto given = chosen.find("path");
+    path.options = {given != chosen.end() && bendPathFrom(given->second).size() >= 2 ? given->second
+                                                                                    : std::string("0 0 0;0 600 0;600 600 0;600 600 600")};
+    pick(path, chosen);
+    fields.push_back(path);
+    return fields;
+}
+
+struct BentMade {
+    std::string standard, size, wallName;
+    double outside = 0.0, wall = 0.0, radius = 0.0;
+    std::vector<Vec3> corners;
+    BendTable table;
+};
+
+std::optional<BentMade> bentMade(const PipingChoice& chosen, std::string* error) {
+    const std::vector<PipingField> fields = bentFields(chosen);
+    BentMade m;
+    m.standard = valueOf(fields, "standard");
+    m.size = valueOf(fields, "size");
+    m.wallName = valueOf(fields, "wall");
+    m.radius = std::atof(valueOf(fields, "radius").c_str());
+    const auto pipe = findPipeSize(m.standard, m.size);
+    if (!pipe) {
+        refuse(error, "no such pipe size");
+        return std::nullopt;
+    }
+    m.outside = pipe->outside;
+    for (const PipeWall& w : pipeWalls(m.standard, m.size)) {
+        if (w.name == m.wallName) m.wall = w.thickness;
+    }
+    for (const auto& c : bendPathFrom(valueOf(fields, "path"))) m.corners.push_back(c);
+    m.table = bendTable(m.corners, m.radius);
+    if (!m.table.problems.empty()) {
+        refuse(error, m.table.problems.front());
+        return std::nullopt;
+    }
+    if (m.radius < m.outside / 2.0 + 1.0) {
+        refuse(error, "the bend radius is smaller than the pipe");
+        return std::nullopt;
+    }
+    return m;
+}
+
+std::string bentName(const BentMade& m) {
+    const PipeStandard* standard = findPipeStandard(m.standard);
+    // The path's own short mark: two bent pipes of one size and length differ in it.
+    std::uint32_t hash = 2166136261u;
+    for (const Vec3& c : m.corners) {
+        for (const double v : c) {
+            const long q = std::lround(v * 10.0);
+            for (int b = 0; b < 8; ++b) hash = (hash ^ static_cast<std::uint32_t>((q >> (8 * b)) & 0xff)) * 16777619u;
+        }
+    }
+    char mark[8];
+    std::snprintf(mark, sizeof mark, "%04X", static_cast<unsigned>(hash & 0xffff));
+    return std::string("Bent pipe ") + (standard ? standard->short_ : m.standard.c_str()) + " - " + number(m.outside) + " x " + number(m.wall) +
+           " - R" + number(m.radius) + " - " + number(std::round(m.table.developed * 10.0) / 10.0) + " - " + mark;
+}
+
+// Straights between the bends' tangent points and an arc at each bend, the bore through.
+std::optional<Document> makeBentPipe(const PipingChoice& chosen, std::string* error) {
+    const auto made = bentMade(chosen, error);
+    if (!made) return std::nullopt;
+    const BentMade& m = *made;
+    Document part(DocumentType::Part, bentName(m));
+    const auto& c = m.corners;
+    const std::size_t n = c.size();
+    std::vector<Vec3> dir(n - 1);
+    for (std::size_t i = 0; i + 1 < n; ++i) dir[i] = unitOf(sub(c[i + 1], c[i]));
+    std::vector<double> tangent(n, 0.0);
+    for (std::size_t i = 1; i + 1 < n; ++i) {
+        const double angle = std::acos(std::clamp(dot(dir[i - 1], dir[i]), -1.0, 1.0));
+        tangent[i] = m.radius * std::tan(angle / 2.0);
+    }
+    for (const bool cut : {false, true}) {
+        const double r = cut ? m.outside / 2.0 - m.wall : m.outside / 2.0;
+        if (!(r > 0.0)) continue;
+        for (std::size_t i = 0; i + 1 < n; ++i) {
+            const double from = tangent[i], to = norm(sub(c[i + 1], c[i])) - tangent[i + 1];
+            const double extra = cut ? 0.5 : 0.0;
+            const double start = from - (cut && i == 0 ? 1.0 : extra), length = to - from + (cut && i + 2 == n ? 1.0 : extra) + (cut ? extra : 0.0);
+            // (A cut goes against its plane's normal.)
+            if (length > 1e-6) extrudeOn(part, frameAt(add(c[i], dir[i], start), cut ? scaled(dir[i], -1.0) : dir[i]), discs({{{0.0, 0.0}, r}}), length, cut);
+            if (i + 2 < n) {
+                // The bend: the section at the tangent point turned about the bend's axis.
+                const Vec3 in = dir[i], out = dir[i + 1];
+                const double cosine = std::clamp(dot(in, out), -1.0, 1.0);
+                const double angle = std::acos(cosine) * 180.0 / kPi;
+                if (angle < 0.01) continue;
+                const Vec3 inward = unitOf(sub(out, scaled(in, cosine)));
+                const Vec3 axis = unitOf(cross(in, inward));
+                const Vec3 at = add(c[i + 1], in, -tangent[i + 1]);
+                revolveOn(part, frameAlong(at, axis, inward), discs({{{0.0, 0.0}, r}}), {m.radius, 0.0}, {0.0, 1.0}, angle, cut);
+            }
+        }
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Standard"] = findPipeStandard(m.standard) ? findPipeStandard(m.standard)->short_ : m.standard;
+    properties["Size"] = m.size;
+    properties["Outside diameter"] = number(m.outside);
+    properties["Wall"] = number(m.wall);
+    properties["Bend radius"] = number(m.radius);
+    properties["Developed length"] = number(std::round(m.table.developed * 10.0) / 10.0);
+    properties["Bends"] = std::to_string(m.table.steps.size() - 1);
+    std::string ybc;
+    for (const BendStep& step : m.table.steps) {
+        ybc += (ybc.empty() ? "" : "; ") + number(std::round(step.feed * 10.0) / 10.0);
+        if (step.angle > 0.0) ybc += " / " + number(std::round(step.rotation * 10.0) / 10.0) + " / " + number(std::round(step.angle * 10.0) / 10.0);
+    }
+    properties["Bending (Y / B / C)"] = ybc;
+    const PipeStandard* standard = findPipeStandard(m.standard);
+    finish(part, standard ? standard->material : "steel", properties);
+    return part;
+}
+
+std::vector<PipingPort> bentPorts(const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    const auto made = bentMade(chosen, nullptr);
+    if (!made) return ports;
+    const auto& c = made->corners;
+    const Vec3 first = unitOf(sub(c[1], c[0])), last = unitOf(sub(c.back(), c[c.size() - 2]));
+    ports.push_back({c.front(), {-first[0], -first[1], -first[2]}, made->outside, made->wall, made->size});
+    ports.push_back({c.back(), last, made->outside, made->wall, made->size});
+    return ports;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -2776,6 +2939,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Studs) return studFields(chosen);
     if (kind == PipingKind::Valve) return valveFields(chosen);
     if (kind == PipingKind::Support) return supportFields(chosen);
+    if (kind == PipingKind::BentPipe) return bentFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -2836,6 +3000,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::PressFitting: {
             const auto made = socketMade(kind, chosen, nullptr);
             return made ? socketName(*made) : std::string("Fitting");
+        }
+        case PipingKind::BentPipe: {
+            const auto made = bentMade(chosen, nullptr);
+            return made ? bentName(*made) : std::string("Bent pipe");
         }
         case PipingKind::Support: {
             const auto made = supportMade(chosen, nullptr);
@@ -2974,6 +3142,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Studs) return makeStuds(chosen, error);
     if (kind == PipingKind::Valve) return makeValve(chosen, error);
     if (kind == PipingKind::Support) return makeSupport(chosen, error);
+    if (kind == PipingKind::BentPipe) return makeBentPipe(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -3012,6 +3181,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Flange) return flangePorts(chosen);
     if (kind == PipingKind::Valve) return valvePorts(chosen);
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support) return ports;
+    if (kind == PipingKind::BentPipe) return bentPorts(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketPorts(kind, chosen);
     }
@@ -3084,6 +3254,68 @@ double supportSpan(double outside) {
         }
     }
     return spans.back().second;
+}
+
+std::string bendPathText(const std::vector<std::array<double, 3>>& corners) {
+    std::string text;
+    for (const auto& c : corners) {
+        if (!text.empty()) text += ";";
+        text += number(std::round(c[0] * 10.0) / 10.0) + " " + number(std::round(c[1] * 10.0) / 10.0) + " " + number(std::round(c[2] * 10.0) / 10.0);
+    }
+    return text;
+}
+
+std::vector<std::array<double, 3>> bendPathFrom(const std::string& text) {
+    std::vector<std::array<double, 3>> out;
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        const std::size_t end = std::min(text.find(';', at), text.size());
+        std::array<double, 3> p{};
+        if (std::sscanf(text.substr(at, end - at).c_str(), "%lf %lf %lf", &p[0], &p[1], &p[2]) == 3) out.push_back(p);
+        at = end + 1;
+    }
+    return out;
+}
+
+BendTable bendTable(const std::vector<std::array<double, 3>>& corners, double radius) {
+    BendTable t;
+    const std::size_t n = corners.size();
+    if (n < 2) {
+        t.problems.push_back("a bent pipe needs two points");
+        return t;
+    }
+    std::vector<Vec3> dir(n - 1);
+    std::vector<double> legs(n - 1);
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        legs[i] = norm(sub(corners[i + 1], corners[i]));
+        dir[i] = unitOf(sub(corners[i + 1], corners[i]));
+    }
+    std::vector<double> angle(n, 0.0), tangent(n, 0.0);
+    for (std::size_t i = 1; i + 1 < n; ++i) {
+        angle[i] = std::acos(std::clamp(dot(dir[i - 1], dir[i]), -1.0, 1.0));
+        tangent[i] = radius * std::tan(angle[i] / 2.0);
+    }
+    Vec3 lastPlane{0, 0, 0};
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        BendStep step;
+        step.feed = legs[i] - tangent[i] - tangent[i + 1];
+        if (step.feed < -0.05) t.problems.push_back("leg " + std::to_string(i + 1) + " is " + number(-step.feed) + " mm too short for its bends");
+        t.developed += std::max(step.feed, 0.0);
+        if (i + 2 < n) {
+            step.angle = angle[i + 1] * 180.0 / kPi;
+            t.developed += radius * angle[i + 1];
+            const Vec3 plane = unitOf(cross(dir[i], dir[i + 1]));
+            if (norm(lastPlane) > 0.5) {
+                // The turn about the pipe's axis (dir[i]) from the last bend's plane to this one.
+                const double c = std::clamp(dot(lastPlane, plane), -1.0, 1.0);
+                const double s = dot(cross(lastPlane, plane), dir[i]);
+                step.rotation = std::atan2(s, c) * 180.0 / kPi;
+            }
+            lastPlane = plane;
+        }
+        t.steps.push_back(step);
+    }
+    return t;
 }
 
 }  // namespace ctrl3d::core::piping
