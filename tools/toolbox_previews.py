@@ -67,6 +67,11 @@ def main():
 # The piping parts in a typical size: piping_<kind>.png.
 PIPING = {
     "pipe": {"standard": "en10220", "size": "DN100", "length": "160"},
+    "elbow": {"size": "DN100"},
+    "tee": {"size": "DN100", "branch": "DN65"},
+    "reducer": {"size": "DN100", "small": "DN65"},
+    "cap": {"size": "DN100"},
+    "stub_end": {"size": "DN100"},
 }
 
 

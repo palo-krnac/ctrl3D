@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -15,6 +16,11 @@ namespace ctrl3d::core::piping {
 // What a piping part is.
 enum class PipingKind {
     Pipe,
+    Elbow,    // 15° to 180°, long or short radius, 3D, 5D (ASME B16.9, EN 10253)
+    Tee,      // equal or reducing
+    Reducer,  // concentric or eccentric
+    Cap,      // dished end
+    StubEnd,  // lap joint stub end, long (ASME B16.9) or short (MSS SP-43) pattern
 };
 
 struct PipingKindEntry {
@@ -38,6 +44,10 @@ struct PipingField {
 };
 using PipingChoice = std::map<std::string, std::string>;
 
+// What an option of a field reads as (English): a standard or an end by its name ("bevel-asme" is
+// "Bevel 37.5° (ASME B16.25)"); other values as they are.
+std::string pipingOptionName(const std::string& field, const std::string& value);
+
 // The fields of a kind with what 'chosen' sets in them (a value an earlier field rules out falls
 // back to that field's default).
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen = {});
@@ -51,6 +61,42 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen);
 // face lies at y = 0, its bore along +Y). Nothing, with 'error' set, for a choice that makes no
 // part.
 std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, std::string* error = nullptr);
+
+// Where a piping part joins the next one: the centre of its end, the direction out of the part,
+// and the pipe it takes (outside diameter, wall, the size's name).
+struct PipingPort {
+    std::array<double, 3> point{};
+    std::array<double, 3> direction{0, -1, 0};
+    double outside = 0.0, wall = 0.0;
+    std::string size;
+};
+std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen);
+
+// --- Butt-welding fittings (ASME B16.9, MSS SP-43, EN 10253) --------------------------------
+
+// The fitting standards and the pipe standard whose sizes and walls each takes.
+struct FittingStandard {
+    const char* id;     // "asme-b16.9"
+    const char* name;   // "ASME B16.9 - steel (B36.10M walls)"
+    const char* short_; // "ASME B16.9"
+    const char* pipe;   // "asme-b36.10"
+};
+const std::vector<FittingStandard>& fittingStandards();
+
+// The centre-to-end and length sizes of butt-welding fittings of an NPS (mm, ASME B16.9; 0 where
+// it is not made): elbows (long radius 90° A and 45° B, short radius 90°, 3D 90° and 45°), the
+// equal tee (C and M), the cap (E), stub ends (long and short F, lap G, fillet R).
+struct ButtWeldSizes {
+    const char* nps;
+    double longRadius90, longRadius45, shortRadius90, threeD90, threeD45;
+    double teeRun, teeOutlet, cap;
+    double stubLong, stubShort, lap, lapRadius;
+};
+const ButtWeldSizes* buttWeldSizes(const std::string& nps);
+// A reducing tee's run and outlet centre-to-end (C, M) and a reducer's length H, by NPS; nothing
+// for a pair that is not made.
+std::optional<std::array<double, 2>> reducingTee(const std::string& run, const std::string& branch);
+std::optional<double> reducerLength(const std::string& large, const std::string& small);
 
 // --- Pipes --------------------------------------------------------------------------------
 

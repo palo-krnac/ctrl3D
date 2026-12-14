@@ -2776,7 +2776,8 @@ struct Server::Impl {
 
     void registerPipingTools() {
         add("piping_list",
-            "The piping parts made to the standards (pipes, fittings, flanges): without 'kind' the kinds; with "
+            "The piping parts made to the standards (pipes; butt-welding elbows, tees, reducers, caps and stub ends "
+            "by ASME B16.9, MSS SP-43 and EN 10253): without 'kind' the kinds; with "
             "'kind' its fields in order - standard, size, wall, ends, length... - each with its options and the "
             "value chosen. 'choice' {field: value} sets fields; a later field's options follow from the earlier "
             "ones, so ask again after changing one.",
@@ -2795,9 +2796,15 @@ struct Server::Impl {
                 const auto fields = core::piping::pipingFields(entry->kind, choiceFrom(args));
                 core::piping::PipingChoice full;
                 for (const auto& field : fields) full[field.id] = field.value;
+                json ports = json::array();
+                for (const auto& port : core::piping::pipingPorts(entry->kind, full)) {
+                    ports.push_back({{"point", port.point}, {"direction", port.direction}, {"outside", port.outside},
+                                     {"wall", port.wall}, {"size", port.size}});
+                }
                 return json{{"kind", entry->id},
                             {"fields", fieldsJson(fields)},
-                            {"designation", core::piping::pipingDesignation(entry->kind, full)}};
+                            {"designation", core::piping::pipingDesignation(entry->kind, full)},
+                            {"ports", ports}};
             });
         add("piping_part",
             "Discards the current document and starts a piping part made to its standard, built from ordinary "
