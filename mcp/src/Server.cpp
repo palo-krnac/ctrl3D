@@ -2858,9 +2858,20 @@ struct Server::Impl {
                     const std::string type = value.get<std::string>();
                     const auto& types = core::piping::valveTypes();
                     if (i < 0 || i >= static_cast<int>(run.points.size()) || std::find(types.begin(), types.end(), type) == types.end()) {
-                        throw ParamError("'valves' is {point index: gate, globe, ball, butterfly, check or strainer}");
+                        throw ParamError("'valves' is {point index: gate, globe, ball, butterfly, check, strainer or flowmeter}");
                     }
                     run.valves[static_cast<std::size_t>(i)] = type;
+                }
+            }
+            if (item.contains("instruments") && item["instruments"].is_object()) {
+                run.instruments.assign(run.points.size(), std::string());
+                for (const auto& [key, value] : item["instruments"].items()) {
+                    const int i = std::atoi(key.c_str());
+                    const std::string type = value.get<std::string>();
+                    if (i < 0 || i >= static_cast<int>(run.points.size()) || (type != "thermometer" && type != "gauge")) {
+                        throw ParamError("'instruments' is {point index: thermometer or gauge}");
+                    }
+                    run.instruments[static_cast<std::size_t>(i)] = type;
                 }
             }
             if (item.contains("fixings") && item["fixings"].is_object()) {
@@ -2969,9 +2980,10 @@ struct Server::Impl {
             "earlier one (square to it; a smaller 'size' makes it a reducing tee), a reducer where a run goes on "
             "straight from the open end of an earlier one in another 'size', a flanged joint (two flanges, a gasket, "
             "the studs) at each point listed in the run's 'flanges' (indices of its points, on a straight), a valve "
-            "between flanges at each point of 'valves' ({index: gate, globe, ball, butterfly, check, strainer}), a weld made "
+            "between flanges at each point of 'valves' ({index: gate, globe, ball, butterfly, check, strainer, flowmeter}), a weld made "
             "on site at each point of 'field_welds' (the spools part there), an anchor, a guide or an axial expansion joint at "
-            "each point of 'fixings' ({index: anchor, guide, compensator}), and at "
+            "each point of 'fixings' ({index: anchor, guide, compensator}), a thermometer or a pressure gauge on a "
+            "thredolet at each point of 'instruments' ({index: thermometer, gauge}; a magnetic flowmeter is a valve type), and at "
             "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields); its 'supports' "
             "(clamp, shoe, ubolt) lays supports at most 'supportSpan' apart (auto: ASME B31.1) on the pipe between the fittings. "
             "Every part is saved once "
@@ -3036,8 +3048,13 @@ struct Server::Impl {
                         for (std::size_t i = 0; i < run.points.size(); ++i) {
                             if (!run.fixingAt(i).empty()) fixings[std::to_string(i)] = run.fixingAt(i);
                         }
+                        json instruments = json::object();
+                        for (std::size_t i = 0; i < run.points.size(); ++i) {
+                            if (!run.instrumentAt(i).empty()) instruments[std::to_string(i)] = run.instrumentAt(i);
+                        }
                         runs.push_back({{"points", run.points}, {"size", run.size}, {"start", run.start}, {"end", run.finish},
-                                        {"flanges", flanges}, {"valves", valves}, {"field_welds", fieldWelds}, {"fixings", fixings}});
+                                        {"flanges", flanges}, {"valves", valves}, {"field_welds", fieldWelds}, {"fixings", fixings},
+                                        {"instruments", instruments}});
                     }
                     json spec = json::object();
                     for (const auto& [key, value] : route.spec) spec[key] = value;

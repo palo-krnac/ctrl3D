@@ -43,7 +43,7 @@ const AsmeRow kB1610[] = {
 }  // namespace
 
 const std::vector<std::string>& valveTypes() {
-    static const std::vector<std::string> types = {"gate", "globe", "ball", "butterfly", "check", "strainer"};
+    static const std::vector<std::string> types = {"gate", "globe", "ball", "butterfly", "check", "strainer", "flowmeter"};
     return types;
 }
 
@@ -56,6 +56,28 @@ int valveSeries(const std::string& type, const std::string& pattern) {
 
 std::optional<double> valveLength(const std::string& standard, const std::string& type, const std::string& rating,
                                   const std::string& size, const std::string& pattern) {
+    if (type == "flowmeter") {
+        // Flanged magnetic flowmeters, ISO 13359 (short): by DN, PN 6 to 40 or Class 150 and 300.
+        static const std::vector<std::pair<int, double>> lengths = {{15, 200}, {20, 200}, {25, 200}, {32, 200}, {40, 200}, {50, 200},
+                                                                    {65, 200}, {80, 200}, {100, 250}, {125, 250}, {150, 300}, {200, 350},
+                                                                    {250, 450}, {300, 500}, {350, 550}, {400, 600}, {500, 650}, {600, 780}};
+        int dn = 0;
+        if (standard == "en558") {
+            if (rating.rfind("PN", 0) != 0) return std::nullopt;
+            const double pn = std::atof(rating.c_str() + 2);
+            if (pn < 6 || pn > 40) return std::nullopt;
+            dn = size.rfind("DN", 0) == 0 ? std::atoi(size.c_str() + 2) : 0;
+        } else {
+            const int c = rating.rfind("Class ", 0) == 0 ? std::atoi(rating.c_str() + 6) : 0;
+            const auto pipe = findPipeSize("asme-b36.10", size);
+            if (!pipe || (c != 150 && c != 300)) return std::nullopt;
+            dn = pipe->dn;
+        }
+        for (const auto& [d, l] : lengths) {
+            if (d == dn) return l;
+        }
+        return std::nullopt;
+    }
     if (standard == "en558") {
         if (rating.rfind("PN", 0) != 0) return std::nullopt;
         const double pn = std::atof(rating.c_str() + 2);

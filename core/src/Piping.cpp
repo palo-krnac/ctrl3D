@@ -238,7 +238,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::BentPipe, "bent_pipe", "Bent pipe"},
         {PipingKind::Olet, "olet", "Branch outlet (olet)"},
         {PipingKind::Insulation, "insulation", "Pipe insulation"},
-        {PipingKind::ExpansionJoint, "expansion_joint", "Expansion joint"}};
+        {PipingKind::ExpansionJoint, "expansion_joint", "Expansion joint"},
+        {PipingKind::Instrument, "instrument", "Instrument"}};
     return kinds;
 }
 
@@ -1122,6 +1123,9 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "butterfly") return "Butterfly valve (wafer)";
         if (value == "check") return "Swing check valve";
         if (value == "strainer") return "Y strainer";
+        if (value == "flowmeter") return "Magnetic flowmeter (ISO 13359)";
+        if (value == "thermometer") return "Dial thermometer in a thermowell";
+        if (value == "gauge") return "Pressure gauge with gauge valve";
         if (value == "clamp") return "Pipe clamp with hanger rod";
         if (value == "shoe") return "Pipe shoe";
         if (value == "ubolt") return "U-bolt (DIN 3570)";
@@ -2210,6 +2214,7 @@ const char* valveTypeName(const std::string& type) {
     if (type == "ball") return "Ball valve";
     if (type == "butterfly") return "Butterfly valve";
     if (type == "check") return "Swing check valve";
+    if (type == "flowmeter") return "Magnetic flowmeter";
     return "Y strainer";
 }
 
@@ -2257,7 +2262,9 @@ std::optional<ValveMade> valveMade(const PipingChoice& chosen, std::string* erro
 
 std::string valveName(const ValveMade& v) {
     std::string name = valveTypeName(v.type);
-    if (v.standard == "en558") {
+    if (v.type == "flowmeter") {
+        name += " ISO 13359 - " + v.size + " " + v.rating;
+    } else if (v.standard == "en558") {
         name += " EN 558 series " + std::to_string(valveSeries(v.type, v.pattern)) + " - " + v.size + " " + v.rating;
     } else {
         name += " ASME B16.10 - " + v.size + " " + v.rating;
@@ -2352,6 +2359,12 @@ std::optional<Document> makeValve(const PipingChoice& chosen, std::string* error
                       outline({{-0.15 * p - 6.0, -w}, {2.6 * p + 60.0, -w}, {2.6 * p + 60.0, w}, {-0.15 * p - 6.0, w}}), 0.05 * p + 4.0);
         } else if (v.type == "check") {
             upright(part, {0.6 * p, mid, 0}, 0.55 * p, 0.55 * p);  // the cover over the disc's hinge
+        } else if (v.type == "flowmeter") {
+            // The converter on a neck on top.
+            upright(part, {0.55 * p, mid, 0}, std::max(0.12 * p, 12.0), 0.5 * p + 30.0);
+            const double top = 0.55 * p + 0.5 * p + 28.0;
+            extrudeOn(part, frameAt({top, mid, 0}, {1, 0, 0}), outline({{-70.0, -55.0}, {70.0, -55.0}, {70.0, 55.0}, {-70.0, 55.0}}), 90.0);
+            upright(part, {top + 90.0 - 1.0, mid, 0}, 48.0, 8.0);  // the display's window
         } else if (v.type == "strainer") {
             // The screen's leg at 45° below, with its cap.
             const Vec3 axis{-std::sqrt(0.5), std::sqrt(0.5), 0.0};
@@ -2365,7 +2378,7 @@ std::optional<Document> makeValve(const PipingChoice& chosen, std::string* error
     }
     std::map<std::string, std::string> properties;
     properties["Description"] = part.name();
-    properties["Standard"] = v.standard == "en558" ? "EN 558 series " + std::to_string(valveSeries(v.type, v.pattern)) : "ASME B16.10";
+    properties["Standard"] = v.type == "flowmeter" ? "ISO 13359" : v.standard == "en558" ? "EN 558 series " + std::to_string(valveSeries(v.type, v.pattern)) : "ASME B16.10";
     properties["Type"] = valveTypeName(v.type);
     properties["Size"] = v.size;
     properties["Pressure"] = v.rating;
@@ -3358,6 +3371,70 @@ std::vector<PipingPort> jointPorts(const PipingChoice& chosen) {
     return ports;
 }
 
+// --- Instruments on the pipe --------------------------------------------------------------------------
+
+std::vector<PipingField> instrumentFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Type", {"thermometer", "gauge"});
+    pick(type, chosen);
+    fields.push_back(type);
+    PipingField dial = choiceField("dial", "Dial", {"100", "63", "160"});
+    pick(dial, chosen);
+    fields.push_back(dial);
+    PipingField range = choiceField("range", "Range");
+    range.options = type.value == "thermometer" ? std::vector<std::string>{"0-120 °C", "0-60 °C", "0-160 °C", "0-250 °C", "0-400 °C"}
+                                                : std::vector<std::string>{"0-10 bar", "0-4 bar", "0-6 bar", "0-16 bar", "0-25 bar", "0-40 bar"};
+    pick(range, chosen);
+    fields.push_back(range);
+    PipingField stem = numberField("stem", "Stem", 20.0, 1000.0, "mm");
+    pick(stem, chosen, "100");
+    if (type.value == "thermometer") fields.push_back(stem);
+    return fields;
+}
+
+std::string instrumentName(const std::vector<PipingField>& f) {
+    const std::string type = valueOf(f, "type");
+    if (type == "thermometer") {
+        return "Dial thermometer D" + valueOf(f, "dial") + " " + valueOf(f, "range") + " - well G 1/2 x " + valueOf(f, "stem");
+    }
+    return "Pressure gauge D" + valueOf(f, "dial") + " " + valueOf(f, "range") + " - G 1/2, valve";
+}
+
+// It screws into a G 1/2 boss at the origin, outwards along +Y (a thermowell's stem down -Y into the pipe).
+std::optional<Document> makeInstrument(const PipingChoice& chosen, std::string* error) {
+    (void)error;
+    const auto f = instrumentFields(chosen);
+    Document part(DocumentType::Part, instrumentName(f));
+    const double dial = std::atof(valueOf(f, "dial").c_str());
+    const double hex = 27.0 / std::sqrt(3.0);  // 27 across the flats
+    std::vector<Point2> hexagon;
+    for (int i = 0; i < 6; ++i) hexagon.push_back({hex * std::cos(kPi / 3.0 * i), hex * std::sin(kPi / 3.0 * i)});
+    if (valueOf(f, "type") == "thermometer") {
+        const double stem = std::atof(valueOf(f, "stem").c_str());
+        // The thermowell: its stem into the pipe, the thread, the hexagon; the thermometer's case on top, dial up.
+        revolveOn(part, SketchFrame{}, outline({{0.0, -stem}, {4.5, -stem}, {6.0, -stem + 10.0}, {6.0, 0.0}, {10.4, 0.0}, {10.4, 14.0}, {0.0, 14.0}}), {0, 0},
+                  {0, 1}, 360.0);
+        extrudeOn(part, frameAt({0, 14.0, 0}, {0, 1, 0}), outline(hexagon), 12.0);
+        extrudeOn(part, frameAt({0, 26.0, 0}, {0, 1, 0}), discs({{{0.0, 0.0}, 6.0}}), 30.0);
+        extrudeOn(part, frameAt({0, 56.0, 0}, {0, 1, 0}), discs({{{0.0, 0.0}, dial / 2.0 + 3.0}}), 0.45 * dial);
+    } else {
+        // The gauge valve's body and handle, the siphon-less stem, the case standing up, dial towards +Z.
+        extrudeOn(part, frameAt({0, 0, 0}, {0, 1, 0}), outline(hexagon), 14.0);
+        extrudeOn(part, frameAt({0, 14.0, 0}, {0, 1, 0}), outline({{-14.0, -14.0}, {14.0, -14.0}, {14.0, 14.0}, {-14.0, 14.0}}), 36.0);
+        extrudeOn(part, frameAt({0, 32.0, 14.0}, {0, 0, 1}), discs({{{0.0, 0.0}, 4.0}}), 30.0);
+        extrudeOn(part, frameAt({0, 50.0, 0}, {0, 1, 0}), discs({{{0.0, 0.0}, 7.0}}), 30.0);
+        extrudeOn(part, frameAt({0, 80.0 + dial / 2.0, -0.18 * dial}, {0, 0, 1}), discs({{{0.0, 0.0}, dial / 2.0 + 3.0}}), 0.36 * dial);
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = part.name();
+    properties["Range"] = valueOf(f, "range");
+    properties["Dial"] = valueOf(f, "dial");
+    properties["Connection"] = "G 1/2";
+    properties["Standard"] = valueOf(f, "type") == "thermometer" ? "EN 13190, thermowell DIN 43772" : "EN 837-1";
+    finish(part, "stainless", properties);
+    return part;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -3373,6 +3450,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Olet) return oletFields(chosen);
     if (kind == PipingKind::Insulation) return insulationFields(chosen);
     if (kind == PipingKind::ExpansionJoint) return joinFields(chosen);
+    if (kind == PipingKind::Instrument) return instrumentFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -3445,6 +3523,7 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
             const auto made = socketMade(kind, chosen, nullptr);
             return made ? socketName(*made) : std::string("Fitting");
         }
+        case PipingKind::Instrument: return instrumentName(instrumentFields(chosen));
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -3615,6 +3694,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Olet) return makeOlet(chosen, error);
     if (kind == PipingKind::Insulation) return makeInsulation(chosen, error);
     if (kind == PipingKind::ExpansionJoint) return makeExpansionJoint(chosen, error);
+    if (kind == PipingKind::Instrument) return makeInstrument(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -3652,7 +3732,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     }
     if (kind == PipingKind::Flange) return flangePorts(chosen);
     if (kind == PipingKind::Valve) return valvePorts(chosen);
-    if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation) return ports;
+    if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation || kind == PipingKind::Instrument) return ports;
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
     if (kind == PipingKind::Olet) return oletPorts(chosen);
     if (kind == PipingKind::ExpansionJoint) return jointPorts(chosen);

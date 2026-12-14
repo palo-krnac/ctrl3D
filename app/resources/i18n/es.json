@@ -1931,5 +1931,15 @@
  "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Los tramos horizontales de este ramal caen con la pendiente de la clase en su sentido (los puntos siguientes bajan con ellos). Las derivaciones en él deben elegirse de nuevo.",
  "Slope": "Pendiente",
  "The route runs into other components (shown red):\n%1": "La ruta choca con otros componentes (en rojo):\n%1",
- "Vents and drains": "Purgas y drenajes"
+ "Vents and drains": "Purgas y drenajes",
+ "Dial thermometer in a thermowell": "Termómetro de esfera en vaina",
+ "Dial": "Esfera",
+ "Instrument": "Instrumento",
+ "Magnetic flowmeter (ISO 13359)": "Caudalímetro electromagnético (ISO 13359)",
+ "Magnetic flowmeter": "Caudalímetro electromagnético",
+ "Pressure Gauge": "Manómetro",
+ "Pressure gauge with gauge valve": "Manómetro con válvula",
+ "Range": "Rango",
+ "Stem": "Longitud de vaina",
+ "Thermometer": "Termómetro"
 }

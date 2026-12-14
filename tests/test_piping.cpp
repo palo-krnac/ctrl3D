@@ -1064,3 +1064,36 @@ TEST_CASE("checking a route: slope, high and low points, vents and drains") {
     CHECK(std::count_if(ups.begin(), ups.end(), [](double u) { return u > 0.99; }) == 1);   // one vent up
     CHECK(std::count_if(ups.begin(), ups.end(), [](double u) { return u < -0.99; }) == 2);  // two drains down
 }
+
+TEST_CASE("instruments on the pipe and a magnetic flowmeter between flanges") {
+    std::string error;
+    for (const std::string& type : {"thermometer", "gauge"}) CHECK(pipingPart(PipingKind::Instrument, {{"type", type}}, &error).has_value());
+    CHECK(*valveLength("en558", "flowmeter", "PN16", "DN100") == Catch::Approx(250.0));  // ISO 13359
+    CHECK(*valveLength("asme-b16.10", "flowmeter", "Class 150", "NPS 2") == Catch::Approx(200.0));
+    CHECK(pipingPart(PipingKind::Valve, {{"type", "flowmeter"}}, &error).has_value());
+    CHECK(pipingDesignation(PipingKind::Valve, {{"type", "flowmeter"}}) == "Magnetic flowmeter ISO 13359 - DN100 PN16");
+
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {2000, 0, 0}, {3000, 0, 0}, {4000, 0, 0}};
+    run.valves = {"", "", "flowmeter", "", ""};
+    run.instruments = {"", "thermometer", "", "gauge", ""};
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    REQUIRE(plan.problems.empty());
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Instrument; }) == 2);
+    CHECK(std::count_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Olet; }) == 2);
+    const auto thermometer = std::find_if(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) {
+        return p.kind == PipingKind::Instrument && p.choice.at("type") == "thermometer";
+    });
+    // Its well reaches to 10 mm short of the pipe's axis: the boss's top is 114.3 / 2 + 25 up.
+    CHECK(thermometer->choice.at("stem") == "72");
+    CHECK(thermometer->placement.apply({0, 0, 0})[1] == Catch::Approx(114.3 / 2.0 + 25.0));
+    const auto again = routeFromText(routeText(route));
+    REQUIRE(again);
+    CHECK(again->runs[0].instrumentAt(3) == "gauge");
+    // Not on socket runs.
+    route.spec = {{"system", "press"}, {"size", "22"}};
+    CHECK_FALSE(planRoute(route).problems.empty());
+}

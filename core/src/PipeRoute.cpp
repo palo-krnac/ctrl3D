@@ -418,6 +418,11 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
             }
             if (!on) plan.problems.push_back(label + ": the joint at point " + std::to_string(k + 1) + " is not on a straight");
         }
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            if (!run.instrumentAt(k).empty()) {
+                plan.problems.push_back(label + ": instruments go on welded steel runs (point " + std::to_string(k + 1) + ")");
+            }
+        }
         // Anchors and guides at their points (an expansion joint goes on a welded steel run).
         for (std::size_t k = 0; k < run.points.size(); ++k) {
             const std::string fixing = run.fixingAt(k);
@@ -901,6 +906,55 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
                 cap.run = static_cast<int>(r);
                 plan.pieces.push_back(cap);
             }
+        }
+
+        // Instruments on thredolets: up on a level straight, to the side on a vertical one.
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            const std::string instrument = run.instrumentAt(k);
+            if (instrument.empty()) continue;
+            Straight* on = nullptr;
+            double along = 0.0;
+            for (Straight& st : line) {
+                along = dot(sub(run.points[k], st.from), st.direction);
+                if (along > 1.0 && along < st.length - 1.0 && norm(sub(run.points[k], add(st.from, st.direction, along))) < 1.0) {
+                    on = &st;
+                    break;
+                }
+            }
+            if (on == nullptr) {
+                plan.problems.push_back(label + ": the " + instrument + " at point " + std::to_string(k + 1) + " is not on a straight");
+                continue;
+            }
+            const Vec3 d = on->direction;
+            Vec3 up = std::fabs(d[1]) > 0.7 ? Vec3{1, 0, 0} : sub(Vec3{0, 1, 0}, Vec3{d[0] * d[1], d[1] * d[1], d[2] * d[1]});
+            if (std::fabs(d[1]) > 0.7) up = sub(up, Vec3{d[0] * d[0], d[1] * d[0], d[2] * d[0]});
+            up = norm(up) > 1e-6 ? unit(up) : squareTo(d);
+            const PipingChoice olet = {{"type", "thredolet"}, {"standard", fitting->pipe}, {"size", s->size}, {"branch", metric ? "DN15" : "NPS 1/2"}};
+            const PipingChoice full = completeChoice(PipingKind::Olet, olet);
+            const auto ports = pipingPorts(PipingKind::Olet, olet);
+            if (ports.empty() || full.at("size") != s->size || full.at("branch") != olet.at("branch")) {
+                plan.problems.push_back(label + ": no instrument boss on " + s->size);
+                continue;
+            }
+            RoutePiece boss;
+            boss.kind = PipingKind::Olet;
+            boss.choice = full;
+            boss.name = pipingDesignation(PipingKind::Olet, olet);
+            boss.placement = placed(run.points[k], unit(cross(up, d)), up);
+            boss.run = static_cast<int>(r);
+            plan.pieces.push_back(boss);
+            addWeld(run.points[k], up, 21.3, static_cast<int>(r));
+            on->holes.push_back({along, up, 12.0});
+            const double top = ports[0].point[1];
+            PipingChoice choice = {{"type", instrument}};
+            if (instrument == "thermometer") choice["stem"] = number(std::max(30.0, std::round(top - 10.0)));
+            RoutePiece piece;
+            piece.kind = PipingKind::Instrument;
+            piece.choice = completeChoice(PipingKind::Instrument, choice);
+            piece.name = pipingDesignation(PipingKind::Instrument, choice);
+            piece.placement = placed(add(run.points[k], up, top), d, up);
+            piece.run = static_cast<int>(r);
+            plan.pieces.push_back(piece);
         }
 
         // What holds it at its points: an expansion joint in the straight, an anchor or a guide under it.
@@ -1663,7 +1717,8 @@ std::string routeText(const PipeRoute& route) {
             const auto& p = run.points[i];
             out << "point " << number(p[0]) << " " << number(p[1]) << " " << number(p[2]) << (run.flangedAt(i) ? " flange" : "")
                 << (run.valveAt(i).empty() ? "" : " valve=" + run.valveAt(i)) << (run.fieldWeldAt(i) ? " field" : "")
-                << (run.fixingAt(i).empty() ? "" : " fix=" + run.fixingAt(i)) << "\n";
+                << (run.fixingAt(i).empty() ? "" : " fix=" + run.fixingAt(i))
+                << (run.instrumentAt(i).empty() ? "" : " inst=" + run.instrumentAt(i)) << "\n";
         }
     }
     return out.str();
@@ -1703,10 +1758,12 @@ std::optional<PipeRoute> routeFromText(const std::string& text) {
             run.valves.resize(run.points.size());
             run.fieldWelds.resize(run.points.size(), false);
             run.fixings.resize(run.points.size());
+            run.instruments.resize(run.points.size());
             for (std::string mark; parts >> mark;) {
                 if (mark == "flange") run.flanges.back() = true;
                 else if (mark == "field") run.fieldWelds.back() = true;
                 else if (mark.rfind("fix=", 0) == 0) run.fixings.back() = mark.substr(4);
+                else if (mark.rfind("inst=", 0) == 0) run.instruments.back() = mark.substr(5);
                 else if (mark.rfind("valve=", 0) == 0) run.valves.back() = mark.substr(6);
             }
         } else if (!line.empty()) {

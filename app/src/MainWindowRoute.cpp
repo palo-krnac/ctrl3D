@@ -52,7 +52,7 @@ QString lengthText(double mm) { return QString::number(mm, 'f', 1); }
 // A row of a run's table: the point, whether a flanged joint stands there, and the valve (the
 // choice sits in the cell's item too, so changing it tells the table as typing does).
 void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, bool flange, const std::string& valve = {},
-                 bool field = false, const std::string& fixing = {}) {
+                 bool field = false, const std::string& fixing = {}, const std::string& instrument = {}) {
     for (int c = 0; c < 3; ++c) {
         table->setItem(row, c, new QTableWidgetItem(QString::number(std::round(p[c] * 10.0) / 10.0, 'g', 10)));
     }
@@ -93,6 +93,24 @@ void setPointRow(QTableWidget* table, int row, const std::array<double, 3>& p, b
         if (table->indexFromItem(held).isValid()) held->setData(Qt::UserRole, fix->currentData());
     });
     table->setCellWidget(row, 6, fix);
+    auto* kept2 = new QTableWidgetItem;
+    kept2->setFlags(Qt::ItemIsEnabled);
+    kept2->setData(Qt::UserRole, QString::fromStdString(instrument));
+    table->setItem(row, 7, kept2);
+    auto* gauge = new QComboBox;
+    gauge->addItem(QCoreApplication::translate("MainWindow", QT_TRANSLATE_NOOP("MainWindow", "None")), QString());
+    gauge->addItem(QCoreApplication::translate("MainWindow", QT_TRANSLATE_NOOP("MainWindow", "Thermometer")), QStringLiteral("thermometer"));
+    gauge->addItem(QCoreApplication::translate("MainWindow", QT_TRANSLATE_NOOP("MainWindow", "Pressure Gauge")), QStringLiteral("gauge"));
+    gauge->setCurrentIndex(std::max(0, gauge->findData(QString::fromStdString(instrument))));
+    QObject::connect(gauge, &QComboBox::currentIndexChanged, table, [table, kept2, gauge] {
+        if (table->indexFromItem(kept2).isValid()) kept2->setData(Qt::UserRole, gauge->currentData());
+    });
+    table->setCellWidget(row, 7, gauge);
+}
+
+std::string instrumentIn(const QTableWidget* table, int row) {
+    const QTableWidgetItem* item = table->item(row, 7);
+    return item != nullptr ? item->data(Qt::UserRole).toString().toStdString() : std::string();
 }
 
 std::string fixingIn(const QTableWidget* table, int row) {
@@ -253,6 +271,7 @@ void MainWindow::pipeRoute() {
                     run.valves.push_back(valveIn(pane.points, row));
                     run.fieldWelds.push_back(checkedIn(pane.points, row, 5));
                     run.fixings.push_back(fixingIn(pane.points, row));
+                    run.instruments.push_back(instrumentIn(pane.points, row));
                 }
             }
             route.runs.push_back(run);
@@ -363,9 +382,9 @@ void MainWindow::pipeRoute() {
         pane.finish = ends(run.finish);
         form->addRow(tr("Start:"), pane.start);
         form->addRow(tr("End:"), pane.finish);
-        pane.points = new QTableWidget(0, 7, page);
+        pane.points = new QTableWidget(0, 8, page);
         pane.points->setHorizontalHeaderLabels({QStringLiteral("X (mm)"), QStringLiteral("Y (mm)"), QStringLiteral("Z (mm)"),
-                                                tr("Flanged Joint"), tr("Valve"), tr("Field Weld"), tr("Fixing")});
+                                                tr("Flanged Joint"), tr("Valve"), tr("Field Weld"), tr("Fixing"), tr("Instrument")});
         // The coordinates keep room for their numbers; the choices beside them as wide as they need.
         pane.points->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
         pane.points->horizontalHeader()->setMinimumSectionSize(40);
@@ -374,10 +393,11 @@ void MainWindow::pipeRoute() {
         pane.points->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
         pane.points->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
         pane.points->horizontalHeader()->setSectionResizeMode(6, QHeaderView::ResizeToContents);
+        pane.points->horizontalHeader()->setSectionResizeMode(7, QHeaderView::ResizeToContents);
         for (std::size_t i = 0; i < run.points.size(); ++i) {
             const int row = pane.points->rowCount();
             pane.points->insertRow(row);
-            setPointRow(pane.points, row, run.points[i], run.flangedAt(i), run.valveAt(i), run.fieldWeldAt(i), run.fixingAt(i));
+            setPointRow(pane.points, row, run.points[i], run.flangedAt(i), run.valveAt(i), run.fieldWeldAt(i), run.fixingAt(i), run.instrumentAt(i));
         }
         pageLayout->addWidget(pane.points, 1);
         connect(pane.size, &QComboBox::currentIndexChanged, &dialog, [&] { update(); });
@@ -595,7 +615,7 @@ void MainWindow::pipeRoute() {
             if (t == nullptr || index >= t->rowCount()) return;
             const QSignalBlocker block(t);
             const bool flange = t->item(index, 3) != nullptr && t->item(index, 3)->checkState() == Qt::Checked;
-            setPointRow(t, index, {at.x(), at.y(), at.z()}, flange, valveIn(t, index), checkedIn(t, index, 5), fixingIn(t, index));
+            setPointRow(t, index, {at.x(), at.y(), at.z()}, flange, valveIn(t, index), checkedIn(t, index, 5), fixingIn(t, index), instrumentIn(t, index));
             update();
         });
         const QMetaObject::Connection inserted = connect(m_viewport, &Viewport::routePointInserted, &dialog, [&](int run, int index, const QVector3D& at) {

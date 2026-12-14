@@ -1931,5 +1931,15 @@
  "Let this run's level straights fall by the class's slope, the way the run goes (the points after each drop with it). Branches starting on it must then be picked again.": "Poziome odcinki tej linii dostaną spadek klasy w jej kierunku (punkty za nimi opadną razem z nimi). Odgałęzienia na niej trzeba potem wybrać ponownie.",
  "Slope": "Spadek",
  "The route runs into other components (shown red):\n%1": "Trasa koliduje z innymi komponentami (na czerwono):\n%1",
- "Vents and drains": "Odpowietrzenia i odwodnienia"
+ "Vents and drains": "Odpowietrzenia i odwodnienia",
+ "Dial thermometer in a thermowell": "Termometr tarczowy w osłonie",
+ "Dial": "Tarcza",
+ "Instrument": "Przyrząd",
+ "Magnetic flowmeter (ISO 13359)": "Przepływomierz elektromagnetyczny (ISO 13359)",
+ "Magnetic flowmeter": "Przepływomierz elektromagnetyczny",
+ "Pressure Gauge": "Manometr",
+ "Pressure gauge with gauge valve": "Manometr z zaworem",
+ "Range": "Zakres",
+ "Stem": "Długość osłony",
+ "Thermometer": "Termometr"
 }
