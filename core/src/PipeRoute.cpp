@@ -111,6 +111,33 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     choose(system, "butt-weld");
     // Supports laid along the route by the longest span.
     const auto addSupports = [&](std::vector<PipingField>& fields) {
+        // Insulation: its material, the service it is for (or a thickness) and its cladding.
+        PipingField insulation;
+        insulation.id = "insulation";
+        insulation.label = "Insulation";
+        insulation.options = {"none", "mineral-wool", "elastomer", "pu-foam"};
+        choose(insulation, "none");
+        fields.push_back(insulation);
+        if (insulation.value != "none") {
+            PipingField service;
+            service.id = "service";
+            service.label = "Service";
+            service.options = {"heating", "hot", "steam", "cold"};
+            choose(service, insulation.value == "elastomer" ? "cold" : "heating");
+            fields.push_back(service);
+            PipingField thickness;
+            thickness.id = "insulationThickness";
+            thickness.label = "Insulation thickness";
+            thickness.options = {"auto", "9", "13", "19", "25", "30", "40", "50", "60", "80", "100", "120", "150", "200"};
+            choose(thickness, "auto");
+            fields.push_back(thickness);
+            PipingField cladding;
+            cladding.id = "cladding";
+            cladding.label = "Cladding";
+            cladding.options = {"none", "aluminium", "galvanized", "stainless"};
+            choose(cladding, insulation.value == "mineral-wool" ? "aluminium" : "none");
+            fields.push_back(cladding);
+        }
         PipingField supports;
         supports.id = "supports";
         supports.label = "Supports";
@@ -553,7 +580,7 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
 
 }  // namespace
 
-RoutePlan planRoute(const PipeRoute& route) {
+static RoutePlan planRouteParts(const PipeRoute& route) {
     RoutePlan plan;
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
@@ -1187,6 +1214,142 @@ RoutePlan planRoute(const PipeRoute& route) {
     return plan;
 }
 
+namespace {
+
+// Insulation along each run's centre line, but clear of flanges and valves (the bolts must come
+// out) and starting a branch at its run pipe's insulation; round the bends as the pipe goes.
+void addInsulation(const PipeRoute& route, RoutePlan& plan) {
+    std::map<std::string, std::string> spec;
+    for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+    if (spec["insulation"].empty() || spec["insulation"] == "none") return;
+    // Each run: its corners, the cumulative distance to each, its pipe.
+    struct Line {
+        std::vector<Vec3> points;
+        std::vector<double> at;
+        double outside = 0.0, wall = 0.0, thickness = 0.0;
+    };
+    std::vector<Line> lines(route.runs.size());
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        Line& line = lines[r];
+        for (const auto& p : route.runs[r].points) {
+            if (line.points.empty() || norm(sub(p, line.points.back())) > 1.0) line.points.push_back(p);
+        }
+        for (std::size_t i = 1; i + 1 < line.points.size();) {
+            const Vec3 a = unit(sub(line.points[i], line.points[i - 1])), b = unit(sub(line.points[i + 1], line.points[i]));
+            if (dot(a, b) > std::cos(0.25 * kPi / 180.0)) line.points.erase(line.points.begin() + static_cast<long>(i));
+            else ++i;
+        }
+        double total = 0.0;
+        for (std::size_t i = 0; i < line.points.size(); ++i) {
+            if (i > 0) total += norm(sub(line.points[i], line.points[i - 1]));
+            line.at.push_back(total);
+        }
+        for (const RoutePiece& piece : plan.pieces) {
+            if (piece.run != static_cast<int>(r) || (piece.kind != PipingKind::Pipe && piece.kind != PipingKind::BentPipe)) continue;
+            for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) {
+                line.outside = port.outside;
+                line.wall = port.wall;
+            }
+            break;
+        }
+        line.thickness = spec["insulationThickness"] == "auto" || spec["insulationThickness"].empty()
+                             ? insulationThickness(spec["service"], line.outside, line.wall)
+                             : std::atof(spec["insulationThickness"].c_str());
+    }
+    // Where a point lies along a run (its distance from the start), if on it.
+    const auto along = [&](const Line& line, const Vec3& p, double& s) {
+        for (std::size_t i = 0; i + 1 < line.points.size(); ++i) {
+            const Vec3 d = sub(line.points[i + 1], line.points[i]);
+            const double l = norm(d);
+            const double t = dot(sub(p, line.points[i]), d) / (l * l);
+            if (t >= -1e-6 && t <= 1.0 + 1e-6 && norm(sub(p, add(line.points[i], d, t))) < 1.0) {
+                s = line.at[i] + t * l;
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto pointAt = [&](const Line& line, double s) {
+        for (std::size_t i = 0; i + 1 < line.points.size(); ++i) {
+            if (s <= line.at[i + 1] + 1e-9) return add(line.points[i], unit(sub(line.points[i + 1], line.points[i])), s - line.at[i]);
+        }
+        return line.points.back();
+    };
+    const double bentRadius = spec["bends"] == "bent5d" ? 5.0 : spec["bends"] == "bent3d" ? 3.0 : 1.5;
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        const Line& line = lines[r];
+        if (line.points.size() < 2 || !(line.outside > 0.0) || !(line.thickness > 0.0)) continue;
+        std::vector<std::pair<double, double>> clear;
+        for (const RoutePiece& piece : plan.pieces) {
+            if (piece.run != static_cast<int>(r) && piece.kind != PipingKind::Flange && piece.kind != PipingKind::Valve) continue;
+            if (piece.kind != PipingKind::Flange && piece.kind != PipingKind::Valve) continue;
+            // From the piece's origin along its axis to its far port, and room for the bolts.
+            const Vec3 o = piece.placement.apply({0, 0, 0});
+            double reach = 0.0;
+            for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) reach = std::max(reach, norm(port.point));
+            const Vec3 far = piece.placement.apply({0, reach, 0});
+            double s0 = 0.0, s1 = 0.0;
+            if (!along(line, o, s0) || !along(line, far, s1)) continue;
+            const double room = piece.kind == PipingKind::Flange ? 80.0 + 0.4 * line.outside : 10.0;
+            clear.push_back({std::min(s0, s1) - room, std::max(s0, s1) + room});
+        }
+        // A branch starts at its run pipe's insulation.
+        for (std::size_t j = 0; j < r; ++j) {
+            double s = 0.0;
+            if (lines[j].points.size() >= 2 && along(lines[j], line.points.front(), s) && s > 1.0 && s < lines[j].at.back() - 1.0) {
+                clear.push_back({-1.0, lines[j].outside / 2.0 + lines[j].thickness});
+            }
+        }
+        std::sort(clear.begin(), clear.end());
+        std::vector<std::pair<double, double>> lengths;
+        double from = 0.0;
+        for (const auto& [a, b] : clear) {
+            if (a > from + 20.0) lengths.push_back({from, std::min(a, line.at.back())});
+            from = std::max(from, b);
+        }
+        if (line.at.back() > from + 20.0) lengths.push_back({from, line.at.back()});
+        const double outer = line.outside / 2.0 + line.thickness;
+        for (const auto& [a, b] : lengths) {
+            if (b - a < 20.0) continue;
+            std::vector<Vec3> corners = {pointAt(line, a)};
+            for (std::size_t i = 1; i + 1 < line.points.size(); ++i) {
+                if (line.at[i] > a + 1e-6 && line.at[i] < b - 1e-6) corners.push_back(line.points[i]);
+            }
+            corners.push_back(pointAt(line, b));
+            // Round the bends as the pipe goes, at least clear of the insulation's own size; as
+            // tight as the legs allow.
+            double radius = std::max(bentRadius * line.outside, outer + 2.0);
+            const Vec3 y = unit(sub(corners[1], corners[0])), x = squareTo(y), z = cross(x, y);
+            std::vector<std::array<double, 3>> local;
+            for (const Vec3& c : corners) {
+                const Vec3 d = sub(c, corners[0]);
+                local.push_back({dot(d, x), dot(d, y), dot(d, z)});
+            }
+            while (!bendTable(local, radius).problems.empty() && radius > outer + 2.0) radius = std::max(outer + 2.0, radius * 0.8);
+            if (!bendTable(local, radius).problems.empty()) continue;
+            const PipingChoice choice = {{"material", spec["insulation"]}, {"outside", number(line.outside)},
+                                         {"thickness", number(line.thickness)}, {"cladding", spec["cladding"].empty() ? "none" : spec["cladding"]},
+                                         {"radius", number(radius)}, {"path", bendPathText(local)}};
+            RoutePiece piece;
+            piece.kind = PipingKind::Insulation;
+            piece.choice = completeChoice(PipingKind::Insulation, choice);
+            piece.name = pipingDesignation(PipingKind::Insulation, choice);
+            piece.placement = placed(corners[0], x, y);
+            piece.length = std::round(bendTable(local, radius).developed * 10.0) / 10.0;
+            piece.run = static_cast<int>(r);
+            plan.pieces.push_back(piece);
+        }
+    }
+}
+
+}  // namespace
+
+RoutePlan planRoute(const PipeRoute& route) {
+    RoutePlan plan = planRouteParts(route);
+    addInsulation(route, plan);
+    return plan;
+}
+
 std::vector<RouteBillLine> routeBill(const RoutePlan& plan) {
     std::vector<RouteBillLine> lines;
     for (const RoutePiece& piece : plan.pieces) {
@@ -1194,9 +1357,28 @@ std::vector<RouteBillLine> routeBill(const RoutePlan& plan) {
         if (piece.kind == PipingKind::Pipe) {
             name = name.substr(0, name.rfind(" - "));  // without its length
         }
+        if (piece.kind == PipingKind::Insulation) {
+            // By the metre; its cladding by the square metre.
+            name = name.substr(0, name.rfind(" - "));
+            name = name.substr(0, name.rfind(" - "));
+            const auto cut = name.find(" - ", name.find(" - pipe ") + 1);
+            const std::string cladding = cut != std::string::npos ? name.substr(cut + 3) : std::string();
+            name = name.substr(0, cut);
+            if (!cladding.empty()) {
+                const double outer = std::atof(piece.choice.at("outside").c_str()) + 2.0 * std::atof(piece.choice.at("thickness").c_str());
+                const std::string sheet = "Cladding " + cladding.substr(0, cladding.find(" cladding")) + " sheet - " + number(outer) + " outside";
+                auto line = std::find_if(lines.begin(), lines.end(), [&](const RouteBillLine& l) { return l.name == sheet; });
+                if (line == lines.end()) {
+                    lines.push_back({sheet, 0, 0.0, 0.0});
+                    line = lines.end() - 1;
+                }
+                ++line->count;
+                line->area += kPi * outer * piece.length / 1e6;
+            }
+        }
         auto line = std::find_if(lines.begin(), lines.end(), [&](const RouteBillLine& l) { return l.name == name; });
         if (line == lines.end()) {
-            lines.push_back({name, 0, 0.0});
+            lines.push_back({name, 0, 0.0, 0.0});
             line = lines.end() - 1;
         }
         ++line->count;

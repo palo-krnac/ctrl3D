@@ -248,7 +248,9 @@ void MainWindow::pipeRoute() {
         for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
             bill->setItem(i, 0, new QTableWidgetItem(QString::fromStdString(lines[i].name)));
             bill->setItem(i, 1, new QTableWidgetItem(QString::number(lines[i].count)));
-            bill->setItem(i, 2, new QTableWidgetItem(lines[i].length > 0.0 ? lengthText(lines[i].length) : QString()));
+            bill->setItem(i, 2, new QTableWidgetItem(lines[i].length > 0.0 ? lengthText(lines[i].length)
+                                                     : lines[i].area > 0.0 ? QString::number(lines[i].area, 'f', 2) + QStringLiteral(" m²")
+                                                                           : QString()));
         }
         const auto pieces = piping::routeCuts(plan);
         cuts->setRowCount(static_cast<int>(pieces.size()));

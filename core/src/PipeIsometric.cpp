@@ -451,7 +451,7 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
     const auto apart = [](Point2 a, Point2 b) { return std::hypot(a.x - b.x, a.y - b.y); };
     for (std::size_t index = 0; index < plan.pieces.size(); ++index) {
         const RoutePiece& piece = plan.pieces[index];
-        if (!inSpool[index] || piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support) continue;
+        if (!inSpool[index] || piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support || piece.kind == PipingKind::Insulation) continue;
         Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
         if (piece.kind == PipingKind::BentPipe) {
             // Halfway along its first leg.
@@ -526,7 +526,9 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
     parts.cells.push_back({"Item", "Description", "Qty", "Length"});
     for (std::size_t i = 0; i < bill.size(); ++i) {
         parts.cells.push_back({std::to_string(i + 1), bill[i].name, std::to_string(bill[i].count),
-                               bill[i].length > 0.0 ? lengthText(bill[i].length) : std::string()});
+                               bill[i].length > 0.0 ? lengthText(bill[i].length)
+                               : bill[i].area > 0.0 ? lengthText(std::round(bill[i].area * 100.0) / 100.0) + " m²"
+                                                    : std::string()});
     }
     DrawingTable cuts;
     cuts.id = 2;
