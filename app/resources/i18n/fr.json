@@ -1866,5 +1866,11 @@
  "Press fitting": "Raccord à sertir",
  "Socket (coupling)": "Manchon",
  "Threaded fitting": "Raccord fileté",
- "Union": "Raccord union"
+ "Union": "Raccord union",
+ "Copper EN 1057, press (EN 1254-7)": "Cuivre EN 1057, serti (EN 1254-7)",
+ "PE 100, electrofusion": "PE 100, électrosoudage",
+ "PVC-U, solvent cement": "PVC-U, collé",
+ "Steel tube EN 10255, threaded (EN 10242)": "Tube acier EN 10255, fileté (EN 10242)",
+ "Steel, butt welded": "Acier, soudé bout à bout",
+ "System": "Système"
 }

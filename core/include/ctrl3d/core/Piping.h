@@ -78,6 +78,7 @@ struct PipingPort {
     std::array<double, 3> direction{0, -1, 0};
     double outside = 0.0, wall = 0.0;
     std::string size;
+    double socket = 0.0;  // how deep the pipe goes in past the point (a socket fitting's mouth); 0 butt-welded
 };
 std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen);
 
@@ -153,6 +154,8 @@ struct RouteWeld {
     double outside = 0.0;
     int run = 0;
     bool field = false;  // welded on site (a field weld), not in the shop
+    // How it is joined: "BW" butt weld, "EF" electrofusion, "SC" solvent cement, "TH" thread, "PR" press.
+    std::string joint = "BW";
 };
 struct RoutePlan {
     std::vector<RoutePiece> pieces;

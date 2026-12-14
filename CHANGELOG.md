@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Pipe routes in socket systems: PE 100 electrofusion, PVC-U solvent cement, threaded steel tube (EN 10255 with EN 10242 fittings) and copper press (EN 1057 with EN 1254-7): pipes cut to the sockets' bottoms, 90° and 45° elbows, tees (a smaller branch through a short pipe and a reducer), reducers, caps, couplers at field joints and unions; their joints in the weld list (EF, SC, TH, PR) and clamps at the material's span (Potrubia 14).
 - Plastic, threaded and press fittings in the Piping library: PE 100 electrofusion and PVC-U solvent cement socket fittings (elbows, tees, couplers, reducers, caps), EN 10242 malleable iron threaded fittings (A1, B1, M2, M2 R-L, N8, T9, T1, U1) and EN 1254-7 copper press fittings, typical makers' sizes (Potrubia 13).
 - Pipe Flow (Assembly tab): velocity and pressure drop of water, air or saturated / superheated steam in a pipe (Darcy-Weisbach, Colebrook), every size of a standard with its velocity and loss per 100 m and the smallest within the usual velocity, and each run of a pipe route with the K of its elbows, tees, reducers and valves (Potrubia 12).
 - Spool drawings of a pipe route: the route split into spools (welded in the shop, parted at flanged joints, valves and field welds marked at any point of a straight), a weld list (shop or field, butt or fillet weld, the pipe and the pieces it joins) and a sheet for each spool with the rest of the route thin, its welds, items, parts list and cut list (Potrubia 11).

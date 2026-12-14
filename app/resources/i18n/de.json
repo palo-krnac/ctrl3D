@@ -1866,5 +1866,11 @@
  "Press fitting": "Pressfitting",
  "Socket (coupling)": "Muffe",
  "Threaded fitting": "Gewindefitting",
- "Union": "Verschraubung"
+ "Union": "Verschraubung",
+ "Copper EN 1057, press (EN 1254-7)": "Kupfer EN 1057, gepresst (EN 1254-7)",
+ "PE 100, electrofusion": "PE 100, Heizwendelschweißen",
+ "PVC-U, solvent cement": "PVC-U, geklebt",
+ "Steel tube EN 10255, threaded (EN 10242)": "Stahlrohr EN 10255, Gewinde (EN 10242)",
+ "Steel, butt welded": "Stahl, stumpfgeschweißt",
+ "System": "System"
 }

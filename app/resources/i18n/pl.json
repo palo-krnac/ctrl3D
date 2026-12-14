@@ -1866,5 +1866,11 @@
  "Press fitting": "Kształtka zaprasowywana",
  "Socket (coupling)": "Mufa",
  "Threaded fitting": "Kształtka gwintowana",
- "Union": "Śrubunek"
+ "Union": "Śrubunek",
+ "Copper EN 1057, press (EN 1254-7)": "Miedź EN 1057, zaprasowywana (EN 1254-7)",
+ "PE 100, electrofusion": "PE 100, zgrzewanie elektrooporowe",
+ "PVC-U, solvent cement": "PVC-U, klejone",
+ "Steel tube EN 10255, threaded (EN 10242)": "Rura stalowa EN 10255, gwintowana (EN 10242)",
+ "Steel, butt welded": "Stal, spawana doczołowo",
+ "System": "System"
 }
