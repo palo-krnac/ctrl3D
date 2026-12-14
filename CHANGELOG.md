@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Faster drawings of big assemblies: the views' projections are worked out side by side (one thread per view) and kept on disk, so a drawing opens again at once while its models and every file under them are as they were; measured on 225 parts and four views: first open 2.8 s → 1.5 s on two cores, opening again 0.07 s (Výkresy 39).
 - Alternate positions of an assembly in a drawing view (view › Positions…): the view shows the assembly in a pose of its joints, and the parts that move are drawn where other poses put them in double chain lines (ISO 128-2), on the view and its projected views (Výkresy 38).
 - Drawing check after the model changed (Drawing › Check Drawing…): dimensions remember what their points lie on (a corner, an edge, a circle's centre); those that lost it are drawn in amber on the screen and listed with their value now and after, put back on the nearest corners and circles or removed (Výkresy 37).
 - DXF and DWG drawings laid on a sheet (Drawing › Insert DXF/DWG…): lines, arcs, curves, texts and blocks kept in the drawing on their own layers and colours, moved, scaled and turned, made to fit the frame or put into its corner, standing in for the sheet's own title block (a company's), reloaded when the file changes; a DWG through the ODA File Converter or LibreDWG (Výkresy 36).

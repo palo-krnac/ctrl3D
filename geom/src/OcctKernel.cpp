@@ -130,6 +130,7 @@
 #include <cstdint>
 #include <vector>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <utility>
 
@@ -2173,7 +2174,12 @@ public:
             };
             if (faces > meshAbove) {
                 view.fromMesh = true;
-                BRepMesh_IncrementalMesh mesh(occ, std::max(tolerance, 0.01), false, 0.35, true);
+                {
+                    // Views worked out side by side may mesh the same body: one at a time.
+                    static std::mutex meshing;
+                    const std::lock_guard<std::mutex> lock(meshing);
+                    BRepMesh_IncrementalMesh mesh(occ, std::max(tolerance, 0.01), false, 0.35, true);
+                }
                 Handle(HLRBRep_PolyAlgo) algo = new HLRBRep_PolyAlgo();
                 algo->Load(occ);
                 algo->Projector(projector);

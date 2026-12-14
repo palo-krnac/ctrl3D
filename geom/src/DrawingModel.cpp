@@ -1,6 +1,12 @@
 #include "ctrl3d/geom/DrawingModel.h"
 
 #include <algorithm>
+#include <optional>
+#include <chrono>
+#include <fstream>
+#include <cstring>
+#include <thread>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -294,6 +300,105 @@ void DrawingBuilder::clear() {
 }
 
 namespace {
+
+// A projection as bytes and back, for the cache on disk.
+void putBytes(std::string& out, const void* data, std::size_t size) { out.append(static_cast<const char*>(data), size); }
+template <typename T>
+void put(std::string& out, const T& value) {
+    putBytes(out, &value, sizeof value);
+}
+template <typename T>
+bool take(const std::string& in, std::size_t& at, T& value) {
+    if (at + sizeof value > in.size()) {
+        return false;
+    }
+    std::memcpy(&value, in.data() + at, sizeof value);
+    at += sizeof value;
+    return true;
+}
+constexpr std::uint32_t kProjectionMagic = 0x50443343;  // "C3DP"
+constexpr std::uint32_t kProjectionVersion = 1;
+
+std::string projectionBytes(const ProjectedView& view) {
+    std::string out;
+    put(out, kProjectionMagic);
+    put(out, kProjectionVersion);
+    put(out, static_cast<std::uint64_t>(view.edges.size()));
+    for (const ProjectedEdge& edge : view.edges) {
+        put(out, static_cast<std::int32_t>(edge.kind));
+        put(out, static_cast<std::uint8_t>((edge.round ? 1 : 0) | (edge.thin ? 2 : 0)));
+        put(out, edge.centre);
+        put(out, edge.radius);
+        put(out, edge.from);
+        put(out, edge.to);
+        put(out, static_cast<std::uint64_t>(edge.points.size()));
+        if (!edge.points.empty()) {
+            putBytes(out, edge.points.data(), edge.points.size() * sizeof(edge.points[0]));
+        }
+    }
+    put(out, view.box);
+    put(out, static_cast<std::uint8_t>(view.fromMesh ? 1 : 0));
+    put(out, static_cast<std::uint64_t>(view.axes.size()));
+    for (const ProjectedView::Axis& axis : view.axes) {
+        put(out, axis.a);
+        put(out, axis.b);
+        put(out, axis.radius);
+    }
+    return out;
+}
+
+std::optional<ProjectedView> projectionFrom(const std::string& in) {
+    std::size_t at = 0;
+    std::uint32_t magic = 0, version = 0;
+    std::uint64_t count = 0;
+    if (!take(in, at, magic) || !take(in, at, version) || magic != kProjectionMagic || version != kProjectionVersion ||
+        !take(in, at, count) || count > in.size()) {
+        return std::nullopt;
+    }
+    ProjectedView view;
+    view.edges.resize(static_cast<std::size_t>(count));
+    for (ProjectedEdge& edge : view.edges) {
+        std::int32_t kind = 0;
+        std::uint8_t flags = 0;
+        std::uint64_t points = 0;
+        if (!take(in, at, kind) || !take(in, at, flags) || !take(in, at, edge.centre) || !take(in, at, edge.radius) ||
+            !take(in, at, edge.from) || !take(in, at, edge.to) || !take(in, at, points) ||
+            points * sizeof(edge.points[0]) > in.size() - at || kind < 0 || kind > 3) {
+            return std::nullopt;
+        }
+        edge.kind = static_cast<ProjectedEdge::Kind>(kind);
+        edge.round = (flags & 1) != 0;
+        edge.thin = (flags & 2) != 0;
+        edge.points.resize(static_cast<std::size_t>(points));
+        if (points > 0) {
+            std::memcpy(edge.points.data(), in.data() + at, points * sizeof(edge.points[0]));
+            at += points * sizeof(edge.points[0]);
+        }
+    }
+    std::uint8_t mesh = 0;
+    std::uint64_t axes = 0;
+    if (!take(in, at, view.box) || !take(in, at, mesh) || !take(in, at, axes) || axes > in.size()) {
+        return std::nullopt;
+    }
+    view.fromMesh = mesh != 0;
+    view.axes.resize(static_cast<std::size_t>(axes));
+    for (ProjectedView::Axis& axis : view.axes) {
+        if (!take(in, at, axis.a) || !take(in, at, axis.b) || !take(in, at, axis.radius)) {
+            return std::nullopt;
+        }
+    }
+    return view;
+}
+
+// 64-bit FNV-1a: the name of a cached projection.
+std::uint64_t hashOf(const std::string& text) {
+    std::uint64_t hash = 1469598103934665603ull;
+    for (const unsigned char c : text) {
+        hash = (hash ^ c) * 1099511628211ull;
+    }
+    return hash;
+}
+
 // The file of a model key: what comes before its '#explode:' or '#pose:' mark.
 std::string fileOfKey(const std::string& source) {
     return source.substr(0, std::min(source.find("#explode:"), source.find("#pose:")));
@@ -501,7 +606,186 @@ const DrawingBuilder::Model& DrawingBuilder::model(const std::string& source) {
             made.error = "the model has no body to show";
         }
     }
+    // What it was made from, for the cache on disk: the file and, for an assembly, every file
+    // under it (as deep as sub-assemblies go), each with when it was written.
+    if (made.error.empty() && !m_cacheFolder.empty()) {
+        std::ostringstream print;
+        std::set<std::string> seen;
+        std::function<void(const std::string&, int)> add = [&](const std::string& file, int depth) {
+            if (!seen.insert(file).second) {
+                return;
+            }
+            std::error_code noSize;
+            print << file << '=' << stampOf(file) << ','
+                  << std::filesystem::file_size(std::filesystem::path(std::u8string(file.begin(), file.end())), noSize) << ';';
+            const std::string kind = extensionOf(file);
+            if (depth > 8 || kind != "ctrl3dasm" || !m_loader) {
+                return;
+            }
+            core::Document assembly;
+            std::string ignored;
+            if (m_loader(file, assembly, ignored)) {
+                for (const core::Component& component : assembly.components()) {
+                    add(component.path, depth + 1);
+                }
+            }
+        };
+        add(path, 0);
+        made.fingerprint = print.str();
+    }
     return m_models[source] = std::move(made);
+}
+
+void DrawingBuilder::setProjectionCache(std::string folder) {
+    m_cacheFolder = std::move(folder);
+    if (m_cacheFolder.empty()) {
+        return;
+    }
+    std::error_code failed;
+    std::filesystem::create_directories(std::filesystem::path(std::u8string(m_cacheFolder.begin(), m_cacheFolder.end())), failed);
+    // Projections not used for two months belong to models long gone or changed.
+    const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 60);
+    for (std::filesystem::directory_iterator it(std::filesystem::path(std::u8string(m_cacheFolder.begin(), m_cacheFolder.end())), failed), end;
+         !failed && it != end; it.increment(failed)) {
+        std::error_code ignored;
+        if (it->path().extension() == ".proj" && std::filesystem::last_write_time(it->path(), ignored) < old) {
+            std::filesystem::remove(it->path(), ignored);
+        }
+    }
+}
+
+std::string DrawingBuilder::cacheFile(const Model& model, const std::string& key, double tolerance) const {
+    if (m_cacheFolder.empty() || model.fingerprint.empty()) {
+        return {};
+    }
+    std::ostringstream name;
+    name.precision(9);
+    name << m_kernel.name() << '|' << key << '|' << tolerance << '|' << model.fingerprint;
+    char file[32];
+    std::snprintf(file, sizeof file, "%016llx.proj", static_cast<unsigned long long>(hashOf(name.str())));
+    const std::u8string full = (std::filesystem::path(std::u8string(m_cacheFolder.begin(), m_cacheFolder.end())) / file).u8string();
+    return std::string(full.begin(), full.end());
+}
+
+namespace {
+std::optional<ProjectedView> readCached(const std::string& file) {
+    if (file.empty()) {
+        return std::nullopt;
+    }
+    std::ifstream in(std::filesystem::path(std::u8string(file.begin(), file.end())), std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    std::ostringstream all;
+    all << in.rdbuf();
+    in.close();
+    auto view = projectionFrom(all.str());
+    if (view) {
+        // Used now: kept another two months.
+        std::error_code ignored;
+        std::filesystem::last_write_time(std::filesystem::path(std::u8string(file.begin(), file.end())),
+                                         std::filesystem::file_time_type::clock::now(), ignored);
+    }
+    return view;
+}
+void writeCached(const std::string& file, const ProjectedView& view) {
+    if (file.empty()) {
+        return;
+    }
+    // Written beside and renamed, so a half-written file is never read.
+    const std::filesystem::path target(std::u8string(file.begin(), file.end()));
+    std::filesystem::path part = target;
+    part += ".part";
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        const std::string bytes = projectionBytes(view);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!out) {
+            return;
+        }
+    }
+    std::error_code ignored;
+    std::filesystem::rename(part, target, ignored);
+}
+}  // namespace
+
+void DrawingBuilder::prefetchProjections(const core::Drawing& drawing, std::size_t sheetIndex) {
+    if (sheetIndex >= drawing.sheets.size()) {
+        return;
+    }
+    // What each view projects: its model as it is seen, and its other positions.
+    std::vector<std::pair<std::string, core::ViewOrientation>> wanted;
+    for (const core::DrawingView& view : drawing.sheets[sheetIndex].views) {
+        if (view.kind == core::ViewKind::Flat || view.kind == core::ViewKind::Section || view.kind == core::ViewKind::Detail ||
+            !view.brokenOuts.empty()) {
+            continue;
+        }
+        const core::ViewOrientation looks = drawing.viewOrientation(view);
+        wanted.emplace_back(drawing.modelKey(view), looks);
+        const core::DrawingView* positioned = &view;
+        while (positioned != nullptr && positioned->alternates.empty() && positioned->projected()) {
+            positioned = drawing.findView(positioned->parent);
+        }
+        if (positioned != nullptr) {
+            for (const std::string& name : positioned->alternates) {
+                core::DrawingView posed = view;
+                posed.pose = positioned->pose;
+                wanted.emplace_back(drawing.alternateKey(posed, name), looks);
+            }
+        }
+    }
+    struct Job {
+        std::string key;
+        Shape shape;
+        core::ViewOrientation looks;
+        double tolerance = 0.01;
+        ProjectedView out;
+        std::string file;
+    };
+    std::vector<Job> jobs;
+    for (const auto& [source, looks] : wanted) {
+        const std::string key = keyOf(source, looks);
+        if (m_projections.count(key) != 0 ||
+            std::any_of(jobs.begin(), jobs.end(), [&](const Job& job) { return job.key == key; })) {
+            continue;
+        }
+        const Model& found = model(source);  // files are read here, one after another
+        if (found.shape.isNull()) {
+            continue;
+        }
+        const double extent = std::max(m_kernel.extent(found.shape), 1.0);
+        const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
+        const std::string file = cacheFile(found, key, tolerance);
+        if (auto kept = readCached(file)) {
+            ++m_fromCache;
+            m_projections.emplace(key, std::move(*kept));
+            continue;
+        }
+        jobs.push_back({key, found.shape, looks, tolerance, {}, file});
+    }
+    if (jobs.size() < 2) {
+        return;  // one is worked out where it is wanted
+    }
+    const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
+    std::atomic<std::size_t> next{0};
+    const auto work = [&] {
+        for (std::size_t i = next++; i < jobs.size(); i = next++) {
+            Job& job = jobs[i];
+            job.out = m_kernel.projectEdges(job.shape, job.looks.eye, job.looks.right, true, true, job.tolerance);
+        }
+    };
+    std::vector<std::thread> running;
+    for (std::size_t t = 1; t < threads; ++t) {
+        running.emplace_back(work);
+    }
+    work();
+    for (std::thread& each : running) {
+        each.join();
+    }
+    for (Job& job : jobs) {
+        writeCached(job.file, job.out);
+        m_projections.emplace(job.key, std::move(job.out));
+    }
 }
 
 const ProjectedView* DrawingBuilder::projection(const std::string& source, const core::ViewOrientation& orientation) {
@@ -516,9 +800,16 @@ const ProjectedView* DrawingBuilder::projection(const std::string& source, const
         // drawing at 5:1 still shows them smooth.
         const double extent = std::max(m_kernel.extent(found.shape), 1.0);
         const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
-        at = m_projections.emplace(key, m_kernel.projectEdges(found.shape, orientation.eye, orientation.right, true, true,
-                                                              tolerance))
-                 .first;
+        const std::string file = cacheFile(found, key, tolerance);
+        if (auto kept = readCached(file)) {
+            ++m_fromCache;
+            at = m_projections.emplace(key, std::move(*kept)).first;
+        } else {
+            at = m_projections.emplace(key, m_kernel.projectEdges(found.shape, orientation.eye, orientation.right, true, true,
+                                                                  tolerance))
+                     .first;
+            writeCached(file, at->second);
+        }
     }
     return &at->second;
 }
@@ -1448,6 +1739,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
     if (sheetIndex >= drawing.sheets.size()) {
         return picture;
     }
+    prefetchProjections(drawing, sheetIndex);
     const core::Sheet& sheet = drawing.sheets[sheetIndex];
     const core::DrawingStyle style = sheet.style();
     picture.style = style;
