@@ -168,6 +168,7 @@ private:
     void insertPipingPart(const QString& kind);
     void pipeRoute();
     void pipeFlow();
+    void pipePid();
     // A piping text (a field, a standard, an end) in the window's language.
     static QString pipingText(const std::string& text);
     void showSettings();

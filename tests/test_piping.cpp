@@ -1311,3 +1311,53 @@ TEST_CASE("valve, olet and PCF data checked against their standards") {
     CHECK(pcf.find("SKEY KABW") != std::string::npos);
     CHECK(pcf.find("SKEY CPBW") == std::string::npos);
 }
+
+TEST_CASE("the P&ID of routes") {
+    PipeRoute route;
+    route.name = "L-101";
+    route.spec = {{"size", "DN100"}, {"medium", "steam"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {1800, 0, 0}, {3000, 0, 0}, {3000, 0, 2000}};
+    run.start = "flange";
+    run.valves = {"", "gate", ""};
+    run.instruments = {"", "", "thermometer"};
+    PipeRun branch;
+    branch.points = {{2200, 0, 0}, {2200, 600, 0}, {2200, 1200, 0}};
+    branch.size = "DN50";
+    branch.valves = {"", "check", ""};
+    branch.finish = "cap";
+    route.runs = {run, branch};
+    PipeRoute water;
+    water.name = "W-201";
+    water.spec = {{"size", "DN80"}};
+    PipeRun line;
+    line.points = {{0, 3000, 0}, {1500, 3000, 0}, {4000, 3000, 0}};
+    line.valves = {"", "flowmeter", ""};
+    water.runs = {line};
+    const Document pid = routesPid({route, water}, "P&ID Plant");
+    REQUIRE(pid.type() == DocumentType::Drawing);
+    const auto& sheets = pid.drawing().sheets;
+    REQUIRE(sheets.size() == 2);  // the diagram and the line list
+    CHECK(sheets[1].name == "Lines");
+    REQUIRE(sheets[1].tables.size() == 1);
+    CHECK(sheets[1].tables[0].cells.size() == 3);
+    REQUIRE_FALSE(sheets[0].annotations.empty());
+    std::vector<std::string> texts;
+    for (const auto& a : sheets[0].annotations) {
+        if (a.underlay) {
+            for (const auto& t : a.underlay->texts) texts.push_back(t.text);
+        }
+    }
+    const auto has = [&](const std::string& s) { return std::find(texts.begin(), texts.end(), s) != texts.end(); };
+    CHECK(has("DN100-L-101-PN16"));
+    CHECK(has("DN50-L-101-PN16"));
+    CHECK(has("TI"));
+    CHECK(has("101"));
+    CHECK(has("FE"));
+    CHECK(has("102"));
+    CHECK(has("L-101  Steam"));
+    // Many routes go onto more sheets.
+    std::vector<PipeRoute> many(12, route);
+    for (std::size_t i = 0; i < many.size(); ++i) many[i].name = "L-" + std::to_string(i);
+    CHECK(routesPid(many, "Many").drawing().sheets.size() > 2);
+}
