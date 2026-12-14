@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 
 #include <catch2/catch_approx.hpp>
@@ -1203,4 +1204,75 @@ TEST_CASE("a joint's studs are one light piece with its nuts") {
     REQUIRE(nuts != bill.end());
     CHECK(nuts->count == 16);
     CHECK(routePcf(route).find("BOLT-QUANTITY 8") != std::string::npos);
+}
+
+TEST_CASE("the wall a pipe needs for its design pressure") {
+    // EN 13480-3, P235GH at 20 °C: f = min(235 / 1.5, 360 / 2.4) = 150 MPa.
+    CHECK(pipeAllowableStress("steel", "en13480", 20.0) == Catch::Approx(150.0));
+    CHECK(pipeAllowableStress("steel", "en13480", 200.0) == Catch::Approx(170.0 / 1.5));
+    CHECK(pipeAllowableStress("steel", "en13480", 500.0) == 0.0);
+    // ASME B31.3 A106 B: 20 ksi.
+    CHECK(pipeAllowableStress("steel", "asme-b31.3", 20.0) == Catch::Approx(137.9).margin(0.1));
+    // e = p Do / (2 f + p): 40 bar, 114.3 mm, 150 MPa.
+    CHECK(requiredWall("en13480", 40.0, 114.3, 150.0) == Catch::Approx(4.0 * 114.3 / 304.0));
+    CHECK(requiredWall("asme-b31.3", 100.0, 114.3, 137.9) == Catch::Approx(10.0 * 114.3 / (2.0 * (137.9 + 4.0))));
+    CHECK(flangeRatingPressure("PN40") == 40.0);
+    CHECK(flangeRatingPressure("Class 300") == Catch::Approx(51.1));
+
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"designPressure", "40"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {1000, 0, 1000}};
+    run.finish = "flange";
+    route.runs = {run};
+    // Unset by default: no check.
+    {
+        PipeRoute none = route;
+        none.spec.erase("designPressure");
+        CHECK(routeWallChecks(none, planRoute(none)).empty());
+    }
+    auto checks = routeWallChecks(route, planRoute(route));
+    REQUIRE(checks.size() == 2);  // the pipe and the flanges
+    CHECK(checks[0].size == "DN100");
+    CHECK(checks[0].required == Catch::Approx((4.0 * 114.3 / 304.0 + 1.0) / 0.875));
+    CHECK(checks[0].ok);
+    CHECK_FALSE(checks[1].ok);  // PN16 flanges for 40 bar
+    // 100 bar needs more than 3.6 mm: the thinnest that holds it is suggested.
+    route.spec["designPressure"] = "100";
+    route.spec["flangeRating"] = "PN100";
+    checks = routeWallChecks(route, planRoute(route));
+    REQUIRE_FALSE(checks.empty());
+    CHECK_FALSE(checks[0].ok);
+    REQUIRE_FALSE(checks[0].suggested.empty());
+    CHECK(checks[0].suggestedWall >= checks[0].required);
+    for (const PipeWall& w : pipeWalls("en10220", "DN100")) {
+        if (w.thickness >= checks[0].required) CHECK(w.thickness >= checks[0].suggestedWall);
+    }
+    CHECK(checks.back().ok);  // PN100 flanges
+    route.spec["wall"] = checks[0].suggested;
+    checks = routeWallChecks(route, planRoute(route));
+    CHECK(checks[0].ok);
+    // ASME B31.3 with schedules.
+    PipeRoute asme;
+    asme.spec = {{"standard", "asme-b16.9"}, {"size", "NPS 4"}, {"designPressure", "100"}};
+    asme.runs = {run};
+    std::map<std::string, std::string> fields;
+    for (const PipingField& f : routeFields(asme.spec)) fields[f.id] = f.value;
+    CHECK(fields["designCode"] == "asme-b31.3");
+    checks = routeWallChecks(asme, planRoute(asme));
+    REQUIRE_FALSE(checks.empty());
+    CHECK(checks[0].required == Catch::Approx((10.0 * 114.3 / (2.0 * (20.0 * 6.894757 + 4.0)) + 1.0) / 0.875).epsilon(0.001));
+    // A PE pipe by its SDR: SDR 11 is PN16, at 40 °C 0.74 of it.
+    PipeRoute pe;
+    pe.spec = {{"system", "pe-ef"}, {"size", "63"}, {"designPressure", "16"}};
+    pe.runs = {run};
+    pe.runs[0].finish = "open";
+    checks = routeWallChecks(pe, planRoute(pe));
+    REQUIRE(checks.size() == 1);
+    INFO(checks[0].text);
+    CHECK(checks[0].ok == (checks[0].allowed >= 16.0));
+    pe.spec["temperature"] = "60";
+    checks = routeWallChecks(pe, planRoute(pe));
+    REQUIRE(checks.size() == 1);
+    CHECK_FALSE(checks[0].ok);  // PE is not for 60 °C
 }

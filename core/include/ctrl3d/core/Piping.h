@@ -297,6 +297,29 @@ struct RouteExpansion {
 };
 RouteExpansion routeExpansion(const PipeRoute& route);
 
+// The wall a route's pipes need for the class's "designPressure" (bar) at its "temperature", by
+// its "designCode": EN 13480-3 e = p Do / (2 f z + p) or ASME B31.3 t = P D / (2 (S E W + P Y)),
+// seamless (z = E = 1), plus the "corrosion" allowance (and a thread's depth), over the mill's
+// 12.5 % under-tolerance; steel P235GH / A106 B, stainless 1.4301 / TP304. A plastic pipe by its
+// SDR's pressure lowered with temperature. One line per pipe size and wall, and one for the
+// flanges' rating (PN, or Class of B16.5 group 1.1 at 38 °C).
+struct WallCheck {
+    std::string size, wallName, basis, suggested;
+    double outside = 0.0, wall = 0.0;
+    double stress = 0.0;        // allowable, MPa
+    double pressureWall = 0.0;  // for the pressure alone, mm
+    double required = 0.0;      // the nominal wall it needs, mm
+    double allowed = 0.0;       // a plastic pipe's or flange's pressure, bar
+    double suggestedWall = 0.0;
+    bool ok = true;
+    std::string text;
+};
+std::vector<WallCheck> routeWallChecks(const PipeRoute& route, const RoutePlan& plan);
+double pipeAllowableStress(const std::string& material, const std::string& code, double temperature);  // "steel", "stainless", "threaded"
+const char* wallMaterialName(const std::string& material, const std::string& code);
+double requiredWall(const std::string& code, double pressure, double outside, double stress);  // bar, mm, MPa
+double flangeRatingPressure(const std::string& rating);
+
 // A route as a Piping Component File (PCF) for Isogen, other isometric tools and benders: each
 // piece with its end points (east = X, north = -Z, up = Y; bores in mm), centre and branch
 // points, bends with angle and radius, SKEYs.

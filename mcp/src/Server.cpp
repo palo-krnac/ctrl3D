@@ -3338,7 +3338,9 @@ struct Server::Impl {
         add("route_check",
             "Checks a pipe route laid in the open assembly: its components that run into other components (other "
             "routes' too), straights not falling by the class's 'slope', high points without a vent and low points "
-            "without a drain. Returns 'clashes' (the route's component and what it hits) and 'warnings'.",
+            "without a drain, and with a 'designPressure' in its class the wall each pipe size needs (EN 13480-3 or "
+            "ASME B31.3) and the flanges' rating. Returns 'clashes' (the route's component and what it hits), "
+            "'warnings' and 'walls' (size, wall, required mm, stress MPa, suggested wall, ok, text).",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("A route is checked in an assembly");
                 const std::string name = args["name"].get<std::string>();
@@ -3366,7 +3368,12 @@ struct Server::Impl {
                                        {"hits", document.findComponent(other) ? document.findComponent(other)->name : std::string()},
                                        {"a", mine}, {"b", other}});
                 }
-                return json{{"clashes", clashes}, {"warnings", core::piping::routeWarnings(route)}};
+                json walls = json::array();
+                for (const auto& w : core::piping::routeWallChecks(route, core::piping::planRoute(route))) {
+                    walls.push_back({{"size", w.size}, {"wall", w.wallName}, {"required", w.required}, {"stress", w.stress},
+                                     {"suggested", w.suggested}, {"ok", w.ok}, {"text", w.text}});
+                }
+                return json{{"clashes", clashes}, {"warnings", core::piping::routeWarnings(route)}, {"walls", walls}};
             });
         add("export_pcf",
             "Writes a pipe route as a Piping Component File (PCF) to 'path': for Isogen and other isometric tools, "
