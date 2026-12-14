@@ -31,6 +31,7 @@ enum class PipingKind {
     ThreadedFitting,  // malleable iron threaded fittings (EN 10242): elbow, tee, socket, nipple, plug, cap, union
     PressFitting,     // copper press fittings (EN 1254-7)
     BentPipe,         // a pipe bent along a path of corners (a route's run bent instead of welded elbows)
+    Olet,             // a branch outlet welded on a run pipe (MSS SP-97): weldolet, sockolet, thredolet
 };
 
 struct PipingKindEntry {

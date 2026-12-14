@@ -1883,5 +1883,14 @@
  "C Bend (°)": "C Biegung (°)",
  "Step": "Schritt",
  "Welded elbows": "Eingeschweißte Bögen",
- "Y Feed (mm)": "Y Vorschub (mm)"
+ "Y Feed (mm)": "Y Vorschub (mm)",
+ "Branch outlet (olet)": "Abzweigstutzen (Olet)",
+ "Branches": "Abzweige",
+ "Run pipe": "Hauptrohr",
+ "Set in (stub-in)": "Eingesetzt (Stub-in)",
+ "Sockolet (socket weld, 3000)": "Sockolet (Muffenschweißen, 3000)",
+ "Tees": "T-Stücke",
+ "Thredolet (threaded, 3000)": "Thredolet (Gewinde, 3000)",
+ "Weldolet (butt weld)": "Weldolet (Stumpfschweißen)",
+ "Weldolets on the run pipe": "Weldolets auf dem Hauptrohr"
 }
