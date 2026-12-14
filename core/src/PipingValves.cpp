@@ -1,5 +1,5 @@
 // Valve face-to-face lengths: EN 558 basic series 1, 14, 15, 20, 27 by DN and ASME B16.10
-// (gate and ball, globe, check and strainer; Class 150 and 300) by NPS.
+// (gate, ball short and long pattern, globe, swing check and strainer; Class 150 and 300) by NPS.
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -21,23 +21,27 @@ const EnRow kEn558[] = {
     {125, 400, 200, 325, 56, 325}, {150, 480, 210, 350, 56, 350},  {200, 600, 230, 400, 60, 400},
     {250, 730, 250, 450, 68, 450}, {300, 850, 270, 500, 78, 500},  {350, 980, 290, 550, 78, 550},
     {400, 1100, 310, 600, 102, 600}, {450, 1200, 330, 650, 114, 650}, {500, 1250, 350, 700, 127, 700},
-    {600, 1450, 390, 800, 154, 800},
+    {600, 1450, 390, 800, 154, 800}, {700, 0, 430, 900, 165, 0},     {800, 0, 470, 1000, 190, 0},
+    {900, 0, 510, 1100, 203, 0},     {1000, 0, 550, 1200, 216, 0},
 };
 
-// ASME B16.10, mm: gate (and full bore ball, long pattern) and globe (and swing check, strainer),
-// raised face, Class 150 and 300.
+// ASME B16.10, mm, raised face, Class 150 and 300: gate (solid wedge, double disc; the ball
+// valve's short pattern), globe and lift check, swing check (and strainer), ball long pattern.
 struct AsmeRow {
     const char* nps;
-    double gate150, globe150, gate300, globe300;
+    double gate150, globe150, check150, ball150, gate300, globe300, check300, ball300;
 };
 const AsmeRow kB1610[] = {
-    {"1/2", 108, 108, 140, 152},  {"3/4", 117, 117, 152, 178},  {"1", 127, 127, 165, 203},
-    {"1-1/4", 140, 140, 178, 216}, {"1-1/2", 165, 165, 190, 229}, {"2", 178, 203, 216, 267},
-    {"2-1/2", 190, 216, 241, 292}, {"3", 203, 241, 283, 318},     {"4", 229, 292, 305, 356},
-    {"5", 254, 356, 381, 400},     {"6", 267, 406, 403, 444},     {"8", 292, 495, 419, 559},
-    {"10", 330, 622, 457, 622},    {"12", 356, 698, 502, 711},    {"14", 381, 0, 762, 0},
-    {"16", 406, 0, 838, 0},        {"18", 432, 0, 914, 0},        {"20", 457, 0, 991, 0},
-    {"24", 508, 0, 1143, 0},
+    {"1/2", 108, 108, 108, 108, 140, 152, 0, 140},        {"3/4", 117, 117, 117, 117, 152, 178, 0, 152},
+    {"1", 127, 127, 127, 127, 165, 203, 216, 165},        {"1-1/4", 140, 140, 140, 140, 178, 216, 229, 178},
+    {"1-1/2", 165, 165, 165, 165, 190, 229, 241, 190},    {"2", 178, 203, 203, 178, 216, 267, 267, 216},
+    {"2-1/2", 190, 216, 216, 190, 241, 292, 292, 241},    {"3", 203, 241, 241, 203, 282, 318, 318, 282},
+    {"4", 229, 292, 292, 229, 305, 356, 356, 305},        {"5", 254, 356, 330, 0, 381, 400, 400, 0},
+    {"6", 267, 406, 356, 394, 403, 444, 444, 403},          {"8", 292, 495, 495, 457, 419, 559, 533, 502},
+    {"10", 330, 622, 622, 533, 457, 622, 622, 568},       {"12", 356, 698, 698, 610, 502, 711, 711, 648},
+    {"14", 381, 787, 787, 686, 572, 0, 838, 762},         {"16", 406, 914, 864, 762, 610, 0, 864, 838},
+    {"18", 432, 0, 978, 864, 660, 0, 978, 914},           {"20", 457, 0, 978, 914, 711, 0, 1016, 991},
+    {"24", 508, 0, 1295, 1067, 787, 0, 1346, 1143},
 };
 
 }  // namespace
@@ -108,8 +112,13 @@ std::optional<double> valveLength(const std::string& standard, const std::string
         }
         for (const AsmeRow& row : kB1610) {
             if (row.nps != nps) continue;
-            const bool gateLike = type == "gate" || type == "ball";
-            const double length = c == 150 ? (gateLike ? row.gate150 : row.globe150) : c == 300 ? (gateLike ? row.gate300 : row.globe300) : 0.0;
+            const bool p150 = c == 150;
+            if (c != 150 && c != 300) return std::nullopt;
+            double length = 0.0;
+            if (type == "gate" || (type == "ball" && pattern != "long")) length = p150 ? row.gate150 : row.gate300;
+            else if (type == "ball") length = p150 ? row.ball150 : row.ball300;
+            else if (type == "check" || type == "strainer") length = p150 ? row.check150 : row.check300;
+            else length = p150 ? row.globe150 : row.globe300;
             if (length > 0.0) return length;
         }
         return std::nullopt;

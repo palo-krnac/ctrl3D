@@ -153,7 +153,7 @@ std::string routePcf(const PipeRoute& route) {
                 break;
             }
             case PipingKind::Reducer: finish(component("REDUCER-CONCENTRIC", "RCBW", piece), piece); break;
-            case PipingKind::Cap: finish(component("CAP", "CPBW", piece), piece); break;
+            case PipingKind::Cap: finish(component("CAP", "KABW", piece), piece); break;
             case PipingKind::Flange: {
                 const auto type = piece.choice.count("type") ? piece.choice.at("type") : std::string();
                 finish(component("FLANGE", type == "01" || type == "so" ? "FLSO" : type == "05" || type == "bl" ? "FLBL" : "FLWN", piece), piece);
@@ -178,11 +178,11 @@ std::string routePcf(const PipeRoute& route) {
             case PipingKind::Valve: {
                 const std::string type = piece.choice.count("type") ? piece.choice.at("type") : std::string();
                 if (type == "flowmeter") {
-                    finish(component("INSTRUMENT", "FLMT", piece), piece);
+                    finish(component("INSTRUMENT", "IIFL", piece), piece);
                     break;
                 }
                 const std::map<std::string, std::string> skeys = {{"gate", "VTFL"}, {"globe", "VGFL"}, {"ball", "VBFL"},
-                                                                  {"butterfly", "VYFL"}, {"check", "CKFL"}, {"strainer", "FIFL"}};
+                                                                  {"butterfly", "VYFL"}, {"check", "CKFL"}, {"strainer", "FYFL"}};
                 const auto skey = skeys.find(type);
                 finish(component("VALVE", skey != skeys.end() ? skey->second : "VVFL", piece), piece);
                 break;
@@ -191,7 +191,11 @@ std::string routePcf(const PipeRoute& route) {
                 const auto e = ends(piece);
                 out << "OLET\n    CENTRE-POINT " << point(piece.placement.apply({0, 0, 0})) << "\n";
                 if (!e.empty()) out << "    BRANCH1-POINT " << point(e[0].first) << " " << fixed1(boreOf(e[0].second.size, e[0].second.outside)) << "\n";
-                finish(piece.choice.count("type") && piece.choice.at("type") == "weldolet" ? "WTBW" : "WTSC", piece);
+                {
+                    // Isogen: weldolet WTBW, sockolet SKSW, thredolet THSC.
+                    const std::string type = piece.choice.count("type") ? piece.choice.at("type") : std::string();
+                    finish(type == "sockolet" ? "SKSW" : type == "thredolet" ? "THSC" : "WTBW", piece);
+                }
                 break;
             }
             case PipingKind::PlasticFitting:
@@ -213,24 +217,24 @@ std::string routePcf(const PipeRoute& route) {
                 } else if (type == "reducer") {
                     finish(component("REDUCER-CONCENTRIC", "RC" + end, piece), piece);
                 } else if (type == "cap" || type == "plug") {
-                    finish(component("CAP", "CP" + end, piece), piece);
+                    finish(component("CAP", "KA" + end, piece), piece);
                 } else if (type == "union") {
                     finish(component("UNION", "UN" + end, piece), piece);
                 } else {
-                    finish(component("COUPLING", "CP" + end, piece), piece);
+                    finish(component("COUPLING", "CO" + end, piece), piece);
                 }
                 break;
             }
-            case PipingKind::ExpansionJoint: finish(component("MISC-COMPONENT", "BELL", piece), piece); break;
+            case PipingKind::ExpansionJoint: finish(component("MISC-COMPONENT", "EXBW", piece), piece); break;
             case PipingKind::Support: {
                 out << "SUPPORT\n    CO-ORDS " << point(piece.placement.apply({0, 0, 0})) << " 0.0\n";
-                const std::string type = piece.choice.count("type") ? piece.choice.at("type") : std::string();
-                finish(type == "anchor" ? "ANCH" : type == "guide" ? "GUID" : type == "clamp" ? "01HG" : "01SP", piece);
+                // Isogen has one support SKEY (01HG); its kind goes in the description.
+                finish("01HG", piece);
                 break;
             }
             case PipingKind::Instrument: {
                 out << "INSTRUMENT\n    CO-ORDS " << point(piece.placement.apply({0, 0, 0})) << " 15.0\n";
-                finish(piece.choice.count("type") && piece.choice.at("type") == "thermometer" ? "TINS" : "PINS", piece);
+                finish("IDSC", piece);  // an instrument with a dial, screwed
                 break;
             }
             default: break;  // insulation goes with the pipeline's spec
