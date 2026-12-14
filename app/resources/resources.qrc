@@ -106,6 +106,7 @@
     <file alias="file-import.svg">icons/file-import.svg</file>
     <file alias="list-check.svg">icons/list-check.svg</file>
     <file alias="route.svg">icons/route.svg</file>
+    <file alias="droplet.svg">icons/droplet.svg</file>
     <file alias="file.svg">icons/file.svg</file>
     <file alias="settings.svg">icons/settings.svg</file>
     <file alias="pointer.svg">icons/pointer.svg</file>
