@@ -282,6 +282,17 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
         }
     }
 
+    // Supports: a short stroke down from the line onto a base (a hanger's clamp: a stroke up).
+    for (const RoutePiece& piece : plan.pieces) {
+        if (piece.kind != PipingKind::Support) continue;
+        Point2 at;
+        if (!paperOf(piece.placement.apply({0, 0, 0}), at)) continue;
+        const double sign = piece.choice.count("type") && piece.choice.at("type") == "clamp" ? 1.0 : -1.0;
+        const Point2 foot{at.x, at.y + sign * 3.5};
+        picture.line({at, foot}, "PIPE", 0.35);
+        picture.line({{foot.x - 2.0, foot.y}, {foot.x + 2.0, foot.y}}, "PIPE", 0.5);
+    }
+
     // Dimensions: each straight between its bends and the branches on it, its true length.
     for (std::size_t r = 0; r < runs.size(); ++r) {
         const Run& run = runs[r];
@@ -352,7 +363,7 @@ Document routeIsometric(const PipeRoute& route, const std::string& title) {
     std::vector<Point2> balloons;
     const auto apart = [](Point2 a, Point2 b) { return std::hypot(a.x - b.x, a.y - b.y); };
     for (const RoutePiece& piece : plan.pieces) {
-        if (piece.kind == PipingKind::Studs) continue;
+        if (piece.kind == PipingKind::Studs || piece.kind == PipingKind::Support) continue;
         const Vec3 local = piece.kind == PipingKind::Pipe ? Vec3{0, piece.length / 2.0, 0} : Vec3{0, 0, 0};
         Point2 at;
         if (!paperOf(piece.placement.apply(local), at)) continue;

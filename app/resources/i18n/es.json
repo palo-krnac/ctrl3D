@@ -1807,5 +1807,14 @@
  "Cast iron": "Fundición",
  "Face to face": "Longitud entre caras",
  "EN 558 series 14 (short, DIN 3202 F4)": "EN 558 serie 14 (corta, DIN 3202 F4)",
- "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 serie 15 (larga, DIN 3202 F5)"
+ "EN 558 series 15 (long, DIN 3202 F5)": "EN 558 serie 15 (larga, DIN 3202 F5)",
+ "Pipe support": "Soporte de tubería",
+ "Supports": "Soportes",
+ "Support span": "Separación de soportes",
+ "By the pipe (ASME B31.1)": "Según la tubería (ASME B31.1)",
+ "Pipe clamp with hanger rod": "Abrazadera con varilla colgante",
+ "Pipe shoe": "Zapata de tubería",
+ "U-bolt (DIN 3570)": "Perno en U (DIN 3570)",
+ "U-bolt": "Perno en U",
+ "Galvanized steel": "Acero galvanizado"
 }
