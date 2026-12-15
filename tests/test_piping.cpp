@@ -1535,6 +1535,9 @@ TEST_CASE("plastic and copper lines over a rack sit on its beams too") {
     }
     CHECK(ubolts == 2);  // the beams at 3 and 6 m
     CHECK(clamps == 0);  // nothing more than a span out from them
+    // But PE 110 spans 1.3 m: beams 3 m apart are too far, and the check says so.
+    const auto warnings = routeWarnings(route);
+    CHECK(std::any_of(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("1320 mm span") != std::string::npos; }));
     // Higher up, shoes as high as the gap.
     route.runs[0].points = {{500, 3255, 0}, {8500, 3255, 0}};
     int shoes = 0;

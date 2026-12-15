@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Render: priesvitné diely hádžu slabší tieň (svetlo nimi prejde tak často, ako sú priesvitné). Potrubia: kontrola príliš vzdialených nosníkov mosta počíta s rozponom plastových a medených rúr (PE 12×D, PVC 15×D, meď press).
 - Fotorealistický render kreslí priesvitné diely priesvitne (izolácia, kryty) – lúč nimi prejde tak často, ako veľmi sú priesvitné.
 - Potrubia: dialóg trasy má triedu potrubia v posúvateľnej časti, takže karty Kusovník / Kontrola majú vždy miesto; most pod trasami sa riadi výškou, v ktorej leží väčšina potrubí; plastové, medené a závitové potrubia na moste dostanú U-strmene alebo podpery na nosníkoch.
 - Potrubia: P&ID kreslí zariadenia, pri ktorých sa potrubie končí (čerpadlo, nádrž, výmenník, kompresor, filter podľa mena komponentu), MCP `route_pid` ich vracia v `equipment`; potrubný most má krížové stužidlá v každom podlaží, nielen pod najnižšou úrovňou.
