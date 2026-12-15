@@ -4225,3 +4225,34 @@ TEST_CASE("route_weld_log and route_mto write the fabrication lists") {
     CHECK(std::filesystem::file_size(folder / "mto.xlsx") > 1000);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("auto_route_many finds and lays lines from nozzle to nozzle") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_route_many";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "pump"}, {"size", "80-200"}}}});
+    call(server, "save_document", {{"path", (folder / "pump.ctrl3d").string()}});
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "vessel"}, {"inlet", "DN80"}}}});
+    call(server, "save_document", {{"path", (folder / "vessel.ctrl3d").string()}});
+    call(server, "new_assembly", {{"name", "Plant"}});
+    call(server, "add_component", {{"path", (folder / "pump.ctrl3d").string()}, {"name", "P-101"}, {"position", {0, 300, -1500}}});
+    call(server, "add_component", {{"path", (folder / "pump.ctrl3d").string()}, {"name", "P-102"}, {"position", {0, 300, 1500}}});
+    call(server, "add_component", {{"path", (folder / "vessel.ctrl3d").string()}, {"name", "V-101"}, {"position", {9000, 0, -1500}}});
+    call(server, "add_component", {{"path", (folder / "vessel.ctrl3d").string()}, {"name", "V-102"}, {"position", {9000, 0, 1500}}});
+    const json lines = json::array({{{"name", "L-1"}, {"from_nozzle", "P-101/N2"}, {"to_nozzle", "V-102/N1"}},
+                                    {{"name", "L-2"}, {"from_nozzle", "P-102/N2"}, {"to_nozzle", "V-101/N1"}}});
+    const json made = call(server, "auto_route_many", {{"lines", lines}, {"folder", folder.string()}});
+    REQUIRE(made["routes"].size() == 2);
+    for (const auto& r : made["routes"]) {
+        CHECK_FALSE(r.contains("problem"));
+        INFO(r.dump());
+        CHECK(r["problems"].empty());
+        CHECK(r["size"] == "DN80");
+    }
+    CHECK(call(server, "pipe_routes", {})["routes"].size() == 2);
+    const json kept = call(server, "pipe_routes", {})["routes"][0]["runs"][0];
+    CHECK(kept["start"] == "nozzle");
+    CHECK(kept["end"] == "nozzle");
+    std::filesystem::remove_all(folder);
+}

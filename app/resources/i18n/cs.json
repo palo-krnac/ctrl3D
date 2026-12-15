@@ -2143,5 +2143,16 @@
  "Export Weld Log and MTO": "Export deníku svarů a výkazu materiálu",
  "Excel workbook (*.xlsx)": "Sešit Excelu (*.xlsx)",
  "Volumetric testing of welds": "Objemové zkoušení svarů",
- "By the code (EN 13480-5 / ASME B31.3)": "Podle normy (EN 13480-5 / ASME B31.3)"
+ "By the code (EN 13480-5 / ASME B31.3)": "Podle normy (EN 13480-5 / ASME B31.3)",
+ "Route Lines": "Trasovat potrubí",
+ "Find and lay several lines at once from nozzle to nozzle: the biggest first, side by side over the pipe racks, around everything else and never through each other": "Najde a položí najednou více potrubí od hrdla k hrdlu: největší první, vedle sebe po potrubních mostech, kolem všeho ostatního a nikdy skrz sebe",
+ "The assembly has no equipment with nozzles to route between. Insert pumps, vessels or other equipment from the Toolbox (Piping, Equipment) first.": "Sestava nemá zařízení s hrdly, mezi kterými trasovat. Nejprve vložte čerpadla, nádoby nebo jiná zařízení z Toolboxu (Potrubí, Zařízení).",
+ "Each line from a nozzle to a nozzle, in the class of a route already laid. They are found together: the biggest first, side by side on the pipe racks, around the equipment and the other lines.": "Každé potrubí od hrdla k hrdlu, ve třídě již položené trasy. Hledají se společně: největší první, vedle sebe na potrubních mostech, kolem zařízení a ostatních potrubí.",
+ "From nozzle": "Z hrdla",
+ "To nozzle": "Do hrdla",
+ "Class like": "Třída jako",
+ "Default class": "Výchozí třída",
+ "Find and Lay": "Najít a položit",
+ "%n line(s) laid.": "Položená potrubí: %n.",
+ "Not laid:\n%1": "Nepoložené:\n%1"
 }
