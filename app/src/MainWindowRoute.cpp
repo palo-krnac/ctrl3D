@@ -27,6 +27,8 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QFrame>
+#include <QScrollArea>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -161,8 +163,15 @@ void MainWindow::pipeRoute() {
     top->addRow(tr("Route:"), nameBox);
 
     // The pipe class, asked again whenever a field changes (like a piping part's).
-    auto* specForm = new QFormLayout;
-    layout->addLayout(specForm);
+    // It scrolls when the class has many fields, so the lists under it keep their room.
+    auto* specArea = new QScrollArea(&dialog);
+    specArea->setWidgetResizable(true);
+    specArea->setFrameShape(QFrame::NoFrame);
+    auto* specPage = new QWidget(specArea);
+    auto* specForm = new QFormLayout(specPage);
+    specForm->setContentsMargins(0, 0, 6, 0);
+    specArea->setWidget(specPage);
+    layout->addWidget(specArea, 3);
     piping::PipingChoice spec;
     std::vector<std::string> sizes;
 
@@ -245,7 +254,8 @@ void MainWindow::pipeRoute() {
     checkLayout->addLayout(wallButtons);
     std::string neededWall;
     lists->addTab(checkPage, tr("Check"));
-    layout->addWidget(lists, 1);
+    lists->setMinimumHeight(200);
+    layout->addWidget(lists, 2);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Lay Route"));

@@ -459,6 +459,22 @@ std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const Pi
         if (why) *why = "the routes have no level straights";
         return std::nullopt;
     }
+    // The level most of their length lies at (within 300 mm): the straights the rack carries.
+    {
+        double bestLength = -1.0, bestLevel = 0.0;
+        for (const Straight& s : straights) {
+            double length = 0.0;
+            for (const Straight& o : straights) {
+                if (std::fabs(o.a[1] - s.a[1]) <= 300.0) length += norm(sub(o.b, o.a));
+            }
+            if (length > bestLength) {
+                bestLength = length;
+                bestLevel = s.a[1];
+            }
+        }
+        straights.erase(std::remove_if(straights.begin(), straights.end(), [&](const Straight& s) { return std::fabs(s.a[1] - bestLevel) > 300.0; }),
+                        straights.end());
+    }
     // The way most of them run: along X or along Z.
     double alongX = 0.0, alongZ = 0.0;
     for (const Straight& s : straights) {

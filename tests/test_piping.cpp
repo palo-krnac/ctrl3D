@@ -1437,6 +1437,13 @@ TEST_CASE("a pipe rack under routes") {
     const double width = std::atof(rack->spec.at("width").c_str());
     CHECK(width >= 600.0 + 84.15 + 44.45 + 2 * 300.0);
     CHECK(rack->start[2] == Catch::Approx((-84.15 + 600.0 + 44.45) / 2.0));
+    // A low straight from a pump under it does not pull the rack down: it goes under the level
+    // most of the length lies at.
+    PipeRoute fromPump = a;
+    fromPump.runs[0].points = {{-2000, 250, 0}, {-500, 250, 0}, {-500, 4000, 0}, {12000, 4000, 0}};
+    const auto high = rackUnder({fromPump, b}, {}, 0.0, &why);
+    REQUIRE(high);
+    CHECK(std::atof(high->spec.at("height").c_str()) == Catch::Approx(4000.0 - 84.15 - 100.0).margin(1.0));
     // Nothing level: no rack.
     PipeRoute riser = a;
     riser.runs[0].points = {{0, 0, 0}, {0, 4000, 0}};
@@ -1508,4 +1515,31 @@ TEST_CASE("the P&ID shows the equipment its lines end at") {
     }
     CHECK(std::find(texts.begin(), texts.end(), "Pump P-1") != texts.end());
     CHECK(std::find(texts.begin(), texts.end(), "Tank T-1") != texts.end());
+}
+
+TEST_CASE("plastic and copper lines over a rack sit on its beams too") {
+    PipeRack rack;
+    rack.spec = {{"width", "2000"}, {"height", "3000"}, {"bay", "3000"}};
+    rack.start = {0, 0, 0};
+    rack.end = {9000, 0, 0};
+    PipeRoute route;
+    route.spec = {{"system", "pe-ef"}, {"size", "110"}, {"supports", "clamp"}};
+    PipeRun run;
+    run.points = {{500, 3055, 0}, {8500, 3055, 0}};  // its bottom on the beams' top
+    route.runs = {run};
+    route.bearers = rackBearers(rack);
+    int ubolts = 0, clamps = 0;
+    for (const RoutePiece& p : planRoute(route).pieces) {
+        if (p.kind != PipingKind::Support) continue;
+        (p.choice.at("type") == "ubolt" ? ubolts : clamps) += 1;
+    }
+    CHECK(ubolts == 2);  // the beams at 3 and 6 m
+    CHECK(clamps == 0);  // nothing more than a span out from them
+    // Higher up, shoes as high as the gap.
+    route.runs[0].points = {{500, 3255, 0}, {8500, 3255, 0}};
+    int shoes = 0;
+    for (const RoutePiece& p : planRoute(route).pieces) {
+        if (p.kind == PipingKind::Support && p.name.find("H200") != std::string::npos) ++shoes;
+    }
+    CHECK(shoes == 2);
 }
