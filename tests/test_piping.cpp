@@ -1731,5 +1731,36 @@ TEST_CASE("a hot line rising from its fixed end hangs on springs where it moves"
     for (const RoutePiece& p : planRoute(route).pieces) CHECK(p.kind != PipingKind::Spring);
     CHECK(pipingPart(PipingKind::Spring, {{"type", "constant"}, {"mount", "base"}}, nullptr).has_value());
     CHECK(pipingDesignation(PipingKind::Spring, {{"size", "5"}, {"series", "M"}, {"load", "1366"}, {"cold", "1517"}}) ==
-          "Variable spring hanger size 5 M - H 1.37 kN / C 1.52 kN");
+          "Variable spring hanger 5 M - 1.37/1.52 kN");
+}
+
+TEST_CASE("the isometric tags each support and lists them with their springs") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "clamp"}, {"temperature", "250"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {0, 5000, 0}, {12000, 5000, 0}};
+    run.start = "flange";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    const auto loads = routeSupportLoads(route, plan);
+    const Document iso = routeIsometric(route, "L-7");
+    const auto& sheets = iso.drawing().sheets;
+    REQUIRE(sheets.size() == 2);
+    CHECK(sheets[1].name == "Supports");
+    const DrawingTable& list = sheets[1].tables.front();
+    CHECK(list.cells.size() == loads.size() + 1);  // a row each and the heading
+    CHECK(list.cells[0][7] == "Spring");
+    bool spring = false;
+    for (const auto& row : list.cells) spring = spring || row[7].rfind("Variable size", 0) == 0;
+    CHECK(spring);
+    // Every support's mark written by it on the isometric.
+    std::vector<std::string> texts;
+    for (const auto& t : sheets[0].annotations.front().underlay->texts) texts.push_back(t.text);
+    for (const SupportLoad& l : loads) {
+        if (l.piece == static_cast<std::size_t>(-1)) continue;
+        CHECK(std::find(texts.begin(), texts.end(), l.mark) != texts.end());
+    }
+    // A route without supports keeps to its one sheet.
+    route.spec.erase("supports");
+    CHECK(routeIsometric(route, "L-7").drawing().sheets.size() == 1);
 }

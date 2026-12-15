@@ -3,6 +3,7 @@
 // numbered, every straight dimensioned between its bends and branches, each piece's item number,
 // the ends' coordinates, and beside it the parts list and the cut list.
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -54,6 +55,13 @@ std::vector<Vec3> cleaned(const PipeRun& run) {
         else ++i;
     }
     return points;
+}
+
+// An elevation in metres with its sign: "+4.500".
+std::string elevationText(double mm) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%+.3f", mm / 1000.0);
+    return buffer;
 }
 
 struct Picture {
@@ -331,31 +339,79 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
         picture.line(zig, "PIPE", 0.5);
     }
     // Supports: a short stroke down from the line onto a base (a hanger's clamp: a stroke up); an
-    // anchor a cross in a box, a guide two strokes beside the line.
-    for (const RoutePiece& piece : plan.pieces) {
-        if (piece.kind != PipingKind::Support) continue;
+    // anchor a cross in a box, a guide two strokes beside the line; a spring a zigzag up to its
+    // hanger or down to its base (two on a riser), a constant hanger's in a box. Each tagged as the
+    // support list tags it (H1, H2...), with its elevation; a spring's size under it.
+    std::map<std::size_t, const SupportLoad*> tagOf;
+    const std::vector<SupportLoad> supportLoads = spool == nullptr ? routeSupportLoads(route, plan) : std::vector<SupportLoad>{};
+    for (const SupportLoad& l : supportLoads) {
+        if (l.piece != static_cast<std::size_t>(-1)) tagOf[l.piece] = &l;
+    }
+    const auto spring = [&](const Point2& from, const Point2& to, bool boxed) {
+        const Point2 d{to.x - from.x, to.y - from.y};
+        const double length = std::hypot(d.x, d.y);
+        const Point2 along = unit2(d), across{-along.y, along.x};
+        std::vector<Point2> zig = {from, plus(from, along, length * 0.2)};
+        for (int i = 1; i <= 6; ++i) zig.push_back(plus(plus(from, along, length * (0.2 + 0.1 * i)), across, i % 2 ? 1.4 : -1.4));
+        zig.push_back(plus(from, along, length * 0.9));
+        zig.push_back(to);
+        picture.line(zig, "PIPE", 0.35);
+        picture.line({plus(to, across, -2.2), plus(to, across, 2.2)}, "PIPE", 0.5);
+        if (boxed) {
+            const Point2 a = plus(plus(from, along, length * 0.15), across, -2.4), b = plus(plus(from, along, length * 0.95), across, 2.4);
+            picture.line({a, plus(a, along, length * 0.8), b, plus(b, along, -length * 0.8), a}, "PIPE", 0.25);
+        }
+    };
+    for (std::size_t index = 0; index < plan.pieces.size(); ++index) {
+        const RoutePiece& piece = plan.pieces[index];
+        if (piece.kind != PipingKind::Support && piece.kind != PipingKind::Spring) continue;
         Point2 at;
         if (!paperOf(piece.placement.apply({0, 0, 0}), at)) continue;
         const std::string supportType = piece.choice.count("type") ? piece.choice.at("type") : std::string();
-        if (supportType == "anchor") {
+        Point2 tagAt{at.x + 3.0, at.y - 5.0};
+        if (piece.kind == PipingKind::Spring) {
+            const std::string mount = piece.choice.count("mount") ? piece.choice.at("mount") : std::string("hanger");
+            const bool boxed = supportType == "constant";
+            if (mount == "riser") {
+                for (const double side : {-1.0, 1.0}) spring({at.x + side * 2.0, at.y}, {at.x + side * 2.0, at.y - 8.0}, boxed);
+                tagAt = {at.x + 4.0, at.y - 6.0};
+            } else if (mount == "base") {
+                spring(at, {at.x, at.y - 9.0}, boxed);
+                tagAt = {at.x + 2.5, at.y - 8.0};
+            } else {
+                spring(at, {at.x, at.y + 9.0}, boxed);
+                tagAt = {at.x + 3.0, at.y - 5.0};
+            }
+        } else if (supportType == "anchor") {
             picture.line({{at.x - 2.5, at.y - 2.5}, {at.x + 2.5, at.y - 2.5}, {at.x + 2.5, at.y + 2.5}, {at.x - 2.5, at.y + 2.5}, {at.x - 2.5, at.y - 2.5}},
                          "PIPE", 0.5);
             picture.line({{at.x - 2.5, at.y - 2.5}, {at.x + 2.5, at.y + 2.5}}, "PIPE", 0.5);
             picture.line({{at.x - 2.5, at.y + 2.5}, {at.x + 2.5, at.y - 2.5}}, "PIPE", 0.5);
-            continue;
-        }
-        if (supportType == "guide") {
+        } else if (supportType == "guide") {
             const Vec3 axis = sub(piece.placement.apply({0, 1, 0}), piece.placement.apply({0, 0, 0}));
             const Point2 along = unit2(iso(axis)), across{-along.y, along.x};
             for (const double side : {-1.8, 1.8}) {
                 picture.line({plus(plus(at, across, side), along, -2.5), plus(plus(at, across, side), along, 2.5)}, "PIPE", 0.5);
             }
-            continue;
+        } else {
+            const double sign = supportType == "clamp" ? 1.0 : -1.0;
+            const Point2 foot{at.x, at.y + sign * 3.5};
+            picture.line({at, foot}, "PIPE", 0.35);
+            picture.line({{foot.x - 2.0, foot.y}, {foot.x + 2.0, foot.y}}, "PIPE", 0.5);
+            tagAt = {at.x + 3.0, at.y - 5.0};
         }
-        const double sign = piece.choice.count("type") && piece.choice.at("type") == "clamp" ? 1.0 : -1.0;
-        const Point2 foot{at.x, at.y + sign * 3.5};
-        picture.line({at, foot}, "PIPE", 0.35);
-        picture.line({{foot.x - 2.0, foot.y}, {foot.x + 2.0, foot.y}}, "PIPE", 0.5);
+        // The tag: its mark in a flag, its elevation, a spring's size.
+        const auto tag = tagOf.find(index);
+        if (tag == tagOf.end()) continue;
+        const SupportLoad& l = *tag->second;
+        const double w = 2.2 * 0.75 * static_cast<double>(l.mark.size()) + 2.0;
+        picture.line({{tagAt.x, tagAt.y - 1.8}, {tagAt.x + w, tagAt.y - 1.8}, {tagAt.x + w + 1.5, tagAt.y}, {tagAt.x + w, tagAt.y + 1.8},
+                      {tagAt.x, tagAt.y + 1.8}, {tagAt.x, tagAt.y - 1.8}},
+                     "TEXT", 0.18);
+        picture.text({tagAt.x + 1.0, tagAt.y}, l.mark, 2.2, 0.0, 0, 1, "TEXT");
+        std::string under = "EL " + elevationText(l.point[1]);
+        if (l.spring.ok) under += l.spring.type == "variable" ? " VS " + l.spring.size + l.spring.series : " CH " + l.spring.size;
+        picture.text({tagAt.x, tagAt.y - 3.4}, under, 1.8, 0.0, 0, 1, "TEXT");
     }
 
     // The spool over the route: each of its pieces thick along its centre line, a bend through
@@ -605,12 +661,85 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
 
 }
 
+// The support list: each support and held end with its place, load and movement, and its spring's
+// data (the spring hanger schedule), as many sheets as it takes.
+void addSupportSheets(Drawing& drawing, const PipeRoute& route, const RoutePlan& plan, const std::string& title) {
+    const bool any = std::any_of(plan.pieces.begin(), plan.pieces.end(),
+                                 [](const RoutePiece& p) { return p.kind == PipingKind::Support || p.kind == PipingKind::Spring; });
+    if (!any) return;
+    const std::vector<SupportLoad> loads = routeSupportLoads(route, plan);
+    Sheet blank;
+    blank.format = SheetFormat::A3;
+    blank.landscape = true;
+    blank.titleBlock = drawing.sheets.front().titleBlock;
+    constexpr std::size_t kRows = 26;
+    const auto kn = [](double n) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof buffer, "%.2f", n / 1000.0);
+        return std::string(buffer);
+    };
+    const auto mm1 = [](double v) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof buffer, "%+.1f", v);
+        return std::string(buffer);
+    };
+    for (std::size_t first = 0; first < loads.size(); first += kRows) {
+        Sheet sheet = blank;
+        sheet.name = "Supports" + (loads.size() > kRows ? " " + std::to_string(first / kRows + 1) : std::string());
+        sheet.titleBlock.fields["title"] = title + " - support list";
+        DrawingTable table;
+        table.id = 1;
+        table.widths = {14.0, 64.0, 22.0, 22.0, 22.0, 18.0, 18.0, 52.0, 17.0, 17.0, 14.0, 14.0, 91.0};
+        table.cells.push_back({"Mark", "Type", "X", "EL", "Z", "Load kN", "Move mm", "Spring", "Hot kN", "Cold kN", "Var %", "Rod", "Notes"});
+        for (std::size_t i = first; i < std::min(loads.size(), first + kRows); ++i) {
+            const SupportLoad& l = loads[i];
+            std::string springText, hot, cold, var, note;
+            if (l.spring.ok && l.spring.type == "variable") {
+                springText = "Variable size " + l.spring.size + " " + l.spring.series + (l.count > 1 ? " (2x)" : "");
+                hot = kn(l.spring.hot);
+                cold = kn(l.spring.cold);
+                char buffer[32];
+                std::snprintf(buffer, sizeof buffer, "%.1f", l.spring.variability * 100.0);
+                var = buffer;
+                std::snprintf(buffer, sizeof buffer, "%.1f", l.spring.rate);
+                note = std::string("rate ") + buffer + " N/mm; " + (l.mount == "hanger" ? "hung from above" : l.mount == "base" ? "on the steel below" : "two under the riser clamp");
+            } else if (l.spring.ok) {
+                springText = "Constant size " + l.spring.size + ", travel " + lengthText(l.spring.travel) + (l.count > 1 ? " (2x)" : "");
+                hot = cold = kn(l.spring.hot);
+                var = "0";
+                note = l.mount == "hanger" ? "hung from above" : l.mount == "base" ? "on the steel below" : "two under the riser clamp";
+            } else if (l.what == "nozzle" || l.what == "flanged end") {
+                note = "carried by the equipment";
+            }
+            if (!l.ok) note = l.text;
+            const std::string type = l.what == "variable spring"   ? std::string(l.mount == "hanger" ? "Variable spring hanger" : "Variable spring support")
+                                     : l.what == "constant hanger" ? std::string(l.mount == "hanger" ? "Constant hanger" : "Constant support")
+                                     : l.what == "nozzle"          ? std::string("Equipment nozzle")
+                                     : l.what == "flanged end"     ? std::string("Flanged end")
+                                                                   : std::string(supportTypeName(l.what));
+            table.cells.push_back({l.mark == "start" ? "Start" : l.mark == "end" ? "End" : l.mark, type, lengthText(std::round(l.point[0])), elevationText(l.point[1]), lengthText(std::round(l.point[2])), kn(l.load),
+                                   mm1(l.movement), springText, hot, cold, var, l.rod, note});
+        }
+        table.at = {20.0, sheet.size()[1] - 20.0 - table.rowHeight * static_cast<double>(table.cells.size())};
+        DrawingTable notes;
+        notes.id = 2;
+        notes.widths = {365.0};
+        notes.cells = {{"Notes"},
+                       {"Load: hot (operating) weight carried, in kN. Move: vertical, warming up, + up. A variable spring is set to its cold load;"},
+                       {"springs come locked (travel stops) at it: take the stops out after the pressure test, before start-up."}};
+        notes.at = {20.0, table.at.y - 6.0 - notes.rowHeight * 3.0};
+        sheet.tables = {table, notes};
+        drawing.sheets.push_back(sheet);
+    }
+}
+
 }  // namespace
 
 Document routeIsometric(const PipeRoute& route, const std::string& title) {
     const RoutePlan plan = planRoute(route);
     Drawing drawing;
     drawIsometric(drawing, drawing.sheets.front(), route, plan, title, nullptr);
+    addSupportSheets(drawing, route, plan, title);
     Document document(DocumentType::Drawing, title);
     document.setDrawing(std::move(drawing));
     return document;
@@ -679,6 +808,7 @@ Document routeSpoolDrawing(const PipeRoute& route, const std::string& title) {
         }
         drawing.sheets.push_back(sheet);
     }
+    addSupportSheets(drawing, route, plan, title);
     // A sheet for each spool.
     for (const RouteSpool& spool : routeSpools(route, plan)) {
         Sheet sheet = blank;
