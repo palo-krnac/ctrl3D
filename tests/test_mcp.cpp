@@ -4095,3 +4095,31 @@ TEST_CASE("a run between two nozzles finds its own way over a wall") {
     CHECK(kept["points"].size() == points.size());
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("the P&ID's additions are kept in the assembly and undone") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_pid_edits";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const json runs = json::array({{{"points", {{0, 0, 0}, {5000, 0, 0}}}, {"start", "flange"}, {"end", "flange"}}});
+    call(server, "pipe_route", {{"name", "L-101"}, {"runs", runs}, {"folder", folder.string()}});
+    const json edits = {{"instruments", {{{"tag", "FT-101"}, {"route", "L-101"}, {"at", 0.3}},
+                                         {{"tag", "FIC-101"}, {"route", "L-101"}, {"at", 0.5}, {"location", "dcs"}, {"online", false}}}},
+                        {"control_valves", {{{"tag", "FV-101"}, {"route", "L-101"}, {"at", 0.7}}}},
+                        {"signals", {{{"from", "FT-101"}, {"to", "FIC-101"}}, {{"from", "FIC-101"}, {"to", "FV-101"}, {"kind", "pneumatic"}}}}};
+    const json made = call(server, "route_pid", {{"path", (folder / "pid.ctrl3ddrw").string()}, {"edits", edits}});
+    CHECK(made["edits"]["instruments"].size() == 2);
+    const json kept = call(server, "pid_edits", {});
+    CHECK(kept["instruments"][1]["function"] == "Flow indicating controller");
+    CHECK(kept["control_valves"][0]["fail"] == "FC");
+    CHECK(kept["signals"].size() == 2);
+    // Made again without edits, they are still there; undone, gone.
+    CHECK(call(server, "route_pid", {{"path", (folder / "pid.ctrl3ddrw").string()}})["edits"]["signals"].size() == 2);
+    call(server, "undo", {});
+    CHECK(call(server, "pid_edits", {})["instruments"].empty());
+    const json wrong = rpc(server, "tools/call", {{"name", "route_pid"}, {"arguments", {{"path", (folder / "x.ctrl3ddrw").string()},
+                                                                                        {"edits", {{"control_valves", {{{"tag", "FV-1"}, {"route", "L-9"}}}}}}}}});
+    CHECK(wrong.dump().find("no route 'L-9'") != std::string::npos);
+    std::filesystem::remove_all(folder);
+}
