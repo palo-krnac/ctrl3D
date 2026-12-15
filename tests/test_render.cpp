@@ -154,3 +154,35 @@ TEST_CASE("Smoothing takes the grain out of a few passes and keeps the edges", "
     CHECK_FALSE(few.renderPass());
     CHECK(few.passes() == 4);
 }
+
+TEST_CASE("A see-through part lets the light and the eye through", "[render]") {
+    const auto kernel = geom::createKernel();
+    geom::Mesh mesh = kernel->tessellate(kernel->makeBox(100.0, 60.0, 40.0));
+    if (mesh.triangleFace.empty()) return;  // no faces to colour
+    std::size_t faces = 0;
+    for (const auto f : mesh.triangleFace) faces = std::max<std::size_t>(faces, f + 1);
+    view::RenderOptions options;
+    options.width = 64;
+    options.height = 48;
+    options.threads = 2;
+    const view::Camera camera = view::isometricCamera(mesh, 64, 48);
+    const auto render = [&](std::uint32_t colour) {
+        geom::Mesh painted = mesh;
+        painted.faceColor.assign(faces, colour);
+        view::PathTracer tracer(painted, {}, camera, options);
+        for (int i = 0; i < 32; ++i) tracer.renderPass();
+        return tracer.image();
+    };
+    const auto solid = render(0xFFD02020u);  // red, opaque
+    const auto clear = render(0x33D02020u);  // red, 20 % opaque
+    // Through the box the backdrop and the floor show: the middle is less red than the solid's...
+    const std::uint32_t a = solid[24 * 64 + 32], b = clear[24 * 64 + 32];
+    CHECK(red(a) - green(a) > red(b) - green(b) + 20);
+    // ...and the picture lighter overall, its shadow too.
+    long sumA = 0, sumB = 0;
+    for (std::size_t i = 0; i < solid.size(); ++i) {
+        sumA += green(solid[i]);
+        sumB += green(clear[i]);
+    }
+    CHECK(sumB > sumA);
+}
