@@ -4123,3 +4123,29 @@ TEST_CASE("the P&ID's additions are kept in the assembly and undone") {
     CHECK(wrong.dump().find("no route 'L-9'") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("route_check gives the support loads and the basic stress check") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_stress";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const json runs = json::array({{{"points", {{0, 0, 0}, {0, 8000, 0}, {10000, 8000, 0}}}, {"start", "flange"}, {"end", "flange"}}});
+    call(server, "pipe_route", {{"name", "S-1"}, {"runs", runs}, {"folder", folder.string()},
+                                {"spec", {{"size", "DN150"}, {"supports", "clamp"}, {"temperature", "200"}}}});
+    const json check = call(server, "route_check", {{"name", "S-1"}});
+    REQUIRE_FALSE(check["supports"].empty());
+    CHECK(check["supports"][0]["mark"] == "start");
+    bool spring = false;
+    for (const auto& s : check["supports"]) spring = spring || s.contains("spring");
+    CHECK(spring);  // near the top of the 8 m riser over the fixed start it rises over 5 mm
+    REQUIRE_FALSE(check["stress"].empty());
+    bool sustained = false, expansion = false;
+    for (const auto& s : check["stress"]) {
+        sustained = sustained || s["kind"] == "sustained";
+        expansion = expansion || s["kind"] == "expansion";
+        CHECK(s["allowed"].get<double>() > 0.0);
+    }
+    CHECK(sustained);
+    CHECK(expansion);
+    std::filesystem::remove_all(folder);
+}

@@ -618,4 +618,146 @@ void laySprings(const PipeRoute& route, RoutePlan& plan) {
     }
 }
 
+
+// --- The basic stress check -----------------------------------------------------------------
+
+namespace {
+
+std::string mpa(double v) { return fixed(v, 0) + " MPa"; }
+
+}  // namespace
+
+std::vector<StressCheck> routeStressChecks(const PipeRoute& route, const RoutePlan& plan) {
+    std::vector<StressCheck> out;
+    const auto spec = specOf(route);
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const std::string system = get("system");
+    if (!system.empty() && system != "butt-weld") return out;  // steel lines: plastics and copper go by their makers' rules
+    const bool asme = get("designCode") == "asme-b31.3";
+    const std::string code = asme ? "asme-b31.3" : "en13480";
+    const std::string material = get("standard") == "en10253-4" || get("standard") == "mss-sp43" ? "stainless" : "steel";
+    const bool hot = !get("temperature").empty() && get("temperature") != "none";
+    const double temperature = hot ? std::atof(get("temperature").c_str()) : 20.0;
+    const double fh = pipeAllowableStress(material, code, temperature), fc = pipeAllowableStress(material, code, 20.0);
+    if (!(fh > 0.0)) return out;
+    const double pressure = get("designPressure").empty() || get("designPressure") == "none" ? 0.0 : std::atof(get("designPressure").c_str()) / 10.0;  // MPa
+    const double corrosion = get("corrosion").empty() ? 0.0 : std::atof(get("corrosion").c_str());
+    const double e = material == "stainless" ? 195000.0 : 203000.0;  // MPa, cold
+    const double bendRadius = get("bends") == "bent5d" ? 5.0 : get("bends") == "bent3d" ? 3.0 : 1.5;
+    std::vector<RunModel> runs = modelOf(route, plan, spec, temperature - 10.0);
+    shareLoads(runs);
+    // The marks the support list gives (H1, H2...), by piece.
+    std::map<std::size_t, std::string> marks;
+    for (const SupportLoad& l : routeSupportLoads(route, plan)) {
+        if (l.piece != static_cast<std::size_t>(-1)) marks[l.piece] = l.mark;
+    }
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        const RunModel& m = runs[r];
+        if (!(m.outside > 0.0) || !(m.wall > 0.0)) continue;
+        const double en = std::max(0.1, m.wall * 0.875 - corrosion);
+        const double di = m.outside - 2.0 * en;
+        const double z = kPi * (std::pow(m.outside, 4) - std::pow(di, 4)) / (32.0 * m.outside);
+        const double rm = (m.outside - en) / 2.0;
+        const double h = en * bendRadius * m.outside / (rm * rm);
+        const double elbowSif = std::max(1.0, 0.9 / std::pow(h, 2.0 / 3.0));
+        const double pressureStress = pressure * m.outside / (4.0 * en);
+        const std::string label = route.runs.size() > 1 ? "run " + std::to_string(r + 1) + ": " : std::string();
+        // The corners (elbows) along the run.
+        std::vector<double> corners;
+        for (std::size_t i = 1; i + 1 < m.line.points.size(); ++i) corners.push_back(m.line.at[i]);
+        const auto elbowIn = [&](double a, double b) {
+            return std::any_of(corners.begin(), corners.end(), [&](double c) { return c > a - 1.0 && c < b + 1.0; });
+        };
+        const auto nameOf = [&](const Carrier& c) {
+            if (c.piece != static_cast<std::size_t>(-1)) {
+                const auto mark = marks.find(c.piece);
+                if (mark != marks.end()) return mark->second;
+            }
+            return c.kind == "tee" ? std::string("tee") : c.kind == "start" ? std::string("start") : std::string("end");
+        };
+        // Sustained: each span's weight moment.
+        const auto& c = m.carriers;
+        double worst = 0.0;
+        std::vector<StressCheck> spans;
+        const auto sustained = [&](double moment, double sif, const std::string& where) {
+            StressCheck s;
+            s.run = static_cast<int>(r);
+            s.kind = "sustained";
+            s.where = where;
+            s.sif = sif;
+            s.stress = pressureStress + (asme ? sif : std::max(1.0, 0.75 * sif)) * moment / z;
+            s.allowed = fh;
+            s.ok = s.stress <= s.allowed;
+            s.text = label + "sustained, " + where + ": " + mpa(s.stress) + " (pressure " + mpa(pressureStress) + ", weight " +
+                     mpa(s.stress - pressureStress) + (sif > 1.0 ? ", elbow i " + fixed(sif, 2) : std::string()) + ") of " + mpa(s.allowed) +
+                     (s.ok ? "" : " - too much: support it closer or heavier wall");
+            worst = std::max(worst, s.stress);
+            spans.push_back(s);
+        };
+        if (c.empty()) {
+            // Nothing holds it: as a cantilever from its start.
+            const double l = m.line.length();
+            double moment = m.perMm * l * l / 2.0;
+            for (const auto& [s, w] : m.points) moment += w * s;
+            sustained(moment, elbowIn(0.0, l) ? elbowSif : 1.0, "no support");
+        } else {
+            for (std::size_t i = 0; i + 1 < c.size(); ++i) {
+                const double a = c[i].s, b = c[i + 1].s, l = b - a;
+                if (l < 1.0) continue;
+                const bool end = i == 0 || i + 2 == c.size();
+                double moment = m.perMm * l * l / (end ? 8.0 : 10.0);
+                for (const auto& [s, w] : m.points) {
+                    if (s > a && s < b) moment += w * (s - a) * (b - s) / l;
+                }
+                sustained(moment, elbowIn(a, b) ? elbowSif : 1.0, "span " + nameOf(c[i]) + " - " + nameOf(c[i + 1]));
+            }
+            // The overhangs past the outer carriers.
+            for (const bool first : {true, false}) {
+                const double a = first ? c.front().s : m.line.length() - c.back().s;
+                if (a < 1.0) continue;
+                double moment = m.perMm * a * a / 2.0;
+                for (const auto& [s, w] : m.points) {
+                    const double arm = first ? c.front().s - s : s - c.back().s;
+                    if (arm > 0.0) moment += w * arm;
+                }
+                sustained(moment, elbowIn(first ? 0.0 : c.back().s, first ? c.front().s : m.line.length()) ? elbowSif : 1.0,
+                          std::string("overhang past ") + nameOf(first ? c.front() : c.back()));
+            }
+        }
+        // The worst span of each run, and every span that fails.
+        const auto most = std::max_element(spans.begin(), spans.end(), [](const auto& x, const auto& y) { return x.stress < y.stress; });
+        for (std::size_t i = 0; i < spans.size(); ++i) {
+            if (!spans[i].ok || static_cast<long>(i) == most - spans.begin()) out.push_back(spans[i]);
+        }
+        // Expansion.
+        if (!hot) continue;
+        const double fa = 1.25 * fc + 0.25 * fh + std::max(0.0, fh - worst);
+        for (const ExpansionCheck& x : routeExpansion(route).checks) {
+            if (x.run != static_cast<int>(r)) continue;
+            StressCheck s;
+            s.run = static_cast<int>(r);
+            s.kind = "expansion";
+            s.allowed = fa;
+            if (x.what == "leg" && x.side > 0.0) {
+                s.where = "leg " + std::to_string(x.from) + " - " + std::to_string(x.to);
+                s.sif = elbowSif;
+                s.stress = elbowSif * 3.0 * e * m.outside * x.growth / (x.side * x.side);
+            } else if (x.what == "straight" && x.growth >= 0.5) {
+                s.where = "straight " + std::to_string(x.from) + " - " + std::to_string(x.to);
+                s.stress = e * x.growth / std::max(1.0, x.length);  // held at both ends: E alpha dT
+            } else {
+                continue;
+            }
+            s.ok = s.stress <= s.allowed;
+            s.text = label + "expansion, " + s.where + ": " + mpa(s.stress) + (s.sif > 1.0 ? " (elbow i " + fixed(s.sif, 2) + ")" : std::string()) +
+                     " of " + mpa(s.allowed) + (s.ok ? "" : " - too much: a longer side leg, a U-loop or an expansion joint");
+            out.push_back(s);
+        }
+    }
+    return out;
+}
+
 }  // namespace ctrl3d::core::piping

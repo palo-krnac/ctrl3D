@@ -213,6 +213,7 @@ RouteExpansion routeExpansion(const PipeRoute& route) {
                 if (m > 0) side = std::max(side, lengths[m - 1]);
                 if (m + 1 < ids.size()) side = std::max(side, lengths[m + 1]);
                 check.ok = side >= check.needed;
+                check.side = side;
                 check.text = label + "leg " + std::to_string(check.from) + "-" + std::to_string(check.to) + " grows " + tenth(check.growth) +
                              " mm; it needs a side leg of " + mm(check.needed) + " mm" +
                              (check.ok ? " and has " + mm(side) : ", has only " + mm(side) + ": lengthen it, add a U-loop (legs " + mm(check.needed / 2.0) +
