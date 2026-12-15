@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Fotorealistický render kreslí priesvitné diely priesvitne (izolácia, kryty) – lúč nimi prejde tak často, ako veľmi sú priesvitné.
+- Potrubia: dialóg trasy má triedu potrubia v posúvateľnej časti, takže karty Kusovník / Kontrola majú vždy miesto; most pod trasami sa riadi výškou, v ktorej leží väčšina potrubí; plastové, medené a závitové potrubia na moste dostanú U-strmene alebo podpery na nosníkoch.
 - Potrubia: P&ID kreslí zariadenia, pri ktorých sa potrubie končí (čerpadlo, nádrž, výmenník, kompresor, filter podľa mena komponentu), MCP `route_pid` ich vracia v `equipment`; potrubný most má krížové stužidlá v každom podlaží, nielen pod najnižšou úrovňou.
 - Potrubia: podpery trás na priečnikoch potrubného mosta – klzná podpera na každom križovanom nosníku s výškou podľa medzery (výška podpery je nový voliteľný parameter), trasy sa pri položení / odstránení mosta preložia, pole mosta pod trasami podľa najkratšieho rozponu rúr, kontrola príliš vzdialených nosníkov.
 - Potrubia: potrubné mosty – portálové rámy z HEA / HEB / IPE s jednou až tromi úrovňami priečnikov, pozdĺžnymi nosníkmi, krížovými stužidlami v krajných poliach a pätnými doskami; pozdĺž čiary alebo automaticky pod trasy (dĺžka, šírka a výška podľa rúr). Tlačidlo Potrubný most na karte Zostava, MCP `rack_fields`, `pipe_rack`, `pipe_racks`, `remove_rack`; diel „Prút potrubného mosta“ v knižnici.

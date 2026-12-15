@@ -40,6 +40,7 @@ struct Triangle {
     V ng;          // unit, as the triangle is wound
     V n0, n1, n2;  // at the corners, for a smooth look on round faces
     V colour;      // linear
+    float opacity = 1.0f;  // less lets rays through (insulation, covers)
 };
 
 // What meeting a ray needs of a triangle, packed close together: the
@@ -96,6 +97,7 @@ struct Hit {
     V normal;     // for shading, towards the ray's side
     V geometric;  // of the surface itself, towards the ray's side
     Shade shade;
+    float opacity = 1.0f;
     bool found = false;
 };
 
@@ -441,6 +443,7 @@ struct PathTracer::Impl {
             hit.geometric = geometric;
             hit.shade = body;
             hit.shade.colour = triangle->colour;
+            hit.opacity = triangle->opacity;
         }
         if (options.floor) {
             const float falling = dot(direction, up);
@@ -452,6 +455,7 @@ struct PathTracer::Impl {
                     hit.normal = up;
                     hit.geometric = up;
                     hit.shade = floorShade;
+                    hit.opacity = 1.0f;
                 }
             }
         }
@@ -578,6 +582,11 @@ struct PathTracer::Impl {
             const V at = origin + direction * hit.distance;
             const V out = direction * -1.0f;
             const V lifted = at + hit.geometric * (size * 2e-4f);
+            // A see-through surface lets the ray on as often as it lets light through.
+            if (hit.opacity < 1.0f && random.real() > hit.opacity) {
+                origin = at - hit.geometric * (size * 2e-4f);
+                continue;
+            }
 
             // Straight to a lamp.
             if (!lamps.empty()) {
@@ -807,6 +816,8 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
                 t.colour = {toLinear(static_cast<float>((colour >> 16) & 0xFF) / 255.0f),
                             toLinear(static_cast<float>((colour >> 8) & 0xFF) / 255.0f),
                             toLinear(static_cast<float>(colour & 0xFF) / 255.0f)};
+                const std::uint32_t alpha = colour >> 24;
+                if (alpha != 0 && alpha < 0xFF) t.opacity = static_cast<float>(alpha) / 255.0f;
             }
         }
         d.triangles.push_back(t);
