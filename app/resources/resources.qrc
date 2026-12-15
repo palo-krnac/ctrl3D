@@ -183,6 +183,7 @@
     <file alias="piping_instrument.png">toolbox/piping_instrument.png</file>
     <file alias="piping_rack_member.png">toolbox/piping_rack_member.png</file>
     <file alias="piping_equipment.png">toolbox/piping_equipment.png</file>
+    <file alias="piping_spring.png">toolbox/piping_spring.png</file>
     <file alias="piping_cap.png">toolbox/piping_cap.png</file>
     <file alias="piping_reducer.png">toolbox/piping_reducer.png</file>
     <file alias="piping_tee.png">toolbox/piping_tee.png</file>

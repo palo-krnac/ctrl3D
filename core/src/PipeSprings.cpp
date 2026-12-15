@@ -1,0 +1,621 @@
+// Spring supports: the loads on a route's supports, the movement warming up, and the variable
+// spring or constant hanger each moving support needs (MSS SP-58 / EN 13480-3 practice).
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <optional>
+
+#include "ctrl3d/core/Piping.h"
+
+namespace ctrl3d::core::piping {
+
+namespace {
+
+using Vec3 = std::array<double, 3>;
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kG = 9.81;
+
+Vec3 sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+Vec3 add(const Vec3& a, const Vec3& b, double k = 1.0) { return {a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]}; }
+double dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+double norm(const Vec3& a) { return std::sqrt(dot(a, a)); }
+Vec3 unit(const Vec3& a) {
+    const double n = norm(a);
+    return n > 1e-12 ? Vec3{a[0] / n, a[1] / n, a[2] / n} : Vec3{0, 0, 0};
+}
+Vec3 cross(const Vec3& a, const Vec3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+Transform placedAt(const Vec3& origin, const Vec3& x, const Vec3& y) {
+    const Vec3 z = cross(x, y);
+    Transform t;
+    t.m = {x[0], y[0], z[0], origin[0], x[1], y[1], z[1], origin[1], x[2], y[2], z[2], origin[2]};
+    return t;
+}
+std::string fixed(double v, int digits) {
+    char buffer[48];
+    std::snprintf(buffer, sizeof buffer, "%.*f", digits, v);
+    return buffer;
+}
+// Three significant figures.
+double round3(double v) {
+    if (!(v > 0.0)) return v;
+    const double scale = std::pow(10.0, std::floor(std::log10(v)) - 2.0);
+    return std::round(v / scale) * scale;
+}
+std::string kN(double n) { return fixed(n / 1000.0, n < 10000.0 ? 2 : 1) + " kN"; }
+
+// A run's centre line, its points' distances from its start.
+struct Line {
+    std::vector<Vec3> points;
+    std::vector<double> at;
+    double length() const { return at.empty() ? 0.0 : at.back(); }
+    Vec3 pointAt(double s) const {
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            if (s <= at[i + 1] + 1e-9) return add(points[i], unit(sub(points[i + 1], points[i])), s - at[i]);
+        }
+        return points.back();
+    }
+    // The nearest place on it: its distance along, and how far off.
+    double project(const Vec3& p, double* off = nullptr) const {
+        double best = 0.0, miss = 1e300;
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            const Vec3 d = sub(points[i + 1], points[i]);
+            const double l = norm(d);
+            if (l < 1e-9) continue;
+            const double t = std::clamp(dot(sub(p, points[i]), d) / (l * l), 0.0, 1.0);
+            const double m = norm(sub(p, add(points[i], d, t)));
+            if (m < miss) {
+                miss = m;
+                best = at[i] + t * l;
+            }
+        }
+        if (off != nullptr) *off = miss;
+        return best;
+    }
+};
+
+double contentsDensity(const std::string& medium) {
+    if (medium == "steam") return 10.0;
+    if (medium == "compressed air" || medium == "gas") return 10.0;
+    if (medium == "condensate") return 950.0;
+    if (medium == "heating water") return 960.0;
+    if (medium == "oil") return 870.0;
+    return 1000.0;
+}
+
+double steelDensity(const std::map<std::string, std::string>& spec) {
+    const auto at = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const std::string system = at("system");
+    if (system == "pe-ef") return 960.0;
+    if (system == "pvc-sc") return 1400.0;
+    if (system == "press") return 8930.0;
+    return 7850.0;
+}
+
+// What a piece weighs, kg, beside the pipe it sits on (whose weight runs along the line).
+double pieceMass(const RoutePiece& piece, double density) {
+    const auto get = [&](const char* k) {
+        const auto it = piece.choice.find(k);
+        return it == piece.choice.end() ? std::string() : it->second;
+    };
+    if (piece.kind == PipingKind::Flange) {
+        const auto d = flangeDims(get("standard"), get("type"), get("rating"), get("size"), get("facing"));
+        if (!d) return 0.0;
+        const double bore = d->pipeOutside > 0.0 ? d->pipeOutside : d->outside * 0.4;
+        const double plate = kPi / 4.0 * (d->outside * d->outside - bore * bore) * d->thickness;
+        const double hub = d->hub > bore ? kPi / 4.0 * (d->hub * d->hub - bore * bore) * std::max(0.0, d->length - d->thickness) * 0.6 : 0.0;
+        return (plate + hub) * 1e-9 * density;
+    }
+    if (piece.kind == PipingKind::Valve) {
+        // Two flanges' worth and a body (its length, half again the pipe), a bonnet on the gate and globe.
+        PipingChoice flange = {{"standard", get("standard") == "en558" ? "en1092-1" : "asme-b16.5"},
+                               {"type", get("standard") == "en558" ? "11" : "wn"},
+                               {"rating", get("rating")},
+                               {"size", get("size")},
+                               {"facing", get("facing")}};
+        RoutePiece f;
+        f.kind = PipingKind::Flange;
+        f.choice = flange;
+        const double ends = 2.0 * pieceMass(f, 7850.0);
+        double length = 0.0, outside = 0.0;
+        for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) {
+            length = std::max(length, norm(port.point));
+            outside = std::max(outside, port.outside);
+        }
+        const double body = kPi / 4.0 * (std::pow(1.5 * outside, 2) - std::pow(0.8 * outside, 2)) * 2.0 * length * 0.5 * 1e-9 * 7300.0;
+        const std::string type = get("type");
+        const double bonnet = type == "gate" || type == "globe" ? 0.6 : type == "butterfly" ? -0.4 : 0.2;
+        return std::max(1.0, (ends + body) * (1.0 + bonnet));
+    }
+    if (piece.kind == PipingKind::Studs) {
+        // A joint's set: its studs and nuts, about 5 % of the flanges.
+        return 0.0;
+    }
+    if (piece.kind == PipingKind::Instrument) return 3.0;
+    if (piece.kind == PipingKind::ExpansionJoint) return 0.0;
+    return 0.0;
+}
+
+struct Carrier {
+    double s = 0.0;
+    std::size_t piece = static_cast<std::size_t>(-1);
+    std::string kind;  // "support", "start", "end", "tee"
+    double load = 0.0;
+};
+
+// A run's model: its line, its weight per mm, its point loads, its carriers.
+struct RunModel {
+    Line line;
+    double outside = 0.0, wall = 0.0, perMm = 0.0;  // N/mm
+    std::vector<std::pair<double, double>> points;  // (s, N)
+    std::vector<Carrier> carriers;
+    int parent = -1;
+    double parentAt = 0.0;  // where on its parent it starts
+    std::vector<std::pair<double, double>> fixedAt;  // (s, movement) of its fixed points
+};
+
+std::map<std::string, std::string> specOf(const PipeRoute& route) {
+    std::map<std::string, std::string> spec;
+    for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+    return spec;
+}
+
+double alphaOf(const std::map<std::string, std::string>& spec) {
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const std::string system = get("system");
+    if (system == "pe-ef") return 200e-6;
+    if (system == "pvc-sc") return 80e-6;
+    if (system == "press") return 17e-6;
+    if (get("standard") == "en10253-4" || get("standard") == "mss-sp43") return 16.5e-6;
+    return 12e-6;
+}
+
+bool carries(const RoutePiece& piece) {
+    if (piece.kind == PipingKind::Spring) return true;
+    if (piece.kind != PipingKind::Support) return false;
+    const auto type = piece.choice.find("type");
+    return type == piece.choice.end() || type->second != "guide";  // a guide only steers
+}
+
+std::vector<RunModel> modelOf(const PipeRoute& route, const RoutePlan& plan, const std::map<std::string, std::string>& spec, double dT) {
+    std::vector<RunModel> runs(route.runs.size());
+    const double density = steelDensity(spec);
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const double alpha = alphaOf(spec);
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        RunModel& m = runs[r];
+        for (const auto& p : route.runs[r].points) {
+            if (m.line.points.empty() || norm(sub(p, m.line.points.back())) > 1.0) m.line.points.push_back(p);
+        }
+        double total = 0.0;
+        for (std::size_t i = 0; i < m.line.points.size(); ++i) {
+            if (i > 0) total += norm(sub(m.line.points[i], m.line.points[i - 1]));
+            m.line.at.push_back(total);
+        }
+        for (const RoutePiece& piece : plan.pieces) {
+            if (piece.run != static_cast<int>(r) || (piece.kind != PipingKind::Pipe && piece.kind != PipingKind::BentPipe)) continue;
+            for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) {
+                m.outside = port.outside;
+                m.wall = port.wall;
+            }
+            break;
+        }
+        if (!(m.outside > 0.0)) continue;
+        // The weight per metre: the pipe, its contents, its insulation and cladding.
+        const double inside = m.outside - 2.0 * m.wall;
+        double kg = pipeMassPerMetre(m.outside, m.wall, density);
+        kg += kPi / 4.0 * inside * inside * 1e-6 * contentsDensity(get("medium"));
+        const std::string insulation = get("insulation");
+        if (!insulation.empty() && insulation != "none") {
+            const double t = get("insulationThickness") == "auto" || get("insulationThickness").empty()
+                                 ? insulationThickness(get("service"), m.outside, m.wall)
+                                 : std::atof(get("insulationThickness").c_str());
+            const double rho = insulation == "mineral-wool" ? 110.0 : insulation == "elastomer" ? 65.0 : 50.0;
+            const double outer = m.outside + 2.0 * t;
+            kg += kPi / 4.0 * (outer * outer - m.outside * m.outside) * 1e-6 * rho;
+            const std::string cladding = get("cladding");
+            if (cladding == "aluminium") kg += kPi * outer * 1e-3 * 0.8e-3 * 2700.0;
+            else if (cladding == "galvanized") kg += kPi * outer * 1e-3 * 0.75e-3 * 7850.0;
+            else if (cladding == "stainless") kg += kPi * outer * 1e-3 * 0.6e-3 * 7900.0;
+        }
+        m.perMm = kg * kG / 1000.0;
+        // The pieces sitting on it.
+        for (const RoutePiece& piece : plan.pieces) {
+            if (piece.run != static_cast<int>(r)) continue;
+            const double mass = pieceMass(piece, density);
+            if (mass > 0.0) {
+                Vec3 centre = piece.placement.apply({0, 0, 0});
+                if (piece.kind == PipingKind::Valve) {
+                    double reach = 0.0;
+                    for (const PipingPort& port : pipingPorts(piece.kind, piece.choice)) reach = std::max(reach, port.point[1]);
+                    centre = piece.placement.apply({0, reach / 2.0, 0});
+                }
+                m.points.push_back({m.line.project(centre), mass * kG});
+            }
+            if (carries(piece)) {
+                double off = 0.0;
+                const double s = m.line.project(piece.placement.apply({0, 0, 0}), &off);
+                if (off < m.outside + 50.0) m.carriers.push_back({s, static_cast<std::size_t>(&piece - plan.pieces.data()), "support", 0.0});
+            }
+        }
+        const PipeRun& run = route.runs[r];
+        const auto held = [](const std::string& end) { return end == "nozzle" || end == "flange"; };
+        // Its start on an earlier run (a branch on its tee, or going on from its open end).
+        if (r > 0 && !m.line.points.empty()) {
+            for (std::size_t j = 0; j < r && m.parent < 0; ++j) {
+                if (runs[j].line.points.size() < 2) continue;
+                double off = 0.0;
+                const double s = runs[j].line.project(m.line.points.front(), &off);
+                if (off < 1.0) {
+                    m.parent = static_cast<int>(j);
+                    m.parentAt = s;
+                }
+            }
+        }
+        if (m.parent >= 0) m.carriers.push_back({0.0, static_cast<std::size_t>(-1), "tee", 0.0});
+        else if (held(run.start)) m.carriers.push_back({0.0, static_cast<std::size_t>(-1), "start", 0.0});
+        if (held(run.finish)) m.carriers.push_back({m.line.length(), static_cast<std::size_t>(-1), "end", 0.0});
+        std::sort(m.carriers.begin(), m.carriers.end(), [](const Carrier& a, const Carrier& b) { return a.s < b.s; });
+        // Its fixed points: the ends held by equipment, the anchors.
+        if (held(run.start) && m.parent < 0) m.fixedAt.push_back({0.0, 0.0});
+        if (held(run.finish)) m.fixedAt.push_back({m.line.length(), 0.0});
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            if (run.fixingAt(k) == "anchor") m.fixedAt.push_back({m.line.project(run.points[k]), 0.0});
+        }
+        (void)alpha;
+        (void)dT;
+    }
+    return runs;
+}
+
+// The vertical movement at a place along a run: free growth from its fixed points (alpha dT times
+// the height over them), weighed by the way to each on either side.
+double movementAt(const std::vector<RunModel>& runs, std::size_t r, double s, double alphaDt, std::map<std::size_t, double>& startMove) {
+    const RunModel& m = runs[r];
+    const Vec3 p = m.line.pointAt(s);
+    std::vector<std::pair<double, double>> fixedAt = m.fixedAt;  // (s, movement)
+    if (m.parent >= 0) {
+        // A branch moves with its tee.
+        const auto known = startMove.find(r);
+        const double at = known != startMove.end() ? known->second
+                                                   : movementAt(runs, static_cast<std::size_t>(m.parent), m.parentAt, alphaDt, startMove);
+        startMove[r] = at;
+        fixedAt.push_back({0.0, at});
+    }
+    if (fixedAt.empty()) fixedAt.push_back({0.0, 0.0});  // nothing holds it: from its start
+    const auto grow = [&](const std::pair<double, double>& f) {
+        return f.second + alphaDt * (p[1] - m.line.pointAt(f.first)[1]);
+    };
+    const std::pair<double, double>* before = nullptr;
+    const std::pair<double, double>* after = nullptr;
+    for (const auto& f : fixedAt) {
+        if (f.first <= s + 1e-9 && (before == nullptr || f.first > before->first)) before = &f;
+        if (f.first >= s - 1e-9 && (after == nullptr || f.first < after->first)) after = &f;
+    }
+    if (before != nullptr && after != nullptr && after->first - before->first > 1e-6) {
+        const double w = (after->first - s) / (after->first - before->first);
+        return w * grow(*before) + (1.0 - w) * grow(*after);
+    }
+    return grow(before != nullptr ? *before : *after);
+}
+
+// The loads: each run's weight shared out between its carriers as on simple spans, an overhang
+// to the carrier next to it; a branch's load at its tee goes onto its parent.
+void shareLoads(std::vector<RunModel>& runs) {
+    for (std::size_t back = runs.size(); back-- > 0;) {
+        RunModel& m = runs[back];
+        if (m.carriers.empty() || !(m.perMm > 0.0)) continue;
+        const double length = m.line.length();
+        auto& c = m.carriers;
+        // The distributed weight between each pair, and past the outer ones.
+        for (std::size_t i = 0; i + 1 < c.size(); ++i) {
+            const double half = m.perMm * (c[i + 1].s - c[i].s) / 2.0;
+            c[i].load += half;
+            c[i + 1].load += half;
+        }
+        c.front().load += m.perMm * c.front().s;
+        c.back().load += m.perMm * (length - c.back().s);
+        for (const auto& [s, w] : m.points) {
+            std::size_t i = 0;
+            while (i + 1 < c.size() && c[i + 1].s < s) ++i;
+            if (s <= c.front().s) c.front().load += w;
+            else if (s >= c.back().s) c.back().load += w;
+            else {
+                const double span = c[i + 1].s - c[i].s;
+                const double t = span > 1e-9 ? (s - c[i].s) / span : 0.5;
+                c[i].load += w * (1.0 - t);
+                c[i + 1].load += w * t;
+            }
+        }
+        // A branch's tee load: onto its parent.
+        if (m.parent >= 0) {
+            for (const Carrier& carrier : c) {
+                if (carrier.kind == "tee") runs[static_cast<std::size_t>(m.parent)].points.push_back({m.parentAt, carrier.load});
+            }
+        }
+    }
+}
+
+std::string supportType(const RoutePiece& piece) {
+    if (piece.kind == PipingKind::Spring) {
+        const auto t = piece.choice.find("type");
+        return t != piece.choice.end() && t->second == "constant" ? "constant hanger" : "variable spring";
+    }
+    const auto t = piece.choice.find("type");
+    return t == piece.choice.end() ? std::string("support") : t->second;
+}
+
+}  // namespace
+
+const std::vector<SpringSize>& variableSpringSizes() {
+    static const std::vector<SpringSize> sizes = [] {
+        // Size 7 works from 1745 N to 2990 N; each size 1.339 times the one before.
+        static const char* names[] = {"000", "00", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                                      "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22"};
+        std::vector<SpringSize> out;
+        for (int i = 0; i < 25; ++i) {
+            const double low = 1744.0 * std::pow(1.3393, i - 9);
+            out.push_back({names[i], round3(low), round3(low * 1.7143)});
+        }
+        return out;
+    }();
+    return sizes;
+}
+
+double springSeriesTravel(const std::string& series) {
+    return series == "S" ? 30.0 : series == "L" ? 120.0 : 60.0;
+}
+
+const std::vector<double>& constantHangerTravels() {
+    static const std::vector<double> travels = {50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500};
+    return travels;
+}
+
+double constantHangerCapacity(int size) {
+    return 30.0 * std::pow(1.5, size - 1);
+}
+
+std::pair<double, double> springCasing(const std::string& size, const std::string& series) {
+    const auto& sizes = variableSpringSizes();
+    int i = 9;
+    for (std::size_t k = 0; k < sizes.size(); ++k) {
+        if (sizes[k].size == size) i = static_cast<int>(k);
+    }
+    const double diameter = 76.0 + 14.0 * i;
+    return {diameter, std::round(2.4 * springSeriesTravel(series) + 0.5 * diameter + 90.0)};
+}
+
+std::string hangerRod(double load) {
+    static const std::vector<std::pair<const char*, double>> rods = {
+        {"M12", 84.3}, {"M16", 157.0}, {"M20", 245.0}, {"M24", 353.0}, {"M30", 561.0}, {"M36", 817.0},
+        {"M42", 1121.0}, {"M48", 1473.0}, {"M56", 2030.0}, {"M64", 2676.0}, {"M72", 3460.0}, {"M80", 4340.0}};
+    for (const auto& [name, area] : rods) {
+        if (0.9 * area * 62.0 >= load) return name;
+    }
+    return "M90";
+}
+
+SpringSelection selectSpring(double hot, double movement, double variability, const std::string& type) {
+    SpringSelection out;
+    out.hot = hot;
+    out.movement = movement;
+    const double move = std::fabs(movement);
+    if (type != "constant") {
+        const auto& sizes = variableSpringSizes();
+        std::optional<SpringSelection> best;
+        double bestScore = 1e300;
+        for (const std::string series : {"S", "M", "L"}) {
+            const double travel = springSeriesTravel(series);
+            if (move > travel) continue;
+            for (const SpringSize& size : sizes) {
+                if (hot < size.low || hot > size.high) continue;
+                const double rate = (size.high - size.low) / travel;
+                const double cold = hot + rate * movement;
+                const double var = rate * move / hot;
+                if (cold < size.low || cold > size.high || var > variability + 1e-9) continue;
+                // The shortest series; in it, the hot load nearest the middle of the range.
+                const double middle = std::fabs(hot - (size.low + size.high) / 2.0) / (size.high - size.low);
+                const double score = travel * 10.0 + middle;
+                if (score < bestScore) {
+                    bestScore = score;
+                    SpringSelection s;
+                    s.ok = true;
+                    s.type = "variable";
+                    s.size = size.size;
+                    s.series = series;
+                    s.rate = round3(rate);
+                    s.hot = hot;
+                    s.cold = cold;
+                    s.movement = movement;
+                    s.variability = var;
+                    s.travel = travel;
+                    best = s;
+                }
+            }
+        }
+        if (best) return *best;
+        if (type == "variable") {
+            out.text = "no variable spring carries " + kN(hot) + " through " + fixed(move, 1) + " mm within " +
+                       fixed(variability * 100.0, 0) + " % variability: a constant hanger";
+            return out;
+        }
+    }
+    // A constant hanger: its travel the movement and 20 % more, 25 mm at least.
+    const double need = std::max(move * 1.2, move + 25.0);
+    double travel = 0.0;
+    for (const double t : constantHangerTravels()) {
+        if (t >= need) {
+            travel = t;
+            break;
+        }
+    }
+    if (travel == 0.0) {
+        out.text = "a movement of " + fixed(move, 0) + " mm is more than a constant hanger travels (500 mm)";
+        return out;
+    }
+    const double moment = hot * travel / 1000.0;  // N m
+    for (int size = 1; size <= 40; ++size) {
+        if (constantHangerCapacity(size) >= moment) {
+            out.ok = true;
+            out.type = "constant";
+            out.size = std::to_string(size);
+            out.travel = travel;
+            out.cold = hot;
+            out.variability = 0.0;
+            return out;
+        }
+    }
+    out.text = "the load is more than a constant hanger carries";
+    return out;
+}
+
+std::vector<SupportLoad> routeSupportLoads(const PipeRoute& route, const RoutePlan& plan) {
+    std::vector<SupportLoad> out;
+    const auto spec = specOf(route);
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const double temperature = get("temperature").empty() || get("temperature") == "none" ? 10.0 : std::atof(get("temperature").c_str());
+    const double alphaDt = alphaOf(spec) * (temperature - 10.0);
+    std::vector<RunModel> runs = modelOf(route, plan, spec, temperature - 10.0);
+    shareLoads(runs);
+    std::map<std::size_t, double> starts;
+    int mark = 0;
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        for (const Carrier& c : runs[r].carriers) {
+            if (c.kind == "tee") continue;
+            SupportLoad l;
+            l.run = static_cast<int>(r);
+            l.piece = c.piece;
+            l.point = runs[r].line.pointAt(c.s);
+            l.load = c.load;
+            l.movement = movementAt(runs, r, c.s, alphaDt, starts);
+            if (c.piece != static_cast<std::size_t>(-1)) {
+                const RoutePiece& piece = plan.pieces[c.piece];
+                l.mark = "H" + std::to_string(++mark);
+                l.what = supportType(piece);
+                l.point = piece.placement.apply({0, 0, 0});
+                if (piece.kind == PipingKind::Spring) {
+                    const auto get2 = [&](const char* k) {
+                        const auto it = piece.choice.find(k);
+                        return it == piece.choice.end() ? std::string() : it->second;
+                    };
+                    l.mount = get2("mount");
+                    l.count = l.mount == "riser" ? 2 : 1;
+                    l.spring = selectSpring(l.load / l.count, l.movement, std::atof(get("springVariability").c_str()) / 100.0,
+                                            get2("type"));
+                    l.rod = hangerRod(l.load / l.count);
+                    l.ok = l.spring.ok;
+                }
+            } else {
+                const std::string end = c.kind == "start" ? route.runs[r].start : route.runs[r].finish;
+                l.mark = c.kind;
+                l.what = end == "nozzle" ? "nozzle" : "flanged end";
+            }
+            out.push_back(l);
+        }
+    }
+    // What each says.
+    for (SupportLoad& l : out) {
+        std::string text = l.mark + " " + l.what + ": " + kN(l.load);
+        if (std::fabs(l.movement) >= 0.05) text += ", moves " + fixed(std::fabs(l.movement), 1) + " mm " + (l.movement > 0 ? "up" : "down");
+        if (l.spring.ok && l.spring.type == "variable") {
+            text += " - variable spring size " + l.spring.size + " " + l.spring.series + (l.count > 1 ? " (2 x)" : "") +
+                    ", rate " + fixed(l.spring.rate, 1) + " N/mm, hot " + kN(l.spring.hot) + ", cold (set) " + kN(l.spring.cold) +
+                    ", variability " + fixed(l.spring.variability * 100.0, 1) + " %, rod " + l.rod;
+        } else if (l.spring.ok) {
+            text += " - constant hanger size " + l.spring.size + ", travel " + fixed(l.spring.travel, 0) + " mm" +
+                    (l.count > 1 ? " (2 x)" : "") + ", load " + kN(l.spring.hot) + ", rod " + l.rod;
+        } else if (!l.spring.text.empty()) {
+            text += " - " + l.spring.text;
+        }
+        l.text = text;
+    }
+    return out;
+}
+
+// The supports that move more than the class allows get springs: a variable spring hanger over
+// the pipe (or a spring support under it on a beam, or two on a riser's clamp), a constant hanger
+// where no variable one keeps within the variability.
+void laySprings(const PipeRoute& route, RoutePlan& plan) {
+    const auto spec = specOf(route);
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    if (get("springs") != "auto" || get("temperature").empty() || get("temperature") == "none") return;
+    const double above = std::atof(get("springAbove").c_str());
+    const double variability = std::atof(get("springVariability").c_str()) / 100.0;
+    const std::string type = get("springType").empty() ? "auto" : get("springType");
+    const std::vector<SupportLoad> loads = routeSupportLoads(route, plan);
+    for (const SupportLoad& l : loads) {
+        if (l.piece == static_cast<std::size_t>(-1) || std::fabs(l.movement) <= above) continue;
+        RoutePiece& piece = plan.pieces[l.piece];
+        if (piece.kind != PipingKind::Support) continue;
+        const std::string was = supportType(piece);
+        if (was == "anchor" || was == "guide") continue;
+        // How it stands: on a beam under it (a shoe with its height), on a riser, or hung from above.
+        const Vec3 o = piece.placement.apply({0, 0, 0});
+        const Vec3 up = sub(piece.placement.apply({1, 0, 0}), o);
+        const Vec3 along = sub(piece.placement.apply({0, 1, 0}), o);
+        const bool riser = std::fabs(along[1]) > 0.7;
+        const auto height = piece.choice.find("height");
+        const std::string mount = riser ? "riser" : height != piece.choice.end() ? "base" : "hanger";
+        const int count = riser ? 2 : 1;
+        const SpringSelection s = selectSpring(l.load / count, l.movement, variability, type);
+        if (!s.ok) {
+            plan.problems.push_back("support at " + fixed(o[0], 0) + ", " + fixed(o[1], 0) + ", " + fixed(o[2], 0) + ": " + s.text);
+            continue;
+        }
+        if (mount == "base" && s.type == "variable") {
+            const double room = std::atof(height->second.c_str());
+            const double needs = springCasing(s.size, s.series).second + 80.0;
+            if (room < needs) {
+                plan.problems.push_back("support at " + fixed(o[0], 0) + ", " + fixed(o[1], 0) + ", " + fixed(o[2], 0) +
+                                        ": a spring support needs " + fixed(needs, 0) + " mm under the pipe, there are " +
+                                        fixed(room, 0) + " mm - hang it from above or raise the line");
+                continue;
+            }
+        }
+        double outside = 0.0;
+        for (const RoutePiece& p : plan.pieces) {
+            if (p.run == piece.run && (p.kind == PipingKind::Pipe || p.kind == PipingKind::BentPipe)) {
+                for (const PipingPort& port : pipingPorts(p.kind, p.choice)) outside = port.outside;
+                break;
+            }
+        }
+        PipingChoice choice = {{"type", s.type},
+                               {"mount", mount},
+                               {"size", s.size},
+                               {"outside", fixed(outside, 1)},
+                               {"load", fixed(std::round(s.hot), 0)},
+                               {"cold", fixed(std::round(s.cold), 0)},
+                               {"movement", fixed(l.movement, 1)}};
+        if (s.type == "variable") choice["series"] = s.series;
+        else choice["travel"] = fixed(s.travel, 0);
+        if (mount == "base") choice["height"] = height->second;
+        RoutePiece spring;
+        spring.kind = PipingKind::Spring;
+        spring.choice = completeChoice(PipingKind::Spring, choice);
+        spring.name = pipingDesignation(PipingKind::Spring, spring.choice);
+        spring.run = piece.run;
+        spring.quantity = 1;
+        // A riser's: its part's Y up, the lugs across; else as the support stood (X up, Y along).
+        spring.placement = riser ? placedAt(o, unit(Vec3{up[0], 0.0, up[2]}), Vec3{0, 1, 0}) : piece.placement;
+        if (riser && norm(Vec3{up[0], 0.0, up[2]}) < 1e-6) spring.placement = placedAt(o, Vec3{1, 0, 0}, Vec3{0, 1, 0});
+        piece = spring;
+    }
+}
+
+}  // namespace ctrl3d::core::piping

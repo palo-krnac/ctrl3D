@@ -25,6 +25,7 @@ add_library(ctrl3d_core STATIC
   src/PipePid.cpp
   src/PipeRack.cpp
   src/PipeAutoRoute.cpp
+  src/PipeSprings.cpp
   src/PipeWall.cpp
   src/PipeIsometric.cpp
 )
