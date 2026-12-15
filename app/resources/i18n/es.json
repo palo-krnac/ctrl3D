@@ -2134,5 +2134,8 @@
  "Nozzle Loads": "Cargas en tubuladuras",
  "Within API 610 table 5": "Dentro de API 610 tabla 5",
  "Too much: a spring or an anchor near it, a longer leg off it": "Demasiado: un muelle o un anclaje cerca, un tramo más largo",
- "For the equipment's maker to check (WRC 107 / 537)": "A comprobar por el fabricante del equipo (WRC 107 / 537)"
+ "For the equipment's maker to check (WRC 107 / 537)": "A comprobar por el fabricante del equipo (WRC 107 / 537)",
+ "Pressure Test": "Prueba de presión",
+ "Add with a valve (thredolet, nipple, ball valve, plug)": "Con válvula (thredolet, niple, válvula de bola, tapón)",
+ "Ball valve (female threads)": "Válvula de bola (rosca hembra)"
 }

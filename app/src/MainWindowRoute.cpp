@@ -30,6 +30,7 @@
 #include <QTabWidget>
 #include <QFrame>
 #include <QScrollArea>
+#include <QListWidget>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -276,6 +277,10 @@ void MainWindow::pipeRoute() {
     nozzleTable->verticalHeader()->hide();
     nozzleTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     lists->addTab(nozzleTable, tr("Nozzle Loads"));
+    // The hydrostatic test: the pressure, the water, what to do.
+    auto* testList = new QListWidget(&dialog);
+    testList->setWordWrap(true);
+    lists->addTab(testList, tr("Pressure Test"));
     const bool anyNozzle = !ctrl3d::io::assemblyNozzles(m_document).empty();
     lists->setMinimumHeight(200);
     layout->addWidget(lists, 2);
@@ -504,6 +509,10 @@ void MainWindow::pipeRoute() {
                                  : tr("For the equipment's maker to check (WRC 107 / 537)"));
         }
         lists->setTabVisible(6, !onNozzles.empty());
+        testList->clear();
+        if (!plan.pieces.empty()) {
+            for (const std::string& line : piping::routePressureTest(route, plan).lines) testList->addItem(QString::fromStdString(line));
+        }
     };
 
     const auto fillSizes = [&](QComboBox* box, const std::string& chosen) {
