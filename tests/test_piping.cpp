@@ -1546,3 +1546,33 @@ TEST_CASE("plastic and copper lines over a rack sit on its beams too") {
     }
     CHECK(shoes == 2);
 }
+
+TEST_CASE("the P&ID draws each piece of equipment once and says where") {
+    PipeRoute a;
+    a.name = "L-1";
+    a.spec = {{"size", "DN100"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {3000, 0, 0}};
+    a.runs = {run};
+    PipeRoute b = a;
+    b.name = "L-2";
+    const std::vector<PidEquipment> equipment = {{"Pump P-1", "pump", "L-1", 0, true}, {"Pump P-1", "pump", "L-2", 0, true},
+                                                 {"Tank T-1", "vessel", "L-2", 0, false}};
+    const Document pid = routesPid({a, b}, "P&ID", equipment);
+    std::vector<std::string> texts;
+    for (const auto& annotation : pid.drawing().sheets[0].annotations) {
+        if (annotation.underlay) {
+            for (const auto& t : annotation.underlay->texts) texts.push_back(t.text);
+        }
+    }
+    CHECK(std::count(texts.begin(), texts.end(), "Pump P-1") == 1);
+    CHECK(std::count(texts.begin(), texts.end(), "from Pump P-1 (at L-1)") == 1);
+    CHECK(std::count(texts.begin(), texts.end(), "Tank T-1") == 1);
+    // Both on one sheet, and the line list says where each line comes from and goes to.
+    REQUIRE(pid.drawing().sheets.size() == 2);
+    const auto& table = pid.drawing().sheets[1].tables[0].cells;
+    REQUIRE(table.size() == 3);
+    CHECK(table[0][8] == "From");
+    CHECK(table[1][8] == "Pump P-1");
+    CHECK(table[2][9] == "Tank T-1");
+}
