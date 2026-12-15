@@ -1023,9 +1023,174 @@ void MainWindow::pipePid() {
     const QString folder = m_filePath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) : QFileInfo(m_filePath).absolutePath();
     QDir().mkpath(folder);
     const QString target = QDir(folder).filePath(file);
+
+    // What is added by hand, kept in the assembly: instruments, control valves, the signal lines of
+    // the control loops, notes, lines moved on the sheet.
+    const auto kept = m_document.properties().find(piping::kPidProperty);
+    piping::PidEdits edits = kept == m_document.properties().end() ? piping::PidEdits{} : piping::pidEditsFromText(kept->second);
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("P&ID"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* intro = new QLabel(tr("The lines, valves, instruments and equipment come from the routes. Add here what the "
+                                "routes do not say; it is kept with the assembly and drawn each time the P&ID is made."),
+                             &dialog);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto* tabs = new QTabWidget(&dialog);
+    layout->addWidget(tabs);
+    QStringList routeNames;
+    for (const auto& r : routes) routeNames << QString::fromStdString(r.name);
+    const auto table = [&](const QStringList& headers) {
+        auto* t = new QTableWidget(0, static_cast<int>(headers.size()), &dialog);
+        t->setHorizontalHeaderLabels(headers);
+        t->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        t->verticalHeader()->hide();
+        return t;
+    };
+    // A choice in a cell: its values, shown by their labels (the values themselves when none).
+    const auto combo = [&](QTableWidget* t, int row, int column, const QStringList& items, const QString& value, const QStringList& labels = {}) {
+        auto* box = new QComboBox(t);
+        for (int i = 0; i < items.size(); ++i) box->addItem(i < labels.size() ? labels[i] : items[i], items[i]);
+        box->setCurrentIndex(std::max(0, box->findData(value)));
+        t->setCellWidget(row, column, box);
+    };
+    const QStringList locationNames = {tr("Field"), tr("Control room panel"), tr("Local panel"), tr("DCS")};
+    const QStringList kindNames = {tr("Electric"), tr("Pneumatic"), tr("Data link")};
+    const auto text = [](QTableWidget* t, int row, int column, const QString& value) { t->setItem(row, column, new QTableWidgetItem(value)); };
+    const QStringList locations = {QStringLiteral("field"), QStringLiteral("panel"), QStringLiteral("local"), QStringLiteral("dcs")};
+    const QStringList fails = {QStringLiteral("FC"), QStringLiteral("FO"), QStringLiteral("FL")};
+    const QStringList kinds = {QStringLiteral("electric"), QStringLiteral("pneumatic"), QStringLiteral("data")};
+    auto* instruments = table({tr("Tag"), tr("Route"), tr("Run"), tr("Along (%)"), tr("Where"), tr("On the line")});
+    const auto addInstrument = [&](const piping::PidInstrument& i) {
+        const int row = instruments->rowCount();
+        instruments->insertRow(row);
+        text(instruments, row, 0, QString::fromStdString(i.tag));
+        combo(instruments, row, 1, routeNames, QString::fromStdString(i.route));
+        text(instruments, row, 2, QString::number(i.run + 1));
+        text(instruments, row, 3, QString::number(i.at * 100.0, 'f', 0));
+        combo(instruments, row, 4, locations, QString::fromStdString(i.location), locationNames);
+        combo(instruments, row, 5, {QStringLiteral("1"), QStringLiteral("0")}, i.online ? QStringLiteral("1") : QStringLiteral("0"),
+              {tr("Yes"), tr("No (controller)")});
+    };
+    auto* valves = table({tr("Tag"), tr("Route"), tr("Run"), tr("Along (%)"), tr("Fails")});
+    const auto addValve = [&](const piping::PidControlValve& v) {
+        const int row = valves->rowCount();
+        valves->insertRow(row);
+        text(valves, row, 0, QString::fromStdString(v.tag));
+        combo(valves, row, 1, routeNames, QString::fromStdString(v.route));
+        text(valves, row, 2, QString::number(v.run + 1));
+        text(valves, row, 3, QString::number(v.at * 100.0, 'f', 0));
+        combo(valves, row, 4, fails, QString::fromStdString(v.fail));
+    };
+    auto* links = table({tr("From tag"), tr("To tag"), tr("Signal")});
+    const auto addLink = [&](const piping::PidSignal& g) {
+        const int row = links->rowCount();
+        links->insertRow(row);
+        text(links, row, 0, QString::fromStdString(g.from));
+        text(links, row, 1, QString::fromStdString(g.to));
+        combo(links, row, 2, kinds, QString::fromStdString(g.kind), kindNames);
+    };
+    auto* notes = table({tr("Sheet"), tr("X (mm)"), tr("Y (mm)"), tr("Text")});
+    const auto addNote = [&](const piping::PidNote& n) {
+        const int row = notes->rowCount();
+        notes->insertRow(row);
+        text(notes, row, 0, QString::number(n.sheet));
+        text(notes, row, 1, QString::number(n.x, 'f', 0));
+        text(notes, row, 2, QString::number(n.y, 'f', 0));
+        text(notes, row, 3, QString::fromStdString(n.text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+    };
+    auto* moves = table({tr("Route"), tr("Right (mm)"), tr("Up (mm)")});
+    const auto addMove = [&](const piping::PidMove& m) {
+        const int row = moves->rowCount();
+        moves->insertRow(row);
+        combo(moves, row, 0, routeNames, QString::fromStdString(m.route));
+        text(moves, row, 1, QString::number(m.dx, 'f', 0));
+        text(moves, row, 2, QString::number(m.dy, 'f', 0));
+    };
+    for (const auto& i : edits.instruments) addInstrument(i);
+    for (const auto& v : edits.valves) addValve(v);
+    for (const auto& g : edits.links) addLink(g);
+    for (const auto& n : edits.notes) addNote(n);
+    for (const auto& m : edits.moves) addMove(m);
+    const std::string firstRoute = routes.front().name;
+    const auto page = [&](QTableWidget* t, const QString& title, const QString& hint, std::function<void()> add) {
+        auto* w = new QWidget(&dialog);
+        auto* l = new QVBoxLayout(w);
+        auto* h = new QLabel(hint, w);
+        h->setWordWrap(true);
+        l->addWidget(h);
+        l->addWidget(t);
+        auto* row = new QHBoxLayout;
+        auto* addButton = new QPushButton(tr("Add"), w);
+        auto* removeButton = new QPushButton(tr("Remove"), w);
+        row->addWidget(addButton);
+        row->addWidget(removeButton);
+        row->addStretch();
+        l->addLayout(row);
+        connect(addButton, &QPushButton::clicked, &dialog, add);
+        connect(removeButton, &QPushButton::clicked, &dialog, [t] {
+            if (t->currentRow() >= 0) t->removeRow(t->currentRow());
+        });
+        tabs->addTab(w, title);
+    };
+    page(instruments, tr("Instruments"),
+         tr("ISA-5.1 tags: the first letter what is measured (F flow, P pressure, T temperature, L level...), then what it "
+            "does (I indicates, T transmits, C controls...). On the line it has a process connection; off it is a controller."),
+         [&] { addInstrument({"FT-" + std::to_string(101 + instruments->rowCount()), firstRoute, 0, 0.5, "field", true}); });
+    page(valves, tr("Control Valves"), tr("A control valve with a diaphragm actuator; FC fails closed, FO open, FL locked."),
+         [&] { addValve({"FV-" + std::to_string(101 + valves->rowCount()), firstRoute, 0, 0.6, "FC"}); });
+    page(links, tr("Signals"), tr("The control loops: a signal line from tag to tag, electric (dashed), pneumatic or data link."),
+         [&] { addLink({"", "", "electric"}); });
+    page(notes, tr("Notes"), tr("Text on a sheet, from its lower left corner in mm; \" | \" starts a new line."),
+         [&] { addNote({1, 260.0, 200.0, ""}); });
+    page(moves, tr("Line Positions"), tr("A line drawn further right or up on its sheet than the program lays it."),
+         [&] { addMove({firstRoute, 0.0, 0.0}); });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    QPushButton* make = buttons->addButton(tr("Make P&&ID"), QDialogButtonBox::AcceptRole);
+    make->setDefault(true);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.resize(900, 520);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const auto cell = [](QTableWidget* t, int row, int column) {
+        if (auto* box = qobject_cast<QComboBox*>(t->cellWidget(row, column))) return box->currentData().toString();
+        const QTableWidgetItem* item = t->item(row, column);
+        return item ? item->text().trimmed() : QString();
+    };
+    const auto number = [&](QTableWidget* t, int row, int column) { return cell(t, row, column).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(); };
+    piping::PidEdits made;
+    for (int r = 0; r < instruments->rowCount(); ++r) {
+        if (cell(instruments, r, 0).isEmpty()) continue;
+        made.instruments.push_back({cell(instruments, r, 0).toStdString(), cell(instruments, r, 1).toStdString(),
+                                    std::max(0, static_cast<int>(number(instruments, r, 2)) - 1), std::clamp(number(instruments, r, 3) / 100.0, 0.0, 1.0),
+                                    cell(instruments, r, 4).toStdString(), cell(instruments, r, 5) == QStringLiteral("1")});
+    }
+    for (int r = 0; r < valves->rowCount(); ++r) {
+        if (cell(valves, r, 0).isEmpty()) continue;
+        made.valves.push_back({cell(valves, r, 0).toStdString(), cell(valves, r, 1).toStdString(), std::max(0, static_cast<int>(number(valves, r, 2)) - 1),
+                               std::clamp(number(valves, r, 3) / 100.0, 0.0, 1.0), cell(valves, r, 4).toStdString()});
+    }
+    for (int r = 0; r < links->rowCount(); ++r) {
+        if (cell(links, r, 0).isEmpty() || cell(links, r, 1).isEmpty()) continue;
+        made.links.push_back({cell(links, r, 0).toStdString(), cell(links, r, 1).toStdString(), cell(links, r, 2).toStdString()});
+    }
+    for (int r = 0; r < notes->rowCount(); ++r) {
+        if (cell(notes, r, 3).isEmpty()) continue;
+        made.notes.push_back({std::max(1, static_cast<int>(number(notes, r, 0))), number(notes, r, 1), number(notes, r, 2),
+                              cell(notes, r, 3).replace(QStringLiteral(" | "), QStringLiteral("\n")).toStdString()});
+    }
+    for (int r = 0; r < moves->rowCount(); ++r) made.moves.push_back({cell(moves, r, 0).toStdString(), number(moves, r, 1), number(moves, r, 2)});
+    if (piping::pidEditsText(made) != piping::pidEditsText(edits)) {
+        auto properties = m_document.properties();
+        if (made.empty()) properties.erase(piping::kPidProperty);
+        else properties[piping::kPidProperty] = piping::pidEditsText(made);
+        execute(std::make_unique<ctrl3d::core::SetPropertiesCommand>(std::move(properties)));
+    }
+    edits = made;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const auto equipment = ctrl3d::geom::pidEquipment(m_document, m_assemblyBuilder->build(m_document), routes);
-    const ctrl3d::core::Document pid = piping::routesPid(routes, tr("P&ID %1").arg(base).toStdString(), equipment);
+    const ctrl3d::core::Document pid = piping::routesPid(routes, tr("P&ID %1").arg(base).toStdString(), equipment, edits);
     QApplication::restoreOverrideCursor();
     std::string error;
     if (!ctrl3d::io::save(pid, target.toStdString(), error)) {
