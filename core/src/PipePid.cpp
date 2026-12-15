@@ -268,10 +268,33 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
     const double areaLeft = 30.0, areaRight = sheetWidth - 30.0, areaTop = sheetHeight - 18.0, areaBottom = 66.0;
 
     int tag = 100;
+    // Each piece of equipment drawn once, where its first line meets it; the other lines that
+    // meet it end in a connector that names it and the line it is drawn at.
+    std::map<std::string, std::string> drawnAt;  // equipment -> its line
+    const std::string* currentLine = nullptr;
+    const auto equipmentEnd = [&](Picture& p, const PidEquipment& e, const Point2& at, const Point2& outward, bool start) {
+        const auto drawn = drawnAt.find(e.name);
+        if (drawn == drawnAt.end()) {
+            equipmentSymbol(p, e, at, outward);
+            drawnAt[e.name] = currentLine ? *currentLine : std::string();
+            return;
+        }
+        endSymbol(p, "open", at, outward);
+        const std::string text = std::string(start ? "from " : "to ") + e.name + (drawn->second.empty() || (currentLine && drawn->second == *currentLine)
+                                                                                     ? std::string()
+                                                                                     : " (at " + drawn->second + ")");
+        const Point2 tip = plus(at, outward, 12.5);
+        if (std::fabs(outward.x) > 0.5) {
+            p.text(tip, text, 2.0, 0.0, outward.x > 0 ? 0 : 2, 1, "TEXT");
+        } else {
+            p.text({tip.x, tip.y + (outward.y > 0 ? 0.0 : -1.0)}, text, 2.0, 0.0, 1, outward.y > 0 ? 0 : 2, "TEXT");
+        }
+    };
     std::vector<Picture> pictures(1);
     double cursor = areaTop;  // the top of the next route's lane
 
     for (const PipeRoute& route : routes) {
+        currentLine = &route.name;
         std::map<std::string, std::string> spec;
         for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
         const std::size_t count = route.runs.size();
@@ -377,17 +400,27 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
         measure(0);
         const Layout& main = layouts[0];
         // Squeezed along to fit across the sheet; the symbols keep their size.
-        const double lead = equipmentAt(0, true) != nullptr ? 14.0 : 0.0;  // equipment before the start
+        // Equipment before the start, or the connector to it with its name.
+        const PidEquipment* first = equipmentAt(0, true);
+        const double lead = first == nullptr ? 0.0 : drawnAt.count(first->name) ? 12.5 + 2.0 * (first->name.size() + 12) * 0.55 : 14.0;
         const double room = areaRight - areaLeft - 24.0 - lead;
         // Squeezed (or stretched, to twice) along to fit across the sheet and under its height; the
         // symbols keep their size.
-        const double squeeze = std::min({2.0, room / main.length, (areaTop - areaBottom - 14.0) / (main.toLeft + main.toRight)});
-        const double grown = std::max(squeeze, 1.0);
-        const double lane = (main.toLeft + main.toRight) * grown + 14.0;
-        if (cursor - lane < areaBottom && cursor < areaTop) {
+        const double across = main.toLeft + main.toRight;
+        double squeeze = std::min({2.0, room / main.length, (areaTop - areaBottom - 14.0) / across});
+        // Stretched no more than the room left on this sheet allows, before going on to another.
+        const double roomLeft = (cursor - areaBottom - 14.0) / across;
+        const bool hasBranch = std::any_of(events[0].begin(), events[0].end(), [](const Event& e) { return e.kind == "branch"; });
+        if (hasBranch && cursor < areaTop && roomLeft >= 1.0) squeeze = std::min(squeeze, std::max(roomLeft, std::min(squeeze, 1.0)));
+        if (cursor < areaTop && across * (hasBranch ? std::max(squeeze, 1.0) : 1.0) + 14.0 > cursor - areaBottom) {
             pictures.emplace_back();
             cursor = areaTop;
+            squeeze = std::min({2.0, room / main.length, (areaTop - areaBottom - 14.0) / across});
         }
+        // Stretched, only its branches reach further across; its symbols and labels keep their size.
+        const bool branched = std::any_of(events[0].begin(), events[0].end(), [](const Event& e) { return e.kind == "branch"; });
+        const double grown = branched ? std::max(squeeze, 1.0) : 1.0;
+        const double lane = across * grown + 14.0;
         Picture& picture = pictures.back();
         const Point2 origin{areaLeft + 8.0 + lead, cursor - main.toLeft * grown - 6.0};
         cursor -= lane;
@@ -414,13 +447,13 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
             // Its ends: the start of a branch is its tee; a reducer after it when it is smaller.
             if (parent[r] < 0) {
                 if (const PidEquipment* e = equipmentAt(r, true)) {
-                    equipmentSymbol(picture, *e, start, {-along.x, -along.y});
+                    equipmentEnd(picture, *e, start, {-along.x, -along.y}, true);
                 } else {
                     endSymbol(picture, run.start, start, {-along.x, -along.y});
                 }
             }
             if (const PidEquipment* e = equipmentAt(r, false)) {
-                equipmentSymbol(picture, *e, end, along);
+                equipmentEnd(picture, *e, end, along, false);
             } else {
                 endSymbol(picture, run.finish, end, along);
             }
@@ -536,12 +569,22 @@ Document routesPid(const std::vector<PipeRoute>& routes, const std::string& titl
     lineSheet.titleBlock.fields["title"] = title + " - line list";
     DrawingTable table;
     table.id = 1;
-    table.widths = {30.0, 54.0, 100.0, 36.0, 26.0, 24.0, 52.0, 22.0};
-    table.cells.push_back({"Line", "Sizes", "Class", "Medium", "Pressure", "Temp.", "Insulation", "Pipe m"});
+    table.widths = {26.0, 40.0, 100.0, 28.0, 22.0, 20.0, 40.0, 18.0, 38.0, 38.0};
+    table.cells.push_back({"Line", "Sizes", "Class", "Medium", "Pressure", "Temp.", "Insulation", "Pipe m", "From", "To"});
+    // Where each line comes from and goes to: the equipment at its ends.
+    const auto ends = [&](const std::string& line, bool start) {
+        std::string names;
+        for (const PidEquipment& e : equipment) {
+            if (e.route != line || e.atStart != start || names.find(e.name) != std::string::npos) continue;
+            names += (names.empty() ? "" : ", ") + e.name;
+        }
+        return names;
+    };
     for (const LineListRow& row : lineList(routes)) {
         char metres[32];
         std::snprintf(metres, sizeof metres, "%.1f", row.pipeLength / 1000.0);
-        table.cells.push_back({row.line, row.sizes, row.pipeClass, row.medium, row.pressure, row.temperature, row.insulation, metres});
+        table.cells.push_back({row.line, row.sizes, row.pipeClass, row.medium, row.pressure, row.temperature, row.insulation, metres,
+                               ends(row.line, true), ends(row.line, false)});
     }
     table.at = {25.0, lineSheet.size()[1] - 20.0 - table.rowHeight * static_cast<double>(table.cells.size())};
     lineSheet.tables = {table};
