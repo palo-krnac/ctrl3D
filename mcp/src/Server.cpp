@@ -3218,6 +3218,30 @@ struct Server::Impl {
                 return pidEditsJson(kept == document.properties().end() ? core::piping::PidEdits{}
                                                                          : core::piping::pidEditsFromText(kept->second));
             });
+        add("nozzle_loads",
+            "The loads the open assembly's pipe routes put on its equipment's nozzles: the weight on each held end and, "
+            "warmed up, the thermal force and moment of its first leg (guided cantilever), summed over the routes on it; "
+            "world axes and the equipment's (a pump's X its shaft, Y across, Z up), N and N m. A pump's nozzle is checked "
+            "against API 610 table 5 ('factor' 2: annex F, with the maker agreeing); others are for their maker to check.",
+            objectSchema({{"factor", {{"type", "number"}}}}, {}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                json list = json::array();
+                for (const io::NozzleLoadReport& r : io::nozzleLoads(document, args.value("factor", 1.0))) {
+                    const auto round1 = [](const std::array<double, 3>& v, double k) {
+                        return json::array({std::round(v[0] * k) / k, std::round(v[1] * k) / k, std::round(v[2] * k) / k});
+                    };
+                    json item = {{"ref", r.nozzle.ref()}, {"equipment", r.nozzle.equipment}, {"size", r.nozzle.size}, {"routes", r.routes},
+                                 {"force", round1(r.force, 1.0)}, {"moment", round1(r.moment, 10.0)},
+                                 {"local_force", round1(r.localForce, 1.0)}, {"local_moment", round1(r.localMoment, 10.0)}, {"text", r.text}};
+                    if (r.check.known) {
+                        item["api610"] = {{"position", r.position}, {"ratio", std::round(r.check.ratio * 1000.0) / 1000.0},
+                                          {"worst", r.check.worst}, {"ok", r.check.ok}};
+                    }
+                    list.push_back(std::move(item));
+                }
+                return json{{"nozzles", list}};
+            });
         add("piping_part",
             "Discards the current document and starts a piping part made to its standard, built from ordinary "
             "features: 'kind' and 'choice' {field: value} as piping_list gives them (fields left out take their "
