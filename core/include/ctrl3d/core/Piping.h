@@ -37,6 +37,7 @@ enum class PipingKind {
     ExpansionJoint,   // an axial bellows expansion joint with weld ends
     Instrument,       // a dial thermometer in its thermowell or a pressure gauge with its valve, G 1/2
     RackMember,       // a pipe rack's member: an HEA, HEB, IPE or angle cut to length, or a base plate
+    Equipment,        // a pump (EN 733), vessel, tank, heat exchanger or compressor with flanged nozzles
 };
 
 struct PipingKindEntry {
@@ -86,6 +87,7 @@ struct PipingPort {
     double outside = 0.0, wall = 0.0;
     std::string size;
     double socket = 0.0;  // how deep the pipe goes in past the point (a socket fitting's mouth); 0 butt-welded
+    std::string name;     // an equipment's nozzle: "N1 suction"
 };
 std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen);
 

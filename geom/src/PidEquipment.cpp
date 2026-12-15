@@ -1,6 +1,7 @@
 // The equipment the routes' lines end at, for the P&ID: the component (not a route's or a rack's)
 // whose box holds a run's open end.
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 #include <limits>
 
@@ -36,7 +37,7 @@ std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, c
         if (key.rfind(piping::kRackProperty, 0) == 0) laid.push_back(key.substr(std::string(piping::kRackProperty).size()) + ": ");
     }
     struct Box {
-        std::string name;
+        std::string name, file;  // the component's name, its file's (a Toolbox part's tells what it is)
         Vec3 low, high;
         double volume;
     };
@@ -45,7 +46,7 @@ std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, c
         const core::Component* c = assembly.findComponent(part.component);
         if (c == nullptr || part.vertices == 0) continue;
         if (std::any_of(laid.begin(), laid.end(), [&](const std::string& mark) { return c->name.rfind(mark, 0) == 0; })) continue;
-        Box box{c->name, {1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}, 0.0};
+        Box box{c->name, std::filesystem::path(c->path).stem().string(), {1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}, 0.0};
         for (std::size_t v = part.firstVertex; v < part.firstVertex + part.vertices && 3 * v + 2 < built.mesh.positions.size(); ++v) {
             for (int k = 0; k < 3; ++k) {
                 box.low[k] = std::min(box.low[k], static_cast<double>(built.mesh.positions[3 * v + k]));
@@ -80,7 +81,7 @@ std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, c
                     if (inside && (best == nullptr || box.volume < best->volume)) best = &box;
                 }
                 if (best == nullptr) continue;
-                out.push_back({best->name, piping::equipmentKind(best->name), route.name, static_cast<int>(r), start});
+                out.push_back({best->name, piping::equipmentKind(piping::equipmentKind(best->name) != "equipment" ? best->name : best->file), route.name, static_cast<int>(r), start});
             }
         }
     }

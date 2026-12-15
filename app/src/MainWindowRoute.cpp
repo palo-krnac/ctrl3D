@@ -6,6 +6,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <optional>
 
 #include <QApplication>
 #include <QClipboard>
@@ -422,6 +423,7 @@ void MainWindow::pipeRoute() {
             box->addItem(tr("Open"), QStringLiteral("open"));
             box->addItem(tr("Flange"), QStringLiteral("flange"));
             box->addItem(tr("Cap"), QStringLiteral("cap"));
+            box->addItem(tr("Equipment Nozzle"), QStringLiteral("nozzle"));
             box->setCurrentIndex(std::max(0, box->findData(QString::fromStdString(chosen))));
             return box;
         };
@@ -616,10 +618,46 @@ void MainWindow::pipeRoute() {
             table->insertRow(row);
             setPointRow(table, row, p, false);
         };
+        // A click on an equipment's nozzle (its flange) starts the run on its face, or ends it there:
+        // along its axis, in its size, the end a nozzle.
+        const std::vector<ctrl3d::io::AssemblyNozzle> nozzles = ctrl3d::io::assemblyNozzles(m_document);
+        const auto nozzleAt = [&](const std::array<double, 3>& p) -> const ctrl3d::io::AssemblyNozzle* {
+            const ctrl3d::io::AssemblyNozzle* best = nullptr;
+            double nearest = 0.0;
+            for (const auto& n : nozzles) {
+                const auto pipe = piping::findPipeSize("en10220", n.size);
+                const double reach = (pipe ? pipe->outside : 100.0) + 60.0;
+                const double d = std::hypot(p[0] - n.point[0], p[1] - n.point[1], p[2] - n.point[2]);
+                if (d < reach && (best == nullptr || d < nearest)) {
+                    best = &n;
+                    nearest = d;
+                }
+            }
+            return best;
+        };
+        std::optional<std::array<double, 3>> nozzleFace;  // the face to end on, after the point on its axis
         QEventLoop picking;
         const QMetaObject::Connection picked = connect(m_viewport, &Viewport::pointPicked, &dialog, [&](const QVector3D& at) {
-            const std::array<double, 3> p{at.x(), at.y(), at.z()};
+            std::array<double, 3> p{at.x(), at.y(), at.z()};
             const QSignalBlocker block(table);
+            RunPane& pane = panes[static_cast<std::size_t>(index)];
+            if (const auto* nozzle = nozzleAt(p)) {
+                const auto& f = nozzle->point;
+                const auto& d = nozzle->direction;
+                const std::array<double, 3> axis{f[0] + 300.0 * d[0], f[1] + 300.0 * d[1], f[2] + 300.0 * d[2]};
+                pane.size->setCurrentIndex(std::max(0, pane.size->findData(QString::fromStdString(nozzle->size))));
+                if (table->rowCount() == 0) {
+                    append(f);
+                    append(axis);
+                    pane.start->setCurrentIndex(std::max(0, pane.start->findData(QStringLiteral("nozzle"))));
+                    update();
+                    return;
+                }
+                // To the point off its axis first (the corners as the mode lays them), then onto its face.
+                p = axis;
+                pane.finish->setCurrentIndex(std::max(0, pane.finish->findData(QStringLiteral("nozzle"))));
+                nozzleFace = f;
+            }
             const int rows = table->rowCount();
             const int mode = square->currentData().toInt();
             if (mode != 0 && rows > 0) {
@@ -657,6 +695,10 @@ void MainWindow::pipeRoute() {
                 }
             }
             append(p);
+            if (nozzleFace) {
+                append(*nozzleFace);
+                nozzleFace.reset();
+            }
             update();
         });
         // Points of any run moved, put in or taken out on the model.

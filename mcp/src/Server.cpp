@@ -8,6 +8,7 @@
 #include <functional>
 #include <istream>
 #include <map>
+#include <optional>
 #include <set>
 #include <ostream>
 #include <stdexcept>
@@ -2835,7 +2836,7 @@ struct Server::Impl {
                 {"pressureDrop", r.pressureDrop}, {"pressureDropBar", r.pressureDrop / 1e5}, {"perHundred", r.perHundred},
                 {"velocityLimit", r.velocityLimit}, {"notes", r.notes}};
     }
-    static core::piping::PipeRoute routeFrom(const json& args) {
+    core::piping::PipeRoute routeFrom(const json& args) const {
         core::piping::PipeRoute route;
         if (args.contains("name") && args["name"].is_string()) route.name = args["name"].get<std::string>();
         if (args.contains("spec") && args["spec"].is_object()) {
@@ -2909,11 +2910,66 @@ struct Server::Impl {
             for (const char* end : {"start", "end"}) {
                 if (!item.contains(end)) continue;
                 const std::string value = item[end].get<std::string>();
-                if (value != "open" && value != "flange" && value != "cap") {
-                    throw ParamError("a run's start and end are open, flange or cap");
+                if (value != "open" && value != "flange" && value != "cap" && value != "nozzle") {
+                    throw ParamError("a run's start and end are open, flange, cap or nozzle");
                 }
-                (std::string(end) == "start" ? run.start : run.finish) = value;
+                const bool onNozzle = item.contains(std::string(end) == "start" ? "start_nozzle" : "end_nozzle");
+                if (!onNozzle) (std::string(end) == "start" ? run.start : run.finish) = value;
             }
+            // On an equipment's nozzle: the run starts (ends) at its flange's face and leaves along
+            // its axis, as far as the next point lies along it (300 mm at least); its size the nozzle's.
+            for (const char* end : {"start_nozzle", "end_nozzle"}) {
+                if (!item.contains(end)) continue;
+                const std::string ref = item[end].get<std::string>();
+                std::optional<io::AssemblyNozzle> found;
+                for (const io::AssemblyNozzle& n : io::assemblyNozzles(document)) {
+                    if (n.ref() == ref || (ref.find('/') != std::string::npos && n.component == ref.substr(0, ref.find('/')) &&
+                                           n.name.rfind(ref.substr(ref.find('/') + 1), 0) == 0)) {
+                        found = n;
+                        break;
+                    }
+                }
+                if (!found) throw ParamError(std::string("no nozzle '") + ref + "' in the assembly (see nozzles)");
+                const bool atStart = std::string(end) == "start_nozzle";
+                const auto& f = found->point;
+                const auto& d = found->direction;
+                double reach = 300.0;
+                if (!run.points.empty()) {
+                    const auto& next = atStart ? run.points.front() : run.points.back();
+                    reach = std::max(reach, (next[0] - f[0]) * d[0] + (next[1] - f[1]) * d[1] + (next[2] - f[2]) * d[2]);
+                }
+                const std::array<double, 3> axis = {f[0] + d[0] * reach, f[1] + d[1] * reach, f[2] + d[2] * reach};
+                std::vector<std::array<double, 3>> add = {f};
+                const bool onAxis = !run.points.empty() && [&] {
+                    const auto& next = atStart ? run.points.front() : run.points.back();
+                    return std::hypot(next[0] - axis[0], next[1] - axis[1], next[2] - axis[2]) < 0.5;
+                }();
+                if (!onAxis) add.push_back(axis);
+                // The marks given by the points' indices move with them.
+                const auto shift = [&](auto& marks) {
+                    if (marks.empty()) return;
+                    using Mark = typename std::decay_t<decltype(marks)>::value_type;
+                    marks.insert(atStart ? marks.begin() : marks.end(), add.size(), Mark{});
+                };
+                shift(run.flanges);
+                shift(run.valves);
+                shift(run.fieldWelds);
+                shift(run.fixings);
+                shift(run.instruments);
+                if (atStart) {
+                    run.points.insert(run.points.begin(), add.begin(), add.end());
+                    run.start = "nozzle";
+                } else {
+                    run.points.insert(run.points.end(), add.rbegin(), add.rend());
+                    run.finish = "nozzle";
+                }
+                if (run.size.empty()) run.size = found->size;
+                else if (run.size != found->size) {
+                    throw ParamError("the nozzle " + found->ref() + " is " + found->size + ", the run " + run.size +
+                                     ": end the run on it in its size (a run in another size goes on through a reducer)");
+                }
+            }
+            if (run.points.size() < 2) throw ParamError("a run has two points at least");
             route.runs.push_back(std::move(run));
         }
         return route;
@@ -2950,6 +3006,21 @@ struct Server::Impl {
                             {"fields", fieldsJson(fields)},
                             {"designation", core::piping::pipingDesignation(entry->kind, full)},
                             {"ports", ports}};
+            });
+        add("nozzles",
+            "The nozzles of the equipment in the open assembly (pumps, vessels, tanks, heat exchangers, compressors "
+            "from the Toolbox, or any part with 'Nozzle <n>' properties): where each flange face is, which way it "
+            "looks, its size and rating, and its reference '<component>/<nozzle>' for a pipe_route run's "
+            "'start_nozzle' or 'end_nozzle'.",
+            objectSchema({}, {}),
+            [this](const json&) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                json list = json::array();
+                for (const io::AssemblyNozzle& n : io::assemblyNozzles(document)) {
+                    list.push_back({{"ref", n.ref()}, {"component", n.component}, {"nozzle", n.name}, {"size", n.size},
+                                    {"rating", n.rating}, {"point", n.point}, {"direction", n.direction}});
+                }
+                return json{{"nozzles", list}};
             });
         add("piping_part",
             "Discards the current document and starts a piping part made to its standard, built from ordinary "
@@ -2989,7 +3060,9 @@ struct Server::Impl {
             "on site at each point of 'field_welds' (the spools part there), an anchor, a guide or an axial expansion joint at "
             "each point of 'fixings' ({index: anchor, guide, compensator}), a thermometer or a pressure gauge on a "
             "thredolet at each point of 'instruments' ({index: thermometer, gauge}; a magnetic flowmeter is a valve type), and at "
-            "its 'start' and 'end' a flange, a cap or nothing ('open'). 'spec' is the pipe class (route_fields); its 'supports' "
+            "its 'start' and 'end' a flange, a cap or nothing ('open'). A run's 'start_nozzle' / 'end_nozzle' "
+            "('<component>/<nozzle>', see nozzles) starts (ends) it on an equipment's nozzle: at its face, along its axis, "
+            "its size the nozzle's, a flange, a gasket and the studs on it. 'spec' is the pipe class (route_fields); its 'supports' "
             "(clamp, shoe, ubolt) lays supports at most 'supportSpan' apart (auto: ASME B31.1) on the pipe between the fittings. "
             "Every part is saved once "
             "into 'folder' and placed as a component named '<name>: <part>'; laying a route of the same 'name' "

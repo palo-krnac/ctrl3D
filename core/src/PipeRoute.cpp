@@ -903,6 +903,50 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
                 piece.run = static_cast<int>(r);
                 plan.pieces.push_back(piece);
                 stop = {ports[1].point[1], true};
+            } else if (kind == "nozzle") {
+                // On an equipment's nozzle: the route's flange a gasket off its face, the gasket on
+                // the face, the joint's studs through both.
+                const auto ports = portsOf(PipingKind::Flange, s->flange);
+                std::string error;
+                if (ports.size() < 2 || !pipingPart(PipingKind::Flange, s->flange, &error)) {
+                    plan.problems.push_back(label + ": no flange " + s->size + " " + spec["flangeRating"]);
+                    return;
+                }
+                const bool en = flangeStandard == "en1092-1";
+                const double gap = en ? 2.0 : 1.6;
+                const PipingChoice flangeChoice = completeChoice(PipingKind::Flange, s->flange);
+                const std::string facing = flangeChoice.count("facing") ? flangeChoice.at("facing") : std::string();
+                const Vec3 x = squareTo(inward);
+                RoutePiece piece;
+                piece.kind = PipingKind::Flange;
+                piece.choice = flangeChoice;
+                piece.name = pipingDesignation(PipingKind::Flange, s->flange);
+                piece.placement = placed(add(point, inward, gap), x, inward);
+                piece.run = static_cast<int>(r);
+                plan.pieces.push_back(piece);
+                const PipingChoice gasket = {{"standard", en ? "en1514-1" : "asme-b16.21"}, {"rating", spec["flangeRating"]}, {"size", s->size},
+                                             {"type", "ibc"}, {"thickness", en ? "2" : "1.6"}};
+                RoutePiece seal;
+                seal.kind = PipingKind::Gasket;
+                seal.choice = completeChoice(PipingKind::Gasket, gasket);
+                seal.name = pipingDesignation(PipingKind::Gasket, gasket);
+                seal.placement = placed(point, x, inward);
+                seal.run = static_cast<int>(r);
+                plan.pieces.push_back(seal);
+                const auto set = studSet(flangeStandard, spec["flangeType"], spec["flangeRating"], s->size, facing, gap);
+                if (set) {
+                    const PipingChoice studs = {{"standard", flangeStandard}, {"type", spec["flangeType"]}, {"rating", spec["flangeRating"]},
+                                                {"size", s->size}, {"facing", facing}, {"gasket", number(gap)}, {"set", "joint"}};
+                    RoutePiece stud;
+                    stud.kind = PipingKind::Studs;
+                    stud.choice = completeChoice(PipingKind::Studs, studs);
+                    stud.name = pipingDesignation(PipingKind::Studs, studs);
+                    stud.placement = placed(add(point, inward, gap / 2.0), x, inward);
+                    stud.run = static_cast<int>(r);
+                    stud.quantity = set->count;
+                    plan.pieces.push_back(stud);
+                }
+                stop = {gap + ports[1].point[1], true};
             } else if (kind == "cap") {
                 RoutePiece piece;
                 piece.kind = PipingKind::Cap;
@@ -1435,10 +1479,10 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
                 segments[r].push_back({plan.pieces.size(), i, k == 0, k + 2 == taken.size(), a, b});
                 const double length = std::round((to - from) * 10.0) / 10.0;
                 PipingChoice pipe = s->pipeChoice;
-                const bool slipOnBefore = slips[k] || (k == 0 && i == 0 && route.runs[r].start == "flange" &&
+                const bool slipOnBefore = slips[k] || (k == 0 && i == 0 && (route.runs[r].start == "flange" || route.runs[r].start == "nozzle") &&
                                                        (spec["flangeType"] == "01" || spec["flangeType"] == "so"));
                 const bool slipOnAfter = slips[k + 1] || (k + 2 == taken.size() && i + 1 == straights[r].size() &&
-                                                          route.runs[r].finish == "flange" &&
+                                                          (route.runs[r].finish == "flange" || route.runs[r].finish == "nozzle") &&
                                                           (spec["flangeType"] == "01" || spec["flangeType"] == "so"));
                 pipe["end1"] = pieces[k] && !slipOnBefore ? spec["ends"] : "plain";
                 pipe["end2"] = pieces[k + 1] && !slipOnAfter ? spec["ends"] : "plain";
