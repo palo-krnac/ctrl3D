@@ -375,6 +375,20 @@ constexpr const char* kRackProperty = "Pipe rack ";
 // routes have no level straights or lie less than a metre over the ground.
 std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const PipingChoice& spec, double ground, std::string* why = nullptr);
 
+// --- The pressure test (EN 13480-5 9.3.2, ASME B31.3 345.4.2) ------------------------------------
+
+// A route's hydrostatic test: its test pressure (EN: max(1.25 PS f20 / ft, 1.43 PS); ASME: 1.5 P
+// ST / S, at most 6.5 P), the water it takes and what that weighs, the vents and drains it has, the
+// ends to blind off, and the supports and springs the water's weight comes on (springs locked).
+struct PressureTest {
+    double design = 0.0, test = 0.0;  // bar
+    std::string basis;                // how the test pressure was found
+    double volume = 0.0, water = 0.0; // l, kg
+    int vents = 0, drains = 0;
+    std::vector<std::string> lines;   // what to do, one each
+};
+PressureTest routePressureTest(const PipeRoute& route, const RoutePlan& plan);
+
 // --- A basic stress check (EN 13480-3 section 12.3, ASME B31.3 302.3.5, by the class's "designCode") --
 
 // Sustained: the longitudinal stress from pressure and weight, p do / (4 en) + 0.75 i M / Z, at

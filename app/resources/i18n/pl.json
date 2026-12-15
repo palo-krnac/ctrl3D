@@ -2134,5 +2134,8 @@
  "Nozzle Loads": "Obciążenia króćców",
  "Within API 610 table 5": "W granicach API 610 tabela 5",
  "Too much: a spring or an anchor near it, a longer leg off it": "Za dużo: sprężyna lub punkt stały obok, dłuższe ramię",
- "For the equipment's maker to check (WRC 107 / 537)": "Do sprawdzenia przez producenta urządzenia (WRC 107 / 537)"
+ "For the equipment's maker to check (WRC 107 / 537)": "Do sprawdzenia przez producenta urządzenia (WRC 107 / 537)",
+ "Pressure Test": "Próba ciśnieniowa",
+ "Add with a valve (thredolet, nipple, ball valve, plug)": "Z zaworem (thredolet, nypel, zawór kulowy, korek)",
+ "Ball valve (female threads)": "Zawór kulowy (gwint wewnętrzny)"
 }

@@ -1894,3 +1894,41 @@ TEST_CASE("the loads on a held end and a pump nozzle's API 610 check") {
     CHECK(cold[0].force[0] == Catch::Approx(0.0));
     CHECK(cold[0].force[1] < 0.0);
 }
+
+TEST_CASE("vents with a valve and the route's pressure test") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"ventsDrains", "valve"}, {"designPressure", "10"}};
+    PipeRun run;
+    run.points = {{0, 2000, 0}, {0, 0, 0}, {3000, 0, 0}, {3000, 2000, 0}, {6000, 2000, 0}, {6000, 0, 0}};
+    run.start = "flange";
+    run.finish = "flange";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    CHECK(plan.problems.empty());
+    int valves = 0, nipples = 0, plugs = 0;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind != PipingKind::ThreadedFitting) continue;
+        valves += p.choice.at("type") == "ballvalve";
+        nipples += p.choice.at("type") == "nipple";
+        plugs += p.choice.at("type") == "plug";
+    }
+    CHECK(valves == 2);  // the drain in the dip, the vent on the hump
+    CHECK(nipples == 2);
+    CHECK(plugs == 2);
+    CHECK(pipingDesignation(PipingKind::ThreadedFitting, {{"type", "ballvalve"}, {"size", "1/2"}}) == "Ball valve, female threads EN 13547 - Rp 1/2");
+
+    // EN 13480-5 at 20 °C: max(1.25 x 10, 1.43 x 10) = 14.3 bar.
+    const PressureTest en = routePressureTest(route, plan);
+    CHECK(en.test == Catch::Approx(14.3));
+    CHECK(en.vents == 1);
+    CHECK(en.drains == 1);
+    // The bore 114.3 - 2 x 3.6 over 2 + 3 + 2 + 3 + 2 m.
+    CHECK(en.volume == Catch::Approx(3.14159265 / 4.0 * 107.1 * 107.1 * 12000.0 * 1e-6).epsilon(0.02));
+    // ASME B31.3 at 20 °C: 1.5 x 10 bar.
+    route.spec["designCode"] = "asme-b31.3";
+    CHECK(routePressureTest(route, planRoute(route)).test == Catch::Approx(15.0));
+    // Warm, the stress ratio raises it: EN at 250 °C, f20 / ft = 150 / 100.
+    route.spec["designCode"] = "en13480";
+    route.spec["temperature"] = "250";
+    CHECK(routePressureTest(route, planRoute(route)).test == Catch::Approx(18.8));
+}

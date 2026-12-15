@@ -2134,5 +2134,8 @@
  "Nozzle Loads": "Stutzenlasten",
  "Within API 610 table 5": "Innerhalb API 610 Tabelle 5",
  "Too much: a spring or an anchor near it, a longer leg off it": "Zu viel: eine Feder oder ein Festpunkt in der Nähe, ein längerer Schenkel",
- "For the equipment's maker to check (WRC 107 / 537)": "Vom Hersteller der Ausrüstung zu prüfen (WRC 107 / 537)"
+ "For the equipment's maker to check (WRC 107 / 537)": "Vom Hersteller der Ausrüstung zu prüfen (WRC 107 / 537)",
+ "Pressure Test": "Druckprüfung",
+ "Add with a valve (thredolet, nipple, ball valve, plug)": "Mit Ventil (Thredolet, Doppelnippel, Kugelhahn, Stopfen)",
+ "Ball valve (female threads)": "Kugelhahn (Innengewinde)"
 }
