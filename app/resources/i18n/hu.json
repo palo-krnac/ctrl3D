@@ -2049,5 +2049,9 @@
  "Tank": "Tartály",
  "Shell and tube heat exchanger": "Csőköteges hőcserélő",
  "Compressor": "Kompresszor",
- "Equipment Nozzle": "Berendezés csonkja"
+ "Equipment Nozzle": "Berendezés csonkja",
+ "Find Route": "Nyomvonal keresése",
+ "Lay this run's way by itself from its first point to its last (off a nozzle along its axis): along X, Y and Z, around the other components, over the pipe racks where it can.": "Magától megkeresi a szakasz útját az első ponttól az utolsóig (csonkról a tengelye mentén): X, Y és Z irányban, a többi alkatrészt megkerülve, ahol lehet, a csőhidakon.",
+ "Give the run its first and last point (or pick the nozzles) first.": "Előbb adja meg a szakasz első és utolsó pontját (vagy válassza ki a csonkokat).",
+ "No way found:\n%1": "Nem található út:\n%1"
 }

@@ -2049,5 +2049,9 @@
  "Tank": "Tank",
  "Shell and tube heat exchanger": "Rohrbündel-Wärmetauscher",
  "Compressor": "Verdichter",
- "Equipment Nozzle": "Stutzen der Ausrüstung"
+ "Equipment Nozzle": "Stutzen der Ausrüstung",
+ "Find Route": "Trasse finden",
+ "Lay this run's way by itself from its first point to its last (off a nozzle along its axis): along X, Y and Z, around the other components, over the pipe racks where it can.": "Legt den Weg dieses Strangs selbst vom ersten zum letzten Punkt (vom Stutzen entlang seiner Achse): entlang X, Y und Z, um die anderen Komponenten herum, über die Rohrbrücken, wo es geht.",
+ "Give the run its first and last point (or pick the nozzles) first.": "Geben Sie dem Strang zuerst den ersten und letzten Punkt (oder wählen Sie die Stutzen).",
+ "No way found:\n%1": "Kein Weg gefunden:\n%1"
 }

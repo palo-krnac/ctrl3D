@@ -189,6 +189,9 @@ void MainWindow::pipeRoute() {
     auto* pickPoints = new QPushButton(tr("Pick in Model"), &dialog);
     pickPoints->setToolTip(tr("Hide this window and click the route's points on the model: corners, round edges "
                               "(their centre), edges or faces. Enter or Esc brings it back."));
+    auto* findWay = new QPushButton(tr("Find Route"), &dialog);
+    findWay->setToolTip(tr("Lay this run's way by itself from its first point to its last (off a nozzle along its "
+                           "axis): along X, Y and Z, around the other components, over the pipe racks where it can."));
     auto* square = new QComboBox(&dialog);
     square->addItem(tr("Along X, Y, Z"), 1);
     square->addItem(tr("With 45° bends"), 2);
@@ -203,6 +206,7 @@ void MainWindow::pipeRoute() {
     pointButtons->addWidget(addPoint);
     pointButtons->addWidget(removePoint);
     pointButtons->addWidget(pickPoints);
+    pointButtons->addWidget(findWay);
     pointButtons->addWidget(slopeButton);
     pointButtons->addWidget(square);
     pointButtons->addStretch();
@@ -572,6 +576,55 @@ void MainWindow::pipeRoute() {
         table->insertRow(row);
         setPointRow(table, row, next, false);
         table->setCurrentCell(row, 0);
+        update();
+    });
+    connect(findWay, &QPushButton::clicked, &dialog, [&] {
+        const int index = runs->currentIndex();
+        if (index < 0 || index >= static_cast<int>(panes.size())) return;
+        const piping::PipeRoute route = current();
+        if (static_cast<std::size_t>(index) >= route.runs.size() || route.runs[index].points.size() < 2) {
+            QMessageBox::information(&dialog, tr("Find Route"), tr("Give the run its first and last point (or pick the nozzles) first."));
+            return;
+        }
+        const piping::PipeRun& run = route.runs[index];
+        piping::AutoRouteRequest request;
+        request.from = run.points.front();
+        request.to = run.points.back();
+        // An end on a nozzle's face leaves along its axis.
+        for (const auto& n : ctrl3d::io::assemblyNozzles(m_document)) {
+            const auto near = [&](const std::array<double, 3>& p) { return std::hypot(p[0] - n.point[0], p[1] - n.point[1], p[2] - n.point[2]) < 1.0; };
+            if (near(request.from)) request.fromDirection = n.direction;
+            if (near(request.to)) request.toDirection = n.direction;
+        }
+        const std::string size = run.size.empty() ? route.spec.count("size") ? route.spec.at("size") : std::string() : run.size;
+        const auto pipe = piping::findPipeSize(route.spec.count("standard") ? route.spec.at("standard") : "en10220", size);
+        const auto steel = piping::findPipeSize("en10220", size);
+        request.outside = pipe ? pipe->outside : steel ? steel->outside : 114.3;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        request.obstacles = ctrl3d::geom::routeObstacles(m_document, m_assemblyBuilder->build(m_document), route.name);
+        const bool shoes = route.spec.count("supports") && route.spec.at("supports") == "shoe";
+        for (const piping::PipeRack& rack : ctrl3d::io::racksOf(m_document)) {
+            for (const auto& c : piping::rackCorridors(rack, request.outside, shoes ? 100.0 : 0.0)) request.corridors.push_back(c);
+        }
+        const piping::AutoRouteResult way = piping::autoRoute(request);
+        QApplication::restoreOverrideCursor();
+        if (way.points.empty()) {
+            QMessageBox::warning(&dialog, tr("Find Route"), tr("No way found:\n%1").arg(QString::fromStdString(way.problem)));
+            return;
+        }
+        QTableWidget* table = panes[static_cast<std::size_t>(index)].points;
+        {
+            const QSignalBlocker block(table);
+            table->setRowCount(0);
+            for (const auto& p : way.points) {
+                const int row = table->rowCount();
+                table->insertRow(row);
+                setPointRow(table, row, p, false);
+            }
+        }
+        RunPane& pane = panes[static_cast<std::size_t>(index)];
+        if (std::hypot(request.fromDirection[0], request.fromDirection[1], request.fromDirection[2]) > 0.5) pane.start->setCurrentIndex(std::max(0, pane.start->findData(QStringLiteral("nozzle"))));
+        if (std::hypot(request.toDirection[0], request.toDirection[1], request.toDirection[2]) > 0.5) pane.finish->setCurrentIndex(std::max(0, pane.finish->findData(QStringLiteral("nozzle"))));
         update();
     });
     connect(slopeButton, &QPushButton::clicked, &dialog, [&] {

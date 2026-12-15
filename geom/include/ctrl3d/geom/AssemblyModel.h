@@ -121,4 +121,8 @@ private:
 std::vector<core::piping::PidEquipment> pidEquipment(const core::Document& assembly, const AssemblyResult& built,
                                                      const std::vector<core::piping::PipeRoute>& routes);
 
+// What a route to be found must go round: each component's box (a rack's members marked, the pipe
+// may rest on them), but not those of the route 'except' (being laid again).
+std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except);
+
 }  // namespace ctrl3d::geom

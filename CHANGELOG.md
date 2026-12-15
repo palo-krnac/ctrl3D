@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Potrubia: automatické hľadanie trasy – tlačidlo **Nájsť trasu** v dialógu trasy (a MCP `auto_route`, beh s `"auto": true`) položí beh od prvého bodu po posledný (z hrdla po jeho osi) po X, Y a Z, okolo ostatných komponentov s odstupom, nikdy pod zem, s cenou za každé koleno a lacnejšie po potrubných mostoch (na ich nosníkoch, s podperou o 100 mm vyššie).
 - Potrubia: zariadenia v Toolboxe – odstredivé čerpadlo EN 733 (28 veľkostí, hrdlá a rozmery a, f, h1, h2 podľa normy), zvislá nádoba s klenutými dnami na nohách, nádrž, rúrkový výmenník na sedlách, kompresor; hrdlá s prírubami EN 1092-1 typ 11. Trasa môže začať a skončiť na hrdle: z jeho čela po jeho osi, v jeho DN, s prírubou, tesnením a svorníkmi. V dialógu trasy stačí kliknúť na hrdlo (Vybrať v modeli), cez MCP `nozzles` a `start_nozzle` / `end_nozzle`.
 - Potrubia: P&ID kreslí každé zariadenie raz, ostatné potrubia k nemu končia odkazom s menom zariadenia a potrubia, kde je nakreslené; zoznam potrubí má stĺpce From / To; trasy bez odbočiek sa na liste už zbytočne nenaťahujú do výšky, takže sa ich zmestí viac na list.
 - Render: priesvitné diely hádžu slabší tieň (svetlo nimi prejde tak často, ako sú priesvitné). Potrubia: kontrola príliš vzdialených nosníkov mosta počíta s rozponom plastových a medených rúr (PE 12×D, PVC 15×D, meď press).
