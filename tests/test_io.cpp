@@ -8,6 +8,8 @@
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/Material.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/Xlsx.h"
+#include "../io/src/Zip.h"
 
 using namespace ctrl3d::core;
 using Catch::Approx;
@@ -330,5 +332,30 @@ TEST_CASE("a part's opacity is kept and carried in its colour's alpha") {
     ctrl3d::core::Document loaded;
     REQUIRE(ctrl3d::io::load(path, loaded, error));
     CHECK(loaded.appearance().opacity == 40);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("a spreadsheet is written as an xlsx workbook") {
+    using namespace ctrl3d::io;
+    XlsxSheet sheet;
+    sheet.name = "Weld log L/1";
+    sheet.rows = {{std::string("Weld"), std::string("OD mm")}, {std::string("W1 & <shop>"), 88.9}};
+    const std::string bytes = xlsxBytes({sheet, XlsxSheet{"MTO", {{std::string("Item")}}}});
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "ctrl3d_test.xlsx";
+    std::string error;
+    REQUIRE(writeXlsx(path.string(), {sheet}, error));
+    ZipArchive zip;
+    REQUIRE(zip.openBytes(std::vector<unsigned char>(bytes.begin(), bytes.end()), error));
+    const auto names = zip.names();
+    for (const char* n : {"[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml", "xl/styles.xml"}) {
+        CHECK(std::find(names.begin(), names.end(), n) != names.end());
+    }
+    std::string content;
+    REQUIRE(zip.read("xl/worksheets/sheet1.xml", content, error));
+    CHECK(content.find("W1 &amp; &lt;shop&gt;") != std::string::npos);
+    CHECK(content.find("<v>88.9</v>") != std::string::npos);
+    std::string workbook;
+    REQUIRE(zip.read("xl/workbook.xml", workbook, error));
+    CHECK(workbook.find("name=\"Weld log L1\"") != std::string::npos);  // no slash in a sheet's name
     std::filesystem::remove(path);
 }

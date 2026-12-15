@@ -4196,3 +4196,32 @@ TEST_CASE("route_test gives the route's hydrostatic test") {
     CHECK(rpc(server, "tools/call", {{"name", "route_test"}, {"arguments", {{"name", "X"}}}}).dump().find("No route 'X'") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("route_weld_log and route_mto write the fabrication lists") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mto";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const json runs = json::array({{{"points", {{0, 0, 0}, {3000, 0, 0}, {3000, 0, 2000}}}, {"start", "flange"}, {"end", "flange"}}});
+    call(server, "pipe_route", {{"name", "M-1"}, {"runs", runs}, {"folder", folder.string()}, {"spec", {{"size", "DN50"}}}});
+    const json log = call(server, "route_weld_log", {{"name", "M-1"}, {"path", (folder / "welds.xlsx").string()}});
+    CHECK_FALSE(log["welds"].empty());
+    CHECK(log["welds"][0]["weld"] == "W1");
+    CHECK(std::filesystem::exists(folder / "welds.xlsx"));
+    const json mto = call(server, "route_mto", {{"path", (folder / "mto.xlsx").string()}});
+    REQUIRE_FALSE(mto["items"].empty());
+    bool pipe = false;
+    for (const auto& i : mto["items"]) {
+        if (i["item"].get<std::string>().rfind("Pipe ", 0) == 0) {
+            pipe = true;
+            CHECK(i["length"].get<double>() > 4000.0);
+            if (call(server, "get_model", {})["exactKernel"].get<bool>()) {
+                CHECK(i["mass"].get<double>() == Catch::Approx(4.11 * i["length"].get<double>() / 1000.0).epsilon(0.05));  // 60.3 x 2.9: 4.11 kg/m
+            }
+        }
+    }
+    CHECK(pipe);
+    CHECK(std::filesystem::file_size(folder / "mto.xlsx") > 1000);
+    std::filesystem::remove_all(folder);
+}

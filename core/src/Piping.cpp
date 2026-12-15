@@ -1249,6 +1249,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "springType") return value == "variable" ? "Variable" : value == "constant" ? "Constant" : "Variable, constant where it must";
     if (field == "springVariability") return value + " %";
     if (field == "springAbove") return value + " mm";
+    if (field == "ndt") return value == "auto" ? "By the code (EN 13480-5 / ASME B31.3)" : value + " %";
     if (field == "series") return value == "S" ? "S (30 mm)" : value == "L" ? "L (120 mm)" : "M (60 mm)";
     if (field == "mount") return value == "base" ? "Support on the steel below" : value == "riser" ? "Riser (two under its clamp)" : "Hanger (from above)";
     if (field == "travel") return value + " mm";
@@ -3404,10 +3405,13 @@ std::optional<Document> makeInsulation(const PipingChoice& chosen, std::string* 
         properties["Cladding"] = m.cladding;
         properties["Cladding area"] = number(std::round(kPi * 2.0 * ro * m.table.developed / 1e6 * 100.0) / 100.0) + " m²";
     }
-    finish(part, m.cladding == "aluminium" ? "aluminium" : m.cladding == "galvanized" ? "steel" : m.cladding == "stainless" ? "stainless" : m.material,
-           properties);
+    // Its own material (its mass is the insulation's), in the cladding's colour when it has one.
+    finish(part, m.material, properties);
     // See-through, so the pipe and its fittings show inside it.
     Appearance look = part.appearance();
+    if (m.cladding == "aluminium") look.color = 0xFFC9CDD2;
+    else if (m.cladding == "galvanized") look.color = 0xFF9EA4AA;
+    else if (m.cladding == "stainless") look.color = 0xFFB4B9BF;
     look.opacity = 40;
     part.setAppearance(look);
     return part;

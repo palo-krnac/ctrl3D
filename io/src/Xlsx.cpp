@@ -1,0 +1,272 @@
+#include "ctrl3d/io/Xlsx.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+
+namespace ctrl3d::io {
+
+namespace {
+
+std::uint32_t crc32(const std::string& data) {
+    static const auto table = [] {
+        std::array<std::uint32_t, 256> t{};
+        for (std::uint32_t i = 0; i < 256; ++i) {
+            std::uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    std::uint32_t c = 0xFFFFFFFFu;
+    for (const unsigned char b : data) c = table[(c ^ b) & 0xFF] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
+void le16(std::string& out, std::uint32_t v) {
+    out.push_back(static_cast<char>(v & 0xFF));
+    out.push_back(static_cast<char>((v >> 8) & 0xFF));
+}
+void le32(std::string& out, std::uint32_t v) {
+    le16(out, v & 0xFFFF);
+    le16(out, v >> 16);
+}
+
+// A zip of stored (uncompressed) entries.
+std::string zipStored(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string out, central;
+    for (const auto& [name, data] : files) {
+        const std::uint32_t offset = static_cast<std::uint32_t>(out.size());
+        const std::uint32_t crc = crc32(data);
+        const auto header = [&](std::string& h, bool inCentral) {
+            le32(h, inCentral ? 0x02014b50u : 0x04034b50u);
+            if (inCentral) le16(h, 20);  // made by
+            le16(h, 20);                 // needed
+            le16(h, 0x0800);             // UTF-8 names
+            le16(h, 0);                  // stored
+            le16(h, 0);                  // time
+            le16(h, 0x21);               // date: 1980-01-01
+            le32(h, crc);
+            le32(h, static_cast<std::uint32_t>(data.size()));
+            le32(h, static_cast<std::uint32_t>(data.size()));
+            le16(h, static_cast<std::uint32_t>(name.size()));
+            le16(h, 0);  // extra
+            if (inCentral) {
+                le16(h, 0);  // comment
+                le16(h, 0);  // disk
+                le16(h, 0);  // internal attributes
+                le32(h, 0);  // external attributes
+                le32(h, offset);
+            }
+            h += name;
+        };
+        header(out, false);
+        out += data;
+        header(central, true);
+    }
+    const std::uint32_t at = static_cast<std::uint32_t>(out.size());
+    out += central;
+    le32(out, 0x06054b50u);
+    le16(out, 0);
+    le16(out, 0);
+    le16(out, static_cast<std::uint32_t>(files.size()));
+    le16(out, static_cast<std::uint32_t>(files.size()));
+    le32(out, static_cast<std::uint32_t>(central.size()));
+    le32(out, at);
+    le16(out, 0);
+    return out;
+}
+
+std::string escaped(const std::string& text) {
+    std::string out;
+    for (const char c : text) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20 && c != '\t' && c != '\n') break;
+                out += c;
+        }
+    }
+    return out;
+}
+
+std::string column(std::size_t i) {
+    std::string name;
+    for (std::size_t n = i + 1; n > 0; n = (n - 1) / 26) name.insert(name.begin(), static_cast<char>('A' + (n - 1) % 26));
+    return name;
+}
+
+std::string sheetName(const std::string& name, std::size_t index) {
+    std::string out;
+    for (const char c : name) {
+        if (std::string("[]:*?/\\").find(c) == std::string::npos) out += c;
+    }
+    if (out.empty()) out = "Sheet" + std::to_string(index + 1);
+    if (out.size() > 31) out.resize(31);
+    return out;
+}
+
+// A character count that takes a UTF-8 sequence as one.
+std::size_t width(const std::string& text) {
+    std::size_t n = 0;
+    for (const unsigned char c : text) n += (c & 0xC0) != 0x80;
+    return n;
+}
+
+}  // namespace
+
+std::string xlsxBytes(const std::vector<XlsxSheet>& sheets) {
+    std::vector<std::pair<std::string, std::string>> files;
+    std::string types =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+        "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+        "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+        "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"
+        "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>";
+    for (std::size_t i = 0; i < sheets.size(); ++i) {
+        types += "<Override PartName=\"/xl/worksheets/sheet" + std::to_string(i + 1) +
+                 ".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>";
+    }
+    types += "</Types>";
+    files.push_back({"[Content_Types].xml", types});
+    files.push_back({"_rels/.rels",
+                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+                     "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                     "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" "
+                     "Target=\"xl/workbook.xml\"/></Relationships>"});
+    std::string workbook =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" "
+        "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>";
+    std::string rels =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+    for (std::size_t i = 0; i < sheets.size(); ++i) {
+        const std::string n = std::to_string(i + 1);
+        workbook += "<sheet name=\"" + escaped(sheetName(sheets[i].name, i)) + "\" sheetId=\"" + n + "\" r:id=\"rId" + n + "\"/>";
+        rels += "<Relationship Id=\"rId" + n + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" "
+                "Target=\"worksheets/sheet" + n + ".xml\"/>";
+    }
+    workbook += "</sheets></workbook>";
+    rels += "<Relationship Id=\"rId" + std::to_string(sheets.size() + 1) +
+            "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>";
+    files.push_back({"xl/workbook.xml", workbook});
+    files.push_back({"xl/_rels/workbook.xml.rels", rels});
+    // Style 1: bold, for the heading.
+    files.push_back({"xl/styles.xml",
+                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+                     "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+                     "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>"
+                     "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>"
+                     "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>"
+                     "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
+                     "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
+                     "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>"
+                     "</styleSheet>"});
+    for (std::size_t i = 0; i < sheets.size(); ++i) {
+        const XlsxSheet& sheet = sheets[i];
+        std::vector<std::size_t> widths;
+        for (const auto& row : sheet.rows) {
+            for (std::size_t c = 0; c < row.size(); ++c) {
+                if (widths.size() <= c) widths.resize(c + 1, 8);
+                const std::size_t w = std::holds_alternative<std::string>(row[c]) ? width(std::get<std::string>(row[c])) : 10;
+                widths[c] = std::max(widths[c], std::min<std::size_t>(w + 2, 80));
+            }
+        }
+        std::string xml =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+            "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+            "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/>"
+            "</sheetView></sheetViews>";
+        if (!widths.empty()) {
+            xml += "<cols>";
+            for (std::size_t c = 0; c < widths.size(); ++c) {
+                xml += "<col min=\"" + std::to_string(c + 1) + "\" max=\"" + std::to_string(c + 1) + "\" width=\"" + std::to_string(widths[c]) +
+                       "\" customWidth=\"1\"/>";
+            }
+            xml += "</cols>";
+        }
+        xml += "<sheetData>";
+        for (std::size_t r = 0; r < sheet.rows.size(); ++r) {
+            const std::string rn = std::to_string(r + 1);
+            xml += "<row r=\"" + rn + "\">";
+            for (std::size_t c = 0; c < sheet.rows[r].size(); ++c) {
+                const std::string ref = column(c) + rn;
+                const std::string style = r == 0 ? " s=\"1\"" : "";
+                if (std::holds_alternative<double>(sheet.rows[r][c])) {
+                    char number[40];
+                    std::snprintf(number, sizeof number, "%.10g", std::get<double>(sheet.rows[r][c]));
+                    xml += "<c r=\"" + ref + "\"" + style + "><v>" + number + "</v></c>";
+                } else {
+                    const std::string& text = std::get<std::string>(sheet.rows[r][c]);
+                    if (text.empty()) continue;
+                    xml += "<c r=\"" + ref + "\"" + style + " t=\"inlineStr\"><is><t xml:space=\"preserve\">" + escaped(text) + "</t></is></c>";
+                }
+            }
+            xml += "</row>";
+        }
+        xml += "</sheetData></worksheet>";
+        files.push_back({"xl/worksheets/sheet" + std::to_string(i + 1) + ".xml", xml});
+    }
+    return zipStored(files);
+}
+
+bool writeXlsx(const std::string& path, const std::vector<XlsxSheet>& sheets, std::string& error) {
+    std::ofstream out(path, std::ios::binary);
+    if (!out) {
+        error = "cannot write " + path;
+        return false;
+    }
+    const std::string bytes = xlsxBytes(sheets);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    if (!out) {
+        error = "cannot write " + path;
+        return false;
+    }
+    return true;
+}
+
+XlsxSheet weldLogSheet(const std::string& route, const core::piping::WeldLog& log) {
+    XlsxSheet sheet;
+    sheet.name = "Weld log " + route;
+    sheet.rows.push_back({std::string("Weld"), std::string("Line"), std::string("Spool"), std::string("Type"), std::string("Shop / field"),
+                          std::string("OD mm"), std::string("t mm"), std::string("Inch-dia"), std::string("Joins"), std::string("Material"),
+                          std::string("Group ISO/TR 15608"), std::string("Process ISO 4063"), std::string("WPS"), std::string("Testing"),
+                          std::string("PWHT"), std::string("Welder"), std::string("Date"), std::string("VT result"), std::string("RT/UT result")});
+    for (const auto& w : log.welds) {
+        sheet.rows.push_back({w.number, route, w.spool, w.type, std::string(w.field ? "field" : "shop"), w.outside, w.thickness, w.inchDia, w.joins,
+                              w.material, w.group, w.process, w.wps, w.testing, std::string(w.pwht ? "yes" : "no"), std::string(), std::string(),
+                              std::string(), std::string()});
+    }
+    sheet.rows.push_back({});
+    char share[64];
+    std::snprintf(share, sizeof share, "%.0f %% of the butt welds RT/UT", log.share);
+    sheet.rows.push_back({std::string("Category"), log.category, std::string(), std::string(), std::string(), std::string(), std::string(),
+                          log.inchDia, std::string(share)});
+    return sheet;
+}
+
+XlsxSheet takeOffSheet(const std::vector<core::piping::MtoLine>& lines) {
+    XlsxSheet sheet;
+    sheet.name = "MTO";
+    sheet.rows.push_back({std::string("Line"), std::string("Item"), std::string("Qty"), std::string("Length m"), std::string("Area m2"),
+                          std::string("Mass kg")});
+    double total = 0.0;
+    for (const auto& l : lines) {
+        sheet.rows.push_back({l.route, l.item, static_cast<double>(l.count), l.length > 0.0 ? XlsxCell(l.length / 1000.0) : XlsxCell(std::string()),
+                              l.area > 0.0 ? XlsxCell(l.area) : XlsxCell(std::string()), l.mass > 0.0 ? XlsxCell(std::round(l.mass * 10.0) / 10.0) : XlsxCell(std::string())});
+        total += l.mass;
+    }
+    sheet.rows.push_back({});
+    sheet.rows.push_back({std::string("Total"), std::string(), std::string(), std::string(), std::string(), std::round(total * 10.0) / 10.0});
+    return sheet;
+}
+
+}  // namespace ctrl3d::io

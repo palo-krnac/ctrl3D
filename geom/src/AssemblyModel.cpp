@@ -546,6 +546,7 @@ void AssemblyBuilder::place(const core::Document& assembly, const core::Transfor
         }
         result.volume += loaded.volume;
         result.massGrams += loaded.massGrams;
+        result.componentGrams[topLevel != 0 ? topLevel : component.id] += loaded.massGrams;
         if (component.hidden || loaded.mesh.indices.empty()) {
             continue;
         }
