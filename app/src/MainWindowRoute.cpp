@@ -1281,3 +1281,158 @@ void MainWindow::pipePid() {
     }
     openFile(target);
 }
+
+// Several lines found and laid at once, nozzle to nozzle: each in its class (the one of a route
+// already laid, or the default), the biggest first, each then in the way of the ones after it.
+void MainWindow::routeLines() {
+    namespace piping = ctrl3d::core::piping;
+    const std::vector<ctrl3d::io::AssemblyNozzle> nozzles = ctrl3d::io::assemblyNozzles(m_document);
+    if (nozzles.size() < 2) {
+        QMessageBox::information(this, tr("Route Lines"), tr("The assembly has no equipment with nozzles to route between. Insert pumps, "
+                                                             "vessels or other equipment from the Toolbox (Piping, Equipment) first."));
+        return;
+    }
+    const std::vector<piping::PipeRoute> existing = ctrl3d::io::routesOf(m_document);
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Route Lines"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* intro = new QLabel(tr("Each line from a nozzle to a nozzle, in the class of a route already laid. They are found together: "
+                                "the biggest first, side by side on the pipe racks, around the equipment and the other lines."),
+                             &dialog);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto* table = new QTableWidget(0, 4, &dialog);
+    table->setHorizontalHeaderLabels({tr("Line"), tr("From nozzle"), tr("To nozzle"), tr("Class like")});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    layout->addWidget(table);
+    QStringList refs;
+    for (const auto& n : nozzles) refs << QString::fromStdString(n.ref() + " (" + n.size + ")");
+    QStringList classes = {tr("Default class")};
+    for (const auto& r : existing) classes << QString::fromStdString(r.name);
+    const auto addRow = [&] {
+        const int row = table->rowCount();
+        table->insertRow(row);
+        int number = 1;
+        for (bool taken = true; taken; ++number) {
+            taken = false;
+            const std::string candidate = "L-" + std::to_string(100 + number);
+            for (const auto& r : existing) taken = taken || r.name == candidate;
+            for (int i = 0; i < row; ++i) taken = taken || (table->item(i, 0) && table->item(i, 0)->text().toStdString() == candidate);
+            if (!taken) table->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(candidate)));
+        }
+        // From the next nozzle in turn to the first one on another piece of equipment.
+        const int n = static_cast<int>(refs.size());
+        const int from = row % n;
+        int to = (from + 1) % n;
+        for (int k = 1; k < n; ++k) {
+            const int candidate = (from + k) % n;
+            if (nozzles[static_cast<std::size_t>(candidate)].component != nozzles[static_cast<std::size_t>(from)].component) {
+                to = candidate;
+                break;
+            }
+        }
+        for (const int column : {1, 2}) {
+            auto* box = new QComboBox(table);
+            box->addItems(refs);
+            box->setCurrentIndex(column == 1 ? from : to);
+            table->setCellWidget(row, column, box);
+        }
+        auto* like = new QComboBox(table);
+        like->addItems(classes);
+        table->setCellWidget(row, 3, like);
+    };
+    addRow();
+    auto* rowButtons = new QHBoxLayout;
+    auto* add = new QPushButton(tr("Add"), &dialog);
+    auto* remove = new QPushButton(tr("Remove"), &dialog);
+    rowButtons->addWidget(add);
+    rowButtons->addWidget(remove);
+    rowButtons->addStretch();
+    layout->addLayout(rowButtons);
+    connect(add, &QPushButton::clicked, &dialog, addRow);
+    connect(remove, &QPushButton::clicked, &dialog, [table] {
+        if (table->currentRow() >= 0) table->removeRow(table->currentRow());
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Find and Lay"));
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.resize(820, 380);
+    if (dialog.exec() != QDialog::Accepted || table->rowCount() == 0) return;
+
+    // The requests.
+    std::vector<piping::AutoRouteRequest> requests;
+    std::vector<piping::PipeRoute> routes;
+    std::vector<std::string> names;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const auto* from = qobject_cast<QComboBox*>(table->cellWidget(row, 1));
+        const auto* to = qobject_cast<QComboBox*>(table->cellWidget(row, 2));
+        const auto* like = qobject_cast<QComboBox*>(table->cellWidget(row, 3));
+        if (from == nullptr || to == nullptr || from->currentIndex() == to->currentIndex()) continue;
+        const auto& a = nozzles[static_cast<std::size_t>(from->currentIndex())];
+        const auto& b = nozzles[static_cast<std::size_t>(to->currentIndex())];
+        piping::PipeRoute route;
+        route.name = table->item(row, 0) ? table->item(row, 0)->text().trimmed().toStdString() : "L-" + std::to_string(row + 1);
+        if (like != nullptr && like->currentIndex() > 0) route.spec = existing[static_cast<std::size_t>(like->currentIndex() - 1)].spec;
+        piping::PipeRun run;
+        run.size = a.size;
+        run.start = "nozzle";
+        run.finish = "nozzle";
+        route.runs = {run};
+        piping::AutoRouteRequest request;
+        request.from = a.point;
+        request.fromDirection = a.direction;
+        request.to = b.point;
+        request.toDirection = b.direction;
+        const auto pipe = piping::findPipeSize("en10220", a.size);
+        request.outside = pipe ? pipe->outside : 114.3;
+        routes.push_back(route);
+        requests.push_back(request);
+        names.push_back(route.name);
+    }
+    if (requests.empty()) return;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto obstacles = ctrl3d::geom::routeObstacles(m_document, m_assemblyBuilder->build(m_document), names);
+    const auto racks = ctrl3d::io::racksOf(m_document);
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        requests[i].obstacles = obstacles;
+        const auto supports = routes[i].spec.find("supports");
+        const bool shoes = supports != routes[i].spec.end() && supports->second == "shoe";
+        for (const auto& rack : racks) {
+            for (const auto& c : piping::rackCorridors(rack, requests[i].outside, shoes ? 100.0 : 0.0)) requests[i].corridors.push_back(c);
+        }
+    }
+    const auto ways = piping::autoRouteMany(requests);
+    QApplication::restoreOverrideCursor();
+    QStringList failed;
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/toolbox");
+    if (!m_filePath.isEmpty()) folder = QFileInfo(m_filePath).dir().filePath(QStringLiteral("toolbox"));
+    int laid = 0;
+    for (std::size_t i = 0; i < ways.size(); ++i) {
+        if (ways[i].points.empty()) {
+            failed << QStringLiteral("%1: %2").arg(QString::fromStdString(names[i]), QString::fromStdString(ways[i].problem));
+            continue;
+        }
+        piping::PipeRoute route = routes[i];
+        route.runs[0].points = ways[i].points;
+        std::string error;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        auto made = ctrl3d::io::makeRoute(m_document, route, folder.toStdString(), error);
+        QApplication::restoreOverrideCursor();
+        if (!made) {
+            failed << QStringLiteral("%1: %2").arg(QString::fromStdString(names[i]), QString::fromStdString(error));
+            continue;
+        }
+        for (auto& component : made->components) {
+            if (component.id == 0) component.fixed = true;
+        }
+        m_history.execute(m_document, std::make_unique<ctrl3d::core::SetRouteCommand>(made->components, made->mates, made->properties,
+                                                                                      "Pipe route " + route.name));
+        ++laid;
+    }
+    refreshAll(true);
+    statusBar()->showMessage(tr("%n line(s) laid.", nullptr, laid), 5000);
+    if (!failed.isEmpty()) QMessageBox::warning(this, tr("Route Lines"), tr("Not laid:\n%1").arg(failed.join(QLatin1Char('\n'))));
+}

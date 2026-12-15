@@ -19,6 +19,7 @@ namespace {
 using Vec3 = std::array<double, 3>;
 
 Vec3 add(const Vec3& a, const Vec3& b, double k = 1.0) { return {a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]}; }
+double dot3(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 double length3(const Vec3& a) { return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); }
 
 // A grown box: the pipe's centre line may run on its faces, not through it.
@@ -223,6 +224,9 @@ AutoRouteResult autoRoute(const AutoRouteRequest& request) {
     };
 
     const std::size_t states = nodes * 7;
+    // Each state's straight so far (along its best way): a bend needs room for its elbows.
+    const double minLeg = request.minLeg > 0.0 ? request.minLeg : 3.2 * request.outside;
+    std::vector<float> leg(states, 0.0f);
     std::vector<double> cost(states, std::numeric_limits<double>::infinity());
     std::vector<std::uint32_t> from(states, std::numeric_limits<std::uint32_t>::max());
     using Item = std::pair<double, std::uint32_t>;
@@ -234,6 +238,7 @@ AutoRouteResult autoRoute(const AutoRouteRequest& request) {
     };
     const std::size_t first = s * 7 + static_cast<std::size_t>(startDir);
     cost[first] = 0.0;
+    leg[first] = 1e9f;  // off a nozzle the lead is room enough; a free point bends where it likes
     open.push({heuristic(s), static_cast<std::uint32_t>(first)});
     std::size_t reached = states;
     std::size_t expanded = 0;
@@ -262,6 +267,12 @@ AutoRouteResult autoRoute(const AutoRouteRequest& request) {
             moving = static_cast<std::size_t>(static_cast<long>(moving) + step);
             const std::size_t m = ii + nx * (jj + ny * kk);
             const Vec3 q = at(m);
+            const bool turning = d < 6 && nd != d;
+            if (turning && leg[state] < minLeg) continue;  // no room for the elbows
+            const double length = std::fabs(q[axis] - p[axis]);
+            const float legNext = static_cast<float>((turning || d == 6 ? 0.0 : leg[state]) + length);
+            if (m == g && goalDir < 6 && nd != goalDir && legNext < minLeg) continue;
+            if (m == g && goalDir < 6 && (nd ^ 1) == goalDir) continue;  // it cannot turn back onto the face
             if (blocked(p, q, axis)) continue;
             double c = std::fabs(q[axis] - p[axis]) * (inCorridor(p, q) ? 0.5 : 1.0);
             if (d < 6 && nd != d) c += bend;
@@ -270,6 +281,7 @@ AutoRouteResult autoRoute(const AutoRouteRequest& request) {
             if (here + c < cost[next] - 1e-9) {
                 cost[next] = here + c;
                 from[next] = static_cast<std::uint32_t>(state);
+                leg[next] = legNext;
                 open.push({here + c + heuristic(m), static_cast<std::uint32_t>(next)});
             }
         }
@@ -309,7 +321,7 @@ AutoRouteResult autoRoute(const AutoRouteRequest& request) {
             const Vec3 u = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
             const Vec3 v = {request.to[0] - b[0], request.to[1] - b[1], request.to[2] - b[2]};
             const Vec3 x = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
-            if (length3(x) < 1e-6 * std::max(1.0, length3(u) * length3(v))) points.pop_back();
+            if (length3(x) < 1e-6 * std::max(1.0, length3(u) * length3(v)) && dot3(u, v) > 0.0) points.pop_back();
         }
         points.push_back(request.to);
     }
@@ -319,6 +331,51 @@ AutoRouteResult autoRoute(const AutoRouteRequest& request) {
     }
     result.bends = static_cast<int>(points.size()) - 2;
     return result;
+}
+
+std::vector<AutoRouteResult> autoRouteMany(const std::vector<AutoRouteRequest>& requests) {
+    std::vector<AutoRouteResult> out(requests.size());
+    std::vector<std::size_t> order(requests.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return requests[a].outside > requests[b].outside; });
+    std::vector<RouteBox> laid;  // the ways found so far
+    // The room off each nozzle along its axis, kept free of the other lines.
+    std::vector<std::vector<RouteBox>> leads(requests.size());
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        const AutoRouteRequest& q = requests[i];
+        const double r = q.outside / 2.0;
+        const double reach = std::max(300.0, 1.5 * q.outside) + (q.minLeg > 0.0 ? q.minLeg : 3.2 * q.outside);
+        for (const auto& [face, d] : {std::pair{q.from, q.fromDirection}, std::pair{q.to, q.toDirection}}) {
+            if (length3(d) < 1e-9) continue;
+            const Vec3 tip = add(face, d, reach / length3(d));
+            RouteBox box;
+            for (int c = 0; c < 3; ++c) {
+                box.low[c] = std::min(face[c], tip[c]) - r;
+                box.high[c] = std::max(face[c], tip[c]) + r;
+            }
+            leads[i].push_back(box);
+        }
+    }
+    for (const std::size_t i : order) {
+        AutoRouteRequest request = requests[i];
+        request.obstacles.insert(request.obstacles.end(), laid.begin(), laid.end());
+        for (std::size_t j = 0; j < requests.size(); ++j) {
+            if (j != i) request.obstacles.insert(request.obstacles.end(), leads[j].begin(), leads[j].end());
+        }
+        out[i] = autoRoute(request);
+        const double r = requests[i].outside / 2.0;
+        const auto& points = out[i].points;
+        for (std::size_t k = 1; k < points.size(); ++k) {
+            RouteBox box;
+            for (int c = 0; c < 3; ++c) {
+                box.low[c] = std::min(points[k - 1][c], points[k][c]) - r;
+                box.high[c] = std::max(points[k - 1][c], points[k][c]) + r;
+            }
+            // Its ends on the nozzles stay free for the next one's lead off its own nozzle.
+            laid.push_back(box);
+        }
+    }
+    return out;
 }
 
 }  // namespace ctrl3d::core::piping

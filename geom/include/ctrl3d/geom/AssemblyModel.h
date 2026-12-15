@@ -131,5 +131,7 @@ std::vector<MtoLine> materialTakeOff(const core::Document& assembly, const Assem
                                      const std::vector<core::piping::PipeRoute>& routes);
 
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except);
+std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built,
+                                                   const std::vector<std::string>& except);
 
 }  // namespace ctrl3d::geom
