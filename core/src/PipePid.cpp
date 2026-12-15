@@ -160,7 +160,7 @@ void compensatorSymbol(Picture& p, const Point2& at, const Point2& along) {
 
 void endSymbol(Picture& p, const std::string& kind, const Point2& at, const Point2& outward) {
     const Point2 across = left(outward);
-    if (kind == "flange") {
+    if (kind == "flange" || kind == "nozzle") {
         for (const double back : {0.0, -1.0}) {
             const Point2 c = plus(at, outward, back);
             p.line({plus(c, across, -2.6), plus(c, across, 2.6)}, "PIPE", 0.5);

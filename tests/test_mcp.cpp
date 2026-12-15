@@ -4010,3 +4010,46 @@ TEST_CASE("the P&ID finds the pump and the tank the line runs between") {
         }
     }
 }
+
+TEST_CASE("a route starts and ends on the equipment's nozzles: its face, its axis, its size") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_nozzles";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "pump"}, {"size", "80-200"}}}});
+    call(server, "save_document", {{"path", (folder / "pump.ctrl3d").string()}});
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "vessel"}, {"inlet", "DN80"}}}});
+    call(server, "save_document", {{"path", (folder / "vessel.ctrl3d").string()}});
+    call(server, "new_assembly", {{"name", "Plant"}});
+    call(server, "add_component", {{"path", (folder / "pump.ctrl3d").string()}, {"name", "P-101"}, {"position", {0, 300, 0}}});
+    call(server, "add_component", {{"path", (folder / "vessel.ctrl3d").string()}, {"name", "V-101"}, {"position", {3000, 0, 0}}});
+    const json nozzles = call(server, "nozzles", {});
+    REQUIRE(nozzles["nozzles"].size() == 4);  // the pump's suction and discharge, the vessel's inlet and outlet
+    const json discharge = nozzles["nozzles"][1];
+    CHECK(discharge["ref"] == "P-101/N2 discharge");
+    CHECK(discharge["size"] == "DN80");  // EN 733 80-200: DN100 suction, DN80 discharge
+    CHECK(discharge["point"][1].get<double>() == Catch::Approx(300 + 250));  // h2 over the shaft
+    CHECK(discharge["direction"][1].get<double>() == Catch::Approx(1.0));
+    const json runs = json::array({{{"start_nozzle", "P-101/N2"}, {"end_nozzle", "V-101/N1"}, {"points", {{0, 3700, 0}}}}});
+    const json laid = call(server, "pipe_route", {{"name", "L-1"}, {"runs", runs}, {"folder", folder.string()}});
+    CHECK(laid["problems"].empty());
+    const json kept = call(server, "pipe_routes", {})["routes"][0]["runs"][0];
+    CHECK(kept["start"] == "nozzle");
+    CHECK(kept["end"] == "nozzle");
+    CHECK(kept["points"].size() == 4);  // the discharge's face, up, over, down onto the inlet's face
+    int flanges = 0, gaskets = 0, studs = 0;
+    for (const auto& b : laid["bill"]) {
+        const std::string name = b["name"];
+        if (name.rfind("Flange EN 1092-1/11/B1/DN80", 0) == 0) flanges += b["count"].get<int>();
+        if (name.rfind("Gasket", 0) == 0) gaskets += b["count"].get<int>();
+        if (name.rfind("Stud bolt M16", 0) == 0) studs += b["count"].get<int>();
+    }
+    CHECK(flanges == 2);
+    CHECK(gaskets == 2);
+    CHECK(studs == 16);  // DN80 PN16: 8 holes on each nozzle
+    // A run of another size cannot end on it.
+    const json wrong = json::array({{{"start_nozzle", "P-101/N1"}, {"size", "DN80"}, {"points", {{-1000, 300, 0}}}}});
+    const json refused = rpc(server, "tools/call", {{"name", "pipe_route"}, {"arguments", {{"name", "L-2"}, {"runs", wrong}, {"folder", folder.string()}}}});
+    CHECK(refused.dump().find("is DN100, the run DN80") != std::string::npos);
+    std::filesystem::remove_all(folder);
+}
