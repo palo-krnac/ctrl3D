@@ -1810,3 +1810,45 @@ TEST_CASE("the P&ID takes instruments, control valves, loops and notes added by 
     CHECK(std::find(before.begin(), before.end(), "FV-101") == before.end());
     CHECK(dashed(edited) > dashed(plain));  // the electric signal from FT-101 to FIC-101
 }
+
+TEST_CASE("the basic stress check: pressure and weight on the spans, the legs' expansion") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "clamp"}, {"supportSpan", "6000"}, {"designPressure", "16"}, {"corrosion", "0"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {12000, 0, 0}};
+    run.start = "flange";
+    run.finish = "flange";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    const auto checks = routeStressChecks(route, plan);
+    REQUIRE(checks.size() == 1);  // the worst span; no temperature, no expansion
+    const StressCheck& c = checks.front();
+    CHECK(c.kind == "sustained");
+    CHECK(c.where == "span H1 - H2");
+    // 114.3 x 3.6 less its 12.5 % tolerance; full of water: 0.178 N/mm over 6 m inside, w L² / 10.
+    const double en = 3.6 * 0.875, di = 114.3 - 2.0 * en;
+    const double z = 3.14159265 * (std::pow(114.3, 4) - std::pow(di, 4)) / (32.0 * 114.3);
+    const double w = (pipeMassPerMetre(114.3, 3.6, 7850.0) + 3.14159265 / 4.0 * std::pow(114.3 - 7.2, 2) * 1e-6 * 1000.0) * 9.81 / 1000.0;
+    CHECK(c.stress == Catch::Approx(1.6 * 114.3 / (4.0 * en) + w * 6000.0 * 6000.0 / 10.0 / z).epsilon(0.02));
+    CHECK(c.allowed == Catch::Approx(150.0));  // P235GH at 20 °C: min(235 / 1.5, 360 / 2.4)
+    CHECK(c.ok);
+
+    // Warmed to 250 °C: an L between two fixed ends - the 9 m leg's growth bends the 2 m one.
+    PipeRoute hot;
+    hot.spec = {{"size", "DN100"}, {"temperature", "250"}};
+    PipeRun l;
+    l.points = {{0, 0, 0}, {9000, 0, 0}, {9000, 0, 2000}};
+    l.start = "flange";
+    l.finish = "flange";
+    hot.runs = {l};
+    const auto hotChecks = routeStressChecks(hot, planRoute(hot));
+    const auto leg = std::find_if(hotChecks.begin(), hotChecks.end(), [](const StressCheck& s) { return s.where == "leg 1 - 2"; });
+    REQUIRE(leg != hotChecks.end());
+    // i 3 E do dL / L², dL = 12e-6 x 240 x 9000.
+    CHECK(leg->stress == Catch::Approx(leg->sif * 3.0 * 203000.0 * 114.3 * 12e-6 * 240.0 * 9000.0 / (2000.0 * 2000.0)).epsilon(0.01));
+    CHECK_FALSE(leg->ok);  // far too short a side leg
+    CHECK(leg->sif > 1.5);
+    // Plastic lines go by their makers' rules.
+    hot.spec["system"] = "pe-ef";
+    CHECK(routeStressChecks(hot, planRoute(hot)).empty());
+}

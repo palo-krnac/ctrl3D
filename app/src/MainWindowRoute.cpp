@@ -394,7 +394,8 @@ void MainWindow::pipeRoute() {
         // and the wall the design pressure needs.
         const auto warnings = piping::routeWarnings(route);
         const auto walls = piping::routeWallChecks(route, plan);
-        checks->setRowCount(static_cast<int>(warnings.size() + walls.size()));
+        const auto stress = piping::routeStressChecks(route, plan);
+        checks->setRowCount(static_cast<int>(warnings.size() + walls.size() + stress.size()));
         int row = 0;
         neededWall.clear();
         for (const auto& w : walls) {
@@ -403,6 +404,12 @@ void MainWindow::pipeRoute() {
             auto* item = new QTableWidgetItem(QString::fromStdString(w.text));
             item->setForeground(w.ok ? QColor(0x1e, 0x84, 0x49) : QColor(0xc0, 0x39, 0x2b));
             item->setToolTip(QString::fromStdString(w.basis));
+            checks->setItem(row++, 0, item);
+        }
+        for (const auto& c : stress) {
+            auto* item = new QTableWidgetItem(QString::fromStdString(c.text));
+            item->setForeground(c.ok ? QColor(0x1e, 0x84, 0x49) : QColor(0xc0, 0x39, 0x2b));
+            item->setToolTip(tr("A basic check by hand rules (EN 13480-3 12.3 / ASME B31.3): not a stress analysis."));
             checks->setItem(row++, 0, item);
         }
         for (const std::string& warning : warnings) {
