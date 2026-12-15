@@ -1740,14 +1740,24 @@ std::vector<std::string> routeWarnings(const PipeRoute& route) {
     if (!route.bearers.empty() && spec["supports"] != "none" && !spec["supports"].empty()) {
         for (std::size_t r = 0; r < route.runs.size(); ++r) {
             const std::string size = route.runs[r].size.empty() ? spec["size"] : route.runs[r].size;
+            const std::string system = spec["system"].empty() ? std::string("butt-weld") : spec["system"];
             std::string pipeStandard = "en10220";
-            for (const FittingStandard& each : fittingStandards()) {
-                if (spec["standard"] == each.id) pipeStandard = each.pipe;
+            if (system != "butt-weld") {
+                pipeStandard = systemPipeStandard(system);
+            } else {
+                for (const FittingStandard& each : fittingStandards()) {
+                    if (spec["standard"] == each.id) pipeStandard = each.pipe;
+                }
             }
             const auto pipe = findPipeSize(pipeStandard, size);
             if (!pipe) continue;
-            const double span = spec["supportSpan"] == "auto" || spec["supportSpan"].empty() ? supportSpan(pipe->outside)
-                                                                                               : std::atof(spec["supportSpan"].c_str());
+            // The span as the supports are laid: plastic and copper closer than steel.
+            const double o = pipe->outside;
+            const double span = spec["supportSpan"] != "auto" && !spec["supportSpan"].empty() ? std::atof(spec["supportSpan"].c_str())
+                                : system == "pe-ef"                                     ? std::clamp(12.0 * o, 500.0, 3000.0)
+                                : system == "pvc-sc"                                    ? std::clamp(15.0 * o, 500.0, 3000.0)
+                                : system == "press"                                     ? std::clamp(1000.0 + 32.0 * o, 1250.0, 3500.0)
+                                                                                        : supportSpan(o);
             const auto& p = route.runs[r].points;
             for (std::size_t i = 0; i + 1 < p.size(); ++i) {
                 const Vec3 d = sub(p[i + 1], p[i]);

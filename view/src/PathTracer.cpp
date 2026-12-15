@@ -105,6 +105,7 @@ struct Hit {
 
 struct PathTracer::Impl {
     std::vector<Triangle> triangles;
+    bool seeThrough = false;  // some triangle lets light through
     std::vector<Corner> corners;  // of the triangles, in the same order
     std::vector<Node> nodes;
     Shade body;
@@ -462,9 +463,22 @@ struct PathTracer::Impl {
         return hit;
     }
 
-    bool blocked(const V& origin, const V& direction) const {
-        float distance = std::numeric_limits<float>::max();
-        return meetModel(origin, direction, distance, nullptr, nullptr, nullptr, true);
+    // Whether the light from 'direction' is stopped on its way: a see-through surface lets it on
+    // as often as it lets light through, so its shadow is as light as it is clear.
+    bool blocked(V origin, const V& direction, Random& random) const {
+        if (!seeThrough) {
+            float distance = std::numeric_limits<float>::max();
+            return meetModel(origin, direction, distance, nullptr, nullptr, nullptr, true);
+        }
+        for (int layer = 0; layer < 16; ++layer) {
+            float distance = std::numeric_limits<float>::max();
+            const Triangle* triangle = nullptr;
+            float u = 0.0f, v = 0.0f;
+            if (!meetModel(origin, direction, distance, &triangle, &u, &v, false)) return false;
+            if (triangle == nullptr || triangle->opacity >= 1.0f || random.real() < triangle->opacity) return true;
+            origin = origin + direction * (distance + size * 2e-4f);
+        }
+        return true;
     }
 
     // --- light --------------------------------------------------------
@@ -591,7 +605,7 @@ struct PathTracer::Impl {
             // Straight to a lamp.
             if (!lamps.empty()) {
                 const V in = towardsLamp(random);
-                if (dot(hit.normal, in) > 0.0f && dot(hit.geometric, in) > 0.0f && !blocked(lifted, in)) {
+                if (dot(hit.normal, in) > 0.0f && dot(hit.geometric, in) > 0.0f && !blocked(lifted, in, random)) {
                     float mine = 0.0f;
                     const V sent = answer(hit.shade, hit.normal, out, in, mine);
                     const float direct = lampChance(in);
@@ -817,7 +831,10 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
                             toLinear(static_cast<float>((colour >> 8) & 0xFF) / 255.0f),
                             toLinear(static_cast<float>(colour & 0xFF) / 255.0f)};
                 const std::uint32_t alpha = colour >> 24;
-                if (alpha != 0 && alpha < 0xFF) t.opacity = static_cast<float>(alpha) / 255.0f;
+                if (alpha != 0 && alpha < 0xFF) {
+                    t.opacity = static_cast<float>(alpha) / 255.0f;
+                    d.seeThrough = true;
+                }
             }
         }
         d.triangles.push_back(t);
