@@ -2125,5 +2125,14 @@
  "Line Positions": "Posizione delle linee",
  "A line drawn further right or up on its sheet than the program lays it.": "Una linea disegnata più a destra o più in alto sul suo foglio di dove la mette il programma.",
  "Make P&&ID": "Crea P&&ID",
- "A basic check by hand rules (EN 13480-3 12.3 / ASME B31.3): not a stress analysis.": "Una verifica di base con regole manuali (EN 13480-3 12.3 / ASME B31.3): non un'analisi delle tensioni."
+ "A basic check by hand rules (EN 13480-3 12.3 / ASME B31.3): not a stress analysis.": "Una verifica di base con regole manuali (EN 13480-3 12.3 / ASME B31.3): non un'analisi delle tensioni.",
+ "Nozzle": "Bocchello",
+ "Routes": "Percorsi",
+ "Force (kN)": "Forza (kN)",
+ "Moment (kN m)": "Momento (kN m)",
+ "API 610": "API 610",
+ "Nozzle Loads": "Carichi sui bocchelli",
+ "Within API 610 table 5": "Entro API 610 tabella 5",
+ "Too much: a spring or an anchor near it, a longer leg off it": "Troppo: una molla o un ancoraggio vicino, un tratto più lungo",
+ "For the equipment's maker to check (WRC 107 / 537)": "Da verificare dal costruttore (WRC 107 / 537)"
 }

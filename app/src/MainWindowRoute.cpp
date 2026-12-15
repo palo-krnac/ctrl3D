@@ -268,6 +268,15 @@ void MainWindow::pipeRoute() {
     supportTable->verticalHeader()->hide();
     supportTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     lists->addTab(supportTable, tr("Supports"));
+    // The loads on the equipment's nozzles this route ends on (with the other routes on them).
+    auto* nozzleTable = new QTableWidget(0, 6, &dialog);
+    nozzleTable->setHorizontalHeaderLabels({tr("Nozzle"), tr("Routes"), tr("Force (kN)"), tr("Moment (kN m)"), tr("API 610"), tr("Note")});
+    nozzleTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    nozzleTable->horizontalHeader()->setStretchLastSection(true);
+    nozzleTable->verticalHeader()->hide();
+    nozzleTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    lists->addTab(nozzleTable, tr("Nozzle Loads"));
+    const bool anyNozzle = !ctrl3d::io::assemblyNozzles(m_document).empty();
     lists->setMinimumHeight(200);
     layout->addWidget(lists, 2);
 
@@ -462,6 +471,39 @@ void MainWindow::pipeRoute() {
             set(8, QString::fromStdString(l.rod));
         }
         lists->setTabVisible(5, !loads.empty());
+        // The nozzles: this route as it stands in the dialog, the others as kept.
+        std::vector<ctrl3d::io::NozzleLoadReport> onNozzles;
+        if (anyNozzle) {
+            std::vector<piping::PipeRoute> all;
+            for (const auto& other : ctrl3d::io::routesOf(m_document)) {
+                if (other.name != route.name) all.push_back(other);
+            }
+            all.push_back(route);
+            for (const auto& r : ctrl3d::io::nozzleLoads(m_document, all, 1.0)) {
+                if (std::find(r.routes.begin(), r.routes.end(), route.name) != r.routes.end()) onNozzles.push_back(r);
+            }
+        }
+        nozzleTable->setRowCount(static_cast<int>(onNozzles.size()));
+        for (std::size_t i = 0; i < onNozzles.size(); ++i) {
+            const auto& r = onNozzles[i];
+            QStringList routes;
+            for (const auto& name : r.routes) routes << QString::fromStdString(name);
+            const auto set = [&](int c, const QString& text) {
+                auto* item = new QTableWidgetItem(text);
+                if (r.check.known && !r.check.ok) item->setForeground(QColor(0xc0, 0x39, 0x2b));
+                item->setToolTip(QString::fromStdString(r.text));
+                nozzleTable->setItem(static_cast<int>(i), c, item);
+            };
+            set(0, QString::fromStdString(r.nozzle.ref()));
+            set(1, routes.join(QStringLiteral(", ")));
+            set(2, QString::number(std::hypot(r.force[0], r.force[1], r.force[2]) / 1000.0, 'f', 2));
+            set(3, QString::number(std::hypot(r.moment[0], r.moment[1], r.moment[2]) / 1000.0, 'f', 2));
+            set(4, r.check.known ? QStringLiteral("%1 % (%2)").arg(r.check.ratio * 100.0, 0, 'f', 0).arg(QString::fromStdString(r.check.worst))
+                                 : QStringLiteral("-"));
+            set(5, r.check.known ? (r.check.ok ? tr("Within API 610 table 5") : tr("Too much: a spring or an anchor near it, a longer leg off it"))
+                                 : tr("For the equipment's maker to check (WRC 107 / 537)"));
+        }
+        lists->setTabVisible(6, !onNozzles.empty());
     };
 
     const auto fillSizes = [&](QComboBox* box, const std::string& chosen) {

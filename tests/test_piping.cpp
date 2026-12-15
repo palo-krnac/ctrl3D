@@ -1852,3 +1852,45 @@ TEST_CASE("the basic stress check: pressure and weight on the spans, the legs' e
     hot.spec["system"] = "pe-ef";
     CHECK(routeStressChecks(hot, planRoute(hot)).empty());
 }
+
+TEST_CASE("the loads on a held end and a pump nozzle's API 610 check") {
+    // API 610 table 5: a 6 in end nozzle takes 3110 N along the shaft (700 lbf), 2490 across, 2050 up.
+    const auto end = api610Allowable("DN150", "end");
+    REQUIRE(end.has_value());
+    CHECK(end->fx == Catch::Approx(3110.0));
+    CHECK(end->fy == Catch::Approx(2490.0));
+    CHECK(end->fz == Catch::Approx(2050.0));
+    CHECK(end->mr == Catch::Approx(3130.0));
+    CHECK(api610Allowable("6", "top")->fz == Catch::Approx(3110.0));
+    CHECK_FALSE(api610Allowable("DN25", "top").has_value());
+    const NozzleCheck half = checkPumpNozzle({0, 0, -1025.0}, {0, 0, 0}, "DN150", "end");
+    CHECK(half.ratio == Catch::Approx(0.5));
+    CHECK(half.worst == "FZ");
+    CHECK(half.ok);
+    CHECK_FALSE(checkPumpNozzle({4000.0, 0, 0}, {0, 0, 0}, "DN150", "end").ok);
+    CHECK(checkPumpNozzle({4000.0, 0, 0}, {0, 0, 0}, "DN150", "end", 2.0).ok);  // annex F
+
+    // An L between two flanged ends at 250 °C: the 6 m leg's growth bends the 2 m leg on the start.
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"temperature", "250"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {0, 0, 2000}, {6000, 0, 2000}};
+    run.start = "flange";
+    run.finish = "flange";
+    route.runs = {run};
+    const auto loads = routeEndLoads(route, planRoute(route));
+    REQUIRE(loads.size() == 2);
+    const EndLoad& start = loads[0];
+    CHECK(start.atStart);
+    const double di = 114.3 - 2.0 * 3.6, inertia = 3.14159265 / 64.0 * (std::pow(114.3, 4) - std::pow(di, 4));
+    const double growth = 12e-6 * 240.0 * 6000.0;
+    CHECK(start.force[0] == Catch::Approx(-12.0 * 203000.0 * inertia * growth / std::pow(2000.0, 3)).epsilon(0.01));
+    CHECK(std::hypot(start.moment[0], start.moment[1], start.moment[2]) ==
+          Catch::Approx(6.0 * 203000.0 * inertia * growth / (2000.0 * 2000.0) / 1000.0).epsilon(0.01));
+    CHECK(start.force[1] < 0.0);  // its share of the weight
+    // Cold, only the weight.
+    route.spec["temperature"] = "none";
+    const auto cold = routeEndLoads(route, planRoute(route));
+    CHECK(cold[0].force[0] == Catch::Approx(0.0));
+    CHECK(cold[0].force[1] < 0.0);
+}
