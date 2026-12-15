@@ -2049,5 +2049,9 @@
  "Tank": "Nádrž",
  "Shell and tube heat exchanger": "Rúrkový výmenník tepla",
  "Compressor": "Kompresor",
- "Equipment Nozzle": "Hrdlo zariadenia"
+ "Equipment Nozzle": "Hrdlo zariadenia",
+ "Find Route": "Nájsť trasu",
+ "Lay this run's way by itself from its first point to its last (off a nozzle along its axis): along X, Y and Z, around the other components, over the pipe racks where it can.": "Nájde cestu tohto behu sama od prvého bodu po posledný (z hrdla po jeho osi): po X, Y a Z, okolo ostatných komponentov, po potrubných mostoch, kde sa dá.",
+ "Give the run its first and last point (or pick the nozzles) first.": "Najprv zadajte behu prvý a posledný bod (alebo vyberte hrdlá).",
+ "No way found:\n%1": "Cesta sa nenašla:\n%1"
 }

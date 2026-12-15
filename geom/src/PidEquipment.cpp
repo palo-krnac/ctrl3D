@@ -88,4 +88,31 @@ std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, c
     return out;
 }
 
+std::vector<piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except) {
+    std::vector<std::string> racks;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(piping::kRackProperty, 0) == 0) racks.push_back(key.substr(std::string(piping::kRackProperty).size()) + ": ");
+    }
+    const std::string mine = except.empty() ? std::string() : except + ": ";
+    std::vector<piping::RouteBox> out;
+    for (const AssemblyPart& part : built.parts) {
+        const core::Component* c = assembly.findComponent(part.component);
+        if (c == nullptr || c->hidden || part.vertices == 0) continue;
+        if (!mine.empty() && c->name.rfind(mine, 0) == 0) continue;
+        piping::RouteBox box;
+        box.low = {1e300, 1e300, 1e300};
+        box.high = {-1e300, -1e300, -1e300};
+        for (std::size_t v = part.firstVertex; v < part.firstVertex + part.vertices && 3 * v + 2 < built.mesh.positions.size(); ++v) {
+            for (int k = 0; k < 3; ++k) {
+                box.low[k] = std::min(box.low[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+                box.high[k] = std::max(box.high[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+            }
+        }
+        if (box.low[0] > box.high[0]) continue;
+        box.rack = std::any_of(racks.begin(), racks.end(), [&](const std::string& mark) { return c->name.rfind(mark, 0) == 0; });
+        out.push_back(box);
+    }
+    return out;
+}
+
 }  // namespace ctrl3d::geom
