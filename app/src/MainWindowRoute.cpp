@@ -855,6 +855,19 @@ void MainWindow::pipeRoute() {
             text += cuts->item(i, 0)->text() + QLatin1Char('\t') + cuts->item(i, 1)->text() + QLatin1Char('\t') +
                     cuts->item(i, 2)->text() + QLatin1Char('\n');
         }
+        // The support list, when there is one.
+        if (supportTable->rowCount() > 0) {
+            text += QLatin1Char('\n');
+            for (int c = 0; c < supportTable->columnCount(); ++c) {
+                text += supportTable->horizontalHeaderItem(c)->text() + (c + 1 < supportTable->columnCount() ? QLatin1Char('\t') : QLatin1Char('\n'));
+            }
+            for (int i = 0; i < supportTable->rowCount(); ++i) {
+                for (int c = 0; c < supportTable->columnCount(); ++c) {
+                    const QTableWidgetItem* item = supportTable->item(i, c);
+                    text += (item ? item->text() : QString()) + (c + 1 < supportTable->columnCount() ? QLatin1Char('\t') : QLatin1Char('\n'));
+                }
+            }
+        }
         QApplication::clipboard()->setText(text);
         statusBar()->showMessage(tr("The parts list and the cut list are on the clipboard."), 5000);
     });
