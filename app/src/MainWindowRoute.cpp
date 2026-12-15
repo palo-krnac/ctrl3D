@@ -259,6 +259,15 @@ void MainWindow::pipeRoute() {
     checkLayout->addLayout(wallButtons);
     std::string neededWall;
     lists->addTab(checkPage, tr("Check"));
+    // The supports' loads and movements, the springs' data (the spring hanger schedule).
+    auto* supportTable = new QTableWidget(0, 9, &dialog);
+    supportTable->setHorizontalHeaderLabels({tr("Mark"), tr("Support"), tr("Load (kN)"), tr("Movement (mm)"), tr("Spring"),
+                                             tr("Hot (kN)"), tr("Cold (kN)"), tr("Variability (%)"), tr("Rod")});
+    supportTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    supportTable->horizontalHeader()->setStretchLastSection(true);
+    supportTable->verticalHeader()->hide();
+    supportTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    lists->addTab(supportTable, tr("Supports"));
     lists->setMinimumHeight(200);
     layout->addWidget(lists, 2);
 
@@ -403,6 +412,49 @@ void MainWindow::pipeRoute() {
         }
         lists->setTabVisible(4, row > 0);
         wallButton->setEnabled(!neededWall.empty());
+        const auto loads = piping::routeSupportLoads(route, plan);
+        supportTable->setRowCount(static_cast<int>(loads.size()));
+        const auto what = [&](const std::string& w) {
+            if (w == "variable spring") return tr("Variable spring");
+            if (w == "constant hanger") return tr("Constant hanger");
+            if (w == "nozzle") return tr("Equipment Nozzle");
+            if (w == "flanged end") return tr("Flanged end");
+            return pipingText(piping::pipingOptionName("type", w));
+        };
+        for (std::size_t i = 0; i < loads.size(); ++i) {
+            const auto& l = loads[i];
+            const int r = static_cast<int>(i);
+            const auto set = [&](int c, const QString& text) {
+                auto* item = new QTableWidgetItem(text);
+                if (c >= 2 && c != 4 && c != 8) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                if (!l.ok) item->setForeground(QColor(0xc0, 0x39, 0x2b));
+                item->setToolTip(QString::fromStdString(l.text));
+                supportTable->setItem(r, c, item);
+            };
+            set(0, QString::fromStdString(l.mark == "start" ? "↤" : l.mark == "end" ? "↦" : l.mark));
+            set(1, what(l.what));
+            set(2, QString::number(l.load / 1000.0, 'f', 2));
+            set(3, QString::number(l.movement, 'f', 1));
+            QString spring, hot, cold, var;
+            if (l.spring.ok && l.spring.type == "variable") {
+                spring = tr("Size %1 %2").arg(QString::fromStdString(l.spring.size), QString::fromStdString(l.spring.series)) +
+                         (l.count > 1 ? QStringLiteral(" (2×)") : QString()) + tr(", %1 N/mm").arg(l.spring.rate, 0, 'f', 1);
+                hot = QString::number(l.spring.hot / 1000.0, 'f', 2);
+                cold = QString::number(l.spring.cold / 1000.0, 'f', 2);
+                var = QString::number(l.spring.variability * 100.0, 'f', 1);
+            } else if (l.spring.ok) {
+                spring = tr("Size %1, travel %2 mm").arg(QString::fromStdString(l.spring.size)).arg(l.spring.travel, 0, 'f', 0) +
+                         (l.count > 1 ? QStringLiteral(" (2×)") : QString());
+                hot = cold = QString::number(l.spring.hot / 1000.0, 'f', 2);
+                var = QStringLiteral("0");
+            }
+            set(4, spring);
+            set(5, hot);
+            set(6, cold);
+            set(7, var);
+            set(8, QString::fromStdString(l.rod));
+        }
+        lists->setTabVisible(5, !loads.empty());
     };
 
     const auto fillSizes = [&](QComboBox* box, const std::string& chosen) {

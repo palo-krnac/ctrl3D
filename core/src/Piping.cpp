@@ -241,7 +241,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::ExpansionJoint, "expansion_joint", "Expansion joint"},
         {PipingKind::Instrument, "instrument", "Instrument"},
         {PipingKind::RackMember, "rack_member", "Pipe rack member"},
-        {PipingKind::Equipment, "equipment", "Equipment"}};
+        {PipingKind::Equipment, "equipment", "Equipment"},
+        {PipingKind::Spring, "spring", "Spring support"}};
     return kinds;
 }
 
@@ -1155,6 +1156,8 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     }
     if (field == "type") {
         if (value == "pump") return "Centrifugal pump (EN 733)";
+        if (value == "variable") return "Variable spring";
+        if (value == "constant") return "Constant hanger";
         if (value == "vessel") return "Vertical vessel";
         if (value == "tank") return "Tank";
         if (value == "exchanger") return "Shell and tube heat exchanger";
@@ -1241,6 +1244,13 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "other") return "Other";
     }
     if (field == "side" && value == "none") return "None";
+    if (field == "springs") return value == "auto" ? "Where the pipe moves" : "None";
+    if (field == "springType") return value == "variable" ? "Variable" : value == "constant" ? "Constant" : "Variable, constant where it must";
+    if (field == "springVariability") return value + " %";
+    if (field == "springAbove") return value + " mm";
+    if (field == "series") return value == "S" ? "S (30 mm)" : value == "L" ? "L (120 mm)" : "M (60 mm)";
+    if (field == "mount") return value == "base" ? "Support on the steel below" : value == "riser" ? "Riser (two under its clamp)" : "Hanger (from above)";
+    if (field == "travel") return value + " mm";
     if (field == "slope") return value == "none" ? "None" : value + " %";
     if (field == "ventsDrains") return value == "add" ? "Add (thredolet and plug)" : "None";
     if (field == "temperature") return value == "none" ? "None (no expansion check)" : value + " °C";
@@ -3876,6 +3886,207 @@ std::vector<PipingPort> equipmentPorts(const PipingChoice& chosen) {
     return ports;
 }
 
+
+// --- Springs: a variable spring hanger (a can over the pipe on its rod and clamp), a variable spring
+// support (the can on the steel under the pipe, its load column up to a slide plate), two on a
+// riser's clamp, or a constant hanger (a frame with the spring and the bell crank) - their sizes as
+// selectSpring gives them, their dimensions an envelope as makers build them. -----------------
+
+std::vector<PipingField> springFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Spring", {"variable", "constant"});
+    pick(type, chosen, "variable");
+    fields.push_back(type);
+    PipingField mount = choiceField("mount", "Mounting", {"hanger", "base", "riser"});
+    pick(mount, chosen, "hanger");
+    fields.push_back(mount);
+    std::vector<std::string> sizes;
+    if (type.value == "variable") {
+        for (const SpringSize& s : variableSpringSizes()) sizes.push_back(s.size);
+    } else {
+        for (int i = 1; i <= 30; ++i) sizes.push_back(std::to_string(i));
+    }
+    PipingField size = choiceField("size", "Size", sizes);
+    pick(size, chosen, type.value == "variable" ? "7" : "8");
+    fields.push_back(size);
+    if (type.value == "variable") {
+        PipingField series = choiceField("series", "Travel series", {"S", "M", "L"});
+        pick(series, chosen, "M");
+        fields.push_back(series);
+    } else {
+        std::vector<std::string> travels;
+        for (const double t : constantHangerTravels()) travels.push_back(number(t));
+        PipingField travel = choiceField("travel", "Total travel", travels);
+        pick(travel, chosen, "150");
+        fields.push_back(travel);
+    }
+    PipingField outside = numberField("outside", "Pipe outside", 10.0, 1600.0, "mm");
+    pick(outside, chosen, "114.3");
+    fields.push_back(outside);
+    PipingField load = numberField("load", "Hot load", 10.0, 1e6, "N");
+    pick(load, chosen, "2000");
+    fields.push_back(load);
+    if (type.value == "variable") {
+        PipingField cold = numberField("cold", "Cold load", 10.0, 1e6, "N");
+        pick(cold, chosen, load.value);
+        fields.push_back(cold);
+    }
+    PipingField movement = numberField("movement", "Movement (up +)", -500.0, 500.0, "mm");
+    pick(movement, chosen, "0");
+    fields.push_back(movement);
+    if (mount.value == "hanger") {
+        PipingField rod = numberField("rod", "Rod length", 100.0, 5000.0, "mm");
+        pick(rod, chosen, "500");
+        fields.push_back(rod);
+    } else {
+        PipingField height = numberField("height", "Height under the pipe", 50.0, 3000.0, "mm");
+        pick(height, chosen, "450");
+        fields.push_back(height);
+    }
+    return fields;
+}
+
+std::string springName(const PipingChoice& chosen) {
+    const auto f = springFields(chosen);
+    const std::string type = valueOf(f, "type"), mount = valueOf(f, "mount");
+    const double load = std::atof(valueOf(f, "load").c_str());
+    const auto kn = [](double n) { return number(n / 1000.0) + " kN"; };
+    if (type == "constant") {
+        return std::string(mount == "hanger" ? "Constant hanger" : "Constant support") + (mount == "riser" ? " (riser, 2 pcs)" : "") +
+               " size " + valueOf(f, "size") + " - " + valueOf(f, "travel") + " mm - " + kn(load);
+    }
+    return std::string(mount == "hanger" ? "Variable spring hanger" : "Variable spring support") + " size " + valueOf(f, "size") + " " +
+           valueOf(f, "series") + (mount == "riser" ? " (riser, 2 pcs)" : "") + " - H " + kn(load) + " / C " +
+           kn(std::atof(valueOf(f, "cold").c_str()));
+}
+
+std::optional<Document> makeSpring(const PipingChoice& chosen, std::string* error) {
+    (void)error;
+    const auto f = springFields(chosen);
+    const std::string type = valueOf(f, "type"), mount = valueOf(f, "mount"), size = valueOf(f, "size");
+    const double r = std::atof(valueOf(f, "outside").c_str()) / 2.0;
+    const double load = std::atof(valueOf(f, "load").c_str());
+    Document part(DocumentType::Part, springName(chosen));
+    const double bw = std::clamp(0.8 * r, 40.0, 120.0), t = std::clamp(0.12 * r, 6.0, 16.0);
+    const std::string rodName = hangerRod(load);
+    const double rodRadius = std::atof(rodName.c_str() + 1) / 2.0;
+    // A box between two corners (its sides along the part's axes), a cylinder along an axis.
+    const auto block = [&](const Vec3& low, const Vec3& high) {
+        // Drawn on the plane z = low (x along X, y along Y), out along +Z.
+        extrudeOn(part, frameAlong({low[0], low[1], low[2]}, {0, 1, 0}, {1, 0, 0}),
+                  outline({{0.0, 0.0}, {high[0] - low[0], 0.0}, {high[0] - low[0], high[1] - low[1]}, {0.0, high[1] - low[1]}}),
+                  high[2] - low[2]);
+    };
+    const auto cylinder = [&](const Vec3& from, const Vec3& axis, double radius, double length) {
+        extrudeOn(part, frameAt(from, axis), discs({{{0.0, 0.0}, radius}}), length);
+    };
+    // A ring about an axis through 'at': from radius a to b, 'width' along the axis.
+    const auto ring = [&](const Vec3& at, const Vec3& axis, const Vec3& radial, double a, double b, double width) {
+        revolveOn(part, frameAlong(at, axis, radial), outline({{a, 0.0}, {b, 0.0}, {b, width}, {a, width}}), {0.0, 0.0}, {0.0, 1.0}, 360.0);
+    };
+    // The spring can: casing, end plates; 'up' the way its load column or rod leaves.
+    double canD = 0.0, canH = 0.0;
+    if (type == "variable") {
+        std::tie(canD, canH) = springCasing(size, valueOf(f, "series"));
+    } else {
+        const int n = std::atoi(size.c_str());
+        canD = 110.0 + 9.0 * n;
+        canH = 260.0 + 0.9 * std::atof(valueOf(f, "travel").c_str()) + 14.0 * n;
+    }
+    const auto can = [&](const Vec3& bottom, const Vec3& up, double d, double h) {
+        cylinder(bottom, up, d / 2.0, h);
+        // End plates standing out, and the load scale's window on its side.
+        cylinder(bottom, up, d / 2.0 + 8.0, 10.0);
+        cylinder(add(bottom, up, h - 10.0), up, d / 2.0 + 8.0, 10.0);
+    };
+    if (mount == "hanger" || mount == "base") {
+        // The pipe clamp (two halves bolted at the ears) or, under the pipe, a slide plate.
+        if (mount == "hanger") {
+            ring({0, -bw / 2.0, 0}, {0, 1, 0}, {1, 0, 0}, r, r + t, bw);
+            for (const double side : {-1.0, 1.0}) {
+                block({r, -bw / 2.0, side > 0 ? rodRadius + 4.0 : -rodRadius - 4.0 - t}, {r + t + rodRadius * 2.0 + 40.0, bw / 2.0, side > 0 ? rodRadius + 4.0 + t : -rodRadius - 4.0});
+            }
+            cylinder({r + t + rodRadius + 20.0, 0, -rodRadius - t - 12.0}, {0, 0, 1}, rodRadius * 0.9, 2.0 * (rodRadius + t + 12.0));
+        }
+        if (type == "variable" && mount == "hanger") {
+            const double rod = std::atof(valueOf(f, "rod").c_str());
+            const double bottom = r + t + rodRadius + 20.0;
+            const double canAt = bottom + rod;
+            // The rod with its turnbuckle, into the can's bottom.
+            cylinder({bottom, 0, 0}, {1, 0, 0}, rodRadius, rod + 20.0);
+            block({bottom + rod * 0.4, -rodRadius * 1.6, -rodRadius * 1.6}, {bottom + rod * 0.4 + 6.0 * rodRadius, rodRadius * 1.6, rodRadius * 1.6});
+            can({canAt, 0, 0}, {1, 0, 0}, canD, canH);
+            // The load scale on its side, and the top lug with its pin.
+            block({canAt + canH * 0.2, -canD / 2.0 - 6.0, -18.0}, {canAt + canH * 0.8, -canD / 2.0 + 4.0, 18.0});
+            block({canAt + canH, -12.0, -rodRadius * 2.0 - 10.0}, {canAt + canH + rodRadius * 4.0 + 30.0, 12.0, rodRadius * 2.0 + 10.0});
+            cylinder({canAt + canH + rodRadius * 2.0 + 12.0, -25.0, 0}, {0, 1, 0}, rodRadius * 0.9, 50.0);
+        } else if (type == "variable") {
+            // On the steel: base plate, the can, its load column up to the slide plate under the pipe.
+            const double height = std::atof(valueOf(f, "height").c_str());
+            const double steel = -r - height;
+            const double plate = canD + 60.0;
+            block({steel, -plate / 2.0, -plate / 2.0}, {steel + 15.0, plate / 2.0, plate / 2.0});
+            can({steel + 15.0, 0, 0}, {1, 0, 0}, canD, canH);
+            const double top = steel + 15.0 + canH;
+            cylinder({top, 0, 0}, {1, 0, 0}, std::max(rodRadius * 2.0, canD * 0.22), std::max(1.0, -r - 20.0 - top));
+            block({-r - 20.0, -std::max(bw, 1.2 * r), -std::max(0.7 * r, 60.0)}, {-r, std::max(bw, 1.2 * r), std::max(0.7 * r, 60.0)});
+            block({steel + 15.0 + canH * 0.2, -canD / 2.0 - 6.0, -18.0}, {steel + 15.0 + canH * 0.8, -canD / 2.0 + 4.0, 18.0});
+        } else {
+            // A constant hanger over the pipe (or a constant support under it): the frame's two side
+            // plates, the spring tube along it, the lever's pin where the rod or column takes the load.
+            const int n = std::atoi(size.c_str());
+            const double travel = std::atof(valueOf(f, "travel").c_str());
+            const double length = 320.0 + 0.8 * travel + 22.0 * n, width = 120.0 + 7.0 * n, high = 0.45 * length;
+            const bool over = mount == "hanger";
+            const double rodLength = over ? std::atof(valueOf(f, "rod").c_str()) : std::atof(valueOf(f, "height").c_str()) - high - 40.0;
+            const double near = over ? r + t + rodRadius + 20.0 : -r - 20.0;
+            const double frame = over ? near + std::max(100.0, rodLength) : near - std::max(60.0, rodLength) - high;
+            if (over) cylinder({near, 0, 0}, {1, 0, 0}, rodRadius, frame - near + 30.0);
+            else {
+                cylinder({frame + high - 30.0, 0, 0}, {1, 0, 0}, std::max(rodRadius * 2.0, 25.0), near - frame - high + 30.0);
+                block({-r - 20.0, -std::max(bw, 1.2 * r), -std::max(0.7 * r, 60.0)}, {-r, std::max(bw, 1.2 * r), std::max(0.7 * r, 60.0)});
+            }
+            for (const double side : {-1.0, 1.0}) {
+                block({frame, -length * 0.3, side > 0 ? width / 2.0 - 12.0 : -width / 2.0}, {frame + high, length * 0.7, side > 0 ? width / 2.0 : -width / 2.0 + 12.0});
+            }
+            cylinder({frame + high * 0.55, -length * 0.25, 0}, {0, 1, 0}, std::min(width / 2.0 - 16.0, high * 0.3), length * 0.9);
+            cylinder({frame + high * 0.2, 0, -width / 2.0 - 10.0}, {0, 0, 1}, rodRadius + 6.0, width + 20.0);
+            if (over) block({frame + high, -40.0, -width / 2.0}, {frame + high + 20.0, 40.0, width / 2.0});
+            else block({frame - 20.0, -length * 0.3, -width / 2.0 - 40.0}, {frame, length * 0.7, width / 2.0 + 40.0});
+        }
+    } else {
+        // A riser: its clamp about the vertical pipe (the part's Y up), two lugs across (X), a spring
+        // under each standing on the steel.
+        ring({0, -bw / 2.0, 0}, {0, 1, 0}, {1, 0, 0}, r, r + t, bw);
+        const double arm = r + t + canD / 2.0 + 30.0;
+        for (const double side : {-1.0, 1.0}) {
+            block({side > 0 ? r : -arm - canD / 2.0 - 10.0, -bw / 2.0, -40.0}, {side > 0 ? arm + canD / 2.0 + 10.0 : -r, -bw / 2.0 + 20.0, 40.0});
+            const double columnTop = -bw / 2.0;
+            const double column = 40.0;
+            const Vec3 under = {side * arm, columnTop - column - canH, 0};
+            cylinder(add(under, {0, 1, 0}, canH), {0, 1, 0}, std::max(15.0, canD * 0.2), column);
+            can(under, {0, 1, 0}, canD, canH);
+            block({side * arm - canD / 2.0 - 30.0, under[1] - 15.0, -canD / 2.0 - 30.0}, {side * arm + canD / 2.0 + 30.0, under[1], canD / 2.0 + 30.0});
+        }
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = springName(chosen);
+    properties["Hot load"] = valueOf(f, "load") + " N";
+    if (type == "variable") {
+        properties["Cold load"] = valueOf(f, "cold") + " N";
+        properties["Travel series"] = valueOf(f, "series");
+    } else {
+        properties["Total travel"] = valueOf(f, "travel") + " mm";
+    }
+    properties["Movement"] = valueOf(f, "movement") + " mm";
+    properties["Rod"] = rodName;
+    finish(part, "steel", properties);
+    Appearance look = part.appearance();
+    look.color = type == "variable" ? 0xFF3C6EB4 : 0xFFD9822B;
+    part.setAppearance(look);
+    return part;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -3894,6 +4105,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::Instrument) return instrumentFields(chosen);
     if (kind == PipingKind::RackMember) return rackMemberFields(chosen);
     if (kind == PipingKind::Equipment) return equipmentFields(chosen);
+    if (kind == PipingKind::Spring) return springFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -3969,6 +4181,7 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::Instrument: return instrumentName(instrumentFields(chosen));
         case PipingKind::RackMember: return rackMemberName(chosen);
         case PipingKind::Equipment: return equipmentMade(chosen).name;
+        case PipingKind::Spring: return springName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -4142,6 +4355,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::Instrument) return makeInstrument(chosen, error);
     if (kind == PipingKind::RackMember) return makeRackMember(chosen, error);
     if (kind == PipingKind::Equipment) return makeEquipment(chosen, error);
+    if (kind == PipingKind::Spring) return makeSpring(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
