@@ -263,6 +263,35 @@ struct RouteWeldLine {
     double outside = 0.0;
 };
 std::vector<RouteWeldLine> routeWeldList(const PipeRoute& route, const RoutePlan& plan);
+// The weld log: each weld of the list with what the welder and the inspector need - the thickness,
+// the material and its ISO/TR 15608 group, the process (ISO 4063: 141 TIG, 111 MMA), a WPS
+// number, its inch-dia, the testing (VT 100 %, and RT/UT on the share the class's "ndt" or the
+// code asks: EN 13480-5 by the PED category of the line, ASME B31.3 5 % random for normal fluid,
+// spread along the line), whether it needs post-weld heat treatment (EN 13480-4: group 1 over
+// 35 mm; ASME B31.3: P-No. 1 over 19 mm); welder, date and result left to fill in.
+struct WeldRecord {
+    std::string number, spool, joins, type;  // "BW", "FW"
+    bool field = false;
+    double outside = 0.0, thickness = 0.0, inchDia = 0.0;  // mm, mm, in
+    std::string material, group, process, wps, testing;
+    bool volumetric = false;  // picked for RT / UT
+    bool pwht = false;
+};
+struct WeldLog {
+    std::vector<WeldRecord> welds;
+    std::string category;  // the line's PED category ("SEP", "I"...) or the B31.3 fluid service
+    double share = 0.0;    // % of the butt welds tested volumetrically
+    double inchDia = 0.0;  // the whole
+};
+WeldLog routeWeldLog(const PipeRoute& route, const RoutePlan& plan);
+// A line of a material take-off (geom::materialTakeOff fills the masses from the parts).
+struct MtoLine {
+    std::string route, item;
+    int count = 0;
+    double length = 0.0;  // mm, pipes
+    double area = 0.0;    // m², cladding
+    double mass = 0.0;    // kg, all of them
+};
 // The spool drawings: the whole route's isometric, the weld list, then a sheet for each spool
 // (the route drawn thin, the spool thick, its own parts list, cut list and welds).
 Document routeSpoolDrawing(const PipeRoute& route, const std::string& title);

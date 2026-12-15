@@ -34,6 +34,7 @@ struct AssemblyResult {
     std::vector<core::ComponentId> faceComponent; // per face of the mesh: the top-level component
     double volume = 0.0;                         // mm3, visible and hidden components alike
     double massGrams = 0.0;                      // of the parts that have a material
+    std::map<core::ComponentId, double> componentGrams;  // each top-level component's mass
     std::vector<std::string> errors;
 };
 
@@ -123,6 +124,12 @@ std::vector<core::piping::PidEquipment> pidEquipment(const core::Document& assem
 
 // What a route to be found must go round: each component's box (a rack's members marked, the pipe
 // may rest on them), but not those of the route 'except' (being laid again).
+// The material take-off of routes: their bill (items, counts, pipe lengths) with each item's mass
+// from its parts in the assembly (0 where a part has no material or no exact kernel).
+using core::piping::MtoLine;
+std::vector<MtoLine> materialTakeOff(const core::Document& assembly, const AssemblyResult& built,
+                                     const std::vector<core::piping::PipeRoute>& routes);
+
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except);
 
 }  // namespace ctrl3d::geom

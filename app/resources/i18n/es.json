@@ -2137,5 +2137,11 @@
  "For the equipment's maker to check (WRC 107 / 537)": "A comprobar por el fabricante del equipo (WRC 107 / 537)",
  "Pressure Test": "Prueba de presión",
  "Add with a valve (thredolet, nipple, ball valve, plug)": "Con válvula (thredolet, niple, válvula de bola, tapón)",
- "Ball valve (female threads)": "Válvula de bola (rosca hembra)"
+ "Ball valve (female threads)": "Válvula de bola (rosca hembra)",
+ "Export Weld Log and MTO...": "Exportar registro de soldaduras y MTO...",
+ "An Excel workbook: the material take-off with the masses of the parts laid, and the weld log (WPS, testing, heat treatment, columns for the welder, date and results).": "Un libro de Excel: el MTO con las masas de las piezas colocadas y el registro de soldaduras (WPS, ensayos, tratamiento térmico, columnas para el soldador, la fecha y los resultados).",
+ "Export Weld Log and MTO": "Exportar registro de soldaduras y MTO",
+ "Excel workbook (*.xlsx)": "Libro de Excel (*.xlsx)",
+ "Volumetric testing of welds": "Ensayo volumétrico de soldaduras",
+ "By the code (EN 13480-5 / ASME B31.3)": "Según el código (EN 13480-5 / ASME B31.3)"
 }

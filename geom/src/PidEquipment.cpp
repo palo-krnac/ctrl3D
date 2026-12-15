@@ -115,4 +115,43 @@ std::vector<piping::RouteBox> routeObstacles(const core::Document& assembly, con
     return out;
 }
 
+std::vector<MtoLine> materialTakeOff(const core::Document& assembly, const AssemblyResult& built,
+                                     const std::vector<piping::PipeRoute>& routes) {
+    std::vector<MtoLine> out;
+    for (const piping::PipeRoute& route : routes) {
+        const std::string prefix = route.name + ": ";
+        std::vector<MtoLine> lines;
+        for (const piping::RouteBillLine& b : piping::routeBill(piping::planRoute(route))) {
+            lines.push_back({route.name, b.name, b.count, b.length, b.area, 0.0});
+        }
+        for (const core::Component& c : assembly.components()) {
+            if (c.name.rfind(prefix, 0) != 0) continue;
+            const auto grams = built.componentGrams.find(c.id);
+            if (grams == built.componentGrams.end()) continue;
+            const std::string name = c.name.substr(prefix.size());
+            // The bill's item it is: the same name, or a pipe's with its length after it.
+            MtoLine* best = nullptr;
+            for (MtoLine& line : lines) {
+                if (name == line.item || (name.rfind(line.item + " - ", 0) == 0 && (best == nullptr || line.item.size() > best->item.size()))) {
+                    best = &line;
+                    if (name == line.item) break;
+                }
+            }
+            if (best == nullptr && name.rfind("Stud bolts", 0) == 0) {
+                // A joint's set: its studs' line (their thread and length), the nuts in it.
+                std::string flat = name;
+                for (std::size_t at = flat.find("×"); at != std::string::npos; at = flat.find("×")) flat.replace(at, std::string("×").size(), "x");
+                const auto m = flat.find(" M");
+                const std::string thread = m == std::string::npos ? std::string() : flat.substr(m + 1, flat.find(" with") - m - 1);
+                for (MtoLine& line : lines) {
+                    if (line.item.rfind("Stud bolt ", 0) == 0 && !thread.empty() && line.item.find(thread) != std::string::npos) best = &line;
+                }
+            }
+            if (best != nullptr) best->mass += grams->second / 1000.0;
+        }
+        out.insert(out.end(), lines.begin(), lines.end());
+    }
+    return out;
+}
+
 }  // namespace ctrl3d::geom

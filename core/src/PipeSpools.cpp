@@ -2,7 +2,9 @@
 // field welds) and its weld list.
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numeric>
+#include <optional>
 #include <string>
 
 #include "ctrl3d/core/Piping.h"
@@ -146,6 +148,92 @@ std::vector<RouteWeldLine> routeWeldList(const PipeRoute& route, const RoutePlan
         lines.push_back(line);
     }
     return lines;
+}
+
+
+WeldLog routeWeldLog(const PipeRoute& route, const RoutePlan& plan) {
+    WeldLog log;
+    std::map<std::string, std::string> spec;
+    for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+    const std::string standard = spec["standard"];
+    const bool stainless = standard == "en10253-4" || standard == "mss-sp43";
+    const bool asme = spec["designCode"] == "asme-b31.3" || standard.rfind("asme", 0) == 0;
+    const std::string material = stainless ? (asme ? "A312 TP304" : "1.4301 (X5CrNi18-10)") : (asme ? "A106 Gr. B" : "P235GH");
+    const std::string group = stainless ? "8.1" : "1.1";
+    // The share tested volumetrically: the class's, else the code's.
+    const double pressure = spec["designPressure"].empty() || spec["designPressure"] == "none" ? flangeRatingPressure(spec["flangeRating"])
+                                                                                               : std::atof(spec["designPressure"].c_str());
+    std::string pipeStandard = "en10220";
+    for (const FittingStandard& each : fittingStandards()) {
+        if (each.id == standard) pipeStandard = each.pipe;
+    }
+    const auto pipe = findPipeSize(pipeStandard, spec["size"]);
+    const double dn = pipe && pipe->dn > 0 ? pipe->dn : pipe ? pipe->outside : 100.0;
+    const std::string medium = spec["medium"];
+    const bool gas = medium == "steam" || medium == "compressed air" || medium == "gas";
+    const bool dangerous = medium == "gas" || medium == "oil";  // PED group 1 taken for gas and oil
+    const double pdn = pressure * dn;
+    std::string category = "SEP";
+    if (gas && dangerous) category = dn <= 25 ? "SEP" : pdn <= 1000 ? "I" : pdn <= 3500 ? "II" : "III";
+    else if (gas) category = dn <= 32 || pdn <= 1000 ? "SEP" : pdn <= 3500 ? "I" : pdn <= 5000 ? "II" : "III";
+    else if (dangerous) category = dn <= 25 || pdn <= 2000 || pressure <= 10.0 ? "SEP" : pressure <= 500.0 ? "I" : "II";
+    else category = dn <= 200 || pdn <= 5000 || pressure <= 10.0 ? "SEP" : pressure <= 500.0 ? "I" : "II";
+    double share = 0.0;
+    if (spec["ndt"] != "auto" && !spec["ndt"].empty()) {
+        share = std::atof(spec["ndt"].c_str());
+        log.category = asme ? "set by the class" : category + " (set by the class)";
+    } else if (asme) {
+        share = 5.0;
+        log.category = "B31.3 normal fluid service";
+    } else {
+        share = category == "SEP" ? 0.0 : category == "I" ? 5.0 : category == "II" ? 10.0 : 25.0;
+        log.category = category;
+    }
+    log.share = share;
+    const std::vector<RouteWeldLine> lines = routeWeldList(route, plan);
+    // The butt welds picked for RT / UT, spread along the route.
+    std::vector<std::size_t> butts;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].type == "BW") butts.push_back(i);
+    }
+    std::vector<bool> picked(lines.size(), false);
+    const std::size_t take = share > 0.0 ? static_cast<std::size_t>(std::ceil(butts.size() * share / 100.0 - 1e-9)) : 0;
+    for (std::size_t k = 0; k < take && !butts.empty(); ++k) {
+        picked[butts[std::min(butts.size() - 1, static_cast<std::size_t>((k + 0.5) * butts.size() / static_cast<double>(take)))]] = true;
+    }
+    for (std::size_t w = 0; w < lines.size() && w < plan.welds.size(); ++w) {
+        const RouteWeldLine& line = lines[w];
+        const RouteWeld& weld = plan.welds[w];
+        if (weld.joint != "BW") continue;  // threads, press, fusion: no weld log
+        WeldRecord r;
+        r.number = line.number;
+        r.spool = line.spool;
+        r.joins = line.joins;
+        r.type = line.type;
+        r.field = line.field;
+        r.outside = weld.outside;
+        for (const std::size_t i : joinedBy(plan, weld)) {
+            for (const PipingPort& port : pipingPorts(plan.pieces[i].kind, plan.pieces[i].choice)) {
+                if (std::fabs(port.outside - weld.outside) < 1.0) r.thickness = std::max(r.thickness, port.wall);
+            }
+        }
+        // Its inch-dia: the nominal inches (DN / 25), a branch's or a fillet weld's the same.
+        std::optional<PipeSize> size;
+        for (const PipeSize& p : pipeSizes(pipeStandard)) {
+            if (std::fabs(p.outside - weld.outside) < 0.6) size = p;
+        }
+        r.inchDia = size && size->dn > 0 ? size->dn / 25.0 : weld.outside / 25.4;
+        r.material = material;
+        r.group = group;
+        r.process = r.type == "FW" ? "111" : stainless || r.thickness <= 3.6 ? "141" : "141/111";
+        r.wps = "WPS-" + std::string(stainless ? "81" : "11") + "-" + r.type + "-" + (r.process == "141/111" ? "141-111" : r.process);
+        r.volumetric = picked[w];
+        r.testing = std::string("VT 100 %") + (r.type == "FW" ? ", MT/PT" : "") + (r.volumetric ? (r.thickness > 8.0 ? ", UT" : ", RT") : "");
+        r.pwht = !stainless && r.thickness > (asme ? 19.0 : 35.0);
+        log.inchDia += r.inchDia;
+        log.welds.push_back(r);
+    }
+    return log;
 }
 
 }  // namespace ctrl3d::core::piping

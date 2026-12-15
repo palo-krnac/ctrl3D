@@ -292,6 +292,13 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     branches.options = {"tees", "olets", "stub-in"};
     choose(branches, "tees");
     fields.push_back(branches);
+    // How many of the butt welds are radiographed or ultrasonically tested.
+    PipingField ndt;
+    ndt.id = "ndt";
+    ndt.label = "Volumetric testing of welds";
+    ndt.options = {"auto", "0", "5", "10", "25", "100"};
+    choose(ndt, "auto");
+    fields.push_back(ndt);
     std::string standard, size, ends;
     for (const PipingField& field : fields) {
         if (field.id == "standard") standard = field.value;

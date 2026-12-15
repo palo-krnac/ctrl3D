@@ -2137,5 +2137,11 @@
  "For the equipment's maker to check (WRC 107 / 537)": "Na kontrolu výrobcovi zariadenia (WRC 107 / 537)",
  "Pressure Test": "Tlaková skúška",
  "Add with a valve (thredolet, nipple, ball valve, plug)": "Pridať s ventilom (thredolet, vsuvka, guľový ventil, zátka)",
- "Ball valve (female threads)": "Guľový ventil (vnútorné závity)"
+ "Ball valve (female threads)": "Guľový ventil (vnútorné závity)",
+ "Export Weld Log and MTO...": "Exportovať denník zvarov a výkaz materiálu...",
+ "An Excel workbook: the material take-off with the masses of the parts laid, and the weld log (WPS, testing, heat treatment, columns for the welder, date and results).": "Zošit Excelu: výkaz materiálu s hmotnosťami položených dielov a denník zvarov (WPS, skúšanie, tepelné spracovanie, stĺpce pre zvárača, dátum a výsledky).",
+ "Export Weld Log and MTO": "Export denníka zvarov a výkazu materiálu",
+ "Excel workbook (*.xlsx)": "Zošit Excelu (*.xlsx)",
+ "Volumetric testing of welds": "Objemové skúšanie zvarov",
+ "By the code (EN 13480-5 / ASME B31.3)": "Podľa normy (EN 13480-5 / ASME B31.3)"
 }
