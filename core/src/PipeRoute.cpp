@@ -296,6 +296,9 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     return fields;
 }
 
+static std::vector<std::pair<double, double>> bearerCrossings(const std::vector<RouteBearer>& bearers, const Vec3& from, const Vec3& d,
+                                                              double length, double outside, double reach);
+
 namespace {
 
 // A route of socket fittings: pipes cut to their sockets' bottoms, an elbow (90° or 45°) at each
@@ -640,8 +643,34 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
             up = norm(up) > 1e-6 ? unit(up) : squareTo(dir);
             const int n = std::max(1, static_cast<int>(std::ceil(st.length / span - 1e-9)));
             std::vector<double> at;
-            for (int m = 0; m < n; ++m) {
-                const double want = st.length * (m + 0.5) / n;
+            const std::string metal = system == "press" || system == "threaded" ? "galvanized" : "steel";
+            // Over a rack: on each beam it crosses - a U-bolt where it lies on the beam, else a
+            // shoe as high as the gap - and by the span out from the first and last.
+            std::vector<double> wanted;
+            const auto crossings = vertical ? std::vector<std::pair<double, double>>{}
+                                            : bearerCrossings(route.bearers, st.from, dir, st.length, outsideOf[r], span);
+            if (!crossings.empty()) {
+                for (const auto& [x, gap] : crossings) {
+                    if (x < 0.0 || x > st.length) continue;
+                    if (!std::any_of(free.begin(), free.end(), [&](const auto& f) { return x >= f.first && x <= f.second; })) continue;
+                    PipingChoice rest = {{"type", gap < 50.0 ? "ubolt" : "shoe"}, {"standard", pipeStandard}, {"size", runSize[r]}, {"material", metal}};
+                    if (gap >= 50.0) rest["height"] = number(std::round(gap));
+                    RoutePiece piece;
+                    piece.kind = PipingKind::Support;
+                    piece.choice = completeChoice(PipingKind::Support, rest);
+                    piece.name = pipingDesignation(PipingKind::Support, rest);
+                    // A U-bolt's bar under the pipe on the beam: its legs down 40 mm past the pipe.
+                    piece.placement = placed(add(st.from, dir, x), up, dir);
+                    piece.run = static_cast<int>(r);
+                    plan.pieces.push_back(piece);
+                    at.push_back(x);
+                }
+                for (double x = crossings.front().first - span; x > 0.0; x -= span) wanted.push_back(x);
+                for (double x = crossings.back().first + span; x < st.length; x += span) wanted.push_back(x);
+            } else {
+                for (int m = 0; m < n; ++m) wanted.push_back(st.length * (m + 0.5) / n);
+            }
+            for (const double want : wanted) {
                 double best = -1.0, miss = 1e18;
                 for (const auto& [a, b] : free) {
                     const double x = std::clamp(want, a, b);
@@ -652,8 +681,7 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
                 }
                 if (best < 0.0 || std::any_of(at.begin(), at.end(), [&](double o) { return std::fabs(o - best) < 80.0; })) continue;
                 at.push_back(best);
-                const PipingChoice clamp = {{"type", "clamp"}, {"standard", pipeStandard}, {"size", runSize[r]},
-                                            {"material", system == "press" || system == "threaded" ? "galvanized" : "steel"}};
+                const PipingChoice clamp = {{"type", "clamp"}, {"standard", pipeStandard}, {"size", runSize[r]}, {"material", metal}};
                 RoutePiece piece;
                 piece.kind = PipingKind::Support;
                 piece.choice = completeChoice(PipingKind::Support, clamp);
