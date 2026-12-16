@@ -2389,3 +2389,44 @@ TEST_CASE("the cable schedule led over the trays: shortest way, lengths, fill") 
     CHECK_FALSE(full.ok);
     CHECK(full.lines.back().find("run 2 leg 1") != std::string::npos);
 }
+
+TEST_CASE("a platform's way up: its stair or ladder placed to the opening in its rail") {
+    const PipingChoice platform = {{"length", "4000"}, {"width", "1500"}, {"legs", "2800"}, {"access", "stair"}, {"accessSide", "front"}};
+    const auto stair = accessCompanion(PipingKind::AccessPlatform, platform);
+    REQUIRE(stair.has_value());
+    CHECK(stair->kind == PipingKind::AccessStair);
+    CHECK(stair->choice.at("height") == "2800");
+    // The stair's landing edge, halfway across it, lands on the platform's front edge at its top, in
+    // the middle of the opening (4000 - 900) / 2 + 450 = 2000 along it.
+    double going = 0.0;
+    int risers = 0;
+    {
+        const std::string name = pipingDesignation(PipingKind::AccessStair, stair->choice);  // "Stair 2800 x 800 - 15 x 187 / 256 - ..."
+        const auto dash = name.find(" - ");
+        std::sscanf(name.c_str() + dash + 3, "%d x %*f / %lf", &risers, &going);
+    }
+    const auto top = stair->placement.apply({going * (risers - 1), 2800.0, 400.0});
+    CHECK(top[0] == Catch::Approx(2000.0).margin(1.0));
+    CHECK(top[1] == Catch::Approx(0.0).margin(1.0));
+    CHECK(top[2] == Catch::Approx(1500.0).margin(10.0));  // (the going as rounded in the name)
+    // Its foot on the floor, out in front.
+    const auto foot = stair->placement.apply({0.0, 0.0, 400.0});
+    CHECK(foot[1] == Catch::Approx(-2800.0).margin(1.0));
+    CHECK(foot[2] > 1500.0 + 3000.0);
+
+    // A ladder on the right side: its rungs 200 out from it, its last rung level with the floor of
+    // the platform, the middle of the opening.
+    const auto ladder = accessCompanion(PipingKind::AccessPlatform, {{"length", "2000"}, {"width", "1200"}, {"legs", "4500"}, {"access", "ladder"},
+                                                                     {"accessSide", "right"}});
+    REQUIRE(ladder.has_value());
+    CHECK(ladder->kind == PipingKind::AccessLadder);
+    const auto rung = ladder->placement.apply({0.0, 4500.0, 0.0});
+    CHECK(rung[0] == Catch::Approx(2200.0).margin(1.0));
+    CHECK(rung[1] == Catch::Approx(0.0).margin(1.0));
+    CHECK(rung[2] == Catch::Approx(600.0).margin(1.0));
+    CHECK(pipingDesignation(PipingKind::AccessLadder, ladder->choice).find("with cage") != std::string::npos);
+    // None without a way up, or for other parts.
+    CHECK_FALSE(accessCompanion(PipingKind::AccessPlatform, {}).has_value());
+    CHECK_FALSE(accessCompanion(PipingKind::AccessStair, platform).has_value());
+    CHECK(pipingDesignation(PipingKind::AccessPlatform, platform).find("for a stair") != std::string::npos);
+}

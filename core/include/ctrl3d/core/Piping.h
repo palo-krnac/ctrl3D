@@ -463,6 +463,15 @@ DuctCheck routeDuctCheck(const PipeRoute& route);
 // What EN ISO 14122 asks of a platform, stair, fixed ladder or guard rail as chosen: its figures
 // and anything outside the standard.
 std::vector<std::string> accessChecks(PipingKind kind, const PipingChoice& chosen);
+// A platform's way up (its "access" a stair or a ladder): that part's kind and choice, and where it
+// stands in the platform's own coordinates - a stair climbing to the opening in its rail, a ladder
+// before it, both down to the floor its legs stand on. None for other parts, or a platform without.
+struct AccessCompanion {
+    PipingKind kind = PipingKind::AccessStair;
+    PipingChoice choice;
+    Transform placement;
+};
+std::optional<AccessCompanion> accessCompanion(PipingKind kind, const PipingChoice& chosen);
 struct TrayCheck {
     double area = 0.0, cables = 0.0, fill = 0.0, limit = 0.0;  // mm², mm², %, %
     double trayMass = 0.0, cableMass = 0.0;                    // kg/m

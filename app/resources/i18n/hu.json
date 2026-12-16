@@ -2299,5 +2299,12 @@
  "Export to Excel...": "Exportálás Excelbe...",
  "Export Cable Schedule": "Kábellista exportálása",
  "Keep Schedule": "Lista megtartása",
- "%n cable(s) kept, %1 m in all": "Megtartott kábelek: %n, összesen %1 m"
+ "%n cable(s) kept, %1 m in all": "Megtartott kábelek: %n, összesen %1 m",
+ "Way up": "Feljáró",
+ "On the side": "Az oldalon",
+ "Stair width": "Lépcső szélessége",
+ "Opening from the side's start": "Nyílás az oldal elejétől",
+ "Self-closing gate": "Önzáró kapu",
+ "In front": "Elöl",
+ "At the back": "Hátul"
 }

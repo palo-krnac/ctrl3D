@@ -1271,6 +1271,13 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Way up"),
+    QT_TRANSLATE_NOOP("Piping", "On the side"),
+    QT_TRANSLATE_NOOP("Piping", "Stair width"),
+    QT_TRANSLATE_NOOP("Piping", "Opening from the side's start"),
+    QT_TRANSLATE_NOOP("Piping", "Self-closing gate"),
+    QT_TRANSLATE_NOOP("Piping", "In front"),
+    QT_TRANSLATE_NOOP("Piping", "At the back"),
     QT_TRANSLATE_NOOP("Piping", "Friction at supports"),
     QT_TRANSLATE_NOOP("Piping", "0.1 (PTFE slide plates)"),
     QT_TRANSLATE_NOOP("Piping", "0.3 (steel on steel)"),
@@ -1647,6 +1654,25 @@ void MainWindow::insertPipingPart(const QString& kindId) {
     }
     if (isAssembly()) {
         insertComponentFiles({path});
+        // A platform's way up: its stair or ladder beside it, placed to its opening.
+        if (const auto companion = piping::accessCompanion(entry->kind, chosen)) {
+            std::string why;
+            const auto other = piping::pipingPart(companion->kind, companion->choice, &why);
+            QString name = QString::fromStdString(other ? other->name() : std::string());
+            for (const QChar bad : {QLatin1Char('/'), QLatin1Char('\\'), QLatin1Char(':'), QLatin1Char('*'), QLatin1Char('?'),
+                                    QLatin1Char('"'), QLatin1Char('<'), QLatin1Char('>'), QLatin1Char('|')}) {
+                name.replace(bad, QLatin1Char('-'));
+            }
+            const QString otherPath = QDir(folder).filePath(name + QStringLiteral(".ctrl3d"));
+            if (other && ctrl3d::io::save(*other, otherPath.toStdString(), error)) {
+                // Where the platform went (the origin, as inserted), and the way up placed by it.
+                const ctrl3d::core::Component* platform = m_document.components().empty() ? nullptr : &m_document.components().back();
+                ctrl3d::core::Component component;
+                component.path = QFileInfo(otherPath).absoluteFilePath().toStdString();
+                component.placement = platform != nullptr ? platform->placement * companion->placement : companion->placement;
+                if (m_history.execute(m_document, std::make_unique<ctrl3d::core::AddComponentCommand>(std::move(component)))) refreshAll(true);
+            }
+        }
     } else if (openFile(path)) {
         statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
     }
