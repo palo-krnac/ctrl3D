@@ -3420,7 +3420,10 @@ struct Server::Impl {
                 shape = {};
                 json choice = json::object();
                 for (const auto& [key, value] : chosen) choice[key] = value;
-                return json{{"document", documentJson()}, {"model", modelJson()}, {"choice", choice}};
+                json out{{"document", documentJson()}, {"model", modelJson()}, {"choice", choice}};
+                const auto checks = core::piping::accessChecks(entry->kind, chosen);
+                if (!checks.empty()) out["checks"] = checks;
+                return out;
             });
         add("route_fields",
             "The pipe class of a pipe route, field by field as piping_list gives them: fitting standard, size, wall, "
