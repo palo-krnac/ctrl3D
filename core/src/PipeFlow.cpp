@@ -222,7 +222,7 @@ double pieceLossCoefficient(const RoutePiece& piece) {
 }
 
 std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, const std::map<int, double>& runFlows) {
-    if (isTrayRoute(route)) return {};
+    if (isTrayRoute(route) || isDuctRoute(route)) return {};
     const RoutePlan plan = planRoute(route);
     std::vector<RunFlow> out;
     std::string standard;
@@ -319,7 +319,7 @@ double pipeSystemHead(const FlowInput& input, double flow, double staticHead) {
 }
 
 double routeSystemHead(const PipeRoute& route, const FlowInput& input, double flow, double staticHead) {
-    if (isTrayRoute(route)) return 0.0;
+    if (isTrayRoute(route) || isDuctRoute(route)) return 0.0;
     FlowInput in = input;
     in.volumeFlow = flow;
     in.massFlow = 0.0;

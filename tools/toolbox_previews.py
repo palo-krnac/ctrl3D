@@ -94,6 +94,11 @@ PIPING = {
     "access_stair": {"height": "1500", "width": "800"},
     "access_ladder": {"height": "3500"},
     "access_rail": {"length": "1500"},
+    "duct": {"diameter": "315", "length": "800"},
+    "duct_fitting": {"fitting": "tee", "diameter": "315", "branch": "200"},
+    "duct_damper": {"shape": "rect", "width": "400", "height": "300", "damper": "motor"},
+    "duct_terminal": {"diameter": "200"},
+    "duct_hanger": {"shape": "rect", "width": "400", "height": "200", "rod": "300"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 
