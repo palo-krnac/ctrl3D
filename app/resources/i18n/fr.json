@@ -2115,9 +2115,7 @@
  "Right (mm)": "Droite (mm)",
  "Up (mm)": "Haut (mm)",
  "Instruments": "Instruments",
- "ISA-5.1 tags: the first letter what is measured (F flow, P pressure, T temperature, L level...), then what it does (I indicates, T transmits, C controls...). On the line it has a process connection; off it is a controller.": "Repères ISA-5.1 : la première lettre ce qui est mesuré (F débit, P pression, T température, L niveau…), puis ce qu'il fait (I indique, T transmet, C régule…). Sur la ligne il a un piquage process ; à côté c'est un régulateur.",
  "Control Valves": "Vannes de régulation",
- "A control valve with a diaphragm actuator; FC fails closed, FO open, FL locked.": "Vanne de régulation à servomoteur à membrane ; FC se ferme en défaut, FO s'ouvre, FL reste en place.",
  "Signals": "Signaux",
  "The control loops: a signal line from tag to tag, electric (dashed), pneumatic or data link.": "Les boucles de régulation : une ligne de signal de repère à repère, électrique (tirets), pneumatique ou de données.",
  "Notes": "Notes",
@@ -2319,5 +2317,14 @@
  "Along Z": "Selon Z",
  "Occasional (MPa)": "Occasionnel (MPa)",
  "Cold %1 kN, moves %2 mm": "À froid %1 kN, déplacement %2 mm",
- "wind %1 kN": "vent %1 kN"
+ "wind %1 kN": "vent %1 kN",
+ "ISA-5.1 tags: the first letter what is measured (F flow, P pressure, T temperature, L level...), then what it does (I indicates, T transmits, C controls...). On the line it has a process connection; off it is a controller. On a piece of equipment (a tank's level, a vessel's weight) it is drawn at its shell, its route left aside.": "Repères ISA-5.1 : la première lettre ce qui est mesuré (F débit, P pression, T température, L niveau…), puis ce qu'il fait (I indique, T transmet, C régule…). Sur la ligne il a un piquage process ; à côté c'est un régulateur. Sur un équipement (niveau d'un réservoir, poids d'une cuve), il est dessiné contre sa virole, la ligne est ignorée.",
+ "A control valve with a diaphragm actuator, or an on/off valve with a piston actuator; FC fails closed, FO open, FL locked.": "Une vanne de régulation à servomoteur à membrane, ou une vanne tout-ou-rien à vérin ; FC se ferme en défaut, FO s'ouvre, FL se bloque.",
+ "Whole plant, lines joined at the equipment": "Toute l'installation, lignes reliées aux équipements",
+ "Line by line": "Ligne par ligne",
+ "(on the route)": "(sur la ligne)",
+ "On equipment": "Sur équipement",
+ "Actuator": "Actionneur",
+ "Diaphragm (control)": "Membrane (régulation)",
+ "Piston (on/off)": "Vérin (tout-ou-rien)"
 }

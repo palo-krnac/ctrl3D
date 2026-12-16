@@ -20,6 +20,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QSettings>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -1283,6 +1284,23 @@ void MainWindow::pipePid() {
                              &dialog);
     intro->setWordWrap(true);
     layout->addWidget(intro);
+    // The whole plant on one sheet, joined at its equipment, or each line on its own.
+    auto* drawn = new QComboBox(&dialog);
+    drawn->addItem(tr("Whole plant, lines joined at the equipment"), QStringLiteral("plant"));
+    drawn->addItem(tr("Line by line"), QStringLiteral("lines"));
+    drawn->setCurrentIndex(std::max(0, drawn->findData(QSettings().value(QStringLiteral("pid/layout"), QStringLiteral("plant")).toString())));
+    auto* drawnRow = new QFormLayout;
+    drawnRow->addRow(tr("Layout:"), drawn);
+    layout->addLayout(drawnRow);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto equipment = ctrl3d::geom::pidEquipment(m_document, m_assemblyBuilder->build(m_document), routes);
+    QApplication::restoreOverrideCursor();
+    QStringList equipmentNames = {QString()};
+    for (const auto& e : equipment) {
+        if (!equipmentNames.contains(QString::fromStdString(e.name))) equipmentNames << QString::fromStdString(e.name);
+    }
+    QStringList equipmentLabels = equipmentNames;
+    equipmentLabels[0] = tr("(on the route)");
     auto* tabs = new QTabWidget(&dialog);
     layout->addWidget(tabs);
     QStringList routeNames;
@@ -1307,7 +1325,7 @@ void MainWindow::pipePid() {
     const QStringList locations = {QStringLiteral("field"), QStringLiteral("panel"), QStringLiteral("local"), QStringLiteral("dcs")};
     const QStringList fails = {QStringLiteral("FC"), QStringLiteral("FO"), QStringLiteral("FL")};
     const QStringList kinds = {QStringLiteral("electric"), QStringLiteral("pneumatic"), QStringLiteral("data")};
-    auto* instruments = table({tr("Tag"), tr("Route"), tr("Run"), tr("Along (%)"), tr("Where"), tr("On the line")});
+    auto* instruments = table({tr("Tag"), tr("Route"), tr("Run"), tr("Along (%)"), tr("Where"), tr("On the line"), tr("On equipment")});
     const auto addInstrument = [&](const piping::PidInstrument& i) {
         const int row = instruments->rowCount();
         instruments->insertRow(row);
@@ -1318,8 +1336,9 @@ void MainWindow::pipePid() {
         combo(instruments, row, 4, locations, QString::fromStdString(i.location), locationNames);
         combo(instruments, row, 5, {QStringLiteral("1"), QStringLiteral("0")}, i.online ? QStringLiteral("1") : QStringLiteral("0"),
               {tr("Yes"), tr("No (controller)")});
+        combo(instruments, row, 6, equipmentNames, QString::fromStdString(i.equipment), equipmentLabels);
     };
-    auto* valves = table({tr("Tag"), tr("Route"), tr("Run"), tr("Along (%)"), tr("Fails")});
+    auto* valves = table({tr("Tag"), tr("Route"), tr("Run"), tr("Along (%)"), tr("Fails"), tr("Actuator")});
     const auto addValve = [&](const piping::PidControlValve& v) {
         const int row = valves->rowCount();
         valves->insertRow(row);
@@ -1328,6 +1347,8 @@ void MainWindow::pipePid() {
         text(valves, row, 2, QString::number(v.run + 1));
         text(valves, row, 3, QString::number(v.at * 100.0, 'f', 0));
         combo(valves, row, 4, fails, QString::fromStdString(v.fail));
+        combo(valves, row, 5, {QStringLiteral("0"), QStringLiteral("1")}, v.onoff ? QStringLiteral("1") : QStringLiteral("0"),
+              {tr("Diaphragm (control)"), tr("Piston (on/off)")});
     };
     auto* links = table({tr("From tag"), tr("To tag"), tr("Signal")});
     const auto addLink = [&](const piping::PidSignal& g) {
@@ -1382,9 +1403,11 @@ void MainWindow::pipePid() {
     };
     page(instruments, tr("Instruments"),
          tr("ISA-5.1 tags: the first letter what is measured (F flow, P pressure, T temperature, L level...), then what it "
-            "does (I indicates, T transmits, C controls...). On the line it has a process connection; off it is a controller."),
+            "does (I indicates, T transmits, C controls...). On the line it has a process connection; off it is a controller. "
+            "On a piece of equipment (a tank's level, a vessel's weight) it is drawn at its shell, its route left aside."),
          [&] { addInstrument({"FT-" + std::to_string(101 + instruments->rowCount()), firstRoute, 0, 0.5, "field", true}); });
-    page(valves, tr("Control Valves"), tr("A control valve with a diaphragm actuator; FC fails closed, FO open, FL locked."),
+    page(valves, tr("Control Valves"),
+         tr("A control valve with a diaphragm actuator, or an on/off valve with a piston actuator; FC fails closed, FO open, FL locked."),
          [&] { addValve({"FV-" + std::to_string(101 + valves->rowCount()), firstRoute, 0, 0.6, "FC"}); });
     page(links, tr("Signals"), tr("The control loops: a signal line from tag to tag, electric (dashed), pneumatic or data link."),
          [&] { addLink({"", "", "electric"}); });
@@ -1411,12 +1434,13 @@ void MainWindow::pipePid() {
         if (cell(instruments, r, 0).isEmpty()) continue;
         made.instruments.push_back({cell(instruments, r, 0).toStdString(), cell(instruments, r, 1).toStdString(),
                                     std::max(0, static_cast<int>(number(instruments, r, 2)) - 1), std::clamp(number(instruments, r, 3) / 100.0, 0.0, 1.0),
-                                    cell(instruments, r, 4).toStdString(), cell(instruments, r, 5) == QStringLiteral("1")});
+                                    cell(instruments, r, 4).toStdString(), cell(instruments, r, 5) == QStringLiteral("1"),
+                                    cell(instruments, r, 6).toStdString()});
     }
     for (int r = 0; r < valves->rowCount(); ++r) {
         if (cell(valves, r, 0).isEmpty()) continue;
         made.valves.push_back({cell(valves, r, 0).toStdString(), cell(valves, r, 1).toStdString(), std::max(0, static_cast<int>(number(valves, r, 2)) - 1),
-                               std::clamp(number(valves, r, 3) / 100.0, 0.0, 1.0), cell(valves, r, 4).toStdString()});
+                               std::clamp(number(valves, r, 3) / 100.0, 0.0, 1.0), cell(valves, r, 4).toStdString(), cell(valves, r, 5) == QStringLiteral("1")});
     }
     for (int r = 0; r < links->rowCount(); ++r) {
         if (cell(links, r, 0).isEmpty() || cell(links, r, 1).isEmpty()) continue;
@@ -1435,9 +1459,12 @@ void MainWindow::pipePid() {
         execute(std::make_unique<ctrl3d::core::SetPropertiesCommand>(std::move(properties)));
     }
     edits = made;
+    const QString chosen = drawn->currentData().toString();
+    QSettings().setValue(QStringLiteral("pid/layout"), chosen);
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const auto equipment = ctrl3d::geom::pidEquipment(m_document, m_assemblyBuilder->build(m_document), routes);
-    const ctrl3d::core::Document pid = piping::routesPid(routes, tr("P&ID %1").arg(base).toStdString(), equipment, edits);
+    const std::string title = tr("P&ID %1").arg(base).toStdString();
+    const ctrl3d::core::Document pid = chosen == QStringLiteral("plant") ? piping::plantPid(routes, title, equipment, edits)
+                                                                         : piping::routesPid(routes, title, equipment, edits);
     QApplication::restoreOverrideCursor();
     std::string error;
     if (!ctrl3d::io::save(pid, target.toStdString(), error)) {
