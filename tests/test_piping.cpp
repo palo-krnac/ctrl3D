@@ -1605,3 +1605,62 @@ TEST_CASE("equipment is made with its flanged nozzles as its ports") {
     CHECK(equipmentKind(pipingDesignation(PipingKind::Equipment, {{"type", "exchanger"}})) == "exchanger");
     CHECK(equipmentKind(pipingDesignation(PipingKind::Equipment, {{"type", "tank"}})) == "vessel");
 }
+
+TEST_CASE("a route finds its way along X, Y and Z round what stands between") {
+    // A wall 3 m high and 12 m long across the way from (0, 500, 0) to (6000, 500, 0).
+    AutoRouteRequest request;
+    request.from = {0, 500, 0};
+    request.to = {6000, 500, 0};
+    request.outside = 114.3;
+    request.obstacles = {{{2900, 0, -6000}, {3100, 3000, 6000}, false}};
+    const AutoRouteResult way = autoRoute(request);
+    REQUIRE(way.problem.empty());
+    REQUIRE(way.points.size() >= 4);
+    CHECK(way.points.front() == request.from);
+    CHECK(way.points.back() == request.to);
+    for (std::size_t i = 1; i < way.points.size(); ++i) {
+        int moved = 0;
+        for (int k = 0; k < 3; ++k) moved += std::fabs(way.points[i][k] - way.points[i - 1][k]) > 1e-6;
+        CHECK(moved == 1);  // along an axis
+    }
+    // Over the wall (2 x 2.6 m up and down, not 2 x 6 m round), the pipe's half and 50 mm above it.
+    double top = 0.0;
+    for (const auto& p : way.points) top = std::max(top, p[1]);
+    CHECK(top == Catch::Approx(3000 + 57.15 + 50));
+    CHECK(way.bends == 2);  // the free ends go up and come down: no bend there
+
+    // A nozzle facing up leaves upward; one facing down is come onto from below.
+    request.fromDirection = {0, 1, 0};
+    request.to = {6000, 3500, 0};
+    request.toDirection = {0, -1, 0};
+    const AutoRouteResult nozzles = autoRoute(request);
+    REQUIRE(nozzles.problem.empty());
+    CHECK(nozzles.points[1][0] == Catch::Approx(0.0));
+    CHECK(nozzles.points[1][1] > 500.0);
+    const auto& last = nozzles.points[nozzles.points.size() - 2];
+    CHECK(last[0] == Catch::Approx(6000.0));
+    CHECK(last[1] < 3500.0);
+
+    // A rack's corridor a little out of the way draws the route onto it.
+    AutoRouteRequest rack;
+    rack.from = {0, 4000, 0};
+    rack.to = {20000, 4000, 0};
+    rack.outside = 60.3;
+    rack.corridors = {{{-500, 4999, -400}, {20500, 5001, 400}, true}};
+    const AutoRouteResult onRack = autoRoute(rack);
+    REQUIRE(onRack.problem.empty());
+    double along = 0.0;
+    for (std::size_t i = 1; i < onRack.points.size(); ++i) {
+        if (std::fabs(onRack.points[i][1] - 5000.0) < 1.0 && std::fabs(onRack.points[i - 1][1] - 5000.0) < 1.0) {
+            along += std::fabs(onRack.points[i][0] - onRack.points[i - 1][0]);
+        }
+    }
+    CHECK(along > 19000.0);
+
+    // Boxed in: no way.
+    AutoRouteRequest shut;
+    shut.from = {0, 0, 0};
+    shut.to = {5000, 0, 0};
+    shut.obstacles = {{{-100, -100, -100}, {100, 100, 100}, false}};
+    CHECK_FALSE(autoRoute(shut).problem.empty());
+}

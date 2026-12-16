@@ -2836,7 +2836,33 @@ struct Server::Impl {
                 {"pressureDrop", r.pressureDrop}, {"pressureDropBar", r.pressureDrop / 1e5}, {"perHundred", r.perHundred},
                 {"velocityLimit", r.velocityLimit}, {"notes", r.notes}};
     }
-    core::piping::PipeRoute routeFrom(const json& args) const {
+    // A nozzle of the assembly by its reference ("P-101/N2" - the start of its name will do).
+    std::optional<io::AssemblyNozzle> nozzleNamed(const std::string& ref) const {
+        for (const io::AssemblyNozzle& n : io::assemblyNozzles(document)) {
+            if (n.ref() == ref || (ref.find('/') != std::string::npos && n.component == ref.substr(0, ref.find('/')) &&
+                                   n.name.rfind(ref.substr(ref.find('/') + 1), 0) == 0)) {
+                return n;
+            }
+        }
+        return std::nullopt;
+    }
+    static double outsideOf(const std::string& size) {
+        for (const char* standard : {"en10220", "asme-b36.10", "en10255", "en1057", "en12201"}) {
+            if (const auto pipe = core::piping::findPipeSize(standard, size)) return pipe->outside;
+        }
+        return std::max(20.0, std::atof(size.c_str() + (size.rfind("DN", 0) == 0 ? 2 : 0)) * 1.1);
+    }
+    // The way a run finds itself: around the assembly's components (but the route 'except' being laid
+    // again), over its racks' beams where it can.
+    core::piping::AutoRouteResult findWay(core::piping::AutoRouteRequest request, const std::string& except, const std::string& supports) {
+        const geom::AssemblyResult built = assemblyBuilder.build(document);
+        request.obstacles = geom::routeObstacles(document, built, except);
+        for (const core::piping::PipeRack& rack : io::racksOf(document)) {
+            for (const auto& c : core::piping::rackCorridors(rack, request.outside, supports == "shoe" ? 100.0 : 0.0)) request.corridors.push_back(c);
+        }
+        return core::piping::autoRoute(request);
+    }
+    core::piping::PipeRoute routeFrom(const json& args) {
         core::piping::PipeRoute route;
         if (args.contains("name") && args["name"].is_string()) route.name = args["name"].get<std::string>();
         if (args.contains("spec") && args["spec"].is_object()) {
@@ -2849,10 +2875,13 @@ struct Server::Impl {
         }
         for (const json& item : args["runs"]) {
             core::piping::PipeRun run;
-            if (!item.is_object() || !item.contains("points") || !item["points"].is_array()) {
+            bool item_auto_done = false;
+            if (!item.is_object()) throw ParamError("each run is an object: {points: [[x, y, z], ...], ...}");
+            const bool onNozzles = item.contains("start_nozzle") || item.contains("end_nozzle");
+            if (!onNozzles && (!item.contains("points") || !item["points"].is_array())) {
                 throw ParamError("each run has 'points': [[x, y, z], ...]");
             }
-            for (const json& p : item["points"]) {
+            for (const json& p : item.value("points", json::array())) {
                 if (!p.is_array() || p.size() != 3) throw ParamError("a point is [x, y, z]");
                 run.points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
             }
@@ -2916,19 +2945,64 @@ struct Server::Impl {
                 const bool onNozzle = item.contains(std::string(end) == "start" ? "start_nozzle" : "end_nozzle");
                 if (!onNozzle) (std::string(end) == "start" ? run.start : run.finish) = value;
             }
+            // Found by itself: from the start (a nozzle or the first point) to the end (a nozzle or the
+            // last point), around what stands in the way.
+            if (item.value("auto", false)) {
+                core::piping::AutoRouteRequest request;
+                std::string size = run.size;
+                bool fromNozzle = false, toNozzle = false;
+                if (item.contains("start_nozzle")) {
+                    const auto n = nozzleNamed(item["start_nozzle"].get<std::string>());
+                    if (!n) throw ParamError("no nozzle '" + item["start_nozzle"].get<std::string>() + "' in the assembly (see nozzles)");
+                    request.from = n->point;
+                    request.fromDirection = n->direction;
+                    if (size.empty()) size = n->size;
+                    fromNozzle = true;
+                } else if (!run.points.empty()) {
+                    request.from = run.points.front();
+                } else {
+                    throw ParamError("an automatic run starts at a 'start_nozzle' or its first point");
+                }
+                if (item.contains("end_nozzle")) {
+                    const auto n = nozzleNamed(item["end_nozzle"].get<std::string>());
+                    if (!n) throw ParamError("no nozzle '" + item["end_nozzle"].get<std::string>() + "' in the assembly (see nozzles)");
+                    request.to = n->point;
+                    request.toDirection = n->direction;
+                    if (size.empty()) size = n->size;
+                    toNozzle = true;
+                } else if (run.points.size() >= (fromNozzle ? 1u : 2u)) {
+                    request.to = run.points.back();
+                } else {
+                    throw ParamError("an automatic run ends at an 'end_nozzle' or its last point");
+                }
+                if (size.empty() && route.spec.count("size")) size = route.spec.at("size");
+                if (size.empty()) size = "DN100";
+                request.outside = outsideOf(size);
+                if (route.spec.count("insulationThickness") && route.spec.count("insulation") && route.spec.at("insulation") != "none") {
+                    const std::string& t = route.spec.at("insulationThickness");
+                    request.outside += 2.0 * (t == "auto" || t.empty() ? 50.0 : std::max(0.0, std::atof(t.c_str())));
+                }
+                request.clearance = item.value("clearance", 50.0);
+                const auto way = findWay(request, route.name, route.spec.count("supports") ? route.spec.at("supports") : std::string());
+                if (way.points.empty()) throw ToolError("No route found: " + way.problem);
+                run.points = way.points;
+                // Marks by index make no sense on points found anew.
+                run.flanges.clear();
+                run.valves.clear();
+                run.fieldWelds.clear();
+                run.fixings.clear();
+                run.instruments.clear();
+                if (fromNozzle) run.start = "nozzle";
+                if (toNozzle) run.finish = "nozzle";
+                if (run.size.empty() && (fromNozzle || toNozzle)) run.size = size;
+                item_auto_done = true;
+            }
             // On an equipment's nozzle: the run starts (ends) at its flange's face and leaves along
             // its axis, as far as the next point lies along it (300 mm at least); its size the nozzle's.
             for (const char* end : {"start_nozzle", "end_nozzle"}) {
-                if (!item.contains(end)) continue;
+                if (!item.contains(end) || item_auto_done) continue;
                 const std::string ref = item[end].get<std::string>();
-                std::optional<io::AssemblyNozzle> found;
-                for (const io::AssemblyNozzle& n : io::assemblyNozzles(document)) {
-                    if (n.ref() == ref || (ref.find('/') != std::string::npos && n.component == ref.substr(0, ref.find('/')) &&
-                                           n.name.rfind(ref.substr(ref.find('/') + 1), 0) == 0)) {
-                        found = n;
-                        break;
-                    }
-                }
+                const std::optional<io::AssemblyNozzle> found = nozzleNamed(ref);
                 if (!found) throw ParamError(std::string("no nozzle '") + ref + "' in the assembly (see nozzles)");
                 const bool atStart = std::string(end) == "start_nozzle";
                 const auto& f = found->point;
@@ -3022,6 +3096,48 @@ struct Server::Impl {
                 }
                 return json{{"nozzles", list}};
             });
+        add("auto_route",
+            "Finds a pipe's way in the open assembly along X, Y and Z from 'from_nozzle' (or the point 'from') to "
+            "'to_nozzle' (or 'to'): off a nozzle's face along its axis, around every component's box the pipe's outside "
+            "and 'clearance' (mm, 50) away, over the pipe racks' beams where it can (half the cost), each bend charged "
+            "10 D. 'size' (DN or NPS; the nozzle's), 'supports' shoe lifts it 100 mm on the racks, 'except' a route "
+            "not to go round (being laid again). Returns the points, its length and bends; a pipe_route run with "
+            "\"auto\": true does the same.",
+            objectSchema({{"from_nozzle", {{"type", "string"}}},
+                          {"to_nozzle", {{"type", "string"}}},
+                          {"from", {{"type", "array"}}},
+                          {"to", {{"type", "array"}}},
+                          {"size", {{"type", "string"}}},
+                          {"clearance", {{"type", "number"}}},
+                          {"supports", {{"type", "string"}}},
+                          {"except", {{"type", "string"}}}},
+                         {}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                core::piping::AutoRouteRequest request;
+                std::string size = args.value("size", std::string());
+                const auto end = [&](const char* nozzle, const char* point, std::array<double, 3>& at, std::array<double, 3>& dir) {
+                    if (args.contains(nozzle)) {
+                        const auto n = nozzleNamed(args[nozzle].get<std::string>());
+                        if (!n) throw ParamError(std::string("no nozzle '") + args[nozzle].get<std::string>() + "' in the assembly (see nozzles)");
+                        at = n->point;
+                        dir = n->direction;
+                        if (size.empty()) size = n->size;
+                    } else if (args.contains(point) && args[point].is_array() && args[point].size() == 3) {
+                        at = {args[point][0].get<double>(), args[point][1].get<double>(), args[point][2].get<double>()};
+                    } else {
+                        throw ParamError(std::string("give '") + nozzle + "' or '" + point + "'");
+                    }
+                };
+                end("from_nozzle", "from", request.from, request.fromDirection);
+                end("to_nozzle", "to", request.to, request.toDirection);
+                if (size.empty()) size = "DN100";
+                request.outside = outsideOf(size);
+                request.clearance = args.value("clearance", 50.0);
+                const auto way = findWay(request, args.value("except", std::string()), args.value("supports", std::string()));
+                if (way.points.empty()) throw ToolError("No route found: " + way.problem);
+                return json{{"points", way.points}, {"length", way.length}, {"bends", way.bends}, {"size", size}};
+            });
         add("piping_part",
             "Discards the current document and starts a piping part made to its standard, built from ordinary "
             "features: 'kind' and 'choice' {field: value} as piping_list gives them (fields left out take their "
@@ -3062,7 +3178,8 @@ struct Server::Impl {
             "thredolet at each point of 'instruments' ({index: thermometer, gauge}; a magnetic flowmeter is a valve type), and at "
             "its 'start' and 'end' a flange, a cap or nothing ('open'). A run's 'start_nozzle' / 'end_nozzle' "
             "('<component>/<nozzle>', see nozzles) starts (ends) it on an equipment's nozzle: at its face, along its axis, "
-            "its size the nozzle's, a flange, a gasket and the studs on it. 'spec' is the pipe class (route_fields); its 'supports' "
+            "its size the nozzle's, a flange, a gasket and the studs on it. A run with \"auto\": true finds its own points "
+            "between its start (nozzle or first point) and end (nozzle or last point), as auto_route does. 'spec' is the pipe class (route_fields); its 'supports' "
             "(clamp, shoe, ubolt) lays supports at most 'supportSpan' apart (auto: ASME B31.1) on the pipe between the fittings. "
             "Every part is saved once "
             "into 'folder' and placed as a component named '<name>: <part>'; laying a route of the same 'name' "

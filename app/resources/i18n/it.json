@@ -2049,5 +2049,9 @@
  "Tank": "Serbatoio",
  "Shell and tube heat exchanger": "Scambiatore a fascio tubiero",
  "Compressor": "Compressore",
- "Equipment Nozzle": "Bocchello dell'apparecchiatura"
+ "Equipment Nozzle": "Bocchello dell'apparecchiatura",
+ "Find Route": "Trova percorso",
+ "Lay this run's way by itself from its first point to its last (off a nozzle along its axis): along X, Y and Z, around the other components, over the pipe racks where it can.": "Trova da solo il percorso di questo tratto dal primo all'ultimo punto (da un bocchello lungo il suo asse): lungo X, Y e Z, attorno agli altri componenti, sui rack dove possibile.",
+ "Give the run its first and last point (or pick the nozzles) first.": "Date prima al tratto il primo e l'ultimo punto (o scegliete i bocchelli).",
+ "No way found:\n%1": "Nessun percorso trovato:\n%1"
 }

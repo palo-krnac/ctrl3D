@@ -4053,3 +4053,45 @@ TEST_CASE("a route starts and ends on the equipment's nozzles: its face, its axi
     CHECK(refused.dump().find("is DN100, the run DN80") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("a run between two nozzles finds its own way over a wall") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_auto_route";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "pump"}, {"size", "80-200"}}}});
+    call(server, "save_document", {{"path", (folder / "pump.ctrl3d").string()}});
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "vessel"}, {"inlet", "DN80"}}}});
+    call(server, "save_document", {{"path", (folder / "vessel.ctrl3d").string()}});
+    call(server, "new_document", {{"name", "Wall"}});
+    const json sketch = call(server, "add_sketch", {{"plane", "Top"}, {"lines", {{0, -4500, 300, -4500}, {300, -4500, 300, 4500}, {300, 4500, 0, 4500}, {0, 4500, 0, -4500}}}});
+    call(server, "extrude", {{"sketch", sketch["id"]}, {"depth", 5000}});
+    call(server, "save_document", {{"path", (folder / "wall.ctrl3d").string()}});
+    call(server, "new_assembly", {{"name", "Plant"}});
+    call(server, "add_component", {{"path", (folder / "pump.ctrl3d").string()}, {"name", "P-101"}, {"position", {0, 300, 0}}});
+    call(server, "add_component", {{"path", (folder / "vessel.ctrl3d").string()}, {"name", "V-101"}, {"position", {6000, 0, 0}}});
+    call(server, "add_component", {{"path", (folder / "wall.ctrl3d").string()}, {"name", "Wall"}, {"position", {3000, 0, 0}}});
+    const json found = call(server, "auto_route", {{"from_nozzle", "P-101/N2"}, {"to_nozzle", "V-101/N1"}});
+    const json points = found["points"];
+    REQUIRE(points.size() >= 4);
+    CHECK(points[0][1].get<double>() == Catch::Approx(550.0));    // the discharge's face
+    CHECK(points.back()[0].get<double>() == Catch::Approx(6000.0));  // the vessel's inlet
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        int moved = 0;
+        for (int k = 0; k < 3; ++k) moved += std::fabs(points[i][k].get<double>() - points[i - 1][k].get<double>()) > 1e-6;
+        CHECK(moved == 1);
+    }
+    if (call(server, "get_model", {})["exactKernel"].get<bool>()) {
+        double top = 0.0;
+        for (const auto& p : points) top = std::max(top, p[1].get<double>());
+        CHECK(top > 5000.0);  // over the wall, not through it
+    }
+    const json runs = json::array({{{"start_nozzle", "P-101/N2"}, {"end_nozzle", "V-101/N1"}, {"auto", true}}});
+    const json laid = call(server, "pipe_route", {{"name", "L-1"}, {"runs", runs}, {"folder", folder.string()}});
+    CHECK(laid["problems"].empty());
+    const json kept = call(server, "pipe_routes", {})["routes"][0]["runs"][0];
+    CHECK(kept["start"] == "nozzle");
+    CHECK(kept["end"] == "nozzle");
+    CHECK(kept["points"].size() == points.size());
+    std::filesystem::remove_all(folder);
+}
