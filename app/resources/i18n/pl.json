@@ -2267,5 +2267,10 @@
  "End caps": "Zaślepki",
  "On each branch": "Na każdym odgałęzieniu",
  "From the ceiling": "Od sufitu",
- "HVAC ducts": "Kanały wentylacyjne"
+ "HVAC ducts": "Kanały wentylacyjne",
+ "Silencer at the start": "Tłumik na początku",
+ "Branch height": "Wysokość odgałęzienia",
+ "Silencer": "Tłumik",
+ "Outlet airflows:": "Strumienie nawiewników:",
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "np. 2:300, 3:450 (gałąź: m³/h na jej nawiewniku)"
 }

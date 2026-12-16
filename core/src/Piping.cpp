@@ -1127,12 +1127,14 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "floor") return "Floor stand";
         if (value == "riser") return "Riser wall fixing";
     }
-    if (field == "shape") return value == "rect" ? "Rectangular (EN 1505)" : "Round (spiral, EN 1506)";
+    if (field == "shape" || field == "branchShape") return value == "rect" ? "Rectangular (EN 1505)" : "Round (spiral, EN 1506)";
+    if (field == "silencer") return value == "none" ? "None" : value + " mm";
     if (field == "material" && value == "galvanized") return "Galvanized steel";
     if (field == "fitting") {
         if (value == "bend") return "Bend";
         if (value == "reducer") return "Reducer";
         if (value == "cap") return "End cap";
+        if (value == "silencer") return "Silencer";
     }
     if (field == "damper") return value == "fire" ? "Fire damper (EN 15650)" : value == "motor" ? "Volume damper with actuator" : "Volume damper";
     if (field == "terminal") return value == "grille" ? "Grille" : value == "valve" ? "Disc valve" : "Square ceiling diffuser";
@@ -4448,7 +4450,8 @@ std::optional<Document> makeTrayFitting(const PipingChoice& chosen) {
         arm.w = wb;
         arm.cover = false;
         // The main's side opened where the branch comes in, the branch's arm out along +Z.
-        extrudeOn(part, frameAlong({length / 2.0, 0, m.w / 2.0 - 2.0}, {0, 1, 0}, {1, 0, 0}),
+        // (A cut goes against its plane's normal: this one's is -Z, so it cuts out through the wall.)
+        extrudeOn(part, frameAlong({length / 2.0, 0, m.w / 2.0 - 2.0}, {0, 1, 0}, {-1, 0, 0}),
                   outline({{-wb / 2.0, -0.5}, {wb / 2.0, -0.5}, {wb / 2.0, m.h + 5.0}, {-wb / 2.0, m.h + 5.0}}), m.t + 4.0, true);
         const SketchFrame side = frameAlong({length / 2.0, 0, m.w / 2.0 - 1.0}, {0, 1, 0}, {1, 0, 0});  // out along +Z
         for (const auto& p : trayProfile(arm)) extrudeOn(part, side, outline(p), reach - m.w / 2.0 + 1.0);
@@ -4713,14 +4716,37 @@ std::vector<PipingField> ductFittingFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
     ductSizeFields(fields, chosen);
     const bool round = valueOf(fields, "shape") == "round";
-    PipingField fitting = choiceField("fitting", "Fitting", {"bend", "tee", "reducer", "cap"});
+    PipingField fitting = choiceField("fitting", "Fitting", {"bend", "tee", "reducer", "cap", "silencer"});
     pick(fitting, chosen, "bend");
     fields.push_back(fitting);
     if (fitting.value == "bend") {
         PipingField angle = numberField("angle", "Angle", 1.0, 90.0, "°");
         pick(angle, chosen, "90");
         fields.push_back(angle);
+    } else if (fitting.value == "tee" && !round && chosen.count("branchShape") != 0 && chosen.at("branchShape") == "rect") {
+        // A rectangular branch: its width along the main, its height across it (at most the main's).
+        PipingField shape = choiceField("branchShape", "Branch", {"round", "rect"});
+        shape.value = "rect";
+        fields.push_back(shape);
+        PipingField bw = choiceField("branchWidth", "Branch width", ductSides());
+        pick(bw, chosen, "200");
+        fields.push_back(bw);
+        PipingField bh = choiceField("branchHeight", "Branch height");
+        for (const std::string& v : ductSides()) {
+            if (std::atof(v.c_str()) <= std::atof(valueOf(fields, "height").c_str()) + 1e-6) bh.options.push_back(v);
+        }
+        pick(bh, chosen, bh.options.empty() ? "" : bh.options.back());
+        fields.push_back(bh);
+    } else if (fitting.value == "silencer") {
+        PipingField length = choiceField("length", "Length", {"600", "900", "1200", "1500"});
+        pick(length, chosen, "900");
+        fields.push_back(length);
     } else if (fitting.value == "tee") {
+        if (!round) {
+            PipingField shape = choiceField("branchShape", "Branch", {"round", "rect"});
+            shape.value = "round";
+            fields.push_back(shape);
+        }
         PipingField branch = choiceField("branch", "Branch diameter");
         const double limit = round ? std::atof(valueOf(fields, "diameter").c_str()) : std::min(std::atof(valueOf(fields, "width").c_str()),
                                                                                               std::atof(valueOf(fields, "height").c_str()));
@@ -4764,7 +4790,10 @@ std::string ductFittingName(const PipingChoice& chosen) {
     const DuctSize s = ductSizeOf(f);
     const std::string type = valueOf(f, "fitting"), mat = ductMaterialName(valueOf(f, "material"));
     if (type == "bend") return "Duct bend " + valueOf(f, "angle") + "° " + s.name() + " - " + mat;
+    if (type == "tee" && valueOf(f, "branchShape") == "rect")
+        return "Duct tee " + s.name() + " / " + valueOf(f, "branchWidth") + "x" + valueOf(f, "branchHeight") + " - " + mat;
     if (type == "tee") return "Duct tee " + s.name() + " / Ø" + valueOf(f, "branch") + " - " + mat;
+    if (type == "silencer") return std::string(s.round ? "Circular duct silencer " : "Splitter silencer ") + s.name() + " - " + valueOf(f, "length") + " mm";
     if (type == "reducer") return "Duct reducer " + s.name() + " / " + ductSmallEnd(f).name() + " - " + mat;
     return "Duct end cap " + s.name() + " - " + mat;
 }
@@ -4786,6 +4815,47 @@ std::optional<Document> makeDuctFitting(const PipingChoice& chosen) {
             ring.lines.insert(ring.lines.end(), inner.lines.begin(), inner.lines.end());
         }
         revolveOn(part, frame, ring, {0.0, 0.0}, {0.0, 1.0}, angle);
+    } else if (type == "tee" && valueOf(f, "branchShape") == "rect") {
+        const double bw = std::atof(valueOf(f, "branchWidth").c_str()), bh = std::atof(valueOf(f, "branchHeight").c_str());
+        const double length = ductTeeLength(bw), reach = ductTeeReach(s);
+        ductStraight(part, s, 0.0, length, false);
+        // The opening in its +Z side (a cut goes against its plane's normal), the branch's collar out of it.
+        extrudeOn(part, frameAlong({length / 2.0, 0, 0}, {0, 1, 0}, {-1, 0, 0}),
+                  outline({{-bw / 2.0, -bh / 2.0}, {bw / 2.0, -bh / 2.0}, {bw / 2.0, bh / 2.0}, {-bw / 2.0, bh / 2.0}}), s.w / 2.0 + s.t + 1.0, true);
+        const double t = ductSheet(false, bw, bh);
+        Sketch collar = outline({{-bw / 2.0 - t, -bh / 2.0 - t}, {bw / 2.0 + t, -bh / 2.0 - t}, {bw / 2.0 + t, bh / 2.0 + t}, {-bw / 2.0 - t, bh / 2.0 + t}});
+        const Sketch inner = outline({{-bw / 2.0, -bh / 2.0}, {bw / 2.0, -bh / 2.0}, {bw / 2.0, bh / 2.0}, {-bw / 2.0, bh / 2.0}});
+        collar.lines.insert(collar.lines.end(), inner.lines.begin(), inner.lines.end());
+        extrudeOn(part, frameAlong({length / 2.0, 0, s.w / 2.0}, {0, 1, 0}, {1, 0, 0}), collar, reach - s.w / 2.0);
+    } else if (type == "silencer") {
+        const double length = std::atof(valueOf(f, "length").c_str());
+        if (s.round) {
+            // A casing 100 bigger (its absorber between), end plates, the spigots and the perforated
+            // inner tube through.
+            DuctSize casing = s;
+            casing.d = s.d + 100.0;
+            casing.t = 0.8;
+            ductStraight(part, casing, 60.0, length - 120.0, false);
+            ductStraight(part, s, 0.0, length, false);
+            for (const double x : {60.0, length - 61.0}) {
+                extrudeOn(part, ductSection(x), discs({{{0.0, 0.0}, casing.d / 2.0 + casing.t}, {{0.0, 0.0}, s.d / 2.0 + s.t / 2.0}}), 1.0);
+            }
+        } else {
+            ductStraight(part, s, 0.0, length, true);
+            // Splitters of mineral wool in perforated sheet, 100 thick, as many as the width takes.
+            const int splitters = std::max(1, static_cast<int>(std::lround(s.w / 300.0)));
+            const double pitch = s.w / splitters;
+            Sketch blades;
+            for (int i = 0; i < splitters; ++i) {
+                const double z = -s.w / 2.0 + pitch * (i + 0.5);
+                // Its perforated sheet (0.8) round the wool, shown hollow.
+                const Sketch one = outline({{z - 50.0, -s.h / 2.0 - 0.5}, {z + 50.0, -s.h / 2.0 - 0.5}, {z + 50.0, s.h / 2.0 + 0.5}, {z - 50.0, s.h / 2.0 + 0.5}});
+                const Sketch in = outline({{z - 49.2, -s.h / 2.0 + 0.8}, {z + 49.2, -s.h / 2.0 + 0.8}, {z + 49.2, s.h / 2.0 - 0.8}, {z - 49.2, s.h / 2.0 - 0.8}});
+                blades.lines.insert(blades.lines.end(), one.lines.begin(), one.lines.end());
+                blades.lines.insert(blades.lines.end(), in.lines.begin(), in.lines.end());
+            }
+            extrudeOn(part, ductSection(60.0), blades, length - 120.0);
+        }
     } else if (type == "tee") {
         const double branch = std::atof(valueOf(f, "branch").c_str()), length = ductTeeLength(branch), reach = ductTeeReach(s);
         ductStraight(part, s, 0.0, length, false);
@@ -4841,6 +4911,14 @@ std::vector<PipingPort> ductFittingPorts(const PipingChoice& chosen) {
     if (type == "bend") {
         const double r = ductBendRadius(s), a = std::atof(valueOf(f, "angle").c_str()) * kPi / 180.0;
         ports.push_back(ductPort({r * std::sin(a), 0, r - r * std::cos(a)}, {std::cos(a), 0, std::sin(a)}, s));
+    } else if (type == "tee" && valueOf(f, "branchShape") == "rect") {
+        const double bw = std::atof(valueOf(f, "branchWidth").c_str()), bh = std::atof(valueOf(f, "branchHeight").c_str());
+        const double length = ductTeeLength(bw);
+        ports.push_back(ductPort({length, 0, 0}, {1, 0, 0}, s));
+        const DuctSize b{false, 0.0, bw, bh, ductSheet(false, bw, bh)};
+        ports.push_back(ductPort({length / 2.0, 0, ductTeeReach(s)}, {0, 0, 1}, b));
+    } else if (type == "silencer") {
+        ports.push_back(ductPort({std::atof(valueOf(f, "length").c_str()), 0, 0}, {1, 0, 0}, s));
     } else if (type == "tee") {
         const double branch = std::atof(valueOf(f, "branch").c_str()), length = ductTeeLength(branch);
         ports.push_back(ductPort({length, 0, 0}, {1, 0, 0}, s));
