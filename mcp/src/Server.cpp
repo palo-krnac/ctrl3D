@@ -3515,6 +3515,17 @@ struct Server::Impl {
                 json out{{"document", documentJson()}, {"model", modelJson()}, {"choice", choice}};
                 const auto checks = core::piping::accessChecks(entry->kind, chosen);
                 if (!checks.empty()) out["checks"] = checks;
+                // A platform's way up: make it with piping_part and add it with add_component at this
+                // placement (the platform's own coordinates; multiply by the platform's placement).
+                if (const auto companion = core::piping::accessCompanion(entry->kind, chosen)) {
+                    json c = json::object();
+                    for (const auto& [key, value] : companion->choice) c[key] = value;
+                    std::string id;
+                    for (const auto& k : core::piping::pipingKinds()) {
+                        if (k.kind == companion->kind) id = k.id;
+                    }
+                    out["companion"] = {{"kind", id}, {"choice", c}, {"placement", companion->placement.m}};
+                }
                 return out;
             });
         add("route_fields",
