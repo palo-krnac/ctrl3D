@@ -99,7 +99,7 @@ double flangeRatingPressure(const std::string& rating) {
 }
 
 std::vector<WallCheck> routeWallChecks(const PipeRoute& route, const RoutePlan& plan) {
-    if (isTrayRoute(route)) return {};
+    if (isTrayRoute(route) || isDuctRoute(route)) return {};
     std::vector<WallCheck> out;
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;

@@ -422,6 +422,13 @@ void MainWindow::pipeRoute() {
     std::function<void()> update;
     update = [&] {
         femStale = true;
+        {
+            // Cable trays and air ducts take no pressure test and no stress analysis.
+            const piping::PipeRoute shown = current();
+            const bool special = piping::isTrayRoute(shown) || piping::isDuctRoute(shown);
+            lists->setTabVisible(lists->indexOf(testList), !special);
+            lists->setTabVisible(femTab, !special);
+        }
         if (lists->currentIndex() == femTab) QTimer::singleShot(0, &dialog, [&] { fillFem(); });
         const piping::PipeRoute route = current();
         std::vector<std::vector<QVector3D>> preview;
