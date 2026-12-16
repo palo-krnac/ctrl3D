@@ -1932,3 +1932,42 @@ TEST_CASE("vents with a valve and the route's pressure test") {
     route.spec["temperature"] = "250";
     CHECK(routePressureTest(route, planRoute(route)).test == Catch::Approx(18.8));
 }
+
+TEST_CASE("the weld log: process, WPS, the share tested and heat treatment") {
+    PipeRoute route;
+    route.spec = {{"size", "DN200"}, {"designPressure", "40"}, {"medium", "steam"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {5000, 0, 0}, {5000, 0, 5000}, {10000, 0, 5000}, {10000, 0, 10000}};
+    run.start = "flange";
+    run.finish = "flange";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    const WeldLog log = routeWeldLog(route, plan);
+    // Steam (a group 2 gas), PS x DN = 40 x 200 = 8000 > 5000: category III, 25 % of the butt welds.
+    CHECK(log.category == "III");
+    CHECK(log.share == Catch::Approx(25.0));
+    REQUIRE_FALSE(log.welds.empty());
+    int volumetric = 0, butts = 0;
+    for (const WeldRecord& w : log.welds) {
+        if (w.type == "BW") ++butts;
+        volumetric += w.volumetric;
+        CHECK(w.material == "P235GH");
+        CHECK(w.group == "1.1");
+        CHECK(w.inchDia == Catch::Approx(8.0));
+        CHECK(w.thickness > 0.0);
+        CHECK_FALSE(w.pwht);
+        CHECK(w.wps.rfind("WPS-11-", 0) == 0);
+    }
+    CHECK(volumetric == static_cast<int>(std::ceil(butts * 0.25)));
+    CHECK(log.inchDia == Catch::Approx(8.0 * log.welds.size()));
+    // Water at 10 bar: no category, VT only; the class can ask for more.
+    route.spec = {{"size", "DN200"}, {"designPressure", "10"}, {"medium", "water"}};
+    CHECK(routeWeldLog(route, planRoute(route)).share == Catch::Approx(0.0));
+    route.spec["ndt"] = "100";
+    for (const WeldRecord& w : routeWeldLog(route, planRoute(route)).welds) CHECK(w.volumetric);
+    // ASME B31.3: 5 % random; a 25 mm wall over 19 mm wants heat treatment.
+    route.spec = {{"standard", "asme-b16.9"}, {"size", "NPS 8"}, {"designCode", "asme-b31.3"}};
+    const WeldLog asme = routeWeldLog(route, planRoute(route));
+    CHECK(asme.share == Catch::Approx(5.0));
+    CHECK(asme.welds.front().material == "A106 Gr. B");
+}

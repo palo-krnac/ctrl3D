@@ -2137,5 +2137,11 @@
  "For the equipment's maker to check (WRC 107 / 537)": "Vom Hersteller der Ausrüstung zu prüfen (WRC 107 / 537)",
  "Pressure Test": "Druckprüfung",
  "Add with a valve (thredolet, nipple, ball valve, plug)": "Mit Ventil (Thredolet, Doppelnippel, Kugelhahn, Stopfen)",
- "Ball valve (female threads)": "Kugelhahn (Innengewinde)"
+ "Ball valve (female threads)": "Kugelhahn (Innengewinde)",
+ "Export Weld Log and MTO...": "Schweißnahtliste und Materialauszug exportieren...",
+ "An Excel workbook: the material take-off with the masses of the parts laid, and the weld log (WPS, testing, heat treatment, columns for the welder, date and results).": "Eine Excel-Arbeitsmappe: der Materialauszug mit den Massen der verlegten Teile und die Schweißnahtliste (WPS, Prüfung, Wärmebehandlung, Spalten für Schweißer, Datum und Ergebnisse).",
+ "Export Weld Log and MTO": "Schweißnahtliste und Materialauszug exportieren",
+ "Excel workbook (*.xlsx)": "Excel-Arbeitsmappe (*.xlsx)",
+ "Volumetric testing of welds": "Volumenprüfung der Nähte",
+ "By the code (EN 13480-5 / ASME B31.3)": "Nach dem Regelwerk (EN 13480-5 / ASME B31.3)"
 }

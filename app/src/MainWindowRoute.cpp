@@ -40,6 +40,7 @@
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
+#include "ctrl3d/io/Xlsx.h"
 #include "Viewport.h"
 
 namespace piping = ctrl3d::core::piping;
@@ -294,6 +295,9 @@ void MainWindow::pipeRoute() {
                                "flanges, valves and field welds)."));
     QPushButton* pcf = buttons->addButton(tr("Export PCF..."), QDialogButtonBox::ActionRole);
     pcf->setToolTip(tr("The route as a Piping Component File (PCF) for isometric, stress and bending programs."));
+    QPushButton* fabrication = buttons->addButton(tr("Export Weld Log and MTO..."), QDialogButtonBox::ActionRole);
+    fabrication->setToolTip(tr("An Excel workbook: the material take-off with the masses of the parts laid, and the weld "
+                               "log (WPS, testing, heat treatment, columns for the welder, date and results)."));
     QPushButton* lineListButton = buttons->addButton(tr("Copy Line List"), QDialogButtonBox::ActionRole);
     lineListButton->setToolTip(tr("The line list of all the assembly's routes onto the clipboard (a table for Excel)."));
     QPushButton* remove = buttons->addButton(tr("Remove Route"), QDialogButtonBox::DestructiveRole);
@@ -940,6 +944,26 @@ void MainWindow::pipeRoute() {
             return;
         }
         file.write(QByteArray::fromStdString(piping::routePcf(route)));
+        statusBar()->showMessage(tr("Saved %1.").arg(QDir::toNativeSeparators(path)), 5000);
+    });
+    connect(fabrication, &QPushButton::clicked, &dialog, [&] {
+        const piping::PipeRoute route = current();
+        const QString base = m_filePath.isEmpty() ? QString::fromStdString(route.name) : QFileInfo(m_filePath).dir().filePath(QString::fromStdString(route.name));
+        const QString path = QFileDialog::getSaveFileName(&dialog, tr("Export Weld Log and MTO"), base + QStringLiteral(" - MTO.xlsx"),
+                                                          tr("Excel workbook (*.xlsx)"));
+        if (path.isEmpty()) return;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        // The masses come from the parts laid: this route as it lies in the assembly.
+        const auto lines = ctrl3d::geom::materialTakeOff(m_document, m_assemblyBuilder->build(m_document), {route});
+        const std::vector<ctrl3d::io::XlsxSheet> sheets = {ctrl3d::io::takeOffSheet(lines),
+                                                           ctrl3d::io::weldLogSheet(route.name, piping::routeWeldLog(route, piping::planRoute(route)))};
+        std::string error;
+        const bool saved = ctrl3d::io::writeXlsx(path.toStdString(), sheets, error);
+        QApplication::restoreOverrideCursor();
+        if (!saved) {
+            QMessageBox::warning(&dialog, tr("Export Weld Log and MTO"), tr("The file could not be saved:\n%1").arg(path));
+            return;
+        }
         statusBar()->showMessage(tr("Saved %1.").arg(QDir::toNativeSeparators(path)), 5000);
     });
     connect(lineListButton, &QPushButton::clicked, &dialog, [&] {

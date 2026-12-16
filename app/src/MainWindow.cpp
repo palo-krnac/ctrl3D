@@ -1263,6 +1263,8 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Volumetric testing of welds"),
+    QT_TRANSLATE_NOOP("Piping", "By the code (EN 13480-5 / ASME B31.3)"),
     QT_TRANSLATE_NOOP("Piping", "Add with a valve (thredolet, nipple, ball valve, plug)"),
     QT_TRANSLATE_NOOP("Piping", "Ball valve (female threads)"),
     QT_TRANSLATE_NOOP("Piping", "Spring supports"),
