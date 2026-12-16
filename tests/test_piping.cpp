@@ -2287,3 +2287,47 @@ TEST_CASE("duct routes: a rectangular branch, outlets' own airflows and a silenc
     CHECK(ports[2].size == "300x200");
     CHECK(ports[1].point[0] == Catch::Approx(500.0));
 }
+
+TEST_CASE("the finite element analysis: friction at the shoes and shoes lifting off") {
+    // Held at its start only, free at its end: heated, it slides over its shoes, and the nozzle takes
+    // what their friction holds back - mu times their load.
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "shoe"}, {"temperature", "200"}, {"friction", "0.3"}};
+    PipeRun run;
+    run.points = {{0, 1000, 0}, {12000, 1000, 0}};
+    run.start = "nozzle";
+    route.runs = {run};
+    const FemResult fem = routeFem(route, planRoute(route));
+    REQUIRE(fem.restraints.size() > 2);
+    double carried = 0.0, held = 0.0;
+    for (const FemRestraint& r : fem.restraints) {
+        if (r.what == "shoe") {
+            carried += r.operating[1];
+            CHECK(r.friction[0] < 0.0);  // against its growth along +X
+        }
+        if (r.what == "nozzle") held = r.operating[0] - r.weight[0];
+    }
+    CHECK(held == Catch::Approx(0.3 * carried).epsilon(0.1));
+    // Without friction the nozzle takes nothing along it.
+    route.spec["friction"] = "none";
+    for (const FemRestraint& r : routeFem(route, planRoute(route)).restraints) {
+        if (r.what == "nozzle") CHECK(std::abs(r.operating[0] - r.weight[0]) < 5.0);
+    }
+
+    // A riser between two nozzles grows up hot and lifts the upper leg off its shoes near it.
+    PipeRoute up;
+    up.spec = {{"size", "DN100"}, {"supports", "shoe"}, {"temperature", "300"}};
+    PipeRun z;
+    z.points = {{0, 1000, 0}, {6000, 1000, 0}, {6000, 5000, 0}, {7500, 5000, 0}};
+    z.start = "nozzle";
+    z.finish = "nozzle";
+    up.runs = {z};
+    const FemResult lifted = routeFem(up, planRoute(up));
+    std::string text;
+    for (const auto& l : lifted.lines) text += l + "\n";
+    INFO(text);
+    bool any = false;
+    for (const FemRestraint& r : lifted.restraints) any = any || r.liftsOff;
+    CHECK(any);
+    CHECK(lifted.elements.size() == static_cast<std::size_t>(lifted.elementCount));
+}

@@ -1022,6 +1022,9 @@ struct FemHold {
     bool oneWay = false;     // a shoe only pushes up
     bool spring = false;
     double rate = 0.0;       // a spring's, N/mm (0: constant)
+    bool sliding = false;    // a shoe's or a guide's: friction against the line's movement
+    bool active = true;      // false once a shoe has lifted off
+    Vec3 friction{};         // N on the pipe, hot
 };
 
 // A symmetric matrix kept as its lower triangle's rows from each row's first non-zero (a skyline):
@@ -1336,6 +1339,7 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
                 const auto t = piece.choice.find("type");
                 const std::string type = t == piece.choice.end() ? "clamp" : t->second;
                 hold.what = type;
+                hold.sliding = type == "shoe" || type == "guide" || type == "ubolt";
                 if (type == "anchor") {
                     hold.ways = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
                     hold.rotations = true;
@@ -1370,6 +1374,7 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
     }
     const std::size_t count = nodes.size(), n = 6 * count;
     out.elementCount = static_cast<int>(elements.size());
+    for (const FemElement& el : elements) out.elements.push_back({static_cast<int>(el.a), static_cast<int>(el.b)});
     if (elements.empty()) {
         out.lines.push_back("Nothing to analyse: the route has no pipe");
         return out;
@@ -1437,7 +1442,7 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
         }
     }
     for (const auto& [node, w] : pointLoads) fw[6 * node + 1] -= w;
-    Skyline kt = kw;
+    const Skyline bare = kw;
     const double stiff = 1e12;
     const auto holdIn = [&](Skyline& k, const FemHold& h, bool heat) {
         const double rate = h.spring ? (heat ? h.rate : stiff) : stiff;
@@ -1450,21 +1455,61 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
             for (int a = 3; a < 6; ++a) k.at(6 * h.node + a, 6 * h.node + a) += stiff * 1000.0;
         }
     };
-    for (const FemHold& h : holds) {
-        holdIn(kw, h, false);
-        holdIn(kt, h, true);
+    // Solved again until it settles: a shoe the line would pull down on lets go (it lifts off), and
+    // the shoes and guides it slides on hold it back by their friction (mu times what they carry).
+    const double mu = get("friction") == "none" || get("friction").empty() ? 0.0 : std::atof(get("friction").c_str());
+    std::vector<double> uw, ut;
+    for (int round = 0; round < 25; ++round) {
+        Skyline kw1 = bare, kt1 = bare;
+        for (const FemHold& h : holds) {
+            if (!h.active) continue;
+            holdIn(kw1, h, false);
+            holdIn(kt1, h, true);
+        }
+        // A soft hold everywhere, so that a line free to move somewhere still solves (and shows it).
+        for (std::size_t i = 0; i < n; ++i) {
+            kw1.at(i, i) += i % 6 < 3 ? 1e-3 : 1e2;
+            kt1.at(i, i) += i % 6 < 3 ? 1e-3 : 1e2;
+        }
+        uw = fw;
+        ut = ft;
+        for (const FemHold& h : holds) {
+            if (!h.active) continue;
+            for (int a = 0; a < 3; ++a) ut[6 * h.node + a] += h.friction[a];
+        }
+        if (!solveSkyline(kw1, uw) || (hot && !solveSkyline(kt1, ut))) {
+            out.lines.push_back("The model could not be solved");
+            return out;
+        }
+        if (!hot) std::fill(ut.begin(), ut.end(), 0.0);
+        bool changed = false;
+        double moved = 0.0;
+        for (FemHold& h : holds) {
+            if (!h.active || h.spring) continue;
+            const Vec3 w{uw[6 * h.node], uw[6 * h.node + 1], uw[6 * h.node + 2]};
+            const Vec3 t{ut[6 * h.node], ut[6 * h.node + 1], ut[6 * h.node + 2]};
+            if (h.oneWay && -stiff * (w[1] + t[1]) < -1.0) {
+                h.active = false;
+                h.friction = {};
+                changed = true;
+                continue;
+            }
+            if (!(mu > 0.0) || !h.sliding || !hot) continue;
+            // What it carries hot, and which way the line slides on it.
+            double load = 0.0;
+            Vec3 slide = add(w, t);
+            for (const Vec3& way : h.ways) {
+                load += std::pow(stiff * dot(add(w, t), way), 2);
+                slide = add(slide, way, -dot(slide, way));
+            }
+            load = std::sqrt(load);
+            const Vec3 target = norm(slide) > 0.01 ? scaledBy(unit(slide), -mu * load) : Vec3{0, 0, 0};
+            const Vec3 next = add(scaledBy(h.friction, 0.5), target, 0.5);
+            moved = std::max(moved, norm(sub(next, h.friction)) / std::max(1.0, mu * load));
+            h.friction = next;
+        }
+        if (!changed && moved < 0.01) break;
     }
-    // A soft hold everywhere, so that a line free to move somewhere still solves (and shows it).
-    for (std::size_t i = 0; i < n; ++i) {
-        kw.at(i, i) += i % 6 < 3 ? 1e-3 : 1e2;
-        kt.at(i, i) += i % 6 < 3 ? 1e-3 : 1e2;
-    }
-    std::vector<double> uw = fw, ut = ft;
-    if (!solveSkyline(kw, uw) || (hot && !solveSkyline(kt, ut))) {
-        out.lines.push_back("The model could not be solved");
-        return out;
-    }
-    if (!hot) std::fill(ut.begin(), ut.end(), 0.0);
 
     // Each element's end forces, the stresses at its ends.
     const double moveLimit = 1e4;
@@ -1552,6 +1597,14 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
     // The restraints' loads: what each holds back (on the pipe, so the support carries the opposite).
     for (const FemHold& h : holds) {
         FemRestraint r;
+        if (!h.active) {
+            r.mark = h.mark;
+            r.what = h.what;
+            r.point = nodes[h.node];
+            r.liftsOff = true;
+            out.restraints.push_back(r);
+            continue;
+        }
         r.mark = h.mark;
         r.what = h.what;
         r.point = nodes[h.node];
@@ -1575,7 +1628,9 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
                 r.momentOperating[a] = -stiff * 1000.0 * (uw[6 * h.node + 3 + a] + ut[6 * h.node + 3 + a]) / 1000.0;
             }
         }
-        // A shoe that would have to pull the pipe down lifts off.
+        r.operating = add(r.operating, h.friction);
+        r.friction = h.friction;
+        // A shoe the pipe rests on cold but lifts from hot.
         r.liftsOff = h.oneWay && (r.weight[1] < -1.0 || r.operating[1] < -1.0);
         out.restraints.push_back(r);
     }
@@ -1622,6 +1677,15 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
     }
     for (const FemRestraint& r : out.restraints) {
         if (r.liftsOff) out.lines.push_back(r.mark + " lifts off: the pipe rises from the shoe - a hanger or a spring there");
+    }
+    if (mu > 0.0 && hot) {
+        const FemRestraint* most = nullptr;
+        for (const FemRestraint& r : out.restraints) {
+            if (most == nullptr || norm(r.friction) > norm(most->friction)) most = &r;
+        }
+        if (most != nullptr && norm(most->friction) > 1.0) {
+            out.lines.push_back("Friction " + fixed(mu, 1) + " at the shoes and guides: at most " + kN(norm(most->friction)) + " at " + most->mark);
+        }
     }
     return out;
 }

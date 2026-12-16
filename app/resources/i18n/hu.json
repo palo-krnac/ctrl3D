@@ -2272,5 +2272,9 @@
  "Branch height": "Leágazás magassága",
  "Silencer": "Hangtompító",
  "Outlet airflows:": "Befúvók légmennyisége:",
- "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "pl. 2:300, 3:450 (ág: m³/h a befúvójánál)"
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "pl. 2:300, 3:450 (ág: m³/h a befúvójánál)",
+ "Friction at supports": "Súrlódás a támaszokon",
+ "0.1 (PTFE slide plates)": "0,1 (PTFE csúszólemezek)",
+ "0.3 (steel on steel)": "0,3 (acél az acélon)",
+ "Deformed shape hot, movements × %1": "Alakváltozás üzem közben, elmozdulások × %1"
 }

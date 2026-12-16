@@ -144,6 +144,15 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         temperature.options = {"none", "40", "60", "90", "120", "150", "200", "250", "300", "400"};
         choose(temperature, "none");
         fields.push_back(temperature);
+        // Friction at the shoes and guides the line slides on when it grows (the FE analysis).
+        if (system.value == "butt-weld") {
+            PipingField friction;
+            friction.id = "friction";
+            friction.label = "Friction at supports";
+            friction.options = {"none", "0.1", "0.3"};
+            choose(friction, "0.3");
+            fields.push_back(friction);
+        }
         // The design pressure, for the wall it needs (EN 13480-3 or ASME B31.3) and the flange's rating.
         PipingField pressure;
         pressure.id = "designPressure";

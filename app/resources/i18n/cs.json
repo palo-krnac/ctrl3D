@@ -2272,5 +2272,9 @@
  "Branch height": "Výška odbočky",
  "Silencer": "Tlumič hluku",
  "Outlet airflows:": "Průtoky vyústek:",
- "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "např. 2:300, 3:450 (větev: m³/h na její vyústce)"
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "např. 2:300, 3:450 (větev: m³/h na její vyústce)",
+ "Friction at supports": "Tření na podpěrách",
+ "0.1 (PTFE slide plates)": "0,1 (kluzné desky PTFE)",
+ "0.3 (steel on steel)": "0,3 (ocel na oceli)",
+ "Deformed shape hot, movements × %1": "Deformovaný tvar za tepla, posuvy × %1"
 }
