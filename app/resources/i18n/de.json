@@ -2125,5 +2125,14 @@
  "Line Positions": "Lage der Leitungen",
  "A line drawn further right or up on its sheet than the program lays it.": "Eine Leitung weiter rechts oder höher auf ihrem Blatt gezeichnet, als das Programm sie legt.",
  "Make P&&ID": "R&&I erstellen",
- "A basic check by hand rules (EN 13480-3 12.3 / ASME B31.3): not a stress analysis.": "Eine einfache Prüfung nach Handregeln (EN 13480-3 12.3 / ASME B31.3): keine Spannungsanalyse."
+ "A basic check by hand rules (EN 13480-3 12.3 / ASME B31.3): not a stress analysis.": "Eine einfache Prüfung nach Handregeln (EN 13480-3 12.3 / ASME B31.3): keine Spannungsanalyse.",
+ "Nozzle": "Stutzen",
+ "Routes": "Trassen",
+ "Force (kN)": "Kraft (kN)",
+ "Moment (kN m)": "Moment (kN m)",
+ "API 610": "API 610",
+ "Nozzle Loads": "Stutzenlasten",
+ "Within API 610 table 5": "Innerhalb API 610 Tabelle 5",
+ "Too much: a spring or an anchor near it, a longer leg off it": "Zu viel: eine Feder oder ein Festpunkt in der Nähe, ein längerer Schenkel",
+ "For the equipment's maker to check (WRC 107 / 537)": "Vom Hersteller der Ausrüstung zu prüfen (WRC 107 / 537)"
 }

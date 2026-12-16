@@ -4149,3 +4149,31 @@ TEST_CASE("route_check gives the support loads and the basic stress check") {
     CHECK(expansion);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("nozzle_loads checks the pump's nozzles against API 610") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_nozzle_loads";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "pump"}, {"size", "80-200"}}}});
+    call(server, "save_document", {{"path", (folder / "pump.ctrl3d").string()}});
+    call(server, "piping_part", {{"kind", "equipment"}, {"choice", {{"type", "vessel"}, {"inlet", "DN80"}}}});
+    call(server, "save_document", {{"path", (folder / "vessel.ctrl3d").string()}});
+    call(server, "new_assembly", {{"name", "Plant"}});
+    call(server, "add_component", {{"path", (folder / "pump.ctrl3d").string()}, {"name", "P-101"}, {"position", {0, 300, 0}}});
+    call(server, "add_component", {{"path", (folder / "vessel.ctrl3d").string()}, {"name", "V-101"}, {"position", {6000, 0, 0}}});
+    const json runs = json::array({{{"start_nozzle", "P-101/N2"}, {"end_nozzle", "V-101/N1"}, {"points", {{0, 3700, 0}}}}});
+    call(server, "pipe_route", {{"name", "L-1"}, {"runs", runs}, {"folder", folder.string()}, {"spec", {{"temperature", "150"}}}});
+    const json loads = call(server, "nozzle_loads", {});
+    REQUIRE(loads["nozzles"].size() == 2);
+    const json pump = loads["nozzles"][0];
+    CHECK(pump["ref"] == "P-101/N2 discharge");
+    REQUIRE(pump.contains("api610"));
+    CHECK(pump["api610"]["position"] == "top");
+    CHECK(pump["local_force"][2].get<double>() < 0.0);  // the weight, down its Z
+    CHECK(pump["api610"]["ratio"].get<double>() > 0.0);
+    CHECK_FALSE(loads["nozzles"][1].contains("api610"));  // a vessel's: for its maker
+    const double ratio = pump["api610"]["ratio"].get<double>();
+    CHECK(call(server, "nozzle_loads", {{"factor", 2.0}})["nozzles"][0]["api610"]["ratio"].get<double>() == Catch::Approx(ratio / 2.0).margin(0.002));
+    std::filesystem::remove_all(folder);
+}

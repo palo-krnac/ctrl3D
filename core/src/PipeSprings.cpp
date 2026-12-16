@@ -619,6 +619,136 @@ void laySprings(const PipeRoute& route, RoutePlan& plan) {
 }
 
 
+// --- Loads on the equipment's nozzles -----------------------------------------------------------
+
+std::vector<EndLoad> routeEndLoads(const PipeRoute& route, const RoutePlan& plan) {
+    std::vector<EndLoad> out;
+    const auto spec = specOf(route);
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const bool hot = !get("temperature").empty() && get("temperature") != "none";
+    const double dT = hot ? std::atof(get("temperature").c_str()) - 10.0 : 0.0;
+    const double alpha = alphaOf(spec);
+    const std::string system = get("system");
+    const double e = system == "pe-ef" ? 800.0 : system == "pvc-sc" ? 3000.0 : system == "press" ? 120000.0
+                     : (get("standard") == "en10253-4" || get("standard") == "mss-sp43") ? 195000.0 : 203000.0;
+    std::vector<RunModel> runs = modelOf(route, plan, spec, dT);
+    shareLoads(runs);
+    const auto held = [](const std::string& end) { return end == "nozzle" || end == "flange"; };
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        const RunModel& m = runs[r];
+        const PipeRun& run = route.runs[r];
+        if (m.line.points.size() < 2 || !(m.outside > 0.0)) continue;
+        const double di = m.outside - 2.0 * m.wall;
+        const double inertia = kPi / 64.0 * (std::pow(m.outside, 4) - std::pow(di, 4));
+        const double area = kPi / 4.0 * (m.outside * m.outside - di * di);
+        bool anchored = false;
+        for (std::size_t k = 0; k < run.points.size(); ++k) anchored = anchored || run.fixingAt(k) == "anchor";
+        for (const bool atStart : {true, false}) {
+            if (!held(atStart ? run.start : run.finish) || (atStart && m.parent >= 0)) continue;
+            EndLoad load;
+            load.run = static_cast<int>(r);
+            load.atStart = atStart;
+            load.size = run.size.empty() ? get("size") : run.size;
+            std::vector<Vec3> pts = m.line.points;
+            if (!atStart) std::reverse(pts.begin(), pts.end());
+            load.point = pts.front();
+            // The weight on it.
+            for (const Carrier& c : m.carriers) {
+                if (c.kind == (atStart ? "start" : "end")) load.force[1] -= c.load;
+            }
+            // Warmed up, held further on: the legs' bending.
+            const bool otherHeld = held(atStart ? run.finish : run.start) || anchored || (!atStart && m.parent >= 0);
+            if (dT != 0.0 && otherHeld) {
+                std::vector<double> legs;
+                std::vector<Vec3> dirs;
+                for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+                    legs.push_back(norm(sub(pts[i + 1], pts[i])));
+                    dirs.push_back(unit(sub(pts[i + 1], pts[i])));
+                }
+                const double la = legs[0];
+                const Vec3 da = dirs[0];
+                if (legs.size() == 1) {
+                    // Straight to the next fixed point: nothing gives.
+                    load.force = add(load.force, da, e * area * alpha * dT);
+                } else {
+                    const double lb = legs[1];
+                    const Vec3 db = dirs[1];
+                    // The next leg's growth, shared with the leg after it by stiffness.
+                    const double kA = 1.0 / (la * la * la), kC = legs.size() > 2 ? 1.0 / std::pow(legs[2], 3) : 0.0;
+                    const double growthB = alpha * dT * lb * kA / (kA + kC);
+                    const double lateral = 12.0 * e * inertia * growthB / (la * la * la);
+                    const double axial = 12.0 * e * inertia * alpha * dT * la / (lb * lb * lb);
+                    load.force = add(load.force, db, -lateral);
+                    load.force = add(load.force, da, -axial);
+                    const Vec3 turn = unit(cross(da, Vec3{-db[0], -db[1], -db[2]}));
+                    load.moment = add(load.moment, turn, 6.0 * e * inertia * growthB / (la * la) / 1000.0);
+                }
+            }
+            out.push_back(load);
+        }
+    }
+    return out;
+}
+
+std::optional<NozzleAllowable> api610Allowable(const std::string& size, const std::string& position) {
+    // API 610 table 5 (SI), DN 50 80 100 150 200 250 300 350 400.
+    static const int sizes[] = {50, 80, 100, 150, 200, 250, 300, 350, 400};
+    static const double a[] = {710, 1070, 1420, 2490, 3780, 5340, 6670, 7120, 8450};     // the largest horizontal
+    static const double b[] = {580, 890, 1160, 2050, 3110, 4450, 5340, 5780, 6670};      // the smaller
+    static const double c[] = {890, 1330, 1780, 3110, 4890, 6670, 8000, 8900, 10230};    // the largest
+    static const double fr[] = {1280, 1930, 2560, 4480, 6920, 9630, 11700, 12780, 14850};
+    static const double mx[] = {460, 950, 1330, 2300, 3530, 5020, 6100, 6370, 7320};
+    static const double my[] = {230, 470, 680, 1180, 1760, 2440, 2980, 3120, 3660};
+    static const double mz[] = {350, 720, 1000, 1760, 2580, 3800, 4610, 4750, 5420};
+    static const double mr[] = {620, 1280, 1800, 3130, 4710, 6750, 8210, 8540, 9820};
+    int dn = std::atoi(size.c_str() + (size.rfind("DN", 0) == 0 ? 2 : 0));
+    if (size.rfind("DN", 0) != 0) {
+        // An NPS: 2 3 4 6 8 10 12 14 16.
+        static const std::map<std::string, int> nps = {{"2", 50}, {"3", 80}, {"4", 100}, {"6", 150}, {"8", 200}, {"10", 250},
+                                                        {"12", 300}, {"14", 350}, {"16", 400}};
+        const auto found = nps.find(size);
+        dn = found == nps.end() ? 0 : found->second;
+    }
+    for (int i = 0; i < 9; ++i) {
+        if (sizes[i] != dn) continue;
+        NozzleAllowable al;
+        if (position == "top") al = {a[i], b[i], c[i], fr[i], mx[i], my[i], mz[i], mr[i]};
+        else if (position == "side") al = {a[i], c[i], b[i], fr[i], mx[i], my[i], mz[i], mr[i]};
+        else al = {c[i], a[i], b[i], fr[i], mx[i], my[i], mz[i], mr[i]};
+        return al;
+    }
+    return std::nullopt;
+}
+
+NozzleCheck checkPumpNozzle(const Vec3& force, const Vec3& moment, const std::string& size, const std::string& position, double factor) {
+    NozzleCheck out;
+    const auto al = api610Allowable(size, position);
+    if (!al) {
+        out.text = "API 610 table 5 has no " + size + " nozzle (DN 50 - 400)";
+        return out;
+    }
+    out.known = true;
+    const std::pair<const char*, std::pair<double, double>> parts[] = {
+        {"FX", {std::fabs(force[0]), al->fx}}, {"FY", {std::fabs(force[1]), al->fy}}, {"FZ", {std::fabs(force[2]), al->fz}},
+        {"FR", {norm(force), al->fr}},          {"MX", {std::fabs(moment[0]), al->mx}}, {"MY", {std::fabs(moment[1]), al->my}},
+        {"MZ", {std::fabs(moment[2]), al->mz}}, {"MR", {norm(moment), al->mr}}};
+    for (const auto& [name, values] : parts) {
+        const double ratio = values.first / (values.second * factor);
+        if (ratio > out.ratio) {
+            out.ratio = ratio;
+            out.worst = name;
+        }
+    }
+    out.ok = out.ratio <= 1.0;
+    out.text = "API 610 " + position + " nozzle " + size + (factor > 1.0 ? " (annex F x" + fixed(factor, 0) + ")" : std::string()) + ": " +
+               fixed(out.ratio * 100.0, 0) + " % of its allowable (" + out.worst + ")" +
+               (out.ok ? "" : " - too much: a spring or an anchor near it, a longer leg off it");
+    return out;
+}
+
 // --- The basic stress check -----------------------------------------------------------------
 
 namespace {
