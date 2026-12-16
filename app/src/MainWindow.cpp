@@ -1267,6 +1267,36 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Platform"),
+    QT_TRANSLATE_NOOP("Piping", "Stair"),
+    QT_TRANSLATE_NOOP("Piping", "Fixed ladder"),
+    QT_TRANSLATE_NOOP("Piping", "Guard rail"),
+    QT_TRANSLATE_NOOP("Piping", "Floor"),
+    QT_TRANSLATE_NOOP("Piping", "Frame UPN"),
+    QT_TRANSLATE_NOOP("Piping", "Legs to the floor"),
+    QT_TRANSLATE_NOOP("Piping", "Guard rail in front"),
+    QT_TRANSLATE_NOOP("Piping", "Guard rail at the back"),
+    QT_TRANSLATE_NOOP("Piping", "Guard rail on the left"),
+    QT_TRANSLATE_NOOP("Piping", "Guard rail on the right"),
+    QT_TRANSLATE_NOOP("Piping", "Height to climb"),
+    QT_TRANSLATE_NOOP("Piping", "Clear width"),
+    QT_TRANSLATE_NOOP("Piping", "Pitch"),
+    QT_TRANSLATE_NOOP("Piping", "Stringer UPN"),
+    QT_TRANSLATE_NOOP("Piping", "Handrails"),
+    QT_TRANSLATE_NOOP("Piping", "Rung pitch"),
+    QT_TRANSLATE_NOOP("Piping", "From the wall"),
+    QT_TRANSLATE_NOOP("Piping", "Safety cage"),
+    QT_TRANSLATE_NOOP("Piping", "Cage from"),
+    QT_TRANSLATE_NOOP("Piping", "Handrail height"),
+    QT_TRANSLATE_NOOP("Piping", "Toe board"),
+    QT_TRANSLATE_NOOP("Piping", "Grating (press-locked 34 x 38)"),
+    QT_TRANSLATE_NOOP("Piping", "Chequer plate"),
+    QT_TRANSLATE_NOOP("Piping", "Hot-dip galvanized"),
+    QT_TRANSLATE_NOOP("Piping", "Painted"),
+    QT_TRANSLATE_NOOP("Piping", "Both sides"),
+    QT_TRANSLATE_NOOP("Piping", "Left"),
+    QT_TRANSLATE_NOOP("Piping", "Right"),
+    QT_TRANSLATE_NOOP("Piping", "Automatic above 3 m"),
     QT_TRANSLATE_NOOP("Piping", "Cable tray (EN 61537)"),
     QT_TRANSLATE_NOOP("Piping", "Ceiling trapezes (two rods and a strut)"),
     QT_TRANSLATE_NOOP("Piping", "Wall brackets"),
@@ -1478,6 +1508,11 @@ void MainWindow::insertPipingPart(const QString& kindId) {
     bold.setBold(true);
     name->setFont(bold);
     layout->addWidget(name);
+    // What the standard asks of it (platforms, stairs, ladders, guard rails).
+    auto* checks = new QLabel(&dialog);
+    checks->setWordWrap(true);
+    checks->hide();
+    layout->addWidget(checks);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -1492,6 +1527,13 @@ void MainWindow::insertPipingPart(const QString& kindId) {
             chosen[field.id] = kept.toStdString();
         }
     }
+    const auto refresh = [&] {
+        name->setText(QString::fromStdString(piping::pipingDesignation(entry->kind, chosen)));
+        QStringList lines;
+        for (const std::string& line : piping::accessChecks(entry->kind, chosen)) lines << QString::fromStdString(line);
+        checks->setText(lines.join(QLatin1Char('\n')));
+        checks->setVisible(!lines.isEmpty());
+    };
     std::function<void()> rebuild;
     rebuild = [&] {
         while (form->rowCount() > 0) {
@@ -1512,9 +1554,9 @@ void MainWindow::insertPipingPart(const QString& kindId) {
                 box->setValue(std::atof(field.value.c_str()));
                 form->addRow(label, box);
                 const std::string id = field.id;
-                connect(box, &QDoubleSpinBox::valueChanged, &dialog, [&chosen, &name, entry, id](double value) {
+                connect(box, &QDoubleSpinBox::valueChanged, &dialog, [&chosen, &refresh, id](double value) {
                     chosen[id] = QString::number(value, 'g', 10).toStdString();
-                    name->setText(QString::fromStdString(piping::pipingDesignation(entry->kind, chosen)));
+                    refresh();
                 });
                 continue;
             }
@@ -1531,7 +1573,7 @@ void MainWindow::insertPipingPart(const QString& kindId) {
                 QTimer::singleShot(0, &dialog, [&rebuild] { rebuild(); });
             });
         }
-        name->setText(QString::fromStdString(piping::pipingDesignation(entry->kind, chosen)));
+        refresh();
     };
     rebuild();
     dialog.resize(520, dialog.sizeHint().height());
@@ -1642,10 +1684,13 @@ QWidget* MainWindow::buildTaskPane() {
     {
         QTreeWidgetItem* pipingRoot = heading(tr("Piping"), QStringLiteral("piping"));
         QTreeWidgetItem* trayRoot = nullptr;  // cable trays under their own heading
+        QTreeWidgetItem* accessRoot = nullptr;  // steel access too
         for (const auto& entry : ctrl3d::core::piping::pipingKinds()) {
             const bool tray = std::string(entry.id).rfind("tray", 0) == 0;
+            const bool access = std::string(entry.id).rfind("access", 0) == 0;
             if (tray && trayRoot == nullptr) trayRoot = heading(tr("Cable trays"), QStringLiteral("trays"));
-            auto* item = new QTreeWidgetItem(tray ? trayRoot : pipingRoot);
+            if (access && accessRoot == nullptr) accessRoot = heading(tr("Platforms, stairs and ladders"), QStringLiteral("access"));
+            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : pipingRoot);
             item->setText(0, pipingText(entry.name));
             item->setData(0, Qt::UserRole, -1);
             item->setData(0, Qt::UserRole + 3, QString::fromStdString(entry.id));
