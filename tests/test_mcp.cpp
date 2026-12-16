@@ -4275,3 +4275,18 @@ TEST_CASE("pipe_route lays a cable tray with its fill and load") {
     CHECK(bend);
     CHECK(bracket);
 }
+
+TEST_CASE("piping_part makes steel access in one piece with its EN ISO 14122 checks") {
+    Server server;
+    for (const char* kind : {"access_platform", "access_stair", "access_ladder", "access_rail"}) {
+        const json made = call(server, "piping_part", {{"kind", kind}});
+        INFO(kind);
+        CHECK(made["checks"].is_array());
+        if (made["model"]["exactKernel"].get<bool>()) {
+            CHECK(made["model"]["solids"] == 1);
+            CHECK(made["model"]["massGrams"].get<double>() > 20000.0);
+        }
+    }
+    const json ladder = call(server, "piping_part", {{"kind", "access_ladder"}, {"choice", {{"height", "4000"}, {"cage", "no"}}}});
+    CHECK(ladder["checks"][0].get<std::string>().find("safety cage") != std::string::npos);
+}
