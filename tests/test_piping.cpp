@@ -2475,3 +2475,56 @@ TEST_CASE("a stair with landings: flights of 3 m at most, straight on or turning
     CHECK(foot[1] == Catch::Approx(-5000.0).margin(1.0));
     CHECK(foot[0] == Catch::Approx(0.0).margin(1.0));
 }
+
+TEST_CASE("the finite element analysis: wind as an occasional load, the springs' cold loads") {
+    // 12 m between two nozzles, wind 26 m/s across it (along Z): each nozzle takes half of
+    // q_p c_f D L, q_p = 1/2 x 1.25 x 26^2 x 2.0 Pa.
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "none"}, {"wind", "26"}, {"windFrom", "z"}};
+    PipeRun run;
+    run.points = {{0, 1000, 0}, {12000, 1000, 0}};
+    run.start = "nozzle";
+    run.finish = "nozzle";
+    route.runs = {run};
+    const FemResult fem = routeFem(route, planRoute(route));
+    REQUIRE(fem.restraints.size() == 2);
+    const double q = 0.5 * 1.25 * 26.0 * 26.0 * 2.0 * 1e-6 * 1.2 * 114.3;  // N/mm
+    CHECK(std::abs(fem.restraints[0].wind[2]) == Catch::Approx(q * 12000.0 / 2.0).epsilon(0.02));
+    CHECK(fem.occasionalRatio > fem.sustainedRatio * 1.0 / 1.15);
+    bool line = false;
+    for (const auto& l : fem.lines) line = line || l.rfind("Occasional (weight, pressure and wind 26 m/s)", 0) == 0;
+    CHECK(line);
+    for (const FemNode& n : fem.nodes) {
+        CHECK(n.occasional >= n.sustained - 1e-9);
+        CHECK(n.occasionalAllowed == Catch::Approx(1.15 * n.sustainedAllowed));
+    }
+    // Without wind none of it.
+    route.spec.erase("wind");
+    const FemResult calm = routeFem(route, planRoute(route));
+    CHECK(calm.occasionalRatio == 0.0);
+    CHECK(calm.restraints[0].wind[2] == 0.0);
+}
+
+TEST_CASE("the finite element analysis lists the springs' hot and cold loads") {
+    PipeRoute route;
+    // A riser from a nozzle, the line on above it hung on springs as it rises.
+    route.spec = {{"size", "DN100"}, {"supports", "clamp"}, {"temperature", "250"}, {"springs", "auto"}};
+    PipeRun run;
+    run.points = {{0, 1000, 0}, {0, 6000, 0}, {8000, 6000, 0}};
+    run.start = "nozzle";
+    route.runs = {run};
+    const FemResult fem = routeFem(route, planRoute(route));
+    std::string text;
+    for (const auto& l : fem.lines) text += l + "\n";
+    INFO(text);
+    int springs = 0;
+    for (const FemRestraint& r : fem.restraints) {
+        if (r.what.find("spring") == std::string::npos) continue;
+        ++springs;
+        // Cold = hot + rate x the movement up: a spring the line rises from carries more cold.
+        if (r.movement > 0.1) CHECK(r.coldLoad > r.weight[1]);
+        if (r.movement < -0.1) CHECK(r.coldLoad < r.weight[1]);
+    }
+    CHECK(springs >= 2);
+    CHECK(text.find(" spring: hot ") != std::string::npos);
+}

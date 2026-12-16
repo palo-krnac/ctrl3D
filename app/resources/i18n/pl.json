@@ -2311,5 +2311,13 @@
  "Stair landings": "Spoczniki schodów",
  "Every 3 m at most, straight on": "Najwyżej co 3 m, prosto",
  "Straight on": "Prosto",
- "Turning back": "Zawracające (U)"
+ "Turning back": "Zawracające (U)",
+ "Wind": "Wiatr",
+ "Wind from": "Wiatr wzdłuż",
+ "Along X and along Z": "Wzdłuż X i Z",
+ "Along X": "Wzdłuż X",
+ "Along Z": "Wzdłuż Z",
+ "Occasional (MPa)": "Okazjonalne (MPa)",
+ "Cold %1 kN, moves %2 mm": "Na zimno %1 kN, przesuw %2 mm",
+ "wind %1 kN": "wiatr %1 kN"
 }

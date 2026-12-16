@@ -2311,5 +2311,13 @@
  "Stair landings": "Lépcsőpihenők",
  "Every 3 m at most, straight on": "Legfeljebb 3 m-enként, egyenesen",
  "Straight on": "Egyenesen",
- "Turning back": "Visszaforduló"
+ "Turning back": "Visszaforduló",
+ "Wind": "Szél",
+ "Wind from": "Szél iránya",
+ "Along X and along Z": "X és Z mentén",
+ "Along X": "X mentén",
+ "Along Z": "Z mentén",
+ "Occasional (MPa)": "Alkalmi (MPa)",
+ "Cold %1 kN, moves %2 mm": "Hidegen %1 kN, elmozdulás %2 mm",
+ "wind %1 kN": "szél %1 kN"
 }

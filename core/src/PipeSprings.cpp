@@ -1042,9 +1042,10 @@ struct Skyline {
     }
 };
 
-// Solves K x = f for a symmetric positive definite K, in place (Cholesky in the skyline).
-bool solveSkyline(Skyline& k, std::vector<double>& f) {
-    const std::size_t n = f.size();
+// Factors a symmetric positive definite K in place (Cholesky in the skyline), then solves
+// K x = f for as many f as asked.
+bool factorSkyline(Skyline& k) {
+    const std::size_t n = k.first.size();
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = k.first[i]; j <= i; ++j) {
             double sum = k.at(i, j);
@@ -1060,6 +1061,10 @@ bool solveSkyline(Skyline& k, std::vector<double>& f) {
             }
         }
     }
+    return true;
+}
+void substituteSkyline(Skyline& k, std::vector<double>& f) {
+    const std::size_t n = f.size();
     for (std::size_t i = 0; i < n; ++i) {
         double sum = f[i];
         for (std::size_t p = k.first[i]; p < i; ++p) sum -= k.at(i, p) * f[p];
@@ -1069,6 +1074,10 @@ bool solveSkyline(Skyline& k, std::vector<double>& f) {
         f[ii] /= k.at(ii, ii);
         for (std::size_t p = k.first[ii]; p < ii; ++p) f[p] -= k.at(ii, p) * f[ii];
     }
+}
+bool solveSkyline(Skyline& k, std::vector<double>& f) {
+    if (!factorSkyline(k)) return false;
+    substituteSkyline(k, f);
     return true;
 }
 
@@ -1544,6 +1553,42 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
                             " - add an anchor, guides or supports");
         return out;
     }
+    // Wind (EN 1991-1-4, simplified: q_p = 1/2 rho v_b^2 c_e with c_e 2.0, c_f 1.2 on the pipe's
+    // outside), an occasional load on the weight's model, from each way asked for.
+    const double windSpeed = get("wind").empty() || get("wind") == "none" ? 0.0 : std::atof(get("wind").c_str());
+    std::vector<std::vector<double>> winds;
+    std::vector<std::vector<std::array<double, 12>>> fixedWinds;
+    if (windSpeed > 0.0) {
+        const double qp = 0.5 * 1.25 * windSpeed * windSpeed * 2.0 * 1e-6;  // N/mm²
+        std::vector<Vec3> ways;
+        if (get("windFrom") != "z") ways.push_back({1, 0, 0});
+        if (get("windFrom") != "x") ways.push_back({0, 0, 1});
+        Skyline kwind = bare;
+        for (const FemHold& h : holds) {
+            if (h.active) holdIn(kwind, h, false);
+        }
+        for (std::size_t i = 0; i < n; ++i) kwind.at(i, i) += i % 6 < 3 ? 1e-3 : 1e2;
+        bool factored = false;
+        for (const Vec3& way : ways) {
+            std::vector<double> f(n, 0.0);
+            std::vector<std::array<double, 12>> fixedWind(elements.size());
+            for (std::size_t i = 0; i < elements.size(); ++i) {
+                const FemElement& el = elements[i];
+                const double l = norm(sub(nodes[el.b], nodes[el.a]));
+                const Vec3 q = scaledBy(way, qp * 1.2 * el.outside);
+                fixedWind[i] = uniformEnds({0.0, dot(axes[i][1], q), dot(axes[i][2], q)}, l);
+                const auto g = toGlobal(axes[i], fixedWind[i]);
+                for (int r = 0; r < 12; ++r) f[6 * (r < 6 ? el.a : el.b) + r % 6] += g[r];
+            }
+            if (!factored) {
+                factored = factorSkyline(kwind);
+                if (!factored) break;
+            }
+            substituteSkyline(kwind, f);
+            winds.push_back(f);
+            fixedWinds.push_back(fixedWind);
+        }
+    }
     for (std::size_t i = 0; i < elements.size(); ++i) {
         const FemElement& el = elements[i];
         std::array<double, 12> gw{}, gt{};
@@ -1577,6 +1622,20 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
             out1.sif = std::max(out1.sif, sif);
             out1.sustained = std::max(out1.sustained, sustained);
             out1.expansion = std::max(out1.expansion, expansion);
+            // Occasional: the weight's moment and the wind's added (EN 13480-3 12.3.3 / B31.3 302.3.6).
+            for (std::size_t w = 0; w < winds.size(); ++w) {
+                std::array<double, 12> gq{};
+                for (int r = 0; r < 12; ++r) gq[r] = winds[w][6 * (r < 6 ? el.a : el.b) + r % 6];
+                const auto lq = toLocal(axes[i], gq);
+                double mq[3] = {0.0, 0.0, 0.0};
+                for (int a = 0; a < 3; ++a) {
+                    for (int c = 0; c < 12; ++c) mq[a] += locals[i][(o + a) * 12 + c] * lq[c];
+                    mq[a] -= fixedWinds[w][i][o + a];
+                }
+                const double mwind = std::sqrt(mq[0] * mq[0] + mq[1] * mq[1] + mq[2] * mq[2]);
+                const double occasional = pressureStress + (asme ? sif : std::max(1.0, 0.75 * sif)) * (mw + mwind) / z;
+                out1.occasional = std::max(out1.occasional, occasional);
+            }
         }
     }
     for (FemNode& node : out.nodes) {
@@ -1584,6 +1643,11 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
         // EN 13480-3 (12.3.4) / B31.3 (302.3.5): 1.25 fc + 0.25 fh, plus what the sustained stress
         // leaves of fh.
         node.expansionAllowed = 1.25 * fc + 0.25 * fh + std::max(0.0, fh - node.sustained);
+        node.occasionalAllowed = winds.empty() ? 0.0 : (asme ? 1.33 : 1.15) * fh;
+        if (!winds.empty() && node.occasional / node.occasionalAllowed > out.occasionalRatio) {
+            out.occasionalRatio = node.occasional / node.occasionalAllowed;
+            out.occasionalAt = node.label;
+        }
         const double rs = node.sustained / fh, re = hot ? node.expansion / node.expansionAllowed : 0.0;
         if (rs > out.sustainedRatio) {
             out.sustainedRatio = rs;
@@ -1630,6 +1694,16 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
         }
         r.operating = add(r.operating, h.friction);
         r.friction = h.friction;
+        for (const auto& u : winds) {
+            Vec3 f{0, 0, 0};
+            for (const Vec3& way : h.ways) f = add(f, way, -stiff * dot({u[6 * h.node], u[6 * h.node + 1], u[6 * h.node + 2]}, way));
+            if (norm(f) > norm(r.wind)) r.wind = f;
+        }
+        if (h.spring) {
+            // A variable spring set to its hot load: its cold (installed) load, and how much it varies.
+            r.movement = t[1];
+            r.coldLoad = r.weight[1] + h.rate * t[1];
+        }
         // A shoe the pipe rests on cold but lifts from hot.
         r.liftsOff = h.oneWay && (r.weight[1] < -1.0 || r.operating[1] < -1.0);
         out.restraints.push_back(r);
@@ -1660,6 +1734,15 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
                             " (" + fixed(100.0 * out.expansionRatio, 0) + " %)" +
                             (out.expansionRatio > 1.0 ? " - too stiff: a loop, a bend more or a joint, or move an anchor" : ""));
     }
+    if (!winds.empty()) {
+        double peak = 0.0, allow = 0.0;
+        for (const FemNode& node : out.nodes) {
+            if (node.label == out.occasionalAt) peak = node.occasional, allow = node.occasionalAllowed;
+        }
+        out.lines.push_back("Occasional (weight, pressure and wind " + fixed(windSpeed, 0) + " m/s): " + mpa(peak) + " of " + mpa(allow) + " at " +
+                            where(out.occasionalAt) + " (" + fixed(100.0 * out.occasionalRatio, 0) + " %)" +
+                            (out.occasionalRatio > 1.0 ? " - guide it against the wind" : ""));
+    }
     out.lines.push_back("Largest movement: " + fixed(worstW, 1) + " mm under its weight at " + where(out.nodes[worstWNode].label) +
                         (hot ? ", " + fixed(worstT, 1) + " mm with heat at " + where(out.nodes[worstTNode].label) : std::string()));
     // The heaviest-loaded restraint, and what the held ends take (for the equipment's maker).
@@ -1677,6 +1760,12 @@ FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
     }
     for (const FemRestraint& r : out.restraints) {
         if (r.liftsOff) out.lines.push_back(r.mark + " lifts off: the pipe rises from the shoe - a hanger or a spring there");
+    }
+    for (const FemRestraint& r : out.restraints) {
+        if (r.what.find("spring") == std::string::npos || !(r.weight[1] > 0.0)) continue;
+        const double variation = std::abs(r.coldLoad - r.weight[1]) / r.weight[1];
+        out.lines.push_back(r.mark + " spring: hot " + kN(r.weight[1]) + ", moves " + fixed(r.movement, 1) + " mm, cold " + kN(r.coldLoad) + ", varies " +
+                            fixed(100.0 * variation, 0) + " %" + (variation > 0.25 ? " - over 25 %: a softer spring or a constant hanger" : ""));
     }
     if (mu > 0.0 && hot) {
         const FemRestraint* most = nullptr;
