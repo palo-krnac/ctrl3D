@@ -2306,5 +2306,10 @@
  "Opening from the side's start": "Ouverture depuis le début du côté",
  "Self-closing gate": "Portillon à fermeture automatique",
  "In front": "Devant",
- "At the back": "Derrière"
+ "At the back": "Derrière",
+ "Landings": "Paliers",
+ "Stair landings": "Paliers de l'escalier",
+ "Every 3 m at most, straight on": "Tous les 3 m au plus, droit devant",
+ "Straight on": "Droit devant",
+ "Turning back": "Avec retour (en U)"
 }
