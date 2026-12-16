@@ -1267,6 +1267,44 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Cable tray (EN 61537)"),
+    QT_TRANSLATE_NOOP("Piping", "Ceiling trapezes (two rods and a strut)"),
+    QT_TRANSLATE_NOOP("Piping", "Wall brackets"),
+    QT_TRANSLATE_NOOP("Piping", "Floor stands"),
+    QT_TRANSLATE_NOOP("Piping", "Perforated tray"),
+    QT_TRANSLATE_NOOP("Piping", "Solid tray (trunking)"),
+    QT_TRANSLATE_NOOP("Piping", "Cable ladder"),
+    QT_TRANSLATE_NOOP("Piping", "Wire mesh tray"),
+    QT_TRANSLATE_NOOP("Piping", "Pre-galvanized (Sendzimir, EN 10346)"),
+    QT_TRANSLATE_NOOP("Piping", "Hot-dip galvanized (EN ISO 1461)"),
+    QT_TRANSLATE_NOOP("Piping", "Stainless steel 1.4301"),
+    QT_TRANSLATE_NOOP("Piping", "Powder coated RAL 7035"),
+    QT_TRANSLATE_NOOP("Piping", "Flat bend"),
+    QT_TRANSLATE_NOOP("Piping", "Riser bend, inside (up)"),
+    QT_TRANSLATE_NOOP("Piping", "Riser bend, outside (down)"),
+    QT_TRANSLATE_NOOP("Piping", "Connector (splice plates)"),
+    QT_TRANSLATE_NOOP("Piping", "Ceiling trapeze"),
+    QT_TRANSLATE_NOOP("Piping", "Wall bracket"),
+    QT_TRANSLATE_NOOP("Piping", "Floor stand"),
+    QT_TRANSLATE_NOOP("Piping", "Riser wall fixing"),
+    QT_TRANSLATE_NOOP("Piping", "Left (along the route)"),
+    QT_TRANSLATE_NOOP("Piping", "Right (along the route)"),
+    QT_TRANSLATE_NOOP("Piping", "Cable tray"),
+    QT_TRANSLATE_NOOP("Piping", "Cable tray fitting"),
+    QT_TRANSLATE_NOOP("Piping", "Cable tray support"),
+    QT_TRANSLATE_NOOP("Piping", "Tray"),
+    QT_TRANSLATE_NOOP("Piping", "Side height"),
+    QT_TRANSLATE_NOOP("Piping", "Finish"),
+    QT_TRANSLATE_NOOP("Piping", "Cover"),
+    QT_TRANSLATE_NOOP("Piping", "Fitting"),
+    QT_TRANSLATE_NOOP("Piping", "Branch width"),
+    QT_TRANSLATE_NOOP("Piping", "Support"),
+    QT_TRANSLATE_NOOP("Piping", "Tray width"),
+    QT_TRANSLATE_NOOP("Piping", "Rods to the ceiling"),
+    QT_TRANSLATE_NOOP("Piping", "Post to the floor"),
+    QT_TRANSLATE_NOOP("Piping", "Support spacing"),
+    QT_TRANSLATE_NOOP("Piping", "Wall on the"),
+    QT_TRANSLATE_NOOP("Piping", "Fill at most"),
     QT_TRANSLATE_NOOP("Piping", "Volumetric testing of welds"),
     QT_TRANSLATE_NOOP("Piping", "By the code (EN 13480-5 / ASME B31.3)"),
     QT_TRANSLATE_NOOP("Piping", "Add with a valve (thredolet, nipple, ball valve, plug)"),
@@ -1603,8 +1641,11 @@ QWidget* MainWindow::buildTaskPane() {
     // Piping: pipes, fittings and flanges made to their standards, chosen field by field.
     {
         QTreeWidgetItem* pipingRoot = heading(tr("Piping"), QStringLiteral("piping"));
+        QTreeWidgetItem* trayRoot = nullptr;  // cable trays under their own heading
         for (const auto& entry : ctrl3d::core::piping::pipingKinds()) {
-            auto* item = new QTreeWidgetItem(pipingRoot);
+            const bool tray = std::string(entry.id).rfind("tray", 0) == 0;
+            if (tray && trayRoot == nullptr) trayRoot = heading(tr("Cable trays"), QStringLiteral("trays"));
+            auto* item = new QTreeWidgetItem(tray ? trayRoot : pipingRoot);
             item->setText(0, pipingText(entry.name));
             item->setData(0, Qt::UserRole, -1);
             item->setData(0, Qt::UserRole + 3, QString::fromStdString(entry.id));

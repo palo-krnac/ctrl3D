@@ -401,8 +401,13 @@ std::string instrumentFunction(const std::string& tag) {
     return out;
 }
 
-Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title, const std::vector<PidEquipment>& equipment,
+Document routesPid(const std::vector<PipeRoute>& allRoutes, const std::string& title, const std::vector<PidEquipment>& equipment,
                    const PidEdits& edits) {
+    // Cable trays are not process lines.
+    std::vector<PipeRoute> routes;
+    for (const PipeRoute& r : allRoutes) {
+        if (!isTrayRoute(r)) routes.push_back(r);
+    }
     Drawing drawing;
     Sheet blank = drawing.sheets.front();
     blank.format = SheetFormat::A3;

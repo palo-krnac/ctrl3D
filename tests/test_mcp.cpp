@@ -4256,3 +4256,22 @@ TEST_CASE("auto_route_many finds and lays lines from nozzle to nozzle") {
     CHECK(kept["end"] == "nozzle");
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("pipe_route lays a cable tray with its fill and load") {
+    Server server;
+    call(server, "new_assembly", {{"name", "Hall"}});
+    const json runs = json::array({{{"points", {{0, 3000, 0}, {6000, 3000, 0}, {6000, 3000, 4000}}}}});
+    const json spec = {{"system", "tray"}, {"width", "200"}, {"height", "60"}, {"supports", "wall"},
+                       {"cables", "10x14.5"}};
+    const json planned = call(server, "pipe_route", {{"runs", runs}, {"spec", spec}, {"plan_only", true}});
+    INFO(planned.dump());
+    CHECK(planned["problems"].empty());
+    bool bend = false, bracket = false;
+    for (const auto& line : planned["bill"]) {
+        const std::string name = line["name"];
+        bend = bend || name.rfind("Tray flat bend 90", 0) == 0;
+        bracket = bracket || name.find("Tray wall bracket") != std::string::npos;
+    }
+    CHECK(bend);
+    CHECK(bracket);
+}
