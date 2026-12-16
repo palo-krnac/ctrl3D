@@ -2698,3 +2698,59 @@ TEST_CASE("an electrical panel is laid out: ducts, rails, devices in order, term
         CHECK(pipingPart(kind, choice, &error).has_value());
     }
 }
+
+TEST_CASE("hydraulics: EN 10305-4 tube with 24 degree cone fittings, hoses, oil in the lines") {
+    std::string error;
+    CHECK(findPipeSize("en10305-4", "12").has_value());
+    CHECK(pipeWalls("en10305-4", "12").size() == 3);
+    CHECK(pipingDesignation(PipingKind::ConeFitting, {{"standard", "iso8434-1-l"}, {"type", "elbow90"}, {"size", "12"}}) ==
+          "24° cone Elbow 90° ISO 8434-1 W 12L - steel, Zn-Ni");
+    const auto fitting = pipingPart(PipingKind::ConeFitting, {{"standard", "iso8434-1-s"}, {"type", "tee"}, {"size", "16"}}, &error);
+    REQUIRE(fitting.has_value());
+    CHECK(fitting->properties().at("Thread") == "M24x1.5");
+    CHECK(fitting->properties().at("Nominal pressure") == "up to 630 bar (S series)");
+    // A hose: its DN, its pressure, its ends.
+    CHECK(pipingDesignation(PipingKind::Hose, {{"type", "2sn"}, {"size", "DN12"}, {"length", "1500"}}) ==
+          "Hydraulic hose EN 853 2SN DN12 - L = 1500, 2 x DKOL 16S - 275 bar");
+    const auto hose = pipingPart(PipingKind::Hose, {{"type", "1sn"}, {"size", "DN10"}}, &error);
+    REQUIRE(hose.has_value());
+    CHECK(hose->properties().at("Working pressure") == "180 bar");
+    CHECK(pipingPorts(PipingKind::Hose, {{"length", "800"}}).size() == 2);
+    // A route of tube: elbows at its bends, tubes cut to the cones' stops.
+    PipeRoute route;
+    route.name = "P-1";
+    route.spec = {{"system", "hyd-l"}, {"size", "15"}, {"supports", "none"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {1000, 0, 0}, {1000, 0, 600}};
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    INFO((plan.problems.empty() ? std::string() : plan.problems.front()));
+    REQUIRE(plan.problems.empty());
+    int elbows = 0, tubes = 0;
+    for (const auto& p : plan.pieces) {
+        elbows += p.kind == PipingKind::ConeFitting;
+        tubes += p.kind == PipingKind::Pipe;
+    }
+    CHECK(elbows == 1);
+    CHECK(tubes == 2);
+    // Only the sizes the series makes are offered: 16 is S, not L.
+    for (const auto& f : routeFields({{"system", "hyd-l"}})) {
+        if (f.id != "size") continue;
+        CHECK(std::find(f.options.begin(), f.options.end(), "15") != f.options.end());
+        CHECK(std::find(f.options.begin(), f.options.end(), "16") == f.options.end());
+    }
+    // Oil: thinner warm; a pressure line's usual velocity 5 m/s, a suction line's 1.2.
+    CHECK(fluidState("oil", 40.0, 1.0).viscosity / fluidState("oil", 40.0, 1.0).density * 1e6 == Catch::Approx(46.0).epsilon(0.01));
+    CHECK(fluidState("oil", 100.0, 1.0).viscosity / fluidState("oil", 100.0, 1.0).density * 1e6 == Catch::Approx(6.8).epsilon(0.01));
+    FlowInput in;
+    in.fluid = "oil-suction";
+    in.temperature = 40.0;
+    in.volumeFlow = 60.0 * 60.0 / 1000.0;  // 60 l/min
+    in.inside = 16.0;
+    in.length = 1.0;
+    const FlowResult r = pipeFlow(in);
+    CHECK(r.regime == "laminar");
+    CHECK(r.velocityLimit == Catch::Approx(1.2));
+    CHECK(r.velocity > 4.0);
+    CHECK_FALSE(r.notes.empty());
+}

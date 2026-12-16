@@ -58,7 +58,7 @@ std::vector<PipingPort> portsOf(PipingKind kind, const PipingChoice& choice) { r
 
 // The joined systems a route can be made in: butt-welded steel, or socket fittings.
 const std::vector<std::string>& routeSystems() {
-    static const std::vector<std::string> systems = {"butt-weld", "pe-ef", "pvc-sc", "threaded", "press", "tray", "duct"};
+    static const std::vector<std::string> systems = {"butt-weld", "pe-ef", "pvc-sc", "threaded", "press", "hyd-l", "hyd-s", "tray", "duct"};
     return systems;
 }
 std::string systemPipeStandard(const std::string& system) {
@@ -66,14 +66,19 @@ std::string systemPipeStandard(const std::string& system) {
     if (system == "pvc-sc") return "iso1452";
     if (system == "threaded") return "en10255";
     if (system == "press") return "en1057";
+    if (system == "hyd-l" || system == "hyd-s") return "en10305-4";
     return {};
 }
 PipingKind systemKind(const std::string& system) {
-    return system == "threaded" ? PipingKind::ThreadedFitting : system == "press" ? PipingKind::PressFitting : PipingKind::PlasticFitting;
+    return system == "threaded" ? PipingKind::ThreadedFitting : system == "press" ? PipingKind::PressFitting
+         : system == "hyd-l" || system == "hyd-s"                                   ? PipingKind::ConeFitting
+                                                                                    : PipingKind::PlasticFitting;
 }
 std::string systemFittingStandard(const std::string& system) {
     if (system == "threaded") return "en10242";
     if (system == "press") return "en1254-7";
+    if (system == "hyd-l") return "iso8434-1-l";
+    if (system == "hyd-s") return "iso8434-1-s";
     return system;
 }
 // A threaded fitting's size for a tube's DN (EN 10255 / ISO 7).
@@ -284,7 +289,7 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         for (const PipeSize& p : pipeSizes(pipeStandard)) {
             if (std::find(made.begin(), made.end(), fittingSizeFor(system.value, p.name)) != made.end()) size.options.push_back(p.name);
         }
-        choose(size, system.value == "threaded" ? "DN25" : system.value == "press" ? "22" : "63");
+        choose(size, system.value == "threaded" ? "DN25" : system.value == "press" ? "22" : system.value == "hyd-l" || system.value == "hyd-s" ? "12" : "63");
         fields.push_back(size);
         PipingField wall;
         wall.id = "wall";
@@ -377,8 +382,10 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
     const std::string system = spec["system"];
     const PipingKind kind = systemKind(system);
     const std::string pipeStandard = systemPipeStandard(system);
-    const std::string joint = system == "pe-ef" ? "EF" : system == "pvc-sc" ? "SC" : system == "threaded" ? "TH" : "PR";
-    const std::string systemName = system == "pe-ef" ? "PE electrofusion" : system == "pvc-sc" ? "PVC-U" : system == "threaded" ? "threaded" : "press";
+    const bool cone = system == "hyd-l" || system == "hyd-s";
+    const std::string joint = system == "pe-ef" ? "EF" : system == "pvc-sc" ? "SC" : system == "threaded" ? "TH" : cone ? "CF" : "PR";
+    const std::string systemName = system == "pe-ef" ? "PE electrofusion" : system == "pvc-sc" ? "PVC-U" : system == "threaded" ? "threaded"
+                                   : cone ? "24° cone" : "press";
     const auto fitting = [&](const std::string& type, const std::string& size, const std::string& small = {}) {
         PipingChoice c = {{"standard", systemFittingStandard(system)}, {"type", type}, {"size", fittingSizeFor(system, size)}};
         if (!small.empty()) c["small"] = fittingSizeFor(system, small);

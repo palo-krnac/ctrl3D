@@ -47,7 +47,7 @@ std::string number1(double v) {
 }  // namespace
 
 const std::vector<std::string>& flowFluids() {
-    static const std::vector<std::string> fluids = {"water", "air", "steam"};
+    static const std::vector<std::string> fluids = {"water", "air", "steam", "oil", "oil-return", "oil-suction"};
     return fluids;
 }
 
@@ -81,6 +81,16 @@ FluidState fluidState(const std::string& fluid, double temperature, double press
             s.density = pressure * 1e5 / (461.5 * (temperature + 273.15)) * (rho / ideal);
         }
         s.viscosity = (12.0 + (s.temperature - 100.0) * 0.036) * 1e-6;
+    } else if (fluid == "oil" || fluid == "oil-return" || fluid == "oil-suction") {
+        // Hydraulic oil HLP 46 (ISO VG 46): 46 mm²/s at 40 °C, 6.8 at 100 °C (Walther, ASTM D341);
+        // 870 kg/m³ at 15 °C.
+        if (temperature < -20.0 || temperature > 120.0) s.problem = "hydraulic oil is taken from -20 to 120 °C";
+        const double t1 = std::log10(313.15), t2 = std::log10(373.15);
+        const double w1 = std::log10(std::log10(46.0 + 0.7)), w2 = std::log10(std::log10(6.8 + 0.7));
+        const double b = (w1 - w2) / (t2 - t1), a = w1 + b * t1;
+        const double nu = std::pow(10.0, std::pow(10.0, a - b * std::log10(temperature + 273.15))) - 0.7;  // mm²/s
+        s.density = 870.0 * (1.0 - 0.00065 * (temperature - 15.0));
+        s.viscosity = nu * 1e-6 * s.density;
     } else {
         s.problem = "no such fluid";
     }
@@ -90,13 +100,17 @@ FluidState fluidState(const std::string& fluid, double temperature, double press
 double flowVelocityLimit(const std::string& fluid) {
     if (fluid == "air") return 20.0;
     if (fluid == "steam") return 30.0;
+    // Hydraulics: pressure lines 5 m/s, return lines 3, suction lines 1.2 (DIN 24346 / ISO 4413 practice).
+    if (fluid == "oil") return 5.0;
+    if (fluid == "oil-return") return 3.0;
+    if (fluid == "oil-suction") return 1.2;
     return 2.0;
 }
 
 double pipeRoughness(const std::string& standard) {
     if (standard == "asme-b36.19" || standard == "iso1127" || standard == "din11850") return 0.015;
     if (standard == "en12201" || standard == "iso1452") return 0.007;
-    if (standard == "en1057") return 0.0015;
+    if (standard == "en1057" || standard == "en10305-4") return 0.0015;
     if (standard == "en10255") return 0.15;  // galvanized threaded tube
     return 0.045;
 }
@@ -138,7 +152,8 @@ FlowResult pipeFlow(const FlowInput& in) {
     if (r.velocity > r.velocityLimit) {
         r.notes.push_back("the velocity " + number1(r.velocity) + " m/s is over the usual " + number1(r.velocityLimit) + " m/s");
     }
-    if (in.fluid != "water" && r.pressureDrop > 0.1 * in.pressure * 1e5) {
+    const bool oil = in.fluid.rfind("oil", 0) == 0;
+    if (!oil && in.fluid != "water" && r.pressureDrop > 0.1 * in.pressure * 1e5) {
         r.notes.push_back("the gas loses over a tenth of its pressure: it expands along the line; work it out in shorter lengths");
     }
     return r;
@@ -241,6 +256,7 @@ std::vector<RunFlow> routeFlow(const PipeRoute& route, const FlowInput& input, c
     if (system == "pvc-sc") pipeStandard = "iso1452";
     if (system == "threaded") pipeStandard = "en10255";
     if (system == "press") pipeStandard = "en1057";
+    if (system == "hyd-l" || system == "hyd-s") pipeStandard = "en10305-4";
     for (std::size_t r = 0; r < route.runs.size(); ++r) {
         RunFlow run;
         run.run = static_cast<int>(r);

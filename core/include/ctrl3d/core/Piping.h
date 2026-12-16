@@ -32,6 +32,8 @@ enum class PipingKind {
     PlasticFitting,   // PE 100 electrofusion or PVC-U solvent cement socket fittings
     ThreadedFitting,  // malleable iron threaded fittings (EN 10242): elbow, tee, socket, nipple, plug, cap, union
     PressFitting,     // copper press fittings (EN 1254-7)
+    ConeFitting,      // 24° cone fittings for hydraulic tube (ISO 8434-1, DIN 2353), L or S series
+    Hose,             // a hydraulic hose (EN 853 1SN / 2SN, EN 856 4SP / 4SH) with its crimped ends
     BentPipe,         // a pipe bent along a path of corners (a route's run bent instead of welded elbows)
     Olet,             // a branch outlet welded on a run pipe (MSS SP-97): weldolet, sockolet, thredolet
     Insulation,       // the insulation round a pipe along a path (with its cladding)
