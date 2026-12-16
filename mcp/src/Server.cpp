@@ -3297,6 +3297,59 @@ struct Server::Impl {
                 }
                 throw ToolError("No route '" + name + "' in the assembly");
             });
+        add("cable_schedule",
+            "The cable schedule of the open assembly, led over its cable trays (tray routes). 'cables' (each "
+            "{tag, from, to, type, diameter mm, mass kg/m}; from and to a component's name or \"x y z\" mm) replaces the "
+            "schedule kept in the assembly (undoable); without it the kept one is used. Each cable joins the trays at "
+            "their nearest point to its ends and takes the shortest way over them; its length is the trays' plus the "
+            "drops to its ends plus 'reserve' (m, 1 by default) at each end, plus 5 %, in whole metres. Each stretch of "
+            "tray's cables, fill (of width x (height - 5)) against 40 % and load. 'path' (*.xlsx) writes the schedule "
+            "and the fill.",
+            objectSchema({{"cables", {{"type", "array"}}}, {"reserve", {{"type", "number"}}}, {"path", {{"type", "string"}}}}, {}),
+            [this](const json& args) {
+                if (document.type() != core::DocumentType::Assembly) throw ToolError("Open an assembly first");
+                if (args.contains("cables")) {
+                    std::vector<core::piping::CableEntry> list;
+                    for (const auto& c : args["cables"]) {
+                        core::piping::CableEntry e;
+                        e.tag = c.value("tag", std::string());
+                        e.from = c.value("from", std::string());
+                        e.to = c.value("to", std::string());
+                        e.type = c.value("type", std::string());
+                        e.diameter = c.value("diameter", 0.0);
+                        e.mass = c.value("mass", 0.0);
+                        if (e.tag.empty()) throw ParamError("Each cable needs a 'tag'");
+                        list.push_back(e);
+                    }
+                    auto properties = document.properties();
+                    if (list.empty()) properties.erase(io::kCablesProperty);
+                    else properties[io::kCablesProperty] = core::piping::cablesToText(list);
+                    history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties,
+                                                                                     "Cable schedule"));
+                }
+                const auto routing = io::routeAssemblyCables(document, args.value("reserve", 1.0));
+                json cables = json::array();
+                for (const auto& c : routing.cables) {
+                    json way = json::array();
+                    for (const int st : c.stretches) way.push_back(routing.stretches[static_cast<std::size_t>(st)].label());
+                    json item = {{"tag", c.cable.tag}, {"ok", c.ok}, {"length", c.length}, {"tray", std::round(c.tray * 10.0) / 10.0},
+                                 {"drops", std::round(c.drops * 10.0) / 10.0}, {"way", way}};
+                    if (!c.ok) item["problem"] = c.problem;
+                    cables.push_back(item);
+                }
+                json fills = json::array();
+                for (const auto& f : routing.fills) {
+                    fills.push_back({{"tray", routing.stretches[static_cast<std::size_t>(f.stretch)].label()}, {"cables", f.tags},
+                                     {"fill", std::round(f.fill * 10.0) / 10.0}, {"load", std::round(f.mass * 10.0) / 10.0}, {"ok", f.ok}});
+                }
+                json result = {{"ok", routing.ok}, {"total", routing.total}, {"lines", routing.lines}, {"cables", cables}, {"fills", fills}};
+                if (args.contains("path")) {
+                    std::string error;
+                    if (!io::writeXlsx(args["path"].get<std::string>(), io::cableSheets(routing), error)) throw ToolError(error);
+                    result["path"] = args["path"];
+                }
+                return result;
+            });
         add("route_weld_log",
             "The weld log of a route in the open assembly ('name'): each butt and fillet weld with its spool, outside and "
             "thickness, inch-dia, what it joins, material and ISO/TR 15608 group, process (ISO 4063), a WPS number, the "
