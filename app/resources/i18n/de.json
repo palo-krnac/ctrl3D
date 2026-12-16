@@ -2267,5 +2267,10 @@
  "End caps": "Enddeckel",
  "On each branch": "An jedem Abzweig",
  "From the ceiling": "Von der Decke",
- "HVAC ducts": "Lüftungskanäle"
+ "HVAC ducts": "Lüftungskanäle",
+ "Silencer at the start": "Schalldämpfer am Anfang",
+ "Branch height": "Abzweighöhe",
+ "Silencer": "Schalldämpfer",
+ "Outlet airflows:": "Luftmengen der Auslässe:",
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "z. B. 2:300, 3:450 (Strang: m³/h an seinem Auslass)"
 }

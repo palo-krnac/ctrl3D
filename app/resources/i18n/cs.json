@@ -2267,5 +2267,10 @@
  "End caps": "Záslepky",
  "On each branch": "Na každé odbočce",
  "From the ceiling": "Od stropu",
- "HVAC ducts": "Vzduchotechnika"
+ "HVAC ducts": "Vzduchotechnika",
+ "Silencer at the start": "Tlumič na začátku",
+ "Branch height": "Výška odbočky",
+ "Silencer": "Tlumič hluku",
+ "Outlet airflows:": "Průtoky vyústek:",
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "např. 2:300, 3:450 (větev: m³/h na její vyústce)"
 }

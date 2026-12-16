@@ -2242,3 +2242,48 @@ TEST_CASE("an HVAC duct route: bends, tees, a reducer, dampers, outlets, hangers
     CHECK(pipingDesignation(PipingKind::Duct, {{"shape", "rect"}, {"width", "600"}, {"height", "300"}}) ==
           "Rectangular duct EN 1505 600x300 - 1500 mm - galvanized");
 }
+
+TEST_CASE("duct routes: a rectangular branch, outlets' own airflows and a silencer") {
+    PipeRoute route;
+    route.spec = {{"system", "duct"}, {"shape", "rect"}, {"width", "600"}, {"height", "300"}, {"airflow", "3000"}, {"silencer", "900"},
+                  {"flows", "2:500"}};
+    PipeRun main;
+    main.points = {{0, 3000, 0}, {6000, 3000, 0}, {6000, 3000, 5000}};
+    PipeRun branch;
+    branch.points = {{3000, 3000, 0}, {3000, 3000, -2500}};
+    branch.size = "300x200";
+    route.runs = {main, branch};
+    const RoutePlan plan = planRoute(route);
+    CHECK(plan.problems.empty());
+    bool rectTee = false, silencer = false;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind != PipingKind::DuctFitting) continue;
+        rectTee = rectTee || (p.choice.at("fitting") == "tee" && p.choice.at("branchShape") == "rect" && p.choice.at("branchWidth") == "300" &&
+                              p.choice.at("branchHeight") == "200");
+        silencer = silencer || p.choice.at("fitting") == "silencer";
+    }
+    CHECK(rectTee);
+    CHECK(silencer);
+    CHECK(pipingDesignation(PipingKind::DuctFitting, {{"shape", "rect"}, {"fitting", "silencer"}}) == "Splitter silencer 400x200 - 900 mm");
+    // The branch's outlet takes the 500 m³/h given, the main's end the rest.
+    const DuctCheck air = routeDuctCheck(route);
+    REQUIRE(air.runs.size() == 2);
+    CHECK(air.runs[0].flow == Catch::Approx(3000.0));
+    CHECK(air.runs[1].flow == Catch::Approx(500.0));
+    for (const auto& l : air.lines) CHECK(l.find("transition") == std::string::npos);
+    // Given outlets only: the route's airflow is their sum.
+    route.spec["flows"] = "2:500";
+    route.runs[0].points.pop_back();
+    PipeRun on;
+    on.points = {{6000, 3000, 0}, {9000, 3000, 0}};
+    route.runs.push_back(on);
+    route.spec["flows"] = "2:500, 3:1200";
+    const DuctCheck given = routeDuctCheck(route);
+    CHECK(given.airflow == Catch::Approx(1700.0));
+    // The tee's ports: the rectangular branch's size on its third.
+    const auto ports = pipingPorts(PipingKind::DuctFitting, {{"shape", "rect"}, {"width", "600"}, {"height", "300"}, {"fitting", "tee"},
+                                                             {"branchShape", "rect"}, {"branchWidth", "300"}, {"branchHeight", "200"}});
+    REQUIRE(ports.size() == 3);
+    CHECK(ports[2].size == "300x200");
+    CHECK(ports[1].point[0] == Catch::Approx(500.0));
+}

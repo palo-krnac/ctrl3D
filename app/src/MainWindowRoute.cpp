@@ -664,10 +664,14 @@ void MainWindow::pipeRoute() {
         const auto fields = piping::routeFields(spec);
         const auto cables = spec.find("cables");
         const std::string cableList = cables != spec.end() ? cables->second : std::string();
+        const auto flowsAt = spec.find("flows");
+        const std::string flowList = flowsAt != spec.end() ? flowsAt->second : std::string();
         spec.clear();
         for (const piping::PipingField& field : fields) spec[field.id] = field.value;
         const bool tray = spec["system"] == "tray";
         if (tray && !cableList.empty()) spec["cables"] = cableList;
+        const bool duct = spec["system"] == "duct";
+        if (duct && !flowList.empty()) spec["flows"] = flowList;
         for (const piping::PipingField& field : fields) {
             auto* box = new QComboBox(&dialog);
             box->setMaxVisibleItems(20);
@@ -683,6 +687,29 @@ void MainWindow::pipeRoute() {
                 QTimer::singleShot(0, &dialog, [&] { rebuildSpec(); });
             });
             if (field.id == "size") sizes = field.options;
+            if (duct && field.id == "diameter") sizes = field.options;
+            if (duct && field.id == "width") {
+                // A run's own rectangular size: width x height, no flatter than 4 : 1.
+                sizes.clear();
+                for (const std::string& w : field.options) {
+                    for (const std::string& h : field.options) {
+                        const double a = std::atof(w.c_str()), b = std::atof(h.c_str());
+                        if (b <= a && a <= 4.0 * b) sizes.push_back(w + "x" + h);
+                    }
+                }
+            }
+        }
+        if (duct) {
+            // Outlets' own airflows (the rest share what is left by their ducts' areas).
+            auto* flowsEdit = new QLineEdit(QString::fromStdString(flowList), &dialog);
+            flowsEdit->setPlaceholderText(tr("e.g. 2:300, 3:450 (run: m³/h at its outlet)"));
+            specForm->addRow(tr("Outlet airflows:"), flowsEdit);
+            connect(flowsEdit, &QLineEdit::editingFinished, &dialog, [&, flowsEdit] {
+                const std::string text = flowsEdit->text().trimmed().toStdString();
+                if (text.empty()) spec.erase("flows");
+                else spec["flows"] = text;
+                update();
+            });
         }
         if (tray) {
             // The cables it carries: how many of which outside diameter, for its fill and load.

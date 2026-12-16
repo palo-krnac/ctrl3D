@@ -2267,5 +2267,10 @@
  "End caps": "Tapas finales",
  "On each branch": "En cada ramal",
  "From the ceiling": "Desde el techo",
- "HVAC ducts": "Conductos de ventilación"
+ "HVAC ducts": "Conductos de ventilación",
+ "Silencer at the start": "Silenciador al inicio",
+ "Branch height": "Alto del ramal",
+ "Silencer": "Silenciador",
+ "Outlet airflows:": "Caudales de los difusores:",
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "p. ej. 2:300, 3:450 (tramo: m³/h en su difusor)"
 }
