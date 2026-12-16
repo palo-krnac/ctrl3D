@@ -128,7 +128,7 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         PipingField vents;
         vents.id = "ventsDrains";
         vents.label = "Vents and drains";
-        vents.options = {"none", "add"};
+        vents.options = {"none", "add", "valve"};
         if (system.value != "butt-weld") vents.options = {"none"};
         choose(vents, "none");
         fields.push_back(vents);
@@ -1007,7 +1007,7 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
         }
 
         // Vents on top at the high points, drains below at the low ones: a thredolet and its plug.
-        if (spec["ventsDrains"] == "add") {
+        if (spec["ventsDrains"] == "add" || spec["ventsDrains"] == "valve") {
             PipeRoute one;
             one.runs = {run};
             for (const RouteHighLow& hl : routeHighLows(one)) {
@@ -1059,7 +1059,29 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
                 cap.kind = PipingKind::ThreadedFitting;
                 cap.choice = completeChoice(PipingKind::ThreadedFitting, plug);
                 cap.name = pipingDesignation(PipingKind::ThreadedFitting, plug);
-                const Vec3 mouth = add(foot, up, ports[0].point[1]);
+                Vec3 mouth = add(foot, up, ports[0].point[1]);
+                if (spec["ventsDrains"] == "valve") {
+                    // A hexagon nipple screwed in, a ball valve on it, the plug in the valve's far end.
+                    const double engage = ports[0].socket > 0.0 ? ports[0].socket : 13.0;
+                    const auto threaded = [&](const std::string& type, const Vec3& lowMouth) {
+                        const PipingChoice c = {{"standard", "en10242"}, {"type", type}, {"size", "1/2"}};
+                        const auto p = pipingPorts(PipingKind::ThreadedFitting, c);
+                        RoutePiece piece;
+                        piece.kind = PipingKind::ThreadedFitting;
+                        piece.choice = completeChoice(PipingKind::ThreadedFitting, c);
+                        piece.name = pipingDesignation(PipingKind::ThreadedFitting, c);
+                        // The lower end: a male end goes 'engage' into the mouth below; a female one's mouth sits on it.
+                        const double reach = p.empty() ? 20.0 : -p[0].point[1];
+                        const double shift = type == "nipple" ? reach - engage : reach;
+                        piece.placement = placed(add(lowMouth, up, shift), squareTo(up), up);
+                        piece.run = static_cast<int>(r);
+                        plan.pieces.push_back(piece);
+                        const double top = p.size() > 1 ? p[1].point[1] : reach;
+                        return add(lowMouth, up, shift + top);
+                    };
+                    const Vec3 nippleEnd = threaded("nipple", mouth);
+                    mouth = threaded("ballvalve", add(nippleEnd, up, -engage));
+                }
                 cap.placement = placed(mouth, squareTo(up), up);
                 cap.run = static_cast<int>(r);
                 plan.pieces.push_back(cap);
@@ -1853,7 +1875,7 @@ std::vector<std::string> routeWarnings(const PipeRoute& route) {
             }
         }
     }
-    if (spec["ventsDrains"] != "add") {
+    if (spec["ventsDrains"] != "add" && spec["ventsDrains"] != "valve") {
         for (const RouteHighLow& hl : routeHighLows(route)) {
             out.push_back("run " + std::to_string(hl.run + 1) + ": a " + (hl.high ? "high" : "low") + " point at point " + std::to_string(hl.from + 1) +
                           (hl.to != hl.from ? "-" + std::to_string(hl.to + 1) : std::string()) + " needs a " + (hl.high ? "vent" : "drain"));

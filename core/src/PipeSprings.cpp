@@ -749,6 +749,107 @@ NozzleCheck checkPumpNozzle(const Vec3& force, const Vec3& moment, const std::st
     return out;
 }
 
+// --- The pressure test -----------------------------------------------------------------------------
+
+PressureTest routePressureTest(const PipeRoute& route, const RoutePlan& plan) {
+    PressureTest out;
+    const auto spec = specOf(route);
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const bool asme = get("designCode") == "asme-b31.3";
+    const std::string material = get("standard") == "en10253-4" || get("standard") == "mss-sp43" ? "stainless" : "steel";
+    const bool hot = !get("temperature").empty() && get("temperature") != "none";
+    const double temperature = hot ? std::atof(get("temperature").c_str()) : 20.0;
+    const std::string system = get("system");
+    const bool steel = system.empty() || system == "butt-weld" || system == "threaded";
+    out.design = get("designPressure").empty() || get("designPressure") == "none" ? 0.0 : std::atof(get("designPressure").c_str());
+    std::string from = "design pressure";
+    if (!(out.design > 0.0)) {
+        out.design = flangeRatingPressure(get("flangeRating"));
+        from = "flange rating " + get("flangeRating") + " (no design pressure given)";
+    }
+    if (!(out.design > 0.0)) {
+        out.design = system == "press" ? 16.0 : system == "pe-ef" || system == "pvc-sc" ? 10.0 : 10.0;
+        from = "a nominal " + fixed(out.design, 0) + " bar (no design pressure given)";
+    }
+    if (steel) {
+        const double f20 = pipeAllowableStress(material, asme ? "asme-b31.3" : "en13480", 20.0);
+        const double ft = pipeAllowableStress(material, asme ? "asme-b31.3" : "en13480", temperature);
+        const double ratio = ft > 0.0 ? f20 / ft : 1.0;
+        if (asme) {
+            out.test = 1.5 * out.design * std::min(ratio, 6.5);
+            out.basis = "ASME B31.3 345.4.2: 1.5 x " + fixed(out.design, 1) + " bar x ST/S " + fixed(ratio, 2) + " (" + from + ")";
+        } else {
+            const double a = 1.25 * out.design * ratio, b = 1.43 * out.design;
+            out.test = std::max(a, b);
+            out.basis = "EN 13480-5 9.3.2: max(1.25 x " + fixed(out.design, 1) + " bar x f20/ft " + fixed(ratio, 2) + ", 1.43 x " +
+                        fixed(out.design, 1) + " bar) (" + from + ")";
+        }
+    } else if (system == "press") {
+        out.test = 1.5 * out.design;
+        out.basis = "1.5 x " + fixed(out.design, 1) + " bar (copper press, the fittings' maker's rule) (" + from + ")";
+    } else {
+        out.test = 1.5 * out.design;
+        out.basis = "1.5 x " + fixed(out.design, 1) + " bar (EN 805 for plastic, its 30 min main test) (" + from + ")";
+    }
+    out.test = std::ceil(out.test * 10.0) / 10.0;
+    // The water: each run's bore over its length.
+    std::vector<RunModel> runs = modelOf(route, plan, spec, 0.0);
+    for (const RunModel& m : runs) {
+        if (!(m.outside > 0.0)) continue;
+        const double di = m.outside - 2.0 * m.wall;
+        out.volume += kPi / 4.0 * di * di * m.line.length() * 1e-6;  // l
+    }
+    out.water = out.volume;
+    for (const RoutePiece& piece : plan.pieces) {
+        if (piece.kind != PipingKind::Olet) continue;
+        const Vec3 up = sub(piece.placement.apply({0, 1, 0}), piece.placement.apply({0, 0, 0}));
+        if (up[1] > 0.7) ++out.vents;
+        else if (up[1] < -0.7) ++out.drains;
+    }
+    out.lines.push_back("Test pressure " + fixed(out.test, 1) + " bar at the lowest point (" + out.basis + ").");
+    out.lines.push_back("Water " + fixed(out.volume, 0) + " l (" + fixed(out.water, 0) + " kg); at least 5 °C, clean, for stainless low in chlorides.");
+    out.lines.push_back(std::to_string(out.vents) + " vents to bleed the air off as it fills, " + std::to_string(out.drains) +
+                        " drains to empty it" + (out.vents + out.drains == 0 ? " - none: add them (class: vents and drains)" : "") + ".");
+    // The ends to blind off: on equipment and the flanged ones.
+    int blinds = 0;
+    for (const PipeRun& run : route.runs) {
+        for (const std::string& end : {run.start, run.finish}) blinds += end == "nozzle" || end == "flange" ? 1 : 0;
+    }
+    if (blinds > 0) {
+        out.lines.push_back(std::to_string(blinds) + " flanged ends to blind off (a test blind or a spade between the flanges, the equipment kept out of the test).");
+    }
+    // The water's weight on the supports, against what they carry in use; springs locked.
+    if (get("medium") != "water" && get("medium") != "heating water" && get("medium") != "condensate") {
+        PipeRoute full = route;
+        full.spec["medium"] = "water";
+        const RoutePlan same = plan;
+        const auto inUse = routeSupportLoads(route, plan);
+        const auto filled = routeSupportLoads(full, same);
+        double worst = 1.0;
+        std::string where;
+        for (std::size_t i = 0; i < inUse.size() && i < filled.size(); ++i) {
+            if (inUse[i].load > 1.0 && filled[i].load / inUse[i].load > worst) {
+                worst = filled[i].load / inUse[i].load;
+                where = filled[i].mark;
+            }
+        }
+        if (worst > 1.05) {
+            out.lines.push_back("Full of water the supports carry up to " + fixed(worst, 1) + " times their load in use (" + where +
+                                "): check them and the steel for it, or add temporary supports.");
+        }
+    }
+    const bool springs = std::any_of(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::Spring; });
+    if (springs) out.lines.push_back("Springs locked with their travel stops for the test; take the stops out after it, before start-up.");
+    const bool joints = std::any_of(plan.pieces.begin(), plan.pieces.end(), [](const RoutePiece& p) { return p.kind == PipingKind::ExpansionJoint; });
+    if (joints) out.lines.push_back("Expansion joints held by their transport bars or the anchors fit for the test thrust.");
+    out.lines.push_back(std::string("Hold the pressure ") + (asme ? "at least 10 min (ASME B31.3 345.2.2)" : "at least 30 min") +
+                        ", then look over every joint at the design pressure; no leak, no fall in pressure.");
+    return out;
+}
+
 // --- The basic stress check -----------------------------------------------------------------
 
 namespace {

@@ -2134,5 +2134,8 @@
  "Nozzle Loads": "Csonkterhelések",
  "Within API 610 table 5": "API 610 5. táblázaton belül",
  "Too much: a spring or an anchor near it, a longer leg off it": "Túl sok: rugó vagy fixpont mellette, hosszabb szár",
- "For the equipment's maker to check (WRC 107 / 537)": "A berendezés gyártója ellenőrizze (WRC 107 / 537)"
+ "For the equipment's maker to check (WRC 107 / 537)": "A berendezés gyártója ellenőrizze (WRC 107 / 537)",
+ "Pressure Test": "Nyomáspróba",
+ "Add with a valve (thredolet, nipple, ball valve, plug)": "Szeleppel (thredolet, közcsavar, golyóscsap, dugó)",
+ "Ball valve (female threads)": "Golyóscsap (belső menet)"
 }

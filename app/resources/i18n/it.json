@@ -2134,5 +2134,8 @@
  "Nozzle Loads": "Carichi sui bocchelli",
  "Within API 610 table 5": "Entro API 610 tabella 5",
  "Too much: a spring or an anchor near it, a longer leg off it": "Troppo: una molla o un ancoraggio vicino, un tratto più lungo",
- "For the equipment's maker to check (WRC 107 / 537)": "Da verificare dal costruttore (WRC 107 / 537)"
+ "For the equipment's maker to check (WRC 107 / 537)": "Da verificare dal costruttore (WRC 107 / 537)",
+ "Pressure Test": "Prova di pressione",
+ "Add with a valve (thredolet, nipple, ball valve, plug)": "Con valvola (thredolet, nipplo, valvola a sfera, tappo)",
+ "Ball valve (female threads)": "Valvola a sfera (filetti femmina)"
 }

@@ -4177,3 +4177,22 @@ TEST_CASE("nozzle_loads checks the pump's nozzles against API 610") {
     CHECK(call(server, "nozzle_loads", {{"factor", 2.0}})["nozzles"][0]["api610"]["ratio"].get<double>() == Catch::Approx(ratio / 2.0).margin(0.002));
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("route_test gives the route's hydrostatic test") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_route_test";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const json runs = json::array({{{"points", {{0, 2000, 0}, {0, 0, 0}, {4000, 0, 0}, {4000, 2000, 0}}}, {"start", "flange"}, {"end", "flange"}}});
+    call(server, "pipe_route", {{"name", "T-1"}, {"runs", runs}, {"folder", folder.string()},
+                                {"spec", {{"size", "DN50"}, {"designPressure", "16"}, {"ventsDrains", "valve"}, {"medium", "gas"}}}});
+    const json test = call(server, "route_test", {{"name", "T-1"}});
+    CHECK(test["test"].get<double>() == Catch::Approx(22.9));  // 1.43 x 16
+    CHECK(test["drains"] == 1);
+    CHECK(test["volume"].get<double>() > 0.0);
+    bool blinds = false;
+    for (const auto& line : test["lines"]) blinds = blinds || line.get<std::string>().find("blind off") != std::string::npos;
+    CHECK(blinds);
+    CHECK(rpc(server, "tools/call", {{"name", "route_test"}, {"arguments", {{"name", "X"}}}}).dump().find("No route 'X'") != std::string::npos);
+    std::filesystem::remove_all(folder);
+}
