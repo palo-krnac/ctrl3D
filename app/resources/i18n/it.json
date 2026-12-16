@@ -2311,5 +2311,13 @@
  "Stair landings": "Pianerottoli della scala",
  "Every 3 m at most, straight on": "Al massimo ogni 3 m, dritto",
  "Straight on": "Dritto",
- "Turning back": "Con ritorno (a U)"
+ "Turning back": "Con ritorno (a U)",
+ "Wind": "Vento",
+ "Wind from": "Vento lungo",
+ "Along X and along Z": "Lungo X e lungo Z",
+ "Along X": "Lungo X",
+ "Along Z": "Lungo Z",
+ "Occasional (MPa)": "Occasionale (MPa)",
+ "Cold %1 kN, moves %2 mm": "A freddo %1 kN, spostamento %2 mm",
+ "wind %1 kN": "vento %1 kN"
 }

@@ -1129,6 +1129,8 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     }
     if (field == "shape" || field == "branchShape") return value == "rect" ? "Rectangular (EN 1505)" : "Round (spiral, EN 1506)";
     if (field == "silencer") return value == "none" ? "None" : value + " mm";
+    if (field == "wind") return value == "none" ? "None" : value + " m/s";
+    if (field == "windFrom") return value == "both" ? "Along X and along Z" : value == "x" ? "Along X" : "Along Z";
     if (field == "access") return value == "stair" ? "Stair" : value == "ladder" ? "Fixed ladder" : "None";
     if (field == "landing" || field == "stairLanding") {
         return value == "auto" ? "Every 3 m at most, straight on" : value == "straight" ? "Straight on" : value == "return" ? "Turning back" : "None";
