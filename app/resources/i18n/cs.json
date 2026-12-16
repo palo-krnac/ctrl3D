@@ -2134,5 +2134,8 @@
  "Nozzle Loads": "Zatížení hrdel",
  "Within API 610 table 5": "V mezích API 610 tab. 5",
  "Too much: a spring or an anchor near it, a longer leg off it": "Příliš: pružina nebo kotva u něj, delší rameno od něj",
- "For the equipment's maker to check (WRC 107 / 537)": "Ke kontrole výrobci zařízení (WRC 107 / 537)"
+ "For the equipment's maker to check (WRC 107 / 537)": "Ke kontrole výrobci zařízení (WRC 107 / 537)",
+ "Pressure Test": "Tlaková zkouška",
+ "Add with a valve (thredolet, nipple, ball valve, plug)": "Přidat s ventilem (thredolet, vsuvka, kulový ventil, zátka)",
+ "Ball valve (female threads)": "Kulový ventil (vnitřní závity)"
 }

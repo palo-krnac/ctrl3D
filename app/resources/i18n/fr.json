@@ -2134,5 +2134,8 @@
  "Nozzle Loads": "Charges sur piquages",
  "Within API 610 table 5": "Dans les limites d'API 610 tableau 5",
  "Too much: a spring or an anchor near it, a longer leg off it": "Trop : un ressort ou un point fixe près de lui, un bras plus long",
- "For the equipment's maker to check (WRC 107 / 537)": "À vérifier par le fabricant de l'équipement (WRC 107 / 537)"
+ "For the equipment's maker to check (WRC 107 / 537)": "À vérifier par le fabricant de l'équipement (WRC 107 / 537)",
+ "Pressure Test": "Épreuve de pression",
+ "Add with a valve (thredolet, nipple, ball valve, plug)": "Avec vanne (thredolet, mamelon, robinet à boisseau, bouchon)",
+ "Ball valve (female threads)": "Robinet à boisseau (taraudé)"
 }

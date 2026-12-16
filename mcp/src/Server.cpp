@@ -3242,6 +3242,21 @@ struct Server::Impl {
                 }
                 return json{{"nozzles", list}};
             });
+        add("route_test",
+            "The hydrostatic pressure test of a route in the open assembly ('name'): its test pressure (EN 13480-5 9.3.2 "
+            "or ASME B31.3 345.4.2 by its class, from the design pressure or else the flange rating), the water it takes, "
+            "its vents and drains, the ends to blind off, the supports' load full of water, springs locked, the hold time.",
+            objectSchema({{"name", {{"type", "string"}}}}, {"name"}),
+            [this](const json& args) {
+                const std::string name = args["name"].get<std::string>();
+                for (const auto& route : io::routesOf(document)) {
+                    if (route.name != name) continue;
+                    const auto t = core::piping::routePressureTest(route, core::piping::planRoute(route));
+                    return json{{"design", t.design}, {"test", t.test}, {"basis", t.basis}, {"volume", std::round(t.volume)},
+                                {"water", std::round(t.water)}, {"vents", t.vents}, {"drains", t.drains}, {"lines", t.lines}};
+                }
+                throw ToolError("No route '" + name + "' in the assembly");
+            });
         add("piping_part",
             "Discards the current document and starts a piping part made to its standard, built from ordinary "
             "features: 'kind' and 'choice' {field: value} as piping_list gives them (fields left out take their "
