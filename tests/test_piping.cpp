@@ -1764,3 +1764,49 @@ TEST_CASE("the isometric tags each support and lists them with their springs") {
     route.spec.erase("supports");
     CHECK(routeIsometric(route, "L-7").drawing().sheets.size() == 1);
 }
+
+TEST_CASE("the P&ID takes instruments, control valves, loops and notes added by hand") {
+    PipeRoute route;
+    route.name = "L-1";
+    route.spec = {{"size", "DN80"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {6000, 0, 0}};
+    run.start = "flange";
+    run.finish = "flange";
+    route.runs = {run};
+    PidEdits edits;
+    edits.instruments = {{"FT-101", "L-1", 0, 0.4, "field", true}, {"FIC-101", "L-1", 0, 0.6, "dcs", false}};
+    edits.valves = {{"FV-101", "L-1", 0, 0.8, "FO"}};
+    edits.links = {{"FT-101", "FIC-101", "electric"}, {"FIC-101", "FV-101", "pneumatic"}};
+    edits.notes = {{1, 250.0, 200.0, "Loop 101\nkeeps the flow"}};
+    edits.moves = {{"L-1", 0.0, -20.0}};
+    // Kept as text and read back the same.
+    const PidEdits again = pidEditsFromText(pidEditsText(edits));
+    CHECK(pidEditsText(again) == pidEditsText(edits));
+    REQUIRE(again.notes.size() == 1);
+    CHECK(again.notes[0].text == "Loop 101\nkeeps the flow");
+    CHECK_FALSE(again.instruments[1].online);
+    CHECK(instrumentFunction("FIC-101") == "Flow indicating controller");
+    CHECK(instrumentFunction("PDT-7") == "Differential pressure transmitter");
+    CHECK(instrumentFunction("LT-3") == "Level transmitter");
+    CHECK(instrumentFunction("TE-1") == "Temperature element");
+
+    const auto textsOf = [](const Document& pid) {
+        std::vector<std::string> out;
+        for (const auto& t : pid.drawing().sheets.front().annotations.front().underlay->texts) out.push_back(t.text);
+        return out;
+    };
+    const auto dashed = [](const Document& pid) {
+        const auto& paths = pid.drawing().sheets.front().annotations.front().underlay->paths;
+        return std::count_if(paths.begin(), paths.end(), [](const Underlay::Path& p) { return p.line == 2 && p.layer == "TEXT"; });
+    };
+    const Document plain = routesPid({route}, "P&ID");
+    const Document edited = routesPid({route}, "P&ID", {}, edits);
+    const auto texts = textsOf(edited);
+    for (const char* t : {"FT", "FIC", "101", "FV-101", "FO", "Loop 101", "keeps the flow"}) {
+        CHECK(std::find(texts.begin(), texts.end(), t) != texts.end());
+    }
+    const auto before = textsOf(plain);
+    CHECK(std::find(before.begin(), before.end(), "FV-101") == before.end());
+    CHECK(dashed(edited) > dashed(plain));  // the electric signal from FT-101 to FIC-101
+}
