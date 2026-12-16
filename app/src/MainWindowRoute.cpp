@@ -1375,6 +1375,27 @@ void MainWindow::pipePid() {
         text(moves, row, 1, QString::number(m.dx, 'f', 0));
         text(moves, row, 2, QString::number(m.dy, 'f', 0));
     };
+    // How each piece of equipment is drawn on the plant's sheet.
+    auto* styles = table({tr("Equipment"), tr("Top"), tr("Bottom"), tr("Insulated"), tr("Spray ball"), tr("Manhole"), tr("Jacket"), tr("Agitators"),
+                          tr("Status light"), tr("Load cells")});
+    const QStringList heads = {QStringLiteral("dished"), QStringLiteral("cone"), QStringLiteral("flat")};
+    const QStringList headNames = {tr("Dished"), tr("Cone"), tr("Flat")};
+    const QStringList yesNo = {QStringLiteral("0"), QStringLiteral("1")};
+    const QStringList yesNoNames = {tr("No"), tr("Yes")};
+    const QStringList pieces = equipmentNames.mid(1);
+    const auto addStyle = [&](const piping::PidEquipmentStyle& e) {
+        const int row = styles->rowCount();
+        styles->insertRow(row);
+        combo(styles, row, 0, pieces, QString::fromStdString(e.name));
+        combo(styles, row, 1, heads, QString::fromStdString(e.top), headNames);
+        combo(styles, row, 2, heads, QString::fromStdString(e.bottom), headNames);
+        const bool flags[] = {e.insulated, e.sprayball, e.manhole, e.jacket};
+        for (int k = 0; k < 4; ++k) combo(styles, row, 3 + k, yesNo, flags[k] ? QStringLiteral("1") : QStringLiteral("0"), yesNoNames);
+        combo(styles, row, 7, {QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("3")}, QString::number(e.agitators));
+        combo(styles, row, 8, yesNo, e.light ? QStringLiteral("1") : QStringLiteral("0"), yesNoNames);
+        combo(styles, row, 9, yesNo, e.loadCells ? QStringLiteral("1") : QStringLiteral("0"), yesNoNames);
+    };
+    for (const auto& e : edits.styles) addStyle(e);
     for (const auto& i : edits.instruments) addInstrument(i);
     for (const auto& v : edits.valves) addValve(v);
     for (const auto& g : edits.links) addLink(g);
@@ -1415,6 +1436,18 @@ void MainWindow::pipePid() {
          [&] { addNote({1, 260.0, 200.0, ""}); });
     page(moves, tr("Line Positions"), tr("A line drawn further right or up on its sheet than the program lays it."),
          [&] { addMove({firstRoute, 0.0, 0.0}); });
+    page(styles, tr("Equipment"),
+         tr("How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' "
+            "motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator)."),
+         [&] {
+             if (pieces.isEmpty()) return;
+             const std::string name = pieces.value(std::min<int>(styles->rowCount(), pieces.size() - 1)).toStdString();
+             std::string kind;
+             for (const auto& e : equipment) {
+                 if (e.name == name) kind = e.kind;
+             }
+             addStyle(piping::pidStyleOf({}, name, kind));
+         });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     QPushButton* make = buttons->addButton(tr("Make P&&ID"), QDialogButtonBox::AcceptRole);
     make->setDefault(true);
@@ -1452,6 +1485,21 @@ void MainWindow::pipePid() {
                               cell(notes, r, 3).replace(QStringLiteral(" | "), QStringLiteral("\n")).toStdString()});
     }
     for (int r = 0; r < moves->rowCount(); ++r) made.moves.push_back({cell(moves, r, 0).toStdString(), number(moves, r, 1), number(moves, r, 2)});
+    for (int r = 0; r < styles->rowCount(); ++r) {
+        if (cell(styles, r, 0).isEmpty()) continue;
+        piping::PidEquipmentStyle e;
+        e.name = cell(styles, r, 0).toStdString();
+        e.top = cell(styles, r, 1).toStdString();
+        e.bottom = cell(styles, r, 2).toStdString();
+        e.insulated = cell(styles, r, 3) == QStringLiteral("1");
+        e.sprayball = cell(styles, r, 4) == QStringLiteral("1");
+        e.manhole = cell(styles, r, 5) == QStringLiteral("1");
+        e.jacket = cell(styles, r, 6) == QStringLiteral("1");
+        e.agitators = cell(styles, r, 7).toInt();
+        e.light = cell(styles, r, 8) == QStringLiteral("1");
+        e.loadCells = cell(styles, r, 9) == QStringLiteral("1");
+        made.styles.push_back(e);
+    }
     if (piping::pidEditsText(made) != piping::pidEditsText(edits)) {
         auto properties = m_document.properties();
         if (made.empty()) properties.erase(piping::kPidProperty);

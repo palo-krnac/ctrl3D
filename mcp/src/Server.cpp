@@ -2825,11 +2825,34 @@ struct Server::Impl {
         for (const json& item : e.value("moves", json::array())) {
             edits.moves.push_back({item.value("route", std::string()), item.value("dx", 0.0), item.value("dy", 0.0)});
         }
+        for (const json& item : e.value("equipment", json::array())) {
+            core::piping::PidEquipmentStyle st;
+            st.name = item.value("name", std::string());
+            if (st.name.empty()) throw ParamError("each of the edits' equipment needs its 'name'");
+            st.top = item.value("top", std::string("dished"));
+            st.bottom = item.value("bottom", std::string("dished"));
+            for (const std::string* head : {&st.top, &st.bottom}) {
+                if (*head != "dished" && *head != "cone" && *head != "flat") throw ParamError("a head is dished, cone or flat");
+            }
+            st.insulated = item.value("insulated", false);
+            st.sprayball = item.value("sprayball", false);
+            st.manhole = item.value("manhole", false);
+            st.jacket = item.value("jacket", false);
+            st.agitators = std::clamp(item.value("agitators", 0), 0, 3);
+            st.light = item.value("light", false);
+            st.loadCells = item.value("loadCells", false);
+            edits.styles.push_back(st);
+        }
         return edits;
     }
     static json pidEditsJson(const core::piping::PidEdits& edits) {
         json out = {{"instruments", json::array()}, {"control_valves", json::array()}, {"signals", json::array()}, {"notes", json::array()},
-                    {"moves", json::array()}};
+                    {"moves", json::array()}, {"equipment", json::array()}};
+        for (const auto& st : edits.styles) {
+            out["equipment"].push_back({{"name", st.name}, {"top", st.top}, {"bottom", st.bottom}, {"insulated", st.insulated}, {"sprayball", st.sprayball},
+                                        {"manhole", st.manhole}, {"jacket", st.jacket}, {"agitators", st.agitators}, {"light", st.light},
+                                        {"loadCells", st.loadCells}});
+        }
         for (const auto& i : edits.instruments) {
             out["instruments"].push_back({{"tag", i.tag}, {"function", core::piping::instrumentFunction(i.tag)}, {"route", i.route},
                                           {"run", i.run + 1}, {"at", i.at}, {"location", i.location}, {"online", i.online}});
@@ -4007,7 +4030,9 @@ struct Server::Impl {
             "export_drawing). 'layout': lines (default: each route on its own, line by line) or plant (the whole plant on one "
             "sheet as seen from above, the lines joined at the equipment where it stands; an instrument may sit on a piece of "
             "equipment: {tag, equipment: name}; a control valve with onoff: true is an on/off valve with a piston actuator; "
-            "a route's spec 'service' names what it carries on its connectors and label).",
+            "a route's spec 'service' names what it carries on its connectors and label, its 'pidLine': dashed draws it dashed; "
+            "a connector whose service names a tanker is drawn as a road tanker with its hose; edits 'equipment': [{name, top, bottom "
+            "(dished|cone|flat), insulated, sprayball, manhole, jacket, agitators 0-3, light, loadCells}] says how each piece is drawn).",
             objectSchema({{"layout", {{"type", "string"}}}, {"names", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                           {"path", {{"type", "string"}}},
                           {"title", {{"type", "string"}}},

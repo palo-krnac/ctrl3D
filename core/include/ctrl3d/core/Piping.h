@@ -720,14 +720,29 @@ struct PidMove {
     std::string route;
     double dx = 0.0, dy = 0.0;  // mm
 };
+// How a piece of equipment is drawn on the plant's P&ID: its heads, what it carries.
+struct PidEquipmentStyle {
+    std::string name;
+    std::string top = "dished", bottom = "dished";  // "dished", "cone", "flat"
+    bool insulated = false;  // cross-hatched shell
+    bool sprayball = false;  // a cleaning (CIP) spray ball inside, under its top
+    bool manhole = false;
+    bool jacket = false;     // a heating/cooling jacket round its lower part
+    int agitators = 0;       // motors on its top (a mixer has one by default)
+    bool light = false;      // a status light (beacon) on its top
+    bool loadCells = false;  // on legs with load cells
+};
 struct PidEdits {
     std::vector<PidInstrument> instruments;
     std::vector<PidControlValve> valves;
     std::vector<PidSignal> links;  // signal lines ("signals" is a Qt word)
     std::vector<PidNote> notes;
     std::vector<PidMove> moves;
-    bool empty() const { return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty(); }
+    std::vector<PidEquipmentStyle> styles;
+    bool empty() const { return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty() && styles.empty(); }
 };
+// A piece of equipment's style: the one set, else its kind's (a mixer with a jacket and an agitator).
+PidEquipmentStyle pidStyleOf(const PidEdits& edits, const std::string& name, const std::string& kind);
 std::string pidEditsText(const PidEdits& edits);
 PidEdits pidEditsFromText(const std::string& text);
 constexpr const char* kPidProperty = "P&ID edits";

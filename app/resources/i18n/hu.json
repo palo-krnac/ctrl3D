@@ -2326,5 +2326,15 @@
  "On equipment": "Berendezésen",
  "Actuator": "Hajtás",
  "Diaphragm (control)": "Membrános (szabályozó)",
- "Piston (on/off)": "Dugattyús (nyit/zár)"
+ "Piston (on/off)": "Dugattyús (nyit/zár)",
+ "Insulated": "Szigetelt",
+ "Spray ball": "Mosófej",
+ "Manhole": "Búvónyílás",
+ "Jacket": "Köpeny",
+ "Agitators": "Keverők",
+ "Status light": "Jelzőlámpa",
+ "Load cells": "Erőmérő cellák",
+ "Dished": "Domború",
+ "Cone": "Kúpos",
+ "How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator).": "Hogyan rajzolódik az egyes berendezés a teljes üzem lapján: fenekek, szigetelés, mosófej, búvónyílás, köpeny, keverőmotorok, jelzőlámpa, erőmérő cellák a lábak alatt. A nem felsorolt berendezés a fajtája szerint rajzolódik (keverőtartály köpennyel és keverővel)."
 }

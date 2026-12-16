@@ -2568,14 +2568,37 @@ TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on
                          {"FT-111", "D-101", 0, 0.3, "field", true}};
     edits.valves = {{"XV-101", "S-101", 0, 0.4, "FC", true}, {"TV-201", "CW-1", 0, 0.5, "FO"}};
     edits.links = {{"WT-201", "TV-201", "electric"}};
+    // The tank coned, insulated, with a spray ball, a manhole and a light; the mixer with three agitators on load cells.
+    edits.styles = {{"T-101 Tank 30 m3", "cone", "cone", true, true, true, false, 0, true, false},
+                    {"MIX-1 mixing vessel", "dished", "flat", false, false, false, true, 3, false, true}};
+    CHECK(pidStyleOf(edits, "MIX-2", "mixer").jacket);
+    CHECK(pidStyleOf(edits, "MIX-2", "mixer").agitators == 1);
+    CHECK(pidStyleOf(edits, "MIX-1 mixing vessel", "mixer").agitators == 3);
     // The new fields are kept as text too.
     const PidEdits again = pidEditsFromText(pidEditsText(edits));
     CHECK(pidEditsText(again) == pidEditsText(edits));
     CHECK(again.instruments[0].equipment == "T-101 Tank 30 m3");
     CHECK(again.valves[0].onoff);
+    REQUIRE(again.styles.size() == 2);
+    CHECK(again.styles[0].bottom == "cone");
+    CHECK(again.styles[0].insulated);
+    CHECK(again.styles[1].agitators == 3);
+    CHECK(again.styles[1].loadCells);
     CHECK_FALSE(again.valves[1].onoff);
 
-    const Document pid = plantPid({suction, delivery, water}, "Plant", equipment, edits);
+    // Unloading from a road tanker, its line dashed.
+    PipeRoute unloading;
+    unloading.name = "U-101";
+    unloading.spec = {{"size", "DN80"}, {"service", "Tanker unloading"}, {"pidLine", "dashed"}};
+    PipeRun u;
+    u.points = {{-3000, 6500, 0}, {0, 6500, 0}, {0, 6000, 0}};
+    u.start = "flange";
+    unloading.runs = {u};
+    equipment.push_back({"T-101 Tank 30 m3", "vessel", "U-101", 0, false});
+    equipment.back().low = {0, 0, -1500};
+    equipment.back().high = {3000, 6000, 1500};
+
+    const Document pid = plantPid({suction, delivery, water, unloading}, "Plant", equipment, edits);
     REQUIRE(pid.drawing().sheets.size() == 2);  // the plant, its line list
     const auto& drawn = *pid.drawing().sheets.front().annotations.front().underlay;
     std::vector<std::string> texts;
@@ -2585,7 +2608,12 @@ TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on
     CHECK(std::count(texts.begin(), texts.end(), "P-101") == 1);
     CHECK(has("T-101"));
     CHECK(has("MIX-1"));
-    for (const char* t : {"LT", "WT", "FT", "XV-101", "TV-201", "from COLD WATER"}) {
+    // The mixer's three motors and the pump's; the tanker drawn with its name under it.
+    CHECK(std::count(texts.begin(), texts.end(), "M") == 4);
+    bool dashed = false;
+    for (const auto& p : drawn.paths) dashed = dashed || (p.layer == "PIPE" && p.line == 2 && p.points.size() >= 2 && std::fabs(p.width - 0.35) < 1e-9);
+    CHECK(dashed);
+    for (const char* t : {"LT", "WT", "FT", "XV-101", "TV-201", "from COLD WATER", "from Tanker unloading"}) {
         INFO(t);
         CHECK(has(t));
     }
@@ -2601,5 +2629,5 @@ TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on
     }
     CHECK(lines >= 3);
     // Lines by themselves still draw.
-    CHECK(routesPid({suction, delivery, water}, "Lines", equipment, edits).drawing().sheets.size() >= 2);
+    CHECK(routesPid({suction, delivery, water, unloading}, "Lines", equipment, edits).drawing().sheets.size() >= 2);
 }

@@ -2326,5 +2326,15 @@
  "On equipment": "Am Apparat",
  "Actuator": "Antrieb",
  "Diaphragm (control)": "Membran (Regelung)",
- "Piston (on/off)": "Kolben (Auf/Zu)"
+ "Piston (on/off)": "Kolben (Auf/Zu)",
+ "Insulated": "Isoliert",
+ "Spray ball": "Sprühkugel",
+ "Manhole": "Mannloch",
+ "Jacket": "Doppelmantel",
+ "Agitators": "Rührwerke",
+ "Status light": "Signalleuchte",
+ "Load cells": "Wägezellen",
+ "Dished": "Gewölbt",
+ "Cone": "Konisch",
+ "How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator).": "Wie jeder Apparat auf dem Blatt der ganzen Anlage gezeichnet wird: Böden, Isolierung, Sprühkugel, Mannloch, Doppelmantel, Rührwerksmotoren, Signalleuchte, Wägezellen unter den Füßen. Ein nicht aufgeführter Apparat wird nach seiner Art gezeichnet (ein Rührbehälter mit Doppelmantel und Rührwerk)."
 }

@@ -2326,5 +2326,15 @@
  "On equipment": "En equipo",
  "Actuator": "Actuador",
  "Diaphragm (control)": "Diafragma (control)",
- "Piston (on/off)": "Pistón (todo/nada)"
+ "Piston (on/off)": "Pistón (todo/nada)",
+ "Insulated": "Aislado",
+ "Spray ball": "Bola de lavado",
+ "Manhole": "Boca de hombre",
+ "Jacket": "Camisa",
+ "Agitators": "Agitadores",
+ "Status light": "Baliza",
+ "Load cells": "Células de carga",
+ "Dished": "Toriesférico",
+ "Cone": "Cónico",
+ "How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator).": "Cómo se dibuja cada equipo en la hoja de toda la planta: fondos, aislamiento, bola de lavado, boca de hombre, camisa, motores de los agitadores, baliza, células de carga bajo las patas. Un equipo no listado se dibuja según su tipo (un tanque de mezcla con camisa y agitador)."
 }
