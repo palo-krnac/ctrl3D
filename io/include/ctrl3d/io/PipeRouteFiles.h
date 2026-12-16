@@ -49,9 +49,27 @@ void withoutRack(const core::Document& assembly, const std::string& name, std::v
 struct AssemblyNozzle {
     std::string component, name, size, rating;
     std::array<double, 3> point{}, direction{};
+    std::string equipment;  // its part's "Equipment": "pump", "vessel"...
+    std::array<double, 3> axisX{1, 0, 0}, axisY{0, 1, 0}, axisZ{0, 0, 1};  // its part's axes in the assembly (a pump's X its shaft)
     std::string ref() const { return component + "/" + name; }
 };
 std::vector<AssemblyNozzle> assemblyNozzles(const core::Document& assembly);
+// The loads the assembly's routes put on each nozzle of its equipment (summed over the routes on it),
+// in the equipment's axes too (a pump's as API 610 has them: X the shaft, Y across, Z up), and a
+// pump's checked against API 610 table 5 ('factor' 2: annex F).
+struct NozzleLoadReport {
+    AssemblyNozzle nozzle;
+    std::vector<std::string> routes;
+    std::array<double, 3> force{}, moment{};            // world, N and N m
+    std::array<double, 3> localForce{}, localMoment{};  // the equipment's (API) axes
+    std::string position;                               // a pump's: "top", "side", "end"
+    core::piping::NozzleCheck check;                    // a pump's
+    std::string text;
+};
+std::vector<NozzleLoadReport> nozzleLoads(const core::Document& assembly, double factor = 1.0);
+// The same for these routes (one being edited in place of the one kept by its name).
+std::vector<NozzleLoadReport> nozzleLoads(const core::Document& assembly, const std::vector<core::piping::PipeRoute>& routes, double factor);
+
 // A nozzle's text ("x y z dx dy dz DN PN name") read; false when it is not one.
 bool nozzleFromText(const std::string& text, AssemblyNozzle& nozzle);
 

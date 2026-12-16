@@ -395,6 +395,41 @@ struct StressCheck {
 };
 std::vector<StressCheck> routeStressChecks(const PipeRoute& route, const RoutePlan& plan);
 
+// --- Loads on the equipment's nozzles --------------------------------------------------------
+
+// What a run's end held by equipment (a nozzle or a flanged end) carries: the weight on it (as the
+// support list shares it out) and, warmed up, the thermal force and moment of its first leg bent
+// as a guided cantilever by the next leg's growth (12 E I d / L³, 6 E I d / L², the growth shared
+// with the leg after by stiffness) and its own growth pushed back by the next leg (12 E I d / L³);
+// a straight from fixed point to fixed point pushes E A alpha dT. World axes; on the nozzle.
+struct EndLoad {
+    int run = 0;
+    bool atStart = true;
+    std::array<double, 3> point{};
+    std::array<double, 3> force{};   // N
+    std::array<double, 3> moment{};  // N m
+    std::string size;                // the run's
+};
+std::vector<EndLoad> routeEndLoads(const PipeRoute& route, const RoutePlan& plan);
+
+// API 610 (ISO 13709) table 5: what a pump's nozzle may carry, by its size (DN 50 - 400) and where
+// it is ("top", "side", "end"), in the pump's axes (X the shaft, Z up, Y across). 'factor' 2 is
+// annex F's (with the pump's maker agreeing). Each force and moment, and their resultants, at most.
+struct NozzleAllowable {
+    double fx = 0, fy = 0, fz = 0, fr = 0;  // N
+    double mx = 0, my = 0, mz = 0, mr = 0;  // N m
+};
+std::optional<NozzleAllowable> api610Allowable(const std::string& size, const std::string& position);
+struct NozzleCheck {
+    bool known = false;  // a size the table has
+    double ratio = 0.0;  // the largest load over its allowable
+    std::string worst;   // "FX", "MR"...
+    bool ok = true;
+    std::string text;
+};
+NozzleCheck checkPumpNozzle(const std::array<double, 3>& force, const std::array<double, 3>& moment, const std::string& size,
+                            const std::string& position, double factor = 1.0);
+
 // --- Spring supports (MSS SP-58 / EN 13480-3 practice) --------------------------------------------
 
 // Variable spring sizes 000 - 22: the recommended working range of each (N), a size's top past

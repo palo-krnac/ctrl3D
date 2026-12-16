@@ -2,6 +2,8 @@
 
 #include <sstream>
 #include <map>
+#include <cstdio>
+#include <cmath>
 #include <filesystem>
 #include <set>
 
@@ -255,9 +257,13 @@ std::vector<AssemblyNozzle> assemblyNozzles(const core::Document& assembly) {
             core::Document part(core::DocumentType::Part, "");
             std::string error;
             if (load(component.path, part, error)) {
+                const auto kind = part.properties().find("Equipment");
                 for (const auto& [key, value] : part.properties()) {
                     AssemblyNozzle nozzle;
-                    if (key.rfind("Nozzle ", 0) == 0 && nozzleFromText(value, nozzle)) own.push_back(nozzle);
+                    if (key.rfind("Nozzle ", 0) == 0 && nozzleFromText(value, nozzle)) {
+                        if (kind != part.properties().end()) nozzle.equipment = kind->second;
+                        own.push_back(nozzle);
+                    }
                 }
             }
             found = parts.emplace(component.path, std::move(own)).first;
@@ -268,11 +274,80 @@ std::vector<AssemblyNozzle> assemblyNozzles(const core::Document& assembly) {
                                       nozzle.point[2] + nozzle.direction[2]});
             nozzle.point = t.apply(nozzle.point);
             nozzle.direction = {tip[0] - nozzle.point[0], tip[1] - nozzle.point[1], tip[2] - nozzle.point[2]};
+            const auto o = t.apply({0, 0, 0});
+            const auto axis = [&](const std::array<double, 3>& a) {
+                const auto p = t.apply(a);
+                return std::array<double, 3>{p[0] - o[0], p[1] - o[1], p[2] - o[2]};
+            };
+            nozzle.axisX = axis({1, 0, 0});
+            nozzle.axisY = axis({0, 1, 0});
+            nozzle.axisZ = axis({0, 0, 1});
             nozzle.component = component.name;
             nozzles.push_back(nozzle);
         }
     }
     return nozzles;
+}
+
+std::vector<NozzleLoadReport> nozzleLoads(const core::Document& assembly, double factor) {
+    return nozzleLoads(assembly, routesOf(assembly), factor);
+}
+
+std::vector<NozzleLoadReport> nozzleLoads(const core::Document& assembly, const std::vector<core::piping::PipeRoute>& routes, double factor) {
+    std::vector<NozzleLoadReport> out;
+    const std::vector<AssemblyNozzle> nozzles = assemblyNozzles(assembly);
+    for (const AssemblyNozzle& n : nozzles) {
+        NozzleLoadReport r;
+        r.nozzle = n;
+        out.push_back(r);
+    }
+    for (const core::piping::PipeRoute& route : routes) {
+        const core::piping::RoutePlan plan = core::piping::planRoute(route);
+        for (const core::piping::EndLoad& load : core::piping::routeEndLoads(route, plan)) {
+            for (NozzleLoadReport& r : out) {
+                const auto& p = r.nozzle.point;
+                if (std::hypot(p[0] - load.point[0], p[1] - load.point[1], p[2] - load.point[2]) > 1.0) continue;
+                for (int k = 0; k < 3; ++k) {
+                    r.force[k] += load.force[k];
+                    r.moment[k] += load.moment[k];
+                }
+                r.routes.push_back(route.name);
+            }
+        }
+    }
+    const auto dot = [](const std::array<double, 3>& a, const std::array<double, 3>& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto kn = [](double v) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof buffer, "%.2f", v / 1000.0);
+        return std::string(buffer);
+    };
+    std::vector<NozzleLoadReport> kept;
+    for (NozzleLoadReport& r : out) {
+        if (r.routes.empty()) continue;
+        const AssemblyNozzle& n = r.nozzle;
+        const bool pump = n.equipment == "pump";
+        // In the equipment's axes; a pump's as API 610: X its shaft, Y across, Z up.
+        const auto local = [&](const std::array<double, 3>& v) {
+            const double x = dot(v, n.axisX), y = dot(v, n.axisY), z = dot(v, n.axisZ);
+            return pump ? std::array<double, 3>{x, z, y} : std::array<double, 3>{x, y, z};
+        };
+        r.localForce = local(r.force);
+        r.localMoment = local(r.moment);
+        std::string routes;
+        for (const auto& name : r.routes) routes += (routes.empty() ? "" : ", ") + name;
+        r.text = n.ref() + " (" + routes + "): F " + kn(std::hypot(r.force[0], r.force[1], r.force[2])) + " kN, M " +
+                 kn(std::hypot(r.moment[0], r.moment[1], r.moment[2])) + " kN m";
+        if (pump) {
+            const auto d = local(n.direction);
+            r.position = std::fabs(d[0]) > 0.7 ? "end" : std::fabs(d[2]) > 0.7 ? "top" : "side";
+            r.check = core::piping::checkPumpNozzle(r.localForce, r.localMoment, n.size, r.position, factor);
+            r.text += " - " + r.check.text;
+        } else {
+            r.text += " - check them with the maker of the " + (n.equipment.empty() ? std::string("equipment") : n.equipment) + " (WRC 107 / 537)";
+        }
+        kept.push_back(r);
+    }
+    return kept;
 }
 
 }  // namespace ctrl3d::io
