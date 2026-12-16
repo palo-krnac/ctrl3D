@@ -2386,5 +2386,13 @@
  "Terminal 2.5 mm²": "Svorka 2,5 mm²",
  "Terminal 2.5 mm² N (blue)": "Svorka 2,5 mm² N (modrá)",
  "Terminal 2.5 mm² PE": "Svorka 2,5 mm² PE",
- "End stop": "Koncová zarážka"
+ "End stop": "Koncová zarážka",
+ "Clashes": "Kolízie",
+ "Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand closer than a clearance": "Potrubia, VZT, žľaby, mosty, plošiny, rozvádzače a zariadenia, ktoré do seba zasahujú alebo sú bližšie ako odstup",
+ "Clashes are checked in an assembly.": "Kolízie sa kontrolujú v zostave.",
+ "Clearance:": "Odstup:",
+ "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Komponenty rôznych potrubí, mostov, rozvádzačov alebo zariadení, ktoré do seba zasahujú (červené) alebo sú bližšie ako odstup, meraný medzi ich obalovými kvádrami v osiach. Dotýkajúce sa – príruba na hrdle, potrubie na moste – sa nepočítajú. Kliknutím na riadok sa dvojica ukáže.",
+ "Gap (mm)": "Medzera (mm)",
+ "runs in": "zasahuje",
+ "Running into each other: %1, closer than the clearance: %2.": "Do seba zasahujú: %1, bližšie ako odstup: %2."
 }

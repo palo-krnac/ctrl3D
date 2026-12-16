@@ -4247,6 +4247,35 @@ struct Server::Impl {
                 out["model"] = modelJson();
                 return out;
             });
+        add("clashes",
+            "Clashes in the open assembly: components of different groups (a group: what a route, rack or panel laid, '<name>: "
+            "...', else the component alone) that run into each other (gap < 0, from the meshes) or stand closer than "
+            "'clearance' (mm, 50; between their outer boxes along the axes). Touching ones (a flange on its nozzle, a pipe on its "
+            "rack) are left out. 'groups' limits it to those; 'highlight' shows them red. The closest first, and the pairs of "
+            "groups with their closest gap.",
+            objectSchema({{"clearance", {{"type", "number"}}}, {"groups", {{"type", "array"}}}}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                std::vector<std::string> only;
+                for (const auto& g : args.value("groups", json::array())) only.push_back(g.get<std::string>());
+                const auto clashes = geom::findClashes(document, assemblyBuilder.build(document), args.value("clearance", 50.0), only);
+                json list = json::array();
+                std::map<std::pair<std::string, std::string>, double> groups;
+                int hard = 0;
+                for (const auto& c : clashes) {
+                    if (list.size() < 200) {
+                        list.push_back({{"a", c.nameA}, {"b", c.nameB}, {"groupA", c.groupA}, {"groupB", c.groupB},
+                                        {"gap", std::round(c.gap * 10.0) / 10.0}, {"at", c.at}, {"clash", c.gap < 0.0}});
+                    }
+                    hard += c.gap < 0.0 ? 1 : 0;
+                    const auto key = std::minmax(c.groupA, c.groupB);
+                    const auto found = groups.find(key);
+                    if (found == groups.end() || c.gap < found->second) groups[key] = c.gap;
+                }
+                json byGroup = json::array();
+                for (const auto& [key, gap] : groups) byGroup.push_back({{"a", key.first}, {"b", key.second}, {"gap", std::round(gap * 10.0) / 10.0}});
+                return json{{"clashes", hard}, {"tooClose", static_cast<int>(clashes.size()) - hard}, {"list", list}, {"groups", byGroup}};
+            });
         add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
             json panels = json::array();
             for (const auto& panel : io::panelsOf(document)) {

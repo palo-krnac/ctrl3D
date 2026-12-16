@@ -4404,3 +4404,33 @@ TEST_CASE("panel_layout lays out an electrical panel, keeps it and writes it for
     CHECK(bad.dump().find("no panel device 'toaster'") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("clashes finds routes running into each other and those closer than the clearance") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_clashes";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const auto route = [&](const std::string& name, json points) {
+        return call(server, "pipe_route", {{"name", name}, {"folder", folder.string()}, {"spec", {{"size", "DN50"}, {"supports", "none"}}},
+                                           {"runs", json::array({{{"points", points}}})}});
+    };
+    if (!route("A", {{0, 1000, 0}, {3000, 1000, 0}})["model"]["exactKernel"].get<bool>()) return;  // no meshes without the exact kernel
+    route("B", {{1000, 1000, -1000}, {1000, 1000, 1000}});  // across A, through it
+    route("C", {{2000, 1000, 100}, {3000, 1000, 100}});     // beside A, 100 apart: 40 mm between them
+    const json found = call(server, "clashes", {{"clearance", 50}});
+    INFO(found.dump());
+    CHECK(found["clashes"].get<int>() >= 1);
+    CHECK(found["tooClose"].get<int>() >= 1);
+    bool ab = false, ac = false;
+    for (const auto& g : found["groups"]) {
+        if (g["a"] == "A" && g["b"] == "B") ab = g["gap"].get<double>() < 0.0;
+        if (g["a"] == "A" && g["b"] == "C") ac = g["gap"].get<double>() > 30.0 && g["gap"].get<double>() < 45.0;
+    }
+    CHECK(ab);
+    CHECK(ac);
+    // Closer than 30 mm: only the clash.
+    CHECK(call(server, "clashes", {{"clearance", 30}})["tooClose"].get<int>() == 0);
+    CHECK(call(server, "clashes", {{"groups", {"C"}}})["clashes"].get<int>() == 0);
+    std::filesystem::remove_all(folder);
+}
