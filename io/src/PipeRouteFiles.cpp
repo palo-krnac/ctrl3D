@@ -1,5 +1,7 @@
 #include "ctrl3d/io/PipeRouteFiles.h"
 
+#include <sstream>
+#include <map>
 #include <filesystem>
 #include <set>
 
@@ -226,6 +228,51 @@ std::optional<RouteMade> makeRoute(const core::Document& assembly, const piping:
     }
     made.properties[piping::kRouteProperty + route.name] = piping::routeText(route);
     return made;
+}
+
+bool nozzleFromText(const std::string& text, AssemblyNozzle& nozzle) {
+    std::istringstream in(text);
+    double v[6];
+    for (double& x : v) {
+        if (!(in >> x)) return false;
+    }
+    if (!(in >> nozzle.size >> nozzle.rating)) return false;
+    std::getline(in >> std::ws, nozzle.name);
+    if (nozzle.name.empty()) return false;
+    nozzle.point = {v[0], v[1], v[2]};
+    nozzle.direction = {v[3], v[4], v[5]};
+    return true;
+}
+
+std::vector<AssemblyNozzle> assemblyNozzles(const core::Document& assembly) {
+    std::vector<AssemblyNozzle> nozzles;
+    std::map<std::string, std::vector<AssemblyNozzle>> parts;  // each part file read once
+    for (const core::Component& component : assembly.components()) {
+        if (component.path.size() < 7 || component.path.substr(component.path.size() - 7) != ".ctrl3d") continue;
+        auto found = parts.find(component.path);
+        if (found == parts.end()) {
+            std::vector<AssemblyNozzle> own;
+            core::Document part(core::DocumentType::Part, "");
+            std::string error;
+            if (load(component.path, part, error)) {
+                for (const auto& [key, value] : part.properties()) {
+                    AssemblyNozzle nozzle;
+                    if (key.rfind("Nozzle ", 0) == 0 && nozzleFromText(value, nozzle)) own.push_back(nozzle);
+                }
+            }
+            found = parts.emplace(component.path, std::move(own)).first;
+        }
+        for (AssemblyNozzle nozzle : found->second) {
+            const auto& t = component.placement;
+            const auto tip = t.apply({nozzle.point[0] + nozzle.direction[0], nozzle.point[1] + nozzle.direction[1],
+                                      nozzle.point[2] + nozzle.direction[2]});
+            nozzle.point = t.apply(nozzle.point);
+            nozzle.direction = {tip[0] - nozzle.point[0], tip[1] - nozzle.point[1], tip[2] - nozzle.point[2]};
+            nozzle.component = component.name;
+            nozzles.push_back(nozzle);
+        }
+    }
+    return nozzles;
 }
 
 }  // namespace ctrl3d::io

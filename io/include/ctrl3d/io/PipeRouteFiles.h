@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,6 +42,18 @@ std::vector<core::piping::PipeRack> racksOf(const core::Document& assembly);
 std::optional<RouteMade> removeRack(const core::Document& assembly, const std::string& name, std::string& error);
 void withoutRack(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                  std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
+
+// A nozzle of a piece of equipment in an assembly (a part with "Nozzle <n>" properties, as the
+// Toolbox's equipment has): its flange's face and outward direction in the assembly, its size
+// and rating, and where it is ("<component>/<nozzle>": "P-101/N1 suction").
+struct AssemblyNozzle {
+    std::string component, name, size, rating;
+    std::array<double, 3> point{}, direction{};
+    std::string ref() const { return component + "/" + name; }
+};
+std::vector<AssemblyNozzle> assemblyNozzles(const core::Document& assembly);
+// A nozzle's text ("x y z dx dy dz DN PN name") read; false when it is not one.
+bool nozzleFromText(const std::string& text, AssemblyNozzle& nozzle);
 
 // A file name for a part named 'name': the characters file systems refuse replaced.
 std::string partFileName(const std::string& name);

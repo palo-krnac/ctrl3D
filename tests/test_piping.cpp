@@ -1576,3 +1576,32 @@ TEST_CASE("the P&ID draws each piece of equipment once and says where") {
     CHECK(table[1][8] == "Pump P-1");
     CHECK(table[2][9] == "Tank T-1");
 }
+
+TEST_CASE("equipment is made with its flanged nozzles as its ports") {
+    std::string error;
+    // EN 733 50-160: DN65 suction along the shaft 100 before the discharge, DN50 discharge 180 up.
+    const PipingChoice pump = {{"type", "pump"}, {"size", "50-160"}, {"rating", "PN16"}};
+    const auto ports = pipingPorts(PipingKind::Equipment, pump);
+    REQUIRE(ports.size() == 2);
+    CHECK(ports[0].name == "N1 suction");
+    CHECK(ports[0].size == "DN65");
+    CHECK(ports[0].point[0] == Catch::Approx(-100.0));
+    CHECK(ports[0].direction[0] == Catch::Approx(-1.0));
+    CHECK(ports[1].size == "DN50");
+    CHECK(ports[1].point[1] == Catch::Approx(180.0));
+    CHECK(ports[1].outside == Catch::Approx(60.3));
+    const auto made = pipingPart(PipingKind::Equipment, pump, &error);
+    REQUIRE(made.has_value());
+    CHECK(made->properties().at("Nozzle 2").find("DN50 PN16 N2 discharge") != std::string::npos);
+    CHECK(pipingDesignation(PipingKind::Equipment, pump) == "Centrifugal pump EN 733 - 50-160 - PN16");
+    // Every kind, with a side nozzle where one is asked for.
+    for (const std::string type : {"vessel", "tank", "exchanger", "compressor"}) {
+        const PipingChoice c = {{"type", type}, {"side", "DN50"}};
+        CHECK(pipingPart(PipingKind::Equipment, c, &error).has_value());
+        const auto p = pipingPorts(PipingKind::Equipment, c);
+        CHECK(p.size() == (type == "vessel" || type == "tank" ? 3u : type == "exchanger" ? 4u : 2u));
+        for (const auto& port : p) CHECK(std::hypot(port.direction[0], port.direction[1], port.direction[2]) == Catch::Approx(1.0));
+    }
+    CHECK(equipmentKind(pipingDesignation(PipingKind::Equipment, {{"type", "exchanger"}})) == "exchanger");
+    CHECK(equipmentKind(pipingDesignation(PipingKind::Equipment, {{"type", "tank"}})) == "vessel");
+}

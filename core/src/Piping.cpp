@@ -240,7 +240,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::Insulation, "insulation", "Pipe insulation"},
         {PipingKind::ExpansionJoint, "expansion_joint", "Expansion joint"},
         {PipingKind::Instrument, "instrument", "Instrument"},
-        {PipingKind::RackMember, "rack_member", "Pipe rack member"}};
+        {PipingKind::RackMember, "rack_member", "Pipe rack member"},
+        {PipingKind::Equipment, "equipment", "Equipment"}};
     return kinds;
 }
 
@@ -1153,6 +1154,11 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "H") return "Type H - O-ring groove";
     }
     if (field == "type") {
+        if (value == "pump") return "Centrifugal pump (EN 733)";
+        if (value == "vessel") return "Vertical vessel";
+        if (value == "tank") return "Tank";
+        if (value == "exchanger") return "Shell and tube heat exchanger";
+        if (value == "compressor") return "Compressor";
         if (value == "elbow90") return "Elbow 90°";
         if (value == "elbow45") return "Elbow 45°";
         if (value == "coupler") return "Coupler";
@@ -1234,6 +1240,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "oil") return "Oil";
         if (value == "other") return "Other";
     }
+    if (field == "side" && value == "none") return "None";
     if (field == "slope") return value == "none" ? "None" : value + " %";
     if (field == "ventsDrains") return value == "add" ? "Add (thredolet and plug)" : "None";
     if (field == "temperature") return value == "none" ? "None (no expansion check)" : value + " °C";
@@ -3533,6 +3540,342 @@ std::optional<Document> makeInstrument(const PipingChoice& chosen, std::string* 
     return part;
 }
 
+
+// --- Equipment: a centrifugal pump to EN 733, a vertical vessel, a flat-bottomed tank, a
+// shell and tube heat exchanger, a compressor - each with its flanged nozzles (EN 1092-1 type 11,
+// raised face), whose faces are the equipment's ports: where routes start and end. -------------
+
+// EN 733 (10 bar end suction pumps): the suction (axial) and discharge (radial, up) nozzles, and
+// the main sizes - a: the suction face to the discharge's centre line, f: the discharge's centre
+// line to the shaft's end, h1: the shaft over the feet, h2: the discharge face over the shaft.
+struct Pump733 {
+    const char* size;
+    int suction, discharge;
+    double a, f, h1, h2;
+};
+const std::vector<Pump733>& pumps733() {
+    static const std::vector<Pump733> rows = {
+        {"32-125", 50, 32, 80, 360, 112, 140},   {"32-160", 50, 32, 80, 360, 132, 160},   {"32-200", 50, 32, 80, 360, 160, 180},
+        {"32-250", 50, 32, 100, 360, 180, 225},  {"40-125", 65, 40, 80, 360, 112, 140},   {"40-160", 65, 40, 80, 360, 132, 160},
+        {"40-200", 65, 40, 100, 360, 160, 180},  {"40-250", 65, 40, 100, 360, 180, 225},  {"40-315", 65, 40, 125, 470, 225, 250},
+        {"50-125", 65, 50, 100, 360, 132, 160},  {"50-160", 65, 50, 100, 360, 160, 180},  {"50-200", 65, 50, 100, 360, 160, 200},
+        {"50-250", 65, 50, 100, 360, 180, 225},  {"50-315", 65, 50, 125, 470, 225, 280},  {"65-125", 80, 65, 100, 360, 160, 180},
+        {"65-160", 80, 65, 100, 360, 160, 200},  {"65-200", 80, 65, 100, 360, 180, 225},  {"65-250", 80, 65, 100, 470, 200, 250},
+        {"65-315", 80, 65, 125, 470, 225, 280},  {"80-160", 100, 80, 125, 360, 180, 225}, {"80-200", 100, 80, 125, 360, 180, 250},
+        {"80-250", 100, 80, 125, 470, 200, 280}, {"80-315", 100, 80, 125, 470, 250, 315}, {"100-200", 125, 100, 125, 470, 200, 280},
+        {"100-250", 125, 100, 140, 470, 225, 280}, {"100-315", 125, 100, 140, 470, 250, 315}, {"100-400", 125, 100, 140, 530, 280, 355},
+        {"125-250", 150, 125, 140, 470, 250, 355}};
+    return rows;
+}
+
+const std::vector<std::string>& nozzleSizes() {
+    static const std::vector<std::string> sizes = {"DN15", "DN20", "DN25", "DN32", "DN40", "DN50", "DN65", "DN80", "DN100",
+                                                   "DN125", "DN150", "DN200", "DN250", "DN300"};
+    return sizes;
+}
+
+std::vector<PipingField> equipmentFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Equipment", {"pump", "vessel", "tank", "exchanger", "compressor"});
+    pick(type, chosen);
+    fields.push_back(type);
+    const auto dn = [&](const std::string& id, const std::string& label, const std::string& fallback, bool optional) {
+        std::vector<std::string> options = nozzleSizes();
+        if (optional) options.insert(options.begin(), "none");
+        PipingField f = choiceField(id, label, options);
+        pick(f, chosen, fallback);
+        fields.push_back(f);
+    };
+    if (type.value == "pump") {
+        std::vector<std::string> sizes;
+        for (const Pump733& p : pumps733()) sizes.push_back(p.size);
+        PipingField size = choiceField("size", "Size (EN 733)", sizes);
+        pick(size, chosen, "50-160");
+        fields.push_back(size);
+    } else if (type.value == "vessel" || type.value == "tank") {
+        PipingField diameter = choiceField("diameter", "Diameter", {"400", "500", "600", "800", "1000", "1200", "1400", "1600", "2000", "2400", "3000"});
+        pick(diameter, chosen, "1000");
+        fields.push_back(diameter);
+        PipingField height = numberField("height", type.value == "vessel" ? "Height (tangent to tangent)" : "Height", 500.0, 15000.0, "mm");
+        pick(height, chosen, "2000");
+        fields.push_back(height);
+        dn("inlet", "Inlet", "DN80", false);
+        dn("outlet", "Outlet", "DN80", false);
+        dn("side", "Side nozzle", "none", true);
+    } else if (type.value == "exchanger") {
+        PipingField shell = choiceField("shell", "Shell", {"DN150", "DN200", "DN250", "DN300", "DN400", "DN500", "DN600", "DN800", "DN1000"});
+        pick(shell, chosen, "DN300");
+        fields.push_back(shell);
+        PipingField length = numberField("length", "Tube length", 1000.0, 9000.0, "mm");
+        pick(length, chosen, "3000");
+        fields.push_back(length);
+        dn("shellNozzles", "Shell nozzles", "DN80", false);
+        dn("tubeNozzles", "Tube nozzles", "DN65", false);
+    } else {
+        dn("inlet", "Suction", "DN100", false);
+        dn("outlet", "Discharge", "DN80", false);
+    }
+    PipingField rating = choiceField("rating", "Nozzle flanges", {"PN10", "PN16", "PN25", "PN40"});
+    pick(rating, chosen, "PN16");
+    fields.push_back(rating);
+    return fields;
+}
+
+// A nozzle: where its flange's face is, which way it looks, its size.
+struct Nozzle {
+    std::string name;  // "N1 suction"
+    Vec3 face, out;
+    std::string size;
+};
+
+double shellOutside(const std::string& dn) {
+    const auto pipe = findPipeSize("en10220", dn);
+    return pipe ? pipe->outside : std::atof(dn.c_str() + 2) * 1.05;
+}
+
+// The equipment's nozzles and its body's main sizes, as its fields give them.
+struct EquipmentMade {
+    std::string type, name, rating;
+    std::vector<Nozzle> nozzles;
+    const Pump733* pump = nullptr;
+    double diameter = 0.0, height = 0.0, legs = 0.0, length = 0.0;
+};
+EquipmentMade equipmentMade(const PipingChoice& chosen) {
+    const auto f = equipmentFields(chosen);
+    EquipmentMade m;
+    m.type = valueOf(f, "type");
+    m.rating = valueOf(f, "rating");
+    const auto stub = [&](const std::string& dn) {
+        // A nozzle stands out of the body: its neck at least 150 mm, more for big ones.
+        return std::max(150.0, shellOutside(dn) * 0.8 + 80.0);
+    };
+    if (m.type == "pump") {
+        for (const Pump733& p : pumps733()) {
+            if (valueOf(f, "size") == p.size) m.pump = &p;
+        }
+        const Pump733& p = *m.pump;
+        m.nozzles = {{"N1 suction", {-p.a, 0, 0}, {-1, 0, 0}, "DN" + std::to_string(p.suction)},
+                     {"N2 discharge", {0, p.h2, 0}, {0, 1, 0}, "DN" + std::to_string(p.discharge)}};
+        m.name = std::string("Centrifugal pump EN 733 - ") + p.size + " - " + m.rating;
+    } else if (m.type == "vessel" || m.type == "tank") {
+        m.diameter = std::atof(valueOf(f, "diameter").c_str());
+        m.height = std::atof(valueOf(f, "height").c_str());
+        const double r = m.diameter / 2.0;
+        const std::string in = valueOf(f, "inlet"), out = valueOf(f, "outlet"), side = valueOf(f, "side");
+        if (m.type == "vessel") {
+            // Standing on legs, its dished heads (EN 13445 torispherical, about D/4 deep) above and below.
+            m.legs = std::max(600.0, stub(out) + 250.0);
+            const double head = m.diameter * 0.255;
+            m.nozzles = {{"N1 inlet", {0, m.legs + head + m.height + head + stub(in) * 0.6, 0}, {0, 1, 0}, in},
+                         {"N2 outlet", {0, m.legs - stub(out) * 0.6, 0}, {0, -1, 0}, out}};
+            if (side != "none") m.nozzles.push_back({"N3", {r + stub(side), m.legs + head + m.height * 0.5, 0}, {1, 0, 0}, side});
+            m.name = "Vertical vessel D" + number(m.diameter) + " x " + number(m.height) + " - " + m.rating;
+        } else {
+            // A flat bottom on the ground, a cone roof (1:5); the outlet low in the side.
+            const double roof = r / 5.0;
+            m.nozzles = {{"N1 inlet", {0, m.height + roof + stub(in) * 0.6, 0}, {0, 1, 0}, in},
+                         {"N2 outlet", {r + stub(out), std::max(250.0, shellOutside(out)), 0}, {1, 0, 0}, out}};
+            if (side != "none") m.nozzles.push_back({"N3", {-r - stub(side), m.height * 0.5, 0}, {-1, 0, 0}, side});
+            m.name = "Tank D" + number(m.diameter) + " x " + number(m.height) + " - " + m.rating;
+        }
+    } else if (m.type == "exchanger") {
+        m.diameter = shellOutside(valueOf(f, "shell"));
+        m.length = std::atof(valueOf(f, "length").c_str());
+        const double r = m.diameter / 2.0, axis = m.diameter * 0.6 + 350.0;  // on saddles
+        const std::string shell = valueOf(f, "shellNozzles"), tube = valueOf(f, "tubeNozzles");
+        const double channel = std::max(300.0, m.diameter * 0.8);
+        m.height = axis;
+        // Along X: the channel (tube side) from 0 to 'channel', the shell from there to its end.
+        m.nozzles = {{"N1 shell inlet", {channel + 250.0, axis + r + stub(shell), 0}, {0, 1, 0}, shell},
+                     {"N2 shell outlet", {channel + m.length - 250.0, axis - r - stub(shell) * 0.5, 0}, {0, -1, 0}, shell},
+                     {"N3 tube inlet", {channel * 0.5, axis - r - stub(tube) * 0.5, 0}, {0, -1, 0}, tube},
+                     {"N4 tube outlet", {channel * 0.5, axis + r + stub(tube), 0}, {0, 1, 0}, tube}};
+        m.name = "Shell and tube heat exchanger " + valueOf(f, "shell") + " x " + number(m.length) + " - " + m.rating;
+    } else {
+        const std::string in = valueOf(f, "inlet"), out = valueOf(f, "outlet");
+        const double size = std::max(shellOutside(in), shellOutside(out));
+        m.length = 1200.0 + 6.0 * size;
+        m.height = 600.0 + 3.0 * size;
+        m.diameter = 800.0 + 3.0 * size;  // the skid's width
+        m.nozzles = {{"N1 suction", {m.length * 0.3, m.height + stub(in), 0}, {0, 1, 0}, in},
+                     {"N2 discharge", {m.length * 0.3, m.height * 0.55, m.diameter / 2.0 + stub(out)}, {0, 0, 1}, out}};
+        m.name = "Compressor - " + in + " / " + out + " - " + m.rating;
+    }
+    return m;
+}
+
+// A nozzle's neck from the body to its flange, and the flange (raised face, drilled).
+void nozzleOn(Document& part, const Nozzle& n, const std::string& rating, double reach) {
+    const auto dims = flangeDims("en1092-1", "11", rating, n.size, "B1");
+    const auto pipe = findPipeSize("en10220", n.size);
+    const double ro = pipe ? pipe->outside / 2.0 : 50.0;
+    const Vec3 back{-n.out[0], -n.out[1], -n.out[2]};
+    const double flange = dims ? dims->length : 50.0;
+    // The neck: from inside the body out to the flange's hub.
+    extrudeOn(part, frameAt(add(n.face, back, reach), n.out), discs({{{0.0, 0.0}, ro}}), reach - flange + 1.0);
+    if (!dims) return;
+    // The flange: its plate, then its hub to the neck; the face's ring standing out of the plate.
+    extrudeOn(part, frameAt(add(n.face, back, dims->thickness), n.out), discs({{{0.0, 0.0}, dims->outside / 2.0}}), dims->thickness - dims->raisedHeight);
+    extrudeOn(part, frameAt(add(n.face, back, dims->raisedHeight), n.out), discs({{{0.0, 0.0}, dims->raisedFace / 2.0}}), dims->raisedHeight);
+    extrudeOn(part, frameAt(add(n.face, back, flange), n.out), discs({{{0.0, 0.0}, std::max(ro, dims->hub / 2.0)}}), flange - dims->thickness + 0.5);
+    std::vector<std::pair<Point2, double>> holes;
+    for (int i = 0; i < dims->holes; ++i) {
+        const double a = 2.0 * kPi * (i + 0.5) / dims->holes;
+        holes.push_back({{dims->boltCircle / 2.0 * std::cos(a), dims->boltCircle / 2.0 * std::sin(a)}, dims->hole / 2.0});
+    }
+    extrudeOn(part, frameAt(add(n.face, n.out, 1.0), back), discs(holes), dims->thickness + 2.0, true);
+    // The bore through the face.
+    const double bore = pipe ? ro - wallNamed("en10220", n.size, pipeWalls("en10220", n.size).front().name) : ro * 0.9;
+    extrudeOn(part, frameAt(add(n.face, n.out, 1.0), back), discs({{{0.0, 0.0}, bore}}), reach * 0.6, true);
+}
+
+std::optional<Document> makeEquipment(const PipingChoice& chosen, std::string* error) {
+    const EquipmentMade m = equipmentMade(chosen);
+    if (m.type == "pump" && m.pump == nullptr) {
+        if (error) *error = "no such pump";
+        return std::nullopt;
+    }
+    Document part(DocumentType::Part, m.name);
+    // A box between two corners, its sides along the axes.
+    const auto block = [&](const Vec3& low, const Vec3& high) {
+        // Sketched on the plane y = low.y facing up: frameAt gives its x along -X... so a square
+        // outline about the middle, drawn the same either way.
+        const double cx = (low[0] + high[0]) / 2.0, cz = (low[2] + high[2]) / 2.0;
+        const double hx = (high[0] - low[0]) / 2.0, hz = (high[2] - low[2]) / 2.0;
+        const SketchFrame frame = frameAt({cx, low[1], cz}, {0, 1, 0});
+        // frame.x and frame.y lie in the XZ plane: project the half sizes on them.
+        const double ux = std::fabs(frame.x[0]) > 0.5 ? hx : hz, uy = std::fabs(frame.y[0]) > 0.5 ? hx : hz;
+        extrudeOn(part, frame, outline({{-ux, -uy}, {ux, -uy}, {ux, uy}, {-ux, uy}}), high[1] - low[1]);
+    };
+    const auto cylinder = [&](const Vec3& from, const Vec3& axis, double radius, double length) {
+        extrudeOn(part, frameAt(from, axis), discs({{{0.0, 0.0}, radius}}), length);
+    };
+    std::string material = "steel";
+    std::uint32_t colour = 0;
+    if (m.type == "pump") {
+        const Pump733& p = *m.pump;
+        const auto ds = findPipeSize("en10220", "DN" + std::to_string(p.suction));
+        const auto dd = findPipeSize("en10220", "DN" + std::to_string(p.discharge));
+        const double rs = ds ? ds->outside / 2.0 : 40.0, rd = dd ? dd->outside / 2.0 : 30.0;
+        // The volute: a disc about the shaft (X), the impeller's size and a bit.
+        const double impeller = std::atof(std::string(p.size).substr(std::string(p.size).find('-') + 1).c_str());
+        const double rv = std::max(impeller * 0.62, p.h2 * 0.55);
+        const double depth = std::max(p.a * 0.8, rs * 2.2);
+        cylinder({-depth * 0.55, 0, 0}, {1, 0, 0}, rv, depth);
+        // The suction: along the shaft to its face; the discharge up to its face.
+        nozzleOn(part, m.nozzles[0], m.rating, p.a - depth * 0.55 + rs);
+        nozzleOn(part, m.nozzles[1], m.rating, p.h2 - rv * 0.5);
+        // The bearing bracket and the shaft's end.
+        const double bracket = std::max(45.0, p.h1 * 0.34);
+        cylinder({depth * 0.45, 0, 0}, {1, 0, 0}, bracket, p.f * 0.82 - depth * 0.45);
+        cylinder({p.f * 0.82, 0, 0}, {1, 0, 0}, p.h1 * 0.12 + 8.0, p.f * 0.18);
+        // The feet under the volute and the bracket, down to h1.
+        block({-depth * 0.4, -p.h1, -rv * 0.75}, {depth * 0.4, -rv * 0.7, rv * 0.75});
+        block({p.f * 0.55, -p.h1, -bracket * 1.6}, {p.f * 0.75, -bracket * 0.8, bracket * 1.6});
+        // The coupling, the motor (IEC frame about h1 high) and the base plate under them.
+        const double motor = p.h1 * 2.6 + 200.0, rm = p.h1 * 0.85;
+        cylinder({p.f, 0, 0}, {1, 0, 0}, p.h1 * 0.25 + 20.0, 110.0);
+        cylinder({p.f + 110.0, 0, 0}, {1, 0, 0}, rm, motor);
+        block({p.f + 110.0 + motor * 0.1, -p.h1, -rm * 0.9}, {p.f + 110.0 + motor * 0.9, -rm * 0.75, rm * 0.9});
+        block({-p.a - 60.0, -p.h1 - 120.0, -std::max(rv, rm) - 80.0}, {p.f + 110.0 + motor + 80.0, -p.h1, std::max(rv, rm) + 80.0});
+        material = "cast-iron";
+        colour = 0xFF2F5FA0;
+    } else if (m.type == "vessel" || m.type == "tank") {
+        const double r = m.diameter / 2.0;
+        if (m.type == "vessel") {
+            const double head = m.diameter * 0.255, bottom = m.legs + head;
+            cylinder({0, bottom, 0}, {0, 1, 0}, r, m.height);
+            // Torispherical heads, as an elliptical outline turned about the axis.
+            for (const int top : {0, 1}) {
+                std::vector<Point2> profile = {{0.0, 0.0}};
+                for (int i = 0; i <= 12; ++i) {
+                    const double a = (kPi / 2.0) * i / 12.0;
+                    profile.push_back({r * std::cos(a), head * std::sin(a)});
+                }
+                const Vec3 at = top ? Vec3{0, bottom + m.height, 0} : Vec3{0, bottom, 0};
+                const Vec3 axis = top ? Vec3{0, 1, 0} : Vec3{0, -1, 0};
+                std::reverse(profile.begin() + 1, profile.end());
+                revolveOn(part, frameAlong(at, axis, {1, 0, 0}), outline(profile), {0, 0}, {0, 1}, 360.0);
+            }
+            // Four legs of angle (as square tubes) from the ground to the shell.
+            const double leg = std::max(80.0, m.diameter * 0.08);
+            for (int i = 0; i < 4; ++i) {
+                const double a = kPi / 4.0 + i * kPi / 2.0;
+                const double x = (r - leg * 0.3) * std::cos(a), z = (r - leg * 0.3) * std::sin(a);
+                block({x - leg / 2.0, 0.0, z - leg / 2.0}, {x + leg / 2.0, bottom + m.height * 0.15, z + leg / 2.0});
+            }
+            nozzleOn(part, m.nozzles[0], m.rating, m.nozzles[0].face[1] - (bottom + m.height + head * 0.6));
+            nozzleOn(part, m.nozzles[1], m.rating, m.legs + head * 0.6 - m.nozzles[1].face[1]);
+            if (m.nozzles.size() > 2) nozzleOn(part, m.nozzles[2], m.rating, m.nozzles[2].face[0] - r + 20.0);
+        } else {
+            const double roof = r / 5.0;
+            cylinder({0, 0, 0}, {0, 1, 0}, r, m.height);
+            revolveOn(part, frameAlong({0, m.height, 0}, {0, 1, 0}, {1, 0, 0}), outline({{0.0, 0.0}, {r + 30.0, 0.0}, {0.0, roof}}), {0, 0}, {0, 1}, 360.0);
+            nozzleOn(part, m.nozzles[0], m.rating, m.nozzles[0].face[1] - m.height - roof + 30.0);
+            nozzleOn(part, m.nozzles[1], m.rating, m.nozzles[1].face[0] - r + 20.0);
+            if (m.nozzles.size() > 2) nozzleOn(part, m.nozzles[2], m.rating, -m.nozzles[2].face[0] - r + 20.0);
+        }
+        colour = 0xFFB9C0C6;
+    } else if (m.type == "exchanger") {
+        const double r = m.diameter / 2.0, axis = m.height, channel = std::max(300.0, m.diameter * 0.8);
+        // The channel, the tube sheets' flanges, the shell, the rear head.
+        cylinder({0, axis, 0}, {1, 0, 0}, r, channel);
+        cylinder({channel - 40.0, axis, 0}, {1, 0, 0}, r + 60.0, 80.0);
+        cylinder({channel, axis, 0}, {1, 0, 0}, r, m.length);
+        cylinder({channel + m.length - 40.0, axis, 0}, {1, 0, 0}, r + 60.0, 80.0);
+        cylinder({channel + m.length, axis, 0}, {1, 0, 0}, r, std::max(200.0, r * 0.8));
+        // Two saddles.
+        for (const double x : {channel + m.length * 0.2, channel + m.length * 0.8}) {
+            block({x - 100.0, 0.0, -r * 0.85}, {x + 100.0, axis - r * 0.6, r * 0.85});
+        }
+        nozzleOn(part, m.nozzles[0], m.rating, m.nozzles[0].face[1] - axis);
+        nozzleOn(part, m.nozzles[1], m.rating, axis - m.nozzles[1].face[1]);
+        nozzleOn(part, m.nozzles[2], m.rating, axis - m.nozzles[2].face[1]);
+        nozzleOn(part, m.nozzles[3], m.rating, m.nozzles[3].face[1] - axis);
+        colour = 0xFF9DA7AF;
+    } else {
+        // The skid, the casing, the motor beside it.
+        block({0.0, 0.0, -m.diameter / 2.0}, {m.length, 150.0, m.diameter / 2.0});
+        block({m.length * 0.05, 150.0, -m.diameter * 0.35}, {m.length * 0.55, m.height, m.diameter * 0.35});
+        cylinder({m.length * 0.6, m.height * 0.5, 0}, {1, 0, 0}, m.height * 0.32, m.length * 0.36);
+        nozzleOn(part, m.nozzles[0], m.rating, m.nozzles[0].face[1] - m.height + 20.0);
+        nozzleOn(part, m.nozzles[1], m.rating, m.nozzles[1].face[2] - m.diameter * 0.35 + 20.0);
+        colour = 0xFF4F8A55;
+    }
+    std::map<std::string, std::string> properties;
+    properties["Description"] = m.name;
+    properties["Equipment"] = m.type;
+    properties["Nozzle flanges"] = "EN 1092-1 type 11 " + m.rating;
+    for (std::size_t i = 0; i < m.nozzles.size(); ++i) {
+        const Nozzle& n = m.nozzles[i];
+        // "x y z dx dy dz size name": what a route needs to start at it.
+        properties["Nozzle " + std::to_string(i + 1)] = number(n.face[0]) + " " + number(n.face[1]) + " " + number(n.face[2]) + " " +
+                                                        number(n.out[0]) + " " + number(n.out[1]) + " " + number(n.out[2]) + " " + n.size + " " +
+                                                        m.rating + " " + n.name;
+    }
+    finish(part, material, properties);
+    Appearance look = part.appearance();
+    look.color = colour;
+    part.setAppearance(look);
+    return part;
+}
+
+std::vector<PipingPort> equipmentPorts(const PipingChoice& chosen) {
+    std::vector<PipingPort> ports;
+    const EquipmentMade m = equipmentMade(chosen);
+    for (const Nozzle& n : m.nozzles) {
+        const auto pipe = findPipeSize("en10220", n.size);
+        PipingPort port;
+        port.point = n.face;
+        port.direction = n.out;
+        port.outside = pipe ? pipe->outside : 0.0;
+        port.size = n.size;
+        port.name = n.name;
+        ports.push_back(port);
+    }
+    return ports;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -3550,6 +3893,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::ExpansionJoint) return joinFields(chosen);
     if (kind == PipingKind::Instrument) return instrumentFields(chosen);
     if (kind == PipingKind::RackMember) return rackMemberFields(chosen);
+    if (kind == PipingKind::Equipment) return equipmentFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -3624,6 +3968,7 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         }
         case PipingKind::Instrument: return instrumentName(instrumentFields(chosen));
         case PipingKind::RackMember: return rackMemberName(chosen);
+        case PipingKind::Equipment: return equipmentMade(chosen).name;
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -3796,6 +4141,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::ExpansionJoint) return makeExpansionJoint(chosen, error);
     if (kind == PipingKind::Instrument) return makeInstrument(chosen, error);
     if (kind == PipingKind::RackMember) return makeRackMember(chosen, error);
+    if (kind == PipingKind::Equipment) return makeEquipment(chosen, error);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -3836,6 +4182,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation || kind == PipingKind::Instrument ||
         kind == PipingKind::RackMember) return ports;
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
+    if (kind == PipingKind::Equipment) return equipmentPorts(chosen);
     if (kind == PipingKind::Olet) return oletPorts(chosen);
     if (kind == PipingKind::ExpansionJoint) return jointPorts(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
