@@ -37,6 +37,7 @@ std::string tenth(double v) {
 }  // namespace
 
 RouteExpansion routeExpansion(const PipeRoute& route) {
+    if (isTrayRoute(route)) return {};
     RouteExpansion out;
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;

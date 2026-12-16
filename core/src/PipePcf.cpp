@@ -60,6 +60,7 @@ Vec3 meeting(const Vec3& p0, const Vec3& d0, const Vec3& p1, const Vec3& d1) {
 }  // namespace
 
 std::string routePcf(const PipeRoute& route) {
+    if (isTrayRoute(route)) return {};
     const RoutePlan plan = planRoute(route);
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;

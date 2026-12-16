@@ -30,6 +30,7 @@
 #include <QTabWidget>
 #include <QFrame>
 #include <QScrollArea>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QTableWidget>
 #include <QTimer>
@@ -579,8 +580,12 @@ void MainWindow::pipeRoute() {
     rebuildSpec = [&] {
         while (specForm->rowCount() > 0) specForm->removeRow(0);
         const auto fields = piping::routeFields(spec);
+        const auto cables = spec.find("cables");
+        const std::string cableList = cables != spec.end() ? cables->second : std::string();
         spec.clear();
         for (const piping::PipingField& field : fields) spec[field.id] = field.value;
+        const bool tray = spec["system"] == "tray";
+        if (tray && !cableList.empty()) spec["cables"] = cableList;
         for (const piping::PipingField& field : fields) {
             auto* box = new QComboBox(&dialog);
             box->setMaxVisibleItems(20);
@@ -596,6 +601,18 @@ void MainWindow::pipeRoute() {
                 QTimer::singleShot(0, &dialog, [&] { rebuildSpec(); });
             });
             if (field.id == "size") sizes = field.options;
+        }
+        if (tray) {
+            // The cables it carries: how many of which outside diameter, for its fill and load.
+            auto* cablesEdit = new QLineEdit(QString::fromStdString(cableList), &dialog);
+            cablesEdit->setPlaceholderText(tr("e.g. 12x14.5, 6x22, 2x38 (count x outside diameter, mm)"));
+            specForm->addRow(tr("Cables:"), cablesEdit);
+            connect(cablesEdit, &QLineEdit::editingFinished, &dialog, [&, cablesEdit] {
+                const std::string text = cablesEdit->text().trimmed().toStdString();
+                if (text.empty()) spec.erase("cables");
+                else spec["cables"] = text;
+                update();
+            });
         }
         for (RunPane& pane : panes) fillSizes(pane.size, pane.size->currentData().toString().toStdString());
         update();
