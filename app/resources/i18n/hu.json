@@ -2223,5 +2223,18 @@
  "Painted": "Festett",
  "Both sides": "Mindkét oldalon",
  "Automatic above 3 m": "Automatikusan 3 m felett",
- "Platforms, stairs and ladders": "Járdák, lépcsők és létrák"
+ "Platforms, stairs and ladders": "Járdák, lépcsők és létrák",
+ "Node": "Csomópont",
+ "Weight (mm)": "Súly (mm)",
+ "Heat (mm)": "Hő (mm)",
+ "Sustained (MPa)": "Tartós (MPa)",
+ "Expansion (MPa)": "Hőtágulás (MPa)",
+ "SIF": "SIF",
+ "Restraint": "Kényszer",
+ "Weight (kN)": "Súly (kN)",
+ "Operating (kN)": "Üzem (kN)",
+ "Nodes": "Csomópontok",
+ "Restraints": "Kényszerek",
+ "FE Analysis": "VEM számítás",
+ "Lifts off": "Felemelkedik"
 }

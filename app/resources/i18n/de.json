@@ -2223,5 +2223,18 @@
  "Painted": "Lackiert",
  "Both sides": "Beidseitig",
  "Automatic above 3 m": "Automatisch über 3 m",
- "Platforms, stairs and ladders": "Bühnen, Treppen und Leitern"
+ "Platforms, stairs and ladders": "Bühnen, Treppen und Leitern",
+ "Node": "Knoten",
+ "Weight (mm)": "Gewicht (mm)",
+ "Heat (mm)": "Wärme (mm)",
+ "Sustained (MPa)": "Dauerlast (MPa)",
+ "Expansion (MPa)": "Wärmedehnung (MPa)",
+ "SIF": "SIF",
+ "Restraint": "Lager",
+ "Weight (kN)": "Gewicht (kN)",
+ "Operating (kN)": "Betrieb (kN)",
+ "Nodes": "Knoten",
+ "Restraints": "Lager",
+ "FE Analysis": "FE-Berechnung",
+ "Lifts off": "Hebt ab"
 }

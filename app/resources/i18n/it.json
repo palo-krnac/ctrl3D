@@ -2223,5 +2223,18 @@
  "Painted": "Verniciato",
  "Both sides": "Entrambi i lati",
  "Automatic above 3 m": "Automatica oltre 3 m",
- "Platforms, stairs and ladders": "Piattaforme, scale e scale fisse"
+ "Platforms, stairs and ladders": "Piattaforme, scale e scale fisse",
+ "Node": "Nodo",
+ "Weight (mm)": "Peso (mm)",
+ "Heat (mm)": "Calore (mm)",
+ "Sustained (MPa)": "Sostenuta (MPa)",
+ "Expansion (MPa)": "Dilatazione (MPa)",
+ "SIF": "SIF",
+ "Restraint": "Vincolo",
+ "Weight (kN)": "Peso (kN)",
+ "Operating (kN)": "Esercizio (kN)",
+ "Nodes": "Nodi",
+ "Restraints": "Vincoli",
+ "FE Analysis": "Analisi FEM",
+ "Lifts off": "Si solleva"
 }

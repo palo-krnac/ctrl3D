@@ -485,6 +485,40 @@ struct EndLoad {
 };
 std::vector<EndLoad> routeEndLoads(const PipeRoute& route, const RoutePlan& plan);
 
+// --- The finite element analysis (EN 13480-3 / ASME B31.3) ------------------------------------
+// The route as a 3D frame of pipe beams: its elbows flexible (k = 1.65 / h) with their stress
+// factors, its tees' factors, its supports (a shoe or a clamp holds up, a guide across, a U-bolt
+// both, an anchor everything, a spring by its rate when hot), its nozzles and flanged ends held.
+// Weight (pipe, contents, insulation, valves and flanges) gives the sustained stresses with the
+// pressure, heating from 20 °C the expansion range; each node's displacements, stresses and their
+// limits, each restraint's loads.
+struct FemNode {
+    int run = 0;
+    std::string label;  // "N12", or the support's mark
+    std::array<double, 3> point{};
+    std::array<double, 3> weight{}, thermal{};  // displacement, mm
+    double sustained = 0.0, sustainedAllowed = 0.0, expansion = 0.0, expansionAllowed = 0.0;  // MPa
+    double sif = 1.0;
+};
+struct FemRestraint {
+    std::string mark, what;
+    std::array<double, 3> point{};
+    std::array<double, 3> weight{}, operating{};              // on the pipe, N
+    std::array<double, 3> momentWeight{}, momentOperating{};  // N m (an anchor's, a nozzle's)
+    bool liftsOff = false;
+};
+struct FemResult {
+    std::vector<FemNode> nodes;
+    std::vector<FemRestraint> restraints;
+    std::vector<std::string> lines;
+    int elementCount = 0;
+    double temperature = 20.0, pressure = 0.0;  // °C, bar
+    double sustainedRatio = 0.0, expansionRatio = 0.0;
+    std::string sustainedAt, expansionAt;
+    bool ok = true;
+};
+FemResult routeFem(const PipeRoute& route, const RoutePlan& plan);
+
 // API 610 (ISO 13709) table 5: what a pump's nozzle may carry, by its size (DN 50 - 400) and where
 // it is ("top", "side", "end"), in the pump's axes (X the shaft, Z up, Y across). 'factor' 2 is
 // annex F's (with the pump's maker agreeing). Each force and moment, and their resultants, at most.

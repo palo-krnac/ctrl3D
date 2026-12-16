@@ -2090,3 +2090,71 @@ TEST_CASE("platforms, stairs, fixed ladders and guard rails by EN ISO 14122") {
     CHECK(accessChecks(PipingKind::Pipe, {}).empty());
     CHECK(findPipingKind("access_ladder") != nullptr);
 }
+
+TEST_CASE("the finite element analysis against the beam formulas") {
+    // A 6 m cantilever from a nozzle: the reaction is its weight, the moment w L^2 / 2, the tip
+    // drops w L^4 / (8 E I).
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "none"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {6000, 0, 0}};
+    run.start = "nozzle";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    const FemResult fem = routeFem(route, plan);
+    INFO((fem.lines.empty() ? std::string() : fem.lines.front()));
+    REQUIRE(fem.restraints.size() == 1);
+    CHECK(fem.restraints[0].weight[1] > 0.0);  // up on the pipe
+    // The tip's drop and the moment at the nozzle go together: d = M L^2 / (4 E I) for a uniform load.
+    const double od = 114.3, t = 3.6, di = od - 2.0 * t;
+    const double inertia = 3.14159265 / 64.0 * (std::pow(od, 4) - std::pow(di, 4));
+    const double moment = std::abs(fem.restraints[0].momentWeight[2]) * 1000.0;  // N mm
+    double tip = 0.0;
+    for (const FemNode& n : fem.nodes) tip = std::min(tip, n.weight[1]);
+    CHECK(-tip == Catch::Approx(moment * 6000.0 * 6000.0 / (4.0 * 203000.0 * inertia)).epsilon(0.01));
+    // The moment is the weight beyond the nozzle about it: at least the pipe's own w L^2 / 2.
+    CHECK(moment > 0.9 * fem.restraints[0].weight[1] * 6000.0 / 2.0 * 0.9);
+
+    // Held at both ends and heated to 120 °C: the anchors take E A alpha dT along it.
+    route.spec["temperature"] = "120";
+    route.runs[0].finish = "nozzle";
+    const FemResult hot = routeFem(route, planRoute(route));
+    REQUIRE(hot.restraints.size() == 2);
+    const double area = 3.14159265 / 4.0 * (od * od - di * di);
+    CHECK(std::abs(hot.restraints[0].operating[0] - hot.restraints[0].weight[0]) == Catch::Approx(203000.0 * area * 12e-6 * 100.0).epsilon(0.01));
+    // Straight between anchors it only pushes them: no bending, no expansion stress.
+    CHECK(hot.expansionRatio == Catch::Approx(0.0).margin(1e-6));
+}
+
+TEST_CASE("the finite element analysis of an L with supports, a spring and a branch") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "shoe"}, {"temperature", "200"}, {"designPressure", "16"}};
+    PipeRun main;
+    main.points = {{0, 0, 0}, {8000, 0, 0}, {8000, 0, 6000}};
+    main.start = "nozzle";
+    main.finish = "nozzle";
+    PipeRun branch;
+    branch.points = {{4000, 0, 0}, {4000, 0, -3000}};
+    branch.size = "DN50";
+    route.runs = {main, branch};
+    const RoutePlan plan = planRoute(route);
+    const FemResult fem = routeFem(route, plan);
+    std::string text;
+    for (const auto& l : fem.lines) text += l + "\n";
+    INFO(text);
+    REQUIRE(fem.nodes.size() > 10);
+    CHECK(fem.elementCount > 10);
+    CHECK(fem.restraints.size() > 3);
+    CHECK(fem.sustainedRatio > 0.0);
+    CHECK(fem.sustainedRatio < 1.0);
+    CHECK(fem.expansionRatio > 0.0);
+    // The elbow's and the tee's factors.
+    double sif = 1.0;
+    for (const FemNode& n : fem.nodes) sif = std::max(sif, n.sif);
+    CHECK(sif > 1.5);
+    // The weight comes back through the restraints.
+    double up = 0.0;
+    for (const FemRestraint& r : fem.restraints) up += r.weight[1];
+    CHECK(up > 0.0);
+    CHECK(fem.lines.size() >= 3);
+}

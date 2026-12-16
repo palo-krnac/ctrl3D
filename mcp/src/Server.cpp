@@ -3258,6 +3258,45 @@ struct Server::Impl {
                 }
                 throw ToolError("No route '" + name + "' in the assembly");
             });
+        add("route_fem",
+            "Finite element analysis of a route in the open assembly ('name') to EN 13480-3 or ASME B31.3 (by its class): "
+            "the route as a 3D frame of pipe beams with flexible elbows (k = 1.65/h) and stress factors at elbows and tees, "
+            "its supports (shoe and clamp hold up, guide across, U-bolt both, anchor all), springs (rigid for weight, by "
+            "their rate for heat), nozzles and flanged ends held. Weight with contents, insulation, valves and flanges, the "
+            "pressure, heating from 20 C to its operating temperature. Each node's displacements (mm), sustained and "
+            "expansion stress with their limits (MPa) and stress factor; each restraint's loads on the pipe (N, N m) for "
+            "weight and operating, shoes that lift off; a summary. 'nodes': false leaves the node list out.",
+            objectSchema({{"name", {{"type", "string"}}}, {"nodes", {{"type", "boolean"}}}}, {"name"}),
+            [this](const json& args) {
+                const std::string name = args["name"].get<std::string>();
+                for (const auto& route : io::routesOf(document)) {
+                    if (route.name != name) continue;
+                    const auto fem = core::piping::routeFem(route, core::piping::planRoute(route));
+                    const auto r1 = [](double v) { return std::round(v * 10.0) / 10.0; };
+                    const auto v3 = [&](const std::array<double, 3>& v) { return json::array({r1(v[0]), r1(v[1]), r1(v[2])}); };
+                    json result = {{"ok", fem.ok}, {"lines", fem.lines}, {"elements", fem.elementCount},
+                                   {"sustained_ratio", std::round(fem.sustainedRatio * 1000.0) / 1000.0}, {"sustained_at", fem.sustainedAt},
+                                   {"expansion_ratio", std::round(fem.expansionRatio * 1000.0) / 1000.0}, {"expansion_at", fem.expansionAt}};
+                    json restraints = json::array();
+                    for (const auto& r : fem.restraints) {
+                        restraints.push_back({{"mark", r.mark}, {"what", r.what}, {"point", v3(r.point)}, {"weight", v3(r.weight)},
+                                              {"operating", v3(r.operating)}, {"moment_weight", v3(r.momentWeight)},
+                                              {"moment_operating", v3(r.momentOperating)}, {"lifts_off", r.liftsOff}});
+                    }
+                    result["restraints"] = restraints;
+                    if (!args.contains("nodes") || args["nodes"].get<bool>()) {
+                        json nodes = json::array();
+                        for (const auto& n : fem.nodes) {
+                            nodes.push_back({{"label", n.label}, {"run", n.run}, {"point", v3(n.point)}, {"weight", v3(n.weight)},
+                                             {"thermal", v3(n.thermal)}, {"sustained", r1(n.sustained)}, {"sustained_allowed", r1(n.sustainedAllowed)},
+                                             {"expansion", r1(n.expansion)}, {"expansion_allowed", r1(n.expansionAllowed)}, {"sif", std::round(n.sif * 100.0) / 100.0}});
+                        }
+                        result["nodes"] = nodes;
+                    }
+                    return result;
+                }
+                throw ToolError("No route '" + name + "' in the assembly");
+            });
         add("route_weld_log",
             "The weld log of a route in the open assembly ('name'): each butt and fillet weld with its spool, outside and "
             "thickness, inch-dia, what it joins, material and ISO/TR 15608 group, process (ISO 4063), a WPS number, the "
