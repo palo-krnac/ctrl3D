@@ -604,6 +604,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("The cable schedule: each cable from a component to a component led over the cable trays by the "
                       "shortest way, its length, and how full each tray gets"),
                    [this] { cableSchedule(); });
+    assemblyAction("panel-layout", "panel", tr("Panel Layout"),
+                   tr("An electrical panel: an enclosure with its mounting plate, DIN rails with wiring ducts between "
+                      "them, the breakers, contactors, PLC and terminals along the rails; its parts list and its devices for plan32"),
+                   [this] { panelLayout(); });
     assemblyAction("pipe-pid", "pid", tr("P&&ID"),
                    tr("The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, "
                       "reducers, vents and drains in their order along each line, with a legend and the line list"),
@@ -1271,6 +1275,40 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Enclosure"),
+    QT_TRANSLATE_NOOP("Piping", "DIN rail"),
+    QT_TRANSLATE_NOOP("Piping", "Wiring duct"),
+    QT_TRANSLATE_NOOP("Piping", "Modular device"),
+    QT_TRANSLATE_NOOP("Piping", "Door"),
+    QT_TRANSLATE_NOOP("Piping", "Rail"),
+    QT_TRANSLATE_NOOP("Piping", "Width in modules (17.5 mm)"),
+    QT_TRANSLATE_NOOP("Piping", "Wall-mounting"),
+    QT_TRANSLATE_NOOP("Piping", "Floor-standing (with plinth)"),
+    QT_TRANSLATE_NOOP("Piping", "Closed"),
+    QT_TRANSLATE_NOOP("Piping", "None (the inside shown)"),
+    QT_TRANSLATE_NOOP("Piping", "TS 35 x 7.5"),
+    QT_TRANSLATE_NOOP("Piping", "TS 35 x 15"),
+    QT_TRANSLATE_NOOP("Piping", "Circuit breaker 1P"),
+    QT_TRANSLATE_NOOP("Piping", "Circuit breaker 2P"),
+    QT_TRANSLATE_NOOP("Piping", "Circuit breaker 3P"),
+    QT_TRANSLATE_NOOP("Piping", "Circuit breaker 4P"),
+    QT_TRANSLATE_NOOP("Piping", "Residual current device 2P"),
+    QT_TRANSLATE_NOOP("Piping", "Residual current device 4P"),
+    QT_TRANSLATE_NOOP("Piping", "RCBO 1P+N"),
+    QT_TRANSLATE_NOOP("Piping", "Surge protective device T1+T2 3P+N"),
+    QT_TRANSLATE_NOOP("Piping", "Main switch 3P"),
+    QT_TRANSLATE_NOOP("Piping", "Contactor 3P"),
+    QT_TRANSLATE_NOOP("Piping", "Motor protection circuit breaker"),
+    QT_TRANSLATE_NOOP("Piping", "Interface relay"),
+    QT_TRANSLATE_NOOP("Piping", "Power supply 24 V DC"),
+    QT_TRANSLATE_NOOP("Piping", "PLC"),
+    QT_TRANSLATE_NOOP("Piping", "inovaea module"),
+    QT_TRANSLATE_NOOP("Piping", "Terminal 2.5 mm²"),
+    QT_TRANSLATE_NOOP("Piping", "Terminal 2.5 mm² N (blue)"),
+    QT_TRANSLATE_NOOP("Piping", "Terminal 2.5 mm² PE"),
+    QT_TRANSLATE_NOOP("Piping", "End stop"),
+    QT_TRANSLATE_NOOP("Piping", "Device"),
+    QT_TRANSLATE_NOOP("Piping", "Product"),
     QT_TRANSLATE_NOOP("Piping", "Landings"),
     QT_TRANSLATE_NOOP("Piping", "Stair landings"),
     QT_TRANSLATE_NOOP("Piping", "Every 3 m at most, straight on"),
@@ -1762,14 +1800,17 @@ QWidget* MainWindow::buildTaskPane() {
         QTreeWidgetItem* trayRoot = nullptr;  // cable trays under their own heading
         QTreeWidgetItem* accessRoot = nullptr;  // steel access too
         QTreeWidgetItem* ductRoot = nullptr;    // and HVAC ducts
+        QTreeWidgetItem* panelRoot = nullptr;   // and electrical panels
         for (const auto& entry : ctrl3d::core::piping::pipingKinds()) {
             const bool tray = std::string(entry.id).rfind("tray", 0) == 0;
             const bool access = std::string(entry.id).rfind("access", 0) == 0;
             const bool duct = std::string(entry.id).rfind("duct", 0) == 0;
+            const bool panel = std::string(entry.id).rfind("panel", 0) == 0;
+            if (panel && panelRoot == nullptr) panelRoot = heading(tr("Electrical panels"), QStringLiteral("panels"));
             if (duct && ductRoot == nullptr) ductRoot = heading(tr("HVAC ducts"), QStringLiteral("ducts"));
             if (tray && trayRoot == nullptr) trayRoot = heading(tr("Cable trays"), QStringLiteral("trays"));
             if (access && accessRoot == nullptr) accessRoot = heading(tr("Platforms, stairs and ladders"), QStringLiteral("access"));
-            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : duct ? ductRoot : pipingRoot);
+            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : duct ? ductRoot : panel ? panelRoot : pipingRoot);
             item->setText(0, pipingText(entry.name));
             item->setData(0, Qt::UserRole, -1);
             item->setData(0, Qt::UserRole + 3, QString::fromStdString(entry.id));

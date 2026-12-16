@@ -1,5 +1,7 @@
 #include "ctrl3d/core/Piping.h"
 
+#include <cstdint>
+#include <tuple>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -254,7 +256,11 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::DuctFitting, "duct_fitting", "Duct fitting"},
         {PipingKind::DuctDamper, "duct_damper", "Damper"},
         {PipingKind::DuctTerminal, "duct_terminal", "Air outlet"},
-        {PipingKind::DuctHanger, "duct_hanger", "Duct hanger"}};
+        {PipingKind::DuctHanger, "duct_hanger", "Duct hanger"},
+        {PipingKind::PanelEnclosure, "panel_enclosure", "Enclosure"},
+        {PipingKind::DinRail, "panel_rail", "DIN rail"},
+        {PipingKind::WireDuct, "panel_duct", "Wiring duct"},
+        {PipingKind::PanelDevice, "panel_device", "Modular device"}};
     return kinds;
 }
 
@@ -1081,7 +1087,67 @@ bool metric(const FittingStandard& standard) { return std::string(standard.pipe)
 
 }  // namespace
 
+namespace {
+
+struct PanelDeviceType {
+    const char* id;
+    const char* name;
+    double width;   // mm across the rail (a module, TE, is 17.5)
+    double height;  // mm up the plate
+    double depth;   // mm out from the rail
+    bool modular;   // the stepped DIN 43880 shape (its front 45 mm tall), else a box
+    std::uint32_t colour;
+};
+const std::vector<PanelDeviceType>& panelDeviceTypes() {
+    static const std::vector<PanelDeviceType> types = {
+        {"mcb_1p", "Circuit breaker 1P", 17.5, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"mcb_2p", "Circuit breaker 2P", 35.0, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"mcb_3p", "Circuit breaker 3P", 52.5, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"mcb_4p", "Circuit breaker 4P", 70.0, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"rcd_2p", "Residual current device 2P", 35.0, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"rcd_4p", "Residual current device 4P", 70.0, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"rcbo", "RCBO 1P+N", 35.0, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"spd", "Surge protective device T1+T2 3P+N", 70.0, 90.0, 70.0, true, 0xFFF0F0F0},
+        {"switch_3p", "Main switch 3P", 52.5, 90.0, 70.0, true, 0xFFE0E0E0},
+        {"contactor", "Contactor 3P", 45.0, 82.0, 90.0, false, 0xFFDADADA},
+        {"motor_cb", "Motor protection circuit breaker", 45.0, 90.0, 80.0, false, 0xFFDADADA},
+        {"relay", "Interface relay", 16.0, 80.0, 75.0, false, 0xFF8A8A8A},
+        {"psu", "Power supply 24 V DC", 70.0, 90.0, 60.0, true, 0xFFB8B8B8},
+        {"plc", "PLC", 105.0, 100.0, 75.0, true, 0xFF5A5A5A},
+        {"inovaea", "inovaea module", 70.0, 90.0, 60.0, true, 0xFF2F3A44},
+        {"module", "Modular device", 35.0, 90.0, 70.0, true, 0xFFE8E8E8},
+        {"terminal", "Terminal 2.5 mm²", 5.2, 50.0, 42.0, false, 0xFFB0B0B0},
+        {"terminal_n", "Terminal 2.5 mm² N (blue)", 5.2, 50.0, 42.0, false, 0xFF2F6FD6},
+        {"terminal_pe", "Terminal 2.5 mm² PE", 5.2, 50.0, 42.0, false, 0xFF3FA34D},
+        {"end_stop", "End stop", 9.5, 40.0, 35.0, false, 0xFF707070}};
+    return types;
+}
+const PanelDeviceType* findPanelDevice(const std::string& id) {
+    for (const PanelDeviceType& t : panelDeviceTypes()) {
+        if (id == t.id) return &t;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+std::vector<std::string> panelDeviceIds() {
+    std::vector<std::string> ids;
+    for (const PanelDeviceType& t : panelDeviceTypes()) ids.push_back(t.id);
+    return ids;
+}
+double panelDeviceHeight(const std::string& device) {
+    const PanelDeviceType* t = findPanelDevice(device);
+    return t != nullptr ? t->height : 90.0;
+}
+
 std::string pipingOptionName(const std::string& field, const std::string& value) {
+    if (field == "mounting") return value == "floor" ? "Floor-standing (with plinth)" : "Wall-mounting";
+    if (field == "door") return value == "closed" ? "Closed" : "None (the inside shown)";
+    if (field == "rail") return value == "ts35x15" ? "TS 35 x 15" : "TS 35 x 7.5";
+    if (field == "device") {
+        if (const PanelDeviceType* t = findPanelDevice(value)) return t->name;
+    }
     if (field == "standard") {
         if (const PipeStandard* standard = findPipeStandard(value)) return standard->name;
         if (const FittingStandard* standard = findFittingStandard(value)) return standard->name;
@@ -5063,6 +5129,248 @@ std::vector<PipingPort> ductTerminalPorts(const PipingChoice& chosen) {
     return {ductPort({0, 0, 0}, {-1, 0, 0}, ductSizeOf(f))};
 }
 
+
+// ---- Electrical panels: an enclosure with its mounting plate, DIN rails (EN 60715), slotted wiring
+// ducts and modular devices (DIN 43880) snapped on the rails. Each part's X along its rail, Y up, Z out
+// of the mounting plate. ----
+
+std::vector<std::string> panelSizes(const std::string& mounting, const std::string& what) {
+    if (mounting == "floor") {
+        if (what == "width") return {"600", "800", "1000", "1200"};
+        if (what == "height") return {"1800", "2000", "2200"};
+        return {"400", "500", "600"};
+    }
+    if (what == "width") return {"300", "400", "500", "600", "800", "1000"};
+    if (what == "height") return {"300", "400", "500", "600", "700", "800", "1000", "1200"};
+    return {"150", "200", "250", "300"};
+}
+
+std::vector<PipingField> enclosureFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField mounting = choiceField("mounting", "Mounting", {"wall", "floor"});
+    pick(mounting, chosen, "wall");
+    fields.push_back(mounting);
+    for (const auto& [id, label, fallback] : std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"width", "Width", mounting.value == "floor" ? "800" : "600"},
+             {"height", "Height", mounting.value == "floor" ? "2000" : "800"},
+             {"depth", "Depth", mounting.value == "floor" ? "500" : "250"}}) {
+        PipingField f = choiceField(id, label, panelSizes(mounting.value, id));
+        f.unit = "mm";
+        pick(f, chosen, fallback);
+        fields.push_back(f);
+    }
+    PipingField door = choiceField("door", "Door", {"none", "closed"});
+    pick(door, chosen, "none");
+    fields.push_back(door);
+    return fields;
+}
+std::string enclosureName(const PipingChoice& chosen) {
+    const auto f = enclosureFields(chosen);
+    return std::string(valueOf(f, "mounting") == "floor" ? "Floor-standing enclosure " : "Wall-mounting enclosure ") + valueOf(f, "width") + "x" +
+           valueOf(f, "height") + "x" + valueOf(f, "depth") + " IP55 (EN 62208) with mounting plate";
+}
+// Its back's lower left corner at the origin: X its width, Y up, Z out to its door; its mounting plate
+// 3 mm thick, its face 'panelPlateFace' from the back, 25 mm in from its sides.
+constexpr double kPlateFace = 23.0;
+std::optional<Document> makeEnclosure(const PipingChoice& chosen) {
+    const auto f = enclosureFields(chosen);
+    const double w = std::atof(valueOf(f, "width").c_str()), h = std::atof(valueOf(f, "height").c_str()),
+                 d = std::atof(valueOf(f, "depth").c_str()), t = 1.5;
+    Document part(DocumentType::Part, enclosureName(chosen));
+    // The body: its back and four sides, open at the front.
+    extrudeOn(part, frameAlong({0, 0, 0}, {0, 1, 0}, {1, 0, 0}), outline({{0, 0}, {w, 0}, {w, h}, {0, h}}), t);
+    const SketchFrame back = frameAlong({0, 0, t - 0.5}, {0, 1, 0}, {1, 0, 0});
+    Sketch sides;
+    for (const auto& r : std::vector<std::array<double, 4>>{{0, 0, w, t}, {0, h - t, w, h}}) {
+        const Sketch one = outline({{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}});
+        sides.lines.insert(sides.lines.end(), one.lines.begin(), one.lines.end());
+    }
+    extrudeOn(part, back, sides, d - t + 0.5);
+    Sketch walls;
+    for (const auto& r : std::vector<std::array<double, 4>>{{0, t - 0.5, t, h - t + 0.5}, {w - t, t - 0.5, w, h - t + 0.5}}) {
+        const Sketch one = outline({{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}});
+        walls.lines.insert(walls.lines.end(), one.lines.begin(), one.lines.end());
+    }
+    extrudeOn(part, back, walls, d - t + 0.5);
+    // A folded rim round its opening.
+    extrudeOn(part, frameAlong({0, 0, d - 1.0}, {0, 1, 0}, {1, 0, 0}),
+              [&] {
+                  Sketch rim = outline({{0, 0}, {w, 0}, {w, h}, {0, h}});
+                  const Sketch in = outline({{20, 20}, {w - 20, 20}, {w - 20, h - 20}, {20, h - 20}});
+                  rim.lines.insert(rim.lines.end(), in.lines.begin(), in.lines.end());
+                  return rim;
+              }(),
+              1.0);
+    // The mounting plate on its bolts.
+    const Point2 lo{25.0, 25.0}, hi{w - 25.0, h - 25.0};
+    extrudeOn(part, frameAlong({0, 0, kPlateFace - 3.0}, {0, 1, 0}, {1, 0, 0}), outline({lo, {hi.x, lo.y}, hi, {lo.x, hi.y}}), 3.0);
+    extrudeOn(part, frameAlong({0, 0, t - 0.5}, {0, 1, 0}, {1, 0, 0}),
+              discs({{{lo.x + 15.0, lo.y + 15.0}, 5.0}, {{hi.x - 15.0, lo.y + 15.0}, 5.0}, {{lo.x + 15.0, hi.y - 15.0}, 5.0}, {{hi.x - 15.0, hi.y - 15.0}, 5.0}}),
+              kPlateFace - 3.0 - t + 1.0);
+    if (valueOf(f, "mounting") == "floor") {
+        // The plinth, 100 mm.
+        extrudeOn(part, frameAlong({0, -100.0, 20.0}, {0, 1, 0}, {1, 0, 0}), outline({{0, 0}, {w, 0}, {w, 100.5}, {0, 100.5}}), d - 40.0);
+    }
+    if (valueOf(f, "door") == "closed") {
+        extrudeOn(part, frameAlong({0, 0, d - 0.5}, {0, 1, 0}, {1, 0, 0}), outline({{0, 0}, {w, 0}, {w, h}, {0, h}}), 2.5);
+        extrudeOn(part, frameAlong({w - 40.0, h / 2.0 - 60.0, d + 1.5}, {0, 1, 0}, {1, 0, 0}), outline({{0, 0}, {18, 0}, {18, 120}, {0, 120}}), 18.0);
+    }
+    finish(part, "steel", {{"Description", enclosureName(chosen)}, {"Panel", "enclosure"},
+                           {"Plate", number(lo.x) + " " + number(lo.y) + " " + number(hi.x) + " " + number(hi.y) + " " + number(kPlateFace)}});
+    Appearance look;
+    look.material = "steel";
+    look.color = 0xFFD7D9D2;  // RAL 7035
+    part.setAppearance(look);
+    return part;
+}
+
+std::vector<PipingField> dinRailFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField rail = choiceField("rail", "Rail", {"ts35x7.5", "ts35x15"});
+    pick(rail, chosen, "ts35x7.5");
+    fields.push_back(rail);
+    PipingField length = numberField("length", "Length", 20.0, 2000.0, "mm");
+    pick(length, chosen, "500");
+    fields.push_back(length);
+    return fields;
+}
+std::string dinRailName(const PipingChoice& chosen) {
+    const auto f = dinRailFields(chosen);
+    return std::string(valueOf(f, "rail") == "ts35x15" ? "DIN rail TS 35 x 15" : "DIN rail TS 35 x 7.5") + " (EN 60715), slotted, L = " +
+           valueOf(f, "length");
+}
+// Along X from 0, its middle on Y = 0, its back on Z = 0.
+std::optional<Document> makeDinRail(const PipingChoice& chosen) {
+    const auto f = dinRailFields(chosen);
+    const double l = std::atof(valueOf(f, "length").c_str());
+    const double tall = valueOf(f, "rail") == "ts35x15" ? 15.0 : 7.5, t = 1.0;
+    Document part(DocumentType::Part, dinRailName(chosen));
+    // Its section: the hat, the flanges out at its top. Sketch x is Z, y is Y; drawn at X = l, made back to 0.
+    const SketchFrame end = frameAlong({l, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    extrudeOn(part, end,
+              outline({{0, -13.5}, {0, 13.5}, {tall - t, 13.5}, {tall - t, 17.5}, {tall, 17.5}, {tall, 13.5 - t}, {t, 13.5 - t}, {t, -13.5 + t},
+                       {tall, -13.5 + t}, {tall, -17.5}, {tall - t, -17.5}, {tall - t, -13.5}}),
+              l);
+    finish(part, "steel", {{"Description", dinRailName(chosen)}, {"Panel", "rail"}, {"Rail top", number(tall)}});
+    return part;
+}
+
+std::vector<PipingField> wireDuctFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField width = choiceField("width", "Width", {"25", "40", "60", "80", "100"});
+    width.unit = "mm";
+    pick(width, chosen, "60");
+    fields.push_back(width);
+    PipingField height = choiceField("height", "Height", {"40", "60", "80", "100"});
+    height.unit = "mm";
+    pick(height, chosen, "60");
+    fields.push_back(height);
+    PipingField length = numberField("length", "Length", 20.0, 2000.0, "mm");
+    pick(length, chosen, "500");
+    fields.push_back(length);
+    return fields;
+}
+std::string wireDuctName(const PipingChoice& chosen) {
+    const auto f = wireDuctFields(chosen);
+    return "Slotted wiring duct " + valueOf(f, "width") + "x" + valueOf(f, "height") + " with cover, L = " + valueOf(f, "length");
+}
+// Along X from 0, its middle on Y = 0, its back on Z = 0, open (its cover on) out along Z.
+std::optional<Document> makeWireDuct(const PipingChoice& chosen) {
+    const auto f = wireDuctFields(chosen);
+    const double w = std::atof(valueOf(f, "width").c_str()), h = std::atof(valueOf(f, "height").c_str()),
+                 l = std::atof(valueOf(f, "length").c_str()), t = 1.8;
+    Document part(DocumentType::Part, wireDuctName(chosen));
+    const SketchFrame end = frameAlong({l, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    extrudeOn(part, end,
+              outline({{0, -w / 2.0}, {0, w / 2.0}, {h - 2.0, w / 2.0}, {h - 2.0, w / 2.0 - t}, {t, w / 2.0 - t}, {t, -w / 2.0 + t},
+                       {h - 2.0, -w / 2.0 + t}, {h - 2.0, -w / 2.0}}),
+              l);
+    extrudeOn(part, end, outline({{h - 2.5, -w / 2.0 - 0.5}, {h, -w / 2.0 - 0.5}, {h, w / 2.0 + 0.5}, {h - 2.5, w / 2.0 + 0.5}}), l);
+    finish(part, "pvc", {{"Description", wireDuctName(chosen)}, {"Panel", "duct"}});
+    Appearance look;
+    look.material = "pvc";
+    look.color = 0xFF9EA3A8;  // grey RAL 7030
+    part.setAppearance(look);
+    return part;
+}
+
+std::vector<PipingField> panelDeviceFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    std::vector<std::string> ids;
+    for (const PanelDeviceType& t : panelDeviceTypes()) ids.push_back(t.id);
+    PipingField device = choiceField("device", "Device", ids);
+    pick(device, chosen, "mcb_1p");
+    fields.push_back(device);
+    if (device.value == "inovaea") {
+        PipingField product = choiceField("product", "Product", {"inoCORE", "inoNODE", "inoMOTION", "inoLED", "inoSWITCH", "inoNET", "inoCAM"});
+        pick(product, chosen, "inoCORE");
+        fields.push_back(product);
+    }
+    if (device.value == "plc" || device.value == "inovaea" || device.value == "module" || device.value == "psu") {
+        PipingField modules = numberField("modules", "Width in modules (17.5 mm)", 1.0, 24.0, "TE");
+        pick(modules, chosen, number(findPanelDevice(device.value)->width / 17.5));
+        fields.push_back(modules);
+    }
+    return fields;
+}
+double panelDeviceWidth(const std::vector<PipingField>& f) {
+    const PanelDeviceType* t = findPanelDevice(valueOf(f, "device"));
+    const std::string modules = valueOf(f, "modules");
+    if (!modules.empty()) return std::max(1.0, std::atof(modules.c_str())) * 17.5;
+    return t != nullptr ? t->width : 17.5;
+}
+std::string panelDeviceName(const PipingChoice& chosen) {
+    const auto f = panelDeviceFields(chosen);
+    const PanelDeviceType* t = findPanelDevice(valueOf(f, "device"));
+    std::string name = t != nullptr ? t->name : "Modular device";
+    if (valueOf(f, "device") == "inovaea") name = valueOf(f, "product") + " module";
+    const double width = panelDeviceWidth(f);
+    const double te = width / 17.5;
+    if (t != nullptr && (t->modular || !valueOf(f, "modules").empty()) && std::fabs(te - std::round(te)) < 1e-6) {
+        return name + " (" + number(te) + " TE)";
+    }
+    return name + " (" + number(width) + " mm)";
+}
+// On a rail along X from 0 to its width, its middle on Y = 0, its back on Z = 0 (the rail's top).
+std::optional<Document> makePanelDevice(const PipingChoice& chosen) {
+    const auto f = panelDeviceFields(chosen);
+    const PanelDeviceType* t = findPanelDevice(valueOf(f, "device"));
+    if (t == nullptr) return std::nullopt;
+    const double w = panelDeviceWidth(f) - 0.4, h = t->height, d = t->depth;
+    Document part(DocumentType::Part, panelDeviceName(chosen));
+    const SketchFrame side = frameAlong({w + 0.2, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    if (t->modular) {
+        // DIN 43880: the body, the 45 mm front standing out.
+        const double step = d * 0.63;
+        extrudeOn(part, side,
+                  outline({{0, -h / 2.0}, {step, -h / 2.0}, {step, -22.5}, {d, -22.5}, {d, 22.5}, {step, 22.5}, {step, h / 2.0}, {0, h / 2.0}}), w);
+    } else {
+        extrudeOn(part, side, outline({{0, -h / 2.0}, {d, -h / 2.0}, {d, h / 2.0}, {0, h / 2.0}}), w);
+    }
+    // Its handle or its label.
+    const std::string id = t->id;
+    if (id.rfind("mcb", 0) == 0 || id.rfind("rcd", 0) == 0 || id == "rcbo" || id.rfind("switch", 0) == 0) {
+        extrudeOn(part, frameAlong({w + 0.2 - 2.0, 0, d - 0.5}, {0, 1, 0}, {0, 0, 1}), outline({{0, -4}, {9, -4}, {9, 4}, {0, 4}}), w - 4.0 > 2.0 ? w - 4.0 : 2.0);
+    } else if (id == "contactor" || id == "motor_cb") {
+        extrudeOn(part, frameAlong({w + 0.2 - 6.0, 0, d - 0.5}, {0, 1, 0}, {0, 0, 1}), outline({{0, -12}, {5, -12}, {5, 12}, {0, 12}}), w - 12.0);
+    }
+    std::map<std::string, std::string> properties = {{"Description", panelDeviceName(chosen)}, {"Panel", "device"},
+                                                     {"Device", id}, {"Width", number(panelDeviceWidth(f))}};
+    if (id == "inovaea") properties["Product"] = valueOf(f, "product");
+    finish(part, "plastic", properties);
+    Appearance look;
+    look.material = "plastic";
+    look.color = t->colour;
+    part.setAppearance(look);
+    return part;
+}
+
+}  // namespace
+
+double panelDeviceWidth(const PipingChoice& device) { return panelDeviceWidth(panelDeviceFields(device)); }
+
+namespace {
+
 // A hanger: a band round a round duct on a rod, a rectangular one on a strut and two rods.
 std::vector<PipingField> ductHangerFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
@@ -5690,6 +5998,10 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::DuctDamper) return ductDamperFields(chosen);
     if (kind == PipingKind::DuctTerminal) return ductTerminalFields(chosen);
     if (kind == PipingKind::DuctHanger) return ductHangerFields(chosen);
+    if (kind == PipingKind::PanelEnclosure) return enclosureFields(chosen);
+    if (kind == PipingKind::DinRail) return dinRailFields(chosen);
+    if (kind == PipingKind::WireDuct) return wireDuctFields(chosen);
+    if (kind == PipingKind::PanelDevice) return panelDeviceFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -5778,6 +6090,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::DuctDamper: return ductDamperName(chosen);
         case PipingKind::DuctTerminal: return ductTerminalName(chosen);
         case PipingKind::DuctHanger: return ductHangerName(chosen);
+        case PipingKind::PanelEnclosure: return enclosureName(chosen);
+        case PipingKind::DinRail: return dinRailName(chosen);
+        case PipingKind::WireDuct: return wireDuctName(chosen);
+        case PipingKind::PanelDevice: return panelDeviceName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -5964,6 +6280,10 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::DuctDamper) return makeDuctDamper(chosen);
     if (kind == PipingKind::DuctTerminal) return makeDuctTerminal(chosen);
     if (kind == PipingKind::DuctHanger) return makeDuctHanger(chosen);
+    if (kind == PipingKind::PanelEnclosure) return makeEnclosure(chosen);
+    if (kind == PipingKind::DinRail) return makeDinRail(chosen);
+    if (kind == PipingKind::WireDuct) return makeWireDuct(chosen);
+    if (kind == PipingKind::PanelDevice) return makePanelDevice(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -6003,7 +6323,8 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Valve) return valvePorts(chosen);
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation || kind == PipingKind::Instrument ||
         kind == PipingKind::RackMember || kind == PipingKind::TraySupport || kind == PipingKind::AccessPlatform ||
-        kind == PipingKind::AccessStair || kind == PipingKind::AccessLadder || kind == PipingKind::AccessRail || kind == PipingKind::DuctHanger)
+        kind == PipingKind::AccessStair || kind == PipingKind::AccessLadder || kind == PipingKind::AccessRail || kind == PipingKind::DuctHanger ||
+        kind == PipingKind::PanelEnclosure || kind == PipingKind::DinRail || kind == PipingKind::WireDuct || kind == PipingKind::PanelDevice)
         return ports;
     if (kind == PipingKind::Duct) return ductPorts(chosen);
     if (kind == PipingKind::DuctFitting) return ductFittingPorts(chosen);
