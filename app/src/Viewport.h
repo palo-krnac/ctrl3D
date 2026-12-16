@@ -95,6 +95,9 @@ public:
     bool pointPicking() const { return m_pointPicking; }
     // Polylines drawn over the model (a pipe route being laid out), each with its points marked.
     void setRoutePreview(std::vector<std::vector<QVector3D>> runs);
+    // A deformed shape drawn over the model (a route's FE analysis, its movements magnified), with
+    // a caption saying by how much.
+    void setDeformedShape(std::vector<std::vector<QVector3D>> lines, QString caption);
     void setOptions(bool smoothing, bool gridSnap);
     // Which mouse buttons and keys turn, move and zoom the view, and how fast.
     void setNavigation(const Settings& settings);
@@ -474,6 +477,8 @@ private:
     bool m_measuring = false;
     bool m_pointPicking = false;
     std::vector<std::vector<QVector3D>> m_routePreview;
+    std::vector<std::vector<QVector3D>> m_deformed;
+    QString m_deformedCaption;
     int m_routeDragRun = -1, m_routeDragIndex = -1;
     bool m_routeDragMoved = false;
     // The route's point under the cursor, and the straight: run and index (of its first point).
@@ -483,6 +488,7 @@ private:
     QVector3D onViewPlane(const QPointF& pos, const QVector3D& through) const;
     std::optional<QVector3D> modelPointAt(const QPointF& pos);
     void drawRoutePreview(QPainter& painter) const;
+    void drawDeformedShape(QPainter& painter) const;
     std::optional<ctrl3d::geom::MeasureTarget> m_measureFirst;  // waiting for a second pick
     std::optional<ctrl3d::geom::MeasureTarget> m_measureHover;  // under the cursor
     std::optional<ctrl3d::geom::Reading> m_measureCurrent;      // of the pick in progress
