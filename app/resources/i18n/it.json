@@ -2299,5 +2299,12 @@
  "Export to Excel...": "Esporta in Excel...",
  "Export Cable Schedule": "Esporta elenco cavi",
  "Keep Schedule": "Mantieni elenco",
- "%n cable(s) kept, %1 m in all": "Cavi mantenuti: %n, in tutto %1 m"
+ "%n cable(s) kept, %1 m in all": "Cavi mantenuti: %n, in tutto %1 m",
+ "Way up": "Accesso",
+ "On the side": "Sul lato",
+ "Stair width": "Larghezza scala",
+ "Opening from the side's start": "Apertura dall'inizio del lato",
+ "Self-closing gate": "Cancelletto a chiusura automatica",
+ "In front": "Davanti",
+ "At the back": "Dietro"
 }

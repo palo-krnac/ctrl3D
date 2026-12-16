@@ -2299,5 +2299,12 @@
  "Export to Excel...": "Exportar a Excel...",
  "Export Cable Schedule": "Exportar lista de cables",
  "Keep Schedule": "Guardar lista",
- "%n cable(s) kept, %1 m in all": "Cables guardados: %n, en total %1 m"
+ "%n cable(s) kept, %1 m in all": "Cables guardados: %n, en total %1 m",
+ "Way up": "Acceso",
+ "On the side": "En el lado",
+ "Stair width": "Ancho de la escalera",
+ "Opening from the side's start": "Abertura desde el inicio del lado",
+ "Self-closing gate": "Puerta de cierre automático",
+ "In front": "Delante",
+ "At the back": "Detrás"
 }
