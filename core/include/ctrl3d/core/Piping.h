@@ -530,11 +530,13 @@ struct FemRestraint {
     std::array<double, 3> point{};
     std::array<double, 3> weight{}, operating{};              // on the pipe, N
     std::array<double, 3> momentWeight{}, momentOperating{};  // N m (an anchor's, a nozzle's)
-    bool liftsOff = false;
+    std::array<double, 3> friction{};                          // hot, N (in 'operating' too)
+    bool liftsOff = false;  // a shoe the pipe lifts from (then left out of the model)
 };
 struct FemResult {
     std::vector<FemNode> nodes;
     std::vector<FemRestraint> restraints;
+    std::vector<std::array<int, 2>> elements;  // which nodes each element joins
     std::vector<std::string> lines;
     int elementCount = 0;
     double temperature = 20.0, pressure = 0.0;  // °C, bar

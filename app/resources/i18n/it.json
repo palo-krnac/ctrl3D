@@ -2272,5 +2272,9 @@
  "Branch height": "Altezza derivazione",
  "Silencer": "Silenziatore",
  "Outlet airflows:": "Portate delle bocchette:",
- "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "es. 2:300, 3:450 (tratto: m³/h alla sua bocchetta)"
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "es. 2:300, 3:450 (tratto: m³/h alla sua bocchetta)",
+ "Friction at supports": "Attrito sui supporti",
+ "0.1 (PTFE slide plates)": "0,1 (piastre di scorrimento PTFE)",
+ "0.3 (steel on steel)": "0,3 (acciaio su acciaio)",
+ "Deformed shape hot, movements × %1": "Deformata a caldo, spostamenti × %1"
 }

@@ -2272,5 +2272,9 @@
  "Branch height": "Abzweighöhe",
  "Silencer": "Schalldämpfer",
  "Outlet airflows:": "Luftmengen der Auslässe:",
- "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "z. B. 2:300, 3:450 (Strang: m³/h an seinem Auslass)"
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "z. B. 2:300, 3:450 (Strang: m³/h an seinem Auslass)",
+ "Friction at supports": "Reibung an den Lagern",
+ "0.1 (PTFE slide plates)": "0,1 (PTFE-Gleitplatten)",
+ "0.3 (steel on steel)": "0,3 (Stahl auf Stahl)",
+ "Deformed shape hot, movements × %1": "Verformung im Betrieb, Verschiebungen × %1"
 }

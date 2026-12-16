@@ -1129,6 +1129,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     }
     if (field == "shape" || field == "branchShape") return value == "rect" ? "Rectangular (EN 1505)" : "Round (spiral, EN 1506)";
     if (field == "silencer") return value == "none" ? "None" : value + " mm";
+    if (field == "friction") return value == "none" ? "None" : value == "0.1" ? "0.1 (PTFE slide plates)" : "0.3 (steel on steel)";
     if (field == "material" && value == "galvanized") return "Galvanized steel";
     if (field == "fitting") {
         if (value == "bend") return "Bend";

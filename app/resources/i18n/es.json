@@ -2272,5 +2272,9 @@
  "Branch height": "Alto del ramal",
  "Silencer": "Silenciador",
  "Outlet airflows:": "Caudales de los difusores:",
- "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "p. ej. 2:300, 3:450 (tramo: m³/h en su difusor)"
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "p. ej. 2:300, 3:450 (tramo: m³/h en su difusor)",
+ "Friction at supports": "Fricción en los soportes",
+ "0.1 (PTFE slide plates)": "0,1 (placas deslizantes de PTFE)",
+ "0.3 (steel on steel)": "0,3 (acero sobre acero)",
+ "Deformed shape hot, movements × %1": "Deformada en caliente, desplazamientos × %1"
 }

@@ -2272,5 +2272,9 @@
  "Branch height": "Wysokość odgałęzienia",
  "Silencer": "Tłumik",
  "Outlet airflows:": "Strumienie nawiewników:",
- "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "np. 2:300, 3:450 (gałąź: m³/h na jej nawiewniku)"
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "np. 2:300, 3:450 (gałąź: m³/h na jej nawiewniku)",
+ "Friction at supports": "Tarcie na podporach",
+ "0.1 (PTFE slide plates)": "0,1 (płyty ślizgowe PTFE)",
+ "0.3 (steel on steel)": "0,3 (stal na stali)",
+ "Deformed shape hot, movements × %1": "Odkształcenie na gorąco, przemieszczenia × %1"
 }
