@@ -2797,6 +2797,12 @@ struct Server::Impl {
             return tag;
         };
         for (const json& item : e.value("instruments", json::array())) {
+            const std::string location0 = item.value("location", std::string("field"));
+            if (item.contains("equipment")) {
+                // On a piece of equipment, not a line.
+                edits.instruments.push_back({tagOf(item), std::string(), 0, 0.5, location0, false, item["equipment"].get<std::string>()});
+                continue;
+            }
             const auto [route, run] = routeOf(item);
             const std::string location = item.value("location", std::string("field"));
             if (location != "field" && location != "panel" && location != "local" && location != "dcs") {
@@ -2806,7 +2812,7 @@ struct Server::Impl {
         }
         for (const json& item : e.value("control_valves", json::array())) {
             const auto [route, run] = routeOf(item);
-            edits.valves.push_back({tagOf(item), route, run, item.value("at", 0.5), item.value("fail", std::string("FC"))});
+            edits.valves.push_back({tagOf(item), route, run, item.value("at", 0.5), item.value("fail", std::string("FC")), item.value("onoff", false)});
         }
         for (const json& item : e.value("signals", json::array())) {
             const std::string kind = item.value("kind", std::string("electric"));
@@ -2827,9 +2833,10 @@ struct Server::Impl {
         for (const auto& i : edits.instruments) {
             out["instruments"].push_back({{"tag", i.tag}, {"function", core::piping::instrumentFunction(i.tag)}, {"route", i.route},
                                           {"run", i.run + 1}, {"at", i.at}, {"location", i.location}, {"online", i.online}});
+            if (!i.equipment.empty()) out["instruments"].back()["equipment"] = i.equipment;
         }
         for (const auto& v : edits.valves) {
-            out["control_valves"].push_back({{"tag", v.tag}, {"route", v.route}, {"run", v.run + 1}, {"at", v.at}, {"fail", v.fail}});
+            out["control_valves"].push_back({{"tag", v.tag}, {"route", v.route}, {"run", v.run + 1}, {"at", v.at}, {"fail", v.fail}, {"onoff", v.onoff}});
         }
         for (const auto& g : edits.links) out["signals"].push_back({{"from", g.from}, {"to", g.to}, {"kind", g.kind}});
         for (const auto& n : edits.notes) out["notes"].push_back({{"sheet", n.sheet}, {"x", n.x}, {"y", n.y}, {"text", n.text}});
@@ -3997,8 +4004,11 @@ struct Server::Impl {
             "'FV-101', route, run, at, fail FC|FO|FL}], signals: [{from, to (tags), kind electric|pneumatic|data}] (the "
             "control loops), notes: [{sheet, x, y (mm), text}], moves: [{route, dx, dy (mm)}]} replaces them (undoable); "
             "pid_edits reads them. Saved to 'path' (*.ctrl3ddrw); 'open' makes it the open document (to export it with "
-            "export_drawing).",
-            objectSchema({{"names", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+            "export_drawing). 'layout': lines (default: each route on its own, line by line) or plant (the whole plant on one "
+            "sheet as seen from above, the lines joined at the equipment where it stands; an instrument may sit on a piece of "
+            "equipment: {tag, equipment: name}; a control valve with onoff: true is an on/off valve with a piston actuator; "
+            "a route's spec 'service' names what it carries on its connectors and label).",
+            objectSchema({{"layout", {{"type", "string"}}}, {"names", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                           {"path", {{"type", "string"}}},
                           {"title", {{"type", "string"}}},
                           {"edits", {{"type", "object"}}},
@@ -4029,7 +4039,10 @@ struct Server::Impl {
                 const auto kept = document.properties().find(core::piping::kPidProperty);
                 const core::piping::PidEdits edits =
                     kept == document.properties().end() ? core::piping::PidEdits{} : core::piping::pidEditsFromText(kept->second);
-                Document drawing = core::piping::routesPid(routes, args.value("title", std::string("P&ID")), equipment, edits);
+                const std::string layout = args.value("layout", std::string("lines"));
+                if (layout != "lines" && layout != "plant") throw ParamError("'layout' is lines or plant");
+                Document drawing = layout == "plant" ? core::piping::plantPid(routes, args.value("title", std::string("P&ID")), equipment, edits)
+                                                     : core::piping::routesPid(routes, args.value("title", std::string("P&ID")), equipment, edits);
                 std::string error;
                 if (!io::save(drawing, args["path"].get<std::string>(), error)) throw ToolError("The drawing could not be saved: " + error);
                 json found = json::array();

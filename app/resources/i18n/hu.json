@@ -2115,9 +2115,7 @@
  "Right (mm)": "Jobbra (mm)",
  "Up (mm)": "Fel (mm)",
  "Instruments": "Műszerek",
- "ISA-5.1 tags: the first letter what is measured (F flow, P pressure, T temperature, L level...), then what it does (I indicates, T transmits, C controls...). On the line it has a process connection; off it is a controller.": "ISA-5.1 jelölés: az első betű a mért mennyiség (F áramlás, P nyomás, T hőmérséklet, L szint…), utána a funkció (I kijelez, T távadó, C szabályoz…). A vezetéken folyamatcsatlakozása van; mellette szabályozó.",
  "Control Valves": "Szabályozószelepek",
- "A control valve with a diaphragm actuator; FC fails closed, FO open, FL locked.": "Membránhajtású szabályozószelep; FC hibánál zár, FO nyit, FL helyben marad.",
  "Signals": "Jelek",
  "The control loops: a signal line from tag to tag, electric (dashed), pneumatic or data link.": "A szabályozókörök: jelvonal jeltől jelig, elektromos (szaggatott), pneumatikus vagy adatkapcsolat.",
  "Notes": "Megjegyzések",
@@ -2319,5 +2317,14 @@
  "Along Z": "Z mentén",
  "Occasional (MPa)": "Alkalmi (MPa)",
  "Cold %1 kN, moves %2 mm": "Hidegen %1 kN, elmozdulás %2 mm",
- "wind %1 kN": "szél %1 kN"
+ "wind %1 kN": "szél %1 kN",
+ "ISA-5.1 tags: the first letter what is measured (F flow, P pressure, T temperature, L level...), then what it does (I indicates, T transmits, C controls...). On the line it has a process connection; off it is a controller. On a piece of equipment (a tank's level, a vessel's weight) it is drawn at its shell, its route left aside.": "ISA-5.1 jelölés: az első betű a mért mennyiség (F áramlás, P nyomás, T hőmérséklet, L szint…), utána a funkció (I kijelez, T távadó, C szabályoz…). A vezetéken folyamatcsatlakozása van; mellette szabályozó. Berendezésen (tartály szintje, edény tömege) a palástja mellé rajzolódik, az útvonal figyelmen kívül marad.",
+ "A control valve with a diaphragm actuator, or an on/off valve with a piston actuator; FC fails closed, FO open, FL locked.": "Membrános hajtású szabályozószelep vagy dugattyús hajtású nyit/zár szelep; FC hiba esetén zár, FO nyit, FL helyben marad.",
+ "Whole plant, lines joined at the equipment": "Teljes üzem, a vezetékek a berendezéseknél összekötve",
+ "Line by line": "Vezetékenként",
+ "(on the route)": "(az útvonalon)",
+ "On equipment": "Berendezésen",
+ "Actuator": "Hajtás",
+ "Diaphragm (control)": "Membrános (szabályozó)",
+ "Piston (on/off)": "Dugattyús (nyit/zár)"
 }
