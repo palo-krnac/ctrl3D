@@ -34,6 +34,7 @@
 #include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
+#include "ctrl3d/io/Xlsx.h"
 #include "ctrl3d/view/PathTracer.h"
 
 namespace ctrl3d::mcp {
@@ -3256,6 +3257,69 @@ struct Server::Impl {
                                 {"water", std::round(t.water)}, {"vents", t.vents}, {"drains", t.drains}, {"lines", t.lines}};
                 }
                 throw ToolError("No route '" + name + "' in the assembly");
+            });
+        add("route_weld_log",
+            "The weld log of a route in the open assembly ('name'): each butt and fillet weld with its spool, outside and "
+            "thickness, inch-dia, what it joins, material and ISO/TR 15608 group, process (ISO 4063), a WPS number, the "
+            "testing (VT 100 %, RT/UT on the share the class's 'ndt' or the code gives: EN 13480-5 by the PED category, "
+            "ASME B31.3 5 % random) and post-weld heat treatment; the line's category and its inch-dia. 'path' (*.xlsx) "
+            "writes it with columns for the welder, the date and the results.",
+            objectSchema({{"name", {{"type", "string"}}}, {"path", {{"type", "string"}}}}, {"name"}),
+            [this](const json& args) {
+                const std::string name = args["name"].get<std::string>();
+                for (const auto& route : io::routesOf(document)) {
+                    if (route.name != name) continue;
+                    const auto log = core::piping::routeWeldLog(route, core::piping::planRoute(route));
+                    json welds = json::array();
+                    for (const auto& w : log.welds) {
+                        welds.push_back({{"weld", w.number}, {"spool", w.spool}, {"type", w.type}, {"field", w.field}, {"outside", w.outside},
+                                         {"thickness", w.thickness}, {"inch_dia", w.inchDia}, {"joins", w.joins}, {"material", w.material},
+                                         {"group", w.group}, {"process", w.process}, {"wps", w.wps}, {"testing", w.testing},
+                                         {"volumetric", w.volumetric}, {"pwht", w.pwht}});
+                    }
+                    json result = {{"category", log.category}, {"share", log.share}, {"inch_dia", std::round(log.inchDia * 10.0) / 10.0}, {"welds", welds}};
+                    if (args.contains("path")) {
+                        std::string error;
+                        if (!io::writeXlsx(args["path"].get<std::string>(), {io::weldLogSheet(name, log)}, error)) throw ToolError(error);
+                        result["path"] = args["path"];
+                    }
+                    return result;
+                }
+                throw ToolError("No route '" + name + "' in the assembly");
+            });
+        add("route_mto",
+            "The material take-off of the open assembly's pipe routes ('names', all when left out): each item with its "
+            "count, pipe length and cladding area, and its mass from its parts (kg). 'path' (*.xlsx) writes it, with the "
+            "weld log of each route on a sheet of its own.",
+            objectSchema({{"names", {{"type", "array"}, {"items", {{"type", "string"}}}}}, {"path", {{"type", "string"}}}}, {}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                std::vector<core::piping::PipeRoute> routes;
+                for (const auto& route : io::routesOf(document)) {
+                    bool wanted = !args.contains("names");
+                    for (const auto& n : args.value("names", json::array())) wanted = wanted || n.get<std::string>() == route.name;
+                    if (wanted) routes.push_back(route);
+                }
+                if (routes.empty()) throw ToolError("No such pipe routes in the assembly");
+                const auto lines = geom::materialTakeOff(document, assemblyBuilder.build(document), routes);
+                json items = json::array();
+                double total = 0.0;
+                for (const auto& l : lines) {
+                    items.push_back({{"route", l.route}, {"item", l.item}, {"count", l.count}, {"length", l.length}, {"area", l.area},
+                                     {"mass", std::round(l.mass * 10.0) / 10.0}});
+                    total += l.mass;
+                }
+                json result = {{"items", items}, {"mass", std::round(total * 10.0) / 10.0}};
+                if (args.contains("path")) {
+                    std::vector<io::XlsxSheet> sheets = {io::takeOffSheet(lines)};
+                    for (const auto& route : routes) {
+                        sheets.push_back(io::weldLogSheet(route.name, core::piping::routeWeldLog(route, core::piping::planRoute(route))));
+                    }
+                    std::string error;
+                    if (!io::writeXlsx(args["path"].get<std::string>(), sheets, error)) throw ToolError(error);
+                    result["path"] = args["path"];
+                }
+                return result;
             });
         add("piping_part",
             "Discards the current document and starts a piping part made to its standard, built from ordinary "

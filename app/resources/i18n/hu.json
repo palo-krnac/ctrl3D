@@ -2137,5 +2137,11 @@
  "For the equipment's maker to check (WRC 107 / 537)": "A berendezés gyártója ellenőrizze (WRC 107 / 537)",
  "Pressure Test": "Nyomáspróba",
  "Add with a valve (thredolet, nipple, ball valve, plug)": "Szeleppel (thredolet, közcsavar, golyóscsap, dugó)",
- "Ball valve (female threads)": "Golyóscsap (belső menet)"
+ "Ball valve (female threads)": "Golyóscsap (belső menet)",
+ "Export Weld Log and MTO...": "Varratnapló és anyagkimutatás exportálása...",
+ "An Excel workbook: the material take-off with the masses of the parts laid, and the weld log (WPS, testing, heat treatment, columns for the welder, date and results).": "Excel munkafüzet: az anyagkimutatás a lerakott alkatrészek tömegével és a varratnapló (WPS, vizsgálat, hőkezelés, oszlopok a hegesztőnek, a dátumnak és az eredményeknek).",
+ "Export Weld Log and MTO": "Varratnapló és anyagkimutatás exportálása",
+ "Excel workbook (*.xlsx)": "Excel munkafüzet (*.xlsx)",
+ "Volumetric testing of welds": "Varratok térfogati vizsgálata",
+ "By the code (EN 13480-5 / ASME B31.3)": "A szabvány szerint (EN 13480-5 / ASME B31.3)"
 }
