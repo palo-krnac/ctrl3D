@@ -4290,3 +4290,23 @@ TEST_CASE("piping_part makes steel access in one piece with its EN ISO 14122 che
     const json ladder = call(server, "piping_part", {{"kind", "access_ladder"}, {"choice", {{"height", "4000"}, {"cage", "no"}}}});
     CHECK(ladder["checks"][0].get<std::string>().find("safety cage") != std::string::npos);
 }
+
+TEST_CASE("route_fem analyses a laid route") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_route_fem";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const json runs = json::array({{{"points", {{0, 1000, 0}, {8000, 1000, 0}, {8000, 1000, 6000}}}, {"start", "nozzle"}, {"end", "nozzle"}}});
+    call(server, "pipe_route", {{"name", "L1"}, {"runs", runs}, {"folder", folder.string()},
+                                {"spec", {{"size", "DN100"}, {"supports", "shoe"}, {"temperature", "200"}, {"designPressure", "16"}}}});
+    const json fem = call(server, "route_fem", {{"name", "L1"}});
+    INFO(fem.dump());
+    CHECK(fem["ok"].get<bool>());
+    CHECK(fem["elements"].get<int>() > 10);
+    CHECK(fem["restraints"].size() >= 3);
+    CHECK(fem["expansion_ratio"].get<double>() > 0.0);
+    CHECK(fem["nodes"].size() > 10);
+    CHECK(call(server, "route_fem", {{"name", "L1"}, {"nodes", false}}).contains("nodes") == false);
+    std::filesystem::remove_all(folder);
+}

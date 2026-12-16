@@ -2223,5 +2223,18 @@
  "Painted": "Natreté",
  "Both sides": "Obe strany",
  "Automatic above 3 m": "Automaticky nad 3 m",
- "Platforms, stairs and ladders": "Plošiny, schodiská a rebríky"
+ "Platforms, stairs and ladders": "Plošiny, schodiská a rebríky",
+ "Node": "Uzol",
+ "Weight (mm)": "Tiaž (mm)",
+ "Heat (mm)": "Teplo (mm)",
+ "Sustained (MPa)": "Trvalé (MPa)",
+ "Expansion (MPa)": "Dilatácia (MPa)",
+ "SIF": "SIF",
+ "Restraint": "Väzba",
+ "Weight (kN)": "Tiaž (kN)",
+ "Operating (kN)": "Prevádzka (kN)",
+ "Nodes": "Uzly",
+ "Restraints": "Väzby",
+ "FE Analysis": "Výpočet MKP",
+ "Lifts off": "Nadvihne sa"
 }
