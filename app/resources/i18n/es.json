@@ -2306,5 +2306,10 @@
  "Opening from the side's start": "Abertura desde el inicio del lado",
  "Self-closing gate": "Puerta de cierre automático",
  "In front": "Delante",
- "At the back": "Detrás"
+ "At the back": "Detrás",
+ "Landings": "Rellanos",
+ "Stair landings": "Rellanos de la escalera",
+ "Every 3 m at most, straight on": "Cada 3 m como máximo, en línea recta",
+ "Straight on": "En línea recta",
+ "Turning back": "Con retorno (en U)"
 }

@@ -2306,5 +2306,10 @@
  "Opening from the side's start": "Otwór od początku boku",
  "Self-closing gate": "Furtka samozamykająca",
  "In front": "Z przodu",
- "At the back": "Z tyłu"
+ "At the back": "Z tyłu",
+ "Landings": "Spoczniki",
+ "Stair landings": "Spoczniki schodów",
+ "Every 3 m at most, straight on": "Najwyżej co 3 m, prosto",
+ "Straight on": "Prosto",
+ "Turning back": "Zawracające (U)"
 }

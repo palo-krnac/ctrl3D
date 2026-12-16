@@ -1130,6 +1130,9 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "shape" || field == "branchShape") return value == "rect" ? "Rectangular (EN 1505)" : "Round (spiral, EN 1506)";
     if (field == "silencer") return value == "none" ? "None" : value + " mm";
     if (field == "access") return value == "stair" ? "Stair" : value == "ladder" ? "Fixed ladder" : "None";
+    if (field == "landing" || field == "stairLanding") {
+        return value == "auto" ? "Every 3 m at most, straight on" : value == "straight" ? "Straight on" : value == "return" ? "Turning back" : "None";
+    }
     if (field == "accessSide") return value == "front" ? "In front" : value == "back" ? "At the back" : value == "left" ? "Left" : "Right";
     if (field == "gate") return value == "yes" ? "Yes" : "No";
     if (field == "friction") return value == "none" ? "None" : value == "0.1" ? "0.1 (PTFE slide plates)" : "0.3 (steel on steel)";
@@ -5232,6 +5235,9 @@ std::vector<PipingField> platformFields(const PipingChoice& chosen) {
             PipingField w = choiceField("stairWidth", "Stair width", {"600", "700", "800", "900", "1000", "1200"});
             pick(w, chosen, "800");
             fields.push_back(w);
+            PipingField landing = choiceField("stairLanding", "Stair landings", {"auto", "straight", "return"});
+            pick(landing, chosen, "auto");
+            fields.push_back(landing);
         }
         const double along = std::atof(valueOf(fields, side.value == "front" || side.value == "back" ? "length" : "width").c_str());
         const double opening = access.value == "stair" ? std::atof(valueOf(fields, "stairWidth").c_str()) + 100.0 : 700.0;
@@ -5366,7 +5372,7 @@ StairSteps stairSteps(double height, double angle) {
 }
 std::vector<PipingField> stairFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
-    PipingField height = numberField("height", "Height to climb", 300.0, 6000.0, "mm");
+    PipingField height = numberField("height", "Height to climb", 300.0, 12000.0, "mm");
     pick(height, chosen, "3000");
     fields.push_back(height);
     PipingField width = choiceField("width", "Clear width", {"600", "700", "800", "900", "1000", "1200"});
@@ -5375,6 +5381,10 @@ std::vector<PipingField> stairFields(const PipingChoice& chosen) {
     PipingField angle = numberField("angle", "Pitch", 30.0, 45.0, "°");
     pick(angle, chosen, "38");
     fields.push_back(angle);
+    // Landings: a flight climbs 3 m at most (EN ISO 14122-3); straight on, or turning back (dog-leg).
+    PipingField landing = choiceField("landing", "Landings", {"auto", "straight", "return", "none"});
+    pick(landing, chosen, "auto");
+    fields.push_back(landing);
     PipingField stringer = choiceField("stringer", "Stringer UPN", upnSizes());
     pick(stringer, chosen, "180");
     fields.push_back(stringer);
@@ -5384,46 +5394,164 @@ std::vector<PipingField> stairFields(const PipingChoice& chosen) {
     for (const PipingField& f : accessFinish(chosen)) fields.push_back(f);
     return fields;
 }
+
+// A stair's flights and landings: the first from (0, 0, 0) climbing +X, a straight one's going on
+// along X past each landing, a return one's turning back beside the one before (200 apart).
+struct StairFlight {
+    double x0 = 0.0, y0 = 0.0, z0 = 0.0;
+    int dir = 1;
+    int risers = 0;
+};
+struct StairPlan {
+    StairSteps steps;
+    double width = 0.0, gap = 200.0, landingLength = 0.0;
+    bool turns = false;
+    std::vector<StairFlight> flights;
+    struct Landing {
+        double x0, x1, z0, z1, y;
+        int dirBefore;  // the flight arriving: its far end is past that one's top
+    };
+    std::vector<Landing> landings;
+    double topX = 0.0, topZ = 0.0;  // where the last flight arrives (its middle), and which way
+    int topDir = 1;
+};
+StairPlan stairPlan(const std::vector<PipingField>& f) {
+    StairPlan p;
+    const double H = num(valueOf(f, "height"));
+    p.width = num(valueOf(f, "width"));
+    p.steps = stairSteps(H, num(valueOf(f, "angle")));
+    const std::string landing = valueOf(f, "landing");
+    p.turns = landing == "return";
+    int count = landing == "none" ? 1 : static_cast<int>(std::ceil(H / 3000.0 - 1e-9));
+    if (landing == "straight" || landing == "return") count = std::max(2, count);
+    count = std::clamp(count, 1, std::max(1, p.steps.risers / 2));
+    p.landingLength = std::max(900.0, p.width);
+    const double going = p.steps.going, rise = p.steps.rise;
+    double x = 0.0, y = 0.0;
+    int used = 0;
+    for (int i = 0; i < count; ++i) {
+        StairFlight fl;
+        fl.risers = (p.steps.risers - used) / (count - i);
+        fl.dir = p.turns && i % 2 == 1 ? -1 : 1;
+        fl.z0 = p.turns && i % 2 == 1 ? p.width + p.gap : 0.0;
+        fl.x0 = x;
+        fl.y0 = y;
+        used += fl.risers;
+        p.flights.push_back(fl);
+        const double top = x + fl.dir * going * (fl.risers - 1);
+        y += rise * fl.risers;
+        if (i + 1 < count) {
+            StairPlan::Landing l;
+            l.y = y;
+            l.x0 = fl.dir > 0 ? top : top - p.landingLength;
+            l.x1 = fl.dir > 0 ? top + p.landingLength : top;
+            l.z0 = 0.0;
+            l.z1 = p.turns ? 2.0 * p.width + p.gap : p.width;
+            l.dirBefore = fl.dir;
+            p.landings.push_back(l);
+            x = p.turns ? top : top + p.landingLength;
+        } else {
+            p.topX = top;
+            p.topZ = fl.z0 + p.width / 2.0;
+            p.topDir = fl.dir;
+        }
+    }
+    return p;
+}
+
 std::string stairName(const PipingChoice& chosen) {
     const auto f = stairFields(chosen);
-    const StairSteps s = stairSteps(num(valueOf(f, "height")), num(valueOf(f, "angle")));
-    char text[160];
+    const StairPlan p = stairPlan(f);
+    const StairSteps& s = p.steps;
+    char text[200];
     std::snprintf(text, sizeof text, "Stair %s x %s - %d x %.0f / %.0f - %.1f°", valueOf(f, "height").c_str(), valueOf(f, "width").c_str(),
                   s.risers, s.rise, s.going, s.angle);
-    return std::string(text) + " - " + accessFinishName(valueOf(f, "finish"));
+    std::string name = text;
+    if (p.flights.size() > 1) {
+        name += " - " + std::to_string(p.flights.size()) + " flights, " + (p.turns ? "turning back" : "straight");
+    }
+    return name + " - " + accessFinishName(valueOf(f, "finish"));
 }
 std::optional<Document> makeStair(const PipingChoice& chosen) {
     const auto f = stairFields(chosen);
-    const double H = num(valueOf(f, "height")), W = num(valueOf(f, "width"));
-    const StairSteps s = stairSteps(H, num(valueOf(f, "angle")));
+    const StairPlan plan = stairPlan(f);
+    const double W = plan.width;
+    const StairSteps& s = plan.steps;
     const Upn u = *upnOf(valueOf(f, "stringer"));
     const double k = s.rise / s.going, h = s.rise;
-    Document part(DocumentType::Part, stairName(chosen));
-    // The stringers: plates of the channel's height along the nosing line, cut level at the floor and
-    // at the landing.
-    const double above = 40.0, below = u.h - above;  // under the line of the treads' backs
-    const double xe = s.run;
-    const std::vector<Point2> side{{-(h + above) / k, 0.0}, {below / k, 0.0}, {xe, k * xe - below}, {xe, H}, {(H - h - above) / k, H}};
-    for (const double z : {-u.tw, W}) extrudeOn(part, frameAlong({0, 0, z}, {0, 1, 0}, {1, 0, 0}), outline(side), u.tw);
-    // (The treads reach a millimetre into them.)
-    // Grating treads (30 x 3 bars, 30 x 30 nosing) between them: all in one sketch.
-    std::vector<std::vector<Point2>> bars;
-    for (int i = 1; i < s.risers; ++i) {
-        const double x = s.going * (i - 1) - 10.0, y = h * i;  // overlapping the step below by 10
-        bars.push_back(rectangle(x, y - 30.0, x + 30.0, y));     // nosing
-        for (double b = x + 40.0; b + 3.0 < x + s.going + 10.0; b += 34.0) bars.push_back(rectangle(b, y - 30.0, b + 3.0, y));
-        bars.push_back(rectangle(x + s.going + 7.0, y - 30.0, x + s.going + 10.0, y));
-    }
-    extrudeOn(part, frameAlong({0, 0, -1.0}, {0, 1, 0}, {1, 0, 0}), outlines(bars), W + 2.0);
-    // Handrails 1000 above the nosings, on the stringers.
     const std::string rails = valueOf(f, "rails");
-    const double slope = std::sqrt(s.going * s.going + h * h);
-    const Vec3 dir{s.going / slope, h / slope, 0.0};
-    const double along = std::hypot(xe, H - h);
-    // The posts against the stringers' outsides, reaching down over them.
-    const Vec3 start = add({0, h, 0}, dir, 60.0);
-    if (rails == "both" || rails == "left") guardRail(part, add(start, {0, 0, 1}, -u.tw - 24.0), dir, along - 120.0, 1000.0, false, {0, 0, -1}, 100.0);
-    if (rails == "both" || rails == "right") guardRail(part, add(start, {0, 0, 1}, W + u.tw + 24.0), dir, along - 120.0, 1000.0, false, {0, 0, 1}, 100.0);
+    Document part(DocumentType::Part, stairName(chosen));
+    for (const StairFlight& fl : plan.flights) {
+        const double Hf = h * fl.risers, xe = s.going * (fl.risers - 1);
+        const double d = fl.dir;
+        // Sketches in the plane XY along the flight (x out along it): their extrusions go along +Z
+        // for a flight climbing +X, along -Z for one climbing back.
+        const auto plane = [&](double z, double depth) { return frameAlong({fl.x0, fl.y0, d > 0 ? z : z + depth}, {0, 1, 0}, {d, 0, 0}); };
+        // The stringers: plates of the channel's height along the nosing line, cut level where they
+        // stand and at the top.
+        const double above = 40.0, below = u.h - above;
+        const std::vector<Point2> side{{-(h + above) / k, 0.0}, {below / k, 0.0}, {xe, k * xe - below}, {xe, Hf}, {(Hf - h - above) / k, Hf}};
+        for (const double z : {fl.z0 - u.tw, fl.z0 + W}) extrudeOn(part, plane(z, u.tw), outline(side), u.tw);
+        // Grating treads (30 x 3 bars, 30 x 30 nosing) between them: all in one sketch.
+        std::vector<std::vector<Point2>> bars;
+        for (int i = 1; i < fl.risers; ++i) {
+            const double x = s.going * (i - 1) - 10.0, y = h * i;
+            bars.push_back(rectangle(x, y - 30.0, x + 30.0, y));
+            for (double b = x + 40.0; b + 3.0 < x + s.going + 10.0; b += 34.0) bars.push_back(rectangle(b, y - 30.0, b + 3.0, y));
+            bars.push_back(rectangle(x + s.going + 7.0, y - 30.0, x + s.going + 10.0, y));
+        }
+        if (!bars.empty()) extrudeOn(part, plane(fl.z0 - 1.0, W + 2.0), outlines(bars), W + 2.0);
+        // Handrails 1000 above the nosings, on the stringers.
+        const double slope = std::sqrt(s.going * s.going + h * h);
+        const Vec3 dir{d * s.going / slope, h / slope, 0.0};
+        const double along = std::hypot(xe, Hf - h);
+        const Vec3 start = add({fl.x0, fl.y0 + h, 0}, dir, 60.0);
+        // Left and right as one climbs it.
+        const double leftZ = d > 0 ? fl.z0 - u.tw - 24.0 : fl.z0 + W + u.tw + 24.0;
+        const double rightZ = d > 0 ? fl.z0 + W + u.tw + 24.0 : fl.z0 - u.tw - 24.0;
+        if (along > 240.0) {
+            if (rails == "both" || rails == "left") guardRail(part, add(start, {0, 0, 1}, leftZ), dir, along - 120.0, 1000.0, false, {0, 0, leftZ < fl.z0 ? -1.0 : 1.0}, 100.0);
+            if (rails == "both" || rails == "right") guardRail(part, add(start, {0, 0, 1}, rightZ), dir, along - 120.0, 1000.0, false, {0, 0, rightZ < fl.z0 ? -1.0 : 1.0}, 100.0);
+        }
+    }
+    // The landings: a frame of the stringers' channels, grating, a post to the floor at each corner,
+    // guard rails round their open sides.
+    for (const StairPlan::Landing& l : plan.landings) {
+        const double z0 = l.z0 - u.tw, z1 = l.z1 + u.tw, x0 = l.x0, x1 = l.x1;
+        member(part, {x0, l.y, z0}, {1, 0, 0}, x1 - x0, {0, 0, 1}, {0, 1, 0}, upnSection(u));
+        member(part, {x0, l.y, z1}, {1, 0, 0}, x1 - x0, {0, 0, -1}, {0, 1, 0}, upnSection(u));
+        member(part, {x0, l.y, z0 + u.tw}, {0, 0, 1}, z1 - z0 - 2.0 * u.tw, {1, 0, 0}, {0, 1, 0}, upnSection(u));
+        member(part, {x1, l.y, z0 + u.tw}, {0, 0, 1}, z1 - z0 - 2.0 * u.tw, {-1, 0, 0}, {0, 1, 0}, upnSection(u));
+        std::vector<std::vector<Point2>> bars;
+        for (double x = x0 + u.tw + 10.0; x + 3.0 < x1 - u.tw - 1.0; x += 34.0) bars.push_back(rectangle(x, -30.0, x + 3.0, 0.0));
+        extrudeOn(part, frameAlong({0, l.y, z0 + u.tw - 1.0}, {0, 1, 0}, {1, 0, 0}), outlines(bars), z1 - z0 - 2.0 * u.tw + 2.0);
+        for (const double x : {x0 + 50.0, x1 - 50.0}) {
+            for (const double z : {z0 + 50.0, z1 - 50.0}) {
+                SketchFrame frame = frameAt({x, 5.0, z}, {0, 1, 0});
+                frame.x = {1, 0, 0};
+                frame.y = {0, 0, -1};
+                extrudeOn(part, frame, hollowSquare(80.0, 4.0), l.y - u.h);
+                block(part, {x - 80.0, 0.0, z - 80.0}, {160.0, 12.0, 160.0});
+            }
+        }
+        if (rails != "none") {
+            if (plan.turns) {
+                // Round its far end and along its two sides (the flights come and go across its near end).
+                const double far = l.dirBefore > 0 ? x1 - 25.0 : x0 + 25.0, near = l.dirBefore > 0 ? x0 + 25.0 : x1 - 25.0;
+                guardRail(part, {far, l.y, z0 + 25.0}, {0, 0, 1}, z1 - z0 - 50.0, 1100.0, true, {static_cast<double>(l.dirBefore), 0, 0});
+                const double from = std::min(near, far), length = std::fabs(far - near);
+                const std::pair<bool, bool> ends = l.dirBefore > 0 ? std::pair<bool, bool>{true, false} : std::pair<bool, bool>{false, true};
+                if (length > 150.0) {
+                    guardRail(part, {from, l.y, z0 + 25.0}, {1, 0, 0}, length, 1100.0, true, {0, 0, -1}, 30.0, ends);
+                    guardRail(part, {from, l.y, z1 - 25.0}, {1, 0, 0}, length, 1100.0, true, {0, 0, 1}, 30.0, ends);
+                }
+            } else {
+                for (const double z : {z0 + 25.0, z1 - 25.0}) {
+                    guardRail(part, {x0 + 25.0, l.y, z}, {1, 0, 0}, x1 - x0 - 50.0, 1100.0, true, {0, 0, z < (z0 + z1) / 2.0 ? -1.0 : 1.0});
+                }
+            }
+        }
+    }
     finish(part, "steel", {{"Description", stairName(chosen)}, {"EN ISO 14122", joinedChecks(PipingKind::AccessStair, chosen)}});
     return part;
 }
@@ -6053,8 +6181,17 @@ std::vector<std::string> accessChecks(PipingKind kind, const PipingChoice& chose
                       s.going, s.angle, rule);
         lines.push_back(text);
         if (s.angle < 30.0 - 0.05 || s.angle > 45.0 + 0.05) lines.push_back("Pitch outside 30° to 45° (EN ISO 14122-3)");
-        if (s.angle > 38.05) lines.push_back("Steeper than 38°: only for occasional access (EN ISO 14122-3)");
-        if (H > 3000.0) lines.push_back("A flight higher than 3 m needs a landing (EN ISO 14122-3)");
+        if (s.angle > 38.5) lines.push_back("Steeper than 38°: only for occasional access (EN ISO 14122-3)");
+        const StairPlan plan = stairPlan(f);
+        for (const StairFlight& fl : plan.flights) {
+            if (fl.risers * s.rise > 3000.0 + 1e-6) {
+                lines.push_back("A flight higher than 3 m needs a landing (EN ISO 14122-3)");
+                break;
+            }
+        }
+        if (plan.flights.size() > 1) {
+            lines.push_back(std::to_string(plan.flights.size()) + " flights, landings " + number(plan.landingLength) + " mm long (at least 800 and the stair's width)");
+        }
         const std::string rails = valueOf(f, "rails");
         if (rails == "none" && H > 500.0) lines.push_back("No handrail: at least one is needed (EN ISO 14122-3)");
         if (W >= 1200.0 && rails != "both") lines.push_back("1200 mm wide or more: handrails on both sides (EN ISO 14122-3)");
@@ -6082,8 +6219,7 @@ std::vector<std::string> accessChecks(PipingKind kind, const PipingChoice& chose
             lines.push_back(text);
         }
         if (num(valueOf(f, "width")) < 600.0) lines.push_back("Walkway narrower than 600 mm (EN ISO 14122-2)");
-        if (valueOf(f, "access") == "stair" && legs > 6000.0) lines.push_back("A stair this high needs a landing: use ladders with rest platforms or two flights");
-        if (valueOf(f, "access") == "stair" && legs > 3000.0 && legs <= 6000.0) lines.push_back("The stair climbs more than 3 m in one flight: a landing between (EN ISO 14122-3)");
+        if (valueOf(f, "access") == "stair" && legs > 12000.0) lines.push_back("Too high for a stair: ladders with rest platforms");
         if (lines.empty()) lines.push_back("Within EN ISO 14122-2/3");
     } else if (kind == PipingKind::AccessRail) {
         const auto f = railFields(chosen);
@@ -6109,15 +6245,15 @@ std::optional<AccessCompanion> accessCompanion(PipingKind kind, const PipingChoi
     };
     AccessCompanion c;
     if (o.access == "stair") {
-        if (o.height > 6000.0) return std::nullopt;
+        if (o.height > 12000.0) return std::nullopt;
         c.kind = PipingKind::AccessStair;
-        c.choice = completeChoice(PipingKind::AccessStair, {{"height", number(o.height)}, {"width", valueOf(f, "stairWidth")}, {"finish", valueOf(f, "finish")}});
-        const auto sf = stairFields(c.choice);
-        const StairSteps steps = stairSteps(o.height, num(valueOf(sf, "angle")));
-        const double ws = num(valueOf(sf, "width"));
-        const Vec3 x = scaled(o.out, -1.0), z = cross(x, up);
-        const double start = o.at + (o.width - ws) / 2.0 + (dot(z, o.along) > 0.0 ? 0.0 : ws);
-        c.placement = place(add(add(add(o.start, o.along, start), o.out, steps.run), up, -o.height), x, up);
+        c.choice = completeChoice(PipingKind::AccessStair, {{"height", number(o.height)}, {"width", valueOf(f, "stairWidth")}, {"landing", valueOf(f, "stairLanding")},
+                                                                         {"finish", valueOf(f, "finish")}});
+        // Its last flight arrives into the platform (against 'out'), its middle at the opening's.
+        const StairPlan plan = stairPlan(stairFields(c.choice));
+        const Vec3 x = scaled(o.out, -1.0 * plan.topDir), z = cross(x, up);
+        const Vec3 edge = add(o.start, o.along, o.at + o.width / 2.0);
+        c.placement = place(add(add(add(edge, x, -plan.topX), up, -o.height), z, -plan.topZ), x, up);
     } else {
         c.kind = PipingKind::AccessLadder;
         c.choice = completeChoice(PipingKind::AccessLadder, {{"height", number(o.height)}, {"finish", valueOf(f, "finish")}});

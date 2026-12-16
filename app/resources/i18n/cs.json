@@ -2306,5 +2306,10 @@
  "Opening from the side's start": "Otvor od začátku strany",
  "Self-closing gate": "Samozavírací branka",
  "In front": "Vpředu",
- "At the back": "Vzadu"
+ "At the back": "Vzadu",
+ "Landings": "Mezipodesty",
+ "Stair landings": "Mezipodesty schodiště",
+ "Every 3 m at most, straight on": "Nejvýše po 3 m, rovně dál",
+ "Straight on": "Rovně dál",
+ "Turning back": "Se zvratem (lomené)"
 }
