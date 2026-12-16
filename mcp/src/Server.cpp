@@ -2780,6 +2780,22 @@ struct Server::Impl {
         return out;
     }
 
+    static json supportLoadsJson(const core::piping::PipeRoute& route, const core::piping::RoutePlan& plan) {
+        json out = json::array();
+        for (const auto& l : core::piping::routeSupportLoads(route, plan)) {
+            json item = {{"mark", l.mark}, {"what", l.what}, {"run", l.run + 1}, {"point", l.point}, {"load", std::round(l.load)},
+                         {"movement", std::round(l.movement * 10.0) / 10.0}, {"text", l.text}};
+            if (!l.mount.empty()) item["mount"] = l.mount;
+            if (l.spring.ok) {
+                item["spring"] = {{"type", l.spring.type}, {"size", l.spring.size}, {"series", l.spring.series},
+                                  {"rate", l.spring.rate}, {"hot", std::round(l.spring.hot)}, {"cold", std::round(l.spring.cold)},
+                                  {"variability", std::round(l.spring.variability * 1000.0) / 10.0}, {"travel", l.spring.travel},
+                                  {"count", l.count}, {"rod", l.rod}};
+            }
+            out.push_back(std::move(item));
+        }
+        return out;
+    }
     static json routePlanJson(const core::piping::RoutePlan& plan) {
         json pieces = json::array();
         for (const auto& piece : plan.pieces) {
@@ -3530,7 +3546,10 @@ struct Server::Impl {
             "routes' too), straights not falling by the class's 'slope', high points without a vent and low points "
             "without a drain, and with a 'designPressure' in its class the wall each pipe size needs (EN 13480-3 or "
             "ASME B31.3) and the flanges' rating. Returns 'clashes' (the route's component and what it hits), "
-            "'warnings' and 'walls' (size, wall, required mm, stress MPa, suggested wall, ok, text).",
+            "'warnings', 'walls' (size, wall, required mm, stress MPa, suggested wall, ok, text) and 'supports': each "
+            "support's and held end's hot load (N) and vertical movement warming up (mm, up +), and the spring it has "
+            "(variable: size, series, rate, cold and hot load, variability; constant: size, travel), as the spring "
+            "hanger schedule lists them.",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("A route is checked in an assembly");
                 const std::string name = args["name"].get<std::string>();
@@ -3562,11 +3581,13 @@ struct Server::Impl {
                                        {"a", mine}, {"b", other}});
                 }
                 json walls = json::array();
-                for (const auto& w : core::piping::routeWallChecks(route, core::piping::planRoute(route))) {
+                const core::piping::RoutePlan plan = core::piping::planRoute(route);
+                for (const auto& w : core::piping::routeWallChecks(route, plan)) {
                     walls.push_back({{"size", w.size}, {"wall", w.wallName}, {"required", w.required}, {"stress", w.stress},
                                      {"suggested", w.suggested}, {"ok", w.ok}, {"text", w.text}});
                 }
-                return json{{"clashes", clashes}, {"warnings", core::piping::routeWarnings(route)}, {"walls", walls}};
+                return json{{"clashes", clashes}, {"warnings", core::piping::routeWarnings(route)}, {"walls", walls},
+                            {"supports", supportLoadsJson(route, plan)}};
             });
         add("export_pcf",
             "Writes a pipe route as a Piping Component File (PCF) to 'path': for Isogen and other isometric tools, "
