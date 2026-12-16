@@ -33,6 +33,21 @@ std::vector<piping::PipeRoute> routesOf(const core::Document& assembly) {
     return routes;
 }
 
+std::vector<piping::CableEntry> cablesOf(const core::Document& assembly) {
+    const auto it = assembly.properties().find(kCablesProperty);
+    return it == assembly.properties().end() ? std::vector<piping::CableEntry>{} : piping::cablesFromText(it->second);
+}
+
+std::map<std::string, std::array<double, 3>> componentPlaces(const core::Document& assembly) {
+    std::map<std::string, std::array<double, 3>> places;
+    for (const core::Component& c : assembly.components()) places[c.name] = {c.placement.m[3], c.placement.m[7], c.placement.m[11]};
+    return places;
+}
+
+piping::CableRouting routeAssemblyCables(const core::Document& assembly, double reserve) {
+    return piping::routeCables(routesOf(assembly), cablesOf(assembly), componentPlaces(assembly), reserve);
+}
+
 void withoutRoute(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                   std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties) {
     const std::string mark = name + ": ";
