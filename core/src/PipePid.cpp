@@ -1462,10 +1462,10 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
             u.style = pidStyleOf(edits, u.e.name, u.e.kind);
             u.dishTop = headDepth(u.style.top, u.w, u.h);
             u.dishBottom = headDepth(u.style.bottom, u.w, u.h);
-            if (u.style.agitators > 1) u.w = std::max(u.w, 56.0), u.dishTop = headDepth(u.style.top, u.w, u.h), u.dishBottom = headDepth(u.style.bottom, u.w, u.h);
+            if (u.style.agitators > 1) u.w = std::max(u.w, u.style.agitators >= 3 ? 68.0 : 56.0), u.dishTop = headDepth(u.style.top, u.w, u.h), u.dishBottom = headDepth(u.style.bottom, u.w, u.h);
             if (u.style.agitators == 1) u.motors = {0.5};
             if (u.style.agitators == 2) u.motors = {0.25, 0.5};
-            if (u.style.agitators >= 3) u.motors = {0.18, 0.5, 0.82};
+            if (u.style.agitators >= 3) u.motors = {0.15, 0.5, 0.85};
         } else {
             u.w = 34.0;
             u.h = 22.0;
@@ -1631,6 +1631,10 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
         u.marginLeft = std::max(16.0, sideFlagRoom(static_cast<int>(i), 3));
         u.marginRight = std::max(16.0, sideFlagRoom(static_cast<int>(i), 1));
         if (std::any_of(units.begin(), units.end(), [&](const PlantUnit& p) { return p.host == static_cast<int>(i); })) u.marginRight += 14.0;
+        // Room over it for its inlets' valves, one above the other.
+        int inlets = 0;
+        for (const PlantEdge& e : edges) inlets += e.b.unit == static_cast<int>(i) && e.b.side == 0 ? 1 : 0;
+        u.marginTop = 30.0 + 12.0 * std::max(0, inlets - 1);
     }
     // The columns, left to right in the flow's order; in each, its units in a grid near as tall as wide.
     std::vector<int> ranks;
@@ -2083,7 +2087,18 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
         if (on == nullptr) return false;
         const double lo = own != nullptr && own->header ? own->tailFrom : 0.0;
         const double hi = own != nullptr ? own->length : branch->length * 0.5;
-        const double wanted = lo + std::clamp(fraction, 0.0, 1.0) * (hi - lo);
+        double wanted = lo + std::clamp(fraction, 0.0, 1.0) * (hi - lo);
+        // Near the end of a line into a unit's top beside others (a mixer's inlets): the valves one
+        // above the other, a step per inlet, in a row like a manifold's.
+        if (own != nullptr && own->b.unit >= 0 && own->b.side == 0 && fraction >= 0.6) {
+            int rank = 0, count = 0;
+            for (const PlantEdge& e : edges) {
+                if (e.b.unit != own->b.unit || e.b.side != 0) continue;
+                ++count;
+                if (e.b.along < own->b.along - 1e-9) ++rank;
+            }
+            if (count > 1) wanted = std::max(lo + 2.0, own->length - 14.0 - 9.0 * rank);
+        }
         std::tie(at, along) = pointOn(on->path, wanted);
         if (room <= 0.0) return true;
         for (int k = 0; k < 13; ++k) {
