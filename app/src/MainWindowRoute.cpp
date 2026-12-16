@@ -377,6 +377,36 @@ void MainWindow::pipeRoute() {
         const piping::FemResult fem = piping::routeFem(route, piping::planRoute(route));
         femSummary->clear();
         for (const std::string& line : fem.lines) femSummary->addItem(QString::fromStdString(line));
+        // The deformed shape hot (weight and heat), magnified so its largest movement shows as 5 %
+        // of the route's size.
+        {
+            double extent = 0.0, most = 0.0;
+            std::array<double, 3> low{1e300, 1e300, 1e300}, high{-1e300, -1e300, -1e300};
+            for (const auto& n : fem.nodes) {
+                for (int a = 0; a < 3; ++a) {
+                    low[a] = std::min(low[a], n.point[a]);
+                    high[a] = std::max(high[a], n.point[a]);
+                }
+                most = std::max(most, std::hypot(n.weight[0] + n.thermal[0], n.weight[1] + n.thermal[1], n.weight[2] + n.thermal[2]));
+            }
+            if (!fem.nodes.empty()) extent = std::hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+            std::vector<std::vector<QVector3D>> lines;
+            double factor = 0.0;
+            if (most > 1e-6 && extent > 0.0) {
+                factor = std::max(1.0, std::round(0.05 * extent / most));
+                for (const auto& e : fem.elements) {
+                    std::vector<QVector3D> line;
+                    for (const int i : e) {
+                        const auto& n = fem.nodes[static_cast<std::size_t>(i)];
+                        line.emplace_back(static_cast<float>(n.point[0] + factor * (n.weight[0] + n.thermal[0])),
+                                          static_cast<float>(n.point[1] + factor * (n.weight[1] + n.thermal[1])),
+                                          static_cast<float>(n.point[2] + factor * (n.weight[2] + n.thermal[2])));
+                    }
+                    lines.push_back(std::move(line));
+                }
+            }
+            m_viewport->setDeformedShape(std::move(lines), factor > 0.0 ? tr("Deformed shape hot, movements × %1").arg(factor, 0, 'f', 0) : QString());
+        }
         const QColor bad(0xc0, 0x39, 0x2b);
         femNodes->setRowCount(static_cast<int>(fem.nodes.size()));
         for (std::size_t i = 0; i < fem.nodes.size(); ++i) {
@@ -417,7 +447,8 @@ void MainWindow::pipeRoute() {
         }
     };
     connect(lists, &QTabWidget::currentChanged, &dialog, [&](int index) {
-        if (index == femTab && femStale) fillFem();
+        if (index == femTab) fillFem();
+        else m_viewport->setDeformedShape({}, QString());
     });
     std::function<void()> update;
     update = [&] {
@@ -1133,6 +1164,7 @@ void MainWindow::pipeRoute() {
         answer = dialog.exec();
     }
     m_viewport->setRoutePreview({});
+    m_viewport->setDeformedShape({}, QString());
     if (answer != QDialog::Accepted) {
         return;
     }

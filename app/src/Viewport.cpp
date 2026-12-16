@@ -1617,6 +1617,30 @@ std::optional<QVector3D> Viewport::modelPointAt(const QPointF& pos) {
     return QVector3D(r[0] * vx + r[3] * vy + r[6] * vz, r[1] * vx + r[4] * vy + r[7] * vz, r[2] * vx + r[5] * vy + r[8] * vz);
 }
 
+void Viewport::setDeformedShape(std::vector<std::vector<QVector3D>> lines, QString caption) {
+    m_deformed = std::move(lines);
+    m_deformedCaption = std::move(caption);
+    update();
+}
+
+void Viewport::drawDeformedShape(QPainter& painter) const {
+    if (m_deformed.empty()) {
+        return;
+    }
+    const QColor colour(0x1F, 0x6F, 0xD1);
+    painter.setPen(QPen(colour, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    for (const auto& line : m_deformed) {
+        QPolygonF projected;
+        for (const QVector3D& p : line) projected << project(p);
+        painter.drawPolyline(projected);
+    }
+    if (!m_deformedCaption.isEmpty()) {
+        painter.setPen(colour);
+        painter.drawText(QPointF(12.0, height() - 14.0), m_deformedCaption);
+    }
+}
+
 void Viewport::drawRoutePreview(QPainter& painter) const {
     if (m_routePreview.empty()) {
         return;
@@ -2669,6 +2693,7 @@ void Viewport::paintGL() {
     drawPreview(painter);
     drawMeasurements(painter);
     drawRoutePreview(painter);
+    drawDeformedShape(painter);
     if (m_pointPicking && m_measureHover) {
         drawMeasureTarget(painter, *m_measureHover);
     }
