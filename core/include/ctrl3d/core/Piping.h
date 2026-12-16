@@ -40,6 +40,9 @@ enum class PipingKind {
     RackMember,       // a pipe rack's member: an HEA, HEB, IPE or angle cut to length, or a base plate
     Equipment,        // a pump (EN 733), vessel, tank, heat exchanger or compressor with flanged nozzles
     Spring,           // a variable spring hanger or support, or a constant hanger, with its clamp and rod
+    Tray,             // a cable tray's straight (EN 61537): perforated, solid, ladder or wire mesh
+    TrayFitting,      // a cable tray's bend (flat, up, down), tee or connector
+    TraySupport,      // a cable tray's ceiling trapeze, wall bracket, floor stand or riser fixing
 };
 
 struct PipingKindEntry {
@@ -417,6 +420,25 @@ struct PressureTest {
     std::vector<std::string> lines;   // what to do, one each
 };
 PressureTest routePressureTest(const PipeRoute& route, const RoutePlan& plan);
+
+// --- Cable tray routes ------------------------------------------------------------------------------
+
+// A route whose class's "system" is "tray": a cable tray along its points (the line its cables lie
+// on, the tray's bottom), straights in 3 m lengths with connectors, flat and riser bends at its
+// corners, tees where a run branches off, and supports at the class's spacing (ceiling trapezes,
+// wall brackets, floor stands; wall fixings up a riser). Its class's "cables" ("10x14.5, 4x22":
+// how many of what outside diameter) fill it: their area against the tray's (the class's limit),
+// their weight and the tray's per metre and per support.
+bool isTrayRoute(const PipeRoute& route);
+struct TrayCheck {
+    double area = 0.0, cables = 0.0, fill = 0.0, limit = 0.0;  // mm², mm², %, %
+    double trayMass = 0.0, cableMass = 0.0;                    // kg/m
+    double spacing = 0.0, perSupport = 0.0;                    // mm, N
+    int count = 0;                                             // cables
+    std::vector<std::string> lines;                            // what it says
+    bool ok = true;
+};
+TrayCheck routeTrayCheck(const PipeRoute& route);
 
 // --- A basic stress check (EN 13480-3 section 12.3, ASME B31.3 302.3.5, by the class's "designCode") --
 

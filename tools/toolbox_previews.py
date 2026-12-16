@@ -87,6 +87,9 @@ PIPING = {
     "rack_member": {"profile": "hea", "size": "160", "length": "300"},
     "equipment": {"type": "pump", "size": "50-160"},
     "spring": {"type": "variable", "mount": "riser", "size": "7"},
+    "tray": {"type": "perforated", "width": "200", "height": "60", "length": "600"},
+    "tray_fitting": {"fitting": "flat", "width": "200", "height": "60"},
+    "tray_support": {"support": "ceiling", "width": "200", "height": "60", "rod": "300"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

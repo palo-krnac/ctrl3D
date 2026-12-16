@@ -1996,3 +1996,65 @@ TEST_CASE("several routes found together go round each other, the biggest first"
         }
     }
 }
+
+TEST_CASE("a cable tray route: bends, risers, a tee, supports and the fill") {
+    PipeRoute route;
+    route.spec = {{"system", "tray"}, {"width", "300"}, {"height", "60"}, {"supports", "ceiling"},
+                  {"cables", "12x14.5, 6x22, 2x38"}};
+    PipeRun main;
+    main.points = {{0, 3000, 0}, {6000, 3000, 0}, {6000, 3000, 4000}, {6000, 5000, 4000}, {6000, 5000, 8000}};
+    PipeRun branch;
+    branch.points = {{3000, 3000, 0}, {3000, 3000, -2500}};
+    branch.size = "150";
+    route.runs = {main, branch};
+    CHECK(isTrayRoute(route));
+    const RoutePlan plan = planRoute(route);
+    CHECK(plan.problems.empty());
+    std::map<std::string, int> fittings;
+    int trays = 0, supports = 0;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind == PipingKind::Tray) ++trays;
+        if (p.kind == PipingKind::TraySupport) ++supports;
+        if (p.kind == PipingKind::TrayFitting) ++fittings[p.choice.at("fitting")];
+    }
+    CHECK(fittings["flat"] == 1);
+    CHECK(fittings["up"] == 1);
+    CHECK(fittings["down"] == 1);
+    CHECK(fittings["tee"] == 1);
+    CHECK(fittings["connector"] > 0);
+    CHECK(trays > 4);
+    CHECK(supports > 6);
+
+    // Every bend's ends meet a straight's end: the pieces join up.
+    std::vector<std::array<double, 3>> ends;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind != PipingKind::Tray) continue;
+        for (const PipingPort& port : pipingPorts(p.kind, p.choice)) ends.push_back(p.placement.apply(port.point));
+    }
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind != PipingKind::TrayFitting || p.choice.at("fitting") == "connector") continue;
+        for (const PipingPort& port : pipingPorts(p.kind, p.choice)) {
+            const auto at = p.placement.apply(port.point);
+            double nearest = 1e9;
+            for (const auto& e : ends) {
+                nearest = std::min(nearest, std::hypot(at[0] - e[0], at[1] - e[1], at[2] - e[2]));
+            }
+            CHECK(nearest < 1.0);
+        }
+    }
+
+    // 12 x 14.5 + 6 x 22 + 2 x 38 mm over 300 x (60 - 5) is 40 % full.
+    const TrayCheck check = routeTrayCheck(route);
+    CHECK(check.count == 20);
+    CHECK(check.fill == Catch::Approx(40.0).margin(1.0));
+    CHECK(check.ok);
+    CHECK(!routeWarnings(route).empty());
+    // Pipe checks leave a tray alone.
+    CHECK(routeHighLows(route).empty());
+    CHECK(routePressureTest(route, plan).test == 0.0);
+
+    route.spec["fillLimit"] = "30";
+    CHECK_FALSE(routeTrayCheck(route).ok);
+    CHECK(pipingDesignation(PipingKind::Tray, {{"type", "ladder"}, {"width", "400"}, {"height", "110"}, {"length", "3000"}})
+              .find("400x110") != std::string::npos);
+}

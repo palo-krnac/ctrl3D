@@ -480,6 +480,7 @@ SpringSelection selectSpring(double hot, double movement, double variability, co
 }
 
 std::vector<SupportLoad> routeSupportLoads(const PipeRoute& route, const RoutePlan& plan) {
+    if (isTrayRoute(route)) return {};
     std::vector<SupportLoad> out;
     const auto spec = specOf(route);
     const auto get = [&](const char* k) {
@@ -549,6 +550,7 @@ std::vector<SupportLoad> routeSupportLoads(const PipeRoute& route, const RoutePl
 // the pipe (or a spring support under it on a beam, or two on a riser's clamp), a constant hanger
 // where no variable one keeps within the variability.
 void laySprings(const PipeRoute& route, RoutePlan& plan) {
+    if (isTrayRoute(route)) return;
     const auto spec = specOf(route);
     const auto get = [&](const char* k) {
         const auto it = spec.find(k);
@@ -622,6 +624,7 @@ void laySprings(const PipeRoute& route, RoutePlan& plan) {
 // --- Loads on the equipment's nozzles -----------------------------------------------------------
 
 std::vector<EndLoad> routeEndLoads(const PipeRoute& route, const RoutePlan& plan) {
+    if (isTrayRoute(route)) return {};
     std::vector<EndLoad> out;
     const auto spec = specOf(route);
     const auto get = [&](const char* k) {
@@ -752,6 +755,7 @@ NozzleCheck checkPumpNozzle(const Vec3& force, const Vec3& moment, const std::st
 // --- The pressure test -----------------------------------------------------------------------------
 
 PressureTest routePressureTest(const PipeRoute& route, const RoutePlan& plan) {
+    if (isTrayRoute(route)) return {};
     PressureTest out;
     const auto spec = specOf(route);
     const auto get = [&](const char* k) {
@@ -859,6 +863,7 @@ std::string mpa(double v) { return fixed(v, 0) + " MPa"; }
 }  // namespace
 
 std::vector<StressCheck> routeStressChecks(const PipeRoute& route, const RoutePlan& plan) {
+    if (isTrayRoute(route)) return {};
     std::vector<StressCheck> out;
     const auto spec = specOf(route);
     const auto get = [&](const char* k) {

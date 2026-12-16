@@ -168,6 +168,9 @@
     <file alias="rect_tube.png">toolbox/rect_tube.png</file>
     <file alias="round_tube.png">toolbox/round_tube.png</file>
     <file alias="piping_pipe.png">toolbox/piping_pipe.png</file>
+    <file alias="piping_tray.png">toolbox/piping_tray.png</file>
+    <file alias="piping_tray_fitting.png">toolbox/piping_tray_fitting.png</file>
+    <file alias="piping_tray_support.png">toolbox/piping_tray_support.png</file>
     <file alias="piping_stub_end.png">toolbox/piping_stub_end.png</file>
     <file alias="piping_flange.png">toolbox/piping_flange.png</file>
     <file alias="piping_gasket.png">toolbox/piping_gasket.png</file>
