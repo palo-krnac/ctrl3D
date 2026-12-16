@@ -283,6 +283,31 @@ void MainWindow::pipeRoute() {
     auto* testList = new QListWidget(&dialog);
     testList->setWordWrap(true);
     lists->addTab(testList, tr("Pressure Test"));
+    // The finite element analysis: worked out when its tab is open (a route's edits stay quick).
+    auto* femPage = new QWidget(&dialog);
+    auto* femLayout = new QVBoxLayout(femPage);
+    femLayout->setContentsMargins(0, 0, 0, 0);
+    auto* femSummary = new QListWidget(femPage);
+    femSummary->setWordWrap(true);
+    femSummary->setMaximumHeight(110);
+    femLayout->addWidget(femSummary);
+    auto* femTabs = new QTabWidget(femPage);
+    auto* femNodes = new QTableWidget(0, 9, femPage);
+    femNodes->setHorizontalHeaderLabels({tr("Node"), tr("X"), tr("Y"), tr("Z"), tr("Weight (mm)"), tr("Heat (mm)"),
+                                         tr("Sustained (MPa)"), tr("Expansion (MPa)"), tr("SIF")});
+    auto* femHolds = new QTableWidget(0, 6, femPage);
+    femHolds->setHorizontalHeaderLabels({tr("Mark"), tr("Restraint"), tr("Weight (kN)"), tr("Operating (kN)"), tr("Moment (kN m)"), tr("Note")});
+    for (QTableWidget* table : {femNodes, femHolds}) {
+        table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setStretchLastSection(true);
+        table->verticalHeader()->hide();
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    }
+    femTabs->addTab(femNodes, tr("Nodes"));
+    femTabs->addTab(femHolds, tr("Restraints"));
+    femLayout->addWidget(femTabs, 1);
+    const int femTab = lists->addTab(femPage, tr("FE Analysis"));
+    bool femStale = true;
     const bool anyNozzle = !ctrl3d::io::assemblyNozzles(m_document).empty();
     lists->setMinimumHeight(200);
     layout->addWidget(lists, 2);
@@ -346,8 +371,58 @@ void MainWindow::pipeRoute() {
         return route;
     };
 
+    const auto fillFem = [&] {
+        femStale = false;
+        const piping::PipeRoute route = current();
+        const piping::FemResult fem = piping::routeFem(route, piping::planRoute(route));
+        femSummary->clear();
+        for (const std::string& line : fem.lines) femSummary->addItem(QString::fromStdString(line));
+        const QColor bad(0xc0, 0x39, 0x2b);
+        femNodes->setRowCount(static_cast<int>(fem.nodes.size()));
+        for (std::size_t i = 0; i < fem.nodes.size(); ++i) {
+            const auto& n = fem.nodes[i];
+            const bool over = n.sustained > n.sustainedAllowed || (n.expansionAllowed > 0.0 && n.expansion > n.expansionAllowed);
+            const auto set = [&](int c, const QString& text) {
+                auto* item = new QTableWidgetItem(text);
+                if (c > 0) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                if (over) item->setForeground(bad);
+                femNodes->setItem(static_cast<int>(i), c, item);
+            };
+            set(0, QString::fromStdString(n.label));
+            for (int a = 0; a < 3; ++a) set(1 + a, QString::number(n.point[a], 'f', 0));
+            set(4, QString::number(std::hypot(n.weight[0], n.weight[1], n.weight[2]), 'f', 2));
+            set(5, QString::number(std::hypot(n.thermal[0], n.thermal[1], n.thermal[2]), 'f', 2));
+            set(6, QStringLiteral("%1 / %2").arg(n.sustained, 0, 'f', 0).arg(n.sustainedAllowed, 0, 'f', 0));
+            set(7, QStringLiteral("%1 / %2").arg(n.expansion, 0, 'f', 0).arg(n.expansionAllowed, 0, 'f', 0));
+            set(8, QString::number(n.sif, 'f', 2));
+        }
+        femHolds->setRowCount(static_cast<int>(fem.restraints.size()));
+        for (std::size_t i = 0; i < fem.restraints.size(); ++i) {
+            const auto& r = fem.restraints[i];
+            const auto set = [&](int c, const QString& text) {
+                auto* item = new QTableWidgetItem(text);
+                if (c >= 2 && c <= 4) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                if (r.liftsOff) item->setForeground(bad);
+                femHolds->setItem(static_cast<int>(i), c, item);
+            };
+            const auto kn = [](const std::array<double, 3>& f) {
+                return QStringLiteral("%1, %2, %3").arg(f[0] / 1000.0, 0, 'f', 2).arg(f[1] / 1000.0, 0, 'f', 2).arg(f[2] / 1000.0, 0, 'f', 2);
+            };
+            set(0, QString::fromStdString(r.mark));
+            set(1, QString::fromStdString(r.what));
+            set(2, kn(r.weight));
+            set(3, kn(r.operating));
+            set(4, std::hypot(r.momentOperating[0], r.momentOperating[1], r.momentOperating[2]) > 0.0 ? kn(r.momentOperating) : QString());
+            set(5, r.liftsOff ? tr("Lifts off") : QString());
+        }
+    };
+    connect(lists, &QTabWidget::currentChanged, &dialog, [&](int index) {
+        if (index == femTab && femStale) fillFem();
+    });
     std::function<void()> update;
     update = [&] {
+        femStale = true;
+        if (lists->currentIndex() == femTab) QTimer::singleShot(0, &dialog, [&] { fillFem(); });
         const piping::PipeRoute route = current();
         std::vector<std::vector<QVector3D>> preview;
         for (const piping::PipeRun& run : route.runs) {

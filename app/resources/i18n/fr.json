@@ -2223,5 +2223,18 @@
  "Painted": "Peint",
  "Both sides": "Des deux côtés",
  "Automatic above 3 m": "Automatique au-delà de 3 m",
- "Platforms, stairs and ladders": "Plateformes, escaliers et échelles"
+ "Platforms, stairs and ladders": "Plateformes, escaliers et échelles",
+ "Node": "Nœud",
+ "Weight (mm)": "Poids (mm)",
+ "Heat (mm)": "Chaleur (mm)",
+ "Sustained (MPa)": "Permanent (MPa)",
+ "Expansion (MPa)": "Dilatation (MPa)",
+ "SIF": "SIF",
+ "Restraint": "Liaison",
+ "Weight (kN)": "Poids (kN)",
+ "Operating (kN)": "Service (kN)",
+ "Nodes": "Nœuds",
+ "Restraints": "Liaisons",
+ "FE Analysis": "Calcul EF",
+ "Lifts off": "Se soulève"
 }

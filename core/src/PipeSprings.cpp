@@ -2,6 +2,7 @@
 // spring or constant hanger each moving support needs (MSS SP-58 / EN 13480-3 practice).
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -992,6 +993,635 @@ std::vector<StressCheck> routeStressChecks(const PipeRoute& route, const RoutePl
                      " of " + mpa(s.allowed) + (s.ok ? "" : " - too much: a longer side leg, a U-loop or an expansion joint");
             out.push_back(s);
         }
+    }
+    return out;
+}
+
+
+// --- The finite element analysis ---------------------------------------------------------------
+
+namespace {
+
+Vec3 scaledBy(const Vec3& a, double k) { return {a[0] * k, a[1] * k, a[2] * k}; }
+
+// A beam element between two nodes.
+struct FemElement {
+    std::size_t a = 0, b = 0;
+    int run = 0;
+    double outside = 0.0, wall = 0.0, en = 0.0;  // its pipe; en its wall less tolerance and corrosion
+    double flex = 1.0, sif = 1.0;                // an elbow's flexibility and stress factors
+    double perMm = 0.0;                          // N/mm
+    bool bend = false;
+};
+// A restraint at a node: which ways it holds.
+struct FemHold {
+    std::size_t node = 0;
+    std::string mark, what;
+    std::vector<Vec3> ways;  // translations held (unit vectors)
+    bool rotations = false;  // an anchor's
+    bool oneWay = false;     // a shoe only pushes up
+    bool spring = false;
+    double rate = 0.0;       // a spring's, N/mm (0: constant)
+};
+
+// A symmetric matrix kept as its lower triangle's rows from each row's first non-zero (a skyline):
+// the nodes numbered along the runs keep the rows short.
+struct Skyline {
+    std::vector<std::size_t> first;
+    std::vector<std::vector<double>> rows;
+    explicit Skyline(std::vector<std::size_t> f) : first(std::move(f)), rows(first.size()) {
+        for (std::size_t i = 0; i < first.size(); ++i) rows[i].assign(i - first[i] + 1, 0.0);
+    }
+    double& at(std::size_t i, std::size_t j) { return rows[i][j - first[i]]; }  // j <= i, j >= first[i]
+    void add(std::size_t i, std::size_t j, double v) {
+        if (j > i) std::swap(i, j);
+        at(i, j) += v;
+    }
+};
+
+// Solves K x = f for a symmetric positive definite K, in place (Cholesky in the skyline).
+bool solveSkyline(Skyline& k, std::vector<double>& f) {
+    const std::size_t n = f.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = k.first[i]; j <= i; ++j) {
+            double sum = k.at(i, j);
+            const std::size_t from = std::max(k.first[i], k.first[j]);
+            const double* ri = k.rows[i].data() - k.first[i];
+            const double* rj = k.rows[j].data() - k.first[j];
+            for (std::size_t p = from; p < j; ++p) sum -= ri[p] * rj[p];
+            if (i == j) {
+                if (!(sum > 0.0)) return false;
+                k.at(i, i) = std::sqrt(sum);
+            } else {
+                k.at(i, j) = sum / k.at(j, j);
+            }
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        double sum = f[i];
+        for (std::size_t p = k.first[i]; p < i; ++p) sum -= k.at(i, p) * f[p];
+        f[i] = sum / k.at(i, i);
+    }
+    for (std::size_t ii = n; ii-- > 0;) {
+        f[ii] /= k.at(ii, ii);
+        for (std::size_t p = k.first[ii]; p < ii; ++p) f[p] -= k.at(ii, p) * f[ii];
+    }
+    return true;
+}
+
+// An element's local axes (rows): x along it, y and z across.
+std::array<Vec3, 3> axesOf(const Vec3& a, const Vec3& b) {
+    const Vec3 x = unit(sub(b, a));
+    const Vec3 up{0, 1, 0};
+    Vec3 y = std::abs(dot(x, up)) < 0.99 ? unit(cross(up, x)) : unit(cross({1, 0, 0}, x));
+    const Vec3 z = cross(x, y);
+    return {x, y, z};
+}
+
+// The 12 x 12 stiffness of a straight pipe beam in its local axes (N, mm, rad).
+std::array<double, 144> localStiffness(double e, double length, double area, double inertia, double flex) {
+    std::array<double, 144> k{};
+    const double g = e / 2.6, l = length, ii = inertia / flex, j = 2.0 * inertia;
+    const auto put = [&](int r, int c, double v) {
+        k[r * 12 + c] += v;
+        if (r != c) k[c * 12 + r] += v;
+    };
+    put(0, 0, e * area / l);
+    put(6, 6, e * area / l);
+    put(0, 6, -e * area / l);
+    put(3, 3, g * j / l);
+    put(9, 9, g * j / l);
+    put(3, 9, -g * j / l);
+    const double a = 12.0 * e * ii / (l * l * l), b = 6.0 * e * ii / (l * l), c = 4.0 * e * ii / l, d = 2.0 * e * ii / l;
+    // Bending in the local x-y plane (v, rz).
+    put(1, 1, a); put(7, 7, a); put(1, 7, -a);
+    put(1, 5, b); put(1, 11, b); put(5, 7, -b); put(7, 11, -b);
+    put(5, 5, c); put(11, 11, c); put(5, 11, d);
+    // In the x-z plane (w, ry).
+    put(2, 2, a); put(8, 8, a); put(2, 8, -a);
+    put(2, 4, -b); put(2, 10, -b); put(4, 8, b); put(8, 10, b);
+    put(4, 4, c); put(10, 10, c); put(4, 10, d);
+    return k;
+}
+
+// The loads at an element's ends (local) that stand for a uniform load q (local, N/mm).
+std::array<double, 12> uniformEnds(const Vec3& q, double l) {
+    std::array<double, 12> f{};
+    f[0] = q[0] * l / 2.0;
+    f[6] = q[0] * l / 2.0;
+    f[1] = q[1] * l / 2.0;
+    f[7] = q[1] * l / 2.0;
+    f[5] = q[1] * l * l / 12.0;
+    f[11] = -q[1] * l * l / 12.0;
+    f[2] = q[2] * l / 2.0;
+    f[8] = q[2] * l / 2.0;
+    f[4] = -q[2] * l * l / 12.0;
+    f[10] = q[2] * l * l / 12.0;
+    return f;
+}
+
+std::array<double, 12> toLocal(const std::array<Vec3, 3>& ax, const std::array<double, 12>& g) {
+    std::array<double, 12> l{};
+    for (int blk = 0; blk < 4; ++blk) {
+        for (int r = 0; r < 3; ++r) l[blk * 3 + r] = dot(ax[r], {g[blk * 3], g[blk * 3 + 1], g[blk * 3 + 2]});
+    }
+    return l;
+}
+std::array<double, 12> toGlobal(const std::array<Vec3, 3>& ax, const std::array<double, 12>& l) {
+    std::array<double, 12> g{};
+    for (int blk = 0; blk < 4; ++blk) {
+        for (int c = 0; c < 3; ++c) {
+            for (int r = 0; r < 3; ++r) g[blk * 3 + c] += ax[r][c] * l[blk * 3 + r];
+        }
+    }
+    return g;
+}
+
+}  // namespace
+
+FemResult routeFem(const PipeRoute& route, const RoutePlan& plan) {
+    FemResult out;
+    if (isTrayRoute(route) || route.runs.empty()) return out;
+    const auto spec = specOf(route);
+    const auto get = [&](const char* k) {
+        const auto it = spec.find(k);
+        return it == spec.end() ? std::string() : it->second;
+    };
+    const std::string system = get("system");
+    if (!system.empty() && system != "butt-weld") {
+        out.lines.push_back("The analysis is for steel butt-welded lines; plastics and copper go by their makers' rules");
+        return out;
+    }
+    const bool asme = get("designCode") == "asme-b31.3";
+    const std::string code = asme ? "asme-b31.3" : "en13480";
+    const std::string material = get("standard") == "en10253-4" || get("standard") == "mss-sp43" ? "stainless" : "steel";
+    const bool hot = !get("temperature").empty() && get("temperature") != "none";
+    const double temperature = hot ? std::atof(get("temperature").c_str()) : 20.0;
+    const double fh = pipeAllowableStress(material, code, temperature), fc = pipeAllowableStress(material, code, 20.0);
+    const double pressure = get("designPressure").empty() || get("designPressure") == "none" ? 0.0 : std::atof(get("designPressure").c_str()) / 10.0;
+    const double corrosion = get("corrosion").empty() ? 0.0 : std::atof(get("corrosion").c_str());
+    const double e = material == "stainless" ? 195000.0 : 203000.0;  // MPa, cold (the code's basis for the expansion range)
+    const double alpha = alphaOf(spec), dT = temperature - 20.0;
+    const double bendRadius = get("bends") == "bent5d" ? 5.0 : get("bends") == "bent3d" ? 3.0 : 1.5;
+    out.temperature = temperature;
+    out.pressure = pressure * 10.0;
+
+    std::vector<RunModel> runs = modelOf(route, plan, spec, dT);
+    // The marks of the supports (H1...) and the springs' rates.
+    std::map<std::size_t, SupportLoad> loads;
+    for (const SupportLoad& l : routeSupportLoads(route, plan)) {
+        if (l.piece != static_cast<std::size_t>(-1)) loads[l.piece] = l;
+    }
+
+    std::vector<Vec3> nodes;
+    std::vector<int> nodeRun;
+    std::vector<double> nodeSif;
+    const auto nodeAt = [&](const Vec3& p, int run) {
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            if (norm(sub(nodes[i], p)) < 0.5) return i;
+        }
+        nodes.push_back(p);
+        nodeRun.push_back(run);
+        nodeSif.push_back(1.0);
+        return nodes.size() - 1;
+    };
+    std::vector<FemElement> elements;
+    std::vector<FemHold> holds;
+    std::vector<std::pair<std::size_t, double>> pointLoads;  // node, N down
+
+    // The branches' starts on their parents' lines: a node there, the tee's factor on it.
+    // Elements a metre long at most (longer on a long route, to keep the model small and quick).
+    double totalLength = 0.0;
+    for (const RunModel& m : runs) totalLength += m.line.length();
+    const double step = std::max(1000.0, totalLength / 2000.0);
+    std::vector<std::vector<Vec3>> stations(runs.size());
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        if (runs[r].parent >= 0 && !runs[r].line.points.empty()) stations[static_cast<std::size_t>(runs[r].parent)].push_back(runs[r].line.points.front());
+    }
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        const RunModel& m = runs[r];
+        const auto& p = m.line.points;
+        if (!(m.outside > 0.0) || !(m.wall > 0.0) || p.size() < 2) continue;
+        const double en = std::max(0.1, m.wall * 0.875 - corrosion);
+        const double rm = (m.outside - en) / 2.0;
+        FemElement base;
+        base.run = static_cast<int>(r);
+        base.outside = m.outside;
+        base.wall = m.wall;
+        base.en = en;
+        base.perMm = m.perMm;
+        // The corners' bends: their tangent lengths.
+        std::vector<double> tangent(p.size(), 0.0);
+        std::vector<double> radius(p.size(), 0.0);
+        for (std::size_t i = 1; i + 1 < p.size(); ++i) {
+            const Vec3 d1 = unit(sub(p[i], p[i - 1])), d2 = unit(sub(p[i + 1], p[i]));
+            const double angle = std::acos(std::clamp(dot(d1, d2), -1.0, 1.0));
+            if (angle < 0.02) continue;
+            double r0 = bendRadius * m.outside, t = r0 * std::tan(angle / 2.0);
+            const double room = 0.45 * std::min(norm(sub(p[i], p[i - 1])), norm(sub(p[i + 1], p[i])));
+            if (t > room) {
+                t = room;
+                r0 = t / std::tan(angle / 2.0);
+            }
+            tangent[i] = t;
+            radius[i] = r0;
+        }
+        // The supports on this run, where they are along it.
+        std::vector<std::pair<double, std::size_t>> carried;
+        for (const Carrier& c : m.carriers) {
+            if (c.kind == "support" && c.piece != static_cast<std::size_t>(-1)) carried.push_back({c.s, c.piece});
+        }
+        std::vector<std::size_t> along;  // the run's nodes in order (for its ends)
+        for (std::size_t i = 0; i + 1 < p.size(); ++i) {
+            const Vec3 d = unit(sub(p[i + 1], p[i]));
+            const double from = m.line.at[i] + tangent[i], to = m.line.at[i + 1] - tangent[i + 1];
+            std::vector<double> s{from, to};
+            for (const auto& [at, piece] : carried) {
+                if (at > from + 1.0 && at < to - 1.0) s.push_back(at);
+            }
+            for (const Vec3& q : stations[r]) {
+                double off = 0.0;
+                const double at = m.line.project(q, &off);
+                if (off < 1.0 && at > from + 1.0 && at < to - 1.0) s.push_back(at);
+            }
+            std::sort(s.begin(), s.end());
+            std::vector<double> fine;
+            for (std::size_t k = 0; k < s.size(); ++k) {
+                if (!fine.empty() && s[k] - fine.back() < 1.0) continue;
+                if (!fine.empty()) {
+                    const int parts = static_cast<int>(std::ceil((s[k] - fine.back()) / step));
+                    const double a = fine.back();
+                    for (int q = 1; q < parts; ++q) fine.push_back(a + (s[k] - a) * q / parts);
+                }
+                fine.push_back(s[k]);
+            }
+            for (std::size_t k = 0; k < fine.size(); ++k) {
+                const std::size_t n = nodeAt(add(p[i], d, fine[k] - m.line.at[i]), static_cast<int>(r));
+                if (!along.empty() && along.back() != n) {
+                    FemElement el = base;
+                    el.a = along.back();
+                    el.b = n;
+                    elements.push_back(el);
+                }
+                if (along.empty() || along.back() != n) along.push_back(n);
+            }
+            // The bend at the next corner, in four pieces.
+            if (tangent[i + 1] > 0.0) {
+                const Vec3 c = p[i + 1], d1 = d, d2 = unit(sub(p[i + 2], p[i + 1]));
+                const double angle = std::acos(std::clamp(dot(d1, d2), -1.0, 1.0)), r0 = radius[i + 1];
+                const Vec3 start = add(c, d1, -tangent[i + 1]);
+                const Vec3 inward = unit(sub(d2, scaledBy(d1, dot(d1, d2))));
+                const Vec3 centre = add(start, inward, r0);
+                const double h = en * r0 / (rm * rm);
+                FemElement el = base;
+                el.bend = true;
+                el.flex = std::max(1.0, 1.65 / h);
+                el.sif = std::max(1.0, 0.9 / std::pow(h, 2.0 / 3.0));
+                for (int q = 1; q <= 4; ++q) {
+                    const double phi = angle * q / 4.0;
+                    const Vec3 at = add(add(centre, inward, -r0 * std::cos(phi)), d1, r0 * std::sin(phi));
+                    const std::size_t n = nodeAt(at, static_cast<int>(r));
+                    el.a = along.back();
+                    el.b = n;
+                    elements.push_back(el);
+                    along.push_back(n);
+                }
+            }
+        }
+        // The tee's factor where a branch leaves (EN 13480-3 / B31.3 welded tee: h = 4.4 en / rm).
+        const double teeSif = std::max(1.0, 0.9 / std::pow(4.4 * en / rm, 2.0 / 3.0));
+        for (const Vec3& q : stations[r]) {
+            const std::size_t n = nodeAt(q, static_cast<int>(r));
+            nodeSif[n] = std::max(nodeSif[n], teeSif);
+        }
+        if (m.parent >= 0) {
+            const std::size_t n = nodeAt(p.front(), static_cast<int>(r));
+            nodeSif[n] = std::max(nodeSif[n], teeSif);
+        }
+        // The heavy pieces on it.
+        for (const auto& [s, w] : m.points) {
+            const Vec3 at = m.line.pointAt(s);
+            std::size_t best = along.front();
+            for (const std::size_t n : along) {
+                if (norm(sub(nodes[n], at)) < norm(sub(nodes[best], at))) best = n;
+            }
+            pointLoads.push_back({best, w});
+        }
+        // Its supports.
+        const auto nearest = [&](const Vec3& at) {
+            std::size_t best = along.front();
+            for (const std::size_t n : along) {
+                if (norm(sub(nodes[n], at)) < norm(sub(nodes[best], at))) best = n;
+            }
+            return best;
+        };
+        for (const auto& [s, pieceIndex] : carried) {
+            const RoutePiece& piece = plan.pieces[pieceIndex];
+            FemHold hold;
+            hold.node = nearest(m.line.pointAt(s));
+            const auto mark = loads.find(pieceIndex);
+            hold.mark = mark != loads.end() ? mark->second.mark : "support";
+            const Vec3 up{0, 1, 0};
+            // The line's direction there.
+            const Vec3 axis = unit(sub(m.line.pointAt(std::min(m.line.length(), s + 1.0)), m.line.pointAt(std::max(0.0, s - 1.0))));
+            const bool riser = std::abs(dot(axis, up)) > 0.7;
+            const Vec3 side = riser ? Vec3{1, 0, 0} : unit(cross(up, axis));
+            const Vec3 other = riser ? Vec3{0, 0, 1} : up;
+            if (piece.kind == PipingKind::Spring) {
+                hold.what = mark != loads.end() ? mark->second.what : "spring";
+                hold.spring = true;
+                hold.rate = mark != loads.end() ? mark->second.spring.rate * std::max(1, mark->second.count) : 0.0;
+                hold.ways = {up};
+            } else {
+                const auto t = piece.choice.find("type");
+                const std::string type = t == piece.choice.end() ? "clamp" : t->second;
+                hold.what = type;
+                if (type == "anchor") {
+                    hold.ways = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+                    hold.rotations = true;
+                } else if (type == "guide") {
+                    hold.ways = riser ? std::vector<Vec3>{side, other} : std::vector<Vec3>{side, up};
+                } else if (type == "ubolt") {
+                    hold.ways = riser ? std::vector<Vec3>{side, other} : std::vector<Vec3>{side, up};
+                } else {
+                    // A shoe rests on its beam, a clamp hangs on its rod: up and down only (a riser's
+                    // clamp carries the line's weight on its lugs).
+                    hold.ways = {up};
+                    hold.oneWay = type == "shoe";
+                }
+            }
+            holds.push_back(hold);
+        }
+        // Its held ends: a nozzle's or a flange's, anchors.
+        const PipeRun& run = route.runs[r];
+        const std::string label = route.runs.size() > 1 ? " " + std::to_string(r + 1) : std::string();
+        for (const bool first : {true, false}) {
+            const std::string end = first ? run.start : run.finish;
+            if (end != "nozzle" && end != "flange") continue;
+            if (first && m.parent >= 0) continue;
+            FemHold hold;
+            hold.node = first ? along.front() : along.back();
+            hold.mark = (first ? "start" : "end") + label;
+            hold.what = end == "nozzle" ? "nozzle" : "flanged end";
+            hold.ways = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+            hold.rotations = true;
+            holds.push_back(hold);
+        }
+    }
+    const std::size_t count = nodes.size(), n = 6 * count;
+    out.elementCount = static_cast<int>(elements.size());
+    if (elements.empty()) {
+        out.lines.push_back("Nothing to analyse: the route has no pipe");
+        return out;
+    }
+    if (count > 5000) {
+        out.lines.push_back("Too big a model (" + std::to_string(count) + " nodes): analyse it in parts");
+        return out;
+    }
+
+    // Assembly: K for weight (springs as rigid supports, the cold design) and for heat (springs by
+    // their rates).
+    // Each row's first column: the lowest node it is joined to.
+    std::vector<std::size_t> firstNode(count);
+    for (std::size_t i = 0; i < count; ++i) firstNode[i] = i;
+    for (const FemElement& el : elements) {
+        const std::size_t lo = std::min(el.a, el.b);
+        firstNode[el.a] = std::min(firstNode[el.a], lo);
+        firstNode[el.b] = std::min(firstNode[el.b], lo);
+    }
+    std::vector<std::size_t> firstDof(n);
+    for (std::size_t i = 0; i < n; ++i) firstDof[i] = 6 * firstNode[i / 6];
+    Skyline kw(firstDof);
+    std::vector<double> fw(n, 0.0), ft(n, 0.0);
+    std::vector<std::array<Vec3, 3>> axes(elements.size());
+    std::vector<std::array<double, 144>> locals(elements.size());
+    std::vector<std::array<double, 12>> fixedW(elements.size()), fixedT(elements.size());
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        const FemElement& el = elements[i];
+        const double l = norm(sub(nodes[el.b], nodes[el.a]));
+        const double di = el.outside - 2.0 * el.wall;
+        const double area = kPi / 4.0 * (el.outside * el.outside - di * di);
+        const double inertia = kPi / 64.0 * (std::pow(el.outside, 4) - std::pow(di, 4));
+        axes[i] = axesOf(nodes[el.a], nodes[el.b]);
+        locals[i] = localStiffness(e, l, area, inertia, el.flex);
+        // The weight along it, and its free growth with heat held back.
+        fixedW[i] = uniformEnds({dot(axes[i][0], {0, -el.perMm, 0}), dot(axes[i][1], {0, -el.perMm, 0}), dot(axes[i][2], {0, -el.perMm, 0})}, l);
+        fixedT[i] = {};
+        const double push = e * area * alpha * dT;
+        fixedT[i][0] = -push;
+        fixedT[i][6] = push;
+        // Into the global matrix.
+        std::array<double, 144> g{};
+        for (int r = 0; r < 12; ++r) {
+            for (int c = 0; c < 12; ++c) {
+                double sum = 0.0;
+                const int br = r / 3, bc = c / 3, ir = r % 3, ic = c % 3;
+                // T^T k T: T is block-diagonal with the axes as rows.
+                for (int a = 0; a < 3; ++a) {
+                    for (int b = 0; b < 3; ++b) sum += axes[i][a][ir] * locals[i][(br * 3 + a) * 12 + bc * 3 + b] * axes[i][b][ic];
+                }
+                g[r * 12 + c] = sum;
+            }
+        }
+        const std::size_t dof[2] = {6 * el.a, 6 * el.b};
+        for (int r = 0; r < 12; ++r) {
+            for (int c = 0; c < 12; ++c) {
+                const std::size_t row = dof[r / 6] + r % 6, col = dof[c / 6] + c % 6;
+                if (col <= row) kw.at(row, col) += g[r * 12 + c];
+            }
+        }
+        const auto gw = toGlobal(axes[i], fixedW[i]), gt = toGlobal(axes[i], fixedT[i]);
+        for (int r = 0; r < 12; ++r) {
+            fw[dof[r / 6] + r % 6] += gw[r];
+            ft[dof[r / 6] + r % 6] += gt[r];
+        }
+    }
+    for (const auto& [node, w] : pointLoads) fw[6 * node + 1] -= w;
+    Skyline kt = kw;
+    const double stiff = 1e12;
+    const auto holdIn = [&](Skyline& k, const FemHold& h, bool heat) {
+        const double rate = h.spring ? (heat ? h.rate : stiff) : stiff;
+        for (const Vec3& w : h.ways) {
+            for (int a = 0; a < 3; ++a) {
+                for (int b = 0; b <= a; ++b) k.at(6 * h.node + a, 6 * h.node + b) += rate * w[a] * w[b];
+            }
+        }
+        if (h.rotations) {
+            for (int a = 3; a < 6; ++a) k.at(6 * h.node + a, 6 * h.node + a) += stiff * 1000.0;
+        }
+    };
+    for (const FemHold& h : holds) {
+        holdIn(kw, h, false);
+        holdIn(kt, h, true);
+    }
+    // A soft hold everywhere, so that a line free to move somewhere still solves (and shows it).
+    for (std::size_t i = 0; i < n; ++i) {
+        kw.at(i, i) += i % 6 < 3 ? 1e-3 : 1e2;
+        kt.at(i, i) += i % 6 < 3 ? 1e-3 : 1e2;
+    }
+    std::vector<double> uw = fw, ut = ft;
+    if (!solveSkyline(kw, uw) || (hot && !solveSkyline(kt, ut))) {
+        out.lines.push_back("The model could not be solved");
+        return out;
+    }
+    if (!hot) std::fill(ut.begin(), ut.end(), 0.0);
+
+    // Each element's end forces, the stresses at its ends.
+    const double moveLimit = 1e4;
+    double worstW = 0.0, worstT = 0.0;
+    std::size_t worstWNode = 0, worstTNode = 0;
+    out.nodes.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        FemNode& node = out.nodes[i];
+        node.run = nodeRun[i];
+        node.point = nodes[i];
+        node.label = "N" + std::to_string(i + 1);
+        for (int a = 0; a < 3; ++a) {
+            node.weight[a] = uw[6 * i + a];
+            node.thermal[a] = ut[6 * i + a];
+        }
+        node.sif = nodeSif[i];
+        if (norm(node.weight) > worstW) {
+            worstW = norm(node.weight);
+            worstWNode = i;
+        }
+        if (norm(node.thermal) > worstT) {
+            worstT = norm(node.thermal);
+            worstTNode = i;
+        }
+    }
+    for (const FemHold& h : holds) {
+        out.nodes[h.node].label = h.mark;
+    }
+    if (worstW > moveLimit || worstT > moveLimit) {
+        out.ok = false;
+        out.lines.push_back("The line is not held: it can move freely at " + out.nodes[worstW > moveLimit ? worstWNode : worstTNode].label +
+                            " - add an anchor, guides or supports");
+        return out;
+    }
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        const FemElement& el = elements[i];
+        std::array<double, 12> gw{}, gt{};
+        for (int r = 0; r < 12; ++r) {
+            const std::size_t d = 6 * (r < 6 ? el.a : el.b) + r % 6;
+            gw[r] = uw[d];
+            gt[r] = ut[d];
+        }
+        const auto lw = toLocal(axes[i], gw), lt = toLocal(axes[i], gt);
+        std::array<double, 12> sw{}, st{};
+        for (int r = 0; r < 12; ++r) {
+            for (int c = 0; c < 12; ++c) {
+                sw[r] += locals[i][r * 12 + c] * lw[c];
+                st[r] += locals[i][r * 12 + c] * lt[c];
+            }
+            sw[r] -= fixedW[i][r];
+            st[r] -= fixedT[i][r];
+        }
+        const double di = el.outside - 2.0 * el.en;
+        const double z = kPi * (std::pow(el.outside, 4) - std::pow(di, 4)) / (32.0 * el.outside);
+        const double pressureStress = pressure * el.outside / (4.0 * el.en);
+        for (const int end : {0, 1}) {
+            const std::size_t node = end == 0 ? el.a : el.b;
+            const int o = end * 6 + 3;
+            const double mw = std::sqrt(sw[o] * sw[o] + sw[o + 1] * sw[o + 1] + sw[o + 2] * sw[o + 2]);
+            const double mt = std::sqrt(st[o] * st[o] + st[o + 1] * st[o + 1] + st[o + 2] * st[o + 2]);
+            const double sif = std::max(el.sif, nodeSif[node]);
+            const double sustained = pressureStress + (asme ? sif : std::max(1.0, 0.75 * sif)) * mw / z;
+            const double expansion = sif * mt / z;
+            FemNode& out1 = out.nodes[node];
+            out1.sif = std::max(out1.sif, sif);
+            out1.sustained = std::max(out1.sustained, sustained);
+            out1.expansion = std::max(out1.expansion, expansion);
+        }
+    }
+    for (FemNode& node : out.nodes) {
+        node.sustainedAllowed = fh;
+        // EN 13480-3 (12.3.4) / B31.3 (302.3.5): 1.25 fc + 0.25 fh, plus what the sustained stress
+        // leaves of fh.
+        node.expansionAllowed = 1.25 * fc + 0.25 * fh + std::max(0.0, fh - node.sustained);
+        const double rs = node.sustained / fh, re = hot ? node.expansion / node.expansionAllowed : 0.0;
+        if (rs > out.sustainedRatio) {
+            out.sustainedRatio = rs;
+            out.sustainedAt = node.label;
+        }
+        if (re > out.expansionRatio) {
+            out.expansionRatio = re;
+            out.expansionAt = node.label;
+        }
+    }
+    // The restraints' loads: what each holds back (on the pipe, so the support carries the opposite).
+    for (const FemHold& h : holds) {
+        FemRestraint r;
+        r.mark = h.mark;
+        r.what = h.what;
+        r.point = nodes[h.node];
+        const Vec3 w{uw[6 * h.node], uw[6 * h.node + 1], uw[6 * h.node + 2]};
+        const Vec3 t{ut[6 * h.node], ut[6 * h.node + 1], ut[6 * h.node + 2]};
+        for (const Vec3& way : h.ways) {
+            const double rw = h.spring ? 0.0 : -stiff * dot(w, way);
+            const double rt = h.spring ? -h.rate * dot(t, way) : -stiff * dot(t, way);
+            r.weight = add(r.weight, way, rw);
+            r.operating = add(r.operating, way, rw + rt);
+        }
+        if (h.spring) {
+            // A spring carries its share of the weight as its hot load: what the rigid model gives.
+            const double share = -stiff * dot(w, {0, 1, 0});
+            r.weight = {0, share, 0};
+            r.operating = {0, share - h.rate * t[1], 0};
+        }
+        if (h.rotations) {
+            for (int a = 0; a < 3; ++a) {
+                r.momentWeight[a] = -stiff * 1000.0 * uw[6 * h.node + 3 + a] / 1000.0;
+                r.momentOperating[a] = -stiff * 1000.0 * (uw[6 * h.node + 3 + a] + ut[6 * h.node + 3 + a]) / 1000.0;
+            }
+        }
+        // A shoe that would have to pull the pipe down lifts off.
+        r.liftsOff = h.oneWay && (r.weight[1] < -1.0 || r.operating[1] < -1.0);
+        out.restraints.push_back(r);
+    }
+
+    // The summary.
+    out.ok = out.sustainedRatio <= 1.0 && out.expansionRatio <= 1.0;
+    out.lines.push_back(std::to_string(count) + " nodes, " + std::to_string(elements.size()) + " elements, " + std::to_string(holds.size()) +
+                        " restraints; " + (asme ? "ASME B31.3" : "EN 13480-3") + ", " + fixed(temperature, 0) + " °C, " + fixed(pressure * 10.0, 1) +
+                        " bar");
+    const auto where = [&](const std::string& label) {
+        for (const FemNode& node : out.nodes) {
+            if (node.label == label && label.size() > 1 && label[0] == 'N' && std::isdigit(static_cast<unsigned char>(label[1]))) {
+                return label + " (" + fixed(node.point[0], 0) + ", " + fixed(node.point[1], 0) + ", " + fixed(node.point[2], 0) + ")";
+            }
+        }
+        return label;
+    };
+    double peakS = 0.0, peakE = 0.0, allowS = fh, allowE = 0.0;
+    for (const FemNode& node : out.nodes) {
+        if (node.label == out.sustainedAt) peakS = node.sustained, allowS = node.sustainedAllowed;
+        if (node.label == out.expansionAt) peakE = node.expansion, allowE = node.expansionAllowed;
+    }
+    out.lines.push_back("Sustained (weight and pressure): " + mpa(peakS) + " of " + mpa(allowS) + " at " + where(out.sustainedAt) + " (" +
+                        fixed(100.0 * out.sustainedRatio, 0) + " %)" + (out.sustainedRatio > 1.0 ? " - too much: support it closer" : ""));
+    if (hot) {
+        out.lines.push_back("Expansion (20 to " + fixed(temperature, 0) + " °C): " + mpa(peakE) + " of " + mpa(allowE) + " at " + where(out.expansionAt) +
+                            " (" + fixed(100.0 * out.expansionRatio, 0) + " %)" +
+                            (out.expansionRatio > 1.0 ? " - too stiff: a loop, a bend more or a joint, or move an anchor" : ""));
+    }
+    out.lines.push_back("Largest movement: " + fixed(worstW, 1) + " mm under its weight at " + where(out.nodes[worstWNode].label) +
+                        (hot ? ", " + fixed(worstT, 1) + " mm with heat at " + where(out.nodes[worstTNode].label) : std::string()));
+    // The heaviest-loaded restraint, and what the held ends take (for the equipment's maker).
+    const FemRestraint* heaviest = nullptr;
+    for (const FemRestraint& r : out.restraints) {
+        if (heaviest == nullptr || norm(r.operating) > norm(heaviest->operating)) heaviest = &r;
+        if (r.what == "nozzle" || r.what == "flanged end") {
+            out.lines.push_back(r.mark + " (" + r.what + ") operating: " + kN(norm(r.operating)) + ", " +
+                                fixed(norm(r.momentOperating) / 1000.0, 2) + " kN m");
+        }
+    }
+    if (heaviest != nullptr && norm(heaviest->operating) > 50000.0) {
+        out.lines.push_back(heaviest->mark + " takes " + kN(norm(heaviest->operating)) +
+                            " hot: it stops the line's growth - a spring, a guide instead, or room to move there");
+    }
+    for (const FemRestraint& r : out.restraints) {
+        if (r.liftsOff) out.lines.push_back(r.mark + " lifts off: the pipe rises from the shoe - a hanger or a spring there");
     }
     return out;
 }
