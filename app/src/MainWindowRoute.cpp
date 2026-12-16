@@ -292,9 +292,9 @@ void MainWindow::pipeRoute() {
     femSummary->setMaximumHeight(110);
     femLayout->addWidget(femSummary);
     auto* femTabs = new QTabWidget(femPage);
-    auto* femNodes = new QTableWidget(0, 9, femPage);
+    auto* femNodes = new QTableWidget(0, 10, femPage);
     femNodes->setHorizontalHeaderLabels({tr("Node"), tr("X"), tr("Y"), tr("Z"), tr("Weight (mm)"), tr("Heat (mm)"),
-                                         tr("Sustained (MPa)"), tr("Expansion (MPa)"), tr("SIF")});
+                                         tr("Sustained (MPa)"), tr("Expansion (MPa)"), tr("Occasional (MPa)"), tr("SIF")});
     auto* femHolds = new QTableWidget(0, 6, femPage);
     femHolds->setHorizontalHeaderLabels({tr("Mark"), tr("Restraint"), tr("Weight (kN)"), tr("Operating (kN)"), tr("Moment (kN m)"), tr("Note")});
     for (QTableWidget* table : {femNodes, femHolds}) {
@@ -411,7 +411,8 @@ void MainWindow::pipeRoute() {
         femNodes->setRowCount(static_cast<int>(fem.nodes.size()));
         for (std::size_t i = 0; i < fem.nodes.size(); ++i) {
             const auto& n = fem.nodes[i];
-            const bool over = n.sustained > n.sustainedAllowed || (n.expansionAllowed > 0.0 && n.expansion > n.expansionAllowed);
+            const bool over = n.sustained > n.sustainedAllowed || (n.expansionAllowed > 0.0 && n.expansion > n.expansionAllowed) ||
+                              (n.occasionalAllowed > 0.0 && n.occasional > n.occasionalAllowed);
             const auto set = [&](int c, const QString& text) {
                 auto* item = new QTableWidgetItem(text);
                 if (c > 0) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -424,7 +425,8 @@ void MainWindow::pipeRoute() {
             set(5, QString::number(std::hypot(n.thermal[0], n.thermal[1], n.thermal[2]), 'f', 2));
             set(6, QStringLiteral("%1 / %2").arg(n.sustained, 0, 'f', 0).arg(n.sustainedAllowed, 0, 'f', 0));
             set(7, QStringLiteral("%1 / %2").arg(n.expansion, 0, 'f', 0).arg(n.expansionAllowed, 0, 'f', 0));
-            set(8, QString::number(n.sif, 'f', 2));
+            set(8, n.occasionalAllowed > 0.0 ? QStringLiteral("%1 / %2").arg(n.occasional, 0, 'f', 0).arg(n.occasionalAllowed, 0, 'f', 0) : QString());
+            set(9, QString::number(n.sif, 'f', 2));
         }
         femHolds->setRowCount(static_cast<int>(fem.restraints.size()));
         for (std::size_t i = 0; i < fem.restraints.size(); ++i) {
@@ -443,7 +445,12 @@ void MainWindow::pipeRoute() {
             set(2, kn(r.weight));
             set(3, kn(r.operating));
             set(4, std::hypot(r.momentOperating[0], r.momentOperating[1], r.momentOperating[2]) > 0.0 ? kn(r.momentOperating) : QString());
-            set(5, r.liftsOff ? tr("Lifts off") : QString());
+            QString note = r.liftsOff ? tr("Lifts off") : QString();
+            if (r.coldLoad > 0.0) note = tr("Cold %1 kN, moves %2 mm").arg(r.coldLoad / 1000.0, 0, 'f', 2).arg(r.movement, 0, 'f', 1);
+            if (std::hypot(r.wind[0], r.wind[1], r.wind[2]) > 1.0) {
+                note += (note.isEmpty() ? QString() : QStringLiteral("; ")) + tr("wind %1 kN").arg(std::hypot(r.wind[0], r.wind[1], r.wind[2]) / 1000.0, 0, 'f', 2);
+            }
+            set(5, note);
         }
     };
     connect(lists, &QTabWidget::currentChanged, &dialog, [&](int index) {

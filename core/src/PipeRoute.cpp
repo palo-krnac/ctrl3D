@@ -152,6 +152,21 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
             friction.options = {"none", "0.1", "0.3"};
             choose(friction, "0.3");
             fields.push_back(friction);
+            // Wind on the line (an occasional load): the basic speed, from which way.
+            PipingField wind;
+            wind.id = "wind";
+            wind.label = "Wind";
+            wind.options = {"none", "22", "24", "26", "28", "30"};
+            choose(wind, "none");
+            fields.push_back(wind);
+            if (wind.value != "none") {
+                PipingField from;
+                from.id = "windFrom";
+                from.label = "Wind from";
+                from.options = {"both", "x", "z"};
+                choose(from, "both");
+                fields.push_back(from);
+            }
         }
         // The design pressure, for the wall it needs (EN 13480-3 or ASME B31.3) and the flange's rating.
         PipingField pressure;

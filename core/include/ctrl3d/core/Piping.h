@@ -532,6 +532,7 @@ struct FemNode {
     std::array<double, 3> point{};
     std::array<double, 3> weight{}, thermal{};  // displacement, mm
     double sustained = 0.0, sustainedAllowed = 0.0, expansion = 0.0, expansionAllowed = 0.0;  // MPa
+    double occasional = 0.0, occasionalAllowed = 0.0;                                       // with wind
     double sif = 1.0;
 };
 struct FemRestraint {
@@ -540,6 +541,8 @@ struct FemRestraint {
     std::array<double, 3> weight{}, operating{};              // on the pipe, N
     std::array<double, 3> momentWeight{}, momentOperating{};  // N m (an anchor's, a nozzle's)
     std::array<double, 3> friction{};                          // hot, N (in 'operating' too)
+    std::array<double, 3> wind{};                              // N, from the worse way
+    double movement = 0.0, coldLoad = 0.0;                     // a spring's: up hot (mm), its installed load (N)
     bool liftsOff = false;  // a shoe the pipe lifts from (then left out of the model)
 };
 struct FemResult {
@@ -549,8 +552,8 @@ struct FemResult {
     std::vector<std::string> lines;
     int elementCount = 0;
     double temperature = 20.0, pressure = 0.0;  // °C, bar
-    double sustainedRatio = 0.0, expansionRatio = 0.0;
-    std::string sustainedAt, expansionAt;
+    double sustainedRatio = 0.0, expansionRatio = 0.0, occasionalRatio = 0.0;
+    std::string sustainedAt, expansionAt, occasionalAt;
     bool ok = true;
 };
 FemResult routeFem(const PipeRoute& route, const RoutePlan& plan);
