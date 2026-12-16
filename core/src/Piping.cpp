@@ -3950,14 +3950,13 @@ std::string springName(const PipingChoice& chosen) {
     const auto f = springFields(chosen);
     const std::string type = valueOf(f, "type"), mount = valueOf(f, "mount");
     const double load = std::atof(valueOf(f, "load").c_str());
-    const auto kn = [](double n) { return number(n / 1000.0) + " kN"; };
+    const std::string riser = mount == "riser" ? " x2 riser" : "";
     if (type == "constant") {
-        return std::string(mount == "hanger" ? "Constant hanger" : "Constant support") + (mount == "riser" ? " (riser, 2 pcs)" : "") +
-               " size " + valueOf(f, "size") + " - " + valueOf(f, "travel") + " mm - " + kn(load);
+        return std::string(mount == "hanger" ? "Constant hanger " : "Constant support ") + valueOf(f, "size") + "-" + valueOf(f, "travel") + riser +
+               " - " + number(load / 1000.0) + " kN";
     }
-    return std::string(mount == "hanger" ? "Variable spring hanger" : "Variable spring support") + " size " + valueOf(f, "size") + " " +
-           valueOf(f, "series") + (mount == "riser" ? " (riser, 2 pcs)" : "") + " - H " + kn(load) + " / C " +
-           kn(std::atof(valueOf(f, "cold").c_str()));
+    return std::string(mount == "hanger" ? "Variable spring hanger " : "Variable spring support ") + valueOf(f, "size") + " " +
+           valueOf(f, "series") + riser + " - " + number(load / 1000.0) + "/" + number(std::atof(valueOf(f, "cold").c_str()) / 1000.0) + " kN";
 }
 
 std::optional<Document> makeSpring(const PipingChoice& chosen, std::string* error) {
