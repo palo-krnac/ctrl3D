@@ -45,6 +45,8 @@ std::string fixed(double v, int digits) {
 std::map<std::string, std::string> specOf(const PipeRoute& route) {
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+    const auto flows = route.spec.find("flows");
+    if (flows != route.spec.end()) spec["flows"] = flows->second;
     return spec;
 }
 
@@ -164,6 +166,7 @@ std::vector<PipingField> ductRouteFields(const PipingChoice& chosen, const Pipin
         "1000");
     add("terminals", "Outlets on the ends", {"auto", "none", "cap"}, "auto");
     add("dampers", "Dampers", {"branches", "none"}, "branches");
+    add("silencer", "Silencer at the start", {"none", "600", "900", "1200", "1500"}, "none");
     add("maxVelocity", "Velocity at most", {"3", "4", "5", "6", "7", "8", "10", "12"}, "6");
     if (add("hangers", "Hangers", {"ceiling", "none"}, "ceiling") == "ceiling") {
         add("hangerSpan", "Hanger spacing", {"1500", "2000", "2500", "3000"}, "2500");
@@ -226,6 +229,14 @@ RoutePlan planDuctRoute(const PipeRoute& route) {
         ups[0] = unit(sub(ups[0], scale(dirs[0], dot(ups[0], dirs[0]))));
         std::vector<double> cutIn(dirs.size(), 0.0), cutOut(dirs.size(), 0.0);
         cutIn[0] = startCut[r];
+        // A silencer at the first run's start (after the fan).
+        if (r == 0 && links[r].parent < 0 && get("silencer") != "none" && !get("silencer").empty()) {
+            PipingChoice silencer = size.choice(material);
+            silencer["fitting"] = "silencer";
+            silencer["length"] = get("silencer");
+            put(PipingKind::DuctFitting, silencer, add(pts[0], dirs[0], cutIn[0]), dirs[0], ups[0], ri);
+            cutIn[0] += std::atof(get("silencer").c_str());
+        }
         // Its start on its parent: a reducer where it goes on smaller; a damper on a branch.
         if (links[r].parent >= 0) {
             const Size parent = sizeOf(spec, route.runs[static_cast<std::size_t>(links[r].parent)]);
@@ -293,7 +304,8 @@ RoutePlan planDuctRoute(const PipeRoute& route) {
             std::size_t leg;
             double at;
             Vec3 way;
-            double branch;
+            double branch;          // a round one's diameter
+            double bx = 0.0, by = 0.0;  // a rectangular one's: along the main, across it
         };
         std::vector<Tee> tees;
         for (std::size_t b = r + 1; b < route.runs.size(); ++b) {
@@ -307,15 +319,28 @@ RoutePlan planDuctRoute(const PipeRoute& route) {
                 plan.problems.push_back("run " + std::to_string(b + 1) + ": a branch leaves its duct square to it");
                 continue;
             }
-            // A tee's branch is round: a rectangular branch takes the round one of its smaller side.
-            const double branch = other.round ? other.d : std::min(other.w, other.h);
-            const double limit = size.round ? size.d : std::min(size.w, size.h);
-            if (branch > limit + 0.5) {
-                plan.problems.push_back("run " + std::to_string(b + 1) + ": the branch is bigger than the duct it leaves");
-                continue;
-            }
-            tees.push_back({link.leg, link.at, way, branch});
             startUp[b] = std::fabs(dot(ups[link.leg], way)) > 0.9 ? dirs[link.leg] : ups[link.leg];
+            if (!size.round && !other.round) {
+                // A rectangular branch off a rectangular duct: its height along its up (the main's up
+                // off a side, the main's axis off the top or the bottom).
+                const bool top = std::fabs(dot(ups[link.leg], way)) > 0.9;
+                const double bx = top ? other.h : other.w, by = top ? other.w : other.h;
+                const double across = top ? size.w : size.h;
+                if (by > across + 0.5) {
+                    plan.problems.push_back("run " + std::to_string(b + 1) + ": the branch is bigger than the duct it leaves");
+                    continue;
+                }
+                tees.push_back({link.leg, link.at, way, 0.0, bx, by});
+            } else {
+                // A round branch (a rectangular one off a round duct takes the round one of its smaller side).
+                const double branch = other.round ? other.d : std::min(other.w, other.h);
+                const double limit = size.round ? size.d : std::min(size.w, size.h);
+                if (branch > limit + 0.5) {
+                    plan.problems.push_back("run " + std::to_string(b + 1) + ": the branch is bigger than the duct it leaves");
+                    continue;
+                }
+                tees.push_back({link.leg, link.at, way, branch});
+            }
             startCut[b] = (size.round ? size.d : (std::fabs(dot(way, ups[link.leg])) > 0.9 ? size.h : size.w)) / 2.0 + 100.0;
         }
         for (std::size_t b = r + 1; b < route.runs.size(); ++b) {
@@ -333,11 +358,17 @@ RoutePlan planDuctRoute(const PipeRoute& route) {
             }
             for (const Tee& t : tees) {
                 if (t.leg != i) continue;
-                const double half = (t.branch + 200.0) / 2.0;
+                const double half = ((t.bx > 0.0 ? t.bx : t.branch) + 200.0) / 2.0;
                 const Vec3 centre = add(pts[i], d, t.at);
                 PipingChoice tee = size.choice(material);
                 tee["fitting"] = "tee";
-                tee["branch"] = fixed(t.branch, 0);
+                if (t.bx > 0.0) {
+                    tee["branchShape"] = "rect";
+                    tee["branchWidth"] = fixed(t.bx, 0);
+                    tee["branchHeight"] = fixed(t.by, 0);
+                } else {
+                    tee["branch"] = fixed(t.branch, 0);
+                }
                 // The branch out of the side it leaves: a rectangular duct's width or height.
                 if (!size.round && std::fabs(dot(t.way, u)) > 0.9) {
                     tee["width"] = fixed(size.h, 0);
@@ -416,21 +447,60 @@ DuctCheck routeDuctCheck(const PipeRoute& route) {
         sizes[r] = sizeOf(spec, route.runs[r]);
         if (links[r].parent >= 0 && links[r].goesOn) outlet[static_cast<std::size_t>(links[r].parent)] = false;
     }
+    // The outlets' own airflows: those given ("2:300, 3:450" - run: m³/h), the rest sharing what is
+    // left by their ducts' areas.
+    std::map<std::size_t, double> given;
+    {
+        std::string item;
+        const std::string text = get("flows");
+        std::size_t from = 0;
+        while (from <= text.size()) {
+            const std::size_t comma = text.find_first_of(",;", from);
+            item = text.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+            const auto colon = item.find(':');
+            if (colon != std::string::npos) {
+                const int run = std::atoi(item.substr(0, colon).c_str());
+                const double q = std::atof(item.substr(colon + 1).c_str());
+                if (run >= 1 && static_cast<std::size_t>(run) <= n && q > 0.0) given[static_cast<std::size_t>(run - 1)] = q / 3600.0;
+            }
+            if (comma == std::string::npos) break;
+            from = comma + 1;
+        }
+    }
+    double fixedFlow = 0.0, freeArea = 0.0;
+    for (std::size_t r = 0; r < n; ++r) {
+        if (!outlet[r]) continue;
+        const auto g = given.find(r);
+        if (g != given.end()) fixedFlow += g->second;
+        else freeArea += sizes[r].area();
+    }
+    double share = 0.0;
+    if (freeArea > 0.0) {
+        if (fixedFlow > flow + 1e-9) c.lines.push_back("The outlets given take " + fixed(fixedFlow * 3600.0, 0) + " m³/h, more than the " + fixed(flow * 3600.0, 0) + " m³/h of the route");
+        share = std::max(0.0, flow - fixedFlow) / freeArea;
+    } else if (fixedFlow > 0.0 && std::fabs(fixedFlow - flow) > 1e-6) {
+        c.lines.push_back("The outlets add up to " + fixed(fixedFlow * 3600.0, 0) + " m³/h (the route's airflow says " + fixed(flow * 3600.0, 0) + ")");
+        c.airflow = fixedFlow * 3600.0;
+    }
     std::vector<double> weight(n, 0.0);
     std::function<double(std::size_t)> total = [&](std::size_t r) {
-        double w = outlet[r] ? sizes[r].area() : 0.0;
-        for (std::size_t b = 0; b < n; ++b) {
-            if (links[b].parent == static_cast<int>(r)) w += total(b);
+        double q = 0.0;
+        if (outlet[r]) {
+            const auto g = given.find(r);
+            q = g != given.end() ? g->second : sizes[r].area() * share;
         }
-        weight[r] = w;
-        return w;
+        for (std::size_t b = 0; b < n; ++b) {
+            if (links[b].parent == static_cast<int>(r)) q += total(b);
+        }
+        weight[r] = q;
+        return q;
     };
     double all = 0.0;
     for (std::size_t r = 0; r < n; ++r) {
         if (links[r].parent < 0) all += total(r);
     }
-    if (!(all > 0.0) || !(flow > 0.0)) return c;
-    const double perWeight = flow / all;
+    if (!(all > 0.0)) return c;
+    const double perWeight = 1.0;
     const double rho = 1.2, nu = 15.1e-6, roughness = 0.15e-3;  // air at 20 °C; galvanized sheet
     // Friction per metre (Pa/m) for a flow through a size (Darcy, Swamee-Jain).
     const auto friction = [&](double q, const Size& s) {
@@ -480,6 +550,10 @@ DuctCheck routeDuctCheck(const PipeRoute& route) {
             if (links[b].parent == static_cast<int>(r) && !links[b].goesOn) offtakes.push_back({legStart[links[b].leg] + links[b].at, weight[b] * perWeight});
         }
         std::sort(offtakes.begin(), offtakes.end());
+        if (r == 0 && links[r].parent < 0 && get("silencer") != "none" && !get("silencer").empty()) {
+            // A silencer: ζ 0.5 round (straight through), 1.5 rectangular (between its splitters).
+            fittings += (s.round ? 0.5 : 1.5) * dynamic(q0, s);
+        }
         double q = q0, s0 = 0.0;
         double vMax = q0 / s.area();
         const auto stretch = [&](double s1) {
@@ -564,7 +638,7 @@ DuctCheck routeDuctCheck(const PipeRoute& route) {
         }
     }
     for (std::size_t r = 0; r < n; ++r) {
-        if (links[r].parent >= 0 && !links[r].goesOn && !sizes[r].round) {
+        if (links[r].parent >= 0 && !links[r].goesOn && !sizes[r].round && sizes[static_cast<std::size_t>(links[r].parent)].round) {
             c.lines.push_back("Run " + std::to_string(r + 1) + " " + sizes[r].name() + ": its tee's spigot is round (Ø" +
                               fixed(std::min(sizes[r].w, sizes[r].h), 0) + ") - fit a round-to-rectangular transition after it");
         }
