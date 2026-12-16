@@ -2306,5 +2306,10 @@
  "Opening from the side's start": "Nyílás az oldal elejétől",
  "Self-closing gate": "Önzáró kapu",
  "In front": "Elöl",
- "At the back": "Hátul"
+ "At the back": "Hátul",
+ "Landings": "Pihenők",
+ "Stair landings": "Lépcsőpihenők",
+ "Every 3 m at most, straight on": "Legfeljebb 3 m-enként, egyenesen",
+ "Straight on": "Egyenesen",
+ "Turning back": "Visszaforduló"
 }
