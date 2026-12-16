@@ -476,7 +476,55 @@ struct PidEquipment {
 // From a component's name in any of the program's languages: "pump", "vessel", "exchanger",
 // "compressor", "filter" or "equipment".
 std::string equipmentKind(const std::string& name);
-Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title, const std::vector<PidEquipment>& equipment = {});
+// What is added to a P&ID by hand, kept in its assembly (kPidProperty) and drawn each time it is
+// made again: instruments (ISA-5.1 tags "FT-101": the letters say what it is) on a line, at a
+// fraction of a run's length - on the line (a process connection) or off it (a controller), in
+// the field, on a panel or in the DCS; control valves (a diaphragm actuator, failing closed or
+// open); signal lines between tags (electric, pneumatic or data) making control loops; notes; and a
+// line's drawing moved by hand.
+struct PidInstrument {
+    std::string tag;         // "FT-101", "FIC-101"
+    std::string route;
+    int run = 0;
+    double at = 0.5;         // along the run, 0 - 1
+    std::string location = "field";  // "field", "panel", "local", "dcs"
+    bool online = true;      // on the line; false: off it (a controller)
+};
+struct PidControlValve {
+    std::string tag;         // "FV-101"
+    std::string route;
+    int run = 0;
+    double at = 0.5;
+    std::string fail = "FC"; // "FC", "FO", "FL" (fails closed, open, locked)
+};
+struct PidSignal {
+    std::string from, to;    // tags
+    std::string kind = "electric";  // "electric", "pneumatic", "data"
+};
+struct PidNote {
+    int sheet = 1;
+    double x = 0.0, y = 0.0;  // mm on the sheet
+    std::string text;
+};
+struct PidMove {
+    std::string route;
+    double dx = 0.0, dy = 0.0;  // mm
+};
+struct PidEdits {
+    std::vector<PidInstrument> instruments;
+    std::vector<PidControlValve> valves;
+    std::vector<PidSignal> links;  // signal lines ("signals" is a Qt word)
+    std::vector<PidNote> notes;
+    std::vector<PidMove> moves;
+    bool empty() const { return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty(); }
+};
+std::string pidEditsText(const PidEdits& edits);
+PidEdits pidEditsFromText(const std::string& text);
+constexpr const char* kPidProperty = "P&ID edits";
+// What an instrument's letters say (ISA-5.1): "FIC" -> "Flow indicating controller".
+std::string instrumentFunction(const std::string& tag);
+Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title, const std::vector<PidEquipment>& equipment = {},
+                   const PidEdits& edits = {});
 
 // --- Flow in pipes (Darcy-Weisbach, Colebrook) ---------------------------------------------------
 
