@@ -2410,5 +2410,11 @@
  "Stainless": "Inox",
  "Hydraulic oil HLP 46, pressure line": "Olio idraulico HLP 46, linea di mandata",
  "Hydraulic oil HLP 46, return line": "Olio idraulico HLP 46, linea di ritorno",
- "Hydraulic oil HLP 46, suction line": "Olio idraulico HLP 46, linea di aspirazione"
+ "Hydraulic oil HLP 46, suction line": "Olio idraulico HLP 46, linea di aspirazione",
+ "Layout Drawing": "Disegno di layout",
+ "The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a numbered grid, the routes labelled with their size and level, at a usual scale": "Il layout dell'impianto come disegno: pianta e prospetto di apparecchiature, rack, quadri e linee su una griglia numerata, le linee con diametro e quota, a una scala usuale",
+ "The layout is drawn of an assembly.": "Il layout si disegna da un assieme.",
+ "Grid (mm):": "Griglia (mm):",
+ "Drawings (*.ctrl3ddrw)": "Disegni (*.ctrl3ddrw)",
+ "%1 - layout": "%1 – layout"
 }

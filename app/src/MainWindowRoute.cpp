@@ -20,6 +20,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QInputDialog>
 #include <QSettings>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -1517,6 +1518,34 @@ void MainWindow::pipePid() {
     std::string error;
     if (!ctrl3d::io::save(pid, target.toStdString(), error)) {
         QMessageBox::warning(this, tr("P&ID"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    openFile(target);
+}
+
+// The plant's layout: a plan and an elevation as a drawing saved beside the assembly, opened.
+void MainWindow::layoutDrawing() {
+    if (m_document.type() != ctrl3d::core::DocumentType::Assembly) {
+        QMessageBox::information(this, tr("Layout Drawing"), tr("The layout is drawn of an assembly."));
+        return;
+    }
+    bool ok = false;
+    const double grid = QInputDialog::getDouble(this, tr("Layout Drawing"), tr("Grid (mm):"), 6000.0, 500.0, 50000.0, 0, &ok);
+    if (!ok) return;
+    const QString base = m_filePath.isEmpty() ? QString::fromStdString(m_document.name()) : QFileInfo(m_filePath).completeBaseName();
+    const QString target = QFileDialog::getSaveFileName(this, tr("Layout Drawing"),
+                                                        (m_filePath.isEmpty() ? QDir::homePath() : QFileInfo(m_filePath).dir().path()) + QLatin1Char('/') + base +
+                                                            QStringLiteral(" layout.ctrl3ddrw"),
+                                                        tr("Drawings (*.ctrl3ddrw)"));
+    if (target.isEmpty()) return;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto built = m_assemblyBuilder->build(m_document);
+    const ctrl3d::core::Document drawing = ctrl3d::core::piping::layoutDrawing(ctrl3d::io::routesOf(m_document), ctrl3d::geom::layoutItems(m_document, built),
+                                                                               tr("%1 - layout").arg(base).toStdString(), grid);
+    QApplication::restoreOverrideCursor();
+    std::string error;
+    if (!ctrl3d::io::save(drawing, target.toStdString(), error)) {
+        QMessageBox::warning(this, tr("Layout Drawing"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
         return;
     }
     openFile(target);

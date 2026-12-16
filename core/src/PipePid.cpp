@@ -2343,4 +2343,219 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
     return document;
 }
 
+
+namespace {
+
+// A run's width seen from above or the side: a pipe's outside, a duct's or tray's width.
+double runWidth(const PipeRoute& route, const PipeRun& run) {
+    std::map<std::string, std::string> spec;
+    for (const PipingField& f : routeFields(route.spec)) spec[f.id] = f.value;
+    const std::string system = spec["system"];
+    const std::string size = run.size.empty() ? spec["size"] : run.size;
+    if (system == "tray") return std::atof(spec["width"].c_str());
+    if (system == "duct") {
+        if (!run.size.empty()) {
+            const auto x = run.size.find_first_of("xX");
+            return std::atof(run.size.substr(0, x).c_str());
+        }
+        return spec["shape"] == "rect" ? std::atof(spec["width"].c_str()) : std::atof(spec["diameter"].c_str());
+    }
+    for (const char* standard : {spec["standard"].c_str(), "en10220", "en10255"}) {
+        if (const auto s = findPipeSize(standard, size)) return s->outside;
+    }
+    return std::atof(size.c_str());
+}
+
+std::string levelText(double mm) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%s%.3f", mm >= 0.0 ? "+" : "-", std::fabs(mm) / 1000.0);
+    return buffer;
+}
+
+std::string gridLetter(int i) {
+    std::string out;
+    do {
+        out.insert(out.begin(), static_cast<char>('A' + i % 26));
+        i = i / 26 - 1;
+    } while (i >= 0);
+    return out;
+}
+
+}  // namespace
+
+Document layoutDrawing(const std::vector<PipeRoute>& routes, const std::vector<LayoutItem>& items, const std::string& title, double grid) {
+    grid = grid > 100.0 ? grid : 6000.0;
+    Drawing drawing;
+    std::vector<Sheet> sheets;
+    for (const bool plan : {true, false}) {
+        // Plan: X across, up the paper against Z. Elevation: X across, Y up.
+        const auto view = [&](const Vec3& p) { return plan ? Point2{p[0], -p[2]} : Point2{p[0], p[1]}; };
+        double lx = 1e300, ly = 1e300, hx = -1e300, hy = -1e300;
+        const auto grow = [&](const Point2& q) { lx = std::min(lx, q.x), hx = std::max(hx, q.x), ly = std::min(ly, q.y), hy = std::max(hy, q.y); };
+        for (const LayoutItem& item : items) {
+            grow(view(item.low));
+            grow(view(item.high));
+        }
+        for (const PipeRoute& route : routes) {
+            for (const PipeRun& run : route.runs) {
+                for (const auto& q : run.points) grow(view(q));
+            }
+        }
+        if (lx > hx) lx = ly = 0.0, hx = hy = 1000.0;
+        if (!plan) ly = std::min(ly, 0.0);
+        // The grid's lines round it.
+        const int i0 = static_cast<int>(std::floor(lx / grid)), i1 = static_cast<int>(std::ceil(hx / grid));
+        const int j0 = static_cast<int>(std::floor(ly / grid)), j1 = static_cast<int>(std::ceil(hy / grid));
+        const double gx0 = i0 * grid, gx1 = i1 * grid, gy0 = plan ? j0 * grid : ly, gy1 = plan ? j1 * grid : hy;
+        // The smallest sheet that takes it at a usual scale of 1:100 or larger (A0 at any scale).
+        Sheet sheet = drawing.sheets.front();
+        sheet.landscape = true;
+        double den = 0.0;
+        const std::vector<double> scales = {10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000};
+        for (const SheetFormat format : {SheetFormat::A3, SheetFormat::A2, SheetFormat::A1, SheetFormat::A0}) {
+            sheet.format = format;
+            const double w = sheet.size()[0] - 70.0, h = sheet.size()[1] - 20.0 - 80.0;
+            for (const double d : scales) {
+                if ((gx1 - gx0) / d <= w && (gy1 - gy0) / d <= h) {
+                    den = d;
+                    break;
+                }
+            }
+            if (den > 0.0 && (den <= 100.0 || format == SheetFormat::A0)) break;
+            den = 0.0;
+        }
+        if (den == 0.0) den = 5000.0;
+        const double k = 1.0 / den;
+        const double w = sheet.size()[0] - 70.0, h = sheet.size()[1] - 20.0 - 80.0;
+        const Point2 offset{40.0 + (w - (gx1 - gx0) * k) / 2.0 - gx0 * k, 80.0 + (h - (gy1 - gy0) * k) / 2.0 - gy0 * k};
+        const auto paper = [&](const Point2& v) { return Point2{offset.x + v.x * k, offset.y + v.y * k}; };
+        Picture picture;
+        // The grid: dash-dot lines, numbered across, lettered up (in plan), the bays dimensioned.
+        const double top = paper({0, gy1}).y + 6.0, left = paper({gx0, 0}).x - 6.0, bottom = paper({0, gy0}).y;
+        for (int i = i0; i <= i1; ++i) {
+            const Point2 a = paper({i * grid, gy0}), b = paper({i * grid, gy1});
+            picture.line({{a.x, bottom - 3.0}, {b.x, top}}, "TEXT", 0.18, 3);
+            picture.circle({b.x, top + 4.5}, 4.5, "TEXT", false, 0.25);
+            picture.text({b.x, top + 4.5}, std::to_string(i - i0 + 1), 3.5, 0.0, 1, 1, "TEXT");
+            if (i < i1) {
+                const Point2 c = paper({(i + 0.5) * grid, gy1});
+                picture.line({{a.x, top - 2.5}, {paper({(i + 1) * grid, 0}).x, top - 2.5}}, "TEXT", 0.18);
+                for (const double x : {a.x, paper({(i + 1) * grid, 0}).x}) picture.line({{x - 1.0, top - 3.5}, {x + 1.0, top - 1.5}}, "TEXT", 0.25);
+                picture.text({c.x, top - 1.6}, number(grid), 2.5, 0.0, 1, 0, "TEXT");
+            }
+        }
+        if (plan) {
+            for (int j = j0; j <= j1; ++j) {
+                const Point2 a = paper({gx0, j * grid}), b = paper({gx1, j * grid});
+                picture.line({{left, a.y}, {b.x + 3.0, b.y}}, "TEXT", 0.18, 3);
+                picture.circle({left - 4.5, a.y}, 4.5, "TEXT", false, 0.25);
+                picture.text({left - 4.5, a.y}, gridLetter(j1 - j), 3.5, 0.0, 1, 1, "TEXT");
+            }
+        } else {
+            // The ground and the top level.
+            for (const double y : {0.0, hy}) {
+                const Point2 a = paper({gx0, y}), b = paper({gx1, y});
+                picture.line({{a.x - 8.0, a.y}, {b.x + 3.0, b.y}}, "TEXT", y == 0.0 ? 0.5 : 0.18, y == 0.0 ? 1 : 3);
+                picture.line({{a.x - 12.0, a.y + 3.0}, {a.x - 10.0, a.y}, {a.x - 8.0, a.y + 3.0}}, "TEXT", 0.25, 1, true);
+                picture.text({a.x - 10.0, a.y + 4.0}, y == 0.0 ? "±0.000" : levelText(y), 2.5, 0.0, 1, 0, "TEXT");
+            }
+        }
+        // The equipment, racks and panels: their outlines (an upright cylinder a circle in plan), their tags.
+        for (const LayoutItem& item : items) {
+            const Point2 a = paper(view(item.low)), b = paper(view(item.high));
+            const double x0 = std::min(a.x, b.x), x1 = std::max(a.x, b.x), y0 = std::min(a.y, b.y), y1 = std::max(a.y, b.y);
+            const double dx = item.high[0] - item.low[0], dz = item.high[2] - item.low[2];
+            const bool round = plan && (item.kind == "vessel" || item.kind == "mixer") && std::fabs(dx - dz) < 0.1 * std::max(dx, dz);
+            const int kind = item.kind == "rack" ? 2 : 1;
+            if (round) picture.circle({(x0 + x1) / 2.0, (y0 + y1) / 2.0}, (x1 - x0) / 2.0, "PIPE", false, 0.5);
+            else picture.line({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, "PIPE", item.kind == "rack" ? 0.25 : 0.5, kind, true);
+            const auto [tag, rest] = splitTag(item.name);
+            const double size = std::clamp(std::min(x1 - x0, y1 - y0) * 0.18, 1.8, 3.5);
+            picture.text({(x0 + x1) / 2.0, (y0 + y1) / 2.0 + (rest.empty() ? 0.0 : size * 0.4)}, tag, size, 0.0, 1, 1, "TEXT");
+            if (!rest.empty() && textWidth(rest, size * 0.7) < (x1 - x0) * 0.95) {
+                picture.text({(x0 + x1) / 2.0, (y0 + y1) / 2.0 - size}, rest, size * 0.7, 0.0, 1, 1, "TEXT");
+            }
+        }
+        // The routes: their lines as wide as they are (a riser seen from above: its circle), labelled.
+        for (const PipeRoute& route : routes) {
+            const bool tray = isTrayRoute(route), duct = isDuctRoute(route);
+            for (std::size_t r = 0; r < route.runs.size(); ++r) {
+                const PipeRun& run = route.runs[r];
+                const double width = runWidth(route, run);
+                const double paperWidth = std::max(0.3, width * k);
+                std::vector<Point2> line;
+                for (const auto& q : run.points) {
+                    const Point2 p = paper(view(q));
+                    if (line.empty() || std::hypot(p.x - line.back().x, p.y - line.back().y) > 0.05) line.push_back(p);
+                    else if (plan) picture.circle(p, std::max(0.6, width * k / 2.0), "PIPE", false, 0.25);
+                }
+                if (line.size() < 2) continue;
+                if ((tray || duct) && paperWidth > 1.2) {
+                    // Two edges.
+                    for (const double side : {-0.5, 0.5}) {
+                        std::vector<Point2> edge;
+                        for (std::size_t i = 0; i < line.size(); ++i) {
+                            const Point2 a = line[i == 0 ? 0 : i - 1], b = line[i == 0 ? 1 : i];
+                            const double l = std::max(1e-9, std::hypot(b.x - a.x, b.y - a.y));
+                            edge.push_back({line[i].x - (b.y - a.y) / l * side * width * k, line[i].y + (b.x - a.x) / l * side * width * k});
+                        }
+                        picture.line(edge, "PIPE", 0.3, duct ? 1 : 2);
+                    }
+                } else {
+                    picture.line(line, "PIPE", paperWidth);
+                }
+                // Its label on its longest stretch: name, size, level (in plan).
+                std::size_t best = 0;
+                double most = 0.0;
+                for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+                    const double l = std::hypot(line[i + 1].x - line[i].x, line[i + 1].y - line[i].y);
+                    if (l > most) most = l, best = i;
+                }
+                if (r > 0 && most < 25.0) continue;
+                std::map<std::string, std::string> spec;
+                for (const PipingField& f : routeFields(route.spec)) spec[f.id] = f.value;
+                std::string label = route.name + " " + (run.size.empty() ? spec["size"] : run.size);
+                if (plan) label += " EL" + levelText(run.points[best][1]);
+                const Point2 a = line[best], b = line[best + 1];
+                const bool across = std::fabs(b.x - a.x) >= std::fabs(b.y - a.y);
+                const Point2 first = across ? (a.x < b.x ? a : b) : (a.y < b.y ? a : b);
+                const double off = paperWidth / 2.0 + 1.0;
+                if (textWidth(label, 2.0) < most * 0.9) {
+                    picture.text(across ? Point2{first.x + most * 0.05, first.y + off} : Point2{first.x - off, first.y + most * 0.05}, label, 2.0,
+                                 across ? 0.0 : 90.0, 0, 0, "TEXT");
+                }
+            }
+        }
+        // A north arrow in plan.
+        if (plan) {
+            const Point2 n{sheet.size()[0] - 25.0, sheet.size()[1] - 25.0};
+            picture.line({{n.x, n.y + 8.0}, {n.x - 3.5, n.y - 5.0}, {n.x, n.y - 2.0}}, "TEXT", 0.0, 1, true, true);
+            picture.line({{n.x, n.y + 8.0}, {n.x + 3.5, n.y - 5.0}, {n.x, n.y - 2.0}}, "TEXT", 0.3, 1, true);
+            picture.text({n.x, n.y + 11.0}, "N", 3.5, 0.0, 1, 0, "TEXT");
+        }
+        picture.text({20.0, sheet.size()[1] - 18.0}, plan ? "PLAN" : "ELEVATION (seen from the front)", 5.0, 0.0, 0, 0, "TEXT");
+        picture.drawn.source.clear();
+        picture.drawn.measure();
+        Annotation drawn;
+        drawn.kind = AnnotationKind::Underlay;
+        drawn.view = 0;
+        drawn.id = drawing.nextAnnotationId++;
+        drawn.place = {0.0, 0.0};
+        drawn.radius = 1.0;
+        drawn.underlay = std::make_shared<const Underlay>(std::move(picture.drawn));
+        sheet.annotations.clear();
+        sheet.annotations.push_back(std::move(drawn));
+        sheet.titleBlock.fields["title"] = title;
+        sheet.titleBlock.fields["number"] = plan ? "LAYOUT-1" : "LAYOUT-2";
+        sheet.name = plan ? "Plan" : "Elevation";
+        sheet.scaleNumerator = 1.0;
+        sheet.scaleDenominator = den;
+        sheets.push_back(sheet);
+    }
+    drawing.sheets = sheets;
+    Document document(DocumentType::Drawing, title);
+    document.setDrawing(std::move(drawing));
+    return document;
+}
+
 }  // namespace ctrl3d::core::piping
