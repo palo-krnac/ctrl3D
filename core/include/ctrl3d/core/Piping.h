@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -371,6 +372,34 @@ constexpr const char* kRackProperty = "Pipe rack ";
 // 'spec', 100 mm) under the lowest pipe, its feet at 'ground'. Nothing, with 'why', when the
 // routes have no level straights or lie less than a metre over the ground.
 std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const PipingChoice& spec, double ground, std::string* why = nullptr);
+
+// Finding a route: the shortest way along X, Y and Z from one point to another (an equipment's
+// nozzle: off its face along its axis first, onto the other's face along its axis last) around
+// the obstacles (boxes: the equipment, the other routes, the racks' steel), the pipe's outside and
+// a clearance away from them (the racks' steel only the outside: the pipe lies on it), each bend
+// costing as much as 'bendCost' mm of pipe (0: 10 D, at least 500), the way along the corridors
+// (over a rack's beams, at its levels) half as dear.
+struct RouteBox {
+    std::array<double, 3> low{}, high{};
+    bool rack = false;  // a rack's steel: the pipe may touch it
+};
+struct AutoRouteRequest {
+    std::array<double, 3> from{}, to{};
+    std::array<double, 3> fromDirection{}, toDirection{};  // a nozzle's outward axis; zero for a free point
+    double outside = 100.0, clearance = 50.0, bendCost = 0.0;
+    std::vector<RouteBox> obstacles, corridors;
+    // Nothing goes lower (the ground): NaN for the lowest of the ends and the obstacles.
+    double floor = std::numeric_limits<double>::quiet_NaN();
+};
+struct AutoRouteResult {
+    std::vector<std::array<double, 3>> points;  // from 'from' to 'to', its corners between
+    double length = 0.0;
+    int bends = 0;
+    std::string problem;  // why none was found
+};
+AutoRouteResult autoRoute(const AutoRouteRequest& request);
+// A rack's corridors: over each level of its beams, the pipe on them ('shoe' mm higher).
+std::vector<RouteBox> rackCorridors(const PipeRack& rack, double outside, double shoe);
 
 Document routeIsometric(const PipeRoute& route, const std::string& title);
 // The P&ID of routes (ISO 10628-2 symbols, ISO 14617 / ISA-5.1 instrument bubbles), not to

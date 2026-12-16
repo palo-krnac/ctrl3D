@@ -2049,5 +2049,9 @@
  "Tank": "Tanque",
  "Shell and tube heat exchanger": "Intercambiador de carcasa y tubos",
  "Compressor": "Compresor",
- "Equipment Nozzle": "Tubuladura del equipo"
+ "Equipment Nozzle": "Tubuladura del equipo",
+ "Find Route": "Buscar trazado",
+ "Lay this run's way by itself from its first point to its last (off a nozzle along its axis): along X, Y and Z, around the other components, over the pipe racks where it can.": "Traza por sí solo este tramo del primer punto al último (desde una tubuladura por su eje): por X, Y y Z, rodeando los demás componentes, sobre los racks de tuberías donde se pueda.",
+ "Give the run its first and last point (or pick the nozzles) first.": "Dé primero al tramo su primer y último punto (o elija las tubuladuras).",
+ "No way found:\n%1": "No se encontró ningún trazado:\n%1"
 }

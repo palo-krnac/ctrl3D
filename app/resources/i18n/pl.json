@@ -2049,5 +2049,9 @@
  "Tank": "Zbiornik",
  "Shell and tube heat exchanger": "Płaszczowo-rurowy wymiennik ciepła",
  "Compressor": "Sprężarka",
- "Equipment Nozzle": "Króciec urządzenia"
+ "Equipment Nozzle": "Króciec urządzenia",
+ "Find Route": "Znajdź trasę",
+ "Lay this run's way by itself from its first point to its last (off a nozzle along its axis): along X, Y and Z, around the other components, over the pipe racks where it can.": "Sama wyznacza drogę tego odcinka od pierwszego do ostatniego punktu (z króćca wzdłuż jego osi): wzdłuż X, Y i Z, wokół innych komponentów, po estakadach, gdzie się da.",
+ "Give the run its first and last point (or pick the nozzles) first.": "Najpierw podaj pierwszy i ostatni punkt odcinka (lub wybierz króćce).",
+ "No way found:\n%1": "Nie znaleziono drogi:\n%1"
 }

@@ -2049,5 +2049,9 @@
  "Tank": "Cuve",
  "Shell and tube heat exchanger": "Échangeur à faisceau tubulaire",
  "Compressor": "Compresseur",
- "Equipment Nozzle": "Piquage d'équipement"
+ "Equipment Nozzle": "Piquage d'équipement",
+ "Find Route": "Trouver le tracé",
+ "Lay this run's way by itself from its first point to its last (off a nozzle along its axis): along X, Y and Z, around the other components, over the pipe racks where it can.": "Trace seul le chemin de ce tronçon du premier point au dernier (depuis un piquage selon son axe) : selon X, Y et Z, autour des autres composants, sur les racks de tuyauterie quand c'est possible.",
+ "Give the run its first and last point (or pick the nozzles) first.": "Donnez d'abord au tronçon son premier et son dernier point (ou choisissez les piquages).",
+ "No way found:\n%1": "Aucun chemin trouvé :\n%1"
 }
