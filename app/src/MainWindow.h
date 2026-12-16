@@ -170,6 +170,7 @@ private:
     void pipeFlow();
     void pipePid();
     void routeLines();
+    void cableSchedule();
     void pipeRack();
     // A piping text (a field, a standard, an end) in the window's language.
     static QString pipingText(const std::string& text);

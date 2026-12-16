@@ -4331,3 +4331,22 @@ TEST_CASE("pipe_route lays an HVAC duct with its air check") {
     const json made = call(server, "piping_part", {{"kind", "duct_fitting"}, {"choice", {{"fitting", "tee"}, {"branch", "160"}}}});
     if (made["model"]["exactKernel"].get<bool>()) CHECK(made["model"]["solids"] == 1);
 }
+
+TEST_CASE("cable_schedule keeps the cables in the assembly and lays them over its trays") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_cables";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    call(server, "pipe_route", {{"name", "KT-1"}, {"folder", folder.string()}, {"spec", {{"system", "tray"}, {"width", "200"}}},
+                                {"runs", json::array({{{"points", {{0, 3000, 0}, {6000, 3000, 0}}}}})}});
+    const json made = call(server, "cable_schedule", {{"cables", json::array({{{"tag", "W-1"}, {"from", "0 0 0"}, {"to", "6000 0 0"}, {"diameter", 20}}})},
+                                                      {"path", (folder / "cables.xlsx").string()}});
+    INFO(made.dump());
+    CHECK(made["ok"].get<bool>());
+    CHECK(made["cables"][0]["length"].get<double>() == Catch::Approx(std::ceil((6.0 + 6.0 + 2.0) * 1.05)));
+    CHECK(std::filesystem::exists(folder / "cables.xlsx"));
+    // Kept: asked again without cables, the same one.
+    CHECK(call(server, "cable_schedule", {})["cables"].size() == 1);
+    std::filesystem::remove_all(folder);
+}

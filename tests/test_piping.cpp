@@ -6,6 +6,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "ctrl3d/core/Cables.h"
 #include "ctrl3d/core/Piping.h"
 
 using namespace ctrl3d::core;
@@ -2330,4 +2331,61 @@ TEST_CASE("the finite element analysis: friction at the shoes and shoes lifting 
     for (const FemRestraint& r : lifted.restraints) any = any || r.liftsOff;
     CHECK(any);
     CHECK(lifted.elements.size() == static_cast<std::size_t>(lifted.elementCount));
+}
+
+TEST_CASE("the cable schedule led over the trays: shortest way, lengths, fill") {
+    PipeRoute trays;
+    trays.name = "KT-1";
+    trays.spec = {{"system", "tray"}, {"width", "200"}, {"height", "60"}};
+    PipeRun main;
+    main.points = {{0, 3000, 0}, {9000, 3000, 0}, {9000, 3000, 3000}};
+    PipeRun branch;
+    branch.points = {{3000, 3000, 0}, {3000, 3000, -4000}};
+    branch.size = "100";
+    trays.runs = {main, branch};
+    const std::map<std::string, std::array<double, 3>> places = {{"MCC-1", {0, 0, 0}}, {"M-101", {9000, 0, 3000}}, {"M-102", {3000, 0, -4000}}};
+    std::vector<CableEntry> cables = {{"W-101", "MCC-1", "M-101", "NYY-J 4x16", 19.0, 0.0},
+                                      {"W-102", "MCC-1", "M-102", "NYY-J 4x10", 17.0, 0.0},
+                                      {"W-103", "MCC-1", "X-9", "NYY-J 3x2.5", 12.0, 0.0},
+                                      {"W-104", "3000 0 -2000", "M-101", "", 30.0, 1.5}};
+    const CableRouting routing = routeCables({trays}, cables, places, 1.0);
+    REQUIRE(routing.cables.size() == 4);
+    // W-101: 9 + 3 m on the trays, 3 m down at each end, 1 m spare at each, plus 5 %.
+    const RoutedCable& a = routing.cables[0];
+    CHECK(a.ok);
+    CHECK(a.tray == Catch::Approx(12.0));
+    CHECK(a.drops == Catch::Approx(6.0));
+    CHECK(a.length == Catch::Approx(21.0));  // (12 + 6 + 2) x 1.05 = 21
+    CHECK(a.stretches.size() == 2);
+    // W-102 turns off at the tee onto the branch.
+    const RoutedCable& b = routing.cables[1];
+    CHECK(b.tray == Catch::Approx(7.0));
+    CHECK(routing.stretches[static_cast<std::size_t>(b.stretches.back())].run == 1);
+    CHECK_FALSE(routing.cables[2].ok);
+    CHECK(routing.cables[2].problem.find("X-9") != std::string::npos);
+    // W-104 starts from coordinates part way along the branch: 2 m back to the tee, 6 + 3 on.
+    CHECK(routing.cables[3].ok);
+    CHECK(routing.cables[3].tray == Catch::Approx(2.0 + 6.0 + 3.0));
+    // The first stretch carries W-101, W-102 and W-104.
+    bool found = false;
+    for (const StretchFill& f : routing.fills) {
+        if (f.stretch != 0) continue;
+        found = true;
+        CHECK(f.tags.size() == 3);
+        CHECK(f.fill == Catch::Approx(100.0 * 3.14159265 / 4.0 * (19.0 * 19.0 + 17.0 * 17.0 + 30.0 * 30.0) / (200.0 * 55.0)).epsilon(0.001));
+        CHECK(f.mass == Catch::Approx(0.0021 * (19.0 * 19.0 + 17.0 * 17.0) + 1.5));
+    }
+    CHECK(found);
+    CHECK_FALSE(routing.ok);  // W-103 could not be laid
+    // Kept as text and read back.
+    const auto again = cablesFromText(cablesToText(cables));
+    REQUIRE(again.size() == 4);
+    CHECK(again[3].from == "3000 0 -2000");
+    CHECK(again[3].mass == Catch::Approx(1.5));
+    // Too many on the branch: over 40 % of 100 x 55.
+    std::vector<CableEntry> many;
+    for (int i = 0; i < 12; ++i) many.push_back({"W-" + std::to_string(200 + i), "MCC-1", "M-102", "", 25.0, 0.0});
+    const CableRouting full = routeCables({trays}, many, places);
+    CHECK_FALSE(full.ok);
+    CHECK(full.lines.back().find("run 2 leg 1") != std::string::npos);
 }
