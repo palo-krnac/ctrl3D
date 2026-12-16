@@ -2430,3 +2430,48 @@ TEST_CASE("a platform's way up: its stair or ladder placed to the opening in its
     CHECK_FALSE(accessCompanion(PipingKind::AccessStair, platform).has_value());
     CHECK(pipingDesignation(PipingKind::AccessPlatform, platform).find("for a stair") != std::string::npos);
 }
+
+TEST_CASE("a stair with landings: flights of 3 m at most, straight on or turning back") {
+    // 5 m: two flights and a landing between; 3 m: one.
+    CHECK(pipingDesignation(PipingKind::AccessStair, {{"height", "5000"}}).find("2 flights, straight") != std::string::npos);
+    CHECK(pipingDesignation(PipingKind::AccessStair, {{"height", "3000"}}).find("flights") == std::string::npos);
+    CHECK(pipingDesignation(PipingKind::AccessStair, {{"height", "8000"}, {"landing", "return"}}).find("3 flights, turning back") != std::string::npos);
+    const auto checks = accessChecks(PipingKind::AccessStair, {{"height", "5000"}});
+    for (const auto& line : checks) CHECK(line.find("needs a landing") == std::string::npos);
+    CHECK_FALSE(accessChecks(PipingKind::AccessStair, {{"height", "5000"}, {"landing", "none"}}).empty());
+    bool flagged = false;
+    for (const auto& line : accessChecks(PipingKind::AccessStair, {{"height", "5000"}, {"landing", "none"}})) flagged = flagged || line.find("needs a landing") != std::string::npos;
+    CHECK(flagged);
+
+    // On a platform 5 m up, turning back: its last flight still lands in the middle of the opening.
+    const PipingChoice platform = {{"length", "4000"}, {"width", "2000"}, {"legs", "5000"}, {"access", "stair"}, {"accessSide", "left"}};
+    const auto stair = accessCompanion(PipingKind::AccessPlatform, platform);
+    REQUIRE(stair.has_value());
+    // Straight on, two flights: its top (two runs and the landing along it, the middle of its width)
+    // at the middle of the opening on the left edge (x = 0), at the platform's floor.
+    const auto plan = pipingDesignation(PipingKind::AccessStair, stair->choice);
+    CHECK(plan.find("2 flights") != std::string::npos);
+    int risers = 0;
+    double going = 0.0;
+    std::sscanf(plan.c_str() + plan.find(" - ") + 3, "%d x %*f / %lf", &risers, &going);
+    const double top = going * (risers / 2 - 1) * 2.0 + 900.0;  // two flights of 13 risers and the landing
+    const auto edge = stair->placement.apply({top, 5000.0, 400.0});
+    CHECK(edge[0] == Catch::Approx(0.0).margin(15.0));
+    CHECK(edge[1] == Catch::Approx(0.0).margin(1.0));
+    CHECK(edge[2] == Catch::Approx(1000.0).margin(1.0));
+    // Turning back: the last flight comes back toward the platform beside the first.
+    PipingChoice back = platform;
+    back["stairLanding"] = "return";
+    const auto turning = accessCompanion(PipingKind::AccessPlatform, back);
+    REQUIRE(turning.has_value());
+    CHECK(turning->choice.at("landing") == "return");
+    // Its top: back at x = 0 of the stair, beside the first flight (800 + 200 + 400 across).
+    const auto arrive = turning->placement.apply({0.0, 5000.0, 1400.0});
+    CHECK(arrive[0] == Catch::Approx(0.0).margin(1.0));
+    CHECK(arrive[1] == Catch::Approx(0.0).margin(1.0));
+    CHECK(arrive[2] == Catch::Approx(1000.0).margin(1.0));
+    // The first flight starts out on the floor, out from the platform and alongside it.
+    const auto foot = turning->placement.apply({0.0, 0.0, 400.0});
+    CHECK(foot[1] == Catch::Approx(-5000.0).margin(1.0));
+    CHECK(foot[0] == Catch::Approx(0.0).margin(1.0));
+}

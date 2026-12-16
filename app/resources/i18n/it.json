@@ -2306,5 +2306,10 @@
  "Opening from the side's start": "Apertura dall'inizio del lato",
  "Self-closing gate": "Cancelletto a chiusura automatica",
  "In front": "Davanti",
- "At the back": "Dietro"
+ "At the back": "Dietro",
+ "Landings": "Pianerottoli",
+ "Stair landings": "Pianerottoli della scala",
+ "Every 3 m at most, straight on": "Al massimo ogni 3 m, dritto",
+ "Straight on": "Dritto",
+ "Turning back": "Con ritorno (a U)"
 }

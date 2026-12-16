@@ -2306,5 +2306,10 @@
  "Opening from the side's start": "Öffnung ab Seitenanfang",
  "Self-closing gate": "Selbstschließende Pforte",
  "In front": "Vorn",
- "At the back": "Hinten"
+ "At the back": "Hinten",
+ "Landings": "Zwischenpodeste",
+ "Stair landings": "Treppenpodeste",
+ "Every 3 m at most, straight on": "Höchstens alle 3 m, gerade weiter",
+ "Straight on": "Gerade weiter",
+ "Turning back": "Gegenläufig (gewendelt)"
 }
