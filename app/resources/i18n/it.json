@@ -2326,5 +2326,15 @@
  "On equipment": "Su apparecchiatura",
  "Actuator": "Attuatore",
  "Diaphragm (control)": "A membrana (regolazione)",
- "Piston (on/off)": "A pistone (on/off)"
+ "Piston (on/off)": "A pistone (on/off)",
+ "Insulated": "Isolato",
+ "Spray ball": "Sfera di lavaggio",
+ "Manhole": "Passo d'uomo",
+ "Jacket": "Camicia",
+ "Agitators": "Agitatori",
+ "Status light": "Segnalatore",
+ "Load cells": "Celle di carico",
+ "Dished": "Bombato",
+ "Cone": "Conico",
+ "How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator).": "Come ogni apparecchiatura è disegnata sul foglio dell'intero impianto: fondi, isolamento, sfera di lavaggio, passo d'uomo, camicia, motori degli agitatori, segnalatore, celle di carico sotto le gambe. Un'apparecchiatura non elencata è disegnata secondo il tipo (un serbatoio di miscelazione con camicia e agitatore)."
 }

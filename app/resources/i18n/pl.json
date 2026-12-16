@@ -2326,5 +2326,15 @@
  "On equipment": "Na urządzeniu",
  "Actuator": "Napęd",
  "Diaphragm (control)": "Membranowy (regulacyjny)",
- "Piston (on/off)": "Tłokowy (ON/OFF)"
+ "Piston (on/off)": "Tłokowy (ON/OFF)",
+ "Insulated": "Izolowany",
+ "Spray ball": "Głowica myjąca",
+ "Manhole": "Właz",
+ "Jacket": "Płaszcz grzewczy",
+ "Agitators": "Mieszadła",
+ "Status light": "Lampa sygnalizacyjna",
+ "Load cells": "Tensometry",
+ "Dished": "Wyoblone",
+ "Cone": "Stożkowe",
+ "How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator).": "Jak każde urządzenie jest rysowane na arkuszu całej instalacji: dennice, izolacja, głowica myjąca, właz, płaszcz grzewczy, silniki mieszadeł, lampa sygnalizacyjna, tensometry pod nogami. Urządzenie spoza listy rysowane jest według rodzaju (zbiornik z płaszczem i mieszadłem)."
 }

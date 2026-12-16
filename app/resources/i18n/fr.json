@@ -2326,5 +2326,15 @@
  "On equipment": "Sur équipement",
  "Actuator": "Actionneur",
  "Diaphragm (control)": "Membrane (régulation)",
- "Piston (on/off)": "Vérin (tout-ou-rien)"
+ "Piston (on/off)": "Vérin (tout-ou-rien)",
+ "Insulated": "Isolé",
+ "Spray ball": "Boule de lavage",
+ "Manhole": "Trou d'homme",
+ "Jacket": "Double enveloppe",
+ "Agitators": "Agitateurs",
+ "Status light": "Voyant d'état",
+ "Load cells": "Capteurs de pesage",
+ "Dished": "Bombé",
+ "Cone": "Conique",
+ "How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator).": "Comment chaque équipement est dessiné sur la feuille de toute l'installation : fonds, isolation, boule de lavage, trou d'homme, double enveloppe, moteurs des agitateurs, voyant d'état, capteurs de pesage sous les pieds. Un équipement non listé est dessiné selon son type (une cuve de mélange avec double enveloppe et agitateur)."
 }

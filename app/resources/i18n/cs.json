@@ -2326,5 +2326,15 @@
  "On equipment": "Na zařízení",
  "Actuator": "Pohon",
  "Diaphragm (control)": "Membránový (regulační)",
- "Piston (on/off)": "Pístový (ON/OFF)"
+ "Piston (on/off)": "Pístový (ON/OFF)",
+ "Insulated": "Izolovaná",
+ "Spray ball": "Oplachová hlavice",
+ "Manhole": "Průlez",
+ "Jacket": "Duplikátor",
+ "Agitators": "Míchadla",
+ "Status light": "Signálka",
+ "Load cells": "Tenzometrické snímače",
+ "Dished": "Klenuté",
+ "Cone": "Kuželové",
+ "How each piece is drawn on the whole plant's sheet: its heads, insulation, a spray ball, a manhole, a jacket, the agitators' motors, a status light, load cells under its legs. A piece not listed is drawn by its kind (a mixing vessel with a jacket and an agitator).": "Jak se každé zařízení kreslí na výkresu celého provozu: dna, izolace, oplachová hlavice, průlez, duplikátor, motory míchadel, signálka, tenzometry pod nohami. Zařízení, které zde není, se kreslí podle druhu (míchací nádoba s duplikátorem a míchadlem)."
 }
