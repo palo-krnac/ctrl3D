@@ -208,6 +208,35 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
             span.options = {"auto", "500", "750", "1000", "1500", "2000", "2500", "3000", "4000", "5000", "6000"};
             choose(span, "auto");
             fields.push_back(span);
+            // Springs where the pipe moves up or down warming (it needs the temperature).
+            if (temperature.value != "none") {
+                PipingField springs;
+                springs.id = "springs";
+                springs.label = "Spring supports";
+                springs.options = {"auto", "none"};
+                choose(springs, "auto");
+                fields.push_back(springs);
+                if (springs.value == "auto") {
+                    PipingField kind;
+                    kind.id = "springType";
+                    kind.label = "Spring type";
+                    kind.options = {"auto", "variable", "constant"};
+                    choose(kind, "auto");
+                    fields.push_back(kind);
+                    PipingField variability;
+                    variability.id = "springVariability";
+                    variability.label = "Variability at most";
+                    variability.options = {"25", "20", "15", "10", "6"};
+                    choose(variability, "25");
+                    fields.push_back(variability);
+                    PipingField above;
+                    above.id = "springAbove";
+                    above.label = "Spring where it moves more than";
+                    above.options = {"2", "3", "5", "10", "15"};
+                    choose(above, "5");
+                    fields.push_back(above);
+                }
+            }
         }
     };
     if (system.value != "butt-weld") {
@@ -1715,9 +1744,12 @@ void addInsulation(const PipeRoute& route, RoutePlan& plan) {
 
 }  // namespace
 
+void laySprings(const PipeRoute& route, RoutePlan& plan);  // PipeSprings.cpp
+
 RoutePlan planRoute(const PipeRoute& route) {
     RoutePlan plan = planRouteParts(route);
     addInsulation(route, plan);
+    laySprings(route, plan);
     return plan;
 }
 

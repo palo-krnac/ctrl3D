@@ -1664,3 +1664,72 @@ TEST_CASE("a route finds its way along X, Y and Z round what stands between") {
     shut.obstacles = {{{-100, -100, -100}, {100, 100, 100}, false}};
     CHECK_FALSE(autoRoute(shut).problem.empty());
 }
+
+TEST_CASE("springs are chosen by load, movement and variability") {
+    // Size 7 works from 392 to 672 lb, as the makers' tables give it.
+    const auto& sizes = variableSpringSizes();
+    REQUIRE(sizes.size() == 25);
+    CHECK(sizes[9].size == "7");
+    CHECK(sizes[9].low == Catch::Approx(1740.0).margin(5.0));
+    CHECK(sizes[9].high == Catch::Approx(2990.0).margin(10.0));
+    CHECK(sizes[10].low < sizes[9].high);  // the ranges overlap
+    // 1366 N hot, 13 mm up, 20 %: size 5; the short series varies 22 %, the middle one does.
+    const SpringSelection a = selectSpring(1366.0, 13.0, 0.20);
+    REQUIRE(a.ok);
+    CHECK(a.type == "variable");
+    CHECK(a.size == "5");
+    CHECK(a.series == "M");
+    CHECK(a.cold == Catch::Approx(1366.0 + a.rate * 13.0).epsilon(0.01));
+    CHECK(a.cold > a.hot);  // it rises warming up: set heavier cold
+    CHECK(a.variability <= 0.20);
+    // Moving down, it is set lighter.
+    CHECK(selectSpring(1366.0, -13.0, 0.20).cold < 1366.0);
+    // 60 mm on 1 kN is too much for any variable spring at 25 %: a constant hanger.
+    const SpringSelection c = selectSpring(1000.0, 60.0, 0.25);
+    REQUIRE(c.ok);
+    CHECK(c.type == "constant");
+    CHECK_FALSE(selectSpring(1000.0, 60.0, 0.25, "variable").ok);
+    // 20 kN through 80 mm: travel 80 + 25 -> 125 mm; 2500 N m -> size 12.
+    const SpringSelection k = selectSpring(20000.0, -80.0, 0.25, "constant");
+    REQUIRE(k.ok);
+    CHECK(k.travel == Catch::Approx(125.0));
+    CHECK(k.size == "12");
+    CHECK(hangerRod(3000.0) == "M12");
+    CHECK(hangerRod(19000.0) == "M24");  // 0.9 x 353 mm² x 62 MPa = 19.7 kN
+    CHECK(hangerRod(20000.0) == "M30");
+}
+
+TEST_CASE("a hot line rising from its fixed end hangs on springs where it moves") {
+    PipeRoute route;
+    route.spec = {{"size", "DN100"}, {"supports", "clamp"}, {"temperature", "250"}};
+    PipeRun run;
+    run.points = {{0, 0, 0}, {0, 5000, 0}, {12000, 5000, 0}};
+    run.start = "flange";
+    route.runs = {run};
+    const RoutePlan plan = planRoute(route);
+    CHECK(plan.problems.empty());
+    int springs = 0, rigid = 0;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind == PipingKind::Spring) ++springs;
+        if (p.kind == PipingKind::Support) ++rigid;
+    }
+    CHECK(springs >= 3);  // the level part, 5 m over its fixed end, rises 14.4 mm
+    const auto loads = routeSupportLoads(route, plan);
+    double total = 0.0;
+    for (const SupportLoad& l : loads) {
+        total += l.load;
+        if (l.what == "variable spring" || l.what == "constant hanger") {
+            CHECK(l.spring.ok);
+            CHECK(l.movement > 5.0);
+            CHECK(l.spring.variability <= 0.25);
+        }
+    }
+    // The whole weight: 114.3 x 3.6 steel (9.83 kg/m) and its water (8.3 kg/m) over 17 m, and the flange.
+    CHECK(total == Catch::Approx((9.83 + 8.3) * 17.0 * 9.81 + 5.5 * 9.81).epsilon(0.08));
+    // Without springs the same supports stay rigid.
+    route.spec["springs"] = "none";
+    for (const RoutePiece& p : planRoute(route).pieces) CHECK(p.kind != PipingKind::Spring);
+    CHECK(pipingPart(PipingKind::Spring, {{"type", "constant"}, {"mount", "base"}}, nullptr).has_value());
+    CHECK(pipingDesignation(PipingKind::Spring, {{"size", "5"}, {"series", "M"}, {"load", "1366"}, {"cold", "1517"}}) ==
+          "Variable spring hanger size 5 M - H 1.37 kN / C 1.52 kN");
+}

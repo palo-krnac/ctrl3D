@@ -39,6 +39,7 @@ enum class PipingKind {
     Instrument,       // a dial thermometer in its thermowell or a pressure gauge with its valve, G 1/2
     RackMember,       // a pipe rack's member: an HEA, HEB, IPE or angle cut to length, or a base plate
     Equipment,        // a pump (EN 733), vessel, tank, heat exchanger or compressor with flanged nozzles
+    Spring,           // a variable spring hanger or support, or a constant hanger, with its clamp and rod
 };
 
 struct PipingKindEntry {
@@ -372,6 +373,63 @@ constexpr const char* kRackProperty = "Pipe rack ";
 // 'spec', 100 mm) under the lowest pipe, its feet at 'ground'. Nothing, with 'why', when the
 // routes have no level straights or lie less than a metre over the ground.
 std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const PipingChoice& spec, double ground, std::string* why = nullptr);
+
+// --- Spring supports (MSS SP-58 / EN 13480-3 practice) --------------------------------------------
+
+// Variable spring sizes 000 - 22: the recommended working range of each (N), a size's top past
+// the next one's bottom; three travel series (working travel S 30, M 60, L 120 mm), the rate the
+// range over the travel. A spring is set cold at the cold (installation) load, carries the hot
+// (operating) load hot: cold = hot + rate x movement (up +); variability |rate x movement| / hot.
+struct SpringSize {
+    std::string size;  // "000" ... "22"
+    double low = 0.0, high = 0.0;  // N
+};
+const std::vector<SpringSize>& variableSpringSizes();
+double springSeriesTravel(const std::string& series);  // "S", "M", "L": mm
+// Constant hangers: a size by its load x total travel (N m), 1.5 times the one before; the total
+// travel the movement and 20 % more, at least 25 mm more (MSS SP-58), in steps.
+const std::vector<double>& constantHangerTravels();
+double constantHangerCapacity(int size);  // N m
+struct SpringSelection {
+    bool ok = false;
+    std::string type;    // "variable", "constant"
+    std::string size;    // "7"
+    std::string series;  // variable: "S", "M", "L"
+    double rate = 0.0;   // N/mm
+    double hot = 0.0, cold = 0.0, movement = 0.0, variability = 0.0, travel = 0.0;  // N, N, mm, -, mm
+    std::string text;    // why none fits
+};
+// The smallest spring that carries 'hot' (N) through 'movement' (mm, + up) within 'variability'
+// (0.25): "variable", "constant", or "auto" (a variable spring when one does, else constant).
+SpringSelection selectSpring(double hot, double movement, double variability, const std::string& type = "auto");
+// A spring can's casing for a size and series (an envelope as makers build them): diameter and
+// height, mm; a base-mounted support needs its height and 80 mm under the pipe.
+std::pair<double, double> springCasing(const std::string& size, const std::string& series);
+// A hanger rod's size for a load (MSS SP-58: 62 MPa over the thread's root): "M12" ... "M64".
+std::string hangerRod(double load);
+
+// Each support's load and its pipe's vertical movement warming up, and the spring it gets: the
+// weight (pipe, contents, insulation and cladding, flanges, valves) shared out between the supports
+// and the ends held by equipment, along each run as on simple spans (a branch hangs on its tee);
+// the movement alpha dT times the height over the nearest fixed points (anchors, ends on
+// equipment), weighed by the way to each. A support moving more than the class's "springAbove"
+// gets a spring ("springs" auto); the ends' loads are what the equipment's nozzles carry.
+struct SupportLoad {
+    int run = 0;
+    std::size_t piece = static_cast<std::size_t>(-1);  // in the plan; none for an end
+    std::string mark;      // "H1" ... along the route; an end: "start" / "end"
+    std::string what;      // "shoe", "clamp", "variable spring", "constant hanger", "nozzle", "flanged end"
+    std::string mount;     // a spring's: "hanger", "base", "riser"
+    std::array<double, 3> point{};
+    double load = 0.0;      // hot, N
+    double movement = 0.0;  // mm, + up
+    SpringSelection spring; // a spring's
+    int count = 1;          // springs at it (a riser's two)
+    std::string rod;        // a hanger's rod
+    bool ok = true;
+    std::string text;
+};
+std::vector<SupportLoad> routeSupportLoads(const PipeRoute& route, const RoutePlan& plan);
 
 // Finding a route: the shortest way along X, Y and Z from one point to another (an equipment's
 // nozzle: off its face along its axis first, onto the other's face along its axis last) around
