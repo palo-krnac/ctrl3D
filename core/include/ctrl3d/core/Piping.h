@@ -300,6 +300,7 @@ struct ExpansionCheck {
     std::string what;     // "free", "leg", "straight", "compensator"
     int from = 0, to = 0; // the points (1-based) the leg or section runs between
     double length = 0.0, growth = 0.0, needed = 0.0;  // mm
+    double side = 0.0;    // a leg's: the longer leg beside it, that bends taking up its growth
     bool ok = true;
     std::string text;     // one line saying it
 };
@@ -373,6 +374,26 @@ constexpr const char* kRackProperty = "Pipe rack ";
 // 'spec', 100 mm) under the lowest pipe, its feet at 'ground'. Nothing, with 'why', when the
 // routes have no level straights or lie less than a metre over the ground.
 std::optional<PipeRack> rackUnder(const std::vector<PipeRoute>& routes, const PipingChoice& spec, double ground, std::string* why = nullptr);
+
+// --- A basic stress check (EN 13480-3 section 12.3, ASME B31.3 302.3.5, by the class's "designCode") --
+
+// Sustained: the longitudinal stress from pressure and weight, p do / (4 en) + 0.75 i M / Z, at
+// most the hot allowable f_h (ASME: P D / (4 t) + i M / Z <= S_h); the weight's moment on each span
+// between the supports as on a continuous beam (w L² / 10 inside, / 8 at an end, a load P a b / L,
+// an overhang w a² / 2 + P a), i of an elbow on the span (0.9 / h^2/3, h = en R / rm²). Expansion:
+// each leg that takes up a straight's growth bends as a guided cantilever, i 3 E do dL / L², within
+// f_a = 1.25 f_c + 0.25 f_h (plus f_h - the sustained stress); a straight held at both ends without a
+// leg or joint pushes E alpha dT. Simplified: hand rules, not a stress program.
+struct StressCheck {
+    int run = 0;
+    std::string kind;      // "sustained", "expansion"
+    std::string where;     // "span H2 - H3", "leg 2 - 3"
+    double stress = 0.0, allowed = 0.0;  // MPa
+    double sif = 1.0;
+    bool ok = true;
+    std::string text;
+};
+std::vector<StressCheck> routeStressChecks(const PipeRoute& route, const RoutePlan& plan);
 
 // --- Spring supports (MSS SP-58 / EN 13480-3 practice) --------------------------------------------
 
