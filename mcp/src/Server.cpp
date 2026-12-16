@@ -2921,8 +2921,8 @@ struct Server::Impl {
         core::piping::FlowInput in;
         in.fluid = args.value("fluid", std::string("water"));
         const auto& fluids = core::piping::flowFluids();
-        if (std::find(fluids.begin(), fluids.end(), in.fluid) == fluids.end()) throw ParamError("'fluid' is water, air or steam");
-        in.temperature = args.value("temperature", in.fluid == "steam" ? 0.0 : 20.0);
+        if (std::find(fluids.begin(), fluids.end(), in.fluid) == fluids.end()) throw ParamError("'fluid' is water, air, steam, oil, oil-return or oil-suction");
+        in.temperature = args.value("temperature", in.fluid == "steam" ? 0.0 : in.fluid.rfind("oil", 0) == 0 ? 40.0 : 20.0);
         in.pressure = args.value("pressure", in.fluid == "steam" ? 6.0 : 1.0);
         in.volumeFlow = args.value("flow", 0.0);
         in.massFlow = args.value("mass_flow", 0.0);
@@ -3723,7 +3723,9 @@ struct Server::Impl {
             });
         add("pipe_flow",
             "Flow through a pipe (Darcy-Weisbach, Colebrook): 'fluid' water (0 - 100 °C), air or steam (saturated at the "
-            "pressure, 1 - 40 bar abs; hotter: superheated), 'temperature' °C, 'pressure' bar absolute, 'flow' m³/h or "
+            "pressure, 1 - 40 bar abs; hotter: superheated), or hydraulic oil HLP 46 in a pressure line ('oil', 5 m/s usual), "
+            "return line ('oil-return', 3 m/s) or suction line ('oil-suction', 1.2 m/s), -20 - 120 °C (40 by default); a "
+            "hydraulic tube by standard en10305-4, 'temperature' °C, 'pressure' bar absolute, 'flow' m³/h or "
             "'mass_flow' kg/h, the pipe by 'standard' and 'size' (its usual wall, or 'wall') or 'inside' mm, 'length' m, "
             "the fittings' summed 'k', 'roughness' mm (else by the standard). Returns the density, viscosity, velocity, "
             "Reynolds number, friction factor, pressure drop (Pa and bar) and notes; and 'sizes': every size of the "

@@ -2394,5 +2394,21 @@
  "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Elementy różnych rurociągów, estakad, rozdzielnic lub urządzeń, które się przenikają (na czerwono) lub są bliżej niż odstęp, mierzony między ich prostopadłościanami obrysu wzdłuż osi. Stykające się – kołnierz na króćcu, rura na estakadzie – się nie liczą. Kliknij wiersz, aby pokazać parę.",
  "Gap (mm)": "Odstęp (mm)",
  "runs in": "przenika",
- "Running into each other: %1, closer than the clearance: %2.": "Przenikają się: %1, bliżej niż odstęp: %2."
+ "Running into each other: %1, closer than the clearance: %2.": "Przenikają się: %1, bliżej niż odstęp: %2.",
+ "24° cone fitting": "Złączka 24° (pierścień zaciskowy)",
+ "Hydraulic hose": "Wąż hydrauliczny",
+ "Hose": "Wąż",
+ "EN 10305-4 - precision steel tube for hydraulics": "EN 10305-4 – precyzyjna rura stalowa do hydrauliki",
+ "ISO 8434-1 / DIN 2353 - 24° cone, light (L)": "ISO 8434-1 / DIN 2353 – 24°, seria lekka (L)",
+ "ISO 8434-1 / DIN 2353 - 24° cone, heavy (S)": "ISO 8434-1 / DIN 2353 – 24°, seria ciężka (S)",
+ "Hydraulic tube EN 10305-4, 24° cone fittings L": "Rura hydrauliczna EN 10305-4, złączki 24° L",
+ "Hydraulic tube EN 10305-4, 24° cone fittings S": "Rura hydrauliczna EN 10305-4, złączki 24° S",
+ "EN 853 1SN (one steel braid)": "EN 853 1SN (jeden oplot stalowy)",
+ "EN 853 2SN (two steel braids)": "EN 853 2SN (dwa oploty stalowe)",
+ "EN 856 4SP (four spirals)": "EN 856 4SP (cztery spirale)",
+ "EN 856 4SH (four spirals, heavy)": "EN 856 4SH (cztery spirale, ciężki)",
+ "Stainless": "Nierdzewna",
+ "Hydraulic oil HLP 46, pressure line": "Olej hydrauliczny HLP 46, przewód ciśnieniowy",
+ "Hydraulic oil HLP 46, return line": "Olej hydrauliczny HLP 46, przewód powrotny",
+ "Hydraulic oil HLP 46, suction line": "Olej hydrauliczny HLP 46, przewód ssawny"
 }
