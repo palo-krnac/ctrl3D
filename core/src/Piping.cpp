@@ -242,7 +242,10 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::Instrument, "instrument", "Instrument"},
         {PipingKind::RackMember, "rack_member", "Pipe rack member"},
         {PipingKind::Equipment, "equipment", "Equipment"},
-        {PipingKind::Spring, "spring", "Spring support"}};
+        {PipingKind::Spring, "spring", "Spring support"},
+        {PipingKind::Tray, "tray", "Cable tray"},
+        {PipingKind::TrayFitting, "tray_fitting", "Cable tray fitting"},
+        {PipingKind::TraySupport, "tray_support", "Cable tray support"}};
     return kinds;
 }
 
@@ -1090,6 +1093,35 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         return value == "15" ? "EN 558 series 15 (long, DIN 3202 F5)" : "EN 558 series 14 (short, DIN 3202 F4)";
     }
     if (field == "type") {
+        if (value == "perforated") return "Perforated tray";
+        if (value == "solid") return "Solid tray (trunking)";
+        if (value == "ladder") return "Cable ladder";
+        if (value == "mesh") return "Wire mesh tray";
+    }
+    if (field == "finish") {
+        if (value == "sendzimir") return "Pre-galvanized (Sendzimir, EN 10346)";
+        if (value == "hdg") return "Hot-dip galvanized (EN ISO 1461)";
+        if (value == "stainless") return "Stainless steel 1.4301";
+        if (value == "powder") return "Powder coated RAL 7035";
+    }
+    if (field == "cover" || field == "online") return value == "yes" ? "Yes" : "No";
+    if (field == "fitting") {
+        if (value == "flat") return "Flat bend";
+        if (value == "up") return "Riser bend, inside (up)";
+        if (value == "down") return "Riser bend, outside (down)";
+        if (value == "tee") return "Tee";
+        if (value == "connector") return "Connector (splice plates)";
+    }
+    if (field == "support") {
+        if (value == "ceiling") return "Ceiling trapeze";
+        if (value == "wall") return "Wall bracket";
+        if (value == "floor") return "Floor stand";
+        if (value == "riser") return "Riser wall fixing";
+    }
+    if (field == "wallSide") return value == "left" ? "Left (along the route)" : "Right (along the route)";
+    if (field == "fillLimit") return value + " %";
+    if (field == "rod" || field == "post" || field == "branch") return value + " mm";
+    if (field == "type") {
         if (value == "concentric") return "Concentric";
         if (value == "eccentric") return "Eccentric";
     }
@@ -1205,9 +1237,13 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "pvc-sc") return "PVC-U, solvent cement";
         if (value == "threaded") return "Steel tube EN 10255, threaded (EN 10242)";
         if (value == "press") return "Copper EN 1057, press (EN 1254-7)";
+        if (value == "tray") return "Cable tray (EN 61537)";
     }
     if (field == "supports") {
         if (value == "none") return "None";
+        if (value == "ceiling") return "Ceiling trapezes (two rods and a strut)";
+        if (value == "wall") return "Wall brackets";
+        if (value == "floor") return "Floor stands";
         return supportTypeName(value);
     }
     if (field == "supportSpan") {
@@ -4116,6 +4152,427 @@ std::optional<Document> makeSpring(const PipingChoice& chosen, std::string* erro
     return part;
 }
 
+
+// --- Cable trays (EN 61537): a straight, its fittings (flat and vertical bends, tees, the
+// connector at a joint) and its supports (a ceiling trapeze, a wall bracket, a floor stand, a
+// riser's wall fixing). In a tray's own coordinates X runs along it, Y up out of its open side, Z
+// across; the origin is on its bottom's centre line, where the cables lie. -------------------
+
+const std::vector<std::string>& trayWidths() {
+    static const std::vector<std::string> widths = {"50", "75", "100", "150", "200", "300", "400", "500", "600"};
+    return widths;
+}
+
+// The fields every tray piece has: its type, width, side height, finish and cover.
+void trayProfileFields(std::vector<PipingField>& fields, const PipingChoice& chosen) {
+    PipingField type = choiceField("type", "Tray", {"perforated", "solid", "ladder", "mesh"});
+    pick(type, chosen, "perforated");
+    fields.push_back(type);
+    PipingField width = choiceField("width", "Width", trayWidths());
+    pick(width, chosen, "200");
+    fields.push_back(width);
+    PipingField height = choiceField("height", "Side height", type.value == "ladder" ? std::vector<std::string>{"60", "85", "110", "160"}
+                                                                                      : std::vector<std::string>{"35", "60", "85", "110"});
+    pick(height, chosen, "60");
+    fields.push_back(height);
+    PipingField finish = choiceField("finish", "Finish", {"sendzimir", "hdg", "stainless", "powder"});
+    pick(finish, chosen, "sendzimir");
+    fields.push_back(finish);
+    PipingField cover = choiceField("cover", "Cover", {"no", "yes"});
+    pick(cover, chosen, "no");
+    fields.push_back(cover);
+}
+
+struct TrayMade {
+    std::string type, finish;
+    double w = 200.0, h = 60.0, t = 1.0;
+    bool cover = false;
+};
+TrayMade trayMade(const std::vector<PipingField>& f) {
+    TrayMade m;
+    m.type = valueOf(f, "type");
+    m.finish = valueOf(f, "finish");
+    m.w = std::atof(valueOf(f, "width").c_str());
+    m.h = std::atof(valueOf(f, "height").c_str());
+    m.cover = valueOf(f, "cover") == "yes";
+    // The sheet: thicker for the wider trays.
+    m.t = m.type == "mesh" ? 4.0 : m.w <= 100.0 ? 0.75 : m.w <= 300.0 ? 1.0 : m.w <= 500.0 ? 1.25 : 1.5;
+    if (m.type == "ladder") m.t = 1.5;
+    return m;
+}
+
+std::string trayTypeName(const std::string& type) {
+    return type == "solid" ? "Cable trunking tray" : type == "ladder" ? "Cable ladder" : type == "mesh" ? "Wire mesh tray" : "Perforated cable tray";
+}
+std::string trayFinishName(const std::string& finish) {
+    return finish == "hdg" ? "HDG" : finish == "stainless" ? "1.4301" : finish == "powder" ? "RAL 7035" : "Sendzimir";
+}
+std::string traySizeName(const TrayMade& m) { return number(m.w) + "x" + number(m.h); }
+
+// The profile across it, (across, up): the bottom and its two sides with lips turned in (a
+// ladder's two rails, a mesh's wires come apart).
+std::vector<std::vector<Point2>> trayProfile(const TrayMade& m) {
+    const double w = m.w / 2.0, h = m.h, t = m.t;
+    if (m.type == "ladder") {
+        // Two C rails, their flanges turned in at the top and the bottom.
+        std::vector<std::vector<Point2>> rails;
+        for (const double side : {-1.0, 1.0}) {
+            const double in = side * w, out = side * (w + t);
+            const double f = side * (w - 15.0);
+            rails.push_back({{out, -t}, {f, -t}, {f, 0.0}, {in, 0.0}, {in, h - t}, {f, h - t}, {f, h}, {out, h}});
+        }
+        return rails;
+    }
+    const double lip = 8.0;
+    return {{{-w - t, -t}, {w + t, -t}, {w + t, h}, {w - lip, h}, {w - lip, h - t}, {w, h - t}, {w, 0.0}, {-w, 0.0}, {-w, h - t},
+             {-w + lip, h - t}, {-w + lip, h}, {-w - t, h}}};
+}
+// Its cover: a lid over the sides with lips down.
+std::vector<Point2> trayCoverProfile(const TrayMade& m) {
+    const double w = m.w / 2.0 + m.t + 1.0, h = m.h, t = std::max(0.75, m.t);
+    return {{-w - t, h - 12.0}, {-w - t, h + t}, {w + t, h + t}, {w + t, h - 12.0}, {w, h - 12.0}, {w, h}, {-w, h}, {-w, h - 12.0}};
+}
+
+// A tray's mass per metre, kg (a perforated one 15 % lighter; a ladder's rungs; a mesh's wires).
+double trayMassPerMetre(const TrayMade& m) {
+    const double density = m.finish == "stainless" ? 7900.0 : 7850.0;
+    if (m.type == "mesh") {
+        const double wires = (m.w + 2.0 * m.h) / 50.0 + 1.0 + (m.w + 2.0 * m.h) * 10.0 / 1000.0;  // longitudinal, U's per metre
+        return wires * 3.14159 / 4.0 * 16.0 * 1e-6 * density * 1.0;
+    }
+    double area = 0.0;
+    for (const auto& p : trayProfile(m)) {
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            const auto& a = p[i];
+            const auto& b = p[(i + 1) % p.size()];
+            area += a.x * b.y - b.x * a.y;
+        }
+    }
+    double kg = std::fabs(area) / 2.0 * 1e-6 * density;
+    if (m.type == "perforated") kg *= 0.85;
+    if (m.type == "ladder") kg += (m.w * 25.0 * 1.5 + 2.0 * 25.0 * 10.0 * 1.5) * 1e-9 * density * 1000.0 / 300.0;  // a rung each 300 mm
+    if (m.cover) kg += (m.w + 30.0) * std::max(0.75, m.t) * 1e-6 * density;
+    return kg;
+}
+
+std::uint32_t trayColour(const TrayMade& m) {
+    return m.finish == "hdg" ? 0xFF9FA6ACu : m.finish == "stainless" ? 0xFFD7DBDFu : m.finish == "powder" ? 0xFFC5C7C4u : 0xFFC8CDD2u;
+}
+
+// Swept along a straight from x = 0 to 'length': the profile (and the cover); a ladder's rungs and a
+// mesh's wires one by one.
+void trayStraightOn(Document& part, const TrayMade& m, double x0, double length) {
+    // Drawn on the plane x = x0 (sketch x across reversed, y up), out along +X.
+    const SketchFrame frame = frameAlong({x0, 0, 0}, {0, 1, 0}, {0, 0, -1});
+    const auto mirrored = [](std::vector<Point2> p) {
+        for (auto& q : p) q.x = -q.x;
+        std::reverse(p.begin(), p.end());
+        return p;
+    };
+    const double w = m.w / 2.0;
+    if (m.type == "mesh") {
+        // Longitudinal wires along the bottom and up the sides, U's of wire across every 100 mm.
+        const double r = 2.0;
+        std::vector<std::pair<Point2, double>> wires;
+        for (double s = -w; s <= w + 0.1; s += 50.0) wires.push_back({{-s, r}, r});
+        for (double y = 50.0; y <= m.h + 0.1; y += 50.0) {
+            wires.push_back({{-w, y}, r});
+            wires.push_back({{w, y}, r});
+        }
+        wires.push_back({{-w, m.h}, r});
+        wires.push_back({{w, m.h}, r});
+        extrudeOn(part, frame, discs(wires), length);
+        for (double x = x0 + 50.0; x < x0 + length; x += 100.0) {
+            extrudeOn(part, frameAt({x, r, -w}, {0, 0, 1}), discs({{{0.0, 0.0}, r}}), 2.0 * w);
+            for (const double side : {-1.0, 1.0}) extrudeOn(part, frameAt({x, 0, side * w}, {0, 1, 0}), discs({{{0.0, 0.0}, r}}), m.h);
+        }
+        return;
+    }
+    for (const auto& p : trayProfile(m)) extrudeOn(part, frame, outline(mirrored(p)), length);
+    if (m.type == "ladder") {
+        for (double x = x0 + 150.0; x < x0 + length - 20.0; x += 300.0) {
+            extrudeOn(part, frameAt({x - 12.5, -m.t - 12.0, -w}, {0, 0, 1}),
+                      outline({{0.0, 0.0}, {25.0, 0.0}, {25.0, 12.0}, {0.0, 12.0}}), 2.0 * w);
+        }
+    }
+    if (m.cover) extrudeOn(part, frame, outline(mirrored(trayCoverProfile(m))), length);
+}
+
+// Turned about an axis: the profile at radius 'radius' (where the line runs), 'toward' the side of
+// the profile that faces the axis ("across" or "up"), by 'angle' degrees.
+void trayBendOn(Document& part, const TrayMade& m, const Vec3& centre, const Vec3& axis, const Vec3& radial, double radius,
+                const std::string& toward, double angle) {
+    // A profile point (s across, y up) at its place in the sketch: x the radius, y along the axis.
+    const auto place = [&](const Point2& q) {
+        if (toward == "across") return Point2{radius - q.x, -q.y};       // turning toward +Z (the axis down): across closer
+        if (toward == "up") return Point2{radius - q.y, q.x};            // toward the open side
+        return Point2{radius + q.y, q.x};                                // away from it
+    };
+    const auto profiled = [&](const std::vector<Point2>& p) {
+        std::vector<Point2> out;
+        for (const auto& q : p) out.push_back(place(q));
+        return out;
+    };
+    const SketchFrame frame = frameAlong(centre, axis, radial);
+    if (m.type == "mesh") {
+        std::vector<std::pair<Point2, double>> wires;
+        const double w = m.w / 2.0, r = 2.0;
+        for (double s = -w; s <= w + 0.1; s += 50.0) wires.push_back({place({s, r}), r});
+        for (double y = 50.0; y <= m.h + 0.1; y += 50.0) {
+            wires.push_back({place({-w, y}), r});
+            wires.push_back({place({w, y}), r});
+        }
+        revolveOn(part, frame, discs(wires), {0.0, 0.0}, {0.0, 1.0}, angle);
+        return;
+    }
+    for (const auto& p : trayProfile(m)) revolveOn(part, frame, outline(profiled(p)), {0.0, 0.0}, {0.0, 1.0}, angle);
+    if (m.cover) revolveOn(part, frame, outline(profiled(trayCoverProfile(m))), {0.0, 0.0}, {0.0, 1.0}, angle);
+}
+
+std::vector<PipingField> trayFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    trayProfileFields(fields, chosen);
+    PipingField length = numberField("length", "Length", 50.0, 6000.0, "mm");
+    pick(length, chosen, "3000");
+    fields.push_back(length);
+    return fields;
+}
+
+std::string trayName(const PipingChoice& chosen) {
+    const auto f = trayFields(chosen);
+    const TrayMade m = trayMade(f);
+    return trayTypeName(m.type) + " " + traySizeName(m) + " - " + trayFinishName(m.finish) + (m.cover ? " - covered" : "") + " - " +
+           valueOf(f, "length") + " mm";
+}
+
+std::optional<Document> makeTray(const PipingChoice& chosen) {
+    const auto f = trayFields(chosen);
+    const TrayMade m = trayMade(f);
+    Document part(DocumentType::Part, trayName(chosen));
+    trayStraightOn(part, m, 0.0, std::atof(valueOf(f, "length").c_str()));
+    finish(part, m.finish == "stainless" ? "stainless" : "steel", {{"Description", trayName(chosen)}, {"Standard", "EN 61537"}});
+    Appearance look = part.appearance();
+    look.color = trayColour(m);
+    part.setAppearance(look);
+    return part;
+}
+
+std::vector<PipingPort> trayPorts(const PipingChoice& chosen) {
+    const auto f = trayFields(chosen);
+    const TrayMade m = trayMade(f);
+    const double l = std::atof(valueOf(f, "length").c_str());
+    PipingPort a, b;
+    a.point = {0, 0, 0};
+    a.direction = {-1, 0, 0};
+    b.point = {l, 0, 0};
+    b.direction = {1, 0, 0};
+    a.outside = b.outside = m.w;
+    a.size = b.size = traySizeName(m);
+    return {a, b};
+}
+
+// The radius a bend's line turns on: a flat bend's inner side 150 mm from its centre (more for the
+// wide ones), a vertical bend's 300 mm.
+double trayBendRadius(const TrayMade& m, const std::string& type) {
+    return type == "flat" ? m.w / 2.0 + std::max(150.0, m.w / 2.0) : 300.0 + (type == "down" ? m.h : 0.0);
+}
+// A tee's main length and the branch's reach from the main line.
+double trayTeeLength(double main, double branch) { return branch + 2.0 * 150.0 + 0.0 * main; }
+double trayTeeReach(double main, double branch) { return main / 2.0 + 150.0 + 0.0 * branch; }
+
+std::vector<PipingField> trayFittingFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("fitting", "Fitting", {"flat", "up", "down", "tee", "connector"});
+    pick(type, chosen, "flat");
+    fields.push_back(type);
+    trayProfileFields(fields, chosen);
+    if (type.value == "flat" || type.value == "up" || type.value == "down") {
+        PipingField angle = numberField("angle", "Angle", 1.0, 90.0, "°");
+        pick(angle, chosen, "90");
+        fields.push_back(angle);
+    }
+    if (type.value == "tee") {
+        PipingField branch = choiceField("branch", "Branch width", trayWidths());
+        pick(branch, chosen, valueOf(fields, "width"));
+        fields.push_back(branch);
+    }
+    return fields;
+}
+
+std::string trayFittingName(const PipingChoice& chosen) {
+    const auto f = trayFittingFields(chosen);
+    const TrayMade m = trayMade(f);
+    const std::string type = valueOf(f, "fitting");
+    const std::string base = " " + traySizeName(m) + " - " + trayFinishName(m.finish) + (m.cover ? " - covered" : "");
+    if (type == "tee") return "Tray tee" + base + (valueOf(f, "branch") != valueOf(f, "width") ? " / " + valueOf(f, "branch") : "");
+    if (type == "connector") return "Tray connector" + base;
+    const std::string what = type == "flat" ? "Tray flat bend " : type == "up" ? "Tray riser bend, inside " : "Tray riser bend, outside ";
+    return what + valueOf(f, "angle") + "°" + base;
+}
+
+std::optional<Document> makeTrayFitting(const PipingChoice& chosen) {
+    const auto f = trayFittingFields(chosen);
+    const TrayMade m = trayMade(f);
+    const std::string type = valueOf(f, "fitting");
+    Document part(DocumentType::Part, trayFittingName(chosen));
+    if (type == "connector") {
+        // Splice plates over the two sides' joint, bolted (a ladder's rails: the same).
+        for (const double side : {-1.0, 1.0}) {
+            const double z = side * (m.w / 2.0 + m.t);
+            extrudeOn(part, frameAt({-50.0, -m.t, z + (side > 0 ? 0.0 : -1.5)}, {0, 0, 1}),
+                      outline({{0.0, 0.0}, {100.0, 0.0}, {100.0, std::min(m.h, 50.0)}, {0.0, std::min(m.h, 50.0)}}), 1.5);
+            for (const double x : {-25.0, 25.0}) {
+                extrudeOn(part, frameAt({x, std::min(m.h, 50.0) / 2.0, z - side * 4.0}, {0, 0, side}), discs({{{0.0, 0.0}, 5.0}}), 14.0);
+            }
+        }
+    } else if (type == "tee") {
+        const double wb = std::atof(valueOf(f, "branch").c_str());
+        const double length = trayTeeLength(m.w, wb), reach = trayTeeReach(m.w, wb);
+        // The main through it, the branch's arm off its +Z side.
+        trayStraightOn(part, m, 0.0, length);
+        TrayMade arm = m;
+        arm.w = wb;
+        arm.cover = false;
+        // The main's side opened where the branch comes in, the branch's arm out along +Z.
+        extrudeOn(part, frameAlong({length / 2.0, 0, m.w / 2.0 - 2.0}, {0, 1, 0}, {1, 0, 0}),
+                  outline({{-wb / 2.0, -0.5}, {wb / 2.0, -0.5}, {wb / 2.0, m.h + 5.0}, {-wb / 2.0, m.h + 5.0}}), m.t + 4.0, true);
+        const SketchFrame side = frameAlong({length / 2.0, 0, m.w / 2.0 - 1.0}, {0, 1, 0}, {1, 0, 0});  // out along +Z
+        for (const auto& p : trayProfile(arm)) extrudeOn(part, side, outline(p), reach - m.w / 2.0 + 1.0);
+    } else {
+        const double angle = std::atof(valueOf(f, "angle").c_str());
+        const double r = trayBendRadius(m, type);
+        if (type == "flat") trayBendOn(part, m, {0, 0, r}, {0, -1, 0}, {0, 0, -1}, r, "across", angle);
+        else if (type == "up") trayBendOn(part, m, {0, r, 0}, {0, 0, 1}, {0, -1, 0}, r, "up", angle);
+        else trayBendOn(part, m, {0, -r, 0}, {0, 0, -1}, {0, 1, 0}, r, "down", angle);
+    }
+    finish(part, m.finish == "stainless" ? "stainless" : "steel", {{"Description", trayFittingName(chosen)}, {"Standard", "EN 61537"}});
+    Appearance look = part.appearance();
+    look.color = trayColour(m);
+    part.setAppearance(look);
+    return part;
+}
+
+std::vector<PipingPort> trayFittingPorts(const PipingChoice& chosen) {
+    const auto f = trayFittingFields(chosen);
+    const TrayMade m = trayMade(f);
+    const std::string type = valueOf(f, "fitting");
+    PipingPort a;
+    a.point = {0, 0, 0};
+    a.direction = {-1, 0, 0};
+    a.outside = m.w;
+    a.size = traySizeName(m);
+    if (type == "connector") return {};
+    if (type == "tee") {
+        const double wb = std::atof(valueOf(f, "branch").c_str());
+        const double length = trayTeeLength(m.w, wb), reach = trayTeeReach(m.w, wb);
+        PipingPort b = a, c = a;
+        b.point = {length, 0, 0};
+        b.direction = {1, 0, 0};
+        c.point = {length / 2.0, 0, reach};
+        c.direction = {0, 0, 1};
+        c.outside = wb;
+        TrayMade arm = m;
+        arm.w = wb;
+        c.size = traySizeName(arm);
+        return {a, b, c};
+    }
+    const double angle = std::atof(valueOf(f, "angle").c_str()) * kPi / 180.0;
+    const double r = trayBendRadius(m, type);
+    PipingPort b = a;
+    const double s = std::sin(angle), c = std::cos(angle);
+    if (type == "flat") {
+        b.point = {r * s, 0, r - r * c};
+        b.direction = {c, 0, s};
+    } else if (type == "up") {
+        b.point = {r * s, r - r * c, 0};
+        b.direction = {c, s, 0};
+    } else {
+        b.point = {r * s, -(r - r * c), 0};
+        b.direction = {c, -s, 0};
+    }
+    return {a, b};
+}
+
+std::vector<PipingField> traySupportFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("support", "Support", {"ceiling", "wall", "floor", "riser"});
+    pick(type, chosen, "ceiling");
+    fields.push_back(type);
+    PipingField width = choiceField("width", "Tray width", trayWidths());
+    pick(width, chosen, "200");
+    fields.push_back(width);
+    PipingField height = choiceField("height", "Side height", {"35", "60", "85", "110", "160"});
+    pick(height, chosen, "60");
+    fields.push_back(height);
+    PipingField finish = choiceField("finish", "Finish", {"sendzimir", "hdg", "stainless", "powder"});
+    pick(finish, chosen, "hdg");
+    fields.push_back(finish);
+    if (type.value == "ceiling") {
+        PipingField rod = numberField("rod", "Rods to the ceiling", 50.0, 6000.0, "mm");
+        pick(rod, chosen, "800");
+        fields.push_back(rod);
+    } else if (type.value == "floor") {
+        PipingField post = numberField("post", "Post to the floor", 50.0, 3000.0, "mm");
+        pick(post, chosen, "300");
+        fields.push_back(post);
+    }
+    return fields;
+}
+
+std::string traySupportName(const PipingChoice& chosen) {
+    const auto f = traySupportFields(chosen);
+    const std::string type = valueOf(f, "support"), w = valueOf(f, "width");
+    const std::string fin = trayFinishName(valueOf(f, "finish"));
+    if (type == "ceiling") return "Tray ceiling trapeze " + w + " - 2 x M10 x " + valueOf(f, "rod") + " - " + fin;
+    if (type == "wall") return "Tray wall bracket " + w + " - " + fin;
+    if (type == "floor") return "Tray floor stand " + w + " - " + valueOf(f, "post") + " mm - " + fin;
+    return "Tray riser wall fixing " + w + " - " + fin;
+}
+
+std::optional<Document> makeTraySupport(const PipingChoice& chosen) {
+    const auto f = traySupportFields(chosen);
+    const std::string type = valueOf(f, "support");
+    const double w = std::atof(valueOf(f, "width").c_str()) / 2.0, h = std::atof(valueOf(f, "height").c_str());
+    Document part(DocumentType::Part, traySupportName(chosen));
+    const double t = 2.0;  // under the tray's bottom sheet
+    // A strut channel (41 x 41) between two points along an axis.
+    const auto strut = [&](const Vec3& from, const Vec3& axis, const Vec3& side, double length) {
+        extrudeOn(part, frameAlong(from, cross(axis, side), side),
+                  outline({{-20.5, -20.5}, {20.5, -20.5}, {20.5, 20.5}, {9.0, 20.5}, {9.0, 18.0}, {18.0, 18.0}, {18.0, -18.0},
+                           {-18.0, -18.0}, {-18.0, 18.0}, {-9.0, 18.0}, {-9.0, 20.5}, {-20.5, 20.5}}),
+                  length);
+    };
+    const auto plate = [&](const Vec3& low, const Vec3& size) {
+        extrudeOn(part, frameAlong({low[0], low[1], low[2]}, {0, 1, 0}, {1, 0, 0}),
+                  outline({{0.0, 0.0}, {size[0], 0.0}, {size[0], size[1]}, {0.0, size[1]}}), size[2]);
+    };
+    if (type == "ceiling") {
+        const double rod = std::atof(valueOf(f, "rod").c_str());
+        // The strut across under the tray, two M10 rods up from its ends to the ceiling's anchors.
+        strut({0, -t - 20.5, -(w + 70.0)}, {0, 0, 1}, {1, 0, 0}, 2.0 * (w + 70.0));
+        for (const double side : {-1.0, 1.0}) {
+            extrudeOn(part, frameAt({0, -t - 45.0, side * (w + 40.0)}, {0, 1, 0}), discs({{{0.0, 0.0}, 5.0}}), rod + 45.0);
+            plate({-25.0, rod, side * (w + 40.0) - 25.0}, {50.0, 6.0, 50.0});
+        }
+    } else if (type == "wall") {
+        // An arm out from the wall on the +Z side under the tray, its wall plate.
+        strut({0, -t - 20.5, w + 60.0}, {0, 0, -1}, {1, 0, 0}, 2.0 * w + 70.0);
+        plate({-30.0, -t - 130.0, w + 60.0}, {60.0, 180.0, 8.0});
+    } else if (type == "floor") {
+        const double post = std::atof(valueOf(f, "post").c_str());
+        strut({0, -t - 20.5, -(w + 30.0)}, {0, 0, 1}, {1, 0, 0}, 2.0 * (w + 30.0));
+        strut({0, -t - 41.0, 0}, {0, -1, 0}, {1, 0, 0}, post - 41.0);
+        plate({-75.0, -t - post - 10.0, -75.0}, {150.0, 10.0, 150.0});
+    } else {
+        // A riser's: a strut across behind its bottom (its -Y side), fixed to the wall there.
+        strut({0, -t - 20.5, -(w + 50.0)}, {0, 0, 1}, {1, 0, 0}, 2.0 * (w + 50.0));
+        for (const double side : {-1.0, 1.0}) plate({-30.0, -t - 49.0, side * (w + 35.0) - 30.0}, {60.0, 8.0, 60.0});
+    }
+    (void)h;
+    finish(part, valueOf(f, "finish") == "stainless" ? "stainless" : "steel", {{"Description", traySupportName(chosen)}});
+    return part;
+}
+
 }  // namespace
 
 std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chosen) {
@@ -4135,6 +4592,9 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::RackMember) return rackMemberFields(chosen);
     if (kind == PipingKind::Equipment) return equipmentFields(chosen);
     if (kind == PipingKind::Spring) return springFields(chosen);
+    if (kind == PipingKind::Tray) return trayFields(chosen);
+    if (kind == PipingKind::TrayFitting) return trayFittingFields(chosen);
+    if (kind == PipingKind::TraySupport) return traySupportFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -4211,6 +4671,9 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::RackMember: return rackMemberName(chosen);
         case PipingKind::Equipment: return equipmentMade(chosen).name;
         case PipingKind::Spring: return springName(chosen);
+        case PipingKind::Tray: return trayName(chosen);
+        case PipingKind::TrayFitting: return trayFittingName(chosen);
+        case PipingKind::TraySupport: return traySupportName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -4385,6 +4848,9 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::RackMember) return makeRackMember(chosen, error);
     if (kind == PipingKind::Equipment) return makeEquipment(chosen, error);
     if (kind == PipingKind::Spring) return makeSpring(chosen, error);
+    if (kind == PipingKind::Tray) return makeTray(chosen);
+    if (kind == PipingKind::TrayFitting) return makeTrayFitting(chosen);
+    if (kind == PipingKind::TraySupport) return makeTraySupport(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -4426,6 +4892,8 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
         kind == PipingKind::RackMember) return ports;
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
     if (kind == PipingKind::Equipment) return equipmentPorts(chosen);
+    if (kind == PipingKind::Tray) return trayPorts(chosen);
+    if (kind == PipingKind::TrayFitting) return trayFittingPorts(chosen);
     if (kind == PipingKind::Olet) return oletPorts(chosen);
     if (kind == PipingKind::ExpansionJoint) return jointPorts(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
