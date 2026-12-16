@@ -2267,5 +2267,10 @@
  "End caps": "Bouchons",
  "On each branch": "Sur chaque dérivation",
  "From the ceiling": "Depuis le plafond",
- "HVAC ducts": "Conduits aérauliques"
+ "HVAC ducts": "Conduits aérauliques",
+ "Silencer at the start": "Silencieux au départ",
+ "Branch height": "Hauteur de la dérivation",
+ "Silencer": "Silencieux",
+ "Outlet airflows:": "Débits des bouches :",
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "p. ex. 2:300, 3:450 (branche : m³/h à sa bouche)"
 }

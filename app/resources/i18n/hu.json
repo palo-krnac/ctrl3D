@@ -2267,5 +2267,10 @@
  "End caps": "Végzárók",
  "On each branch": "Minden leágazáson",
  "From the ceiling": "A mennyezetről",
- "HVAC ducts": "Légtechnika"
+ "HVAC ducts": "Légtechnika",
+ "Silencer at the start": "Hangtompító az elején",
+ "Branch height": "Leágazás magassága",
+ "Silencer": "Hangtompító",
+ "Outlet airflows:": "Befúvók légmennyisége:",
+ "e.g. 2:300, 3:450 (run: m³/h at its outlet)": "pl. 2:300, 3:450 (ág: m³/h a befúvójánál)"
 }
