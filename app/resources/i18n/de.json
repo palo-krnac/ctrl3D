@@ -2386,5 +2386,13 @@
  "Terminal 2.5 mm²": "Klemme 2,5 mm²",
  "Terminal 2.5 mm² N (blue)": "Klemme 2,5 mm² N (blau)",
  "Terminal 2.5 mm² PE": "Klemme 2,5 mm² PE",
- "End stop": "Endhalter"
+ "End stop": "Endhalter",
+ "Clashes": "Kollisionen",
+ "Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand closer than a clearance": "Rohrleitungen, Lüftungskanäle, Kabeltrassen, Rohrbrücken, Bühnen, Schaltschränke und Apparate, die sich durchdringen oder näher als ein Abstand stehen",
+ "Clashes are checked in an assembly.": "Kollisionen werden in einer Baugruppe geprüft.",
+ "Clearance:": "Abstand:",
+ "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Komponenten verschiedener Leitungen, Rohrbrücken, Schaltschränke oder Apparate, die sich durchdringen (rot) oder näher als der Abstand stehen, gemessen zwischen ihren achsparallelen Hüllquadern. Berührende – ein Flansch am Stutzen, ein Rohr auf der Brücke – zählen nicht. Ein Klick auf eine Zeile zeigt das Paar.",
+ "Gap (mm)": "Abstand (mm)",
+ "runs in": "durchdringt",
+ "Running into each other: %1, closer than the clearance: %2.": "Durchdringen sich: %1, näher als der Abstand: %2."
 }

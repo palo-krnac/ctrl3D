@@ -4,9 +4,12 @@
 #include <filesystem>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <set>
 
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/Collision.h"
 
 namespace ctrl3d::geom {
 
@@ -164,6 +167,100 @@ std::vector<MtoLine> materialTakeOff(const core::Document& assembly, const Assem
         }
         out.insert(out.end(), lines.begin(), lines.end());
     }
+    return out;
+}
+
+}  // namespace ctrl3d::geom
+
+namespace ctrl3d::geom {
+
+std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyResult& built, double clearance, const std::vector<std::string>& only) {
+    struct Item {
+        const core::Component* c;
+        std::string group;
+        std::array<double, 3> low, high;
+    };
+    std::vector<std::string> laid;  // what routes, racks and panels laid: "<name>: "
+    for (const auto& [key, value] : assembly.properties()) {
+        for (const char* prefix : {core::piping::kRouteProperty, core::piping::kRackProperty, core::piping::kPanelProperty}) {
+            if (key.rfind(prefix, 0) == 0) laid.push_back(key.substr(std::string(prefix).size()));
+        }
+    }
+    const auto groupOf = [&](const std::string& name) {
+        for (const std::string& g : laid) {
+            if (name.rfind(g + ": ", 0) == 0) return g;
+        }
+        return name;
+    };
+    std::vector<Item> items;
+    std::map<core::ComponentId, std::size_t> index;
+    for (const AssemblyPart& part : built.parts) {
+        const core::Component* c = assembly.findComponent(part.component);
+        if (c == nullptr || c->hidden || part.vertices == 0) continue;
+        Item item{c, groupOf(c->name), {1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}};
+        for (std::size_t v = part.firstVertex; v < part.firstVertex + part.vertices && 3 * v + 2 < built.mesh.positions.size(); ++v) {
+            for (int k = 0; k < 3; ++k) {
+                item.low[k] = std::min(item.low[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+                item.high[k] = std::max(item.high[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+            }
+        }
+        if (item.low[0] > item.high[0]) continue;
+        index[c->id] = items.size();
+        items.push_back(item);
+    }
+    const auto wanted = [&](const Item& a, const Item& b) {
+        if (a.group == b.group) return false;
+        if (only.empty()) return true;
+        return std::find(only.begin(), only.end(), a.group) != only.end() || std::find(only.begin(), only.end(), b.group) != only.end();
+    };
+    const auto boxGap = [](const Item& a, const Item& b, std::array<double, 3>& at) {
+        double gap2 = 0.0, overlap = 1e300;
+        for (int k = 0; k < 3; ++k) {
+            const double d = std::max(a.low[k] - b.high[k], b.low[k] - a.high[k]);
+            if (d > 0.0) gap2 += d * d;
+            else overlap = std::min(overlap, -d);
+            const double lo = std::max(a.low[k], b.low[k]), hi = std::min(a.high[k], b.high[k]);
+            at[k] = lo <= hi ? (lo + hi) / 2.0 : (a.high[k] < b.low[k] ? (a.high[k] + b.low[k]) / 2.0 : (b.high[k] + a.low[k]) / 2.0);
+        }
+        return gap2 > 0.0 ? std::sqrt(gap2) : -overlap;
+    };
+    std::vector<Clash> out;
+    // Running into each other: from the meshes.
+    std::vector<core::Component> placed;
+    for (const Item& item : items) placed.push_back(*item.c);
+    CollisionChecker checker;
+    std::set<std::pair<core::ComponentId, core::ComponentId>> hard;
+    for (const CollisionPair& pair : checker.check(built.mesh, built.parts, assembly.components(), assembly.components(), {}, {})) {
+        const auto ia = index.find(pair.a), ib = index.find(pair.b);
+        if (ia == index.end() || ib == index.end()) continue;
+        const Item& a = items[ia->second];
+        const Item& b = items[ib->second];
+        if (!wanted(a, b)) continue;
+        Clash clash{a.c->id, b.c->id, a.group, b.group, a.c->name, b.c->name, 0.0, {}};
+        clash.gap = std::min(-0.1, boxGap(a, b, clash.at));
+        out.push_back(clash);
+        hard.insert({std::min(pair.a, pair.b), std::max(pair.a, pair.b)});
+    }
+    // Too close: between their boxes; touching ones (connected, resting) left out.
+    if (clearance > 0.0) {
+        std::vector<std::size_t> order(items.size());
+        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+        std::sort(order.begin(), order.end(), [&](std::size_t x, std::size_t y) { return items[x].low[0] < items[y].low[0]; });
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            const Item& a = items[order[i]];
+            for (std::size_t j = i + 1; j < order.size(); ++j) {
+                const Item& b = items[order[j]];
+                if (b.low[0] - a.high[0] > clearance) break;
+                if (!wanted(a, b)) continue;
+                if (hard.count({std::min(a.c->id, b.c->id), std::max(a.c->id, b.c->id)}) != 0) continue;
+                std::array<double, 3> at{};
+                const double gap = boxGap(a, b, at);
+                if (gap < 0.5 || gap >= clearance) continue;
+                out.push_back({a.c->id, b.c->id, a.group, b.group, a.c->name, b.c->name, gap, at});
+            }
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const Clash& x, const Clash& y) { return x.gap < y.gap; });
     return out;
 }
 

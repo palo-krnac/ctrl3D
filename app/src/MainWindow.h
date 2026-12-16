@@ -344,6 +344,7 @@ private:
     void showCollisions(std::vector<ctrl3d::geom::CollisionPair> pairs);
     void markFaces();
     void showInterference();
+    void showClashes();
     // Poses: joint values kept by name; in a row they are a motion.
     std::vector<ctrl3d::core::PoseId> selectedPoses() const;
     void savePose();
