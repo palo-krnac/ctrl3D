@@ -1129,6 +1129,9 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     }
     if (field == "shape" || field == "branchShape") return value == "rect" ? "Rectangular (EN 1505)" : "Round (spiral, EN 1506)";
     if (field == "silencer") return value == "none" ? "None" : value + " mm";
+    if (field == "access") return value == "stair" ? "Stair" : value == "ladder" ? "Fixed ladder" : "None";
+    if (field == "accessSide") return value == "front" ? "In front" : value == "back" ? "At the back" : value == "left" ? "Left" : "Right";
+    if (field == "gate") return value == "yes" ? "Yes" : "No";
     if (field == "friction") return value == "none" ? "None" : value == "0.1" ? "0.1 (PTFE slide plates)" : "0.3 (steel on steel)";
     if (field == "material" && value == "galvanized") return "Galvanized steel";
     if (field == "fitting") {
@@ -5217,13 +5220,59 @@ std::vector<PipingField> platformFields(const PipingChoice& chosen) {
     fields.push_back(yesNo("railBack", "Guard rail at the back", chosen, "no"));
     fields.push_back(yesNo("railLeft", "Guard rail on the left", chosen, "yes"));
     fields.push_back(yesNo("railRight", "Guard rail on the right", chosen, "yes"));
+    // The way up: a stair or a fixed ladder to one side, the rail opened there.
+    PipingField access = choiceField("access", "Way up", {"none", "stair", "ladder"});
+    pick(access, chosen, "none");
+    fields.push_back(access);
+    if (access.value != "none") {
+        PipingField side = choiceField("accessSide", "On the side", {"front", "back", "left", "right"});
+        pick(side, chosen, "front");
+        fields.push_back(side);
+        if (access.value == "stair") {
+            PipingField w = choiceField("stairWidth", "Stair width", {"600", "700", "800", "900", "1000", "1200"});
+            pick(w, chosen, "800");
+            fields.push_back(w);
+        }
+        const double along = std::atof(valueOf(fields, side.value == "front" || side.value == "back" ? "length" : "width").c_str());
+        const double opening = access.value == "stair" ? std::atof(valueOf(fields, "stairWidth").c_str()) + 100.0 : 700.0;
+        PipingField at = numberField("accessAt", "Opening from the side's start", 50.0, std::max(50.0, along - opening - 50.0), "mm");
+        pick(at, chosen, number(std::max(50.0, std::round((along - opening) / 2.0))));
+        fields.push_back(at);
+        if (access.value == "ladder") fields.push_back(yesNo("gate", "Self-closing gate", chosen, "yes"));
+    }
     for (const PipingField& f : accessFinish(chosen)) fields.push_back(f);
     return fields;
 }
+// Where a platform's way up leaves it: the side's start, along it, out of it (its walking
+// surface at y = 0); where the opening is along it and how wide.
+struct PlatformOpening {
+    bool any = false;
+    std::string side, access;
+    Vec3 start{}, along{}, out{};
+    double at = 0.0, width = 0.0, height = 0.0;
+};
+PlatformOpening platformOpening(const std::vector<PipingField>& f) {
+    PlatformOpening o;
+    o.access = valueOf(f, "access");
+    if (o.access.empty() || o.access == "none") return o;
+    o.any = true;
+    o.side = valueOf(f, "accessSide");
+    const double L = std::atof(valueOf(f, "length").c_str()), W = std::atof(valueOf(f, "width").c_str());
+    if (o.side == "front") o.start = {0, 0, W}, o.along = {1, 0, 0}, o.out = {0, 0, 1};
+    else if (o.side == "back") o.start = {0, 0, 0}, o.along = {1, 0, 0}, o.out = {0, 0, -1};
+    else if (o.side == "left") o.start = {0, 0, 0}, o.along = {0, 0, 1}, o.out = {-1, 0, 0};
+    else o.start = {L, 0, 0}, o.along = {0, 0, 1}, o.out = {1, 0, 0};
+    o.at = std::atof(valueOf(f, "accessAt").c_str());
+    o.width = o.access == "stair" ? std::atof(valueOf(f, "stairWidth").c_str()) + 100.0 : 700.0;
+    o.height = std::atof(valueOf(f, "legs").c_str());
+    return o;
+}
 std::string platformName(const PipingChoice& chosen) {
     const auto f = platformFields(chosen);
+    const std::string access = valueOf(f, "access");
     return "Platform " + valueOf(f, "length") + " x " + valueOf(f, "width") + (valueOf(f, "floor") == "chequer" ? " chequer plate" : " grating") +
-           " - UPN " + valueOf(f, "frame") + " - " + accessFinishName(valueOf(f, "finish"));
+           " - UPN " + valueOf(f, "frame") + (access == "stair" ? " - for a stair" : access == "ladder" ? " - for a ladder" : "") + " - " +
+           accessFinishName(valueOf(f, "finish"));
 }
 std::optional<Document> makePlatform(const PipingChoice& chosen) {
     const auto f = platformFields(chosen);
@@ -5251,10 +5300,7 @@ std::optional<Document> makePlatform(const PipingChoice& chosen) {
         std::vector<std::vector<Point2>> bars;
         for (double x = x0 + 11.0; x + 3.0 < x1 - 1.0; x += 34.0) bars.push_back(rectangle(x, -30.0, x + 3.0, 0.0));
         extrudeOn(part, frameAlong({0, 0, z0}, {0, 1, 0}, {1, 0, 0}), outlines(bars), z1 - z0);
-        std::vector<std::vector<Point2>> cross;
-        for (double z = z0 + 20.0; z + 2.0 < z1 - 1.0; z += 38.0) cross.push_back(rectangle(-z - 2.0, -10.0, -z, 0.0));
-        // Sketch x is -Z here (radial -Z, axis Y: its normal is +X).
-        extrudeOn(part, frameAlong({x0, 0, 0}, {0, 1, 0}, {0, 0, -1}), outlines(cross), x1 - x0);
+        // (Its cross bars are left out: crossing every bearing bar they made the part slow to build.)
     }
     if (legs > 1.0) {
         const int spans = std::max(1, static_cast<int>(std::ceil(L / 3000.0 - 1e-9)));
@@ -5271,11 +5317,31 @@ std::optional<Document> makePlatform(const PipingChoice& chosen) {
         }
     }
     // The rails' posts 25 in from the edges; a corner's post belongs to the front or the back rail.
+    // The side with the way up has its rail opened there (a ladder's opening closed by a gate).
     const bool front = valueOf(f, "railFront") == "yes", back = valueOf(f, "railBack") == "yes";
-    if (front) guardRail(part, {25, 0, W - 25}, {1, 0, 0}, L - 50.0, 1100.0, true, {0, 0, 1});
-    if (back) guardRail(part, {25, 0, 25}, {1, 0, 0}, L - 50.0, 1100.0, true, {0, 0, -1});
-    if (valueOf(f, "railLeft") == "yes") guardRail(part, {25, 0, 25}, {0, 0, 1}, W - 50.0, 1100.0, true, {-1, 0, 0}, 30.0, {!back, !front});
-    if (valueOf(f, "railRight") == "yes") guardRail(part, {L - 25, 0, 25}, {0, 0, 1}, W - 50.0, 1100.0, true, {1, 0, 0}, 30.0, {!back, !front});
+    const PlatformOpening opening = platformOpening(f);
+    const auto rail = [&](const std::string& side, const Vec3& from, const Vec3& dir, double length, const Vec3& out,
+                          std::pair<bool, bool> ends) {
+        if (!opening.any || opening.side != side) {
+            guardRail(part, from, dir, length, 1100.0, true, out, 30.0, ends);
+            return;
+        }
+        // From 'from' (25 in from the side's start) to the opening, and on from its far side.
+        const double a = opening.at - 25.0, b = opening.at + opening.width - 25.0;
+        if (a > 100.0) guardRail(part, from, dir, a, 1100.0, true, out, 30.0, {ends.first, true});
+        if (length - b > 100.0) guardRail(part, add(from, dir, b), dir, length - b, 1100.0, true, out, 30.0, {true, ends.second});
+        if (opening.access == "ladder" && valueOf(f, "gate") == "yes") {
+            // A self-closing gate hung on the opening's first post, its two bars across.
+            for (const double y : {600.0, 1050.0}) {
+                rod(part, add(add(from, dir, a + 24.0), {0, 1, 0}, y), add(add(from, dir, b - 30.0), {0, 1, 0}, y), 16.85);
+            }
+            rod(part, add(add(from, dir, b - 46.0), {0, 1, 0}, 584.0), add(add(from, dir, b - 46.0), {0, 1, 0}, 1066.0), 16.85);
+        }
+    };
+    if (front) rail("front", {25, 0, W - 25}, {1, 0, 0}, L - 50.0, {0, 0, 1}, {true, true});
+    if (back) rail("back", {25, 0, 25}, {1, 0, 0}, L - 50.0, {0, 0, -1}, {true, true});
+    if (valueOf(f, "railLeft") == "yes") rail("left", {25, 0, 25}, {0, 0, 1}, W - 50.0, {-1, 0, 0}, {!back, !front});
+    if (valueOf(f, "railRight") == "yes") rail("right", {L - 25, 0, 25}, {0, 0, 1}, W - 50.0, {1, 0, 0}, {!back, !front});
     finish(part, "steel", {{"Description", platformName(chosen)}, {"EN ISO 14122", joinedChecks(PipingKind::AccessPlatform, chosen)}});
     return part;
 }
@@ -6016,6 +6082,8 @@ std::vector<std::string> accessChecks(PipingKind kind, const PipingChoice& chose
             lines.push_back(text);
         }
         if (num(valueOf(f, "width")) < 600.0) lines.push_back("Walkway narrower than 600 mm (EN ISO 14122-2)");
+        if (valueOf(f, "access") == "stair" && legs > 6000.0) lines.push_back("A stair this high needs a landing: use ladders with rest platforms or two flights");
+        if (valueOf(f, "access") == "stair" && legs > 3000.0 && legs <= 6000.0) lines.push_back("The stair climbs more than 3 m in one flight: a landing between (EN ISO 14122-3)");
         if (lines.empty()) lines.push_back("Within EN ISO 14122-2/3");
     } else if (kind == PipingKind::AccessRail) {
         const auto f = railFields(chosen);
@@ -6024,6 +6092,39 @@ std::vector<std::string> accessChecks(PipingKind kind, const PipingChoice& chose
         if (lines.empty()) lines.push_back("Within EN ISO 14122-3: handrail 1100, knee rail, toe board 100, posts 1.5 m apart at most");
     }
     return lines;
+}
+
+
+std::optional<AccessCompanion> accessCompanion(PipingKind kind, const PipingChoice& chosen) {
+    if (kind != PipingKind::AccessPlatform) return std::nullopt;
+    const auto f = platformFields(chosen);
+    const PlatformOpening o = platformOpening(f);
+    if (!o.any || o.height < 300.0) return std::nullopt;
+    const Vec3 up{0, 1, 0};
+    const auto place = [](const Vec3& origin, const Vec3& x, const Vec3& y) {
+        const Vec3 z = cross(x, y);
+        Transform t;
+        t.m = {x[0], y[0], z[0], origin[0], x[1], y[1], z[1], origin[1], x[2], y[2], z[2], origin[2]};
+        return t;
+    };
+    AccessCompanion c;
+    if (o.access == "stair") {
+        if (o.height > 6000.0) return std::nullopt;
+        c.kind = PipingKind::AccessStair;
+        c.choice = completeChoice(PipingKind::AccessStair, {{"height", number(o.height)}, {"width", valueOf(f, "stairWidth")}, {"finish", valueOf(f, "finish")}});
+        const auto sf = stairFields(c.choice);
+        const StairSteps steps = stairSteps(o.height, num(valueOf(sf, "angle")));
+        const double ws = num(valueOf(sf, "width"));
+        const Vec3 x = scaled(o.out, -1.0), z = cross(x, up);
+        const double start = o.at + (o.width - ws) / 2.0 + (dot(z, o.along) > 0.0 ? 0.0 : ws);
+        c.placement = place(add(add(add(o.start, o.along, start), o.out, steps.run), up, -o.height), x, up);
+    } else {
+        c.kind = PipingKind::AccessLadder;
+        c.choice = completeChoice(PipingKind::AccessLadder, {{"height", number(o.height)}, {"finish", valueOf(f, "finish")}});
+        const double wall = num(valueOf(ladderFields(c.choice), "wall"));
+        c.placement = place(add(add(add(o.start, o.along, o.at + o.width / 2.0), o.out, wall), up, -o.height), o.out, up);
+    }
+    return c;
 }
 
 }  // namespace ctrl3d::core::piping

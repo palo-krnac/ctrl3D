@@ -2299,5 +2299,12 @@
  "Export to Excel...": "Exportovat do Excelu...",
  "Export Cable Schedule": "Export seznamu kabelů",
  "Keep Schedule": "Uložit seznam",
- "%n cable(s) kept, %1 m in all": "Uložené kabely: %n, celkem %1 m"
+ "%n cable(s) kept, %1 m in all": "Uložené kabely: %n, celkem %1 m",
+ "Way up": "Výstup",
+ "On the side": "Na straně",
+ "Stair width": "Šířka schodiště",
+ "Opening from the side's start": "Otvor od začátku strany",
+ "Self-closing gate": "Samozavírací branka",
+ "In front": "Vpředu",
+ "At the back": "Vzadu"
 }
