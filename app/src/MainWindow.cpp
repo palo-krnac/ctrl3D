@@ -588,6 +588,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Lay pipes along a route of points: pipes cut to length, elbows at the bends, tees for "
                       "branches, flanges or caps at the ends; with its parts list and cut list"),
                    [this] { pipeRoute(); });
+    assemblyAction("route-lines", "routes", tr("Route Lines"),
+                   tr("Find and lay several lines at once from nozzle to nozzle: the biggest first, side by side over "
+                      "the pipe racks, around everything else and never through each other"),
+                   [this] { routeLines(); });
     assemblyAction("pipe-flow", "droplet", tr("Pipe Flow"),
                    tr("Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a "
                       "flow needs"),
