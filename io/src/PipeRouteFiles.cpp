@@ -195,6 +195,58 @@ std::optional<RouteMade> makeRack(const core::Document& assembly, const piping::
     return made;
 }
 
+std::vector<piping::PanelSpec> panelsOf(const core::Document& assembly) {
+    std::vector<piping::PanelSpec> panels;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(piping::kPanelProperty, 0) != 0) continue;
+        if (auto panel = piping::panelFromText(value)) panels.push_back(*panel);
+    }
+    return panels;
+}
+
+void withoutPanel(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
+                  std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties) {
+    withoutRoute(assembly, name, components, mates, properties);
+    properties = assembly.properties();
+    properties.erase(piping::kPanelProperty + name);
+}
+
+std::optional<PanelMade> makePanel(const core::Document& assembly, const piping::PanelSpec& panel, const std::string& folder, std::string& error) {
+    if (assembly.type() != core::DocumentType::Assembly) {
+        error = "the open document is not an assembly";
+        return std::nullopt;
+    }
+    if (panel.name.empty() || panel.name.find(':') != std::string::npos || panel.name.find('|') != std::string::npos) {
+        error = "a panel's name is not empty and has no ':' or '|'";
+        return std::nullopt;
+    }
+    if (assembly.properties().count(piping::kRouteProperty + panel.name) != 0 || assembly.properties().count(piping::kRackProperty + panel.name) != 0) {
+        error = "a route or rack is called " + panel.name;
+        return std::nullopt;
+    }
+    PanelMade made;
+    made.plan = piping::planPanel(panel);
+    if (!made.plan.plan.problems.empty()) {
+        error = made.plan.plan.problems.front();
+        return std::nullopt;
+    }
+    withoutPanel(assembly, panel.name, made.components, made.mates, made.properties);
+    RouteMade laid;
+    if (!layPieces(made.plan.plan, panel.name, folder, laid, error)) return std::nullopt;
+    // The devices by their tags too: "<panel>: -Q1 Circuit breaker 1P (1 TE)".
+    std::size_t device = 0;
+    for (std::size_t i = 0; i < laid.components.size(); ++i) {
+        core::Component c = laid.components[i];
+        if (made.plan.plan.pieces[i].kind == piping::PipingKind::PanelDevice && device < made.plan.places.size()) {
+            c.name = panel.name + ": " + made.plan.places[device++].tag + " " + made.plan.plan.pieces[i].name;
+        }
+        made.components.push_back(c);
+    }
+    made.parts = laid.parts;
+    made.properties[piping::kPanelProperty + panel.name] = piping::panelText(panel);
+    return made;
+}
+
 std::optional<RouteMade> makeRoute(const core::Document& assembly, const piping::PipeRoute& route, const std::string& folder,
                                    std::string& error) {
     if (assembly.type() != core::DocumentType::Assembly) {

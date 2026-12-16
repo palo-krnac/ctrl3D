@@ -99,6 +99,10 @@ PIPING = {
     "duct_damper": {"shape": "rect", "width": "400", "height": "300", "damper": "motor"},
     "duct_terminal": {"diameter": "200"},
     "duct_hanger": {"shape": "rect", "width": "400", "height": "200", "rod": "300"},
+    "panel_enclosure": {"mounting": "wall", "width": "600", "height": "800", "depth": "250"},
+    "panel_rail": {"length": "300"},
+    "panel_duct": {"width": "60", "height": "60", "length": "300"},
+    "panel_device": {"device": "mcb_3p"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

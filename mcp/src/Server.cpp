@@ -4166,6 +4166,107 @@ struct Server::Impl {
                             {"partsSaved", made->parts},
                             {"model", modelJson()}};
             });
+        add("panel_layout",
+            "Lays out an electrical panel in the open assembly: an enclosure ('enclosure': mounting wall|floor, width, height, "
+            "depth from the standard sizes, door none|closed; piping_fields kind panel_enclosure) with its mounting plate, "
+            "slotted wiring ducts up its sides and above and below each DIN rail TS 35, and the 'devices' ([{tag, device, count, "
+            "modules, product}], device from piping_fields kind panel_device: mcb_1p..mcb_4p, rcd_2p, rcd_4p, rcbo, spd, "
+            "switch_3p, contactor, motor_cb, relay, psu, plc, inovaea, module, terminal, terminal_n, terminal_pe, end_stop) along "
+            "the rails in their order, terminals from the bottom rail up, 'reserve' (0.2) of each rail left free. 'at' [x, y, z] "
+            "places its back's lower left corner. Its parts are saved into 'folder', named '<name>: <part>' (devices "
+            "'<name>: <tag> <part>'); laying one of the same 'name' replaces it. 'plan32' (a path) writes its devices and parts "
+            "for plan32 as JSON. 'plan_only' lays nothing and says where each device goes. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}},
+                          {"enclosure", {{"type", "object"}}},
+                          {"devices", {{"type", "array"}}},
+                          {"reserve", {{"type", "number"}}},
+                          {"at", {{"type", "array"}}},
+                          {"folder", {{"type", "string"}}},
+                          {"plan32", {{"type", "string"}}},
+                          {"plan_only", {{"type", "boolean"}}}},
+                         {"devices"}),
+            [this](const json& args) {
+                core::piping::PanelSpec panel;
+                panel.name = args.value("name", std::string("Panel1"));
+                if (args.contains("enclosure") && args["enclosure"].is_object()) {
+                    for (const auto& [key, value] : args["enclosure"].items()) panel.enclosure[key] = value.is_string() ? value.get<std::string>() : value.dump();
+                }
+                panel.reserve = args.value("reserve", 0.2);
+                if (args.contains("at")) {
+                    const json& p = args["at"];
+                    if (!p.is_array() || p.size() != 3) throw ParamError("'at' is [x, y, z]");
+                    panel.at = {p[0].get<double>(), p[1].get<double>(), p[2].get<double>()};
+                }
+                const auto ids = core::piping::panelDeviceIds();
+                for (const json& item : args["devices"]) {
+                    core::piping::PanelDeviceEntry entry;
+                    entry.tag = item.value("tag", std::string());
+                    entry.count = std::max(1, item.value("count", 1));
+                    const std::string device = item.value("device", std::string());
+                    if (std::find(ids.begin(), ids.end(), device) == ids.end()) throw ParamError("no panel device '" + device + "'");
+                    entry.device["device"] = device;
+                    if (item.contains("modules")) entry.device["modules"] = item["modules"].is_string() ? item["modules"].get<std::string>() : item["modules"].dump();
+                    if (item.contains("product")) entry.device["product"] = item["product"].get<std::string>();
+                    panel.devices.push_back(entry);
+                }
+                const auto placesJson = [](const core::piping::PanelPlan& plan) {
+                    json places = json::array();
+                    for (const auto& p : plan.places) {
+                        places.push_back({{"tag", p.tag}, {"device", p.device}, {"name", p.name}, {"rail", p.rail}, {"x", p.x}, {"width", p.width}});
+                    }
+                    json used = json::array();
+                    for (const double u : plan.railUsed) used.push_back(std::round(u * 10.0) / 10.0);
+                    return json{{"places", places}, {"rails", plan.rails}, {"railLength", plan.railLength}, {"railUsed", used}};
+                };
+                if (args.value("plan_only", false)) {
+                    const auto plan = core::piping::planPanel(panel);
+                    json out = placesJson(plan);
+                    out["problems"] = plan.plan.problems;
+                    return out;
+                }
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly; use new_assembly");
+                if (!args.contains("folder")) throw ParamError("give 'folder' for the parts");
+                std::string error;
+                auto made = io::makePanel(document, panel, args["folder"].get<std::string>(), error);
+                if (!made) throw ToolError("The panel cannot be laid out: " + error);
+                if (!history.execute(document, std::make_unique<core::SetRouteCommand>(made->components, made->mates, made->properties,
+                                                                                     "Panel " + panel.name))) {
+                    throw ToolError("The panel could not be placed");
+                }
+                if (args.contains("plan32")) {
+                    std::ofstream file(args["plan32"].get<std::string>());
+                    if (!file) throw ToolError("Cannot write " + args["plan32"].get<std::string>());
+                    file << core::piping::panelPlan32(panel, made->plan);
+                }
+                json out = placesJson(made->plan);
+                json bill = json::array();
+                for (const auto& line : core::piping::routeBill(made->plan.plan)) bill.push_back({{"name", line.name}, {"count", line.count}});
+                out["name"] = panel.name;
+                out["bill"] = bill;
+                out["partsSaved"] = made->parts;
+                out["model"] = modelJson();
+                return out;
+            });
+        add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
+            json panels = json::array();
+            for (const auto& panel : io::panelsOf(document)) {
+                json devices = json::array();
+                for (const auto& d : panel.devices) devices.push_back({{"tag", d.tag}, {"count", d.count}, {"device", d.device}});
+                panels.push_back({{"name", panel.name}, {"enclosure", panel.enclosure}, {"reserve", panel.reserve}, {"devices", devices}});
+            }
+            return json{{"panels", panels}};
+        });
+        add("remove_panel", "Takes an electrical panel out of the open assembly: its parts and its definition. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
+                const std::string name = args["name"].get<std::string>();
+                if (document.properties().count(core::piping::kPanelProperty + name) == 0) throw ToolError("No panel " + name);
+                std::vector<core::Component> components;
+                std::vector<core::Mate> mates;
+                std::map<std::string, std::string> properties;
+                io::withoutPanel(document, name, components, mates, properties);
+                history.execute(document, std::make_unique<core::SetRouteCommand>(components, mates, properties, "Remove panel " + name));
+                return json{{"components", document.components().size()}};
+            });
         add("pipe_racks", "The pipe racks kept in the open assembly: name, spec, start and end.", objectSchema(), [this](const json&) {
             json racks = json::array();
             for (const auto& rack : io::racksOf(document)) {
