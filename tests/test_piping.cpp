@@ -2754,3 +2754,37 @@ TEST_CASE("hydraulics: EN 10305-4 tube with 24 degree cone fittings, hoses, oil 
     CHECK(r.velocity > 4.0);
     CHECK_FALSE(r.notes.empty());
 }
+
+TEST_CASE("the layout drawing: a plan and an elevation on a grid, at a usual scale") {
+    PipeRoute line;
+    line.name = "L-1";
+    line.spec = {{"size", "DN100"}, {"supports", "none"}};
+    PipeRun run;
+    run.points = {{0, 3000, 0}, {9000, 3000, 0}, {9000, 3000, 4000}, {9000, 0, 4000}};
+    line.runs = {run};
+    std::vector<LayoutItem> items = {{"T-1 Tank", "vessel", {-1500, 0, -1500}, {1500, 6000, 1500}}, {"PR-1", "rack", {2000, 0, -500}, {8000, 3500, 500}}};
+    const Document d = layoutDrawing({line}, items, "Plant", 3000.0);
+    REQUIRE(d.drawing().sheets.size() == 2);
+    const auto& plan = d.drawing().sheets[0];
+    CHECK(plan.name == "Plan");
+    CHECK(plan.scaleDenominator == Catch::Approx(50.0));
+    const auto& drawn = *plan.annotations.front().underlay;
+    std::vector<std::string> texts;
+    for (const auto& t : drawn.texts) texts.push_back(t.text);
+    const auto has = [&](const std::string& t) { return std::find(texts.begin(), texts.end(), t) != texts.end(); };
+    // The grid numbered across and lettered up, its bays dimensioned; the tank and rack tagged; the line labelled with its level.
+    CHECK(has("1"));
+    CHECK(has("A"));
+    CHECK(has("3000"));
+    CHECK(has("T-1"));
+    CHECK(has("PR-1"));
+    CHECK(has("L-1 DN100 EL+3.000"));
+    // The line as wide as the pipe (114.3 at 1:50).
+    bool wide = false;
+    for (const auto& p : drawn.paths) wide = wide || (p.layer == "PIPE" && std::fabs(p.width - 2.286) < 1e-6);
+    CHECK(wide);
+    const auto& elevation = d.drawing().sheets[1];
+    std::vector<std::string> side;
+    for (const auto& t : elevation.annotations.front().underlay->texts) side.push_back(t.text);
+    CHECK(std::find(side.begin(), side.end(), "±0.000") != side.end());
+}

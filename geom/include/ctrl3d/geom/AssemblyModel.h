@@ -143,6 +143,10 @@ struct Clash {
     double gap = 0.0;  // mm; < 0: they run into each other
     std::array<double, 3> at{};  // between them
 };
+// What a layout drawing shows besides the routes: each piece of equipment (or other component not laid
+// by a route), each rack and each panel as one box, from the meshes.
+std::vector<core::piping::LayoutItem> layoutItems(const core::Document& assembly, const AssemblyResult& built);
+
 std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyResult& built, double clearance,
                                const std::vector<std::string>& only = {});
 

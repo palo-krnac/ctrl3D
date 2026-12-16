@@ -265,3 +265,51 @@ std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyRes
 }
 
 }  // namespace ctrl3d::geom
+
+namespace ctrl3d::geom {
+
+std::vector<core::piping::LayoutItem> layoutItems(const core::Document& assembly, const AssemblyResult& built) {
+    std::vector<std::pair<std::string, std::string>> laid;  // "<name>: " and its kind ("" a route: left out)
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(core::piping::kRouteProperty, 0) == 0) laid.push_back({key.substr(std::string(core::piping::kRouteProperty).size()), ""});
+        if (key.rfind(core::piping::kRackProperty, 0) == 0) laid.push_back({key.substr(std::string(core::piping::kRackProperty).size()), "rack"});
+        if (key.rfind(core::piping::kPanelProperty, 0) == 0) laid.push_back({key.substr(std::string(core::piping::kPanelProperty).size()), "panel"});
+    }
+    std::vector<core::piping::LayoutItem> out;
+    std::map<std::string, std::size_t> groups;
+    for (const AssemblyPart& part : built.parts) {
+        const core::Component* c = assembly.findComponent(part.component);
+        if (c == nullptr || c->hidden || part.vertices == 0) continue;
+        std::string name = c->name, kind;
+        bool route = false;
+        for (const auto& [g, k] : laid) {
+            if (c->name.rfind(g + ": ", 0) != 0) continue;
+            name = g;
+            kind = k;
+            route = k.empty();
+        }
+        if (route) continue;
+        if (kind.empty()) kind = core::piping::equipmentKind(name);
+        auto found = groups.find(name);
+        if (found == groups.end()) {
+            core::piping::LayoutItem item;
+            item.name = name;
+            item.kind = kind;
+            item.low = {1e300, 1e300, 1e300};
+            item.high = {-1e300, -1e300, -1e300};
+            found = groups.emplace(name, out.size()).first;
+            out.push_back(item);
+        }
+        core::piping::LayoutItem& item = out[found->second];
+        for (std::size_t v = part.firstVertex; v < part.firstVertex + part.vertices && 3 * v + 2 < built.mesh.positions.size(); ++v) {
+            for (int k = 0; k < 3; ++k) {
+                item.low[k] = std::min(item.low[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+                item.high[k] = std::max(item.high[k], static_cast<double>(built.mesh.positions[3 * v + k]));
+            }
+        }
+    }
+    out.erase(std::remove_if(out.begin(), out.end(), [](const core::piping::LayoutItem& i) { return i.low[0] > i.high[0]; }), out.end());
+    return out;
+}
+
+}  // namespace ctrl3d::geom

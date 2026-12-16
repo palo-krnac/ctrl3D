@@ -2410,5 +2410,11 @@
  "Stainless": "Nerez",
  "Hydraulic oil HLP 46, pressure line": "Hydraulický olej HLP 46, tlakové vedenie",
  "Hydraulic oil HLP 46, return line": "Hydraulický olej HLP 46, spätné vedenie",
- "Hydraulic oil HLP 46, suction line": "Hydraulický olej HLP 46, sacie vedenie"
+ "Hydraulic oil HLP 46, suction line": "Hydraulický olej HLP 46, sacie vedenie",
+ "Layout Drawing": "Výkres dispozície",
+ "The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a numbered grid, the routes labelled with their size and level, at a usual scale": "Dispozícia prevádzky ako výkres: pôdorys a pohľad na zariadenia, mosty, rozvádzače a trasy na očíslovanom rastri, trasy s rozmerom a výškou, v bežnej mierke",
+ "The layout is drawn of an assembly.": "Dispozícia sa kreslí zo zostavy.",
+ "Grid (mm):": "Raster (mm):",
+ "Drawings (*.ctrl3ddrw)": "Výkresy (*.ctrl3ddrw)",
+ "%1 - layout": "%1 – dispozícia"
 }

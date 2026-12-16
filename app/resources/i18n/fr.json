@@ -2410,5 +2410,11 @@
  "Stainless": "Inox",
  "Hydraulic oil HLP 46, pressure line": "Huile hydraulique HLP 46, conduite de pression",
  "Hydraulic oil HLP 46, return line": "Huile hydraulique HLP 46, conduite de retour",
- "Hydraulic oil HLP 46, suction line": "Huile hydraulique HLP 46, conduite d'aspiration"
+ "Hydraulic oil HLP 46, suction line": "Huile hydraulique HLP 46, conduite d'aspiration",
+ "Layout Drawing": "Plan d'implantation",
+ "The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a numbered grid, the routes labelled with their size and level, at a usual scale": "L'implantation de l'installation en plan : vue en plan et élévation des équipements, racks, armoires et lignes sur une trame numérotée, les lignes avec leur diamètre et leur cote, à une échelle usuelle",
+ "The layout is drawn of an assembly.": "L'implantation se dessine à partir d'un assemblage.",
+ "Grid (mm):": "Trame (mm) :",
+ "Drawings (*.ctrl3ddrw)": "Mises en plan (*.ctrl3ddrw)",
+ "%1 - layout": "%1 – implantation"
 }
