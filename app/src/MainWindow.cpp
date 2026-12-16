@@ -600,6 +600,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("A pipe rack of steel frames (HEA, HEB, IPE) with one to three levels, longitudinal beams, bracing "
                       "and base plates; along a line or under the routes"),
                    [this] { pipeRack(); });
+    assemblyAction("cables", "cables", tr("Cables"),
+                   tr("The cable schedule: each cable from a component to a component led over the cable trays by the "
+                      "shortest way, its length, and how full each tray gets"),
+                   [this] { cableSchedule(); });
     assemblyAction("pipe-pid", "pid", tr("P&&ID"),
                    tr("The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, "
                       "reducers, vents and drains in their order along each line, with a legend and the line list"),

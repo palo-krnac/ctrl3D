@@ -20,6 +20,7 @@ std::string xlsxBytes(const std::vector<XlsxSheet>& sheets);
 
 }  // namespace ctrl3d::io
 
+#include "ctrl3d/core/Cables.h"
 #include "ctrl3d/core/Piping.h"
 
 namespace ctrl3d::io {
@@ -27,5 +28,7 @@ namespace ctrl3d::io {
 // The weld log and the material take-off as sheets (headings in English, as the drawings).
 XlsxSheet weldLogSheet(const std::string& route, const core::piping::WeldLog& log);
 XlsxSheet takeOffSheet(const std::vector<core::piping::MtoLine>& lines);
+// The cable schedule (each cable, its way over the trays and its length) and the trays' fill.
+std::vector<XlsxSheet> cableSheets(const core::piping::CableRouting& routing);
 
 }  // namespace ctrl3d::io

@@ -8,6 +8,7 @@
 
 #include "ctrl3d/core/Assembly.h"
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/Cables.h"
 #include "ctrl3d/core/Piping.h"
 
 namespace ctrl3d::io {
@@ -29,6 +30,13 @@ std::optional<RouteMade> makeRoute(const core::Document& assembly, const core::p
 
 // The routes kept in an assembly.
 std::vector<core::piping::PipeRoute> routesOf(const core::Document& assembly);
+
+// The cable schedule kept in an assembly (its "Cables" property), where its components stand
+// (their origins, by name), and the schedule led over its cable trays.
+inline constexpr const char* kCablesProperty = "Cables";
+std::vector<core::piping::CableEntry> cablesOf(const core::Document& assembly);
+std::map<std::string, std::array<double, 3>> componentPlaces(const core::Document& assembly);
+core::piping::CableRouting routeAssemblyCables(const core::Document& assembly, double reserve = 1.0);
 // The assembly without a route: its components and its definition taken out.
 void withoutRoute(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                   std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);

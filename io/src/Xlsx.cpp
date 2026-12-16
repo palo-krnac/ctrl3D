@@ -269,4 +269,33 @@ XlsxSheet takeOffSheet(const std::vector<core::piping::MtoLine>& lines) {
     return sheet;
 }
 
+std::vector<XlsxSheet> cableSheets(const core::piping::CableRouting& routing) {
+    XlsxSheet list;
+    list.name = "Cable schedule";
+    list.rows.push_back({std::string("Cable"), std::string("From"), std::string("To"), std::string("Type"), std::string("OD mm"),
+                         std::string("On trays m"), std::string("Drops m"), std::string("Reserve m"), std::string("Length m"), std::string("Way"),
+                         std::string("Note")});
+    for (const auto& c : routing.cables) {
+        std::string way;
+        for (const int s : c.stretches) {
+            if (!way.empty()) way += " > ";
+            way += routing.stretches[static_cast<std::size_t>(s)].label();
+        }
+        list.rows.push_back({c.cable.tag, c.cable.from, c.cable.to, c.cable.type, c.cable.diameter, std::round(c.tray * 10.0) / 10.0,
+                             std::round(c.drops * 10.0) / 10.0, c.reserve, c.length, way, c.ok ? std::string() : c.problem});
+    }
+    XlsxSheet fill;
+    fill.name = "Tray fill";
+    fill.rows.push_back({std::string("Tray"), std::string("Width mm"), std::string("Height mm"), std::string("Cables"), std::string("Fill %"),
+                         std::string("Load kg/m"), std::string("Which")});
+    for (const auto& f : routing.fills) {
+        const auto& st = routing.stretches[static_cast<std::size_t>(f.stretch)];
+        std::string tags;
+        for (const auto& t : f.tags) tags += (tags.empty() ? "" : ", ") + t;
+        fill.rows.push_back({st.label(), st.width, st.height, static_cast<double>(f.tags.size()), std::round(f.fill * 10.0) / 10.0,
+                             std::round(f.mass * 10.0) / 10.0, tags});
+    }
+    return {list, fill};
+}
+
 }  // namespace ctrl3d::io
