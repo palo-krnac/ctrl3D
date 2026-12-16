@@ -2058,3 +2058,35 @@ TEST_CASE("a cable tray route: bends, risers, a tee, supports and the fill") {
     CHECK(pipingDesignation(PipingKind::Tray, {{"type", "ladder"}, {"width", "400"}, {"height", "110"}, {"length", "3000"}})
               .find("400x110") != std::string::npos);
 }
+
+TEST_CASE("platforms, stairs, fixed ladders and guard rails by EN ISO 14122") {
+    // A 3 m stair at 38°: 16 risers of 187.5 mm, going 255 mm, so g + 2h = 630.
+    CHECK(pipingDesignation(PipingKind::AccessStair, {{"height", "3000"}}) == "Stair 3000 x 800 - 16 x 188 / 255 - 36.3° - HDG");
+    auto stair = accessChecks(PipingKind::AccessStair, {{"height", "3000"}});
+    REQUIRE(!stair.empty());
+    CHECK(stair.front().find("g + 2h = 630") != std::string::npos);
+    stair = accessChecks(PipingKind::AccessStair, {{"height", "4000"}, {"rails", "none"}, {"width", "1200"}});
+    const auto has = [](const std::vector<std::string>& lines, const std::string& text) {
+        return std::any_of(lines.begin(), lines.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; });
+    };
+    CHECK(has(stair, "landing"));
+    CHECK(has(stair, "at least one"));
+    CHECK(has(stair, "both sides"));
+    CHECK(has(accessChecks(PipingKind::AccessStair, {{"angle", "45"}}), "occasional"));
+
+    // A ladder over 3 m gets its cage by itself; without one it is flagged; past 6 m rest platforms.
+    CHECK(pipingDesignation(PipingKind::AccessLadder, {{"height", "4000"}}) == "Fixed ladder 4000 x 500 with cage - HDG");
+    CHECK(pipingDesignation(PipingKind::AccessLadder, {{"height", "2500"}}) == "Fixed ladder 2500 x 500 - HDG");
+    CHECK(has(accessChecks(PipingKind::AccessLadder, {{"height", "4000"}, {"cage", "no"}}), "safety cage"));
+    CHECK(has(accessChecks(PipingKind::AccessLadder, {{"height", "8000"}}), "rest platforms"));
+    CHECK(has(accessChecks(PipingKind::AccessLadder, {{"height", "12000"}}), "10 m at most"));
+
+    // A platform 2.5 m up open at the back is flagged; with rails all round it is within the standard.
+    CHECK(has(accessChecks(PipingKind::AccessPlatform, {}), "1 side without a guard rail"));
+    CHECK(accessChecks(PipingKind::AccessPlatform, {{"railBack", "yes"}}) == std::vector<std::string>{"Within EN ISO 14122-2/3"});
+    CHECK(accessChecks(PipingKind::AccessPlatform, {{"legs", "400"}}) == std::vector<std::string>{"Within EN ISO 14122-2/3"});
+    CHECK(pipingDesignation(PipingKind::AccessPlatform, {}) == "Platform 3000 x 1000 grating - UPN 140 - HDG");
+    CHECK(has(accessChecks(PipingKind::AccessRail, {{"height", "1000"}, {"toeBoard", "no"}}), "toe board"));
+    CHECK(accessChecks(PipingKind::Pipe, {}).empty());
+    CHECK(findPipingKind("access_ladder") != nullptr);
+}

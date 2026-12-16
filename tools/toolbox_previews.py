@@ -90,6 +90,10 @@ PIPING = {
     "tray": {"type": "perforated", "width": "200", "height": "60", "length": "600"},
     "tray_fitting": {"fitting": "flat", "width": "200", "height": "60"},
     "tray_support": {"support": "ceiling", "width": "200", "height": "60", "rod": "300"},
+    "access_platform": {"length": "1500", "width": "1000", "legs": "1000"},
+    "access_stair": {"height": "1500", "width": "800"},
+    "access_ladder": {"height": "3500"},
+    "access_rail": {"length": "1500"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

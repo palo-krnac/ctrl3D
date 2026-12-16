@@ -43,6 +43,10 @@ enum class PipingKind {
     Tray,             // a cable tray's straight (EN 61537): perforated, solid, ladder or wire mesh
     TrayFitting,      // a cable tray's bend (flat, up, down), tee or connector
     TraySupport,      // a cable tray's ceiling trapeze, wall bracket, floor stand or riser fixing
+    AccessPlatform,   // a steel platform: channel frame, grating or chequer plate, legs, guard rails (EN ISO 14122-2/3)
+    AccessStair,      // a steel stair: stringers, grating treads, handrails (EN ISO 14122-3)
+    AccessLadder,     // a fixed ladder with its safety cage (EN ISO 14122-4)
+    AccessRail,       // a guard rail: posts, handrail, knee rail, toe board (EN ISO 14122-3)
 };
 
 struct PipingKindEntry {
@@ -430,6 +434,10 @@ PressureTest routePressureTest(const PipeRoute& route, const RoutePlan& plan);
 // how many of what outside diameter) fill it: their area against the tray's (the class's limit),
 // their weight and the tray's per metre and per support.
 bool isTrayRoute(const PipeRoute& route);
+
+// What EN ISO 14122 asks of a platform, stair, fixed ladder or guard rail as chosen: its figures
+// and anything outside the standard.
+std::vector<std::string> accessChecks(PipingKind kind, const PipingChoice& chosen);
 struct TrayCheck {
     double area = 0.0, cables = 0.0, fill = 0.0, limit = 0.0;  // mm², mm², %, %
     double trayMass = 0.0, cableMass = 0.0;                    // kg/m
