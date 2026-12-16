@@ -2311,5 +2311,13 @@
  "Stair landings": "Treppenpodeste",
  "Every 3 m at most, straight on": "Höchstens alle 3 m, gerade weiter",
  "Straight on": "Gerade weiter",
- "Turning back": "Gegenläufig (gewendelt)"
+ "Turning back": "Gegenläufig (gewendelt)",
+ "Wind": "Wind",
+ "Wind from": "Wind entlang",
+ "Along X and along Z": "Entlang X und Z",
+ "Along X": "Entlang X",
+ "Along Z": "Entlang Z",
+ "Occasional (MPa)": "Gelegentlich (MPa)",
+ "Cold %1 kN, moves %2 mm": "Kalt %1 kN, Weg %2 mm",
+ "wind %1 kN": "Wind %1 kN"
 }

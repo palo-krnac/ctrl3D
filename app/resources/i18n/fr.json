@@ -2311,5 +2311,13 @@
  "Stair landings": "Paliers de l'escalier",
  "Every 3 m at most, straight on": "Tous les 3 m au plus, droit devant",
  "Straight on": "Droit devant",
- "Turning back": "Avec retour (en U)"
+ "Turning back": "Avec retour (en U)",
+ "Wind": "Vent",
+ "Wind from": "Vent selon",
+ "Along X and along Z": "Selon X et selon Z",
+ "Along X": "Selon X",
+ "Along Z": "Selon Z",
+ "Occasional (MPa)": "Occasionnel (MPa)",
+ "Cold %1 kN, moves %2 mm": "À froid %1 kN, déplacement %2 mm",
+ "wind %1 kN": "vent %1 kN"
 }
