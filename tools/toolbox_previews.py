@@ -85,6 +85,7 @@ PIPING = {
     "expansion_joint": {"size": "DN100"},
     "instrument": {"type": "gauge"},
     "rack_member": {"profile": "hea", "size": "160", "length": "300"},
+    "equipment": {"type": "pump", "size": "50-160"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

@@ -79,7 +79,8 @@ RouteExpansion routeExpansion(const PipeRoute& route) {
         std::vector<int> fixed, joints;
         for (std::size_t i = 0; i < points.size(); ++i) {
             const std::string fixing = run.fixingAt(static_cast<std::size_t>(index[i]));
-            const bool end = i == 0 ? run.start == "flange" : i + 1 == points.size() ? run.finish == "flange" : false;
+            const auto held = [](const std::string& kind) { return kind == "flange" || kind == "nozzle"; };
+            const bool end = i == 0 ? held(run.start) : i + 1 == points.size() ? held(run.finish) : false;
             if (fixing == "anchor" || end) fixed.push_back(static_cast<int>(i));
             if (fixing == "compensator") joints.push_back(static_cast<int>(i));
         }

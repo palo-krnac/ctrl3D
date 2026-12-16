@@ -190,7 +190,7 @@ void drawIsometric(Drawing& drawing, Sheet& sheet, const PipeRoute& route, const
         picture.line(run.drawn, "PIPE", thick);
         const auto end = [&](const std::string& kind, const Point2& at, const Point2& inward) {
             const Point2 along = unit2(inward), across{-along.y, along.x};
-            if (kind == "flange") {
+            if (kind == "flange" || kind == "nozzle") {
                 for (const double back : {0.0, 1.2}) {
                     const Point2 c = plus(at, along, back);
                     picture.line({plus(c, across, -3.0), plus(c, across, 3.0)}, "PIPE", thick);
