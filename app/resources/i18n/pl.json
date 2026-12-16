@@ -2223,5 +2223,18 @@
  "Painted": "Malowane",
  "Both sides": "Obie strony",
  "Automatic above 3 m": "Automatycznie powyżej 3 m",
- "Platforms, stairs and ladders": "Podesty, schody i drabiny"
+ "Platforms, stairs and ladders": "Podesty, schody i drabiny",
+ "Node": "Węzeł",
+ "Weight (mm)": "Ciężar (mm)",
+ "Heat (mm)": "Ciepło (mm)",
+ "Sustained (MPa)": "Trwałe (MPa)",
+ "Expansion (MPa)": "Rozszerzalność (MPa)",
+ "SIF": "SIF",
+ "Restraint": "Więź",
+ "Weight (kN)": "Ciężar (kN)",
+ "Operating (kN)": "Praca (kN)",
+ "Nodes": "Węzły",
+ "Restraints": "Więzy",
+ "FE Analysis": "Analiza MES",
+ "Lifts off": "Odrywa się"
 }
