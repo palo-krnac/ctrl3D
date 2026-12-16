@@ -11,8 +11,10 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <queue>
 #include <memory>
 #include <string>
+#include <tuple>
 
 #include "ctrl3d/core/Piping.h"
 
@@ -179,7 +181,7 @@ void isaBubble(Picture& p, const Point2& centre, const std::string& tag, const s
 
 // A control valve: a globe body, its stem up to a diaphragm actuator (a dome); the way it fails
 // beside it. Returns the actuator's top, where its signal comes in.
-Point2 controlValveSymbol(Picture& p, const Point2& at, const Point2& along, const std::string& tag, const std::string& fail) {
+Point2 controlValveSymbol(Picture& p, const Point2& at, const Point2& along, const std::string& tag, const std::string& fail, bool tagLeft = false) {
     const Point2 across = left(along);
     const double half = 3.0, wide = 2.0;
     const Point2 a = plus(at, along, -half), b = plus(at, along, half);
@@ -193,14 +195,14 @@ Point2 controlValveSymbol(Picture& p, const Point2& at, const Point2& along, con
         dome.push_back(plus(plus(base, along, -3.2 * std::cos(t)), across, 2.6 * std::sin(t)));
     }
     p.line(dome, "PIPE", 0.35, 1, true);
-    p.text(plus(plus(base, along, 4.0), across, 1.6), tag, 2.0, 0.0, 0, 1, "TEXT");
+    p.text(plus(plus(base, along, tagLeft ? -4.0 : 4.0), across, 1.6), tag, 2.0, 0.0, tagLeft ? 2 : 0, 1, "TEXT");
     if (!fail.empty()) p.text(plus(plus(at, along, 3.6), across, -2.6), fail, 1.8, 0.0, 0, 1, "TEXT");
     return plus(base, across, 2.6);
 }
 
 // An on/off (block) valve: a ball valve's body, its stem up to a piston actuator (a box); its tag and
 // the way it fails beside it. Returns the actuator's top.
-Point2 onoffValveSymbol(Picture& p, const Point2& at, const Point2& along, const std::string& tag, const std::string& fail) {
+Point2 onoffValveSymbol(Picture& p, const Point2& at, const Point2& along, const std::string& tag, const std::string& fail, bool tagLeft = false) {
     const Point2 across = left(along);
     const double half = 3.0, wide = 2.0;
     const Point2 a = plus(at, along, -half), b = plus(at, along, half);
@@ -211,7 +213,7 @@ Point2 onoffValveSymbol(Picture& p, const Point2& at, const Point2& along, const
     p.line({plus(at, across, 1.1), base}, "PIPE", 0.25);
     p.line({plus(base, along, -2.6), plus(base, along, 2.6), plus(plus(base, along, 2.6), across, 3.4), plus(plus(base, along, -2.6), across, 3.4)},
            "PIPE", 0.35, 1, true);
-    if (!tag.empty()) p.text(plus(plus(base, along, 3.6), across, 1.7), tag, 2.0, 0.0, 0, 1, "TEXT");
+    if (!tag.empty()) p.text(plus(plus(base, along, tagLeft ? -3.6 : 3.6), across, 1.7), tag, 2.0, 0.0, tagLeft ? 2 : 0, 1, "TEXT");
     if (!fail.empty()) p.text(plus(plus(at, along, 3.6), across, -2.6), fail, 1.8, 0.0, 0, 1, "TEXT");
     return plus(base, across, 3.4);
 }
@@ -887,75 +889,333 @@ Document routesPid(const std::vector<PipeRoute>& allRoutes, const std::string& t
 
 namespace {
 
-// A piece of equipment on the plant's sheet: its symbol filling a box (w x h, paper mm) round 'c',
-// its name under it.
-void plantName(Picture& p, const std::string& name, const Point2& at, double width) {
-    // Its tag over the rest of its name.
-    const auto space = name.find(' ');
-    if (space == std::string::npos) {
-        p.text(at, name, 2.5, 0.0, 1, 2, "TEXT");
-        return;
+// ---- The whole plant as a flowsheet: the equipment laid out by the way the product flows, the lines
+// found between it on a grid, as a designer draws them. ----
+
+// "MIX 1 mixing vessel" -> "MIX 1", "mixing vessel"; "T-101 Tank Glycerol 30 m3" -> "T-101", "Tank Glycerol 30 m3".
+std::pair<std::string, std::string> splitTag(const std::string& name) {
+    std::istringstream in(name);
+    std::string tag, rest, word;
+    bool tagging = true;
+    while (in >> word) {
+        const bool upper = std::all_of(word.begin(), word.end(), [](unsigned char c) {
+            return std::isupper(c) || std::isdigit(c) || c == '-' || c == '_' || c == '/' || c == '.';
+        });
+        const bool digits = std::any_of(word.begin(), word.end(), [](unsigned char c) { return std::isdigit(c); });
+        if (tagging && upper && (tag.empty() || digits)) {
+            tag += (tag.empty() ? "" : " ") + word;
+            continue;
+        }
+        tagging = false;
+        rest += (rest.empty() ? "" : " ") + word;
     }
-    p.text(at, name.substr(0, space), 2.5, 0.0, 1, 2, "TEXT");
-    // The rest in lines no wider than its symbol (a few words at least).
-    std::istringstream words(name.substr(space + 1));
+    if (tag.empty()) return {name, std::string()};
+    return {tag, rest};
+}
+
+double textWidth(const std::string& text, double height) { return static_cast<double>(text.size()) * height * 0.62; }
+
+std::vector<std::string> wrapWords(const std::string& text, double width, double height) {
+    std::vector<std::string> lines;
+    std::istringstream words(text);
     std::string line;
-    double y = at.y - 3.4;
     for (std::string word; words >> word;) {
-        if (!line.empty() && (line.size() + 1 + word.size()) * 1.2 > std::max(width * 0.85, 20.0)) {
-            p.text({at.x, y}, line, 2.0, 0.0, 1, 2, "TEXT");
-            y -= 2.8;
+        if (!line.empty() && textWidth(line + " " + word, height) > width) {
+            lines.push_back(line);
             line.clear();
         }
         line += (line.empty() ? "" : " ") + word;
     }
-    if (!line.empty()) p.text({at.x, y}, line, 2.0, 0.0, 1, 2, "TEXT");
+    if (!line.empty()) lines.push_back(line);
+    return lines;
 }
 
-void plantEquipmentSymbol(Picture& p, const PidEquipment& e, const Point2& c, double w, double h) {
-    if (e.kind == "pump" || e.kind == "compressor" || e.kind == "exchanger") {
-        const double r = std::clamp(std::min(w, h) / 2.0, 3.5, 9.0);
-        p.circle(c, r, "PIPE", false, 0.5);
-        if (e.kind == "pump") {
-            p.line({{c.x - r * 0.6, c.y + r * 0.8}, {c.x + r * 0.6, c.y + r * 0.8}}, "PIPE", 0.35);
-            p.line({{c.x - r * 0.8, c.y - r * 0.6}, {c.x - r, c.y - r - 1.5}, {c.x + r, c.y - r - 1.5}, {c.x + r * 0.8, c.y - r * 0.6}}, "PIPE", 0.35);
-        } else if (e.kind == "exchanger") {
+bool roundKind(const std::string& kind) { return kind == "pump" || kind == "compressor" || kind == "exchanger"; }
+bool vesselKind(const std::string& kind) { return kind == "vessel" || kind == "mixer"; }
+
+struct PlantUnit {
+    PidEquipment e;
+    std::string tag, rest;
+    bool boxed = false;
+    double w = 0.0, h = 0.0, dish = 0.0;
+    Point2 c{};
+    int rank = 0, host = -1, column = -1;
+    double marginLeft = 12.0, marginRight = 12.0, marginTop = 26.0;
+    double top() const { return c.y + h / 2.0; }
+    double bottom() const { return c.y - h / 2.0; }
+    double leftX() const { return c.x - w / 2.0; }
+    double rightX() const { return c.x + w / 2.0; }
+};
+
+// Where an edge meets a piece of equipment: its side (0 top, 1 right, 2 bottom, 3 left), how far along it.
+struct PlantPort {
+    int unit = -1, side = 0, route = -1;
+    double along = 0.5;
+    Point2 at{}, out{};
+};
+
+// The end of a line that leaves the sheet: an arrow-shaped flag with what it carries in it.
+struct PlantFlag {
+    std::string text;
+    bool inbound = true;  // the product comes in through it
+    Point2 end{}, dir{};  // where the line meets it, the way the flag runs from there
+    double length = 0.0;
+    int key = -1;
+};
+
+struct PlantEdge {
+    int route = 0, run = 0;
+    PlantPort a, b;   // a unit's, or unit -1
+    int flagA = -1, flagB = -1;
+    bool header = false;  // its start is a header's (run 0's) start
+    std::vector<Point2> path;
+    double length = 0.0, tailFrom = 0.0;
+    std::vector<Point2> crossings;
+};
+
+void plantFlag(Picture& p, const PlantFlag& f) {
+    const Point2 d = f.dir, across = left(d);
+    const double hh = 2.6, nose = 2.6;
+    const Point2 a = f.end, b = plus(f.end, d, f.length);
+    std::vector<Point2> outline;
+    if (f.inbound) {
+        // Its point at the line, the way the product goes.
+        outline = {a, plus(plus(a, d, nose), across, hh), plus(b, across, hh), plus(b, across, -hh), plus(plus(a, d, nose), across, -hh)};
+    } else {
+        outline = {plus(a, across, hh), plus(plus(b, d, -nose), across, hh), b, plus(plus(b, d, -nose), across, -hh), plus(a, across, -hh)};
+    }
+    p.line(outline, "PIPE", 0.3, 1, true);
+    const Point2 mid = plus(a, d, f.length / 2.0 + (f.inbound ? nose / 2.0 : -nose / 2.0));
+    p.text(mid, f.text, 2.0, 0.0, 1, 1, "TEXT");
+}
+
+// A vessel's outline: straight sides, dished heads; its y on the top (or bottom) head at x.
+double headY(const PlantUnit& u, double x, bool top) {
+    const double t = std::clamp((x - u.c.x) / (u.w / 2.0), -1.0, 1.0);
+    const double bulge = u.dish * std::sqrt(std::max(0.0, 1.0 - t * t));
+    return top ? u.top() - u.dish + bulge : u.bottom() + u.dish - bulge;
+}
+
+void plantUnitSymbol(Picture& p, const PlantUnit& u, const std::string& power) {
+    if (roundKind(u.e.kind)) {
+        const double r = u.w / 2.0;
+        p.circle(u.c, r, "PIPE", false, 0.4);
+        if (u.e.kind == "pump") {
+            // The impeller's way: a triangle at its outlet.
+            p.line({{u.c.x - r * 0.45, u.c.y + r * 0.55}, {u.c.x + r * 0.65, u.c.y}, {u.c.x - r * 0.45, u.c.y - r * 0.55}}, "PIPE", 0.0, 1, true, true);
+            // Its motor.
+            const Point2 m{u.c.x - r - 3.2, u.c.y + r + 2.4};
+            p.circle(m, 2.2, "PIPE", false, 0.3);
+            p.text(m, "M", 2.0, 0.0, 1, 1, "TEXT");
+            p.line({plus(m, {0.75, -0.65}, 2.2), plus(u.c, {-0.75, 0.65}, r)}, "PIPE", 0.25);
+            if (!power.empty()) p.text({m.x + 2.8, m.y + 0.8}, power, 1.6, 0.0, 0, 0, "TEXT");
+        } else if (u.e.kind == "exchanger") {
             std::vector<Point2> zig;
-            for (int i = 0; i <= 6; ++i) zig.push_back({c.x - r + i * r / 3.0, c.y + (i % 2 ? 0.4 * r : -0.4 * r)});
-            p.line(zig, "PIPE", 0.35);
+            for (int i = 0; i <= 6; ++i) zig.push_back({u.c.x - r + i * r / 3.0, u.c.y + (i % 2 ? 0.4 * r : -0.4 * r)});
+            p.line(zig, "PIPE", 0.3);
         } else {
-            p.line({{c.x - r * 0.8, c.y + r * 0.55}, {c.x + r * 0.8, c.y + r * 0.3}}, "PIPE", 0.35);
-            p.line({{c.x - r * 0.8, c.y - r * 0.55}, {c.x + r * 0.8, c.y - r * 0.3}}, "PIPE", 0.35);
+            p.line({{u.c.x - r * 0.8, u.c.y + r * 0.55}, {u.c.x + r * 0.8, u.c.y + r * 0.3}}, "PIPE", 0.3);
+            p.line({{u.c.x - r * 0.8, u.c.y - r * 0.55}, {u.c.x + r * 0.8, u.c.y - r * 0.3}}, "PIPE", 0.3);
         }
-        plantName(p, e.name, {c.x, c.y - r - 3.0}, 2.0 * r + 8.0);
+        p.text({u.c.x, u.bottom() - 2.0}, u.tag, 2.5, 0.0, 1, 2, "TEXT");
+        const std::string rest = power.empty() ? u.rest : u.rest.substr(0, u.rest.find(power));
+        double y = u.bottom() - 5.2;
+        for (const std::string& line : wrapWords(rest, 22.0, 1.8)) {
+            p.text({u.c.x, y}, line, 1.8, 0.0, 1, 2, "TEXT");
+            y -= 2.6;
+        }
         return;
     }
-    const double hw = std::max(w, 8.0) / 2.0, hh = std::max(h, 8.0) / 2.0;
-    if (e.kind == "vessel" || e.kind == "mixer") {
-        // Upright, with dished ends.
-        const double dish = std::min(hw * 0.5, hh * 0.3);
+    if (vesselKind(u.e.kind)) {
         std::vector<Point2> outline;
-        for (int i = 0; i <= 12; ++i) {
-            const double a = kPi * i / 12.0;
-            outline.push_back({c.x + hw * std::cos(a), c.y + hh - dish + dish * std::sin(a)});
+        for (int i = 0; i <= 16; ++i) {
+            const double x = u.leftX() + u.w * i / 16.0;
+            outline.push_back({x, headY(u, x, true)});
         }
-        for (int i = 0; i <= 12; ++i) {
-            const double a = kPi + kPi * i / 12.0;
-            outline.push_back({c.x + hw * std::cos(a), c.y - hh + dish + dish * std::sin(a)});
+        for (int i = 16; i >= 0; --i) {
+            const double x = u.leftX() + u.w * i / 16.0;
+            outline.push_back({x, headY(u, x, false)});
         }
-        p.line(outline, "PIPE", 0.5, 1, true);
-        if (e.kind == "mixer") {
-            const double r = std::clamp(hw * 0.25, 1.8, 3.0);
-            p.circle({c.x, c.y + hh + r + 2.0}, r, "PIPE", false, 0.35);
-            p.text({c.x, c.y + hh + r + 2.0}, "M", r, 0.0, 1, 1, "TEXT");
-            p.line({{c.x, c.y + hh + 2.0}, {c.x, c.y - hh + dish + 1.5}}, "PIPE", 0.25);
-            p.line({{c.x - hw * 0.45, c.y - hh + dish + 1.5}, {c.x + hw * 0.45, c.y - hh + dish + 1.5}}, "PIPE", 0.5);
+        // Clockwise from the top left: the top head, down the right, the bottom head back, up the left.
+        std::vector<Point2> ring(outline.begin(), outline.begin() + 17);
+        for (std::size_t i = 17; i < outline.size(); ++i) ring.push_back(outline[i]);
+        p.line(ring, "PIPE", 0.5, 1, true);
+        if (u.e.kind == "mixer") {
+            // A jacket round its lower part, dashed; the agitator from the motor on top.
+            const double gap = std::min(2.2, u.w * 0.06);
+            std::vector<Point2> jacket = {{u.leftX() - gap, u.c.y + u.h * 0.15}};
+            for (int i = 0; i <= 16; ++i) {
+                const double x = u.leftX() + u.w * i / 16.0;
+                jacket.push_back({x + (i == 0 ? -gap : i == 16 ? gap : 0.0), headY(u, x, false) - gap});
+            }
+            jacket.push_back({u.rightX() + gap, u.c.y + u.h * 0.15});
+            p.line(jacket, "PIPE", 0.3, 2);
+            const Point2 m{u.c.x, u.top() + 4.6};
+            p.circle(m, 2.8, "PIPE", false, 0.35);
+            p.text(m, "M", 2.4, 0.0, 1, 1, "TEXT");
+            p.line({{u.c.x, m.y - 2.8}, {u.c.x, u.c.y + u.h * 0.18}}, "PIPE", 0.3, 3);
+            p.line({{u.c.x, u.c.y - u.h * 0.2}, {u.c.x, u.bottom() + u.dish + 2.5}}, "PIPE", 0.3, 3);
+            const double blade = u.w * 0.32, low = u.bottom() + u.dish + 2.5;
+            p.line({{u.c.x - blade, low + 3.0}, {u.c.x - blade, low}, {u.c.x + blade, low}, {u.c.x + blade, low + 3.0}}, "PIPE", 0.4);
         }
-    } else {
-        p.line({{c.x - hw, c.y - hh}, {c.x + hw, c.y - hh}, {c.x + hw, c.y + hh}, {c.x - hw, c.y + hh}}, "PIPE", 0.5, 1, true);
-        if (e.kind == "filter") p.line({{c.x - hw, c.y - hh}, {c.x + hw, c.y + hh}}, "PIPE", 0.25, 2);
+        // Its tag in it, big, the rest of its name under the tag.
+        const double big = std::clamp(u.w * 0.11, 3.0, 5.0);
+        double y = u.c.y + big * 0.6;
+        p.text({u.c.x, y}, u.tag, big, 0.0, 1, 1, "TEXT");
+        y -= big * 1.6;
+        const double small = std::clamp(big * 0.6, 2.0, 3.0);
+        for (const std::string& line : wrapWords(u.rest, u.w * 0.85, small)) {
+            p.text({u.c.x, y}, line, small, 0.0, 1, 1, "TEXT");
+            y -= small * 1.5;
+        }
+        return;
     }
-    plantName(p, e.name, {c.x, c.y - hh - 2.5}, 2.0 * hw);
+    p.line({{u.leftX(), u.bottom()}, {u.rightX(), u.bottom()}, {u.rightX(), u.top()}, {u.leftX(), u.top()}}, "PIPE", 0.5, 1, true);
+    if (u.e.kind == "filter") p.line({{u.leftX(), u.bottom()}, {u.rightX(), u.top()}}, "PIPE", 0.25, 2);
+    p.text({u.c.x, u.c.y + 1.2}, u.tag, 3.0, 0.0, 1, 1, "TEXT");
+    double y = u.c.y - 2.8;
+    for (const std::string& line : wrapWords(u.rest, u.w * 0.9, 2.0)) {
+        p.text({u.c.x, y}, line, 2.0, 0.0, 1, 1, "TEXT");
+        y -= 2.8;
+    }
+}
+
+// "5.5 kW" out of a name.
+std::string powerOf(const std::string& name) {
+    std::istringstream in(name);
+    std::vector<std::string> words;
+    for (std::string w; in >> w;) words.push_back(w);
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        std::string w = words[i];
+        std::transform(w.begin(), w.end(), w.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (w == "kw" && i > 0 && std::isdigit(static_cast<unsigned char>(words[i - 1][0]))) return words[i - 1] + " " + words[i];
+        if (w.size() > 2 && w.compare(w.size() - 2, 2, "kw") == 0 && std::isdigit(static_cast<unsigned char>(w[0]))) return words[i];
+    }
+    return {};
+}
+
+// A grid the lines are found on: obstacles, which line runs where and which way.
+struct PlantGrid {
+    double step = 2.5, x0 = 0.0, y0 = 0.0;
+    int nx = 0, ny = 0;
+    std::vector<unsigned char> blocked;
+    std::vector<int> along, across;  // the route (+1) running horizontally, vertically in a cell
+    int index(int i, int j) const { return j * nx + i; }
+    bool inside(int i, int j) const { return i >= 0 && j >= 0 && i < nx && j < ny; }
+    int col(double x) const { return static_cast<int>(std::lround((x - x0) / step)); }
+    int row(double y) const { return static_cast<int>(std::lround((y - y0) / step)); }
+    Point2 centre(int i, int j) const { return {x0 + i * step, y0 + j * step}; }
+    void block(double xa, double ya, double xb, double yb) {
+        for (int j = std::max(0, row(std::min(ya, yb))); j <= std::min(ny - 1, row(std::max(ya, yb))); ++j) {
+            for (int i = std::max(0, col(std::min(xa, xb))); i <= std::min(nx - 1, col(std::max(xa, xb))); ++i) blocked[index(i, j)] = 1;
+        }
+    }
+};
+
+const int kDi[4] = {1, 0, -1, 0}, kDj[4] = {0, 1, 0, -1};  // right, up, left, down
+
+int dirOf(const Point2& d) {
+    if (std::fabs(d.x) >= std::fabs(d.y)) return d.x >= 0.0 ? 0 : 2;
+    return d.y >= 0.0 ? 1 : 3;
+}
+
+// The cheapest way on the grid from 'from' (leaving its way 'outA') to 'to' (coming in against
+// 'outB'): few bends, running along its own route's other lines, never along another's.
+std::vector<std::pair<int, int>> plantRoute(const PlantGrid& g, int route, std::pair<int, int> from, int startDir, std::pair<int, int> to, int endDir) {
+    const int me = route + 1;
+    const int states = g.nx * g.ny * 4;
+    std::vector<float> cost(static_cast<std::size_t>(states), 1e30f);
+    std::vector<int> previous(static_cast<std::size_t>(states), -1);
+    using Item = std::pair<float, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    const auto stateOf = [&](int i, int j, int d) { return (g.index(i, j)) * 4 + d; };
+    const auto guess = [&](int i, int j) { return 0.5f * static_cast<float>(std::abs(i - to.first) + std::abs(j - to.second)); };
+    if (!g.inside(from.first, from.second) || !g.inside(to.first, to.second)) return {};
+    const int start = stateOf(from.first, from.second, startDir);
+    cost[static_cast<std::size_t>(start)] = 0.0f;
+    open.push({guess(from.first, from.second), start});
+    int goal = -1;
+    while (!open.empty()) {
+        const auto [f, s] = open.top();
+        open.pop();
+        const int d = s % 4, cell = s / 4, i = cell % g.nx, j = cell / g.nx;
+        const float here = cost[static_cast<std::size_t>(s)];
+        if (f - guess(i, j) > here + 1e-3f) continue;
+        if (i == to.first && j == to.second && d == endDir) {
+            goal = s;
+            break;
+        }
+        for (int nd = 0; nd < 4; ++nd) {
+            if (nd == (d + 2) % 4 || (s == start && nd != d)) continue;
+            const int ni = i + kDi[nd], nj = j + kDj[nd];
+            if (!g.inside(ni, nj)) continue;
+            const int ncell = g.index(ni, nj);
+            const bool goalCell = ni == to.first && nj == to.second;
+            if (g.blocked[static_cast<std::size_t>(ncell)] && !goalCell) continue;
+            float step = 1.0f;
+            if (nd != d) {
+                // Turning here: nobody else's line may run through this cell.
+                const int a = g.along[static_cast<std::size_t>(cell)], c = g.across[static_cast<std::size_t>(cell)];
+                if ((a != 0 && a != me) || (c != 0 && c != me)) continue;
+                step += 6.0f;
+            }
+            const bool horizontal = nd % 2 == 0;
+            const int same = horizontal ? g.along[static_cast<std::size_t>(ncell)] : g.across[static_cast<std::size_t>(ncell)];
+            const int other = horizontal ? g.across[static_cast<std::size_t>(ncell)] : g.along[static_cast<std::size_t>(ncell)];
+            if (same != 0 && same != me) continue;
+            if (same == me) step = nd != d ? step - 0.5f : 0.5f;
+            if (other != 0 && other != me) step += 3.0f;
+            // Kept a step clear of other lines running beside it.
+            for (const int side : {-1, 1}) {
+                const int si = ni + (horizontal ? 0 : side), sj = nj + (horizontal ? side : 0);
+                if (!g.inside(si, sj)) continue;
+                const int by = horizontal ? g.along[static_cast<std::size_t>(g.index(si, sj))] : g.across[static_cast<std::size_t>(g.index(si, sj))];
+                if (by != 0 && by != me) step += 1.5f;
+            }
+            const int ns = stateOf(ni, nj, nd);
+            if (here + step < cost[static_cast<std::size_t>(ns)]) {
+                cost[static_cast<std::size_t>(ns)] = here + step;
+                previous[static_cast<std::size_t>(ns)] = s;
+                open.push({here + step + guess(ni, nj), ns});
+            }
+        }
+    }
+    std::vector<std::pair<int, int>> cells;
+    for (int s = goal; s >= 0; s = previous[static_cast<std::size_t>(s)]) {
+        const int cell = s / 4;
+        if (cells.empty() || cells.back() != std::pair<int, int>{cell % g.nx, cell / g.nx}) cells.push_back({cell % g.nx, cell / g.nx});
+        if (s == start) break;
+    }
+    std::reverse(cells.begin(), cells.end());
+    return cells;
+}
+
+double polylineLength(const std::vector<Point2>& path) {
+    double l = 0.0;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) l += std::hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
+    return l;
+}
+
+// The point 's' along a path, its direction, kept off its corners where its stretch allows.
+std::pair<Point2, Point2> pointOn(const std::vector<Point2>& path, double s) {
+    double walked = 0.0;
+    std::size_t best = 0;
+    double bestAt = 0.0, bestScore = 1e300;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+        const double l = std::hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
+        if (l < 1e-6) continue;
+        // On this stretch, at least 4.5 mm from its ends.
+        const double lo = walked + std::min(4.5, l / 2.0), hi = walked + l - std::min(4.5, l / 2.0);
+        const double at = std::clamp(s, lo, hi);
+        const double score = std::fabs(at - s) + (l < 9.0 ? 20.0 : 0.0);
+        if (score < bestScore) bestScore = score, best = i, bestAt = at - walked;
+        walked += l;
+    }
+    if (path.size() < 2) return {path.empty() ? Point2{} : path[0], {1.0, 0.0}};
+    const Point2 a = path[best], b = path[best + 1];
+    const double l = std::max(1e-9, std::hypot(b.x - a.x, b.y - a.y));
+    const Point2 d{(b.x - a.x) / l, (b.y - a.y) / l};
+    return {plus(a, d, bestAt), d};
 }
 
 }  // namespace
@@ -966,361 +1226,814 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
     for (const PipeRoute& r : allRoutes) {
         if (!isTrayRoute(r) && !isDuctRoute(r)) routes.push_back(r);
     }
-    // Seen from the front, as a flowsheet is: along X, up the paper with the height (Y). Not to scale: the
-    // heights are stretched up to twice as much as the lengths, for the levels to read apart.
-    const auto view = [](const Vec3& p) { return Point2{p[0], p[1]}; };
-    // Each piece of equipment once, its box from above.
-    struct Unit {
-        PidEquipment e;
-        Point2 low, high;
+    // The equipment, each piece once.
+    std::vector<PlantUnit> units;
+    const auto unitOf = [&](const std::string& name) {
+        for (std::size_t i = 0; i < units.size(); ++i) {
+            if (units[i].e.name == name) return static_cast<int>(i);
+        }
+        return -1;
     };
-    std::vector<Unit> units;
     for (const PidEquipment& e : equipment) {
-        if (std::any_of(units.begin(), units.end(), [&](const Unit& u) { return u.e.name == e.name; })) continue;
-        if (e.high[0] < e.low[0]) continue;
-        const Point2 a = view(e.low), b = view(e.high);
-        units.push_back({e, {std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}});
+        if (unitOf(e.name) >= 0) continue;
+        PlantUnit u;
+        u.e = e;
+        std::tie(u.tag, u.rest) = splitTag(e.name);
+        u.boxed = e.high[0] > e.low[0] && e.high[1] > e.low[1];
+        units.push_back(u);
     }
-    double minX = 1e300, minY = 1e300, maxX = -1e300, maxY = -1e300;
-    const auto grow = [&](const Point2& q) {
-        minX = std::min(minX, q.x), minY = std::min(minY, q.y), maxX = std::max(maxX, q.x), maxY = std::max(maxY, q.y);
-    };
-    for (const PipeRoute& route : routes) {
-        for (const PipeRun& run : route.runs) {
-            for (const auto& q : run.points) grow(view(q));
+    // Sizes: the vessels by their height (the tallest 105 mm), the rest as symbols.
+    double tallest = 1.0;
+    for (const PlantUnit& u : units) {
+        if (vesselKind(u.e.kind) && u.boxed) tallest = std::max(tallest, u.e.high[1] - u.e.low[1]);
+    }
+    for (PlantUnit& u : units) {
+        if (roundKind(u.e.kind)) {
+            u.w = u.h = 12.0;
+        } else if (vesselKind(u.e.kind)) {
+            const double height = u.boxed ? u.e.high[1] - u.e.low[1] : tallest;
+            const double across = u.boxed ? std::max(u.e.high[0] - u.e.low[0], u.e.high[2] - u.e.low[2]) : height * 0.5;
+            u.h = std::max(42.0, 105.0 * std::sqrt(height / tallest));
+            u.w = std::clamp(u.h * across / height, std::max(30.0, u.h * 0.35), u.h * 1.3);
+            u.dish = std::min(u.w * 0.22, u.h * 0.15);
+        } else {
+            u.w = 34.0;
+            u.h = 22.0;
         }
     }
-    for (const Unit& u : units) {
-        grow(u.low);
-        grow(u.high);
-    }
-    Drawing drawing;
-    Sheet sheet = drawing.sheets.front();
-    sheet.landscape = true;
-    sheet.titleBlock.fields["title"] = title;
-    sheet.titleBlock.fields["number"] = "P&ID";
-    sheet.name = "Plant";
-    // The smallest sheet on which a metre along is 10 mm at least (A0 at most).
-    double scaleX = 0.0, scaleY = 0.0;
-    const double spanX = std::max(1.0, maxX - minX), spanY = std::max(1.0, maxY - minY);
-    for (const SheetFormat format : {SheetFormat::A3, SheetFormat::A2, SheetFormat::A1, SheetFormat::A0}) {
-        sheet.format = format;
-        const double width = sheet.size()[0] - 140.0, height = sheet.size()[1] - 18.0 - 66.0 - 40.0;
-        scaleX = width / spanX;
-        scaleY = std::min(height / spanY, 2.0 * scaleX);
-        scaleX = std::min(scaleX, height / spanY * 4.0);
-        if (scaleX >= 0.010) break;
-    }
-    const double areaLeft = 30.0, areaBottom = 66.0 + 20.0;
-    // Room at the sides for the connectors' names.
-    const double width = sheet.size()[0] - 140.0, height = sheet.size()[1] - 18.0 - 66.0 - 40.0;
-    const Point2 offset{areaLeft + 45.0 + (width - spanX * scaleX) / 2.0 - minX * scaleX,
-                        areaBottom + (height - spanY * scaleY) / 2.0 - minY * scaleY};
-    const auto paper = [&](const Vec3& p) {
-        const Point2 v = view(p);
-        return Point2{offset.x + v.x * scaleX, offset.y + v.y * scaleY};
-    };
-    Picture picture;
-    // The equipment's symbols' boxes on the paper: lines stop at their edges.
-    struct Placed {
-        const Unit* unit;
-        Point2 centre;
-        double w, h;
-    };
-    std::vector<Placed> placed;
-    for (const Unit& u : units) {
-        const Point2 a{offset.x + u.low.x * scaleX, offset.y + u.low.y * scaleY}, b{offset.x + u.high.x * scaleX, offset.y + u.high.y * scaleY};
-        placed.push_back({&u, {(a.x + b.x) / 2.0, (a.y + b.y) / 2.0}, std::max(b.x - a.x, 6.0), std::max(b.y - a.y, 6.0)});
-    }
-    const auto symbolBox = [&](const Placed& pl) {
-        if (pl.unit->e.kind == "pump" || pl.unit->e.kind == "compressor" || pl.unit->e.kind == "exchanger") {
-            const double r = std::clamp(std::min(pl.w, pl.h) / 2.0, 3.5, 9.0);
-            return std::pair<double, double>{r, r};
+    // The lines between them: each run from where it starts to where it ends; a header's branches
+    // from the header's start.
+    std::vector<PlantEdge> edges;
+    std::vector<PlantFlag> flags;
+    std::map<std::pair<int, int>, int> sharedFlags;  // a route's header start: its flag
+    const auto equipmentAt = [&](const std::string& route, int run, bool start) {
+        for (const PidEquipment& e : equipment) {
+            if (e.route == route && e.run == run && e.atStart == start) return unitOf(e.name);
         }
-        return std::pair<double, double>{std::max(pl.w, 8.0) / 2.0, std::max(pl.h, 8.0) / 2.0};
+        return -1;
     };
-    // An end inside a symbol: brought back to its edge along the line.
-    const auto clip = [&](Point2 end, const Point2& toward) {
-        for (const Placed& pl : placed) {
-            const auto [hx, hy] = symbolBox(pl);
-            if (std::fabs(end.x - pl.centre.x) > hx || std::fabs(end.y - pl.centre.y) > hy) continue;
-            const Point2 d{toward.x - end.x, toward.y - end.y};
-            const double l = std::hypot(d.x, d.y);
-            if (l < 1e-9) return end;
-            for (double t = 0.0; t <= l; t += 0.25) {
-                const Point2 q = plus(end, {d.x / l, d.y / l}, t);
-                if (std::fabs(q.x - pl.centre.x) > hx || std::fabs(q.y - pl.centre.y) > hy) return q;
+    // A port on a unit, from where the line meets it in 3D.
+    const auto portAt = [&](int unit, const Vec3& p) {
+        PlantPort port;
+        port.unit = unit;
+        const PlantUnit& u = units[static_cast<std::size_t>(unit)];
+        double rx = 0.5, ry = 0.5;
+        if (u.boxed) {
+            const double dx = u.e.high[0] - u.e.low[0], dz = u.e.high[2] - u.e.low[2];
+            rx = dx >= dz * 0.2 ? (p[0] - u.e.low[0]) / std::max(1.0, dx) : (p[2] - u.e.low[2]) / std::max(1.0, dz);
+            ry = (p[1] - u.e.low[1]) / std::max(1.0, u.e.high[1] - u.e.low[1]);
+        }
+        if (roundKind(u.e.kind) || !vesselKind(u.e.kind)) {
+            const double ox = rx - 0.5, oy = ry - 0.5;
+            port.side = std::fabs(oy) > std::fabs(ox) ? (oy > 0 ? 0 : 2) : (ox > 0 ? 1 : 3);
+            port.along = 0.5;
+        } else if (ry > 0.8) {
+            port.side = 0;
+            port.along = std::clamp(rx, 0.15, 0.85);
+        } else if (ry < 0.2) {
+            port.side = 2;
+            port.along = std::clamp(rx, 0.2, 0.8);
+        } else {
+            port.side = rx < 0.5 ? 3 : 1;
+            port.along = std::clamp(ry, 0.15, 0.85);
+        }
+        if (u.e.kind == "mixer" && port.side == 0) port.along = std::max(port.along, 0.68);  // clear of its motor
+        return port;
+    };
+    const auto serviceOf = [&](const PipeRoute& route) {
+        const auto s = route.spec.find("service");
+        return s != route.spec.end() && !s->second.empty() ? s->second : route.name;
+    };
+    for (std::size_t r = 0; r < routes.size(); ++r) {
+        const PipeRoute& route = routes[r];
+        for (std::size_t k = 0; k < route.runs.size(); ++k) {
+            const PipeRun& run = route.runs[k];
+            const std::vector<Vec3> corners = cornersOf(run);
+            if (corners.size() < 2) continue;
+            PlantEdge edge;
+            edge.route = static_cast<int>(r);
+            edge.run = static_cast<int>(k);
+            // Where it starts: a unit, the header it branches off (and so where that starts), a flag.
+            int from = equipmentAt(route.name, static_cast<int>(k), true);
+            Vec3 fromAt = corners.front();
+            bool branch = false;
+            if (from < 0 && k > 0) {
+                double station = 0.0;
+                if (stationOf(cornersOf(route.runs[0]), corners.front(), station)) {
+                    branch = true;
+                    from = equipmentAt(route.name, 0, true);
+                    fromAt = cornersOf(route.runs[0]).front();
+                }
+            }
+            const int to = equipmentAt(route.name, static_cast<int>(k), false);
+            // A header ending in a cap with branches: drawn by its branches.
+            bool hasBranches = false;
+            for (std::size_t o = 1; o < route.runs.size() && k == 0; ++o) {
+                double station = 0.0;
+                if (stationOf(corners, cornersOf(route.runs[o]).front(), station)) hasBranches = true;
+            }
+            if (to < 0 && hasBranches) continue;
+            edge.header = branch;
+            if (from >= 0) edge.a = portAt(from, fromAt);
+            if (to >= 0) edge.b = portAt(to, corners.back());
+            edge.a.route = edge.b.route = static_cast<int>(r);
+            const bool startOpen = branch ? route.runs[0].start != "cap" : run.start != "cap";
+            if (from < 0 && startOpen) {
+                const auto key = std::pair<int, int>{static_cast<int>(r), branch ? -1 : static_cast<int>(k)};
+                const auto found = sharedFlags.find(key);
+                if (found != sharedFlags.end()) {
+                    edge.flagA = found->second;
+                } else {
+                    flags.push_back({"from " + serviceOf(route), true});
+                    edge.flagA = static_cast<int>(flags.size()) - 1;
+                    sharedFlags[key] = edge.flagA;
+                }
+            }
+            if (to < 0 && run.finish != "cap") {
+                flags.push_back({"to " + serviceOf(route), false});
+                edge.flagB = static_cast<int>(flags.size()) - 1;
+            }
+            if ((from < 0 && edge.flagA < 0) || (to < 0 && edge.flagB < 0)) continue;
+            edges.push_back(edge);
+        }
+    }
+    for (PlantFlag& f : flags) f.length = textWidth(f.text, 2.0) * 1.2 + 7.0;
+    // The flow's order: each unit a step after the units feeding it.
+    for (int pass = 0; pass < static_cast<int>(units.size()) + 1; ++pass) {
+        bool moved = false;
+        for (const PlantEdge& e : edges) {
+            if (e.a.unit < 0 || e.b.unit < 0 || e.a.unit == e.b.unit) continue;
+            PlantUnit& down = units[static_cast<std::size_t>(e.b.unit)];
+            if (down.rank < units[static_cast<std::size_t>(e.a.unit)].rank + 1 && down.rank < static_cast<int>(units.size())) {
+                down.rank = units[static_cast<std::size_t>(e.a.unit)].rank + 1;
+                moved = true;
             }
         }
-        return end;
+        if (!moved) break;
+    }
+    // A pump fed by one vessel alone stands under it.
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        if (!roundKind(units[i].e.kind)) continue;
+        std::vector<int> feeders;
+        for (const PlantEdge& e : edges) {
+            if (e.b.unit == static_cast<int>(i) && e.a.unit >= 0 && std::find(feeders.begin(), feeders.end(), e.a.unit) == feeders.end()) feeders.push_back(e.a.unit);
+        }
+        if (feeders.size() != 1 || !vesselKind(units[static_cast<std::size_t>(feeders[0])].e.kind)) continue;
+        const int host = feeders[0];
+        if (std::any_of(units.begin(), units.end(), [&](const PlantUnit& u) { return u.host == host; })) continue;
+        units[i].host = host;
+    }
+    // Ports' margins: room beside a unit for the flags at its sides.
+    const auto sideFlagRoom = [&](int unit, int side) {
+        double room = 0.0;
+        for (const PlantEdge& e : edges) {
+            if (e.a.unit == unit && e.a.side == side && e.flagB >= 0) room = std::max(room, flags[static_cast<std::size_t>(e.flagB)].length + 26.0);
+            if (e.b.unit == unit && e.b.side == side && e.flagA >= 0) room = std::max(room, flags[static_cast<std::size_t>(e.flagA)].length + 26.0);
+        }
+        return room;
     };
-    std::vector<Point2> symbols;  // where symbols sit, to keep the next ones clear of them
-    const auto clearSpot = [&](Point2 at, const Point2& along) {
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        PlantUnit& u = units[i];
+        u.marginLeft = std::max(16.0, sideFlagRoom(static_cast<int>(i), 3));
+        u.marginRight = std::max(16.0, sideFlagRoom(static_cast<int>(i), 1));
+        if (std::any_of(units.begin(), units.end(), [&](const PlantUnit& p) { return p.host == static_cast<int>(i); })) u.marginRight += 14.0;
+    }
+    // The columns, left to right in the flow's order; in each, its units in a grid near as tall as wide.
+    std::vector<int> ranks;
+    for (const PlantUnit& u : units) {
+        if (u.host < 0) ranks.push_back(u.rank);
+    }
+    std::sort(ranks.begin(), ranks.end());
+    ranks.erase(std::unique(ranks.begin(), ranks.end()), ranks.end());
+    double x = 0.0, lowest = 0.0;
+    std::vector<std::vector<int>> columns(ranks.size());
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        if (units[i].host >= 0) continue;
+        const auto at = std::lower_bound(ranks.begin(), ranks.end(), units[i].rank) - ranks.begin();
+        units[i].column = static_cast<int>(at);
+        columns[static_cast<std::size_t>(at)].push_back(static_cast<int>(i));
+    }
+    for (auto& column : columns) {
+        // In the order they stand along X, then Z.
+        std::sort(column.begin(), column.end(), [&](int a, int b) {
+            const auto& ea = units[static_cast<std::size_t>(a)].e;
+            const auto& eb = units[static_cast<std::size_t>(b)].e;
+            if (std::fabs(ea.low[0] - eb.low[0]) > 1.0) return ea.low[0] < eb.low[0];
+            return ea.low[2] < eb.low[2];
+        });
+    }
+    std::vector<double> columnBottom(columns.size(), 0.0);
+    bool anyVessels = false;
+    for (std::size_t c = 0; c < columns.size(); ++c) {
+        const auto& column = columns[c];
+        double cellW = 0.0, cellH = 0.0;
+        for (const int i : column) {
+            const PlantUnit& u = units[static_cast<std::size_t>(i)];
+            cellW = std::max(cellW, u.w + u.marginLeft + u.marginRight);
+            const bool hosts = std::any_of(units.begin(), units.end(), [&](const PlantUnit& p) { return p.host == i; });
+            cellH = std::max(cellH, u.h + u.marginTop + 14.0 + (hosts ? 34.0 : 0.0));
+        }
+        const int n = static_cast<int>(column.size());
+        int rows = 1;
+        double best = 1e300;
+        for (int r = 1; r <= n; ++r) {
+            const int cols = (n + r - 1) / r;
+            const double score = std::max(cols * cellW, r * cellH);
+            if (score < best - 1e-6) best = score, rows = r;
+        }
+        const int cols = (n + rows - 1) / rows;
+        for (int k = 0; k < n; ++k) {
+            PlantUnit& u = units[static_cast<std::size_t>(column[static_cast<std::size_t>(k)])];
+            const int row = k / cols, colIndex = k % cols;
+            u.c = {x + colIndex * cellW + u.marginLeft + u.w / 2.0, -row * cellH - u.marginTop - u.h / 2.0};
+            anyVessels = anyVessels || !roundKind(u.e.kind);
+        }
+        columnBottom[c] = -rows * cellH;
+        lowest = std::min(lowest, columnBottom[c]);
+        x += cols * cellW + 14.0;
+    }
+    // Columns of small things alone (pumps, say) stand down at the floor.
+    for (std::size_t c = 0; c < columns.size(); ++c) {
+        if (!anyVessels) break;
+        const bool small = std::all_of(columns[c].begin(), columns[c].end(), [&](int i) { return roundKind(units[static_cast<std::size_t>(i)].e.kind); });
+        if (!small) continue;
+        double top = 0.0;
+        for (std::size_t o = 0; o < columns.size(); ++o) {
+            if (o != c) top = std::min(top, columnBottom[o]);
+        }
+        const double shift = top - columnBottom[c] + 0.0;
+        for (const int i : columns[c]) units[static_cast<std::size_t>(i)].c.y += shift + 0.0 * top;
+        // To the floor: its last row where the vessels' bottoms are.
+        double floor = 0.0;
+        for (const PlantUnit& u : units) {
+            if (!roundKind(u.e.kind) && u.host < 0) floor = std::min(floor, u.bottom());
+        }
+        double mine = 0.0;
+        for (const int i : columns[c]) mine = std::min(mine, units[static_cast<std::size_t>(i)].bottom());
+        for (const int i : columns[c]) units[static_cast<std::size_t>(i)].c.y += floor - mine - 22.0;
+    }
+    for (PlantUnit& u : units) {
+        if (u.host < 0) continue;
+        const PlantUnit& v = units[static_cast<std::size_t>(u.host)];
+        u.c = {v.rightX() + 9.0, v.bottom() - 20.0};
+    }
+    // The ports where they are on the paper, spread a little where several meet at one side.
+    const auto placePort = [&](PlantPort& p) {
+        if (p.unit < 0) return;
+        const PlantUnit& u = units[static_cast<std::size_t>(p.unit)];
+        const Point2 outs[4] = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
+        p.out = outs[p.side];
+        if (roundKind(u.e.kind)) {
+            p.at = plus(u.c, p.out, u.w / 2.0);
+            return;
+        }
+        if (p.side == 0 || p.side == 2) {
+            const double xx = u.leftX() + p.along * u.w;
+            p.at = {xx, vesselKind(u.e.kind) ? headY(u, xx, p.side == 0) : (p.side == 0 ? u.top() : u.bottom())};
+        } else {
+            const double low = u.bottom() + u.dish, high = u.top() - u.dish;
+            p.at = {p.side == 1 ? u.rightX() : u.leftX(), low + p.along * (high - low)};
+        }
+    };
+    {
+        std::map<std::pair<int, int>, std::vector<PlantPort*>> sides;
+        for (PlantEdge& e : edges) {
+            for (PlantPort* p : {&e.a, &e.b}) {
+                if (p->unit >= 0) sides[{p->unit, p->side}].push_back(p);
+            }
+        }
+        for (auto& [key, ports] : sides) {
+            const PlantUnit& u = units[static_cast<std::size_t>(key.first)];
+            // The same point twice (a header's branches from one nozzle): one port.
+            std::vector<PlantPort*> distinct;
+            std::vector<PlantPort*> twin(ports.size(), nullptr);  // the port each shares
+            for (std::size_t i = 0; i < ports.size(); ++i) {
+                for (PlantPort* q : distinct) {
+                    if (q->route == ports[i]->route && std::fabs(q->along - ports[i]->along) < 1e-9) twin[i] = q;
+                }
+                if (twin[i] == nullptr) distinct.push_back(ports[i]);
+            }
+            // Several lines into one nozzle: side by side, in the order of their routes.
+            std::stable_sort(distinct.begin(), distinct.end(), [](PlantPort* a, PlantPort* b) {
+                return a->along < b->along - 1e-9 || (std::fabs(a->along - b->along) < 1e-9 && a->route < b->route);
+            });
+            const double length = roundKind(u.e.kind) ? 0.0 : (key.second % 2 == 0 ? u.w : u.h - 2.0 * u.dish);
+            if (distinct.size() > 1 && length > 1.0) {
+                const double gap = 6.0 / length;
+                std::vector<double> at;
+                for (PlantPort* p : distinct) at.push_back(at.empty() ? p->along : std::max(p->along, at.back() + gap));
+                const bool motor = u.e.kind == "mixer" && key.second == 0;
+                const double over = at.back() - (motor ? 0.95 : 0.88);
+                for (double& a : at) a = std::max(motor ? 0.68 : 0.1, a - std::max(0.0, over));
+                for (std::size_t i = 0; i < distinct.size(); ++i) distinct[i]->along = at[i];
+                for (std::size_t i = 0; i < ports.size(); ++i) {
+                    if (twin[i] != nullptr) ports[i]->along = twin[i]->along;
+                }
+            }
+            for (PlantPort* p : ports) placePort(*p);
+        }
+    }
+    // The flags beside the ports their lines go to.
+    std::vector<bool> flagPlaced(flags.size(), false);
+    for (PlantEdge& e : edges) {
+        for (const bool start : {true, false}) {
+            const int f = start ? e.flagA : e.flagB;
+            if (f < 0 || flagPlaced[static_cast<std::size_t>(f)]) continue;
+            const PlantPort& p = start ? e.b : e.a;
+            PlantFlag& flag = flags[static_cast<std::size_t>(f)];
+            if (p.unit < 0) {
+                flag.end = {0.0, lowest - 40.0 - 10.0 * f};
+                flag.dir = {start ? -1.0 : 1.0, 0.0};
+                if (!start) flag.end.x += 120.0;
+            } else if (p.side % 2 == 1) {
+                flag.end = plus(p.at, p.out, 22.0);
+                flag.dir = p.out;
+            } else {
+                flag.end = plus(plus(p.at, p.out, 14.0), {-1.0, 0.0}, 10.0);
+                flag.dir = {-1.0, 0.0};
+            }
+            flagPlaced[static_cast<std::size_t>(f)] = true;
+        }
+    }
+    // The instruments on the equipment: by the shell, the levels high, temperatures and pressures low.
+    Picture picture;
+    std::vector<std::array<double, 4>> taken;  // rectangles kept clear: bubbles, labels
+    std::map<std::string, Point2> centres;
+    std::map<std::pair<int, int>, int> stacked;
+    for (const PidInstrument& in : edits.instruments) {
+        if (in.equipment.empty()) continue;
+        const int ui = unitOf(in.equipment);
+        if (ui < 0) continue;
+        const PlantUnit& u = units[static_cast<std::size_t>(ui)];
+        const char first = in.tag.empty() ? 'X' : static_cast<char>(std::toupper(static_cast<unsigned char>(in.tag[0])));
+        const int band = first == 'L' ? 0 : (first == 'W' || first == 'Q' || first == 'A') ? 1 : 2;
+        const int k = stacked[{ui, band}]++;
+        double y = band == 0 ? u.top() - u.dish - 5.0 - k * 10.0 : band == 1 ? u.c.y - k * 10.0 : u.bottom() + u.dish + 5.0 + k * 10.0;
+        // Off the sides its lines come in at: left, else right, else a step up.
+        const auto clearAt = [&](int sideIndex, double yy) {
+            for (const PlantEdge& e : edges) {
+                for (const PlantPort* p : {&e.a, &e.b}) {
+                    if (p->unit == ui && p->side == sideIndex && std::fabs(p->at.y - yy) < 7.0) return false;
+                }
+            }
+            for (const auto& t : taken) {
+                const double cx = sideIndex == 3 ? u.leftX() - 9.0 : u.rightX() + 9.0;
+                if (std::fabs((t[0] + t[2]) / 2.0 - cx) < 8.0 && std::fabs((t[1] + t[3]) / 2.0 - yy) < 8.5) return false;
+            }
+            return true;
+        };
+        double side = -1.0;
         for (int tries = 0; tries < 8; ++tries) {
+            if (clearAt(3, y)) break;
+            if (clearAt(1, y)) {
+                side = 1.0;
+                break;
+            }
+            y += band == 2 ? 9.0 : -9.0;
+        }
+        const double shell = side < 0 ? u.leftX() : u.rightX();
+        const Point2 centre{shell + side * 9.0, y};
+        picture.line({{shell, y}, {centre.x - side * 4.0, y}}, "TEXT", 0.25);
+        isaBubble(picture, centre, in.tag, in.location);
+        centres[in.tag] = centre;
+        taken.push_back({centre.x - 4.5, centre.y - 4.5, centre.x + 4.5, centre.y + 4.5});
+    }
+    // The grid over everything, its obstacles.
+    double minX = 1e300, minY = 1e300, maxX = -1e300, maxY = -1e300;
+    const auto grow = [&](double xa, double ya) {
+        minX = std::min(minX, xa), maxX = std::max(maxX, xa), minY = std::min(minY, ya), maxY = std::max(maxY, ya);
+    };
+    for (const PlantUnit& u : units) {
+        grow(u.leftX() - 20.0, u.bottom() - 12.0);
+        grow(u.rightX() + 20.0, u.top() + 12.0);
+    }
+    for (const PlantFlag& f : flags) {
+        grow(f.end.x, f.end.y);
+        grow(f.end.x + f.dir.x * f.length, f.end.y);
+    }
+    if (minX > maxX) grow(0.0, 0.0), grow(100.0, 100.0);
+    PlantGrid grid;
+    grid.x0 = minX - 40.0;
+    grid.y0 = minY - 40.0;
+    grid.nx = static_cast<int>((maxX - minX + 80.0) / grid.step) + 1;
+    grid.ny = static_cast<int>((maxY - minY + 80.0) / grid.step) + 1;
+    grid.blocked.assign(static_cast<std::size_t>(grid.nx * grid.ny), 0);
+    grid.along.assign(grid.blocked.size(), 0);
+    grid.across.assign(grid.blocked.size(), 0);
+    for (const PlantUnit& u : units) {
+        const bool round = roundKind(u.e.kind);
+        grid.block(u.leftX() - 1.5, u.bottom() - (round ? 1.5 : 1.0), u.rightX() + 1.5, u.top() + 1.5);
+        if (u.e.kind == "mixer") grid.block(u.c.x - 3.5, u.top(), u.c.x + 3.5, u.top() + 8.0);
+        // Its name under it (a pump's, a box's), its motor.
+        if (round) grid.block(u.c.x - 9.0, u.bottom() - 9.0, u.c.x + 9.0, u.bottom() - 1.0);
+        if (u.e.kind == "pump") grid.block(u.leftX() - 6.0, u.top(), u.leftX(), u.top() + 6.0);
+    }
+    for (const auto& t : taken) grid.block(t[0], t[1], t[2], t[3]);
+    for (const PlantFlag& f : flags) {
+        const Point2 far = plus(f.end, f.dir, f.length);
+        grid.block(std::min(f.end.x, far.x) + (f.dir.x > 0 ? 1.0 : -1.0) * 1.0, f.end.y - 3.5, std::max(f.end.x, far.x), f.end.y + 3.5);
+    }
+    // The lines: the routes with most branches first, each branch after its header's first.
+    std::vector<std::size_t> order(edges.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::map<int, int> perRoute;
+    for (const PlantEdge& e : edges) perRoute[e.route]++;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return perRoute[edges[a].route] > perRoute[edges[b].route]; });
+    const auto endOf = [&](const PlantEdge& e, bool start, Point2& at, Point2& out) {
+        const PlantPort& p = start ? e.a : e.b;
+        if (p.unit >= 0) {
+            at = p.at;
+            out = p.out;
+            return;
+        }
+        const PlantFlag& f = flags[static_cast<std::size_t>(start ? e.flagA : e.flagB)];
+        at = f.end;
+        out = {-f.dir.x, -f.dir.y};
+    };
+    for (const std::size_t index : order) {
+        PlantEdge& e = edges[index];
+        Point2 pa, oa, pb, ob;
+        endOf(e, true, pa, oa);
+        endOf(e, false, pb, ob);
+        // Out of the port clear of its unit (a head's port near its edge lies below the head's top).
+        const auto stub = [&](const PlantPort& port, const Point2& at, const Point2& out) {
+            Point2 q = plus(at, out, 5.0);
+            if (port.unit < 0) return q;
+            const PlantUnit& u = units[static_cast<std::size_t>(port.unit)];
+            if (port.side == 0) q.y = std::max(q.y, u.top() + 4.0);
+            if (port.side == 2) q.y = std::min(q.y, u.bottom() - 4.0);
+            if (port.side == 1) q.x = std::max(q.x, u.rightX() + 4.0);
+            if (port.side == 3) q.x = std::min(q.x, u.leftX() - 4.0);
+            return q;
+        };
+        const Point2 sa = stub(e.a, pa, oa), sb = stub(e.b, pb, ob);
+        const std::pair<int, int> ca{grid.col(sa.x), grid.row(sa.y)}, cb{grid.col(sb.x), grid.row(sb.y)};
+        // Their stubs free to leave.
+        for (const auto& c : {ca, cb}) {
+            if (grid.inside(c.first, c.second)) grid.blocked[static_cast<std::size_t>(grid.index(c.first, c.second))] = 0;
+        }
+        const std::vector<std::pair<int, int>> cells = plantRoute(grid, e.route, ca, dirOf(oa), cb, dirOf({-ob.x, -ob.y}));
+        const int me = e.route + 1;
+        std::vector<Point2> path = {pa};
+        if (cells.empty()) {
+            // No way found: straight across, one bend.
+            path.push_back(sa);
+            path.push_back({sb.x, sa.y});
+            path.push_back(sb);
+        } else {
+            // The cells' corners, the first and last stretches in line with their ports.
+            std::vector<Point2> corners = {grid.centre(cells.front().first, cells.front().second)};
+            for (std::size_t i = 1; i + 1 < cells.size(); ++i) {
+                const auto& p0 = cells[i - 1];
+                const auto& p1 = cells[i];
+                const auto& p2 = cells[i + 1];
+                if ((p1.first - p0.first) != (p2.first - p1.first) || (p1.second - p0.second) != (p2.second - p1.second)) {
+                    corners.push_back(grid.centre(p1.first, p1.second));
+                }
+            }
+            if (cells.size() > 1) corners.push_back(grid.centre(cells.back().first, cells.back().second));
+            // In line with the ports: the first stretch at the start port's level, the last at the end's.
+            bool startAcross = std::fabs(oa.x) > 0.5, endAcross = std::fabs(ob.x) > 0.5;
+            if (corners.size() >= 2) {
+                startAcross = std::fabs(corners[1].x - corners[0].x) > std::fabs(corners[1].y - corners[0].y);
+                const Point2 a = corners[corners.size() - 2], b = corners.back();
+                endAcross = std::fabs(b.x - a.x) > std::fabs(b.y - a.y);
+            }
+            std::size_t firstBend = 1;
+            while (firstBend + 1 < corners.size() && false) ++firstBend;
+            if (corners.size() >= 2) {
+                for (std::size_t i = 0; i < 2 && i < corners.size(); ++i) {
+                    if (startAcross) corners[i].y = pa.y;
+                    else corners[i].x = pa.x;
+                }
+                const std::size_t n = corners.size();
+                for (std::size_t i = n >= 2 ? n - 2 : 0; i < n; ++i) {
+                    if (i < 2 && n <= 2) break;
+                    if (endAcross) corners[i].y = pb.y;
+                    else corners[i].x = pb.x;
+                }
+                if (n == 2 && ((startAcross && std::fabs(pa.y - pb.y) > 0.05) || (!startAcross && std::fabs(pa.x - pb.x) > 0.05))) {
+                    // A straight line between ports out of line: a jog halfway.
+                    const Point2 a = corners[0], b = corners[1];
+                    corners = startAcross ? std::vector<Point2>{{a.x, pa.y}, {(a.x + b.x) / 2.0, pa.y}, {(a.x + b.x) / 2.0, pb.y}, {b.x, pb.y}}
+                                          : std::vector<Point2>{{pa.x, a.y}, {pa.x, (a.y + b.y) / 2.0}, {pb.x, (a.y + b.y) / 2.0}, {pb.x, b.y}};
+                }
+            } else {
+                corners[0] = startAcross ? Point2{corners[0].x, pa.y} : Point2{pa.x, corners[0].y};
+            }
+            for (const Point2& c : corners) path.push_back(c);
+        }
+        path.push_back(pb);
+        // Drop repeated points and points on a straight line.
+        std::vector<Point2> clean;
+        for (const Point2& p : path) {
+            if (!clean.empty() && std::hypot(p.x - clean.back().x, p.y - clean.back().y) < 0.01) continue;
+            if (clean.size() >= 2) {
+                const Point2 a = clean[clean.size() - 2], b = clean.back();
+                const double cross = (b.x - a.x) * (p.y - b.y) - (b.y - a.y) * (p.x - b.x);
+                const double dotp = (b.x - a.x) * (p.x - b.x) + (b.y - a.y) * (p.y - b.y);
+                if (std::fabs(cross) < 1e-6 && dotp >= 0.0) clean.back() = p;
+                else clean.push_back(p);
+                continue;
+            }
+            clean.push_back(p);
+        }
+        e.path = clean;
+        e.length = polylineLength(clean);
+        // Where it leaves its route's lines laid before it: its own part, a branch's.
+        std::size_t lastShared = 0;
+        bool shared = false;
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            const int c = grid.index(cells[i].first, cells[i].second);
+            if (grid.along[static_cast<std::size_t>(c)] == me || grid.across[static_cast<std::size_t>(c)] == me) lastShared = i, shared = true;
+        }
+        e.tailFrom = shared ? std::min(e.length * 0.9, 5.0 + static_cast<double>(lastShared) * grid.step) : 0.0;
+        // Its crossings of other lines, for the hops; then its cells taken.
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            const int c = grid.index(cells[i].first, cells[i].second);
+            const bool horizontal = (i + 1 < cells.size() && cells[i + 1].second == cells[i].second) || (i > 0 && cells[i - 1].second == cells[i].second);
+            const bool vertical = (i + 1 < cells.size() && cells[i + 1].first == cells[i].first) || (i > 0 && cells[i - 1].first == cells[i].first);
+            const int otherAcross = grid.across[static_cast<std::size_t>(c)], otherAlong = grid.along[static_cast<std::size_t>(c)];
+            if (horizontal && !vertical && otherAcross != 0 && otherAcross != me) e.crossings.push_back(grid.centre(cells[i].first, cells[i].second));
+            if (vertical && !horizontal && otherAlong != 0 && otherAlong != me) e.crossings.push_back(grid.centre(cells[i].first, cells[i].second));
+        }
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            const int c = grid.index(cells[i].first, cells[i].second);
+            const bool before = i > 0, after = i + 1 < cells.size();
+            if ((before && cells[i - 1].second == cells[i].second) || (after && cells[i + 1].second == cells[i].second)) {
+                if (grid.along[static_cast<std::size_t>(c)] == 0) grid.along[static_cast<std::size_t>(c)] = me;
+            }
+            if ((before && cells[i - 1].first == cells[i].first) || (after && cells[i + 1].first == cells[i].first)) {
+                if (grid.across[static_cast<std::size_t>(c)] == 0) grid.across[static_cast<std::size_t>(c)] = me;
+            }
+        }
+    }
+    // The lines drawn, with a hop where they cross another.
+    for (const PlantEdge& e : edges) {
+        std::vector<Point2> drawn;
+        for (std::size_t i = 0; i + 1 < e.path.size(); ++i) {
+            const Point2 a = e.path[i], b = e.path[i + 1];
+            drawn.push_back(a);
+            const double l = std::hypot(b.x - a.x, b.y - a.y);
+            if (l < 1e-6) continue;
+            const Point2 d{(b.x - a.x) / l, (b.y - a.y) / l};
+            std::vector<double> at;
+            for (const Point2& c : e.crossings) {
+                const double s = (c.x - a.x) * d.x + (c.y - a.y) * d.y;
+                const double off = std::fabs((c.x - a.x) * d.y - (c.y - a.y) * d.x);
+                if (off < grid.step * 0.6 && s > 2.0 && s < l - 2.0) at.push_back(s);
+            }
+            std::sort(at.begin(), at.end());
+            for (const double s : at) {
+                const Point2 c = plus(a, d, s), up = std::fabs(d.x) > 0.5 ? Point2{0.0, 1.0} : Point2{-1.0, 0.0};
+                for (int k = 0; k <= 8; ++k) {
+                    const double t = kPi * k / 8.0;
+                    drawn.push_back(plus(plus(c, d, -1.3 * std::cos(t)), up, 1.3 * std::sin(t)));
+                }
+            }
+        }
+        if (!e.path.empty()) drawn.push_back(e.path.back());
+        picture.line(drawn, "PIPE", 0.35);
+    }
+    for (const PlantFlag& f : flags) plantFlag(picture, f);
+    // The equipment over the lines.
+    for (const PlantUnit& u : units) plantUnitSymbol(picture, u, u.e.kind == "pump" ? powerOf(u.e.name) : std::string());
+    // What lies along the lines: on a run's own part, or a header's on its first branch's start.
+    std::vector<Point2> symbols;
+    const auto clear = [&](Point2 at, const Point2& along, double room) {
+        for (int tries = 0; tries < 6; ++tries) {
             bool near = false;
-            for (const Point2& s : symbols) near = near || std::hypot(s.x - at.x, s.y - at.y) < 7.0;
+            for (const Point2& s : symbols) near = near || std::hypot(s.x - at.x, s.y - at.y) < room;
             if (!near) break;
-            at = plus(at, along, 8.0);
+            at = plus(at, along, room);
         }
         symbols.push_back(at);
         return at;
     };
-    std::map<std::string, Point2> centres;  // a tag: where its signal meets it
-    int tag = 100;
-    // The labels written so far: one that would run over another is left out.
-    std::vector<std::array<double, 4>> labels;
-    const auto freeFor = [&](const Point2& at, double length, double size, bool vertical, int align) {
-        double x0 = at.x, x1 = at.x + length, y0 = at.y - size * 0.3, y1 = at.y + size * 1.2;
-        if (align == 2) x0 = at.x - length, x1 = at.x;
-        if (vertical) {
-            const double a0 = at.y + (x0 - at.x), a1 = at.y + (x1 - at.x);
-            x0 = at.x - size * 1.2, x1 = at.x + size * 0.3, y0 = a0, y1 = a1;
+    const auto placeOnRun = [&](int route, int run, double fraction, Point2& at, Point2& along) {
+        const PlantEdge* own = nullptr;
+        const PlantEdge* branch = nullptr;
+        for (const PlantEdge& e : edges) {
+            if (e.route != route) continue;
+            if (e.run == run && own == nullptr) own = &e;
+            if (run == 0 && e.header && branch == nullptr) branch = &e;
         }
-        for (const auto& r : labels) {
-            if (x0 < r[2] && r[0] < x1 && y0 < r[3] && r[1] < y1) return false;
+        if (own != nullptr) {
+            // A branch's own part is past where it leaves the header.
+            const double from = own->header ? own->tailFrom : 0.0;
+            std::tie(at, along) = pointOn(own->path, from + std::clamp(fraction, 0.0, 1.0) * (own->length - from));
+            return true;
         }
-        // Nor over a symbol or a piece of equipment.
-        for (const Point2& q : symbols) {
-            if (q.x + 2.5 > x0 && q.x - 2.5 < x1 && q.y + 2.5 > y0 && q.y - 2.5 < y1) return false;
+        if (branch != nullptr) {
+            const double to = branch->length * 0.5;
+            std::tie(at, along) = pointOn(branch->path, std::clamp(fraction, 0.0, 1.0) * to);
+            return true;
         }
-        for (const Placed& pl : placed) {
-            const auto [hx, hy] = symbolBox(pl);
-            if (pl.centre.x + hx > x0 && pl.centre.x - hx < x1 && pl.centre.y + hy > y0 && pl.centre.y - hy < y1) return false;
+        return false;
+    };
+    // Which side of a line a bubble goes: the one clear of the equipment and what is placed.
+    const auto clearBox = [&](double xa, double ya, double xb, double yb) {
+        for (const PlantUnit& u : units) {
+            if (u.rightX() + 1.0 > xa && u.leftX() - 1.0 < xb && u.top() + 9.0 > ya && u.bottom() - 1.0 < yb) return false;
         }
-        labels.push_back({x0, y0, x1, y1});
+        for (const auto& t : taken) {
+            if (xa < t[2] && t[0] < xb && ya < t[3] && t[1] < yb) return false;
+        }
         return true;
     };
-    const auto textLength = [](const std::string& text, double size) { return static_cast<double>(text.size()) * size * 0.62; };
-    for (const PipeRoute& route : routes) {
-        std::map<std::string, std::string> spec;
-        for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
-        const auto service = route.spec.find("service");
-        const std::string serviceName = service != route.spec.end() ? service->second : std::string();
-        for (std::size_t r = 0; r < route.runs.size(); ++r) {
-            const PipeRun& run = route.runs[r];
+    const auto outFor = [&](const Point2& at, const Point2& along, double reach) {
+        const Point2 first = std::fabs(along.x) > 0.5 ? Point2{0.0, 1.0} : Point2{-1.0, 0.0};
+        for (const Point2 out : {first, Point2{-first.x, -first.y}}) {
+            const Point2 c = plus(at, out, reach);
+            if (clearBox(c.x - 4.5, c.y - 4.5, c.x + 4.5, c.y + 4.5)) {
+                taken.push_back({c.x - 4.5, c.y - 4.5, c.x + 4.5, c.y + 4.5});
+                return out;
+            }
+        }
+        return first;
+    };
+    int tag = 100;
+    for (std::size_t r = 0; r < routes.size(); ++r) {
+        const PipeRoute& route = routes[r];
+        for (std::size_t k = 0; k < route.runs.size(); ++k) {
+            const PipeRun& run = route.runs[k];
             const std::vector<Vec3> corners = cornersOf(run);
-            if (corners.size() < 2) continue;
-            std::vector<Point2> line;
-            for (const Vec3& c : corners) line.push_back(paper(c));
-            // Its ends at equipment stop at the symbol; open ends keep their place.
-            const bool startsOnRun = [&] {
-                for (std::size_t o = 0; o < route.runs.size(); ++o) {
-                    double at = 0.0;
-                    if (o != r && stationOf(cornersOf(route.runs[o]), corners.front(), at)) return true;
-                }
-                return false;
-            }();
-            const auto atEquipment = [&](bool start) {
-                for (const PidEquipment& e : equipment) {
-                    if (e.route == route.name && e.run == static_cast<int>(r) && e.atStart == start) return true;
-                }
-                return false;
-            };
-            const bool startHeld = atEquipment(true), endHeld = atEquipment(false);
-            // The first and last points apart from their neighbours on the paper.
-            const auto neighbour = [&](bool start) {
-                if (start) {
-                    for (std::size_t i = 1; i < line.size(); ++i) {
-                        if (std::hypot(line[i].x - line[0].x, line[i].y - line[0].y) > 0.1) return line[i];
-                    }
-                    return line[0];
-                }
-                for (std::size_t i = line.size() - 1; i-- > 0;) {
-                    if (std::hypot(line[i].x - line.back().x, line[i].y - line.back().y) > 0.1) return line[i];
-                }
-                return line.back();
-            };
-            if (startHeld) line.front() = clip(line.front(), neighbour(true));
-            if (endHeld) line.back() = clip(line.back(), neighbour(false));
-            picture.line(line, "PIPE", r == 0 ? 0.7 : 0.5);
-            // Its open ends: a connector with the line's service (or its name), a flange, a cap.
-            for (const bool start : {true, false}) {
-                if ((start && (startHeld || startsOnRun)) || (!start && endHeld)) continue;
-                const Point2 at = start ? line.front() : line.back(), from = neighbour(start);
-                Point2 out{at.x - from.x, at.y - from.y};
-                const double l = std::hypot(out.x, out.y);
-                if (l < 1e-9) continue;
-                out = {out.x / l, out.y / l};
-                const std::string kind = start ? run.start : run.finish;
-                if (kind == "cap") {
-                    endSymbol(picture, "cap", at, out);
-                    continue;
-                }
-                const bool labelled = kind == "open" || kind.empty() || kind == "flange" || kind == "nozzle";
-                if (kind == "flange" || kind == "nozzle") endSymbol(picture, "flange", at, out);
-                if (labelled) {
-                    const Point2 from2 = plus(at, out, kind == "flange" || kind == "nozzle" ? 1.0 : 0.0);
-                    endSymbol(picture, "open", from2, out);
-                    // Where it comes from or goes, by its service; the line's name where that has no room.
-                    const Point2 tip = plus(from2, out, 12.0);
-                    const bool across = std::fabs(out.x) >= std::fabs(out.y);
-                    const int align = (across ? out.x : out.y) > 0 ? 0 : 2;
-                    for (const std::string& text : {(start ? "from " : "to ") + (serviceName.empty() ? route.name : serviceName), route.name}) {
-                        if (freeFor(tip, textLength(text, 2.2), 2.2, !across, align)) {
-                            picture.text(tip, text, 2.2, across ? 0.0 : 90.0, align, 1, "TEXT");
-                            break;
-                        }
-                    }
-                }
-            }
-            // The longest stretch on the paper: the line's label over it, the flow's arrow on it.
-            std::size_t longest = 0;
-            double most = -1.0;
-            for (std::size_t i = 0; i + 1 < line.size(); ++i) {
-                const double l = std::hypot(line[i + 1].x - line[i].x, line[i + 1].y - line[i].y);
-                if (l > most) most = l, longest = i;
-            }
-            if (most > 4.0) {
-                const Point2 a = line[longest], b = line[longest + 1];
-                const Point2 along{(b.x - a.x) / most, (b.y - a.y) / most};
-                flowArrow(picture, plus(a, along, most * 0.5), along);
-                if (most > 25.0) {
-                    const std::string size = run.size.empty() ? spec["size"] : run.size;
-                    std::string label = size + "-" + route.name + "-" + (spec["system"] == "butt-weld" || spec["system"].empty()
-                                                                             ? spec["flangeRating"]
-                                                                             : pipingOptionName("system", spec["system"]));
-                    if (!spec["insulation"].empty() && spec["insulation"] != "none") label += "-I";
-                    if (r == 0 && !serviceName.empty()) label += "  " + serviceName;
-                    const bool horizontal = std::fabs(along.x) >= std::fabs(along.y);
-                    // Written left to right, or upwards.
-                    const Point2 first = (horizontal ? along.x : along.y) >= 0.0 ? a : b;
-                    const Point2 up{std::fabs(along.x), std::fabs(along.y)};
-                    const Point2 at = plus(plus(first, up, most * 0.2), horizontal ? Point2{0.0, 1.0} : Point2{-1.0, 0.0}, 1.6);
-                    if (textLength(label, 1.8) < most * 0.75 && freeFor(at, textLength(label, 1.8), 1.8, !horizontal, 0)) {
-                        picture.text(at, label, 1.8, horizontal ? 0.0 : 90.0, 0, 0, "TEXT");
-                    }
-                }
-            }
-            // What lies along it, where it lies seen from above (on a riser, where the riser stands).
-            double runLength = 0.0;
-            for (std::size_t i = 0; i + 1 < corners.size(); ++i) runLength += norm(sub(corners[i + 1], corners[i]));
-            const auto placeAt = [&](double station, Point2& at, Point2& along) {
-                double walked = 0.0;
-                std::size_t seg = 0;
-                double t = 0.0;
-                for (std::size_t i = 0; i + 1 < corners.size(); ++i) {
-                    const double l = norm(sub(corners[i + 1], corners[i]));
-                    if (station <= walked + l || i + 2 == corners.size()) {
-                        seg = i;
-                        t = l > 1e-9 ? std::clamp((station - walked) / l, 0.0, 1.0) : 0.0;
-                        break;
-                    }
-                    walked += l;
-                }
-                const Point2 a = paper(corners[seg]), b = paper(corners[seg + 1]);
-                at = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
-                // Its direction: its own stretch's, else the nearest stretch's that shows from above.
-                for (std::size_t k = 0; k < corners.size(); ++k) {
-                    for (const std::size_t i : {seg + k, seg >= k ? seg - k : corners.size()}) {
-                        if (i + 1 >= corners.size()) continue;
-                        const Point2 p0 = paper(corners[i]), p1 = paper(corners[i + 1]);
-                        const double l = std::hypot(p1.x - p0.x, p1.y - p0.y);
-                        if (l > 0.5) {
-                            along = {(p1.x - p0.x) / l, (p1.y - p0.y) / l};
-                            return;
-                        }
-                    }
-                }
-                along = {1.0, 0.0};
-            };
-            for (std::size_t k = 0; k < run.points.size(); ++k) {
+            double length = 0.0;
+            for (std::size_t i = 0; i + 1 < corners.size(); ++i) length += norm(sub(corners[i + 1], corners[i]));
+            if (length < 1e-6) continue;
+            for (std::size_t q = 0; q < run.points.size(); ++q) {
                 double station = 0.0;
-                if (!stationOf(corners, run.points[k], station)) continue;
+                if (!stationOf(corners, run.points[q], station)) continue;
                 Point2 at, along;
-                if (!run.valveAt(k).empty()) {
-                    placeAt(station, at, along);
-                    at = clearSpot(at, along);
-                    valveSymbol(picture, run.valveAt(k), at, along);
-                    if (run.valveAt(k) == "flowmeter") bubble(picture, plus(at, left(along), 2.0), left(along), "FE", number(++tag));
-                }
-                if (!run.instrumentAt(k).empty()) {
-                    placeAt(station, at, along);
-                    at = clearSpot(at, along);
+                const bool valve = !run.valveAt(q).empty(), meter = !run.instrumentAt(q).empty(), joint = run.fixingAt(q) == "compensator";
+                if (!valve && !meter && !joint) continue;
+                if (!placeOnRun(static_cast<int>(r), static_cast<int>(k), station / length, at, along)) continue;
+                at = clear(at, along, 8.0);
+                if (valve) {
+                    valveSymbol(picture, run.valveAt(q), at, along);
+                    if (run.valveAt(q) == "flowmeter") {
+                        const Point2 out = outFor(at, along, 11.5);
+                        bubble(picture, plus(at, out, 2.0), out, "FE", number(++tag));
+                    }
+                } else if (meter) {
                     picture.circle(at, 0.6, "PIPE", true);
-                    bubble(picture, at, left(along), run.instrumentAt(k) == "thermometer" ? "TI" : "PI", number(++tag));
-                }
-                if (run.fixingAt(k) == "compensator") {
-                    placeAt(station, at, along);
-                    compensatorSymbol(picture, clearSpot(at, along), along);
-                }
-            }
-            for (const PidInstrument& in : edits.instruments) {
-                if (in.route != route.name || in.run != static_cast<int>(r) || !in.equipment.empty()) continue;
-                Point2 at, along;
-                placeAt(std::clamp(in.at, 0.0, 1.0) * runLength, at, along);
-                const Point2 out = left(along);
-                Point2 centre;
-                if (in.online) {
-                    at = clearSpot(at, along);
-                    picture.circle(at, 0.6, "PIPE", true);
-                    picture.line({at, plus(at, out, 5.5)}, "TEXT", 0.25, 3);
-                    centre = plus(at, out, 9.5);
+                    bubble(picture, at, outFor(at, along, 9.5), run.instrumentAt(q) == "thermometer" ? "TI" : "PI",
+                           number(++tag));
                 } else {
-                    // Off the line: its bubble over it, a dashed signal to where it measures.
-                    centre = plus(at, out, 14.0);
-                    picture.line({at, plus(centre, out, -4.0)}, "TEXT", 0.25, 2);
+                    compensatorSymbol(picture, at, along);
                 }
-                isaBubble(picture, centre, in.tag, in.location);
-                centres[in.tag] = centre;
-            }
-            for (const PidControlValve& v : edits.valves) {
-                if (v.route != route.name || v.run != static_cast<int>(r)) continue;
-                Point2 at, along;
-                placeAt(std::clamp(v.at, 0.0, 1.0) * runLength, at, along);
-                at = clearSpot(at, along);
-                centres[v.tag] = v.onoff ? onoffValveSymbol(picture, at, along, v.tag, v.fail) : controlValveSymbol(picture, at, along, v.tag, v.fail);
-            }
-            // A smaller branch: its reducer after the tee.
-            if (startsOnRun && !run.size.empty() && run.size != spec["size"]) {
-                const Point2 a = line.front(), b = neighbour(true);
-                const double l = std::hypot(b.x - a.x, b.y - a.y);
-                if (l > 8.0) reducerSymbol(picture, plus(a, {(b.x - a.x) / l, (b.y - a.y) / l}, 4.0), {(b.x - a.x) / l, (b.y - a.y) / l});
             }
         }
     }
-    // The equipment over the lines, its instruments round it.
-    std::map<std::string, int> around;
-    for (const Placed& pl : placed) {
-        const auto [hx, hy] = symbolBox(pl);
-        plantEquipmentSymbol(picture, pl.unit->e, pl.centre, 2.0 * hx, 2.0 * hy);
-        (void)hy;
+    for (const PidControlValve& v : edits.valves) {
+        int r = -1;
+        for (std::size_t i = 0; i < routes.size(); ++i) {
+            if (routes[i].name == v.route) r = static_cast<int>(i);
+        }
+        Point2 at, along;
+        if (r < 0 || !placeOnRun(r, v.run, v.at, at, along)) continue;
+        at = clear(at, along, 9.0);
+        // Its actuator up (or to the left of a riser).
+        const Point2 d = std::fabs(along.x) > 0.5 ? Point2{1.0, 0.0} : Point2{0.0, -1.0};
+        // Its tag on the side away from the nearest equipment.
+        bool tagLeft = false;
+        for (const PlantUnit& u : units) {
+            if (std::fabs(d.x) > 0.5 && u.leftX() > at.x && u.leftX() - at.x < 16.0 && std::fabs(u.c.y - at.y) < u.h / 2.0) tagLeft = true;
+        }
+        centres[v.tag] = v.onoff ? onoffValveSymbol(picture, at, d, v.tag, v.fail, tagLeft) : controlValveSymbol(picture, at, d, v.tag, v.fail, tagLeft);
     }
     for (const PidInstrument& in : edits.instruments) {
-        if (in.equipment.empty()) continue;
-        const auto pl = std::find_if(placed.begin(), placed.end(), [&](const Placed& q) { return q.unit->e.name == in.equipment; });
-        if (pl == placed.end()) continue;
-        const auto [hx, hy] = symbolBox(*pl);
-        const int k = around[in.equipment]++;
-        // Down its left side: a dashed leader to its shell (a pump's from its top).
-        const double top = pl->unit->e.kind == "pump" ? hy + 8.0 : hy * 0.6;
-        const Point2 on{pl->centre.x - hx, pl->centre.y + top - k * 11.0};
-        const Point2 centre{on.x - 9.0, on.y};
-        picture.line({on, {centre.x + 4.0, centre.y}}, "TEXT", 0.25, 2);
+        if (!in.equipment.empty()) continue;
+        int r = -1;
+        for (std::size_t i = 0; i < routes.size(); ++i) {
+            if (routes[i].name == in.route) r = static_cast<int>(i);
+        }
+        Point2 at, along;
+        if (r < 0 || !placeOnRun(r, in.run, in.at, at, along)) continue;
+        const Point2 out = outFor(at, along, in.online ? 9.5 : 14.0);
+        Point2 centre;
+        if (in.online) {
+            at = clear(at, along, 8.0);
+            picture.circle(at, 0.6, "PIPE", true);
+            picture.line({at, plus(at, out, 5.5)}, "TEXT", 0.25, 3);
+            centre = plus(at, out, 9.5);
+        } else {
+            centre = plus(at, out, 14.0);
+            picture.line({at, plus(centre, out, -4.0)}, "TEXT", 0.25, 2);
+        }
         isaBubble(picture, centre, in.tag, in.location);
         centres[in.tag] = centre;
+        taken.push_back({centre.x - 4.5, centre.y - 4.5, centre.x + 4.5, centre.y + 4.5});
+    }
+    // A flow arrow on each line's own part, a label on each route's longest stretch: where they are free.
+    const auto free = [&](double xa, double ya, double xb, double yb) {
+        for (const auto& t : taken) {
+            if (xa < t[2] && t[0] < xb && ya < t[3] && t[1] < yb) return false;
+        }
+        for (const Point2& s : symbols) {
+            if (s.x + 4.0 > xa && s.x - 4.0 < xb && s.y + 4.0 > ya && s.y - 4.0 < yb) return false;
+        }
+        for (const PlantUnit& u : units) {
+            if (u.rightX() + 1.0 > xa && u.leftX() - 1.0 < xb && u.top() + 1.0 > ya && u.bottom() - 1.0 < yb) return false;
+        }
+        for (const PlantFlag& f : flags) {
+            const Point2 far = plus(f.end, f.dir, f.length);
+            if (std::max(f.end.x, far.x) > xa && std::min(f.end.x, far.x) < xb && f.end.y + 3.0 > ya && f.end.y - 3.0 < yb) return false;
+        }
+        taken.push_back({xa, ya, xb, yb});
+        return true;
+    };
+    std::map<int, bool> labelled;
+    for (const PlantEdge& e : edges) {
+        // The longest stretch of its own part.
+        double walked = 0.0, most = 0.0;
+        Point2 a{}, b{};
+        for (std::size_t i = 0; i + 1 < e.path.size(); ++i) {
+            const double l = std::hypot(e.path[i + 1].x - e.path[i].x, e.path[i + 1].y - e.path[i].y);
+            if (walked + l > e.tailFrom && l > most) most = l, a = e.path[i], b = e.path[i + 1];
+            walked += l;
+        }
+        if (most < 14.0) continue;
+        const Point2 d{(b.x - a.x) / most, (b.y - a.y) / most};
+        const Point2 mid = plus(a, d, most * 0.5);
+        bool nearSymbol = false;
+        for (const Point2& s : symbols) nearSymbol = nearSymbol || std::hypot(s.x - mid.x, s.y - mid.y) < 7.0;
+        if (!nearSymbol) flowArrow(picture, mid, d);
+        if (labelled[e.route] || most < 30.0) continue;
+        const PipeRoute& route = routes[static_cast<std::size_t>(e.route)];
+        std::map<std::string, std::string> spec;
+        for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
+        const PipeRun& run = route.runs[static_cast<std::size_t>(e.run)];
+        const std::string label = (run.size.empty() ? spec["size"] : run.size) + "-" + route.name;
+        const double h = 1.8, len = textWidth(label, h);
+        const bool horizontal = std::fabs(d.x) > 0.5;
+        const Point2 first = (horizontal ? d.x : d.y) >= 0.0 ? a : b;
+        const Point2 at = horizontal ? Point2{first.x + most * 0.15, first.y + 1.2} : Point2{first.x - 1.2, first.y + most * 0.15};
+        const bool ok = horizontal ? free(at.x, at.y, at.x + len, at.y + h * 1.3) : free(at.x - h * 1.3, at.y, at.x, at.y + len);
+        if (ok && len < most * 0.7) {
+            picture.text(at, label, h, horizontal ? 0.0 : 90.0, 0, 0, "TEXT");
+            labelled[e.route] = true;
+        }
     }
     // The signal lines (ISA-5.1): electric dashed, pneumatic with strokes, data with small circles.
     for (const PidSignal& sg : edits.links) {
         const auto a = centres.find(sg.from), b = centres.find(sg.to);
         if (a == centres.end() || b == centres.end()) continue;
         const Point2 from = a->second, to = b->second;
-        std::vector<Point2> path = {{from.x + (to.x >= from.x ? 4.0 : -4.0), from.y}, {to.x, from.y}, {to.x, to.y + (from.y > to.y ? 4.0 : -4.0)}};
-        if (std::fabs(to.x - from.x) < 0.5) path = {{from.x, from.y + (to.y > from.y ? 4.0 : -4.0)}, path.back()};
+        std::vector<Point2> path = {{from.x + (to.x >= from.x ? 4.0 : -4.0), from.y}, {to.x, from.y}, {to.x, to.y + (from.y > to.y ? 0.0 : -4.0)}};
+        if (std::fabs(to.x - from.x) < 4.5) path = {{from.x, from.y + (to.y > from.y ? 4.0 : -4.0)}, {from.x, to.y}};
         picture.line(path, "TEXT", 0.25, sg.kind == "electric" ? 2 : 1);
-        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
-            const Point2 d{path[i + 1].x - path[i].x, path[i + 1].y - path[i].y};
-            const double l = std::hypot(d.x, d.y);
-            if (l < 1e-6) continue;
-            const Point2 u{d.x / l, d.y / l}, n = left(u);
-            for (double s = 4.0; s < l - 2.0; s += 8.0) {
-                const Point2 c = plus(path[i], u, s);
-                if (sg.kind == "pneumatic") {
-                    for (const double k : {-0.6, 0.6}) picture.line({plus(plus(c, u, k - 0.7), n, -1.2), plus(plus(c, u, k + 0.7), n, 1.2)}, "TEXT", 0.2);
-                } else if (sg.kind == "data") {
-                    picture.circle(c, 0.6, "TEXT");
+        if (sg.kind == "pneumatic" || sg.kind == "data") {
+            for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+                const double l = std::hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
+                if (l < 1e-6) continue;
+                const Point2 u{(path[i + 1].x - path[i].x) / l, (path[i + 1].y - path[i].y) / l}, n = left(u);
+                for (double s = 4.0; s < l - 2.0; s += 8.0) {
+                    const Point2 c = plus(path[i], u, s);
+                    if (sg.kind == "pneumatic") {
+                        for (const double k : {-0.6, 0.6}) picture.line({plus(plus(c, u, k - 0.7), n, -1.2), plus(plus(c, u, k + 0.7), n, 1.2)}, "TEXT", 0.2);
+                    } else {
+                        picture.circle(c, 0.6, "TEXT");
+                    }
                 }
             }
         }
+    }
+    // Onto a sheet: the smallest that takes it whole above the legend and title block (A0 at most,
+    // smaller there).
+    double lx = 1e300, ly = 1e300, hx = -1e300, hy = -1e300;
+    for (const auto& path : picture.drawn.paths) {
+        for (const Point2& q : path.points) lx = std::min(lx, q.x), hx = std::max(hx, q.x), ly = std::min(ly, q.y), hy = std::max(hy, q.y);
+    }
+    for (const auto& t : picture.drawn.texts) {
+        const double half = textWidth(t.text, t.height) / 2.0 + 1.0;
+        lx = std::min(lx, t.at.x - half), hx = std::max(hx, t.at.x + half), ly = std::min(ly, t.at.y - t.height), hy = std::max(hy, t.at.y + t.height);
+    }
+    if (lx > hx) lx = ly = 0.0, hx = hy = 10.0;
+    Drawing drawing;
+    Sheet sheet = drawing.sheets.front();
+    sheet.landscape = true;
+    sheet.titleBlock.fields["title"] = title;
+    sheet.titleBlock.fields["number"] = "P&ID";
+    sheet.titleBlock.fields["scale"] = "-";
+    sheet.name = "Plant";
+    double s = 1.0;
+    for (const SheetFormat format : {SheetFormat::A3, SheetFormat::A2, SheetFormat::A1, SheetFormat::A0}) {
+        sheet.format = format;
+        const double width = sheet.size()[0] - 60.0, height = sheet.size()[1] - 20.0 - 72.0;
+        // Drawn a little smaller rather than on a sheet twice the size.
+        s = std::min({1.0, width / (hx - lx), height / (hy - ly)});
+        if (s >= 0.7) break;
+    }
+    const double width = sheet.size()[0] - 60.0, height = sheet.size()[1] - 20.0 - 72.0;
+    const Point2 shift{30.0 + (width - (hx - lx) * s) / 2.0 - lx * s, 72.0 + (height - (hy - ly) * s) / 2.0 - ly * s};
+    for (auto& path : picture.drawn.paths) {
+        for (Point2& q : path.points) q = {shift.x + q.x * s, shift.y + q.y * s};
+        path.width *= s;
+    }
+    for (auto& t : picture.drawn.texts) {
+        t.at = {shift.x + t.at.x * s, shift.y + t.at.y * s};
+        t.height *= s;
     }
     for (const PidNote& note : edits.notes) {
         if (note.sheet != 1) continue;
@@ -1328,7 +2041,7 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
         double y = note.y;
         for (std::string text; std::getline(lines, text); y -= 3.6) picture.text({note.x, y}, text, 2.5, 0.0, 0, 0, "TEXT");
     }
-    drawLegend(picture, areaLeft, 58.0);
+    drawLegend(picture, 30.0, 58.0);
     picture.drawn.source.clear();
     picture.drawn.measure();
     Annotation drawn;

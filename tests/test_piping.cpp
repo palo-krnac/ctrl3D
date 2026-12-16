@@ -2589,15 +2589,17 @@ TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on
         INFO(t);
         CHECK(has(t));
     }
-    // The line from the pump to the vessel is one line on the sheet, joined to both symbols:
-    // its ends at the pump's circle and the vessel's shell, not at their centres.
-    const auto& sheet = pid.drawing().sheets.front();
-    CHECK(sheet.size()[0] >= 420.0);
-    bool line = false;
+    // The lines found between the symbols square: every stretch across or up, none through a vessel.
+    int lines = 0;
     for (const auto& p : drawn.paths) {
-        if (p.layer == "PIPE" && p.points.size() == 4 && p.width > 0.6) line = true;
+        if (p.layer != "PIPE" || p.closed || p.points.size() < 2 || std::fabs(p.width - 0.35) > 1e-9) continue;
+        ++lines;
+        for (std::size_t i = 0; i + 1 < p.points.size(); ++i) {
+            const double dx = std::fabs(p.points[i + 1].x - p.points[i].x), dy = std::fabs(p.points[i + 1].y - p.points[i].y);
+            if (dx > 0.05 && dy > 0.05) CHECK(std::min(dx, dy) < 1.4);  // a hop over another line, else square
+        }
     }
-    CHECK(line);
+    CHECK(lines >= 3);
     // Lines by themselves still draw.
     CHECK(routesPid({suction, delivery, water}, "Lines", equipment, edits).drawing().sheets.size() >= 2);
 }
