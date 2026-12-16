@@ -89,16 +89,22 @@ std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, c
 }
 
 std::vector<piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except) {
+    return routeObstacles(assembly, built, except.empty() ? std::vector<std::string>{} : std::vector<std::string>{except});
+}
+
+std::vector<piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built,
+                                             const std::vector<std::string>& except) {
     std::vector<std::string> racks;
     for (const auto& [key, value] : assembly.properties()) {
         if (key.rfind(piping::kRackProperty, 0) == 0) racks.push_back(key.substr(std::string(piping::kRackProperty).size()) + ": ");
     }
-    const std::string mine = except.empty() ? std::string() : except + ": ";
+    std::vector<std::string> mine;
+    for (const std::string& name : except) mine.push_back(name + ": ");
     std::vector<piping::RouteBox> out;
     for (const AssemblyPart& part : built.parts) {
         const core::Component* c = assembly.findComponent(part.component);
         if (c == nullptr || c->hidden || part.vertices == 0) continue;
-        if (!mine.empty() && c->name.rfind(mine, 0) == 0) continue;
+        if (std::any_of(mine.begin(), mine.end(), [&](const std::string& m) { return c->name.rfind(m, 0) == 0; })) continue;
         piping::RouteBox box;
         box.low = {1e300, 1e300, 1e300};
         box.high = {-1e300, -1e300, -1e300};

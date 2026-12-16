@@ -544,6 +544,7 @@ struct AutoRouteRequest {
     std::array<double, 3> from{}, to{};
     std::array<double, 3> fromDirection{}, toDirection{};  // a nozzle's outward axis; zero for a free point
     double outside = 100.0, clearance = 50.0, bendCost = 0.0;
+    double minLeg = 0.0;  // the shortest straight between two bends (0: room for two long-radius elbows, 3.2 D)
     std::vector<RouteBox> obstacles, corridors;
     // Nothing goes lower (the ground): NaN for the lowest of the ends and the obstacles.
     double floor = std::numeric_limits<double>::quiet_NaN();
@@ -555,6 +556,10 @@ struct AutoRouteResult {
     std::string problem;  // why none was found
 };
 AutoRouteResult autoRoute(const AutoRouteRequest& request);
+// Several routes found together: the biggest first (they take the best ways and the rack's middle),
+// each laid then standing in the way of the ones after it (its pipe a box round each leg), so they
+// lie side by side on a rack and never through each other. The results in the requests' order.
+std::vector<AutoRouteResult> autoRouteMany(const std::vector<AutoRouteRequest>& requests);
 // A rack's corridors: over each level of its beams, the pipe on them ('shoe' mm higher).
 std::vector<RouteBox> rackCorridors(const PipeRack& rack, double outside, double shoe);
 

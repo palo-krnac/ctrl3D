@@ -1971,3 +1971,28 @@ TEST_CASE("the weld log: process, WPS, the share tested and heat treatment") {
     CHECK(asme.share == Catch::Approx(5.0));
     CHECK(asme.welds.front().material == "A106 Gr. B");
 }
+
+TEST_CASE("several routes found together go round each other, the biggest first") {
+    AutoRouteRequest big, small;
+    big.from = {0, 1000, 0};
+    big.to = {8000, 1000, 0};
+    big.outside = 219.1;
+    small.from = {4000, 1000, -3000};  // across the big one's way
+    small.to = {4000, 1000, 3000};
+    small.outside = 60.3;
+    const auto ways = autoRouteMany({small, big});
+    REQUIRE(ways.size() == 2);
+    REQUIRE(ways[0].problem.empty());
+    REQUIRE(ways[1].problem.empty());
+    // The big one first: straight; the small one round it, clear of it by its half and 50 mm.
+    CHECK(ways[1].points.size() == 2);
+    const double clear = 219.1 / 2.0 + 60.3 / 2.0 + 50.0 - 1.0;
+    for (std::size_t k = 1; k < ways[0].points.size(); ++k) {
+        const auto& a = ways[0].points[k - 1];
+        const auto& b = ways[0].points[k];
+        // Where it crosses the big one's line (z = 0), it is off it in y.
+        if ((a[2] - 0.0) * (b[2] - 0.0) < 0.0 || (std::fabs(a[2]) < 1e-6 && std::fabs(b[2]) < 1e-6)) {
+            CHECK(std::fabs(a[1] - 1000.0) >= clear);
+        }
+    }
+}

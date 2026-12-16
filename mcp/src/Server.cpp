@@ -3321,6 +3321,84 @@ struct Server::Impl {
                 }
                 return result;
             });
+        add("auto_route_many",
+            "Finds and lays several pipe routes in the open assembly at once: 'lines' [{name, from_nozzle or from, "
+            "to_nozzle or to, size (else the nozzle's), spec}] - the biggest first, each one then in the way of the "
+            "ones after it, so they go side by side over the racks and never through each other; around the other "
+            "components with 'clearance' (mm, 50). Each is laid as pipe_route lays it ('folder' for the parts) unless "
+            "'lay' is false; returns each one's points, length and bends.",
+            objectSchema({{"lines", {{"type", "array"}, {"items", {{"type", "object"}}}}},
+                          {"clearance", {{"type", "number"}}},
+                          {"lay", {{"type", "boolean"}}},
+                          {"folder", {{"type", "string"}}}},
+                         {"lines"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                const json& lines = args["lines"];
+                if (!lines.is_array() || lines.empty()) throw ParamError("'lines' lists the routes to find");
+                std::vector<core::piping::AutoRouteRequest> requests;
+                std::vector<std::string> names, sizes, starts, ends;
+                for (const json& line : lines) {
+                    core::piping::AutoRouteRequest request;
+                    std::string size = line.value("size", std::string());
+                    std::string start = "open", end = "open";
+                    const auto at = [&](const char* nozzle, const char* point, std::array<double, 3>& p, std::array<double, 3>& d, std::string& kind) {
+                        if (line.contains(nozzle)) {
+                            const auto n = nozzleNamed(line[nozzle].get<std::string>());
+                            if (!n) throw ParamError(std::string("no nozzle '") + line[nozzle].get<std::string>() + "' in the assembly (see nozzles)");
+                            p = n->point;
+                            d = n->direction;
+                            kind = "nozzle";
+                            if (size.empty()) size = n->size;
+                        } else if (line.contains(point) && line[point].is_array() && line[point].size() == 3) {
+                            p = {line[point][0].get<double>(), line[point][1].get<double>(), line[point][2].get<double>()};
+                        } else {
+                            throw ParamError(std::string("each line has '") + nozzle + "' or '" + point + "'");
+                        }
+                    };
+                    at("from_nozzle", "from", request.from, request.fromDirection, start);
+                    at("to_nozzle", "to", request.to, request.toDirection, end);
+                    if (size.empty()) size = line.contains("spec") && line["spec"].contains("size") ? line["spec"]["size"].get<std::string>() : "DN100";
+                    request.outside = outsideOf(size);
+                    request.clearance = args.value("clearance", 50.0);
+                    requests.push_back(request);
+                    names.push_back(line.value("name", "L-" + std::to_string(names.size() + 1)));
+                    sizes.push_back(size);
+                    starts.push_back(start);
+                    ends.push_back(end);
+                }
+                // The obstacles once (not the routes being laid again), the racks' corridors for each size.
+                const geom::AssemblyResult built = assemblyBuilder.build(document);
+                const auto obstacles = geom::routeObstacles(document, built, names);
+                const auto racks = io::racksOf(document);
+                for (std::size_t i = 0; i < requests.size(); ++i) {
+                    requests[i].obstacles = obstacles;
+                    const json spec = lines[i].value("spec", json::object());
+                    const bool shoes = spec.contains("supports") && spec["supports"] == "shoe";
+                    for (const auto& rack : racks) {
+                        for (const auto& c : core::piping::rackCorridors(rack, requests[i].outside, shoes ? 100.0 : 0.0)) requests[i].corridors.push_back(c);
+                    }
+                }
+                const auto ways = core::piping::autoRouteMany(requests);
+                json out = json::array();
+                for (std::size_t i = 0; i < ways.size(); ++i) {
+                    json item = {{"name", names[i]}, {"size", sizes[i]}, {"points", ways[i].points}, {"length", std::round(ways[i].length)},
+                                 {"bends", ways[i].bends}};
+                    if (ways[i].points.empty()) item["problem"] = ways[i].problem;
+                    out.push_back(item);
+                }
+                if (args.value("lay", true)) {
+                    for (std::size_t i = 0; i < ways.size(); ++i) {
+                        if (ways[i].points.empty()) continue;
+                        json run = {{"points", ways[i].points}, {"size", sizes[i]}, {"start", starts[i]}, {"end", ends[i]}};
+                        json call = {{"name", names[i]}, {"runs", json::array({run})}, {"spec", lines[i].value("spec", json::object())}};
+                        if (args.contains("folder")) call["folder"] = args["folder"];
+                        const json laid = tools.at("pipe_route").call(call);
+                        out[i]["problems"] = laid.value("problems", json::array());
+                    }
+                }
+                return json{{"routes", out}};
+            });
         add("piping_part",
             "Discards the current document and starts a piping part made to its standard, built from ordinary "
             "features: 'kind' and 'choice' {field: value} as piping_list gives them (fields left out take their "
