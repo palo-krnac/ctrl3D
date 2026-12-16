@@ -2158,3 +2158,87 @@ TEST_CASE("the finite element analysis of an L with supports, a spring and a bra
     CHECK(up > 0.0);
     CHECK(fem.lines.size() >= 3);
 }
+
+TEST_CASE("an HVAC duct route: bends, tees, a reducer, dampers, outlets, hangers and the air") {
+    PipeRoute route;
+    route.spec = {{"system", "duct"}, {"shape", "round"}, {"diameter", "315"}, {"airflow", "1500"}};
+    PipeRun main;
+    main.points = {{0, 3000, 0}, {8000, 3000, 0}, {8000, 3000, 6000}};
+    PipeRun branch;
+    branch.points = {{3000, 3000, 0}, {3000, 3000, -3000}};
+    branch.size = "200";
+    PipeRun on;
+    on.points = {{8000, 3000, 6000}, {8000, 3000, 9000}};
+    on.size = "250";
+    route.runs = {main, branch, on};
+    CHECK(isDuctRoute(route));
+    const RoutePlan plan = planRoute(route);
+    CHECK(plan.problems.empty());
+    std::map<std::string, int> fittings;
+    int ducts = 0, dampers = 0, outlets = 0, hangers = 0;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind == PipingKind::Duct) ++ducts;
+        if (p.kind == PipingKind::DuctDamper) ++dampers;
+        if (p.kind == PipingKind::DuctTerminal) ++outlets;
+        if (p.kind == PipingKind::DuctHanger) ++hangers;
+        if (p.kind == PipingKind::DuctFitting) ++fittings[p.choice.at("fitting")];
+    }
+    CHECK(fittings["bend"] == 1);
+    CHECK(fittings["tee"] == 1);
+    CHECK(fittings["reducer"] == 1);
+    CHECK(dampers == 1);   // on the branch
+    CHECK(outlets == 2);   // the branch's end and the run going on's end
+    CHECK(ducts >= 5);
+    CHECK(hangers > 4);
+
+    // The pieces join: each fitting's ports meet a duct's end or another fitting's.
+    std::vector<std::array<double, 3>> ends;
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind == PipingKind::DuctHanger) continue;
+        for (const PipingPort& port : pipingPorts(p.kind, p.choice)) ends.push_back(p.placement.apply(port.point));
+    }
+    for (const RoutePiece& p : plan.pieces) {
+        if (p.kind != PipingKind::DuctFitting && p.kind != PipingKind::DuctDamper) continue;
+        for (const PipingPort& port : pipingPorts(p.kind, p.choice)) {
+            const auto at = p.placement.apply(port.point);
+            int meets = 0;
+            for (const auto& e : ends) meets += std::hypot(at[0] - e[0], at[1] - e[1], at[2] - e[2]) < 1.0;
+            CHECK(meets >= 2);  // itself and another
+        }
+    }
+
+    // The air: outlets share it by their ducts' areas, 200² : 250² of 1500 m³/h.
+    const DuctCheck air = routeDuctCheck(route);
+    REQUIRE(air.runs.size() == 3);
+    CHECK(air.runs[0].flow == Catch::Approx(1500.0));
+    CHECK(air.runs[1].flow == Catch::Approx(1500.0 * 40000.0 / (40000.0 + 62500.0)));
+    CHECK(air.runs[0].velocity == Catch::Approx(1500.0 / 3600.0 / (3.14159265 / 4.0 * 0.315 * 0.315)).epsilon(0.001));
+    // About 1.1 Pa/m for Ø315 at 5.3 m/s in galvanized sheet (the usual duct charts).
+    CHECK(air.runs[0].friction == Catch::Approx(1.1).margin(0.15));
+    CHECK(air.pressure > 20.0);
+    CHECK(air.ok);
+    route.spec["maxVelocity"] = "4";
+    const DuctCheck fast = routeDuctCheck(route);
+    CHECK_FALSE(fast.ok);
+    CHECK(fast.lines.front().find("faster than 4 m/s") != std::string::npos);
+    // Pipe checks leave it alone.
+    CHECK(routePressureTest(route, plan).test == 0.0);
+    CHECK(routeFem(route, plan).nodes.empty());
+
+    // A rectangular one turning up: that bend takes the height in its plane; turning on from the
+    // riser toward its width, the next one the width.
+    PipeRoute rect;
+    rect.spec = {{"system", "duct"}, {"shape", "rect"}, {"width", "600"}, {"height", "300"}};
+    PipeRun r;
+    r.points = {{0, 3000, 0}, {5000, 3000, 0}, {5000, 4500, 0}, {5000, 4500, 4000}};
+    rect.runs = {r};
+    const RoutePlan rp = planRoute(rect);
+    CHECK(rp.problems.empty());
+    std::vector<std::string> inPlane;
+    for (const RoutePiece& p : rp.pieces) {
+        if (p.kind == PipingKind::DuctFitting && p.choice.at("fitting") == "bend") inPlane.push_back(p.choice.at("width"));
+    }
+    CHECK(inPlane == std::vector<std::string>{"300", "600"});
+    CHECK(pipingDesignation(PipingKind::Duct, {{"shape", "rect"}, {"width", "600"}, {"height", "300"}}) ==
+          "Rectangular duct EN 1505 600x300 - 1500 mm - galvanized");
+}

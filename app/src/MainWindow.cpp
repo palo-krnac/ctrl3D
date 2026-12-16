@@ -1267,6 +1267,36 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Duct"),
+    QT_TRANSLATE_NOOP("Piping", "Duct fitting"),
+    QT_TRANSLATE_NOOP("Piping", "Damper"),
+    QT_TRANSLATE_NOOP("Piping", "Air outlet"),
+    QT_TRANSLATE_NOOP("Piping", "Duct hanger"),
+    QT_TRANSLATE_NOOP("Piping", "Shape"),
+    QT_TRANSLATE_NOOP("Piping", "Branch diameter"),
+    QT_TRANSLATE_NOOP("Piping", "Small end width"),
+    QT_TRANSLATE_NOOP("Piping", "Small end height"),
+    QT_TRANSLATE_NOOP("Piping", "Airflow"),
+    QT_TRANSLATE_NOOP("Piping", "Outlets on the ends"),
+    QT_TRANSLATE_NOOP("Piping", "Dampers"),
+    QT_TRANSLATE_NOOP("Piping", "Velocity at most"),
+    QT_TRANSLATE_NOOP("Piping", "Hangers"),
+    QT_TRANSLATE_NOOP("Piping", "Hanger spacing"),
+    QT_TRANSLATE_NOOP("Piping", "HVAC duct (EN 1505 / EN 1506)"),
+    QT_TRANSLATE_NOOP("Piping", "Round (spiral, EN 1506)"),
+    QT_TRANSLATE_NOOP("Piping", "Rectangular (EN 1505)"),
+    QT_TRANSLATE_NOOP("Piping", "Bend"),
+    QT_TRANSLATE_NOOP("Piping", "End cap"),
+    QT_TRANSLATE_NOOP("Piping", "Volume damper"),
+    QT_TRANSLATE_NOOP("Piping", "Volume damper with actuator"),
+    QT_TRANSLATE_NOOP("Piping", "Fire damper (EN 15650)"),
+    QT_TRANSLATE_NOOP("Piping", "Grille"),
+    QT_TRANSLATE_NOOP("Piping", "Square ceiling diffuser"),
+    QT_TRANSLATE_NOOP("Piping", "Disc valve"),
+    QT_TRANSLATE_NOOP("Piping", "By the duct: diffuser, valve or grille"),
+    QT_TRANSLATE_NOOP("Piping", "End caps"),
+    QT_TRANSLATE_NOOP("Piping", "On each branch"),
+    QT_TRANSLATE_NOOP("Piping", "From the ceiling"),
     QT_TRANSLATE_NOOP("Piping", "Platform"),
     QT_TRANSLATE_NOOP("Piping", "Stair"),
     QT_TRANSLATE_NOOP("Piping", "Fixed ladder"),
@@ -1685,12 +1715,15 @@ QWidget* MainWindow::buildTaskPane() {
         QTreeWidgetItem* pipingRoot = heading(tr("Piping"), QStringLiteral("piping"));
         QTreeWidgetItem* trayRoot = nullptr;  // cable trays under their own heading
         QTreeWidgetItem* accessRoot = nullptr;  // steel access too
+        QTreeWidgetItem* ductRoot = nullptr;    // and HVAC ducts
         for (const auto& entry : ctrl3d::core::piping::pipingKinds()) {
             const bool tray = std::string(entry.id).rfind("tray", 0) == 0;
             const bool access = std::string(entry.id).rfind("access", 0) == 0;
+            const bool duct = std::string(entry.id).rfind("duct", 0) == 0;
+            if (duct && ductRoot == nullptr) ductRoot = heading(tr("HVAC ducts"), QStringLiteral("ducts"));
             if (tray && trayRoot == nullptr) trayRoot = heading(tr("Cable trays"), QStringLiteral("trays"));
             if (access && accessRoot == nullptr) accessRoot = heading(tr("Platforms, stairs and ladders"), QStringLiteral("access"));
-            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : pipingRoot);
+            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : duct ? ductRoot : pipingRoot);
             item->setText(0, pipingText(entry.name));
             item->setData(0, Qt::UserRole, -1);
             item->setData(0, Qt::UserRole + 3, QString::fromStdString(entry.id));

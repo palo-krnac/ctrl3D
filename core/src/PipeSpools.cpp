@@ -80,7 +80,7 @@ std::size_t root(std::vector<std::size_t>& parent, std::size_t i) {
 }  // namespace
 
 std::vector<RouteSpool> routeSpools(const PipeRoute& route, const RoutePlan& plan) {
-    if (isTrayRoute(route)) return {};
+    if (isTrayRoute(route) || isDuctRoute(route)) return {};
     std::vector<std::size_t> parent(plan.pieces.size());
     std::iota(parent.begin(), parent.end(), 0);
     std::vector<std::vector<std::size_t>> joins(plan.welds.size());
@@ -118,7 +118,7 @@ std::vector<RouteBend> routeBends(const RoutePlan& plan) {
 }
 
 std::vector<RouteWeldLine> routeWeldList(const PipeRoute& route, const RoutePlan& plan) {
-    if (isTrayRoute(route)) return {};
+    if (isTrayRoute(route) || isDuctRoute(route)) return {};
     const std::vector<RouteSpool> spools = routeSpools(route, plan);
     std::vector<std::string> spoolName(plan.pieces.size());
     for (const RouteSpool& spool : spools) {
@@ -154,7 +154,7 @@ std::vector<RouteWeldLine> routeWeldList(const PipeRoute& route, const RoutePlan
 
 
 WeldLog routeWeldLog(const PipeRoute& route, const RoutePlan& plan) {
-    if (isTrayRoute(route)) return {};
+    if (isTrayRoute(route) || isDuctRoute(route)) return {};
     WeldLog log;
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;

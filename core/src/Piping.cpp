@@ -249,7 +249,12 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::AccessPlatform, "access_platform", "Platform"},
         {PipingKind::AccessStair, "access_stair", "Stair"},
         {PipingKind::AccessLadder, "access_ladder", "Fixed ladder"},
-        {PipingKind::AccessRail, "access_rail", "Guard rail"}};
+        {PipingKind::AccessRail, "access_rail", "Guard rail"},
+        {PipingKind::Duct, "duct", "Duct"},
+        {PipingKind::DuctFitting, "duct_fitting", "Duct fitting"},
+        {PipingKind::DuctDamper, "duct_damper", "Damper"},
+        {PipingKind::DuctTerminal, "duct_terminal", "Air outlet"},
+        {PipingKind::DuctHanger, "duct_hanger", "Duct hanger"}};
     return kinds;
 }
 
@@ -1122,6 +1127,22 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "floor") return "Floor stand";
         if (value == "riser") return "Riser wall fixing";
     }
+    if (field == "shape") return value == "rect" ? "Rectangular (EN 1505)" : "Round (spiral, EN 1506)";
+    if (field == "material" && value == "galvanized") return "Galvanized steel";
+    if (field == "fitting") {
+        if (value == "bend") return "Bend";
+        if (value == "reducer") return "Reducer";
+        if (value == "cap") return "End cap";
+    }
+    if (field == "damper") return value == "fire" ? "Fire damper (EN 15650)" : value == "motor" ? "Volume damper with actuator" : "Volume damper";
+    if (field == "terminal") return value == "grille" ? "Grille" : value == "valve" ? "Disc valve" : "Square ceiling diffuser";
+    if (field == "terminals") return value == "auto" ? "By the duct: diffuser, valve or grille" : value == "cap" ? "End caps" : "None";
+    if (field == "dampers") return value == "branches" ? "On each branch" : "None";
+    if (field == "hangers") return value == "ceiling" ? "From the ceiling" : "None";
+    if (field == "airflow") return value + " m³/h";
+    if (field == "maxVelocity") return value + " m/s";
+    if (field == "hangerSpan") return value + " mm";
+    if ((field == "diameter" || field == "small") && !value.empty() && std::isdigit(static_cast<unsigned char>(value[0]))) return "Ø" + value;
     if (field == "floor") return value == "chequer" ? "Chequer plate" : "Grating (press-locked 34 x 38)";
     if (field == "finish" && value == "painted") return "Painted";
     if (field == "rails") {
@@ -1252,6 +1273,7 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
         if (value == "threaded") return "Steel tube EN 10255, threaded (EN 10242)";
         if (value == "press") return "Copper EN 1057, press (EN 1254-7)";
         if (value == "tray") return "Cable tray (EN 61537)";
+        if (value == "duct") return "HVAC duct (EN 1505 / EN 1506)";
     }
     if (field == "supports") {
         if (value == "none") return "None";
@@ -4565,6 +4587,435 @@ std::optional<Document> makeTraySupport(const PipingChoice& chosen) {
     return part;
 }
 
+// --- HVAC ducts: circular (EN 1506) and rectangular (EN 1505) ---------------------------------
+
+std::vector<std::string> ductDiameters() {
+    return {"63", "80", "100", "125", "160", "200", "250", "315", "355", "400", "450", "500", "560", "630", "710", "800", "900", "1000", "1120", "1250"};
+}
+std::vector<std::string> ductSides() {
+    return {"100", "150", "200", "250", "300", "400", "500", "600", "700", "800", "1000", "1200", "1400", "1600", "1800", "2000"};
+}
+// The sheet's thickness (galvanized steel) by size, as makers build them to EN 1505 / EN 1506.
+double ductSheet(bool round, double a, double b) {
+    if (round) return a <= 200.0 ? 0.5 : a <= 400.0 ? 0.6 : a <= 800.0 ? 0.8 : 1.0;
+    const double side = std::max(a, b);
+    return side <= 500.0 ? 0.6 : side <= 1000.0 ? 0.8 : 1.0;
+}
+struct DuctSize {
+    bool round = true;
+    double d = 250.0, w = 0.0, h = 0.0, t = 0.6;
+    std::string name() const {
+        return round ? "Ø" + number(d) : number(w) + "x" + number(h);
+    }
+    double across() const { return round ? d : w; }   // in the part's Z
+    double tall() const { return round ? d : h; }     // in its Y
+};
+void ductSizeFields(std::vector<PipingField>& fields, const PipingChoice& chosen) {
+    PipingField shape = choiceField("shape", "Shape", {"round", "rect"});
+    pick(shape, chosen, "round");
+    fields.push_back(shape);
+    if (shape.value == "round") {
+        PipingField d = choiceField("diameter", "Diameter", ductDiameters());
+        pick(d, chosen, "250");
+        fields.push_back(d);
+    } else {
+        PipingField w = choiceField("width", "Width", ductSides());
+        pick(w, chosen, "400");
+        fields.push_back(w);
+        PipingField h = choiceField("height", "Height", ductSides());
+        pick(h, chosen, "200");
+        fields.push_back(h);
+    }
+    PipingField material = choiceField("material", "Material", {"galvanized", "stainless"});
+    pick(material, chosen, "galvanized");
+    fields.push_back(material);
+}
+DuctSize ductSizeOf(const std::vector<PipingField>& f) {
+    DuctSize s;
+    s.round = valueOf(f, "shape") != "rect";
+    if (s.round) s.d = std::atof(valueOf(f, "diameter").c_str());
+    else {
+        s.w = std::atof(valueOf(f, "width").c_str());
+        s.h = std::atof(valueOf(f, "height").c_str());
+    }
+    s.t = ductSheet(s.round, s.round ? s.d : s.w, s.h);
+    return s;
+}
+std::string ductMaterialName(const std::string& v) { return v == "stainless" ? "stainless steel" : "galvanized"; }
+
+// The duct's wall (a ring or a rectangular frame) as a sketch, a 'grow' larger all round.
+Sketch ductRing(const DuctSize& s, double grow = 0.0) {
+    if (s.round) return discs({{{0.0, 0.0}, s.d / 2.0 + s.t + grow}, {{0.0, 0.0}, s.d / 2.0}});
+    const double a = s.w / 2.0, b = s.h / 2.0, o = s.t + grow;
+    Sketch sketch = outline({{-a - o, -b - o}, {a + o, -b - o}, {a + o, b + o}, {-a - o, b + o}});
+    const Sketch inner = outline({{-a, -b}, {a, -b}, {a, b}, {-a, b}});
+    sketch.lines.insert(sketch.lines.end(), inner.lines.begin(), inner.lines.end());
+    return sketch;
+}
+// A plane square to the duct's axis (X) at x: sketch x along the part's Z, y along its Y.
+SketchFrame ductSection(double x) {
+    SketchFrame frame = frameAt({x, 0, 0}, {1, 0, 0});
+    frame.x = {0, 0, -1};
+    frame.y = {0, 1, 0};
+    return frame;
+}
+// A straight length of it from x0 along X; a rectangular one with its 20 mm flange frames.
+void ductStraight(Document& part, const DuctSize& s, double x0, double length, bool frames) {
+    extrudeOn(part, ductSection(x0), ductRing(s), length);
+    if (!s.round && frames && length > 80.0) {
+        for (const double x : {x0, x0 + length - 30.0}) extrudeOn(part, ductSection(x), ductRing(s, 20.0), 30.0);
+    }
+}
+PipingPort ductPort(const Vec3& at, const Vec3& dir, const DuctSize& s) {
+    PipingPort p;
+    p.point = at;
+    p.direction = dir;
+    p.outside = s.round ? s.d : s.w;
+    p.wall = s.t;
+    p.size = s.name();
+    return p;
+}
+
+std::vector<PipingField> ductFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    ductSizeFields(fields, chosen);
+    PipingField length = numberField("length", "Length", 50.0, 6000.0, "mm");
+    pick(length, chosen, valueOf(fields, "shape") == "round" ? "3000" : "1500");
+    fields.push_back(length);
+    return fields;
+}
+std::string ductName(const PipingChoice& chosen) {
+    const auto f = ductFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    return std::string(s.round ? "Spiral duct EN 1506 " : "Rectangular duct EN 1505 ") + s.name() + " - " + valueOf(f, "length") + " mm - " +
+           ductMaterialName(valueOf(f, "material"));
+}
+std::optional<Document> makeDuct(const PipingChoice& chosen) {
+    const auto f = ductFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    Document part(DocumentType::Part, ductName(chosen));
+    ductStraight(part, s, 0.0, std::atof(valueOf(f, "length").c_str()), true);
+    finish(part, valueOf(f, "material") == "stainless" ? "stainless" : "steel", {{"Description", ductName(chosen)}});
+    return part;
+}
+std::vector<PipingPort> ductPorts(const PipingChoice& chosen) {
+    const auto f = ductFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const double l = std::atof(valueOf(f, "length").c_str());
+    return {ductPort({0, 0, 0}, {-1, 0, 0}, s), ductPort({l, 0, 0}, {1, 0, 0}, s)};
+}
+
+// Fittings: a bend turning toward +Z, a tee with a round branch along +Z, a reducer, an end cap.
+double ductBendRadius(const DuctSize& s) { return s.round ? std::max(s.d, 100.0) : s.w / 2.0 + 100.0; }
+double ductTeeLength(double branch) { return branch + 200.0; }
+double ductTeeReach(const DuctSize& s) { return s.across() / 2.0 + 100.0; }
+std::vector<PipingField> ductFittingFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    ductSizeFields(fields, chosen);
+    const bool round = valueOf(fields, "shape") == "round";
+    PipingField fitting = choiceField("fitting", "Fitting", {"bend", "tee", "reducer", "cap"});
+    pick(fitting, chosen, "bend");
+    fields.push_back(fitting);
+    if (fitting.value == "bend") {
+        PipingField angle = numberField("angle", "Angle", 1.0, 90.0, "°");
+        pick(angle, chosen, "90");
+        fields.push_back(angle);
+    } else if (fitting.value == "tee") {
+        PipingField branch = choiceField("branch", "Branch diameter");
+        const double limit = round ? std::atof(valueOf(fields, "diameter").c_str()) : std::min(std::atof(valueOf(fields, "width").c_str()),
+                                                                                              std::atof(valueOf(fields, "height").c_str()));
+        for (const std::string& d : ductDiameters()) {
+            if (std::atof(d.c_str()) <= limit + 1e-6) branch.options.push_back(d);
+        }
+        pick(branch, chosen, branch.options.empty() ? "" : branch.options.back());
+        fields.push_back(branch);
+    } else if (fitting.value == "reducer") {
+        if (round) {
+            PipingField small = choiceField("small", "Small end");
+            for (const std::string& d : ductDiameters()) {
+                if (std::atof(d.c_str()) < std::atof(valueOf(fields, "diameter").c_str())) small.options.push_back(d);
+            }
+            if (small.options.empty()) small.options.push_back(valueOf(fields, "diameter"));
+            pick(small, chosen, small.options.back());
+            fields.push_back(small);
+        } else {
+            PipingField sw = choiceField("smallWidth", "Small end width", ductSides());
+            pick(sw, chosen, valueOf(fields, "width"));
+            fields.push_back(sw);
+            PipingField sh = choiceField("smallHeight", "Small end height", ductSides());
+            pick(sh, chosen, valueOf(fields, "height"));
+            fields.push_back(sh);
+        }
+    }
+    return fields;
+}
+DuctSize ductSmallEnd(const std::vector<PipingField>& f) {
+    DuctSize s = ductSizeOf(f);
+    if (s.round) s.d = std::atof(valueOf(f, "small").c_str());
+    else {
+        s.w = std::atof(valueOf(f, "smallWidth").c_str());
+        s.h = std::atof(valueOf(f, "smallHeight").c_str());
+    }
+    s.t = ductSheet(s.round, s.round ? s.d : s.w, s.h);
+    return s;
+}
+std::string ductFittingName(const PipingChoice& chosen) {
+    const auto f = ductFittingFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const std::string type = valueOf(f, "fitting"), mat = ductMaterialName(valueOf(f, "material"));
+    if (type == "bend") return "Duct bend " + valueOf(f, "angle") + "° " + s.name() + " - " + mat;
+    if (type == "tee") return "Duct tee " + s.name() + " / Ø" + valueOf(f, "branch") + " - " + mat;
+    if (type == "reducer") return "Duct reducer " + s.name() + " / " + ductSmallEnd(f).name() + " - " + mat;
+    return "Duct end cap " + s.name() + " - " + mat;
+}
+std::optional<Document> makeDuctFitting(const PipingChoice& chosen) {
+    const auto f = ductFittingFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const std::string type = valueOf(f, "fitting");
+    Document part(DocumentType::Part, ductFittingName(chosen));
+    if (type == "bend") {
+        const double r = ductBendRadius(s), angle = std::atof(valueOf(f, "angle").c_str());
+        // About the line through (0, 0, r) along -Y: starting square to X at the origin.
+        const SketchFrame frame = frameAlong({0, 0, r}, {0, -1, 0}, {0, 0, -1});
+        Sketch ring;
+        if (s.round) ring = discs({{{r, 0.0}, s.d / 2.0 + s.t}, {{r, 0.0}, s.d / 2.0}});
+        else {
+            const double a = s.w / 2.0, b = s.h / 2.0, t = s.t;
+            ring = outline({{r - a - t, -b - t}, {r + a + t, -b - t}, {r + a + t, b + t}, {r - a - t, b + t}});
+            const Sketch inner = outline({{r - a, -b}, {r + a, -b}, {r + a, b}, {r - a, b}});
+            ring.lines.insert(ring.lines.end(), inner.lines.begin(), inner.lines.end());
+        }
+        revolveOn(part, frame, ring, {0.0, 0.0}, {0.0, 1.0}, angle);
+    } else if (type == "tee") {
+        const double branch = std::atof(valueOf(f, "branch").c_str()), length = ductTeeLength(branch), reach = ductTeeReach(s);
+        ductStraight(part, s, 0.0, length, false);
+        // The opening in its +Z side, the branch's spigot out of it.
+        // (A cut goes against its sketch plane's normal.)
+        extrudeOn(part, frameAt({length / 2.0, 0, 0}, {0, 0, -1}), discs({{{0.0, 0.0}, branch / 2.0}}), s.across() / 2.0 + s.t + 1.0, true);
+        const DuctSize b{true, branch, 0.0, 0.0, ductSheet(true, branch, 0.0)};
+        const double from = s.round ? std::sqrt(std::max(0.0, s.d * s.d / 4.0 - branch * branch / 4.0)) : s.w / 2.0;
+        extrudeOn(part, frameAt({length / 2.0, 0, from}, {0, 0, 1}), discs({{{0.0, 0.0}, b.d / 2.0 + b.t}, {{0.0, 0.0}, b.d / 2.0}}), reach - from);
+    } else if (type == "reducer") {
+        const DuctSize small = ductSmallEnd(f);
+        const double length = 300.0;
+        if (s.round) {
+            revolveOn(part, frameAlong({0, 0, 0}, {1, 0, 0}, {0, 1, 0}),
+                      outline({{s.d / 2.0, 0.0}, {s.d / 2.0 + s.t, 0.0}, {small.d / 2.0 + small.t, length}, {small.d / 2.0, length}}), {0.0, 0.0},
+                      {0.0, 1.0}, 360.0);
+        } else {
+            // Two ruled lofts: the outside, then the inside taken out.
+            const auto loft = [&](double grow, double x0, double x1, bool cut) {
+                const auto section = [&](double x, double w, double h) {
+                    return sketchOn(part, ductSection(x), outline({{-w / 2.0 - grow, -h / 2.0 - grow}, {w / 2.0 + grow, -h / 2.0 - grow},
+                                                                    {w / 2.0 + grow, h / 2.0 + grow}, {-w / 2.0 - grow, h / 2.0 + grow}}));
+                };
+                const auto lerp = [&](double a, double b, double x) { return a + (b - a) * x / length; };
+                const FeatureId a = section(x0, lerp(s.w, small.w, x0), lerp(s.h, small.h, x0));
+                const FeatureId b = section(x1, lerp(s.w, small.w, x1), lerp(s.h, small.h, x1));
+                Feature feature;
+                feature.type = FeatureType::Loft;
+                feature.sketches = {a, b};
+                feature.params = {{"ruled", 1.0}};
+                if (cut) feature.params["cut"] = 1.0;
+                part.addFeature(std::move(feature));
+            };
+            loft(s.t, 0.0, length, false);
+            loft(0.0, -1.0, length + 1.0, true);
+        }
+    } else {
+        ductStraight(part, s, 0.0, 60.0, false);
+        extrudeOn(part, ductSection(60.0), s.round ? discs({{{0.0, 0.0}, s.d / 2.0 + s.t}}) : outline({{-s.w / 2.0 - s.t, -s.h / 2.0 - s.t},
+                                                                                                    {s.w / 2.0 + s.t, -s.h / 2.0 - s.t},
+                                                                                                    {s.w / 2.0 + s.t, s.h / 2.0 + s.t},
+                                                                                                    {-s.w / 2.0 - s.t, s.h / 2.0 + s.t}}),
+                  s.t + 0.5);
+    }
+    finish(part, valueOf(f, "material") == "stainless" ? "stainless" : "steel", {{"Description", ductFittingName(chosen)}});
+    return part;
+}
+std::vector<PipingPort> ductFittingPorts(const PipingChoice& chosen) {
+    const auto f = ductFittingFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const std::string type = valueOf(f, "fitting");
+    std::vector<PipingPort> ports{ductPort({0, 0, 0}, {-1, 0, 0}, s)};
+    if (type == "bend") {
+        const double r = ductBendRadius(s), a = std::atof(valueOf(f, "angle").c_str()) * kPi / 180.0;
+        ports.push_back(ductPort({r * std::sin(a), 0, r - r * std::cos(a)}, {std::cos(a), 0, std::sin(a)}, s));
+    } else if (type == "tee") {
+        const double branch = std::atof(valueOf(f, "branch").c_str()), length = ductTeeLength(branch);
+        ports.push_back(ductPort({length, 0, 0}, {1, 0, 0}, s));
+        const DuctSize b{true, branch, 0.0, 0.0, ductSheet(true, branch, 0.0)};
+        ports.push_back(ductPort({length / 2.0, 0, ductTeeReach(s)}, {0, 0, 1}, b));
+    } else if (type == "reducer") {
+        ports.push_back(ductPort({300.0, 0, 0}, {1, 0, 0}, ductSmallEnd(f)));
+    }
+    return ports;
+}
+
+// A volume damper (hand or motor) or a fire damper (EN 15650, EI 90) in the line.
+double ductDamperLength(const std::string& type) { return type == "fire" ? 500.0 : 200.0; }
+std::vector<PipingField> ductDamperFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    ductSizeFields(fields, chosen);
+    PipingField type = choiceField("damper", "Damper", {"volume", "motor", "fire"});
+    pick(type, chosen, "volume");
+    fields.push_back(type);
+    return fields;
+}
+std::string ductDamperName(const PipingChoice& chosen) {
+    const auto f = ductDamperFields(chosen);
+    const std::string type = valueOf(f, "damper");
+    return std::string(type == "fire" ? "Fire damper EN 15650 EI 90 " : type == "motor" ? "Volume damper with actuator " : "Volume damper ") +
+           ductSizeOf(f).name();
+}
+std::optional<Document> makeDuctDamper(const PipingChoice& chosen) {
+    const auto f = ductDamperFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const std::string type = valueOf(f, "damper");
+    const double length = ductDamperLength(type);
+    Document part(DocumentType::Part, ductDamperName(chosen));
+    DuctSize casing = s;
+    casing.t = type == "fire" ? 1.5 : 1.0;
+    ductStraight(part, casing, 0.0, length, false);
+    for (const double x : {0.0, length - 10.0}) extrudeOn(part, ductSection(x), ductRing(casing, 25.0), 10.0);
+    // The blade, a little open, on its shaft across (Z).
+    const double half = s.round ? s.d / 2.0 - 2.0 : s.h / 2.0 - 2.0, across = s.round ? s.d / 2.0 - 2.0 : s.w / 2.0 - 2.0;
+    SketchFrame blade = frameAt({length / 2.0, 0, -across}, {0, 0, 1});
+    blade.x = unitOf({std::cos(0.3), std::sin(0.3), 0.0});
+    blade.y = cross(blade.normal, blade.x);
+    extrudeOn(part, blade, outline({{-half, -1.0}, {half, -1.0}, {half, 1.0}, {-half, 1.0}}), 2.0 * across);
+    extrudeOn(part, frameAt({length / 2.0, 0, -across - casing.t - 40.0}, {0, 0, 1}), discs({{{0.0, 0.0}, 6.0}}), 2.0 * across + 2.0 * casing.t + 90.0);
+    if (type != "volume") {
+        // The actuator (or the fire damper's spring-return one) on the shaft outside.
+        const double z = (s.round ? s.d / 2.0 : s.w / 2.0) + casing.t + 40.0;
+        extrudeOn(part, frameAlong({length / 2.0 - 40.0, -60.0, z}, {0, 1, 0}, {1, 0, 0}), outline({{0.0, 0.0}, {80.0, 0.0}, {80.0, 180.0}, {0.0, 180.0}}), 70.0);
+    } else {
+        const double z = (s.round ? s.d / 2.0 : s.w / 2.0) + casing.t + 40.0;
+        extrudeOn(part, frameAlong({length / 2.0 - 15.0, -10.0, z}, {0, 1, 0}, {1, 0, 0}), outline({{0.0, 0.0}, {30.0, 0.0}, {30.0, 120.0}, {0.0, 120.0}}), 8.0);
+    }
+    finish(part, "steel", {{"Description", ductDamperName(chosen)}});
+    return part;
+}
+std::vector<PipingPort> ductDamperPorts(const PipingChoice& chosen) {
+    const auto f = ductDamperFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    return {ductPort({0, 0, 0}, {-1, 0, 0}, s), ductPort({ductDamperLength(valueOf(f, "damper")), 0, 0}, {1, 0, 0}, s)};
+}
+
+// Outlets on a duct's end: a grille (on a rectangular one), a square ceiling diffuser or a disc
+// valve (on a round one). Its neck at the origin, its face out along +X.
+std::vector<PipingField> ductTerminalFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    ductSizeFields(fields, chosen);
+    PipingField type = choiceField("terminal", "Outlet", valueOf(fields, "shape") == "round" ? std::vector<std::string>{"diffuser", "valve"}
+                                                                                              : std::vector<std::string>{"grille"});
+    pick(type, chosen, type.options.front());
+    fields.push_back(type);
+    return fields;
+}
+std::string ductTerminalName(const PipingChoice& chosen) {
+    const auto f = ductTerminalFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const std::string type = valueOf(f, "terminal");
+    if (type == "grille") return "Supply grille, double deflection " + number(s.w + 50.0) + "x" + number(s.h + 50.0) + " (neck " + s.name() + ")";
+    if (type == "valve") return "Disc valve " + s.name();
+    const double face = s.d <= 250.0 ? 600.0 : 625.0;
+    return "Square ceiling diffuser " + number(face) + "x" + number(face) + " (neck " + s.name() + ")";
+}
+std::optional<Document> makeDuctTerminal(const PipingChoice& chosen) {
+    const auto f = ductTerminalFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const std::string type = valueOf(f, "terminal");
+    Document part(DocumentType::Part, ductTerminalName(chosen));
+    if (type == "grille") {
+        ductStraight(part, s, 0.0, 60.0, false);
+        DuctSize face = s;
+        face.t = 25.0;
+        extrudeOn(part, ductSection(60.0), ductRing(face), 12.0);
+        // Its louvres.
+        Sketch blades;
+        for (double y = -s.h / 2.0 + 10.0; y < s.h / 2.0 - 5.0; y += 20.0) {
+            const Sketch one = outline({{-s.w / 2.0, y}, {s.w / 2.0, y}, {s.w / 2.0, y + 2.0}, {-s.w / 2.0, y + 2.0}});
+            blades.lines.insert(blades.lines.end(), one.lines.begin(), one.lines.end());
+        }
+        extrudeOn(part, ductSection(50.0), blades, 20.0);
+    } else if (type == "valve") {
+        ductStraight(part, s, 0.0, 60.0, false);
+        extrudeOn(part, ductSection(60.0), discs({{{0.0, 0.0}, s.d / 2.0 + 25.0}, {{0.0, 0.0}, s.d / 2.0}}), 8.0);
+        extrudeOn(part, ductSection(90.0), discs({{{0.0, 0.0}, s.d / 2.0 - 10.0}}), 6.0);
+        extrudeOn(part, ductSection(40.0), discs({{{0.0, 0.0}, 4.0}}), 52.0);
+        // The bar across the neck its spindle is screwed into.
+        extrudeOn(part, ductSection(40.0), outline({{-s.d / 2.0 - s.t / 2.0, -4.0}, {s.d / 2.0 + s.t / 2.0, -4.0}, {s.d / 2.0 + s.t / 2.0, 4.0},
+                                                     {-s.d / 2.0 - s.t / 2.0, 4.0}}), 10.0);
+    } else {
+        const double face = s.d <= 250.0 ? 600.0 : 625.0;
+        ductStraight(part, s, 0.0, 120.0, false);
+        // The plenum box and the face with its square rings.
+        extrudeOn(part, ductSection(119.5), outline({{-face / 2.0 + 1.0, -face / 2.0 + 1.0}, {face / 2.0 - 1.0, -face / 2.0 + 1.0},
+                                                      {face / 2.0 - 1.0, face / 2.0 - 1.0}, {-face / 2.0 + 1.0, face / 2.0 - 1.0}}),
+                  1.0);
+        Sketch rings;
+        for (int i = 0; i < 4; ++i) {
+            const double o = face / 2.0 - i * face / 9.0, in = o - 3.0;
+            const Sketch a = outline({{-o, -o}, {o, -o}, {o, o}, {-o, o}});
+            const Sketch b = outline({{-in, -in}, {in, -in}, {in, in}, {-in, in}});
+            rings.lines.insert(rings.lines.end(), a.lines.begin(), a.lines.end());
+            rings.lines.insert(rings.lines.end(), b.lines.begin(), b.lines.end());
+        }
+        extrudeOn(part, ductSection(120.0), rings, 26.0);
+    }
+    finish(part, "steel", {{"Description", ductTerminalName(chosen)}});
+    Appearance look;
+    look.material = "steel";
+    look.color = 0xFFF2F2F2;  // white, RAL 9010
+    part.setAppearance(look);
+    return part;
+}
+std::vector<PipingPort> ductTerminalPorts(const PipingChoice& chosen) {
+    const auto f = ductTerminalFields(chosen);
+    return {ductPort({0, 0, 0}, {-1, 0, 0}, ductSizeOf(f))};
+}
+
+// A hanger: a band round a round duct on a rod, a rectangular one on a strut and two rods.
+std::vector<PipingField> ductHangerFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    ductSizeFields(fields, chosen);
+    PipingField rod = numberField("rod", "Rods to the ceiling", 50.0, 6000.0, "mm");
+    pick(rod, chosen, "500");
+    fields.push_back(rod);
+    return fields;
+}
+std::string ductHangerName(const PipingChoice& chosen) {
+    const auto f = ductHangerFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    return std::string(s.round ? "Duct band hanger " : "Duct trapeze hanger ") + s.name() + " - M8 x " + valueOf(f, "rod");
+}
+std::optional<Document> makeDuctHanger(const PipingChoice& chosen) {
+    const auto f = ductHangerFields(chosen);
+    const DuctSize s = ductSizeOf(f);
+    const double rod = std::atof(valueOf(f, "rod").c_str());
+    Document part(DocumentType::Part, ductHangerName(chosen));
+    const double top = s.tall() / 2.0 + s.t;
+    if (s.round) {
+        extrudeOn(part, ductSection(-12.5), discs({{{0.0, 0.0}, s.d / 2.0 + s.t + 2.0}, {{0.0, 0.0}, s.d / 2.0 + s.t}}), 25.0);
+        extrudeOn(part, frameAlong({-12.5, top, -10.0}, {0, 1, 0}, {1, 0, 0}), outline({{0.0, 0.0}, {25.0, 0.0}, {25.0, 30.0}, {0.0, 30.0}}), 20.0);
+        extrudeOn(part, frameAt({0, top + 29.0, 0}, {0, 1, 0}), discs({{{0.0, 0.0}, 4.0}}), rod - 29.0);
+        extrudeOn(part, frameAlong({-25.0, top + rod, -25.0}, {0, 1, 0}, {1, 0, 0}), outline({{0.0, 0.0}, {50.0, 0.0}, {50.0, 5.0}, {0.0, 5.0}}), 50.0);
+    } else {
+        const double a = s.w / 2.0 + s.t, below = -s.h / 2.0 - s.t;
+        // The strut (41 x 21) under it across, the rods up from its ends past the duct's sides.
+        extrudeOn(part, frameAlong({-20.5, below - 21.0, -a - 60.0}, {0, 1, 0}, {1, 0, 0}), outline({{0.0, 0.0}, {41.0, 0.0}, {41.0, 21.0}, {0.0, 21.0}}),
+                  2.0 * a + 120.0);
+        for (const double side : {-1.0, 1.0}) {
+            extrudeOn(part, frameAt({0, below - 25.0, side * (a + 30.0)}, {0, 1, 0}), discs({{{0.0, 0.0}, 4.0}}), rod + top - below + 25.0);
+            extrudeOn(part, frameAlong({-25.0, top + rod, side * (a + 30.0) - 25.0}, {0, 1, 0}, {1, 0, 0}),
+                      outline({{0.0, 0.0}, {50.0, 0.0}, {50.0, 5.0}, {0.0, 5.0}}), 50.0);
+        }
+    }
+    finish(part, "steel", {{"Description", ductHangerName(chosen)}});
+    return part;
+}
+
 // --- Steel access (EN ISO 14122): platforms, stairs, fixed ladders and guard rails.
 
 double num(const std::string& text) { return std::atof(text.c_str()); }
@@ -4959,6 +5410,11 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::AccessStair) return stairFields(chosen);
     if (kind == PipingKind::AccessLadder) return ladderFields(chosen);
     if (kind == PipingKind::AccessRail) return railFields(chosen);
+    if (kind == PipingKind::Duct) return ductFields(chosen);
+    if (kind == PipingKind::DuctFitting) return ductFittingFields(chosen);
+    if (kind == PipingKind::DuctDamper) return ductDamperFields(chosen);
+    if (kind == PipingKind::DuctTerminal) return ductTerminalFields(chosen);
+    if (kind == PipingKind::DuctHanger) return ductHangerFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return socketFields(kind, chosen);
     }
@@ -5042,6 +5498,11 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::AccessStair: return stairName(chosen);
         case PipingKind::AccessLadder: return ladderName(chosen);
         case PipingKind::AccessRail: return railName(chosen);
+        case PipingKind::Duct: return ductName(chosen);
+        case PipingKind::DuctFitting: return ductFittingName(chosen);
+        case PipingKind::DuctDamper: return ductDamperName(chosen);
+        case PipingKind::DuctTerminal: return ductTerminalName(chosen);
+        case PipingKind::DuctHanger: return ductHangerName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -5223,6 +5684,11 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::AccessStair) return makeStair(chosen);
     if (kind == PipingKind::AccessLadder) return makeLadder(chosen);
     if (kind == PipingKind::AccessRail) return makeRail(chosen);
+    if (kind == PipingKind::Duct) return makeDuct(chosen);
+    if (kind == PipingKind::DuctFitting) return makeDuctFitting(chosen);
+    if (kind == PipingKind::DuctDamper) return makeDuctDamper(chosen);
+    if (kind == PipingKind::DuctTerminal) return makeDuctTerminal(chosen);
+    if (kind == PipingKind::DuctHanger) return makeDuctHanger(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -5262,7 +5728,12 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Valve) return valvePorts(chosen);
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation || kind == PipingKind::Instrument ||
         kind == PipingKind::RackMember || kind == PipingKind::TraySupport || kind == PipingKind::AccessPlatform ||
-        kind == PipingKind::AccessStair || kind == PipingKind::AccessLadder || kind == PipingKind::AccessRail) return ports;
+        kind == PipingKind::AccessStair || kind == PipingKind::AccessLadder || kind == PipingKind::AccessRail || kind == PipingKind::DuctHanger)
+        return ports;
+    if (kind == PipingKind::Duct) return ductPorts(chosen);
+    if (kind == PipingKind::DuctFitting) return ductFittingPorts(chosen);
+    if (kind == PipingKind::DuctDamper) return ductDamperPorts(chosen);
+    if (kind == PipingKind::DuctTerminal) return ductTerminalPorts(chosen);
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
     if (kind == PipingKind::Equipment) return equipmentPorts(chosen);
     if (kind == PipingKind::Tray) return trayPorts(chosen);

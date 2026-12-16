@@ -4310,3 +4310,24 @@ TEST_CASE("route_fem analyses a laid route") {
     CHECK(call(server, "route_fem", {{"name", "L1"}, {"nodes", false}}).contains("nodes") == false);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("pipe_route lays an HVAC duct with its air check") {
+    Server server;
+    call(server, "new_assembly", {{"name", "Office"}});
+    const json runs = json::array({{{"points", {{0, 3000, 0}, {6000, 3000, 0}, {6000, 3000, 4000}}}},
+                                   {{"points", {{3000, 3000, 0}, {3000, 3000, 2500}}}, {"size", "160"}}});
+    const json spec = {{"system", "duct"}, {"diameter", "250"}, {"airflow", "800"}};
+    const json planned = call(server, "pipe_route", {{"runs", runs}, {"spec", spec}, {"plan_only", true}});
+    INFO(planned.dump());
+    CHECK(planned["problems"].empty());
+    bool tee = false, diffuser = false;
+    for (const auto& line : planned["bill"]) {
+        const std::string name = line["name"];
+        tee = tee || name.rfind("Duct tee Ø250 / Ø160", 0) == 0;
+        diffuser = diffuser || name.rfind("Square ceiling diffuser", 0) == 0;
+    }
+    CHECK(tee);
+    CHECK(diffuser);
+    const json made = call(server, "piping_part", {{"kind", "duct_fitting"}, {"choice", {{"fitting", "tee"}, {"branch", "160"}}}});
+    if (made["model"]["exactKernel"].get<bool>()) CHECK(made["model"]["solids"] == 1);
+}

@@ -58,7 +58,7 @@ std::vector<PipingPort> portsOf(PipingKind kind, const PipingChoice& choice) { r
 
 // The joined systems a route can be made in: butt-welded steel, or socket fittings.
 const std::vector<std::string>& routeSystems() {
-    static const std::vector<std::string> systems = {"butt-weld", "pe-ef", "pvc-sc", "threaded", "press", "tray"};
+    static const std::vector<std::string> systems = {"butt-weld", "pe-ef", "pvc-sc", "threaded", "press", "tray", "duct"};
     return systems;
 }
 std::string systemPipeStandard(const std::string& system) {
@@ -97,6 +97,8 @@ struct Stop {
 
 std::vector<PipingField> trayRouteFields(const PipingChoice& chosen, const PipingField& system);  // CableTray.cpp
 RoutePlan planTrayRoute(const PipeRoute& route);
+std::vector<PipingField> ductRouteFields(const PipingChoice& chosen, const PipingField& system);  // Duct.cpp
+RoutePlan planDuctRoute(const PipeRoute& route);
 
 std::vector<PipingField> routeFields(const PipingChoice& chosen) {
     const auto choose = [&](PipingField& field, const std::string& fallback) {
@@ -243,6 +245,7 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
         }
     };
     if (system.value == "tray") return trayRouteFields(chosen, system);
+    if (system.value == "duct") return ductRouteFields(chosen, system);
     if (system.value != "butt-weld") {
         // A socket system: the pipe's size and wall; the fittings go with them.
         std::vector<PipingField> fields = {system};
@@ -767,6 +770,7 @@ static RoutePlan planRouteParts(const PipeRoute& route) {
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
     if (spec["system"] == "tray") return planTrayRoute(route);
+    if (spec["system"] == "duct") return planDuctRoute(route);
     if (spec["system"] != "butt-weld") return planSocketRoute(route, spec);
     const FittingStandard* fitting = nullptr;
     for (const FittingStandard& each : fittingStandards()) {
@@ -1788,7 +1792,7 @@ RoutePlan planRoute(const PipeRoute& route) {
 }
 
 std::vector<RouteHighLow> routeHighLows(const PipeRoute& route) {
-    if (isTrayRoute(route)) return {};
+    if (isTrayRoute(route) || isDuctRoute(route)) return {};
     std::vector<RouteHighLow> out;
     for (std::size_t r = 0; r < route.runs.size(); ++r) {
         std::vector<Vec3> points;
@@ -1829,6 +1833,7 @@ PipeRun slopedRun(const PipeRun& run, double slope) {
 
 std::vector<std::string> routeWarnings(const PipeRoute& route) {
     if (isTrayRoute(route)) return routeTrayCheck(route).lines;
+    if (isDuctRoute(route)) return routeDuctCheck(route).lines;
     std::vector<std::string> out;
     std::map<std::string, std::string> spec;
     for (const PipingField& field : routeFields(route.spec)) spec[field.id] = field.value;
