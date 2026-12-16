@@ -3613,7 +3613,9 @@ struct Server::Impl {
             "'warnings', 'walls' (size, wall, required mm, stress MPa, suggested wall, ok, text) and 'supports': each "
             "support's and held end's hot load (N) and vertical movement warming up (mm, up +), and the spring it has "
             "(variable: size, series, rate, cold and hot load, variability; constant: size, travel), as the spring "
-            "hanger schedule lists them.",
+            "hanger schedule lists them; and 'stress' (a steel line's basic check, EN 13480-3 12.3 or ASME B31.3: "
+            "sustained pressure and weight on the worst span and every one over, expansion of each leg by the "
+            "guided cantilever; MPa against the allowable).",
             objectSchema({{"name", {{"type", "string"}}}}, {"name"}), [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("A route is checked in an assembly");
                 const std::string name = args["name"].get<std::string>();
@@ -3650,8 +3652,13 @@ struct Server::Impl {
                     walls.push_back({{"size", w.size}, {"wall", w.wallName}, {"required", w.required}, {"stress", w.stress},
                                      {"suggested", w.suggested}, {"ok", w.ok}, {"text", w.text}});
                 }
+                json stress = json::array();
+                for (const auto& c : core::piping::routeStressChecks(route, plan)) {
+                    stress.push_back({{"run", c.run + 1}, {"kind", c.kind}, {"where", c.where}, {"stress", std::round(c.stress * 10.0) / 10.0},
+                                      {"allowed", std::round(c.allowed * 10.0) / 10.0}, {"sif", c.sif}, {"ok", c.ok}, {"text", c.text}});
+                }
                 return json{{"clashes", clashes}, {"warnings", core::piping::routeWarnings(route)}, {"walls", walls},
-                            {"supports", supportLoadsJson(route, plan)}};
+                            {"supports", supportLoadsJson(route, plan)}, {"stress", stress}};
             });
         add("export_pcf",
             "Writes a pipe route as a Piping Component File (PCF) to 'path': for Isogen and other isometric tools, "

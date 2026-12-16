@@ -2124,5 +2124,6 @@
  "Text on a sheet, from its lower left corner in mm; \" | \" starts a new line.": "Texto en una hoja, desde su esquina inferior izquierda en mm; \" | \" empieza una línea nueva.",
  "Line Positions": "Posición de las líneas",
  "A line drawn further right or up on its sheet than the program lays it.": "Una línea dibujada más a la derecha o más arriba en su hoja de lo que la coloca el programa.",
- "Make P&&ID": "Hacer P&&ID"
+ "Make P&&ID": "Hacer P&&ID",
+ "A basic check by hand rules (EN 13480-3 12.3 / ASME B31.3): not a stress analysis.": "Una comprobación básica con reglas manuales (EN 13480-3 12.3 / ASME B31.3): no es un análisis de tensiones."
 }
