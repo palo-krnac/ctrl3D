@@ -47,6 +47,11 @@ enum class PipingKind {
     AccessStair,      // a steel stair: stringers, grating treads, handrails (EN ISO 14122-3)
     AccessLadder,     // a fixed ladder with its safety cage (EN ISO 14122-4)
     AccessRail,       // a guard rail: posts, handrail, knee rail, toe board (EN ISO 14122-3)
+    Duct,             // an HVAC duct: spiral round (EN 1506) or rectangular (EN 1505)
+    DuctFitting,      // a duct's bend, tee (round branch), reducer or end cap
+    DuctDamper,       // a volume damper (by hand or motor) or a fire damper (EN 15650)
+    DuctTerminal,     // an air outlet: grille, square ceiling diffuser, disc valve
+    DuctHanger,       // a duct's band or trapeze hanger
 };
 
 struct PipingKindEntry {
@@ -434,6 +439,26 @@ PressureTest routePressureTest(const PipeRoute& route, const RoutePlan& plan);
 // how many of what outside diameter) fill it: their area against the tray's (the class's limit),
 // their weight and the tray's per metre and per support.
 bool isTrayRoute(const PipeRoute& route);
+
+// HVAC duct routes (system "duct"): round or rectangular ducts, bends, tees, reducers where a run
+// goes on smaller, dampers on the branches, outlets on the ends, hangers. The air: each outlet's
+// share of the airflow by its duct's area, each run's velocity and friction (Darcy with Swamee-Jain,
+// galvanized sheet), the fittings' losses, the pressure drop to the farthest outlet.
+bool isDuctRoute(const PipeRoute& route);
+struct DuctRunAir {
+    int run = 0;
+    std::string size;
+    double flow = 0.0, velocity = 0.0, friction = 0.0;  // m³/h, m/s, Pa/m
+    bool ok = true;
+};
+struct DuctCheck {
+    double airflow = 0.0, pressure = 0.0;  // m³/h, Pa to the farthest outlet
+    int index = -1;                        // that outlet's run
+    std::vector<DuctRunAir> runs;
+    std::vector<std::string> lines;
+    bool ok = true;
+};
+DuctCheck routeDuctCheck(const PipeRoute& route);
 
 // What EN ISO 14122 asks of a platform, stair, fixed ladder or guard rail as chosen: its figures
 // and anything outside the standard.

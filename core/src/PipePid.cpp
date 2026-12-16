@@ -406,7 +406,7 @@ Document routesPid(const std::vector<PipeRoute>& allRoutes, const std::string& t
     // Cable trays are not process lines.
     std::vector<PipeRoute> routes;
     for (const PipeRoute& r : allRoutes) {
-        if (!isTrayRoute(r)) routes.push_back(r);
+        if (!isTrayRoute(r) && !isDuctRoute(r)) routes.push_back(r);
     }
     Drawing drawing;
     Sheet blank = drawing.sheets.front();
