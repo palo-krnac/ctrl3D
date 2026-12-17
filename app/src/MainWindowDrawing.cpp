@@ -1311,12 +1311,23 @@ void MainWindow::newDrawing() {
         sheet.textHeight = m_settings.drawingTextHeight;
         sheet.decimalSign = m_settings.drawingDecimal;
         sheet.arrowKind = m_settings.drawingArrows;
+        sheet.frameWidth = m_settings.drawingFrameWidth;
+        sheet.captionHeight = m_settings.drawingCaptionHeight;
+        sheet.titleHeight = m_settings.drawingTitleHeight;
+        sheet.arrowLength = m_settings.drawingArrowLength;
+        sheet.extensionGap = m_settings.drawingExtensionGap;
+        sheet.extensionOver = m_settings.drawingExtensionOver;
+        sheet.textGap = m_settings.drawingTextGap;
+        sheet.textPlacement = m_settings.drawingTextPlacement;
+        sheet.hatchByMaterial = m_settings.drawingHatchByMaterial;
         auto& fields = sheet.titleBlock.fields;
         fields["date"] = QDate::currentDate().toString(Qt::ISODate).toStdString();
         if (!m_settings.drawingCompany.isEmpty()) fields["company"] = m_settings.drawingCompany.toStdString();
         if (!m_settings.drawingAuthor.isEmpty()) fields["drawnBy"] = m_settings.drawingAuthor.toStdString();
         if (!m_settings.drawingTolerance.isEmpty()) fields["tolerance"] = m_settings.drawingTolerance.toStdString();
         fields["title"] = QFileInfo(source).completeBaseName().toStdString();
+        // An assembly's drawing lists its parts, as the settings have it.
+        if (m_settings.drawingPartsList && source.endsWith(QStringLiteral(".ctrl3dasm"), Qt::CaseInsensitive)) sheet.partsList = true;
     }
     {
         if (!m_drawingBuilder) {

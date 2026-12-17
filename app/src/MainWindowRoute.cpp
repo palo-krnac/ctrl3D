@@ -141,7 +141,7 @@ std::string valveIn(const QTableWidget* table, int row) {
 
 }  // namespace
 
-void MainWindow::pipeRoute() {
+void MainWindow::pipeRoute(const QString& system) {
     if (!isAssembly()) {
         statusBar()->showMessage(tr("A pipe route is laid in an assembly."), 5000);
         return;
@@ -787,6 +787,8 @@ void MainWindow::pipeRoute() {
             rebuildSpec();
             for (const piping::PipeRun& run : found->runs) addRunPane(run);
         } else {
+            // A new route of the system its command is for (ducts, cable trays, hydraulic tubes).
+            if (!system.isEmpty()) spec = {{"system", system.toStdString()}};
             rebuildSpec();
             piping::PipeRun run;
             run.points = {{0, 0, 0}, {1000, 0, 0}};

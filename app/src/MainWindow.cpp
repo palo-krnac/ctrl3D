@@ -32,6 +32,7 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFormLayout>
+#include <QPainter>
 #include <QHBoxLayout>
 #include <QFrame>
 #include <QToolButton>
@@ -87,6 +88,62 @@ using ctrl3d::core::FeatureType;
 using ctrl3d::core::Sketch;
 using ctrl3d::core::SketchConstraint;
 using ctrl3d::core::SketchPlane;
+
+namespace {
+
+// The parameters as a table: each row a band (every other one shaded), a line under it, a line
+// between the names and the fields; the names small and wrapped rather than the panel wider.
+class PropertyGrid : public QWidget {
+public:
+    using QWidget::QWidget;
+
+protected:
+    bool event(QEvent* e) override {
+        if (e->type() == QEvent::LayoutRequest) tidy();
+        return QWidget::event(e);
+    }
+    void paintEvent(QPaintEvent*) override {
+        auto* form = qobject_cast<QFormLayout*>(layout());
+        if (form == nullptr) return;
+        QPainter p(this);
+        const QColor band = palette().color(QPalette::AlternateBase);
+        QColor line = palette().color(QPalette::Mid);
+        line.setAlpha(90);
+        int split = 0;
+        for (int r = 0; r < form->rowCount(); ++r) {
+            if (QLayoutItem* label = form->itemAt(r, QFormLayout::LabelRole)) split = std::max(split, label->geometry().right());
+        }
+        for (int r = 0; r < form->rowCount(); ++r) {
+            QRect rect;
+            for (const auto role : {QFormLayout::LabelRole, QFormLayout::FieldRole, QFormLayout::SpanningRole}) {
+                QLayoutItem* item = form->itemAt(r, role);
+                if (item != nullptr && item->widget() != nullptr && item->widget()->isVisible()) rect = rect.united(item->geometry());
+            }
+            if (rect.isEmpty()) continue;
+            const QRect row(0, rect.top() - 2, width(), rect.height() + 4);
+            if (r % 2 == 1) p.fillRect(row, band);
+            p.setPen(line);
+            p.drawLine(row.bottomLeft(), row.bottomRight());
+            if (form->itemAt(r, QFormLayout::LabelRole) != nullptr && split > 0) p.drawLine(split + 4, row.top(), split + 4, row.bottom());
+        }
+    }
+
+private:
+    void tidy() {
+        auto* form = qobject_cast<QFormLayout*>(layout());
+        if (form == nullptr) return;
+        for (int r = 0; r < form->rowCount(); ++r) {
+            QLayoutItem* item = form->itemAt(r, QFormLayout::LabelRole);
+            auto* label = item != nullptr ? qobject_cast<QLabel*>(item->widget()) : nullptr;
+            if (label != nullptr && !label->wordWrap()) {
+                label->setWordWrap(true);
+                label->setMaximumWidth(std::max(70, width() * 45 / 100));
+            }
+        }
+    }
+};
+
+}  // namespace
 
 namespace {
 
@@ -326,17 +383,33 @@ QAction* MainWindow::makeStub(const QString& id, const QString& icon, const QStr
 
 QToolBar* MainWindow::addRibbonTab(const QString& title) {
     auto* bar = new QToolBar(m_ribbon);
+    bar->setObjectName(QStringLiteral("ribbonBar"));
     bar->setMovable(false);
-    bar->setIconSize(QSize(28, 28));
-    bar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     m_ribbon->addTab(bar, title);
+    m_ribbonBars.push_back(bar);
+    styleRibbonBar(bar);
     return bar;
+}
+
+// The ribbon as the settings have it: small icons alone (their names in the tooltips), names
+// beside them, or larger icons with their names under them.
+void MainWindow::styleRibbonBar(QToolBar* bar) {
+    const int labels = std::clamp(m_settings.ribbonLabels, 0, 2);
+    bar->setIconSize(labels == 2 ? QSize(26, 26) : QSize(22, 22));
+    bar->setToolButtonStyle(labels == 0 ? Qt::ToolButtonIconOnly : labels == 1 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonTextUnderIcon);
+}
+
+void MainWindow::styleRibbon() {
+    if (m_ribbon == nullptr) return;
+    for (QToolBar* bar : m_ribbonBars) styleRibbonBar(bar);
+    const int labels = std::clamp(m_settings.ribbonLabels, 0, 2);
+    m_ribbon->setFixedHeight(labels == 2 ? 108 : 82);
 }
 
 QWidget* MainWindow::buildRibbon() {
     m_ribbon = new QTabWidget(this);
     m_ribbon->setDocumentMode(true);
-    m_ribbon->setFixedHeight(104);
+    m_ribbon->setFixedHeight(std::clamp(m_settings.ribbonLabels, 0, 2) == 2 ? 108 : 82);
 
     // Sketch tools, shared by the Features and Sketch tabs.
     m_sketchAction = makeAction("sketch", "pencil", tr("Sketch"),
@@ -391,11 +464,11 @@ QWidget* MainWindow::buildRibbon() {
     QToolBar* features = addRibbonTab(tr("Features"));
     features->addAction(m_sketchAction);
     features->addSeparator();
-    QAction* extrude = makeAction("extrude", "arrow-bar-up", tr("Extrude"),               // placeholder
+    QAction* extrude = makeAction("extrude", "extrude", tr("Extrude"),             
                                   tr("Add material by extruding the selected sketch"));
     connect(extrude, &QAction::triggered, this, [this] { sweep(false); });
     features->addAction(extrude);
-    QAction* cut = makeAction("cut", "cut", tr("Cut"),                            // placeholder
+    QAction* cut = makeAction("cut", "cut", tr("Cut"),                          
                               tr("Remove material by the selected sketch, for example a hole"));
     connect(cut, &QAction::triggered, this, [this] { sweep(true); });
     features->addAction(cut);
@@ -405,11 +478,11 @@ QWidget* MainWindow::buildRibbon() {
     connect(revolveAction, &QAction::triggered, this, &MainWindow::revolve);
     features->addAction(revolveAction);
     features->addSeparator();
-    QAction* fillet = makeAction("fillet", "circle-dashed", tr("Fillet"),               // placeholder
+    QAction* fillet = makeAction("fillet", "fillet", tr("Fillet"),             
                                  tr("Round the selected edges"));
     connect(fillet, &QAction::triggered, this, [this] { blend(false); });
     features->addAction(fillet);
-    QAction* chamfer = makeAction("chamfer", "square-rounded", tr("Chamfer"),              // placeholder
+    QAction* chamfer = makeAction("chamfer", "chamfer", tr("Chamfer"),            
                                   tr("Bevel the selected edges"));
     connect(chamfer, &QAction::triggered, this, [this] { blend(true); });
     features->addAction(chamfer);
@@ -443,7 +516,7 @@ QWidget* MainWindow::buildRibbon() {
                                        "the free edge of the rib, then enter its thickness"));
     connect(ribAction, &QAction::triggered, this, &MainWindow::addRib);
     features->addAction(ribAction);
-    QAction* shellAction = makeAction("shell", "box", tr("Shell"),                     // placeholder
+    QAction* shellAction = makeAction("shell", "shell", tr("Shell"),                   
                                       tr("Hollow the body: the selected face is opened and walls "
                                          "of the given thickness remain"));
     connect(shellAction, &QAction::triggered, this, &MainWindow::addShell);
@@ -554,18 +627,18 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Insert a part, an assembly or a STEP file into the assembly"),
                    [this] { insertComponents(); });
     assembly->addSeparator();
-    assemblyAction("move", "arrow-bar-up", tr("Move"), tr("Move the selected component by "
+    assemblyAction("move", "move", tr("Move"), tr("Move the selected component by "
                                                                 "a given distance"),
                    [this] { moveComponent(); });
     assemblyAction("rotate", "rotate-360", tr("Rotate"), tr("Turn the selected component about "
                                                             "its axis"),
                    [this] { rotateComponent(); });
     assembly->addSeparator();
-    assemblyAction("coincident", "relation-equal", tr("Coincident"),
+    assemblyAction("coincident", "mate-coincident", tr("Coincident"),
                    tr("Mate: two flat faces onto each other. Click a face of one component, then "
                       "of the other."),
                    [this] { startMate(ctrl3d::core::Mate::Type::Coincident); });
-    assemblyAction("distance", "dimensions", tr("Distance"),
+    assemblyAction("distance", "mate-distance", tr("Distance"),
                    tr("Mate: two flat faces parallel at a given distance"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Distance); });
     assemblyAction("concentric", "relation-concentric", tr("Concentric"),
@@ -583,7 +656,13 @@ QWidget* MainWindow::buildRibbon() {
     assemblyAction("angle", "angle", tr("Angle"),
                    tr("Mate: a given angle between the normals of two faces or between two axes"),
                    [this] { startMate(ctrl3d::core::Mate::Type::Angle); });
-    assembly->addSeparator();
+    QToolBar* assemblyBar = assembly;
+    // The plant: piping, air ducts, electrical, hydraulics - each its own tab, for assemblies.
+    const auto plantTab = [&](const QString& title) {
+        assembly = addRibbonTab(title);
+        m_assemblyOnlyTabs.push_back(m_ribbon->count() - 1);
+    };
+    plantTab(tr("Piping"));
     assemblyAction("pipe-route", "route", tr("Pipe Route"),
                    tr("Lay pipes along a route of points: pipes cut to length, elbows at the bends, tees for "
                       "branches, flanges or caps at the ends; with its parts list and cut list"),
@@ -592,23 +671,65 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Find and lay several lines at once from nozzle to nozzle: the biggest first, side by side over "
                       "the pipe racks, around everything else and never through each other"),
                    [this] { routeLines(); });
-    assemblyAction("pipe-flow", "droplet", tr("Pipe Flow"),
-                   tr("Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a "
-                      "flow needs"),
-                   [this] { pipeFlow(); });
     assemblyAction("pipe-rack", "rack", tr("Pipe Rack"),
                    tr("A pipe rack of steel frames (HEA, HEB, IPE) with one to three levels, longitudinal beams, bracing "
                       "and base plates; along a line or under the routes"),
                    [this] { pipeRack(); });
+    assemblyAction("pipe-flow", "droplet", tr("Pipe Flow"),
+                   tr("Velocity and pressure drop of water, air or steam in a pipe or along a pipe route; the size a "
+                      "flow needs"),
+                   [this] { pipeFlow(); });
+    assembly->addSeparator();
+    assemblyAction("pipe-pid", "pid", tr("P&&ID"),
+                   tr("The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, "
+                      "reducers, vents and drains in their order along each line, with a legend and the line list"),
+                   [this] { pipePid(); });
+    assemblyAction("layout-drawing", "layout", tr("Layout Drawing"),
+                   tr("The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a "
+                      "numbered grid, the routes labelled with their size and level, at a usual scale"),
+                   [this] { layoutDrawing(); });
+    plantTab(tr("HVAC"));
+    assemblyAction("duct-route", "duct", tr("Duct Route"),
+                   tr("Lay air ducts along a route of points: round (spiral) or rectangular ducts cut to length, bends, "
+                      "tees and transitions, with their parts list"),
+                   [this] { pipeRoute(QStringLiteral("duct")); });
+    assemblyAction("duct-flow", "wind", tr("Air Flow"),
+                   tr("Velocity and pressure drop of air in a duct or along a duct route; the size a flow needs"),
+                   [this] { pipeFlow(); });
+    assembly->addSeparator();
+    assemblyAction("duct-layout", "layout", tr("Layout Drawing"),
+                   tr("The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a "
+                      "numbered grid, the routes labelled with their size and level, at a usual scale"),
+                   [this] { layoutDrawing(); });
+    plantTab(tr("Electrical"));
+    assemblyAction("tray-route", "cable-tray", tr("Cable Tray Route"),
+                   tr("Lay cable trays along a route of points: straight trays cut to length, bends, tees and covers"),
+                   [this] { pipeRoute(QStringLiteral("tray")); });
     assemblyAction("cables", "cables", tr("Cables"),
                    tr("The cable schedule: each cable from a component to a component led over the cable trays by the "
                       "shortest way, its length, and how full each tray gets"),
                    [this] { cableSchedule(); });
+    assembly->addSeparator();
     assemblyAction("panel-layout", "panel", tr("Panel Layout"),
                    tr("An electrical panel: an enclosure with its mounting plate, DIN rails with wiring ducts between "
                       "them, the breakers, contactors, PLC and terminals along the rails; its parts list and its devices for plan32"),
                    [this] { panelLayout(); });
-    assemblyAction("motion", "motion", tr("Motion"),
+    plantTab(tr("Hydraulics"));
+    assemblyAction("hydraulic-route", "hydraulic-tube", tr("Hydraulic Tube Route"),
+                   tr("Lay hydraulic tubes (EN 10305-4) along a route of points: 24° cone fittings or tubes bent at the "
+                      "corners with their bending table"),
+                   [this] { pipeRoute(QStringLiteral("hyd-l")); });
+    assemblyAction("hydraulic-flow", "droplet", tr("Oil Flow"),
+                   tr("Velocity and pressure drop of hydraulic oil in a tube or along a route; the size a flow needs"),
+                   [this] { pipeFlow(); });
+    assembly->addSeparator();
+    assemblyAction("hydraulic-schematic", "hydraulics", tr("Hydraulic Schematic"),
+                   tr("The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief "
+                      "valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to"),
+                   [this] { hydraulicSchematic(); });
+    assembly = addRibbonTab(tr("Motion"));
+    m_motionTab = m_ribbon->count() - 1;
+    assemblyAction("motion", "motion", tr("Drive Train"),
                    tr("A drive train: motor, couplings, gearboxes, screw, rack, belt, winder and loads; its speeds, torques, forces "
                       "and losses, each element checked against its rating; its kinematic schematic"),
                    [this] { motionModel(); });
@@ -616,21 +737,7 @@ QWidget* MainWindow::buildRibbon() {
                    tr("A linear axis at once: profile rails with their carriages, a table, a ball screw in its fixed and "
                       "floating supports, its nut on a bracket; the guide's and the screw's life, speed and buckling checked"),
                    [this] { linearAxis(); });
-    assemblyAction("layout-drawing", "layout", tr("Layout Drawing"),
-                   tr("The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a "
-                      "numbered grid, the routes labelled with their size and level, at a usual scale"),
-                   [this] { layoutDrawing(); });
-    assemblyAction("hydraulic-schematic", "hydraulics", tr("Hydraulic Schematic"),
-                   tr("The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief "
-                      "valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to"),
-                   [this] { hydraulicSchematic(); });
-    assemblyAction("pipe-pid", "pid", tr("P&&ID"),
-                   tr("The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, "
-                      "reducers, vents and drains in their order along each line, with a legend and the line list"),
-                   [this] { pipePid(); });
-    QToolBar* assemblyBar = assembly;
-    assembly = addRibbonTab(tr("Motion"));
-    m_motionTab = m_ribbon->count() - 1;
+    assembly->addSeparator();
     assemblyAction("joint-revolute", "joint-revolute", tr("Revolute Joint"),
                    tr("Motion: a component turns about an axis of another. Click a round face "
                       "(its axis) or a flat face (the line through its centre) of the component "
@@ -685,7 +792,7 @@ QWidget* MainWindow::buildRibbon() {
     assemblyAction("hide-show", "eye", tr("Hide / Show"), tr("Hide the selected "
                                                                        "components or show them again"),
                    [this] { toggleComponentFlag(true); });
-    assemblyAction("fixed-free", "focus-centered", tr("Fixed / Free"),
+    assemblyAction("fixed-free", "anchor", tr("Fixed / Free"),
                    tr("A fixed component cannot be moved"), [this] { toggleComponentFlag(false); });
     assembly->addSeparator();
     assemblyAction("open-component", "folder-open", tr("Open Component"),
@@ -871,10 +978,15 @@ QWidget* MainWindow::buildLeftPanel() {
     panelLayout->addWidget(title);
     // The rows sit in a scroll area, and a long label goes above its field: a feature with many
     // or long parameters must not push the panel wider and the model aside.
-    auto* form = new QWidget(panel);
+    auto* form = new PropertyGrid(panel);
+    form->setObjectName(QStringLiteral("propertyGrid"));
     m_properties = new QFormLayout(form);
-    m_properties->setContentsMargins(0, 4, 0, 0);
-    m_properties->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    m_properties->setContentsMargins(4, 4, 4, 4);
+    m_properties->setHorizontalSpacing(10);
+    m_properties->setVerticalSpacing(5);
+    m_properties->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_properties->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    m_properties->setRowWrapPolicy(QFormLayout::DontWrapRows);
     auto* rows = new QScrollArea(panel);
     rows->setFrameShape(QFrame::NoFrame);
     rows->setWidgetResizable(true);
@@ -2381,6 +2493,7 @@ void MainWindow::buildMenus() {
 
 void MainWindow::applySettings() {
     Theme::apply(*qApp, m_settings.scheme);
+    styleRibbon();
     // The DWG converter chosen, for the export to find.
     if (!m_settings.dwgConverter.isEmpty()) {
         qputenv("CTRL3D_DWG_CONVERTER", m_settings.dwgConverter.toUtf8());
@@ -3520,6 +3633,10 @@ void MainWindow::updateActions() {
             m_ribbon->setCurrentIndex(m_featuresTab);
         }
         m_ribbon->setTabEnabled(m_motionTab, assembly);
+        for (const int tab : m_assemblyOnlyTabs) {
+            if (!assembly && m_ribbon->currentIndex() == tab) m_ribbon->setCurrentIndex(m_featuresTab);
+            m_ribbon->setTabEnabled(tab, assembly);
+        }
     }
 }
 

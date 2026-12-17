@@ -5402,6 +5402,17 @@ struct Server::Impl {
             const std::string kind = args["arrows"].get<std::string>();
             sheet.arrowKind = kind == "filled" ? 1 : kind == "open" ? 2 : kind == "stroke" ? 3 : kind == "dot" ? 4 : 0;
         }
+        for (const auto& [key, field] : std::vector<std::pair<const char*, double core::Sheet::*>>{
+                 {"frame_width", &core::Sheet::frameWidth}, {"caption_height", &core::Sheet::captionHeight},
+                 {"title_height", &core::Sheet::titleHeight}, {"arrow_length", &core::Sheet::arrowLength},
+                 {"extension_gap", &core::Sheet::extensionGap}, {"extension_over", &core::Sheet::extensionOver},
+                 {"text_gap", &core::Sheet::textGap}}) {
+            if (args.contains(key)) sheet.*field = std::max(0.0, args[key].get<double>());
+        }
+        if (args.contains("text_placement")) {
+            const std::string where = args["text_placement"].get<std::string>();
+            sheet.textPlacement = where == "along" ? 1 : where == "level" ? 2 : 0;
+        }
         if (args.contains("parts_list_view")) {
             sheet.listView = args["parts_list_view"].get<int>();
         }
@@ -5568,6 +5579,14 @@ struct Server::Impl {
             {"text_height", {{"type", "number"}, {"description", "mm of the lettering; 0: the standard's"}}},
             {"decimal_sign", {{"type", "string"}, {"enum", {"standard", "comma", "point"}}}},
             {"arrows", {{"type", "string"}, {"enum", {"standard", "filled", "open", "stroke", "dot"}}}},
+            {"frame_width", {{"type", "number"}, {"description", "mm of the frame's line; 0: the standard's"}}},
+            {"caption_height", {{"type", "number"}, {"description", "mm of the views' captions; 0: the standard's"}}},
+            {"title_height", {{"type", "number"}, {"description", "mm of the drawing's title; 0: the standard's"}}},
+            {"arrow_length", {{"type", "number"}, {"description", "mm of an arrowhead; 0: the standard's"}}},
+            {"extension_gap", {{"type", "number"}, {"description", "mm between the part and an extension line; 0: the standard's"}}},
+            {"extension_over", {{"type", "number"}, {"description", "mm an extension line runs past the dimension line; 0: the standard's"}}},
+            {"text_gap", {{"type", "number"}, {"description", "mm between a dimension's text and its line; 0: the standard's"}}},
+            {"text_placement", {{"type", "string"}, {"enum", {"standard", "along", "level"}}, {"description", "a dimension's text over its line and turned with it (ISO), or level in a break (ASME)"}}},
             {"parts_list_view", {{"type", "integer"}, {"description", "whose model it lists; the first view's by default"}}},
             {"width", {{"type", "number"}}},
             {"height", {{"type", "number"}}},

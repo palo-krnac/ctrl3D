@@ -4543,3 +4543,35 @@ TEST_CASE("motion solves a drive train, keeps it in the assembly, draws its sche
     CHECK(std::filesystem::exists(folder / "drive.ctrl3ddrw"));
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("a sheet's own lines, lettering and dimension settings over its standard, kept in its file") {
+    ctrl3d::core::Sheet sheet;
+    sheet.standard = ctrl3d::core::DrawingStandard::ISO;
+    const auto standard = sheet.style();
+    sheet.frameWidth = 1.0;
+    sheet.captionHeight = 5.0;
+    sheet.arrowLength = 4.5;
+    sheet.extensionGap = 2.0;
+    sheet.textPlacement = 2;
+    const auto own = sheet.style();
+    CHECK(own.frame == Catch::Approx(1.0));
+    CHECK(own.captionHeight == Catch::Approx(5.0));
+    CHECK(own.arrowLength == Catch::Approx(4.5));
+    CHECK(own.arrowHalfWidth == Catch::Approx(standard.arrowHalfWidth * 4.5 / standard.arrowLength));
+    CHECK(own.extensionGap == Catch::Approx(2.0));
+    CHECK_FALSE(own.textAlongLine);
+    ctrl3d::core::Drawing drawing;
+    drawing.sheets = {sheet};
+    ctrl3d::core::Document document(ctrl3d::core::DocumentType::Drawing, "Styled");
+    document.setDrawing(drawing);
+    const auto path = (std::filesystem::temp_directory_path() / "ctrl3d_styled.ctrl3ddrw").string();
+    std::string error;
+    REQUIRE(ctrl3d::io::save(document, path, error));
+    ctrl3d::core::Document loaded(ctrl3d::core::DocumentType::Drawing, "");
+    REQUIRE(ctrl3d::io::load(path, loaded, error));
+    const auto& back = loaded.drawing().sheets.front();
+    CHECK(back.frameWidth == Catch::Approx(1.0));
+    CHECK(back.arrowLength == Catch::Approx(4.5));
+    CHECK(back.textPlacement == 2);
+    std::filesystem::remove(path);
+}

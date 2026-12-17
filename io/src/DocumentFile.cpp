@@ -367,9 +367,23 @@ json drawingJson(const core::Drawing& drawing) {
             item["tables"] = std::move(tables);
         }
         if (sheet.lineThick > 0.0 || sheet.lineThin > 0.0 || sheet.textHeight > 0.0 || sheet.decimalSign != 0 ||
-            sheet.arrowKind != 0) {
+            sheet.arrowKind != 0 || sheet.frameWidth > 0.0 || sheet.captionHeight > 0.0 || sheet.titleHeight > 0.0 ||
+            sheet.arrowLength > 0.0 || sheet.extensionGap > 0.0 || sheet.extensionOver > 0.0 || sheet.textGap > 0.0 ||
+            sheet.textPlacement != 0) {
             item["style"] = {{"lineThick", sheet.lineThick}, {"lineThin", sheet.lineThin}, {"textHeight", sheet.textHeight},
                              {"decimalSign", sheet.decimalSign}, {"arrows", sheet.arrowKind}};
+            json& style = item["style"];
+            const auto put = [&](const char* key, double v) {
+                if (v > 0.0) style[key] = v;
+            };
+            put("frame", sheet.frameWidth);
+            put("captionHeight", sheet.captionHeight);
+            put("titleHeight", sheet.titleHeight);
+            put("arrowLength", sheet.arrowLength);
+            put("extensionGap", sheet.extensionGap);
+            put("extensionOver", sheet.extensionOver);
+            put("textGap", sheet.textGap);
+            if (sheet.textPlacement != 0) style["textPlacement"] = sheet.textPlacement;
         }
         if (sheet.format == core::SheetFormat::Custom) {
             item["size"] = json::array({sheet.customWidth, sheet.customHeight});
@@ -541,6 +555,14 @@ core::Drawing drawingFrom(const json& root) {
             sheet.textHeight = std::max(0.0, style.value("textHeight", 0.0));
             sheet.decimalSign = std::clamp(style.value("decimalSign", 0), 0, 2);
             sheet.arrowKind = std::clamp(style.value("arrows", 0), 0, 4);
+            sheet.frameWidth = std::max(0.0, style.value("frame", 0.0));
+            sheet.captionHeight = std::max(0.0, style.value("captionHeight", 0.0));
+            sheet.titleHeight = std::max(0.0, style.value("titleHeight", 0.0));
+            sheet.arrowLength = std::max(0.0, style.value("arrowLength", 0.0));
+            sheet.extensionGap = std::max(0.0, style.value("extensionGap", 0.0));
+            sheet.extensionOver = std::max(0.0, style.value("extensionOver", 0.0));
+            sheet.textGap = std::max(0.0, style.value("textGap", 0.0));
+            sheet.textPlacement = std::clamp(style.value("textPlacement", 0), 0, 2);
         }
         for (const json& entry : item.value("revisions", json::array())) {
             if (entry.is_object()) {

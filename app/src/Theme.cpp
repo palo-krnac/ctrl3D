@@ -68,6 +68,7 @@ QColor Theme::border()     { return QColor(g_scheme->border); }
 QColor Theme::disabled()   { return QColor(g_scheme->disabled); }
 QColor Theme::accent()     { return QColor(g_scheme->accent); }
 QColor Theme::accentText() { return QColor(g_scheme->accentText); }
+QColor Theme::active()     { return QColor(0xF2, 0x8C, 0x28); }  // what is on: orange in every scheme
 
 void Theme::apply(QApplication& app, const QString& schemeId) {
     g_scheme = &kSchemes[0];
@@ -114,8 +115,14 @@ void Theme::apply(QApplication& app, const QString& schemeId) {
         QToolBar { background: %2; border: 0; spacing: 2px; padding: 2px; }
         QToolButton { color: %3; border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; }
         QToolButton:hover { border-color: %4; background: %8; }
-        QToolButton:pressed, QToolButton:checked { background: %6; color: %7; border-color: %6; }
+        QToolButton:pressed { background: %6; color: %7; border-color: %6; }
+        QToolButton:checked { background: %8; color: #F28C28; border: 1px solid #F28C28; }
         QToolButton:disabled { color: %5; }
+        QToolBar#ribbonBar { padding: 3px 6px 3px 12px; spacing: 1px; }
+        QToolBar#ribbonBar QToolButton { padding: 3px 5px; }
+        QWidget#propertyGrid { font-size: 8.5pt; }
+        QWidget#propertyGrid QLineEdit, QWidget#propertyGrid QAbstractSpinBox, QWidget#propertyGrid QComboBox {
+            min-height: 18px; padding: 1px 4px; }
         QTreeWidget, QListWidget, QTableWidget { background: %1; color: %3; border: 0; outline: 0; }
         QTreeWidget::item, QListWidget::item { padding: 2px 0; }
         QTreeWidget::item:selected, QListWidget::item:selected, QTableWidget::item:selected {
