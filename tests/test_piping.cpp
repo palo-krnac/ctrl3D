@@ -2857,3 +2857,81 @@ TEST_CASE("the layout drawing: a plan and an elevation on a grid, at a usual sca
     for (const auto& t : elevation.annotations.front().underlay->texts) side.push_back(t.text);
     CHECK(std::find(side.begin(), side.end(), "±0.000") != side.end());
 }
+
+TEST_CASE("linear motion: profile rails, carriages, ball screws, their checks and a whole axis") {
+    std::string error;
+    for (const char* kind : {"linear_rail", "linear_carriage", "linear_screw", "linear_nut", "linear_support", "linear_plate"}) {
+        CHECK(findPipingKind(kind) != nullptr);
+    }
+    // A rail's holes at their pitch, the rest of its length shared out at its ends.
+    CHECK(pipingDesignation(PipingKind::LinearRail, {{"size", "20"}, {"length", "1000"}}) == "Profile rail 20, L = 1000 (holes 60, E = 20)");
+    CHECK(pipingDesignation(PipingKind::BallScrew, {{"diameter", "16"}, {"lead", "5"}, {"length", "700"}}) ==
+          "Ball screw 16 x 5 (1605), L = 700, ends for fixed and floating supports");
+    CHECK(pipingDesignation(PipingKind::ScrewSupport, {{"type", "floating"}, {"size", "12"}}) ==
+          "Screw support, floating (BF12), deep groove bearing");
+    for (const auto& [kind, choice] : std::vector<std::pair<PipingKind, PipingChoice>>{
+             {PipingKind::LinearRail, {{"size", "25"}, {"length", "300"}}},
+             {PipingKind::LinearCarriage, {{"size", "30"}, {"type", "narrow"}, {"length", "long"}}},
+             {PipingKind::LinearCarriage, {{"size", "15"}}},
+             {PipingKind::BallScrew, {{"diameter", "20"}, {"lead", "10"}, {"length", "500"}}},
+             {PipingKind::BallNut, {{"diameter", "32"}, {"lead", "10"}}},
+             {PipingKind::ScrewSupport, {{"type", "fixed"}, {"size", "20"}}},
+             {PipingKind::LinearPlate, {{"bore", "30"}, {"boreHeight", "20"}, {"length", "20"}, {"width", "60"}, {"thickness", "50"}}}}) {
+        INFO(pipingDesignation(kind, choice));
+        const auto part = pipingPart(kind, choice, &error);
+        REQUIRE(part.has_value());
+        CHECK(part->properties().count("Linear") == 1);
+    }
+    // Four carriages under a load in the middle share it evenly; off the middle the near ones take more.
+    LinearGuideInput guide;
+    guide.size = 20;
+    guide.load = 4000.0;
+    guide.railSpacing = 200.0;
+    guide.carriageSpacing = 150.0;
+    auto even = linearGuideCheck(guide);
+    REQUIRE(even.loads.size() == 4);
+    for (const double l : even.loads) CHECK(l == Catch::Approx(1000.0));
+    // L = (C / (fw P))^3 x 50 km: 17.75 kN, 1.2 x 1 kN.
+    CHECK(even.life == Catch::Approx(std::pow(17750.0 / 1200.0, 3.0) * 50.0).epsilon(1e-6));
+    CHECK(even.staticSafety == Catch::Approx(27.76));
+    guide.atAcross = 50.0;
+    const auto off = linearGuideCheck(guide);
+    CHECK(off.maxLoad == Catch::Approx(1000.0 + 4000.0 * 50.0 * 100.0 / (4 * 100.0 * 100.0)));
+    // A ball screw: 0.25 m/s on a 5 mm lead is 3000 min^-1; its torque Fa P / (2 pi eta).
+    BallScrewInput screw;
+    screw.diameter = 16.0;
+    screw.lead = 5.0;
+    screw.axialLoad = 1000.0;
+    screw.speed = 0.25;
+    screw.span = 600.0;
+    const auto s = ballScrewCheck(screw);
+    CHECK(s.rpm == Catch::Approx(3000.0));
+    CHECK(s.torque == Catch::Approx(1000.0 * 0.005 / (2.0 * 3.14159265358979 * 0.9)).epsilon(1e-6));
+    CHECK(s.life == Catch::Approx(std::pow(9300.0 / 1200.0, 3.0) * 1.0e6).epsilon(1e-6));
+    CHECK(s.criticalSpeed > s.allowedSpeed);
+    // A long span spins too fast.
+    screw.span = 2000.0;
+    CHECK_FALSE(ballScrewCheck(screw).warnings.empty());
+    // A whole axis: rails, carriages, table, screw in its supports, nut on its bracket; kept as text.
+    LinearAxisSpec axis;
+    axis.name = "X";
+    axis.size = 20;
+    axis.stroke = 500.0;
+    axis.load = 800.0;
+    const auto plan = planLinearAxis(axis);
+    REQUIRE(plan.plan.problems.empty());
+    std::map<PipingKind, int> kinds;
+    for (const auto& p : plan.plan.pieces) ++kinds[p.kind];
+    CHECK(kinds[PipingKind::LinearRail] == 2);
+    CHECK(kinds[PipingKind::LinearCarriage] == 4);
+    CHECK(kinds[PipingKind::BallScrew] == 1);
+    CHECK(kinds[PipingKind::BallNut] == 1);
+    CHECK(kinds[PipingKind::ScrewSupport] == 2);
+    CHECK(plan.moving.size() == 4 + 1 + 1 + 1);  // carriages, table, nut, bracket
+    CHECK(plan.railLength >= axis.stroke);
+    CHECK(plan.screwLength > axis.stroke);
+    CHECK(plan.guide.loads.size() == 4);
+    const auto again = linearAxisFromText(linearAxisText(axis));
+    REQUIRE(again.has_value());
+    CHECK(linearAxisText(*again) == linearAxisText(axis));
+}
