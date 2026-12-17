@@ -20,7 +20,9 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [ ] Model zostavený automaticky z geometrie zostavy (súosové hriadele) - s krokom 5
 
 ## 3. Snímače (R5)
-- [ ] Diely a detekčné zóny, dorazy a referenčný bod na osi
+- [x] Diely a detekčné zóny, dorazy a referenčný bod na osi
+- [x] Spínanie z geometrie zostavy (lúč z čela snímača, materiál cieľa), signály PLC
+- [ ] Stavy snímačov počas animácie - s krokom 5
 
 ## 4. Dimenzovanie a simulácia v čase (R4.2-R4.4)
 - [ ] Pohybové profily, J/i², špičkový a RMS moment, kontroly

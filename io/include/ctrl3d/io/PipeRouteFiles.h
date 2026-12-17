@@ -11,6 +11,7 @@
 #include "ctrl3d/core/Cables.h"
 #include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/Piping.h"
+#include "ctrl3d/core/Sensor.h"
 
 namespace ctrl3d::io {
 
@@ -87,6 +88,15 @@ void withoutLinearAxis(const core::Document& assembly, const std::string& name, 
 // part's "Motion" property: a Toolbox motor, coupling or gearbox), its tag still to give.
 std::vector<core::motion::Model> motionModelsOf(const core::Document& assembly);
 std::optional<core::motion::Element> motionElementOf(const core::Document& assembly, const std::string& component);
+
+// The sensors placed in an assembly (parts with a "Sensor" property): each with its tag (-B1, -B2...
+// in the components' order), where its face is and which way it looks (its part's origin and +X;
+// a position switch: its head, 'reach' behind its actuator's tip), and the axis setups kept in it.
+using core::sensor::PlacedSensor;
+std::vector<PlacedSensor> sensorsOf(const core::Document& assembly);
+std::vector<core::sensor::AxisSetup> sensorSetupsOf(const core::Document& assembly);
+// The material of a component's part ("steel"...), empty for none or one that cannot be read.
+std::string materialOf(const core::Document& assembly, core::ComponentId component);
 
 // The hydraulic power units placed in an assembly (parts with a "Power unit" property): each
 // unit's choice and, a station each, its consumer - named for the component where the route out of

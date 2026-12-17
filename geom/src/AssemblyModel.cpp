@@ -764,4 +764,74 @@ AssemblyResult AssemblyBuilder::build(const core::Document& assembly, const Mesh
     return result;
 }
 
+Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& origin, const std::array<double, 3>& direction, double radius,
+                  double range, core::ComponentId self) {
+    Sensed out;
+    const double len = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+    if (len < 1e-12 || range <= 0.0) return out;
+    const std::array<double, 3> d{direction[0] / len, direction[1] / len, direction[2] / len};
+    // Two directions square to it, for the lines round its axis.
+    std::array<double, 3> u = std::fabs(d[0]) < 0.9 ? std::array<double, 3>{1, 0, 0} : std::array<double, 3>{0, 1, 0};
+    const double dot = u[0] * d[0] + u[1] * d[1] + u[2] * d[2];
+    u = {u[0] - dot * d[0], u[1] - dot * d[1], u[2] - dot * d[2]};
+    const double ul = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+    u = {u[0] / ul, u[1] / ul, u[2] / ul};
+    const std::array<double, 3> v{d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]};
+    std::vector<std::array<double, 3>> starts{origin};
+    for (int k = 0; k < 6 && radius > 0.0; ++k) {
+        const double a = k * 3.14159265358979323846 / 3.0, r = 0.7 * radius;
+        starts.push_back({origin[0] + r * (std::cos(a) * u[0] + std::sin(a) * v[0]), origin[1] + r * (std::cos(a) * u[1] + std::sin(a) * v[1]),
+                          origin[2] + r * (std::cos(a) * u[2] + std::sin(a) * v[2])});
+    }
+    // The box the beam sweeps, to pass over components far from it.
+    std::array<double, 3> lo{}, hi{};
+    for (int i = 0; i < 3; ++i) {
+        lo[i] = std::min(origin[i], origin[i] + range * d[i]) - radius;
+        hi[i] = std::max(origin[i], origin[i] + range * d[i]) + radius;
+    }
+    const auto& p = built.mesh.positions;
+    const auto& idx = built.mesh.indices;
+    double best = range;
+    for (const AssemblyPart& part : built.parts) {
+        if (part.component == self || part.triangles == 0) continue;
+        std::array<double, 3> plo{1e300, 1e300, 1e300}, phi{-1e300, -1e300, -1e300};
+        for (std::size_t k = part.firstVertex; k < part.firstVertex + part.vertices; ++k) {
+            for (int i = 0; i < 3; ++i) {
+                plo[i] = std::min(plo[i], static_cast<double>(p[3 * k + i]));
+                phi[i] = std::max(phi[i], static_cast<double>(p[3 * k + i]));
+            }
+        }
+        if (plo[0] > hi[0] || plo[1] > hi[1] || plo[2] > hi[2] || phi[0] < lo[0] || phi[1] < lo[1] || phi[2] < lo[2]) continue;
+        for (std::size_t t = part.firstTriangle; t < part.firstTriangle + part.triangles; ++t) {
+            std::array<std::array<double, 3>, 3> tri;
+            for (int c = 0; c < 3; ++c) {
+                const std::uint32_t vi = idx[3 * t + c];
+                tri[c] = {p[3 * vi], p[3 * vi + 1], p[3 * vi + 2]};
+            }
+            const std::array<double, 3> e1{tri[1][0] - tri[0][0], tri[1][1] - tri[0][1], tri[1][2] - tri[0][2]};
+            const std::array<double, 3> e2{tri[2][0] - tri[0][0], tri[2][1] - tri[0][1], tri[2][2] - tri[0][2]};
+            const std::array<double, 3> h{d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
+            const double a = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+            if (std::fabs(a) < 1e-12) continue;
+            const double f = 1.0 / a;
+            for (const auto& s0 : starts) {
+                // Moller-Trumbore.
+                const std::array<double, 3> s{s0[0] - tri[0][0], s0[1] - tri[0][1], s0[2] - tri[0][2]};
+                const double uu = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
+                if (uu < 0.0 || uu > 1.0) continue;
+                const std::array<double, 3> q{s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]};
+                const double vv = f * (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]);
+                if (vv < 0.0 || uu + vv > 1.0) continue;
+                const double at = f * (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]);
+                if (at >= -1e-6 && at < best) {
+                    best = at;
+                    out.distance = std::max(0.0, at);
+                    out.target = part.component;
+                }
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace ctrl3d::geom

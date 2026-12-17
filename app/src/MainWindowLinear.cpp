@@ -111,6 +111,18 @@ void MainWindow::linearAxis() {
     cycles->setSuffix(tr(" /min"));
     cycles->setValue(start.cyclesPerMinute);
     form->addRow(tr("Cycles (there and back):"), cycles);
+    auto* sensors = new QCheckBox(tr("Limit switches and home sensor"), &dialog);
+    sensors->setToolTip(tr("Inductive M12 sensors on brackets beside the table and a steel flag under its edge: the minus limit "
+                           "switch, the home sensor, the plus limit switch"));
+    sensors->setChecked(start.sensors);
+    form->addRow(QString(), sensors);
+    auto* decel = new QDoubleSpinBox(&dialog);
+    decel->setRange(0.1, 100);
+    decel->setDecimals(1);
+    decel->setSuffix(QStringLiteral(" m/s²"));
+    decel->setValue(start.decel);
+    decel->setToolTip(tr("How hard the axis brakes at a limit switch"));
+    form->addRow(tr("Stop at a limit switch:"), decel);
     auto* result = new QLabel(&dialog);
     result->setWordWrap(true);
     result->setTextFormat(Qt::RichText);
@@ -134,6 +146,8 @@ void MainWindow::linearAxis() {
         s.atAcross = across->value();
         s.speed = speed->value();
         s.cyclesPerMinute = cycles->value();
+        s.sensors = sensors->isChecked();
+        s.decel = decel->value();
         return s;
     };
     // The checks shown as they change.
@@ -162,14 +176,26 @@ void MainWindow::linearAxis() {
                                               .arg(qRound(plan.screw.bucklingLoad));
         for (const auto& w : plan.guide.warnings) text += QStringLiteral("<br><b>") + QString::fromStdString(w).toHtmlEscaped() + QStringLiteral("</b>");
         for (const auto& w : plan.screw.warnings) text += QStringLiteral("<br><b>") + QString::fromStdString(w).toHtmlEscaped() + QStringLiteral("</b>");
+        if (!plan.sensorSetup.sensors.empty()) {
+            double lo = 0.0, hi = 0.0;
+            for (const auto& c : plan.sensorCheck.sensors) {
+                if (c.role == "limit-") lo = c.margin;
+                if (c.role == "limit+") hi = c.margin;
+            }
+            text += QStringLiteral("<br>") + tr("Sensors: the axis stops %1 mm before its start's end and %2 mm before the other.")
+                                                  .arg(lo, 0, 'f', 1)
+                                                  .arg(hi, 0, 'f', 1);
+            for (const auto& w : plan.sensorCheck.warnings) text += QStringLiteral("<br><b>") + QString::fromStdString(w).toHtmlEscaped() + QStringLiteral("</b>");
+        }
         result->setText(text);
     };
     for (QComboBox* box : {size, carriage, screw, lead}) connect(box, &QComboBox::currentIndexChanged, &dialog, check);
     for (QSpinBox* box : {rails, cars}) connect(box, &QSpinBox::valueChanged, &dialog, check);
-    for (QDoubleSpinBox* box : {stroke, railSpacing, carSpacing, load, along, across, speed, cycles}) {
+    for (QDoubleSpinBox* box : {stroke, railSpacing, carSpacing, load, along, across, speed, cycles, decel}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, check);
     }
     connect(longer, &QCheckBox::toggled, &dialog, check);
+    connect(sensors, &QCheckBox::toggled, &dialog, check);
     check();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     buttons->addButton(tr("Lay Out"), QDialogButtonBox::AcceptRole)->setDefault(true);
