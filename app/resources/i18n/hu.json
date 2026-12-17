@@ -2420,5 +2420,16 @@
  "Checked by:": "Ellenőrizte:",
  "Approved by:": "Jóváhagyta:",
  "Date:": "Dátum:",
- "Title Block": "Szövegmező"
+ "Title Block": "Szövegmező",
+ "Hydraulic power unit": "Hidraulikus tápegység",
+ "Pump displacement": "Szivattyú munkatérfogata",
+ "Relief valve setting": "Nyomáshatároló beállítása",
+ "Valve size": "Szelepméret",
+ "Stations": "Szekciók",
+ "Spool": "Tolattyú",
+ "Hydraulic Schematic": "Hidraulikus kapcsolási rajz",
+ "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Az összeállítás minden tápegységének hidraulikus kapcsolási rajza (ISO 1219): tartály, motor és szivattyú, nyomáshatároló, szűrők, az útszelepek a mágnesekkel és a fogyasztók, ahová a csővezetékek vezetnek",
+ "The hydraulic schematic is drawn of an assembly.": "A hidraulikus kapcsolási rajz összeállításból készül.",
+ "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "Az összeállításban nincs hidraulikus tápegység. Szúrjon be egyet az Eszköztárból (Csővezeték, Hidraulikus tápegység), és vezessen csővezetéket (24°-os kúp rendszer) az A és B csatlakozóitól a fogyasztókhoz.",
+ "%1 - hydraulics": "%1 - hidraulika"
 }

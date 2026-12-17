@@ -1568,6 +1568,48 @@ void MainWindow::layoutDrawing() {
     openFile(target);
 }
 
+// The hydraulic circuit diagram of each power unit placed in the assembly, its consumers named for
+// where the tube routes out of its ports end.
+void MainWindow::hydraulicSchematic() {
+    if (m_document.type() != ctrl3d::core::DocumentType::Assembly) {
+        QMessageBox::information(this, tr("Hydraulic Schematic"), tr("The hydraulic schematic is drawn of an assembly."));
+        return;
+    }
+    const auto units = ctrl3d::io::hydraulicUnitsOf(m_document);
+    if (units.empty()) {
+        QMessageBox::information(this, tr("Hydraulic Schematic"),
+                                 tr("The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) "
+                                    "and lay tube routes (system 24° cone) from its A and B ports to the consumers."));
+        return;
+    }
+    const QString base = m_filePath.isEmpty() ? QString::fromStdString(m_document.name()) : QFileInfo(m_filePath).completeBaseName();
+    const QString target = QFileDialog::getSaveFileName(this, tr("Hydraulic Schematic"),
+                                                        (m_filePath.isEmpty() ? QDir::homePath() : QFileInfo(m_filePath).dir().path()) + QLatin1Char('/') + base +
+                                                            QStringLiteral(" hydraulics.ctrl3ddrw"),
+                                                        tr("Drawings (*.ctrl3ddrw)"));
+    if (target.isEmpty()) return;
+    ctrl3d::core::Drawing all;
+    all.sheets.clear();
+    const std::string title = tr("%1 - hydraulics").arg(base).toStdString();
+    for (std::size_t u = 0; u < units.size(); ++u) {
+        const auto one = ctrl3d::core::piping::hydraulicSchematic(units[u].unit, units[u].consumers,
+                                                                  units.size() > 1 ? title + " - " + units[u].component : title);
+        for (auto sheet : one.drawing().sheets) {
+            sheet.titleBlock.fields["number"] = "HYD-" + std::to_string(u + 1);
+            for (auto& a : sheet.annotations) a.id = all.nextAnnotationId++;
+            all.sheets.push_back(sheet);
+        }
+    }
+    ctrl3d::core::Document drawing(ctrl3d::core::DocumentType::Drawing, title);
+    drawing.setDrawing(std::move(all));
+    std::string error;
+    if (!ctrl3d::io::save(drawing, target.toStdString(), error)) {
+        QMessageBox::warning(this, tr("Hydraulic Schematic"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+        return;
+    }
+    openFile(target);
+}
+
 // Several lines found and laid at once, nozzle to nozzle: each in its class (the one of a route
 // already laid, or the default), the biggest first, each then in the way of the ones after it.
 void MainWindow::routeLines() {

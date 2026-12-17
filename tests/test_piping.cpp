@@ -1,3 +1,4 @@
+#include <set>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -2737,6 +2738,23 @@ TEST_CASE("hydraulics: EN 10305-4 tube with 24 degree cone fittings, hoses, oil 
     }
     CHECK(elbows == 1);
     CHECK(tubes == 2);
+    // Or bent: one tube round its bends (any angle), cut to its developed length, with the bender's table.
+    PipeRoute bentRoute = route;
+    bentRoute.spec["bends"] = "bent3d";
+    bentRoute.runs[0].points = {{0, 0, 0}, {800, 0, 0}, {800, 0, 500}, {1100, 300, 500}};
+    const RoutePlan bentPlan = planRoute(bentRoute);
+    INFO((bentPlan.problems.empty() ? std::string() : bentPlan.problems.front()));
+    REQUIRE(bentPlan.problems.empty());
+    int bentTubes = 0;
+    for (const auto& p : bentPlan.pieces) {
+        bentTubes += p.kind == PipingKind::BentPipe;
+        CHECK(p.kind != PipingKind::ConeFitting);
+    }
+    CHECK(bentTubes == 1);
+    const auto bends = routeBends(bentPlan);
+    REQUIRE(bends.size() == 1);
+    CHECK(bends[0].table.steps.size() == 3);  // two bends and the last straight
+    CHECK(bends[0].table.developed < 800.0 + 500.0 + std::sqrt(2.0) * 300.0);
     // Only the sizes the series makes are offered: 16 is S, not L.
     for (const auto& f : routeFields({{"system", "hyd-l"}})) {
         if (f.id != "size") continue;
@@ -2757,6 +2775,35 @@ TEST_CASE("hydraulics: EN 10305-4 tube with 24 degree cone fittings, hoses, oil 
     CHECK(r.velocityLimit == Catch::Approx(1.2));
     CHECK(r.velocity > 4.0);
     CHECK_FALSE(r.notes.empty());
+}
+
+TEST_CASE("a hydraulic power unit and its ISO 1219 circuit diagram") {
+    std::string error;
+    const PipingChoice unit = {{"tank", "100"}, {"motor", "4"}, {"pump", "11"}, {"pressure", "160"}, {"stations", "3"}, {"centre", "tandem"}};
+    CHECK(pipingDesignation(PipingKind::PowerUnit, unit) == "Hydraulic power unit 100 l, 4 kW, 11 cm3, 160 bar, 3 x NG6");
+    const auto part = pipingPart(PipingKind::PowerUnit, unit, &error);
+    REQUIRE(part.has_value());
+    CHECK(part->properties().at("Flow") == "15.2 l/min at 1450 rpm");
+    CHECK(part->properties().count("Power unit") == 1);
+    const auto ports = pipingPorts(PipingKind::PowerUnit, unit);
+    REQUIRE(ports.size() == 8);  // P, T, A1, B1 ... A3, B3
+    CHECK(ports[0].name == "P");
+    CHECK(ports[7].name == "B3");
+    CHECK(ports[2].size == "12");
+    const Document drawing = hydraulicSchematic(unit, {{"Lift", "cylinder", "H1A", "H1B"}, {"Winch", "motor"}}, "Press");
+    REQUIRE(drawing.drawing().sheets.size() == 1);
+    const Sheet& sheet = drawing.drawing().sheets.front();
+    CHECK(sheet.titleBlock.fields.at("number") == "HYD-1");
+    std::set<std::string> texts;
+    for (const auto& a : sheet.annotations) {
+        if (a.underlay) {
+            for (const auto& t : a.underlay->texts) texts.insert(t.text);
+        }
+    }
+    for (const std::string& want : {"Y1a", "Y3b", "-V3", "Lift", "Winch", "Consumer 3", "H1A", "-M1", "-P1", "-Z1"}) {
+        INFO(want);
+        CHECK(texts.count(want) == 1);
+    }
 }
 
 TEST_CASE("the layout drawing: a plan and an elevation on a grid, at a usual scale") {

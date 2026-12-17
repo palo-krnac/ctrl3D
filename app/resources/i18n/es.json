@@ -2420,5 +2420,16 @@
  "Checked by:": "Revisado:",
  "Approved by:": "Aprobado:",
  "Date:": "Fecha:",
- "Title Block": "Cajetín"
+ "Title Block": "Cajetín",
+ "Hydraulic power unit": "Grupo hidráulico",
+ "Pump displacement": "Cilindrada de la bomba",
+ "Relief valve setting": "Tarado de la válvula de alivio",
+ "Valve size": "Tamaño de válvula",
+ "Stations": "Estaciones",
+ "Spool": "Corredera",
+ "Hydraulic Schematic": "Esquema hidráulico",
+ "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "El esquema hidráulico (ISO 1219) de cada grupo del ensamblaje: depósito, motor y bomba, válvula de alivio, filtros, las válvulas direccionales con sus solenoides y los consumidores a los que llevan las rutas de tubo",
+ "The hydraulic schematic is drawn of an assembly.": "El esquema hidráulico se dibuja a partir de un ensamblaje.",
+ "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "El ensamblaje no tiene grupo hidráulico. Inserte uno desde la Toolbox (Tuberías, Grupo hidráulico) y tienda rutas de tubo (sistema cono 24°) desde sus puertos A y B hasta los consumidores.",
+ "%1 - hydraulics": "%1 - hidráulica"
 }

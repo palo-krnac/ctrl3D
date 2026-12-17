@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Hydraulika 2: hydraulický agregát v Toolboxe (nádrž, motor, čerpadlo, ventilový blok s rozvádzačmi NG6/NG10, porty P, T, A, B); ohýbané rúrky na hydraulických trasách s tabuľkou ohybov; hydraulická schéma ISO 1219 zo zostavy (Zostava > Hydraulická schéma, MCP `hydraulic_schematic`).
 - P&ID: pečiatka (firma, kreslil, kontroloval, schválil, dátum, revízia) na všetkých listoch, rám ventilového bloku VB pri zostupných ventiloch; kolízie merajú skutočnú vzdialenosť povrchov; kužeľové spoje s PN podľa veľkosti.
 - **Výkres dispozície** (Zostava > Výkres dispozície, MCP `layout_drawing`): pôdorys a pohľad spredu celej zostavy – zariadenia, potrubné mosty a rozvádzače obrysmi (zvislé nádoby v pôdoryse kružnicou) so značkami, trasy v skutočnej šírke potrubia / VZT / žľabu, stúpačky kružnicou, popis trasy s rozmerom a výškou (EL), očíslovaný a opísmenkovaný raster s kótami polí, úroveň ±0,000, sever; najmenší list v bežnej mierke (1:10 – 1:100, inak A0).
 - **Hydraulika**: presné oceľové rúrky EN 10305-4 (6–42 mm), šróbenia 24° ISO 8434-1 / DIN 2353 rady L a S (koleno 90°/45°, T-kus, priama, redukcia, zátka; matica, závit, menovitý tlak), hydraulické hadice EN 853 1SN/2SN a EN 856 4SP/4SH s lisovanými koncami DKOL (pracovný tlak, polomer ohybu); trasa systému *Hydraulická rúrka L/S* položí rúrky so šróbeniami; prietok hydraulického oleja HLP 46 (viskozita podľa teploty, Walther) v tlakovom, spätnom a sacom vedení s obvyklými rýchlosťami 5 / 3 / 1,2 m/s.
