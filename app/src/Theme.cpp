@@ -116,7 +116,8 @@ void Theme::apply(QApplication& app, const QString& schemeId) {
         QToolButton { color: %3; border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; }
         QToolButton:hover { border-color: %4; background: %8; }
         QToolButton:pressed { background: %6; color: %7; border-color: %6; }
-        QToolButton:checked { background: %8; color: #F28C28; border: 1px solid #F28C28; }
+        QToolButton:checked { background: transparent; color: %3; border: 1px solid transparent; }
+        QToolButton:checked:hover { border-color: %4; background: %8; }
         QToolButton:disabled { color: %5; }
         QToolBar#ribbonBar { padding: 3px 6px 3px 12px; spacing: 1px; }
         QToolBar#ribbonBar QToolButton { padding: 3px 5px; }
