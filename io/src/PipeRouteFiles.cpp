@@ -382,6 +382,61 @@ std::vector<core::motion::Model> motionModelsOf(const core::Document& assembly) 
     return models;
 }
 
+std::vector<core::Joint> linearAxisJoints(const core::Document& assembly, const std::string& axis) {
+    std::vector<core::Joint> out;
+    const auto spec = [&]() -> std::optional<piping::LinearAxisSpec> {
+        const auto p = assembly.properties().find(piping::kAxisProperty + axis);
+        if (p == assembly.properties().end()) return std::nullopt;
+        return piping::linearAxisFromText(p->second);
+    }();
+    if (!spec) return out;
+    const std::string prefix = axis + ": ";
+    const core::Component *base = nullptr, *table = nullptr, *screw = nullptr;
+    std::vector<const core::Component*> riders;
+    for (const core::Component& c : assembly.components()) {
+        if (c.name.rfind(prefix, 0) != 0) continue;
+        const bool moving = c.name.find("[moving]") != std::string::npos;
+        if (moving && c.name.find("Table plate") != std::string::npos) table = &c;
+        else if (moving) riders.push_back(&c);
+        else if (c.name.find("Profile rail") != std::string::npos && base == nullptr) base = &c;
+        else if (c.name.find("Ball screw") != std::string::npos) screw = &c;
+    }
+    if (base == nullptr || table == nullptr) return out;
+    for (const core::Joint& j : assembly.joints()) {
+        if (j.moving == table->id) return out;
+    }
+    core::JointId next = 1;
+    for (const core::Joint& j : assembly.joints()) next = std::max(next, j.id + 1);
+    const std::array<double, 3> along = spec->direction == "y" ? std::array<double, 3>{0, 1, 0}
+                                        : spec->direction == "z" ? std::array<double, 3>{0, 0, 1}
+                                                                 : std::array<double, 3>{1, 0, 0};
+    const auto origin = [](const core::Component& c) { return c.placement.apply({0, 0, 0}); };
+    core::Joint slide = core::makeJoint(core::Joint::Type::Prismatic, *base, *table, origin(*table), along);
+    slide.id = next++;
+    slide.name = axis;
+    slide.low = 0.0;
+    slide.high = spec->stroke;
+    out.push_back(slide);
+    for (const core::Component* r : riders) {
+        core::Joint with = core::makeJoint(core::Joint::Type::Prismatic, *table, *r, origin(*r), along);
+        with.id = next++;
+        with.name = r->name.substr(prefix.size(), r->name.find(" [moving]") - prefix.size());
+        with.low = with.high = 0.0;  // carried by the table
+        out.push_back(with);
+    }
+    if (screw != nullptr && spec->lead > 0.0) {
+        core::Joint turn = core::makeJoint(core::Joint::Type::Revolute, *base, *screw, origin(*screw), along);
+        turn.id = next++;
+        turn.name = axis + " screw";
+        turn.low = -1e9;
+        turn.high = 1e9;
+        turn.driver = slide.id;
+        turn.ratio = 360.0 / spec->lead;
+        out.push_back(turn);
+    }
+    return out;
+}
+
 std::vector<PlacedSensor> sensorsOf(const core::Document& assembly) {
     std::vector<PlacedSensor> out;
     std::map<std::string, std::optional<core::sensor::Sensor>> read;  // by file

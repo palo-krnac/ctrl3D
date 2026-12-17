@@ -1,6 +1,7 @@
 add_library(ctrl3d_view STATIC
   src/Raster.cpp
   src/PathTracer.cpp
+  src/Video.cpp
 )
 add_library(ctrl3d::view ALIAS ctrl3d_view)
 

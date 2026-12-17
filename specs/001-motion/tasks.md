@@ -31,8 +31,9 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [ ] Pružnosť a vôle v simulácii; grafy synchronizované s animáciou - s krokom 5
 
 ## 5. Animácia a video (R7)
-- [ ] Časová os, väzba osí na komponenty, kolízie v pohybe
-- [ ] Export MP4 / PNG
+- [x] Časová os, väzba osí na komponenty, kolízie v pohybe
+- [x] Export MP4 / AVI / PNG
+- [ ] Rastúci kotúč navíjačky a bežiaci pás v obraze; stavy snímačov počas pohybu
 
 ## 6. PLC (R6)
 - [ ] Zbernica signálov, tabuľka, import a export

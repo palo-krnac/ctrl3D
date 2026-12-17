@@ -15,6 +15,8 @@ qt_add_executable(ctrl3d
   src/MainWindowMotion.cpp
   src/MainWindowSensors.cpp
   src/MainWindowSizing.cpp
+  src/MainWindowStudy.cpp
+  src/VideoWriter.cpp
   src/MainWindowRack.cpp
   src/DrawingWidget.h
   src/DrawingWidget.cpp
@@ -54,6 +56,10 @@ target_link_libraries(ctrl3d PRIVATE
   Qt6::PrintSupport
   Threads::Threads
 )
+
+if(WIN32)
+  target_link_libraries(ctrl3d PRIVATE mfplat mfreadwrite mfuuid ole32)
+endif()
 
 set_target_properties(ctrl3d PROPERTIES
   OUTPUT_NAME "ctrl3D"
