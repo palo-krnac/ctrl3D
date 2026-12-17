@@ -4450,3 +4450,36 @@ TEST_CASE("layout_drawing draws the assembly's plan and elevation") {
     CHECK(std::filesystem::exists(folder / "layout.ctrl3ddrw"));
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("hydraulic_schematic draws a power unit's circuit, its consumers where its tube routes end") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_hydraulics";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    // The unit as a part, placed in an assembly.
+    call(server, "piping_part", {{"kind", "power_unit"}, {"choice", {{"stations", "2"}, {"tank", "63"}}}});
+    call(server, "save_document", {{"path", (folder / "hpu.ctrl3d").string()}});
+    call(server, "new_assembly", {{"name", "Press"}});
+    call(server, "add_component", {{"path", (folder / "hpu.ctrl3d").string()}, {"name", "HPU-1"}});
+    const auto ports = ctrl3d::core::piping::pipingPorts(ctrl3d::core::piping::PipingKind::PowerUnit, {{"stations", "2"}, {"tank", "63"}});
+    REQUIRE(ports.size() == 6);
+    CHECK(ports[2].name == "A1");
+    // A tube route out of A1.
+    const auto a1 = ports[2].point;
+    call(server, "pipe_route", {{"name", "H1A"}, {"folder", folder.string()}, {"spec", {{"system", "hyd-l"}, {"size", "12"}, {"supports", "none"}}},
+                                {"runs", json::array({json{{"points", json::array({json::array({a1[0], a1[1], a1[2]}),
+                                                                                    json::array({a1[0], a1[1], a1[2] + 800.0})})}}})}});
+    const json made = call(server, "hydraulic_schematic", {{"path", (folder / "hyd.ctrl3ddrw").string()}});
+    INFO(made.dump());
+    REQUIRE(made["units"].size() == 1);
+    CHECK(made["units"][0]["unit"] == "HPU-1");
+    CHECK(made["units"][0]["consumers"].size() == 2);
+    CHECK(made["units"][0]["consumers"][0]["lineA"] == "H1A");
+    CHECK(made["units"][0]["consumers"][1]["lineA"] == "");
+    CHECK(std::filesystem::exists(folder / "hyd.ctrl3ddrw"));
+    // Or of a unit given, its consumers named.
+    const json given = call(server, "hydraulic_schematic", {{"path", (folder / "given.ctrl3ddrw").string()},
+                                                            {"unit", {{"stations", "1"}, {"centre", "float"}}},
+                                                            {"consumers", json::array({{{"name", "Winch"}, {"type", "motor"}}})}});
+    CHECK(given["units"][0]["consumers"][0]["name"] == "Winch");
+}

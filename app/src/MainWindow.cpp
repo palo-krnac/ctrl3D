@@ -612,6 +612,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a "
                       "numbered grid, the routes labelled with their size and level, at a usual scale"),
                    [this] { layoutDrawing(); });
+    assemblyAction("hydraulic-schematic", "hydraulics", tr("Hydraulic Schematic"),
+                   tr("The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief "
+                      "valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to"),
+                   [this] { hydraulicSchematic(); });
     assemblyAction("pipe-pid", "pid", tr("P&&ID"),
                    tr("The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, "
                       "reducers, vents and drains in their order along each line, with a legend and the line list"),
@@ -1284,6 +1288,13 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Hydraulic power unit"),
+    QT_TRANSLATE_NOOP("Piping", "Motor"),
+    QT_TRANSLATE_NOOP("Piping", "Pump displacement"),
+    QT_TRANSLATE_NOOP("Piping", "Relief valve setting"),
+    QT_TRANSLATE_NOOP("Piping", "Valve size"),
+    QT_TRANSLATE_NOOP("Piping", "Stations"),
+    QT_TRANSLATE_NOOP("Piping", "Spool"),
     QT_TRANSLATE_NOOP("Piping", "24° cone fitting"),
     QT_TRANSLATE_NOOP("Piping", "Hydraulic hose"),
     QT_TRANSLATE_NOOP("Piping", "Hose"),

@@ -276,7 +276,8 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::PanelEnclosure, "panel_enclosure", "Enclosure"},
         {PipingKind::DinRail, "panel_rail", "DIN rail"},
         {PipingKind::WireDuct, "panel_duct", "Wiring duct"},
-        {PipingKind::PanelDevice, "panel_device", "Modular device"}};
+        {PipingKind::PanelDevice, "panel_device", "Modular device"},
+        {PipingKind::PowerUnit, "power_unit", "Hydraulic power unit"}};
     return kinds;
 }
 
@@ -5419,6 +5420,186 @@ std::optional<Document> makeEnclosure(const PipingChoice& chosen) {
     return part;
 }
 
+
+// ---- Hydraulic power unit: a steel tank on two feet, its lid carrying the motor on its bell housing
+// (the pump inside, under the oil), the filler and breather, the return filter and the valve block
+// with one directional valve (CETOP 3 / NG6 or CETOP 5 / NG10) a station. ----
+
+std::vector<PipingField> powerUnitFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField tank = choiceField("tank", "Tank", {"25", "40", "63", "100", "160", "250", "400"});
+    tank.unit = "l";
+    pick(tank, chosen, "100");
+    fields.push_back(tank);
+    PipingField motor = choiceField("motor", "Motor", {"0.75", "1.1", "1.5", "2.2", "3", "4", "5.5", "7.5", "11", "15"});
+    motor.unit = "kW";
+    pick(motor, chosen, "4");
+    fields.push_back(motor);
+    PipingField pump = choiceField("pump", "Pump displacement", {"4", "6", "8", "11", "16", "20", "25", "32", "45"});
+    pump.unit = "cm3";
+    pick(pump, chosen, "11");
+    fields.push_back(pump);
+    PipingField pressure = numberField("pressure", "Relief valve setting", 20.0, 315.0, "bar");
+    pick(pressure, chosen, "160");
+    fields.push_back(pressure);
+    PipingField valve = choiceField("valve", "Valve size", {"ng6", "ng10"});
+    pick(valve, chosen, "ng6");
+    fields.push_back(valve);
+    PipingField stations = numberField("stations", "Stations", 1.0, 8.0, "");
+    pick(stations, chosen, "2");
+    fields.push_back(stations);
+    PipingField centre = choiceField("centre", "Spool", {"closed", "float", "tandem", "4/2"});
+    pick(centre, chosen, "closed");
+    fields.push_back(centre);
+    return fields;
+}
+
+struct PowerUnitSize {
+    double tankL, tankW, tankH, feet, lid, motorR, motorH, bellH, motorX, blockX, blockL, blockW, blockH, pitch, valveL, valveW, valveH;
+    int stations;
+    std::string port;  // the tube size its A, B, P and T take
+};
+PowerUnitSize powerUnitSize(const std::vector<PipingField>& f) {
+    PowerUnitSize z;
+    const double volume = std::atof(valueOf(f, "tank").c_str()), kw = std::atof(valueOf(f, "motor").c_str());
+    z.stations = std::clamp(std::atoi(valueOf(f, "stations").c_str()), 1, 8);
+    const bool ng10 = valueOf(f, "valve") == "ng10";
+    // The tank about 1 : 0.6 : 0.55 (its oil a hand's breadth under the lid).
+    z.tankL = std::round(std::cbrt(volume * 1.2e6 / 0.33) / 10.0) * 10.0;
+    z.tankW = std::round(0.6 * z.tankL / 10.0) * 10.0;
+    z.tankH = std::round(0.55 * z.tankL / 10.0) * 10.0;
+    z.feet = 60.0;
+    z.lid = 15.0;
+    z.motorR = std::round(55.0 + 25.0 * std::sqrt(kw));
+    z.motorH = std::round(2.4 * z.motorR + 60.0);
+    z.bellH = std::round(1.1 * z.motorR + 40.0);
+    z.pitch = ng10 ? 75.0 : 55.0;
+    z.valveL = ng10 ? 270.0 : 210.0;  // along Z, the solenoids out at both ends
+    z.valveW = ng10 ? 70.0 : 48.0;
+    z.valveH = ng10 ? 75.0 : 55.0;
+    z.blockL = 70.0 + z.pitch * z.stations;
+    z.blockW = ng10 ? 110.0 : 80.0;
+    z.blockH = ng10 ? 80.0 : 60.0;
+    z.motorX = -z.tankL / 2.0 + z.motorR + 40.0;
+    z.blockX = std::max(z.motorX + z.motorR + 40.0, z.tankL / 2.0 - z.blockL - 30.0);
+    z.port = ng10 ? "18" : "12";
+    return z;
+}
+
+std::string powerUnitName(const PipingChoice& chosen) {
+    const auto f = powerUnitFields(chosen);
+    const std::string valve = valueOf(f, "valve") == "ng10" ? "NG10" : "NG6";
+    return "Hydraulic power unit " + valueOf(f, "tank") + " l, " + valueOf(f, "motor") + " kW, " + valueOf(f, "pump") + " cm3, " +
+           valueOf(f, "pressure") + " bar, " + valueOf(f, "stations") + " x " + valve;
+}
+
+// The oil it gives: l/min at 1450 rpm with 95 % volumetric efficiency.
+double powerUnitFlow(const std::vector<PipingField>& f) { return std::atof(valueOf(f, "pump").c_str()) * 1450.0 * 0.95 / 1000.0; }
+
+// Its tank's floor centre at the origin: X along its length, Y up, Z out to its front (the valve
+// block's ports, the level gauge).
+std::optional<Document> makePowerUnit(const PipingChoice& chosen) {
+    const auto f = powerUnitFields(chosen);
+    const PowerUnitSize z = powerUnitSize(f);
+    Document part(DocumentType::Part, powerUnitName(chosen));
+    const auto box = [&](double x0, double y0, double z0, double x1, double y1, double z1) {
+        // On a level sketch (x along X, y along -Z), made up from y0.
+        extrudeOn(part, frameAlong({0, y0, 0}, {0, 0, -1}, {1, 0, 0}), outline({{x0, -z1}, {x1, -z1}, {x1, -z0}, {x0, -z0}}), y1 - y0);
+    };
+    const auto upright = [&](double x, double y, double zc, double r, double h) {
+        extrudeOn(part, frameAt({x, y, zc}, {0, 1, 0}), discs({{{0, 0}, r}}), h);
+    };
+    const double top = z.feet + z.tankH;
+    // The feet, the tank, its lid.
+    box(-z.tankL / 2.0 + 20.0, 0.0, -z.tankW / 2.0, -z.tankL / 2.0 + 80.0, z.feet + 0.5, z.tankW / 2.0);
+    box(z.tankL / 2.0 - 80.0, 0.0, -z.tankW / 2.0, z.tankL / 2.0 - 20.0, z.feet + 0.5, z.tankW / 2.0);
+    // The tank: 5 mm walls, its floor sloping nowhere (a drain plug at its end).
+    box(-z.tankL / 2.0, z.feet, -z.tankW / 2.0, z.tankL / 2.0, z.feet + 5.5, z.tankW / 2.0);
+    extrudeOn(part, frameAlong({0, z.feet + 5.0, 0}, {0, 0, -1}, {1, 0, 0}),
+              [&] {
+                  Sketch walls = outline({{-z.tankL / 2.0, -z.tankW / 2.0}, {z.tankL / 2.0, -z.tankW / 2.0}, {z.tankL / 2.0, z.tankW / 2.0},
+                                          {-z.tankL / 2.0, z.tankW / 2.0}});
+                  const double t = 5.0;
+                  const Sketch in = outline({{-z.tankL / 2.0 + t, -z.tankW / 2.0 + t}, {z.tankL / 2.0 - t, -z.tankW / 2.0 + t},
+                                             {z.tankL / 2.0 - t, z.tankW / 2.0 - t}, {-z.tankL / 2.0 + t, z.tankW / 2.0 - t}});
+                  walls.lines.insert(walls.lines.end(), in.lines.begin(), in.lines.end());
+                  return walls;
+              }(),
+              z.tankH - 5.0 + 0.5);
+    box(-z.tankL / 2.0 - 10.0, top, -z.tankW / 2.0 - 10.0, z.tankL / 2.0 + 10.0, top + z.lid, z.tankW / 2.0 + 10.0);
+    const double lid = top + z.lid;
+    // The level and temperature gauge on its front.
+    box(z.motorX - 15.0, z.feet + 0.3 * z.tankH, z.tankW / 2.0 - 0.5, z.motorX + 15.0, z.feet + 0.85 * z.tankH, z.tankW / 2.0 + 18.0);
+    // The bell housing, the motor (IEC flange, V1) and its fan cover; the terminal box.
+    upright(z.motorX, lid - 0.5, 0.0, 0.8 * z.motorR, z.bellH + 0.5);
+    upright(z.motorX, lid + z.bellH - 0.5, 0.0, 1.12 * z.motorR, 18.0);
+    upright(z.motorX, lid + z.bellH + 17.0, 0.0, z.motorR, z.motorH);
+    upright(z.motorX, lid + z.bellH + 17.0 + z.motorH - 0.5, 0.0, 0.93 * z.motorR, 0.35 * z.motorR);
+    box(z.motorX - 0.4 * z.motorR, lid + z.bellH + 30.0 + 0.2 * z.motorH, z.motorR - 5.0, z.motorX + 0.4 * z.motorR,
+        lid + z.bellH + 30.0 + 0.2 * z.motorH + 0.8 * z.motorR, z.motorR + 0.55 * z.motorR);
+    // The filler and breather; the return filter.
+    upright(-z.tankL / 2.0 + 60.0, lid - 0.5, -z.tankW / 2.0 + 60.0, 30.0, 45.0);
+    const double filterX = std::min(z.blockX - 70.0, z.motorX + z.motorR + 70.0);
+    upright(filterX, lid - 0.5, -z.tankW / 2.0 + 75.0, 45.0, 130.0);
+    // The valve block (manifold) along X at the front of the lid, the valves across it on top.
+    const double bz = z.tankW / 2.0 - z.blockW / 2.0 - 25.0;
+    box(z.blockX, lid - 0.5, bz - z.blockW / 2.0, z.blockX + z.blockL, lid + z.blockH, bz + z.blockW / 2.0);
+    // Its pressure gauge on the head, looking out.
+    extrudeOn(part, frameAlong({z.blockX + 35.0, lid + z.blockH + 50.0, bz - 10.0}, {0, 1, 0}, {1, 0, 0}), discs({{{0, 0}, 32.0}}), 28.0);
+    upright(z.blockX + 35.0, lid + z.blockH - 0.5, bz, 6.0, 31.0);
+    const double valveTop = lid + z.blockH + z.valveH;
+    for (int i = 0; i < z.stations; ++i) {
+        const double x = z.blockX + 70.0 + z.pitch * (i + 0.5);
+        box(x - z.valveW / 2.0, lid + z.blockH - 0.5, bz - 0.3 * z.valveL, x + z.valveW / 2.0, valveTop, bz + 0.3 * z.valveL);
+        // The solenoids, one each end (a 4/2 the one).
+        for (const double side : {-1.0, 1.0}) {
+            if (side < 0.0 && valueOf(f, "centre") == "4/2") continue;
+            extrudeOn(part, frameAlong({x, lid + z.blockH + z.valveH / 2.0, bz + side * 0.3 * z.valveL}, {0, 1, 0}, {side, 0, 0}),
+                      discs({{{0, 0}, z.valveW * 0.38}}), 0.2 * z.valveL);
+        }
+    }
+    std::map<std::string, std::string> properties = {{"Description", powerUnitName(chosen)},
+                                                     {"Flow", number(std::round(powerUnitFlow(f) * 10.0) / 10.0) + " l/min at 1450 rpm"},
+                                                     {"Relief valve", valueOf(f, "pressure") + " bar"},
+                                                     {"Oil", "HLP 46 (ISO 6743-4 HM), " + valueOf(f, "tank") + " l"}};
+    std::string choice;
+    for (const PipingField& field : f) choice += (choice.empty() ? "" : ";") + field.id + "=" + field.value;
+    properties["Power unit"] = choice;
+    finish(part, "steel", properties);
+    Appearance look;
+    look.material = "steel";
+    look.color = 0xFF2F5D8C;  // RAL 5010-ish blue
+    part.setAppearance(look);
+    return part;
+}
+
+// Its ports on the block's front, looking out (+Z): P and T at its head, A and B a station.
+std::vector<PipingPort> powerUnitPorts(const PipingChoice& chosen) {
+    const auto f = powerUnitFields(chosen);
+    const PowerUnitSize z = powerUnitSize(f);
+    const auto tube = findPipeSize("en10305-4", z.port);
+    const double outside = tube ? tube->outside : 12.0;
+    const double lid = z.feet + z.tankH + z.lid, y = lid + z.blockH / 2.0, front = z.tankW / 2.0 - 25.0;
+    std::vector<PipingPort> ports;
+    const auto add = [&](double x, const std::string& name) {
+        PipingPort port;
+        port.point = {x, y, front};
+        port.direction = {0, 0, 1};
+        port.outside = outside;
+        port.size = z.port;
+        port.name = name;
+        ports.push_back(port);
+    };
+    add(z.blockX + 20.0, "P");
+    add(z.blockX + 50.0, "T");
+    for (int i = 0; i < z.stations; ++i) {
+        const double x = z.blockX + 70.0 + z.pitch * (i + 0.5);
+        add(x - z.pitch * 0.22, "A" + std::to_string(i + 1));
+        add(x + z.pitch * 0.22, "B" + std::to_string(i + 1));
+    }
+    return ports;
+}
+
 std::vector<PipingField> dinRailFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
     PipingField rail = choiceField("rail", "Rail", {"ts35x7.5", "ts35x15"});
@@ -6198,6 +6379,7 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::DinRail) return dinRailFields(chosen);
     if (kind == PipingKind::WireDuct) return wireDuctFields(chosen);
     if (kind == PipingKind::PanelDevice) return panelDeviceFields(chosen);
+    if (kind == PipingKind::PowerUnit) return powerUnitFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return socketFields(kind, chosen);
     }
@@ -6292,6 +6474,7 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::DinRail: return dinRailName(chosen);
         case PipingKind::WireDuct: return wireDuctName(chosen);
         case PipingKind::PanelDevice: return panelDeviceName(chosen);
+        case PipingKind::PowerUnit: return powerUnitName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -6483,6 +6666,7 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::DinRail) return makeDinRail(chosen);
     if (kind == PipingKind::WireDuct) return makeWireDuct(chosen);
     if (kind == PipingKind::PanelDevice) return makePanelDevice(chosen);
+    if (kind == PipingKind::PowerUnit) return makePowerUnit(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -6530,6 +6714,7 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::DuctDamper) return ductDamperPorts(chosen);
     if (kind == PipingKind::DuctTerminal) return ductTerminalPorts(chosen);
     if (kind == PipingKind::BentPipe) return bentPorts(chosen);
+    if (kind == PipingKind::PowerUnit) return powerUnitPorts(chosen);
     if (kind == PipingKind::Equipment) return equipmentPorts(chosen);
     if (kind == PipingKind::Tray) return trayPorts(chosen);
     if (kind == PipingKind::TrayFitting) return trayFittingPorts(chosen);

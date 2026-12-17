@@ -2420,5 +2420,16 @@
  "Checked by:": "Kontroloval:",
  "Approved by:": "Schválil:",
  "Date:": "Datum:",
- "Title Block": "Razítko"
+ "Title Block": "Razítko",
+ "Hydraulic power unit": "Hydraulický agregát",
+ "Pump displacement": "Geometrický objem čerpadla",
+ "Relief valve setting": "Nastavení pojistného ventilu",
+ "Valve size": "Velikost ventilu",
+ "Stations": "Sekce",
+ "Spool": "Šoupátko",
+ "Hydraulic Schematic": "Hydraulické schéma",
+ "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Hydraulické schéma (ISO 1219) každého agregátu v sestavě: nádrž, motor a čerpadlo, pojistný ventil, filtry, rozváděče s cívkami a spotřebiče, ke kterým vedou trasy trubek",
+ "The hydraulic schematic is drawn of an assembly.": "Hydraulické schéma se kreslí ze sestavy.",
+ "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "Sestava nemá hydraulický agregát. Vložte ho z Toolboxu (Potrubí, Hydraulický agregát) a z jeho portů A a B veďte trasy trubek (systém 24° kužel) ke spotřebičům.",
+ "%1 - hydraulics": "%1 - hydraulika"
 }
