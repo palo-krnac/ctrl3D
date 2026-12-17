@@ -101,6 +101,17 @@ private:
     QDoubleSpinBox* m_drawingText = nullptr;
     QComboBox* m_drawingDecimal = nullptr;
     QComboBox* m_drawingArrows = nullptr;
+    QComboBox* m_ribbonLabels = nullptr;
+    QDoubleSpinBox* m_drawingFrame = nullptr;
+    QDoubleSpinBox* m_drawingCaption = nullptr;
+    QDoubleSpinBox* m_drawingTitle = nullptr;
+    QDoubleSpinBox* m_drawingArrowLength = nullptr;
+    QDoubleSpinBox* m_drawingExtensionGap = nullptr;
+    QDoubleSpinBox* m_drawingExtensionOver = nullptr;
+    QDoubleSpinBox* m_drawingTextGap = nullptr;
+    QComboBox* m_drawingTextPlacement = nullptr;
+    QCheckBox* m_drawingHatch = nullptr;
+    QCheckBox* m_drawingPartsList = nullptr;
 
     BindingRow m_rotate, m_pan, m_zoom;
     QDoubleSpinBox* m_rotateSpeed = nullptr;

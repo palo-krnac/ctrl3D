@@ -9,6 +9,7 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeySequenceEdit>
@@ -18,7 +19,10 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QScreen>
+#include <QScrollArea>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -57,7 +61,12 @@ SettingsDialog::SettingsDialog(const Settings& settings, std::vector<CommandInfo
                                QWidget* parent)
     : QDialog(parent), m_settings(settings), m_commands(std::move(commands)) {
     setWindowTitle(tr("Settings"));
-    resize(820, 560);
+    // Never bigger than the screen it opens on; its pages scroll, so it can be made smaller still.
+    const QScreen* screen = parent != nullptr && parent->screen() != nullptr ? parent->screen() : QGuiApplication::primaryScreen();
+    const QRect room = screen != nullptr ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
+    resize(std::min(880, room.width() * 85 / 100), std::min(620, room.height() * 85 / 100));
+    setMinimumSize(480, 320);
+    setSizeGripEnabled(true);
 
     auto* outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -105,8 +114,20 @@ SettingsDialog::SettingsDialog(const Settings& settings, std::vector<CommandInfo
 }
 
 void SettingsDialog::addPage(const QString& icon, const QString& title, QWidget* page) {
-    m_menu->addItem(new QListWidgetItem(Icons::get(icon), title));
-    m_pages->addWidget(page);
+    // The same colour selected or not: the selected row is light, not the accent.
+    m_menu->addItem(new QListWidgetItem(Icons::get(icon, Theme::foreground()), title));
+    // A page scrolls rather than making the dialog taller than the screen (and the window jump
+    // about as wrapped hints change its height while it is resized).
+    if (page->findChild<QTabWidget*>(QString(), Qt::FindDirectChildrenOnly) != nullptr) {
+        m_pages->addWidget(page);
+        return;
+    }
+    auto* scroll = new QScrollArea(m_pages);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidget(page);
+    m_pages->addWidget(scroll);
 }
 
 QWidget* SettingsDialog::displayPage() {
@@ -152,6 +173,12 @@ QWidget* SettingsDialog::appearancePage() {
     form->addRow(QString(), hint(tr("The black-and-white schemes use no colour at all. The "
                                     "others mark the active tool and the selection with one "
                                     "colour; icons stay monochrome in all of them."), page));
+    m_ribbonLabels = new QComboBox(page);
+    m_ribbonLabels->addItem(tr("Icons only (names in their tooltips)"));
+    m_ribbonLabels->addItem(tr("Icons with their names beside them"));
+    m_ribbonLabels->addItem(tr("Larger icons with their names under them"));
+    m_ribbonLabels->setCurrentIndex(std::clamp(m_settings.ribbonLabels, 0, 2));
+    form->addRow(tr("Toolbar:"), m_ribbonLabels);
     return page;
 }
 
@@ -208,7 +235,24 @@ QWidget* SettingsDialog::sketchPage() {
 
 QWidget* SettingsDialog::drawingPage() {
     auto* page = new QWidget(this);
-    QFormLayout* form = pageLayout(page);
+    auto* outer = new QVBoxLayout(page);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto* tabs = new QTabWidget(page);
+    outer->addWidget(tabs);
+    // Each part of the drawings' settings its own tab, scrolling on a small screen.
+    const auto section = [&](const QString& title) {
+        auto* scroll = new QScrollArea(tabs);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto* inner = new QWidget(scroll);
+        scroll->setWidget(inner);
+        QFormLayout* f = pageLayout(inner);
+        f->setContentsMargins(4, 12, 12, 4);
+        tabs->addTab(scroll, title);
+        return f;
+    };
+    QFormLayout* form = section(tr("Standard"));
     m_drawingStandard = new QComboBox(page);
     m_drawingStandard->addItem(tr("ISO (international)"));
     m_drawingStandard->addItem(tr("ASME (America)"));
@@ -229,12 +273,28 @@ QWidget* SettingsDialog::drawingPage() {
         spin->setValue(value);
         return spin;
     };
+    form->addRow(QString(), hint(tr("ISO 128 and ISO 3098 for lines and lettering, ISO 129-1 for dimensions, ISO 5457 and "
+                                    "ISO 7200 for the frame and title block; ASME Y14.2 and Y14.5; DIN 15 and DIN 406; "
+                                    "STN 01 3130 / ČSN 01 3130; JIS B 0001. Every setting on the other tabs left at "
+                                    "\"By the standard\" follows it."),
+                                 page));
+    form = section(tr("Lines and Lettering"));
     m_drawingThick = ownWidth(m_settings.drawingLineThick, 2.0, tr("By the standard"));
     form->addRow(tr("Visible edges:"), m_drawingThick);
     m_drawingThin = ownWidth(m_settings.drawingLineThin, 1.0, tr("By the standard"));
     form->addRow(tr("Thin lines:"), m_drawingThin);
     m_drawingText = ownWidth(m_settings.drawingTextHeight, 10.0, tr("By the standard"));
     form->addRow(tr("Lettering:"), m_drawingText);
+    m_drawingFrame = ownWidth(m_settings.drawingFrameWidth, 2.0, tr("By the standard"));
+    form->addRow(tr("Frame and title block:"), m_drawingFrame);
+    m_drawingCaption = ownWidth(m_settings.drawingCaptionHeight, 10.0, tr("By the standard"));
+    form->addRow(tr("View captions:"), m_drawingCaption);
+    m_drawingTitle = ownWidth(m_settings.drawingTitleHeight, 20.0, tr("By the standard"));
+    form->addRow(tr("Drawing title:"), m_drawingTitle);
+    form->addRow(QString(), hint(tr("Line widths in ISO 128 come in groups: 0.25 / 0.5, 0.35 / 0.7, 0.5 / 1.0 mm for "
+                                    "thin / thick lines. Lettering (ISO 3098): 2.5, 3.5, 5, 7, 10 mm."),
+                                 page));
+    form = section(tr("Dimensions"));
     m_drawingDecimal = new QComboBox(page);
     m_drawingDecimal->addItem(tr("By the standard"));
     m_drawingDecimal->addItem(tr("Comma (12,5)"));
@@ -249,6 +309,21 @@ QWidget* SettingsDialog::drawingPage() {
     m_drawingArrows->addItem(tr("Dots"));
     m_drawingArrows->setCurrentIndex(m_settings.drawingArrows);
     form->addRow(tr("Dimension line ends:"), m_drawingArrows);
+    m_drawingArrowLength = ownWidth(m_settings.drawingArrowLength, 10.0, tr("By the standard"));
+    form->addRow(tr("Arrowhead length:"), m_drawingArrowLength);
+    m_drawingExtensionGap = ownWidth(m_settings.drawingExtensionGap, 10.0, tr("By the standard"));
+    form->addRow(tr("Extension line gap:"), m_drawingExtensionGap);
+    m_drawingExtensionOver = ownWidth(m_settings.drawingExtensionOver, 10.0, tr("By the standard"));
+    form->addRow(tr("Extension line past the dimension line:"), m_drawingExtensionOver);
+    m_drawingTextGap = ownWidth(m_settings.drawingTextGap, 10.0, tr("By the standard"));
+    form->addRow(tr("Text over its line:"), m_drawingTextGap);
+    m_drawingTextPlacement = new QComboBox(page);
+    m_drawingTextPlacement->addItem(tr("By the standard"));
+    m_drawingTextPlacement->addItem(tr("Over the line, turned with it (ISO)"));
+    m_drawingTextPlacement->addItem(tr("Level, in a break of the line (ASME)"));
+    m_drawingTextPlacement->setCurrentIndex(std::clamp(m_settings.drawingTextPlacement, 0, 2));
+    form->addRow(tr("Dimension text:"), m_drawingTextPlacement);
+    form = section(tr("Sheet and Views"));
     m_drawingProjection = new QComboBox(page);
     m_drawingProjection->addItem(tr("As the standard has it"));
     m_drawingProjection->addItem(tr("First angle (the view from above below)"));
@@ -273,6 +348,13 @@ QWidget* SettingsDialog::drawingPage() {
     m_drawingTangent = new QCheckBox(tr("Show tangent edges in new views"), page);
     m_drawingTangent->setChecked(m_settings.drawingTangentLines);
     form->addRow(m_drawingTangent);
+    m_drawingHatch = new QCheckBox(tr("Hatch cut faces by their material (ISO 128-50)"), page);
+    m_drawingHatch->setChecked(m_settings.drawingHatchByMaterial);
+    form->addRow(m_drawingHatch);
+    m_drawingPartsList = new QCheckBox(tr("A parts list over the title block of an assembly's drawing"), page);
+    m_drawingPartsList->setChecked(m_settings.drawingPartsList);
+    form->addRow(m_drawingPartsList);
+    form = section(tr("Title Block"));
     m_drawingCompany = new QLineEdit(m_settings.drawingCompany, page);
     form->addRow(tr("Company:"), m_drawingCompany);
     m_drawingAuthor = new QLineEdit(m_settings.drawingAuthor, page);
@@ -314,6 +396,7 @@ QWidget* SettingsDialog::drawingPage() {
                                         "Make one with File › Save as Template."),
                                      page));
     }
+    form = section(tr("Export"));
     {
         auto* row = new QWidget(page);
         auto* line = new QHBoxLayout(row);
@@ -595,6 +678,17 @@ Settings SettingsDialog::result() const {
     settings.viewBar = m_viewBar->currentIndex();
     settings.fitFirstDimension = m_fitFirstDimension->isChecked();
     settings.drawingStandard = m_drawingStandard->currentIndex();
+    settings.ribbonLabels = m_ribbonLabels->currentIndex();
+    settings.drawingFrameWidth = m_drawingFrame->value();
+    settings.drawingCaptionHeight = m_drawingCaption->value();
+    settings.drawingTitleHeight = m_drawingTitle->value();
+    settings.drawingArrowLength = m_drawingArrowLength->value();
+    settings.drawingExtensionGap = m_drawingExtensionGap->value();
+    settings.drawingExtensionOver = m_drawingExtensionOver->value();
+    settings.drawingTextGap = m_drawingTextGap->value();
+    settings.drawingTextPlacement = m_drawingTextPlacement->currentIndex();
+    settings.drawingHatchByMaterial = m_drawingHatch->isChecked();
+    settings.drawingPartsList = m_drawingPartsList->isChecked();
     settings.drawingProjection = m_drawingProjection->currentIndex();
     settings.drawingFormat = m_drawingFormat->currentIndex();
     settings.drawingLandscape = m_drawingLandscape->isChecked();
