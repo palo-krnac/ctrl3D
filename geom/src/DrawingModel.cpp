@@ -2868,7 +2868,8 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
     // Notes linking properties in: those of the model of their view (the first view's for a
     // note on the sheet), then the title block's.
     std::map<std::string, std::string> sheetFields = sheet.titleBlock.fields;
-    sheetFields["scale"] = core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator);
+    // The sheet's scale, unless its title block says otherwise (a P&ID is "-": not to scale).
+    if (sheetFields["scale"].empty()) sheetFields["scale"] = core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator);
     sheetFields["sheet"] = std::to_string(sheetIndex + 1) + "/" + std::to_string(drawing.sheets.size());
     sheetFields["format"] = sheet.format == core::SheetFormat::Custom ? std::string("-") : core::toString(sheet.format);
     const auto linked = [&](core::ViewId viewId) {
@@ -2970,7 +2971,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 }
             }
         }
-        fields["scale"] = core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator);
+        if (fields["scale"].empty()) fields["scale"] = core::scaleText(sheet.scaleNumerator, sheet.scaleDenominator);
         fields["format"] = sheet.format == core::SheetFormat::Custom ? std::string("-") : core::toString(sheet.format);
         if (fields["sheet"].empty()) {
             fields["sheet"] = std::to_string(sheetIndex + 1) + "/" + std::to_string(drawing.sheets.size());

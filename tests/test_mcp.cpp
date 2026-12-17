@@ -4121,6 +4121,22 @@ TEST_CASE("the P&ID's additions are kept in the assembly and undone") {
     const json wrong = rpc(server, "tools/call", {{"name", "route_pid"}, {"arguments", {{"path", (folder / "x.ctrl3ddrw").string()},
                                                                                         {"edits", {{"control_valves", {{{"tag", "FV-1"}, {"route", "L-9"}}}}}}}}});
     CHECK(wrong.dump().find("no route 'L-9'") != std::string::npos);
+    // The whole plant on one sheet: an instrument on a piece of equipment, an on/off valve.
+    const json plant = {{"instruments", {{{"tag", "LT-101"}, {"equipment", "T-101 Tank"}}}},
+                        {"control_valves", {{{"tag", "XV-101"}, {"route", "L-101"}, {"at", 0.2}, {"onoff", true}}}},
+                        {"equipment", {{{"name", "T-101 Tank"}, {"bottom", "cone"}, {"insulated", true}, {"agitators", 3}}}}};
+    const json drawn = call(server, "route_pid", {{"path", (folder / "plant.ctrl3ddrw").string()}, {"layout", "plant"}, {"edits", plant}});
+    CHECK(drawn["sheets"] == 2);
+    CHECK(drawn["edits"]["instruments"][0]["equipment"] == "T-101 Tank");
+    CHECK(drawn["edits"]["control_valves"][0]["onoff"] == true);
+    CHECK(drawn["edits"]["equipment"][0]["bottom"] == "cone");
+    CHECK(drawn["edits"]["equipment"][0]["insulated"] == true);
+    CHECK(drawn["edits"]["equipment"][0]["agitators"] == 3);
+    const json badHead = rpc(server, "tools/call", {{"name", "route_pid"}, {"arguments", {{"path", (folder / "x.ctrl3ddrw").string()},
+                                                    {"edits", {{"equipment", {{{"name", "T"}, {"top", "round"}}}}}}}}});
+    CHECK(badHead.dump().find("dished, cone or flat") != std::string::npos);
+    const json badLayout = rpc(server, "tools/call", {{"name", "route_pid"}, {"arguments", {{"path", (folder / "x.ctrl3ddrw").string()}, {"layout", "tree"}}}});
+    CHECK(badLayout.dump().find("lines or plant") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
 
@@ -4349,4 +4365,11 @@ TEST_CASE("cable_schedule keeps the cables in the assembly and lays them over it
     // Kept: asked again without cables, the same one.
     CHECK(call(server, "cable_schedule", {})["cables"].size() == 1);
     std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("a stair whose going leaves the treads' last bars close is still one piece") {
+    // 23 risers of 196 mm, going 239: the bars must stay clear of the tread's back bar.
+    Server server;
+    const json made = call(server, "piping_part", {{"kind", "access_stair"}, {"choice", {{"height", "4500"}, {"landing", "none"}}}});
+    if (made["model"]["exactKernel"].get<bool>()) CHECK(made["model"]["solids"] == 1);
 }

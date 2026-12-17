@@ -679,9 +679,10 @@ struct PidEquipment {
     std::string route;
     int run = 0;
     bool atStart = false;  // or at its finish
+    std::array<double, 3> low{}, high{};  // its box in the assembly (for the whole plant's diagram)
 };
-// From a component's name in any of the program's languages: "pump", "vessel", "exchanger",
-// "compressor", "filter" or "equipment".
+// From a component's name in any of the program's languages: "pump", "mixer" (a vessel with an
+// agitator), "vessel", "exchanger", "compressor", "filter" or "equipment".
 std::string equipmentKind(const std::string& name);
 // What is added to a P&ID by hand, kept in its assembly (kPidProperty) and drawn each time it is
 // made again: instruments (ISA-5.1 tags "FT-101": the letters say what it is) on a line, at a
@@ -696,6 +697,7 @@ struct PidInstrument {
     double at = 0.5;         // along the run, 0 - 1
     std::string location = "field";  // "field", "panel", "local", "dcs"
     bool online = true;      // on the line; false: off it (a controller)
+    std::string equipment;   // or on a piece of equipment (its name; then no route): a level, a weight
 };
 struct PidControlValve {
     std::string tag;         // "FV-101"
@@ -703,6 +705,7 @@ struct PidControlValve {
     int run = 0;
     double at = 0.5;
     std::string fail = "FC"; // "FC", "FO", "FL" (fails closed, open, locked)
+    bool onoff = false;      // an on/off (block) valve with a piston actuator, not a control valve
 };
 struct PidSignal {
     std::string from, to;    // tags
@@ -717,14 +720,29 @@ struct PidMove {
     std::string route;
     double dx = 0.0, dy = 0.0;  // mm
 };
+// How a piece of equipment is drawn on the plant's P&ID: its heads, what it carries.
+struct PidEquipmentStyle {
+    std::string name;
+    std::string top = "dished", bottom = "dished";  // "dished", "cone", "flat"
+    bool insulated = false;  // cross-hatched shell
+    bool sprayball = false;  // a cleaning (CIP) spray ball inside, under its top
+    bool manhole = false;
+    bool jacket = false;     // a heating/cooling jacket round its lower part
+    int agitators = 0;       // motors on its top (a mixer has one by default)
+    bool light = false;      // a status light (beacon) on its top
+    bool loadCells = false;  // on legs with load cells
+};
 struct PidEdits {
     std::vector<PidInstrument> instruments;
     std::vector<PidControlValve> valves;
     std::vector<PidSignal> links;  // signal lines ("signals" is a Qt word)
     std::vector<PidNote> notes;
     std::vector<PidMove> moves;
-    bool empty() const { return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty(); }
+    std::vector<PidEquipmentStyle> styles;
+    bool empty() const { return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty() && styles.empty(); }
 };
+// A piece of equipment's style: the one set, else its kind's (a mixer with a jacket and an agitator).
+PidEquipmentStyle pidStyleOf(const PidEdits& edits, const std::string& name, const std::string& kind);
 std::string pidEditsText(const PidEdits& edits);
 PidEdits pidEditsFromText(const std::string& text);
 constexpr const char* kPidProperty = "P&ID edits";
@@ -732,6 +750,13 @@ constexpr const char* kPidProperty = "P&ID edits";
 std::string instrumentFunction(const std::string& tag);
 Document routesPid(const std::vector<PipeRoute>& routes, const std::string& title, const std::vector<PidEquipment>& equipment = {},
                    const PidEdits& edits = {});
+// The whole plant on one sheet: the lines where they run seen from above (risers folded away),
+// joined at their tees and at the equipment, each piece of equipment once where it stands; the
+// symbols, instruments (on the lines or on the equipment), control and on/off valves, signal lines
+// and notes; open ends as connectors named by the line's service (its spec's "service"). The sheet
+// (A3 to A0) is the smallest the plant fits on readably. The line list follows.
+Document plantPid(const std::vector<PipeRoute>& routes, const std::string& title, const std::vector<PidEquipment>& equipment = {},
+                  const PidEdits& edits = {});
 
 // --- Flow in pipes (Darcy-Weisbach, Colebrook) ---------------------------------------------------
 

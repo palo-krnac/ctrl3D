@@ -55,8 +55,14 @@ std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, c
         }
         if (box.low[0] > box.high[0]) continue;
         box.volume = (box.high[0] - box.low[0]) * (box.high[1] - box.low[1]) * (box.high[2] - box.low[2]);
-        // Its name without a file's extension.
-        if (const auto dot = box.name.rfind('.'); dot != std::string::npos && dot + 8 >= box.name.size()) box.name.erase(dot);
+        // Its name without a file's extension (not "Pump 5.5 kW" cut at its decimal point).
+        for (const char* ext : {".ctrl3dasm", ".ctrl3d", ".step", ".stp", ".brep", ".brp"}) {
+            const std::string e = ext;
+            if (box.name.size() > e.size() && box.name.compare(box.name.size() - e.size(), e.size(), e) == 0) {
+                box.name.erase(box.name.size() - e.size());
+                break;
+            }
+        }
         boxes.push_back(std::move(box));
     }
     std::vector<piping::PidEquipment> out;
@@ -81,7 +87,8 @@ std::vector<piping::PidEquipment> pidEquipment(const core::Document& assembly, c
                     if (inside && (best == nullptr || box.volume < best->volume)) best = &box;
                 }
                 if (best == nullptr) continue;
-                out.push_back({best->name, piping::equipmentKind(piping::equipmentKind(best->name) != "equipment" ? best->name : best->file), route.name, static_cast<int>(r), start});
+                out.push_back({best->name, piping::equipmentKind(piping::equipmentKind(best->name) != "equipment" ? best->name : best->file), route.name,
+                               static_cast<int>(r), start, best->low, best->high});
             }
         }
     }
