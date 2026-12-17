@@ -1,0 +1,46 @@
+# Úlohy 001: Motion
+
+Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, prekladmi a obrázkami.
+
+## 1. Lineárne vedenia a skrutky (R1.1-R1.4)
+- [x] Diely Toolboxu: koľajnica `linear_rail`, vozík `linear_carriage`, guľôčková skrutka `ball_screw`
+      (konce, matica), ložisková jednotka `screw_support` (BK pevná, BF voľná)
+- [x] Katalógové tabuľky veľkostí a únosností
+- [x] Výpočty: životnosť vedenia (ISO 14728-1), statická bezpečnosť, rozdelenie zaťaženia na vozíky;
+      životnosť skrutky (ISO 3408-5), kritické otáčky, vzper, moment na pohon
+- [x] Zostavenie lineárnej osi (MCP `linear_axis`, dialóg), väzba pre simuláciu
+- [x] Testy, preklady, náhľady v Toolboxe, obrázky
+
+## 2. Motion prvky, ustálený stav, schéma (R2, R3, R4.1)
+- [ ] `Motion.h`: os, prvok, väzba; motor, spojka, prevodovky, skrutka, hrebeň, remeň, navíjačka, záťaž, brzda
+- [ ] Ustálený stav s vetvením
+- [ ] Motion schéma so značkami ISO 3952-1, označenie IEC 81346, generovaná zo zostavy
+- [ ] Diely Toolboxu pre motor, spojky, prevodovky (náhrada modelom výrobcu neskôr)
+
+## 3. Snímače (R5)
+- [ ] Diely a detekčné zóny, dorazy a referenčný bod na osi
+
+## 4. Dimenzovanie a simulácia v čase (R4.2-R4.4)
+- [ ] Pohybové profily, J/i², špičkový a RMS moment, kontroly
+- [ ] Integrátor, navíjačka D(t), ťah, taper
+- [ ] Grafy
+
+## 5. Animácia a video (R7)
+- [ ] Časová os, väzba osí na komponenty, kolízie v pohybe
+- [ ] Export MP4 / PNG
+
+## 6. PLC (R6)
+- [ ] Zbernica signálov, tabuľka, import a export
+- [ ] Virtuálny pohon CiA 402 / PROFIdrive
+- [ ] Runtime ctrl32, OPC UA, Modbus TCP, PLCSIM Advanced
+
+## 7. G-kód (R8)
+- [ ] Interpreter, plánovač, dráha, krokovanie
+
+## 8. Roboty (R9)
+- [ ] Kinematika, jog, dráhy, KRL, RAPID, TP
+
+## 9. Popri tom
+- [ ] Ozubenia (R10)
+- [ ] `.ctrl3dlib` a webový katalóg (R11)
+- [ ] Guľaté a kladkové vedenia, trapézové skrutky, hrebeň (R1.5)

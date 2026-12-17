@@ -4495,3 +4495,23 @@ TEST_CASE("hydraulic_schematic draws a power unit's circuit, its consumers where
                                                             {"consumers", json::array({{{"name", "Winch"}, {"type", "motor"}}})}});
     CHECK(given["units"][0]["consumers"][0]["name"] == "Winch");
 }
+
+TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks without laying") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_linear";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const json plan = call(server, "linear_axis", {{"size", 25}, {"stroke", 400}, {"load", 1500}, {"plan_only", true}});
+    INFO(plan.dump());
+    CHECK(plan["problems"].empty());
+    CHECK(plan["guide"]["loads"].size() == 4);
+    call(server, "new_assembly", {{"name", "Portal"}});
+    const json made = call(server, "linear_axis", {{"name", "X"}, {"size", 20}, {"stroke", 300}, {"folder", folder.string()}});
+    CHECK(made["partsSaved"].get<int>() >= 7);
+    CHECK(made["model"]["components"].get<int>() >= 12);
+    const json check = call(server, "linear_check", {{"size", 15}, {"rails", 1}, {"carriages", 2}, {"load", 500}, {"at_across", 40},
+                                                     {"screw", 12}, {"lead", 4}, {"span", 400}, {"axial_load", 300}});
+    CHECK(check["guide"]["rollMoment"].get<double>() == Catch::Approx(20.0));
+    CHECK(check["screw"]["rpm"].get<double>() > 0.0);
+    std::filesystem::remove_all(folder);
+}
