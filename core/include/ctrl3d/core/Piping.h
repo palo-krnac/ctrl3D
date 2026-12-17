@@ -52,6 +52,10 @@ enum class PipingKind {
     DuctDamper,       // a volume damper (by hand or motor) or a fire damper (EN 15650)
     DuctTerminal,     // an air outlet: grille, square ceiling diffuser, disc valve
     DuctHanger,       // a duct's band or trapeze hanger
+    PanelEnclosure,   // an electrical enclosure (wall or floor, EN 62208) with its mounting plate
+    DinRail,          // a DIN rail TS 35 (EN 60715)
+    WireDuct,         // a slotted wiring duct with its cover
+    PanelDevice,      // a modular device on a DIN rail (DIN 43880): breakers, RCDs, contactors, terminals, PLCs
 };
 
 struct PipingKindEntry {
@@ -229,6 +233,45 @@ struct RoutePlan {
     double pipeLength = 0.0;
 };
 RoutePlan planRoute(const PipeRoute& route);
+
+// An electrical panel laid out: its enclosure, DIN rails across its mounting plate with wiring ducts
+// above and below each and up its sides, its devices along the rails in their order (terminals from
+// the bottom rail up), part of each rail kept free ('reserve') for later.
+struct PanelDeviceEntry {
+    std::string tag;      // "-Q1"; with a count, the next ones numbered on: -Q1, -Q2...
+    PipingChoice device;  // the panel device's fields: "device", "modules", "product"
+    int count = 1;
+};
+struct PanelSpec {
+    std::string name;
+    PipingChoice enclosure;  // the enclosure's fields: "mounting", "width", "height", "depth", "door"
+    std::vector<PanelDeviceEntry> devices;
+    double reserve = 0.2;
+    std::array<double, 3> at{};  // where its back's lower left corner stands in the assembly
+};
+struct PanelPlace {
+    std::string tag, name, device;
+    int rail = 0;          // from the top, 1 on
+    double x = 0.0;        // from the rail's left end, mm
+    double width = 0.0;
+};
+struct PanelPlan {
+    RoutePlan plan;  // its pieces placed in the assembly, its problems
+    std::vector<PanelPlace> places;
+    int rails = 0;
+    double railLength = 0.0;
+    std::vector<double> railUsed;  // mm of each rail taken
+};
+PanelPlan planPanel(const PanelSpec& panel);
+std::string panelText(const PanelSpec& panel);
+std::optional<PanelSpec> panelFromText(const std::string& text);
+constexpr const char* kPanelProperty = "Panel ";
+// The devices and parts of a panel for plan32 (its ECAD): JSON.
+std::string panelPlan32(const PanelSpec& panel, const PanelPlan& plan);
+// The panel devices offered ("mcb_1p"...), a device's width on its rail and height on the plate.
+std::vector<std::string> panelDeviceIds();
+double panelDeviceWidth(const PipingChoice& device);
+double panelDeviceHeight(const std::string& device);
 
 // The parts list of a plan (each part and how many; pipes by their size and wall with the whole
 // length) and its cut list (each length of pipe and how many, longest first).

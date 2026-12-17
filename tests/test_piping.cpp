@@ -2631,3 +2631,70 @@ TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on
     // Lines by themselves still draw.
     CHECK(routesPid({suction, delivery, water, unloading}, "Lines", equipment, edits).drawing().sheets.size() >= 2);
 }
+
+TEST_CASE("an electrical panel is laid out: ducts, rails, devices in order, terminals from the bottom") {
+    std::string error;
+    for (const char* kind : {"panel_enclosure", "panel_rail", "panel_duct", "panel_device"}) CHECK(findPipingKind(kind) != nullptr);
+    CHECK(pipingDesignation(PipingKind::PanelEnclosure, {{"mounting", "floor"}}) == "Floor-standing enclosure 800x2000x500 IP55 (EN 62208) with mounting plate");
+    CHECK(pipingDesignation(PipingKind::PanelDevice, {{"device", "mcb_3p"}}) == "Circuit breaker 3P (3 TE)");
+    CHECK(pipingDesignation(PipingKind::PanelDevice, {{"device", "inovaea"}, {"product", "inoNODE"}, {"modules", "2"}}) == "inoNODE module (2 TE)");
+    CHECK(panelDeviceWidth({{"device", "terminal"}}) == Catch::Approx(5.2));
+    CHECK(panelDeviceWidth({{"device", "plc"}, {"modules", "6"}}) == Catch::Approx(105.0));
+    // The sizes offered follow the mounting.
+    const auto floor = pipingFields(PipingKind::PanelEnclosure, {{"mounting", "floor"}, {"height", "800"}});
+    for (const auto& f : floor) {
+        if (f.id == "height") CHECK(f.value == "2000");
+    }
+
+    PanelSpec panel;
+    panel.name = "=RM1";
+    panel.enclosure = {{"mounting", "wall"}, {"width", "600"}, {"height", "800"}, {"depth", "250"}};
+    panel.devices = {{"-Q1", {{"device", "switch_3p"}}, 1}, {"-F1", {{"device", "mcb_1p"}}, 12}, {"-K1", {{"device", "contactor"}}, 2},
+                     {"-X1:1", {{"device", "terminal"}}, 20}, {"-A1", {{"device", "inovaea"}, {"product", "inoCORE"}, {"modules", "4"}}, 1}};
+    const PanelPlan plan = planPanel(panel);
+    REQUIRE(plan.plan.problems.empty());
+    CHECK(plan.rails >= 3);
+    REQUIRE(plan.places.size() == 1 + 12 + 2 + 20 + 1);
+    // The tags go on with a count; the devices one after another from the top rail.
+    CHECK(plan.places[1].tag == "-F1");
+    CHECK(plan.places[12].tag == "-F12");
+    CHECK(plan.places[0].rail == 1);
+    CHECK(plan.places[0].x == Catch::Approx(0.0));
+    CHECK(plan.places[1].x == Catch::Approx(52.5));
+    // The terminals on the bottom rail, the rest of each rail kept free.
+    for (const auto& p : plan.places) {
+        if (p.device == "terminal") CHECK(p.rail == plan.rails);
+    }
+    for (const double used : plan.railUsed) CHECK(used <= plan.railLength + 1e-6);
+    CHECK(plan.railUsed.front() <= plan.railLength * 0.8 + 1e-6);
+    // An enclosure, two side ducts, a duct above each rail and one under the last, the rails, the devices.
+    int ducts = 0, rails = 0, enclosures = 0;
+    for (const auto& piece : plan.plan.pieces) {
+        ducts += piece.kind == PipingKind::WireDuct;
+        rails += piece.kind == PipingKind::DinRail;
+        enclosures += piece.kind == PipingKind::PanelEnclosure;
+    }
+    CHECK(enclosures == 1);
+    CHECK(rails == plan.rails);
+    CHECK(ducts == 2 + plan.rails + 1);
+    // Kept as text; its devices for plan32.
+    const auto again = panelFromText(panelText(panel));
+    REQUIRE(again.has_value());
+    CHECK(panelText(*again) == panelText(panel));
+    const std::string json = panelPlan32(panel, plan);
+    CHECK(json.find("\"format\": \"plan32-panel\"") != std::string::npos);
+    CHECK(json.find("\"tag\": \"-X1:20\"") != std::string::npos);
+    CHECK(json.find("inoCORE module (4 TE)") != std::string::npos);
+    // Too many devices for it.
+    panel.devices.push_back({"-F100", {{"device", "mcb_4p"}}, 60});
+    CHECK_FALSE(planPanel(panel).plan.problems.empty());
+    // Each part made.
+    for (const auto& [kind, choice] : std::vector<std::pair<PipingKind, PipingChoice>>{{PipingKind::PanelEnclosure, {{"door", "closed"}}},
+                                                                                       {PipingKind::PanelEnclosure, {{"mounting", "floor"}}},
+                                                                                       {PipingKind::DinRail, {{"length", "300"}}},
+                                                                                       {PipingKind::WireDuct, {}},
+                                                                                       {PipingKind::PanelDevice, {{"device", "contactor"}}},
+                                                                                       {PipingKind::PanelDevice, {{"device", "terminal_pe"}}}}) {
+        CHECK(pipingPart(kind, choice, &error).has_value());
+    }
+}
