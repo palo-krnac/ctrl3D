@@ -2825,6 +2825,10 @@ struct Server::Impl {
         for (const json& item : e.value("moves", json::array())) {
             edits.moves.push_back({item.value("route", std::string()), item.value("dx", 0.0), item.value("dy", 0.0)});
         }
+        if (e.contains("title_block")) {
+            if (!e["title_block"].is_object()) throw ParamError("'title_block' is {company, drawnBy, checkedBy, approvedBy, date, revision, ...}");
+            for (const auto& [key, value] : e["title_block"].items()) edits.titleBlock[key] = value.is_string() ? value.get<std::string>() : value.dump();
+        }
         for (const json& item : e.value("equipment", json::array())) {
             core::piping::PidEquipmentStyle st;
             st.name = item.value("name", std::string());
@@ -2847,7 +2851,7 @@ struct Server::Impl {
     }
     static json pidEditsJson(const core::piping::PidEdits& edits) {
         json out = {{"instruments", json::array()}, {"control_valves", json::array()}, {"signals", json::array()}, {"notes", json::array()},
-                    {"moves", json::array()}, {"equipment", json::array()}};
+                    {"moves", json::array()}, {"equipment", json::array()}, {"title_block", edits.titleBlock}};
         for (const auto& st : edits.styles) {
             out["equipment"].push_back({{"name", st.name}, {"top", st.top}, {"bottom", st.bottom}, {"insulated", st.insulated}, {"sprayball", st.sprayball},
                                         {"manhole", st.manhole}, {"jacket", st.jacket}, {"agitators", st.agitators}, {"light", st.light},
@@ -4034,7 +4038,8 @@ struct Server::Impl {
             "equipment: {tag, equipment: name}; a control valve with onoff: true is an on/off valve with a piston actuator; "
             "a route's spec 'service' names what it carries on its connectors and label, its 'pidLine': dashed draws it dashed; "
             "a connector whose service names a tanker is drawn as a road tanker with its hose; edits 'equipment': [{name, top, bottom "
-            "(dished|cone|flat), insulated, sprayball, manhole, jacket, agitators 0-3, light, loadCells}] says how each piece is drawn).",
+            "(dished|cone|flat), insulated, sprayball, manhole, jacket, agitators 0-3, light, loadCells}] says how each piece is drawn; "
+            "edits 'title_block' {company, drawnBy, checkedBy, approvedBy, date, revision} fills every sheet's title block).",
             objectSchema({{"layout", {{"type", "string"}}}, {"names", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                           {"path", {{"type", "string"}}},
                           {"title", {{"type", "string"}}},
@@ -4252,7 +4257,7 @@ struct Server::Impl {
         add("clashes",
             "Clashes in the open assembly: components of different groups (a group: what a route, rack or panel laid, '<name>: "
             "...', else the component alone) that run into each other (gap < 0, from the meshes) or stand closer than "
-            "'clearance' (mm, 50; between their outer boxes along the axes). Touching ones (a flange on its nozzle, a pipe on its "
+            "'clearance' (mm, 50; between their surfaces). Touching ones (a flange on its nozzle, a pipe on its "
             "rack) are left out. 'groups' limits it to those; 'highlight' shows them red. The closest first, and the pairs of "
             "groups with their closest gap.",
             objectSchema({{"clearance", {{"type", "number"}}}, {"groups", {{"type", "array"}}}}),

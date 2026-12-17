@@ -2391,7 +2391,6 @@
  "Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand closer than a clearance": "Potrubí, VZT, žlaby, mosty, plošiny, rozvaděče a zařízení, která do sebe zasahují nebo jsou blíž než odstup",
  "Clashes are checked in an assembly.": "Kolize se kontrolují v sestavě.",
  "Clearance:": "Odstup:",
- "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Komponenty různých potrubí, mostů, rozvaděčů nebo zařízení, které do sebe zasahují (červeně) nebo jsou blíž než odstup, měřený mezi jejich obalovými kvádry v osách. Dotýkající se – příruba na hrdle, potrubí na mostě – se nepočítají. Kliknutím na řádek se dvojice ukáže.",
  "Gap (mm)": "Mezera (mm)",
  "runs in": "zasahuje",
  "Running into each other: %1, closer than the clearance: %2.": "Do sebe zasahují: %1, blíž než odstup: %2.",
@@ -2416,5 +2415,10 @@
  "The layout is drawn of an assembly.": "Dispozice se kreslí ze sestavy.",
  "Grid (mm):": "Rastr (mm):",
  "Drawings (*.ctrl3ddrw)": "Výkresy (*.ctrl3ddrw)",
- "%1 - layout": "%1 – dispozice"
+ "%1 - layout": "%1 – dispozice",
+ "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their surfaces. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Komponenty různých potrubí, mostů, rozvaděčů nebo zařízení, které do sebe zasahují (červeně) nebo jsou blíž než odstup, měřený mezi jejich povrchy. Dotýkající se – příruba na hrdle, potrubí na mostě – se nepočítají. Kliknutím na řádek se dvojice ukáže.",
+ "Checked by:": "Kontroloval:",
+ "Approved by:": "Schválil:",
+ "Date:": "Datum:",
+ "Title Block": "Razítko"
 }

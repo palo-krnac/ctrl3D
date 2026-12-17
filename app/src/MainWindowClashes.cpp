@@ -33,7 +33,7 @@ void MainWindow::showClashes() {
     form->addRow(tr("Clearance:"), clearance);
     layout->addLayout(form);
     layout->addWidget(new QLabel(tr("Components of different routes, racks, panels or pieces of equipment that run into each other "
-                                    "(red) or stand closer than the clearance, measured between their outer boxes along the axes. "
+                                    "(red) or stand closer than the clearance, measured between their surfaces. "
                                     "Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show "
                                     "the pair."),
                                  &dialog));

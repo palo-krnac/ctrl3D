@@ -2391,7 +2391,6 @@
  "Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand closer than a clearance": "Csővezetékek, légcsatornák, kábeltálcák, csőhidak, platformok, szekrények és berendezések, amelyek egymásba érnek vagy közelebb vannak a távolságnál",
  "Clashes are checked in an assembly.": "Az ütközések összeállításban ellenőrizhetők.",
  "Clearance:": "Távolság:",
- "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Különböző vezetékek, csőhidak, szekrények vagy berendezések elemei, amelyek egymásba érnek (piros) vagy közelebb vannak a távolságnál, a tengelyirányú befoglaló dobozaik között mérve. Az érintkezők – karima a csonkon, cső a csőhídon – nem számítanak. Egy sorra kattintva a pár megjelenik.",
  "Gap (mm)": "Rés (mm)",
  "runs in": "egymásba ér",
  "Running into each other: %1, closer than the clearance: %2.": "Egymásba ér: %1, közelebb a távolságnál: %2.",
@@ -2416,5 +2415,10 @@
  "The layout is drawn of an assembly.": "Az elrendezés összeállításból rajzolható.",
  "Grid (mm):": "Raszter (mm):",
  "Drawings (*.ctrl3ddrw)": "Rajzok (*.ctrl3ddrw)",
- "%1 - layout": "%1 – elrendezés"
+ "%1 - layout": "%1 – elrendezés",
+ "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their surfaces. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Különböző vezetékek, csőhidak, szekrények vagy berendezések elemei, amelyek egymásba érnek (piros) vagy közelebb vannak a távolságnál, a felületeik között mérve. Az érintkezők – karima a csonkon, cső a csőhídon – nem számítanak. Egy sorra kattintva a pár megjelenik.",
+ "Checked by:": "Ellenőrizte:",
+ "Approved by:": "Jóváhagyta:",
+ "Date:": "Dátum:",
+ "Title Block": "Szövegmező"
 }

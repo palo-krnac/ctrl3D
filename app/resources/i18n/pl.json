@@ -2391,7 +2391,6 @@
  "Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand closer than a clearance": "Rurociągi, kanały, koryta, estakady, pomosty, rozdzielnice i urządzenia, które się przenikają lub są bliżej niż odstęp",
  "Clashes are checked in an assembly.": "Kolizje sprawdza się w złożeniu.",
  "Clearance:": "Odstęp:",
- "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Elementy różnych rurociągów, estakad, rozdzielnic lub urządzeń, które się przenikają (na czerwono) lub są bliżej niż odstęp, mierzony między ich prostopadłościanami obrysu wzdłuż osi. Stykające się – kołnierz na króćcu, rura na estakadzie – się nie liczą. Kliknij wiersz, aby pokazać parę.",
  "Gap (mm)": "Odstęp (mm)",
  "runs in": "przenika",
  "Running into each other: %1, closer than the clearance: %2.": "Przenikają się: %1, bliżej niż odstęp: %2.",
@@ -2416,5 +2415,10 @@
  "The layout is drawn of an assembly.": "Rozmieszczenie rysuje się ze złożenia.",
  "Grid (mm):": "Siatka (mm):",
  "Drawings (*.ctrl3ddrw)": "Rysunki (*.ctrl3ddrw)",
- "%1 - layout": "%1 – rozmieszczenie"
+ "%1 - layout": "%1 – rozmieszczenie",
+ "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their surfaces. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Elementy różnych rurociągów, estakad, rozdzielnic lub urządzeń, które się przenikają (na czerwono) lub są bliżej niż odstęp, mierzony między ich powierzchniami. Stykające się – kołnierz na króćcu, rura na estakadzie – się nie liczą. Kliknij wiersz, aby pokazać parę.",
+ "Checked by:": "Sprawdził:",
+ "Approved by:": "Zatwierdził:",
+ "Date:": "Data:",
+ "Title Block": "Tabliczka"
 }

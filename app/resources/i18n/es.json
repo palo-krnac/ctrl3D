@@ -2391,7 +2391,6 @@
  "Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand closer than a clearance": "Tuberías, conductos, bandejas, racks, plataformas, cuadros y equipos que se interfieren o están más cerca que una holgura",
  "Clashes are checked in an assembly.": "Las colisiones se comprueban en un ensamblaje.",
  "Clearance:": "Holgura:",
- "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Componentes de distintas líneas, racks, cuadros o equipos que se interfieren (en rojo) o están más cerca que la holgura, medida entre sus cajas envolventes según los ejes. Los que se tocan – una brida en su tubuladura, un tubo sobre su rack – no cuentan. Pulse una fila para ver el par.",
  "Gap (mm)": "Separación (mm)",
  "runs in": "se interfiere",
  "Running into each other: %1, closer than the clearance: %2.": "Se interfieren: %1, más cerca que la holgura: %2.",
@@ -2416,5 +2415,10 @@
  "The layout is drawn of an assembly.": "La implantación se dibuja de un ensamblaje.",
  "Grid (mm):": "Retícula (mm):",
  "Drawings (*.ctrl3ddrw)": "Planos (*.ctrl3ddrw)",
- "%1 - layout": "%1 – implantación"
+ "%1 - layout": "%1 – implantación",
+ "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their surfaces. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Componentes de distintas líneas, racks, cuadros o equipos que se interfieren (en rojo) o están más cerca que la holgura, medida entre sus superficies. Los que se tocan – una brida en su tubuladura, un tubo sobre su rack – no cuentan. Pulse una fila para ver el par.",
+ "Checked by:": "Revisado:",
+ "Approved by:": "Aprobado:",
+ "Date:": "Fecha:",
+ "Title Block": "Cajetín"
 }
