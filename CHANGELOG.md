@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Lineárny pohyb v Toolboxe: profilové koľajnice 15-45, guľôčkové vozíky (prírubové, úzke, dlhé), guľôčkové skrutky 12-40 s obrobenými koncami, prírubové matice (DIN 69051), ložiskové jednotky BK/BF, dosky; Zostava > Lineárna os vloží celú os naraz s kontrolou životnosti vedenia (ISO 14728-1) a skrutky (ISO 3408-5), kritických otáčok a vzpery (MCP `linear_axis`, `linear_check`). Špecifikácia motion v `specs/001-motion`.
 - Elektro 2: vodiče rozvádzača (odkiaľ, kam, prierez, farba) vedené kanálmi s dĺžkou a zaplnením kanálov (varovanie nad 70 %); výkres rozvádzača v mierke s kótami, zoznam vodičov a svorkovnice; vodiče a kanály v exporte pre plan32 (MCP `panel_layout` wires, `panel_drawing`).
 - Hydraulika 2: hydraulický agregát v Toolboxe (nádrž, motor, čerpadlo, ventilový blok s rozvádzačmi NG6/NG10, porty P, T, A, B); ohýbané rúrky na hydraulických trasách s tabuľkou ohybov; hydraulická schéma ISO 1219 zo zostavy (Zostava > Hydraulická schéma, MCP `hydraulic_schematic`).
 - P&ID: pečiatka (firma, kreslil, kontroloval, schválil, dátum, revízia) na všetkých listoch, rám ventilového bloku VB pri zostupných ventiloch; kolízie merajú skutočnú vzdialenosť povrchov; kužeľové spoje s PN podľa veľkosti.

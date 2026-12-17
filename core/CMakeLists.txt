@@ -29,6 +29,7 @@ add_library(ctrl3d_core STATIC
   src/CableTray.cpp
   src/Duct.cpp
   src/Panel.cpp
+  src/Linear.cpp
   src/Cables.cpp
   src/PipeWall.cpp
   src/PipeIsometric.cpp
