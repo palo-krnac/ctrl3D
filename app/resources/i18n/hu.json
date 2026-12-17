@@ -2410,5 +2410,11 @@
  "Stainless": "Rozsdamentes",
  "Hydraulic oil HLP 46, pressure line": "HLP 46 hidraulikaolaj, nyomóvezeték",
  "Hydraulic oil HLP 46, return line": "HLP 46 hidraulikaolaj, visszafolyó vezeték",
- "Hydraulic oil HLP 46, suction line": "HLP 46 hidraulikaolaj, szívóvezeték"
+ "Hydraulic oil HLP 46, suction line": "HLP 46 hidraulikaolaj, szívóvezeték",
+ "Layout Drawing": "Elrendezési rajz",
+ "The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a numbered grid, the routes labelled with their size and level, at a usual scale": "Az üzem elrendezése rajzként: alaprajz és nézet a berendezésekről, csőhidakról, szekrényekről és vezetékekről számozott raszteren, a vezetékek méretével és szintjével, szokásos léptékben",
+ "The layout is drawn of an assembly.": "Az elrendezés összeállításból rajzolható.",
+ "Grid (mm):": "Raszter (mm):",
+ "Drawings (*.ctrl3ddrw)": "Rajzok (*.ctrl3ddrw)",
+ "%1 - layout": "%1 – elrendezés"
 }

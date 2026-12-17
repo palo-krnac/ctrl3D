@@ -2410,5 +2410,11 @@
  "Stainless": "Edelstahl",
  "Hydraulic oil HLP 46, pressure line": "Hydrauliköl HLP 46, Druckleitung",
  "Hydraulic oil HLP 46, return line": "Hydrauliköl HLP 46, Rücklaufleitung",
- "Hydraulic oil HLP 46, suction line": "Hydrauliköl HLP 46, Saugleitung"
+ "Hydraulic oil HLP 46, suction line": "Hydrauliköl HLP 46, Saugleitung",
+ "Layout Drawing": "Aufstellungsplan",
+ "The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a numbered grid, the routes labelled with their size and level, at a usual scale": "Die Aufstellung der Anlage als Zeichnung: Grundriss und Ansicht der Apparate, Rohrbrücken, Schaltschränke und Leitungen auf einem nummerierten Raster, die Leitungen mit Nennweite und Höhe, in einem üblichen Maßstab",
+ "The layout is drawn of an assembly.": "Der Aufstellungsplan wird aus einer Baugruppe gezeichnet.",
+ "Grid (mm):": "Raster (mm):",
+ "Drawings (*.ctrl3ddrw)": "Zeichnungen (*.ctrl3ddrw)",
+ "%1 - layout": "%1 – Aufstellung"
 }

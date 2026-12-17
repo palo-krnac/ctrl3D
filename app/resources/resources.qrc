@@ -110,6 +110,7 @@
     <file alias="cables.svg">icons/cables.svg</file>
     <file alias="panel.svg">icons/panel.svg</file>
     <file alias="clashes.svg">icons/clashes.svg</file>
+    <file alias="layout.svg">icons/layout.svg</file>
     <file alias="droplet.svg">icons/droplet.svg</file>
     <file alias="pid.svg">icons/pid.svg</file>
     <file alias="rack.svg">icons/rack.svg</file>

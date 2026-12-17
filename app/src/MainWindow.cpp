@@ -608,6 +608,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("An electrical panel: an enclosure with its mounting plate, DIN rails with wiring ducts between "
                       "them, the breakers, contactors, PLC and terminals along the rails; its parts list and its devices for plan32"),
                    [this] { panelLayout(); });
+    assemblyAction("layout-drawing", "layout", tr("Layout Drawing"),
+                   tr("The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a "
+                      "numbered grid, the routes labelled with their size and level, at a usual scale"),
+                   [this] { layoutDrawing(); });
     assemblyAction("pipe-pid", "pid", tr("P&&ID"),
                    tr("The piping and instrumentation diagram of the assembly's pipe routes: valves, instruments, "
                       "reducers, vents and drains in their order along each line, with a legend and the line list"),

@@ -4278,6 +4278,33 @@ struct Server::Impl {
                 for (const auto& [key, gap] : groups) byGroup.push_back({{"a", key.first}, {"b", key.second}, {"gap", std::round(gap * 10.0) / 10.0}});
                 return json{{"clashes", hard}, {"tooClose", static_cast<int>(clashes.size()) - hard}, {"list", list}, {"groups", byGroup}};
             });
+        add("layout_drawing",
+            "The layout of the open assembly as a drawing saved to 'path' (*.ctrl3ddrw): a plan and an elevation (seen from "
+            "the front) of its equipment, racks and panels (outlines, upright vessels as circles in plan, tags) and its routes "
+            "(as wide as their pipes, ducts and trays, risers as circles, labelled with name, size and level), on a grid every "
+            "'grid' mm (6000; numbered, lettered and dimensioned), each sheet the smallest at a usual scale. 'open' opens it.",
+            objectSchema({{"path", {{"type", "string"}}}, {"title", {{"type", "string"}}}, {"grid", {{"type", "number"}}}, {"open", {{"type", "boolean"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                const auto built = assemblyBuilder.build(document);
+                const auto items = geom::layoutItems(document, built);
+                const auto routes = io::routesOf(document);
+                Document drawing = core::piping::layoutDrawing(routes, items, args.value("title", document.name() + " - layout"), args.value("grid", 6000.0));
+                const std::string path = args["path"].get<std::string>();
+                std::string error;
+                if (!io::save(drawing, path, error)) throw ToolError("The drawing could not be saved: " + error);
+                json sheets = json::array();
+                for (const auto& sheet : drawing.drawing().sheets) {
+                    sheets.push_back({{"name", sheet.name}, {"format", core::toString(sheet.format)}, {"scale", "1:" + std::to_string(static_cast<int>(sheet.scaleDenominator))}});
+                }
+                if (args.value("open", false)) {
+                    document = std::move(drawing);
+                    history.clear();
+                    shape = {};
+                }
+                return json{{"path", path}, {"sheets", sheets}, {"items", items.size()}, {"routes", routes.size()}};
+            });
         add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
             json panels = json::array();
             for (const auto& panel : io::panelsOf(document)) {

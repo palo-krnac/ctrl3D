@@ -2410,5 +2410,11 @@
  "Stainless": "Nierdzewna",
  "Hydraulic oil HLP 46, pressure line": "Olej hydrauliczny HLP 46, przewód ciśnieniowy",
  "Hydraulic oil HLP 46, return line": "Olej hydrauliczny HLP 46, przewód powrotny",
- "Hydraulic oil HLP 46, suction line": "Olej hydrauliczny HLP 46, przewód ssawny"
+ "Hydraulic oil HLP 46, suction line": "Olej hydrauliczny HLP 46, przewód ssawny",
+ "Layout Drawing": "Rysunek rozmieszczenia",
+ "The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a numbered grid, the routes labelled with their size and level, at a usual scale": "Rozmieszczenie instalacji jako rysunek: rzut i widok urządzeń, estakad, rozdzielnic i tras na numerowanej siatce, trasy z wymiarem i rzędną, w typowej skali",
+ "The layout is drawn of an assembly.": "Rozmieszczenie rysuje się ze złożenia.",
+ "Grid (mm):": "Siatka (mm):",
+ "Drawings (*.ctrl3ddrw)": "Rysunki (*.ctrl3ddrw)",
+ "%1 - layout": "%1 – rozmieszczenie"
 }
