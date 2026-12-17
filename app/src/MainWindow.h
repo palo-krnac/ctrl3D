@@ -172,6 +172,7 @@ private:
     void routeLines();
     void cableSchedule();
     void panelLayout();
+    void linearAxis();
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();

@@ -106,6 +106,12 @@ PIPING = {
     "panel_duct": {"width": "60", "height": "60", "length": "300"},
     "panel_device": {"device": "mcb_3p"},
     "power_unit": {},
+    "linear_rail": {"size": "20", "length": "240"},
+    "linear_carriage": {"size": "20", "type": "flange"},
+    "linear_screw": {"diameter": "16", "lead": "5", "length": "260", "groove": "modelled"},
+    "linear_nut": {"diameter": "16", "lead": "5"},
+    "linear_support": {"type": "fixed", "size": "12"},
+    "linear_plate": {"length": "200", "width": "150", "thickness": "15"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

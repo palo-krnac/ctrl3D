@@ -59,6 +59,12 @@ enum class PipingKind {
     WireDuct,         // a slotted wiring duct with its cover
     PanelDevice,      // a modular device on a DIN rail (DIN 43880): breakers, RCDs, contactors, terminals, PLCs
     PowerUnit,        // a hydraulic power unit: tank, motor and pump, valve block with its directional valves
+    LinearRail,       // a profile rail of a linear guide, cut to length, its holes at their pitch
+    LinearCarriage,   // a ball carriage (block) on a profile rail: narrow or flanged, standard or long
+    BallScrew,        // a ball screw (ISO 3408) with its ends machined for its supports
+    BallNut,          // a flanged ball nut (DIN 69051)
+    ScrewSupport,     // a ball screw's support unit: fixed (BK, angular contact pair) or floating (BF)
+    LinearPlate,      // a plate or block: a table, a spacer, a nut bracket (with a bore for the screw)
 };
 
 struct PipingKindEntry {
@@ -308,6 +314,107 @@ double wireOutside(const std::string& section);
 std::vector<std::string> panelDeviceIds();
 double panelDeviceWidth(const PipingChoice& device);
 double panelDeviceHeight(const std::string& device);
+
+// --- Linear motion ----------------------------------------------------------------------------
+// Profile rail guides in the usual sizes (15 to 45) and ball screws (12 to 40), with the load
+// ratings of their size class (typical catalogue values: enter the maker's own where they differ).
+struct LinearGuideSize {
+    int size = 0;
+    double railWidth = 0, railHeight = 0, pitch = 0, hole = 0, counterbore = 0, counterboreDepth = 0;
+    const char* bolt = "";
+    double heightNarrow = 0, heightFlange = 0, clearance = 0;  // rail bottom to carriage top; carriage bottom
+    double widthNarrow = 0, widthFlange = 0, length = 0;       // the standard carriage's length
+    double bNarrow = 0, cNarrow = 0, bFlange = 0, cFlange = 0; // its mounting holes across (B) and along (C)
+    const char* threadNarrow = "";
+    const char* threadFlange = "";
+    double dynamic = 0, staticLoad = 0;  // C, C0 (kN) of the standard carriage
+    double rollMoment = 0, pitchMoment = 0;  // static MR, MP = MY (kNm)
+    double carriageMass = 0, railMass = 0;   // kg; kg/m
+};
+const std::vector<LinearGuideSize>& linearGuideSizes();
+const LinearGuideSize* linearGuideSize(int size);
+struct BallScrewSize {
+    double diameter = 0;
+    std::vector<double> leads;
+    double nutDiameter = 0, flangeDiameter = 0, flangeThickness = 0, boltCircle = 0, nutLength = 0, boltHole = 0;
+    double dynamic = 0, staticLoad = 0;  // Ca, C0a (kN) at a 5 mm lead
+    int support = 0;                     // its support units' size (journal diameter): BK12 / BF12
+};
+const std::vector<BallScrewSize>& ballScrewSizes();
+const BallScrewSize* ballScrewSize(double diameter);
+// The load ratings of a nut of this lead (longer leads, fewer balls).
+std::pair<double, double> ballScrewRatings(const BallScrewSize& size, double lead);
+struct ScrewSupportSize {
+    int size = 0;  // the journal's diameter
+    double fixedLength = 0, floatingLength = 0, width = 0, height = 0, centre = 0, boltSpacing = 0, boltHole = 0, drive = 0;
+};
+const std::vector<ScrewSupportSize>& screwSupportSizes();
+const ScrewSupportSize* screwSupportSize(int size);
+
+// A guide's carriages under a load: each carriage's share (N), the life (km, ISO 14728-1:
+// L = (C / (fw P))^3 x 50 km), in hours at its stroke and cycles, the static safety C0 / P.
+struct LinearGuideInput {
+    int size = 20;
+    bool longCarriage = false;
+    int rails = 2, carriages = 2;                       // carriages on each rail
+    double railSpacing = 200.0, carriageSpacing = 150.0;
+    double load = 1000.0;          // N, down
+    double atAlong = 0.0, atAcross = 0.0;  // where it acts from the carriages' middle, mm
+    double stroke = 500.0, cyclesPerMinute = 6.0;  // a cycle: there and back
+    double loadFactor = 1.2;       // fw: 1.0-1.2 smooth, 1.2-1.5 normal, 1.5-3 shocks
+};
+struct LinearGuideResult {
+    std::vector<double> loads;  // each carriage, rail by rail
+    double maxLoad = 0.0, life = 0.0, hours = 0.0, staticSafety = 0.0;
+    double rollMoment = 0.0;  // on a single rail: the moment about it, Nm
+    std::vector<std::string> warnings;
+};
+LinearGuideResult linearGuideCheck(const LinearGuideInput& in);
+// A ball screw driving an axis: its speed and drive torque, its life (ISO 3408-5:
+// L = (Ca / (fw Fa))^3 x 10^6 turns), the critical speed and buckling load of its span.
+struct BallScrewInput {
+    double diameter = 16.0, lead = 5.0;
+    double span = 600.0;                   // between its supports, mm
+    std::string mounting = "fixed-supported";  // fixed-fixed, fixed-supported, supported-supported, fixed-free
+    double axialLoad = 500.0;              // N
+    double speed = 0.25;                   // m/s of the nut
+    double stroke = 500.0, cyclesPerMinute = 6.0;
+    double loadFactor = 1.2, efficiency = 0.9;
+};
+struct BallScrewResult {
+    double rpm = 0.0, torque = 0.0, power = 0.0;  // min^-1, Nm, W
+    double life = 0.0, hours = 0.0;               // turns, h
+    double rootDiameter = 0.0, criticalSpeed = 0.0, allowedSpeed = 0.0, bucklingLoad = 0.0, allowedLoad = 0.0;
+    std::vector<std::string> warnings;
+};
+BallScrewResult ballScrewCheck(const BallScrewInput& in);
+
+// A linear axis laid out at once: two rails (or one) with their carriages, a table on them, a ball
+// screw between the rails in its fixed and floating supports, its nut under the table on a bracket;
+// spacers under the rails where the nut needs the room. Along +X from 'at', its base on Y = at[1].
+struct LinearAxisSpec {
+    std::string name;
+    int size = 20;
+    std::string carriage = "flange";  // narrow, flange
+    bool longCarriage = false;
+    int rails = 2, carriages = 2;
+    double railSpacing = 0.0, carriageSpacing = 0.0;  // 0: the usual for the size
+    double stroke = 500.0;
+    double screw = 0.0, lead = 5.0;                  // 0: the screw that goes with the size
+    double load = 0.0, atAlong = 0.0, atAcross = 0.0, speed = 0.25, cyclesPerMinute = 6.0;
+    std::array<double, 3> at{};
+};
+struct LinearAxisPlan {
+    RoutePlan plan;
+    double railLength = 0.0, screwLength = 0.0, span = 0.0, tableLength = 0.0, tableWidth = 0.0, height = 0.0, raise = 0.0;
+    std::vector<std::size_t> moving;  // the pieces that move with the table (carriages, table, nut, bracket)
+    LinearGuideResult guide;
+    BallScrewResult screw;
+};
+LinearAxisPlan planLinearAxis(const LinearAxisSpec& spec);
+std::string linearAxisText(const LinearAxisSpec& spec);
+std::optional<LinearAxisSpec> linearAxisFromText(const std::string& text);
+constexpr const char* kAxisProperty = "Axis ";
 
 // The parts list of a plan (each part and how many; pipes by their size and wall with the whole
 // length) and its cut list (each length of pipe and how many, longest first).

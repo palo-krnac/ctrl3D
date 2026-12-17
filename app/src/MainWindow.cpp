@@ -608,6 +608,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("An electrical panel: an enclosure with its mounting plate, DIN rails with wiring ducts between "
                       "them, the breakers, contactors, PLC and terminals along the rails; its parts list and its devices for plan32"),
                    [this] { panelLayout(); });
+    assemblyAction("linear-axis", "linear-axis", tr("Linear Axis"),
+                   tr("A linear axis at once: profile rails with their carriages, a table, a ball screw in its fixed and "
+                      "floating supports, its nut on a bracket; the guide's and the screw's life, speed and buckling checked"),
+                   [this] { linearAxis(); });
     assemblyAction("layout-drawing", "layout", tr("Layout Drawing"),
                    tr("The plant's layout as a drawing: a plan and an elevation of its equipment, racks, panels and routes on a "
                       "numbered grid, the routes labelled with their size and level, at a usual scale"),
@@ -1288,6 +1292,26 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Profile rail"),
+    QT_TRANSLATE_NOOP("Piping", "Ball carriage"),
+    QT_TRANSLATE_NOOP("Piping", "Ball screw"),
+    QT_TRANSLATE_NOOP("Piping", "Ball nut"),
+    QT_TRANSLATE_NOOP("Piping", "Screw support"),
+    QT_TRANSLATE_NOOP("Piping", "Lead"),
+    QT_TRANSLATE_NOOP("Piping", "Ball track"),
+    QT_TRANSLATE_NOOP("Piping", "Bore"),
+    QT_TRANSLATE_NOOP("Piping", "Bore height"),
+    QT_TRANSLATE_NOOP("Piping", "Use"),
+    QT_TRANSLATE_NOOP("Piping", "Flanged"),
+    QT_TRANSLATE_NOOP("Piping", "Narrow"),
+    QT_TRANSLATE_NOOP("Piping", "Fixed (BK)"),
+    QT_TRANSLATE_NOOP("Piping", "Floating (BF)"),
+    QT_TRANSLATE_NOOP("Piping", "Long"),
+    QT_TRANSLATE_NOOP("Piping", "Modelled"),
+    QT_TRANSLATE_NOOP("Piping", "Plain"),
+    QT_TRANSLATE_NOOP("Piping", "Table"),
+    QT_TRANSLATE_NOOP("Piping", "Rail spacer"),
+    QT_TRANSLATE_NOOP("Piping", "Nut bracket"),
     QT_TRANSLATE_NOOP("Piping", "Hydraulic power unit"),
     QT_TRANSLATE_NOOP("Piping", "Motor"),
     QT_TRANSLATE_NOOP("Piping", "Pump displacement"),
@@ -1834,16 +1858,19 @@ QWidget* MainWindow::buildTaskPane() {
         QTreeWidgetItem* accessRoot = nullptr;  // steel access too
         QTreeWidgetItem* ductRoot = nullptr;    // and HVAC ducts
         QTreeWidgetItem* panelRoot = nullptr;   // and electrical panels
+        QTreeWidgetItem* linearRoot = nullptr;  // and linear motion
         for (const auto& entry : ctrl3d::core::piping::pipingKinds()) {
             const bool tray = std::string(entry.id).rfind("tray", 0) == 0;
             const bool access = std::string(entry.id).rfind("access", 0) == 0;
             const bool duct = std::string(entry.id).rfind("duct", 0) == 0;
             const bool panel = std::string(entry.id).rfind("panel", 0) == 0;
+            const bool linear = std::string(entry.id).rfind("linear", 0) == 0;
+            if (linear && linearRoot == nullptr) linearRoot = heading(tr("Linear motion"), QStringLiteral("linear"));
             if (panel && panelRoot == nullptr) panelRoot = heading(tr("Electrical panels"), QStringLiteral("panels"));
             if (duct && ductRoot == nullptr) ductRoot = heading(tr("HVAC ducts"), QStringLiteral("ducts"));
             if (tray && trayRoot == nullptr) trayRoot = heading(tr("Cable trays"), QStringLiteral("trays"));
             if (access && accessRoot == nullptr) accessRoot = heading(tr("Platforms, stairs and ladders"), QStringLiteral("access"));
-            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : duct ? ductRoot : panel ? panelRoot : pipingRoot);
+            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : duct ? ductRoot : panel ? panelRoot : linear ? linearRoot : pipingRoot);
             item->setText(0, pipingText(entry.name));
             item->setData(0, Qt::UserRole, -1);
             item->setData(0, Qt::UserRole + 3, QString::fromStdString(entry.id));

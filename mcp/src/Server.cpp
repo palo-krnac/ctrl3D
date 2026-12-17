@@ -4431,6 +4431,147 @@ struct Server::Impl {
                 }
                 return json{{"path", path}, {"panel", panel->name}, {"sheets", sheets}, {"wires", plan.wires.size()}, {"warnings", plan.warnings}};
             });
+        add("linear_axis",
+            "Lays out a linear axis in the open assembly: profile rails ('size' 15, 20, 25, 30, 35, 45; 'rails' 1 or 2, "
+            "'rail_spacing'), ball carriages ('carriages' on each rail, 'carriage_spacing', 'carriage' flange|narrow, 'long'), a "
+            "table on them, a ball screw ('screw' 12-40 mm, 0 the size's own; 'lead') in a fixed and a floating support unit, its "
+            "flanged nut on a bracket under the table, spacers under the rails when the nut needs the room. 'stroke' (mm), 'at' "
+            "[x, y, z] its start, along +X. With 'load' (N, down, 'at_along' / 'at_across' mm from the table's middle), 'speed' "
+            "(m/s) and 'cycles_per_minute' it checks the guide (ISO 14728-1: each carriage's load, life in km and hours, static "
+            "safety) and the screw (ISO 3408-5 life, speed and torque, critical speed and buckling of its span). Parts saved into "
+            "'folder', named '<name>: <part>', those moving with the table marked ' [moving]'. 'plan_only' lays nothing. Undoable.",
+            objectSchema({{"name", {{"type", "string"}}},
+                          {"size", {{"type", "integer"}}},
+                          {"rails", {{"type", "integer"}}},
+                          {"rail_spacing", {{"type", "number"}}},
+                          {"carriages", {{"type", "integer"}}},
+                          {"carriage_spacing", {{"type", "number"}}},
+                          {"carriage", {{"type", "string"}}},
+                          {"long", {{"type", "boolean"}}},
+                          {"stroke", {{"type", "number"}}},
+                          {"screw", {{"type", "number"}}},
+                          {"lead", {{"type", "number"}}},
+                          {"load", {{"type", "number"}}},
+                          {"at_along", {{"type", "number"}}},
+                          {"at_across", {{"type", "number"}}},
+                          {"speed", {{"type", "number"}}},
+                          {"cycles_per_minute", {{"type", "number"}}},
+                          {"at", {{"type", "array"}}},
+                          {"folder", {{"type", "string"}}},
+                          {"plan_only", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                core::piping::LinearAxisSpec axis;
+                axis.name = args.value("name", std::string("X"));
+                axis.size = args.value("size", 20);
+                axis.rails = args.value("rails", 2);
+                axis.railSpacing = args.value("rail_spacing", 0.0);
+                axis.carriages = args.value("carriages", 2);
+                axis.carriageSpacing = args.value("carriage_spacing", 0.0);
+                axis.carriage = args.value("carriage", std::string("flange"));
+                axis.longCarriage = args.value("long", false);
+                axis.stroke = args.value("stroke", 500.0);
+                axis.screw = args.value("screw", 0.0);
+                axis.lead = args.value("lead", 5.0);
+                axis.load = args.value("load", 0.0);
+                axis.atAlong = args.value("at_along", 0.0);
+                axis.atAcross = args.value("at_across", 0.0);
+                axis.speed = args.value("speed", 0.25);
+                axis.cyclesPerMinute = args.value("cycles_per_minute", 6.0);
+                if (args.contains("at")) {
+                    const json& p = args["at"];
+                    if (!p.is_array() || p.size() != 3) throw ParamError("'at' is [x, y, z]");
+                    axis.at = {p[0].get<double>(), p[1].get<double>(), p[2].get<double>()};
+                }
+                const auto report = [](const core::piping::LinearAxisPlan& plan) {
+                    const auto round1 = [](double v) { return std::round(v * 10.0) / 10.0; };
+                    json loads = json::array();
+                    for (const double l : plan.guide.loads) loads.push_back(round1(l));
+                    json parts = json::array();
+                    for (const auto& line : core::piping::routeBill(plan.plan)) parts.push_back({{"name", line.name}, {"count", line.count}});
+                    return json{{"railLength", plan.railLength},
+                                {"screwLength", plan.screwLength},
+                                {"span", round1(plan.span)},
+                                {"table", {plan.tableLength, plan.tableWidth}},
+                                {"height", plan.height},
+                                {"raise", plan.raise},
+                                {"guide", {{"loads", loads},
+                                           {"maxLoad", round1(plan.guide.maxLoad)},
+                                           {"lifeKm", std::round(plan.guide.life)},
+                                           {"hours", std::round(plan.guide.hours)},
+                                           {"staticSafety", round1(plan.guide.staticSafety)},
+                                           {"warnings", plan.guide.warnings}}},
+                                {"screw", {{"rpm", std::round(plan.screw.rpm)},
+                                           {"torque", std::round(plan.screw.torque * 100.0) / 100.0},
+                                           {"power", round1(plan.screw.power)},
+                                           {"hours", std::round(plan.screw.hours)},
+                                           {"criticalSpeed", std::round(plan.screw.criticalSpeed)},
+                                           {"allowedSpeed", std::round(plan.screw.allowedSpeed)},
+                                           {"bucklingLoad", std::round(plan.screw.bucklingLoad)},
+                                           {"warnings", plan.screw.warnings}}},
+                                {"parts", parts},
+                                {"problems", plan.plan.problems}};
+                };
+                if (args.value("plan_only", false)) return report(core::piping::planLinearAxis(axis));
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly; use new_assembly");
+                if (!args.contains("folder")) throw ParamError("give 'folder' for the parts");
+                std::string error;
+                auto made = io::makeLinearAxis(document, axis, args["folder"].get<std::string>(), error);
+                if (!made) throw ToolError("The axis cannot be laid out: " + error);
+                if (!history.execute(document, std::make_unique<core::SetRouteCommand>(made->components, made->mates, made->properties,
+                                                                                     "Linear axis " + axis.name))) {
+                    throw ToolError("The axis could not be placed");
+                }
+                json out = report(made->plan);
+                out["name"] = axis.name;
+                out["partsSaved"] = made->parts;
+                out["model"] = modelJson();
+                return out;
+            });
+        add("linear_check",
+            "Checks a linear guide and a ball screw without laying anything: guide 'size', 'long', 'rails', 'carriages', "
+            "'rail_spacing', 'carriage_spacing', 'load' (N), 'at_along', 'at_across', 'stroke', 'cycles_per_minute', 'load_factor'; "
+            "screw 'screw' (diameter), 'lead', 'span', 'mounting' (fixed-fixed, fixed-supported, supported-supported, fixed-free), "
+            "'axial_load' (N), 'speed' (m/s). Returns each carriage's load, the guide's life (ISO 14728-1) and static safety, the "
+            "screw's speed, torque, life (ISO 3408-5), critical speed and buckling load.",
+            objectSchema({{"size", {{"type", "integer"}}}, {"long", {{"type", "boolean"}}}, {"rails", {{"type", "integer"}}},
+                          {"carriages", {{"type", "integer"}}}, {"rail_spacing", {{"type", "number"}}}, {"carriage_spacing", {{"type", "number"}}},
+                          {"load", {{"type", "number"}}}, {"at_along", {{"type", "number"}}}, {"at_across", {{"type", "number"}}},
+                          {"stroke", {{"type", "number"}}}, {"cycles_per_minute", {{"type", "number"}}}, {"load_factor", {{"type", "number"}}},
+                          {"screw", {{"type", "number"}}}, {"lead", {{"type", "number"}}}, {"span", {{"type", "number"}}},
+                          {"mounting", {{"type", "string"}}}, {"axial_load", {{"type", "number"}}}, {"speed", {{"type", "number"}}}}),
+            [](const json& args) {
+                core::piping::LinearGuideInput g;
+                g.size = args.value("size", 20);
+                g.longCarriage = args.value("long", false);
+                g.rails = args.value("rails", 2);
+                g.carriages = args.value("carriages", 2);
+                g.railSpacing = args.value("rail_spacing", 200.0);
+                g.carriageSpacing = args.value("carriage_spacing", 150.0);
+                g.load = args.value("load", 1000.0);
+                g.atAlong = args.value("at_along", 0.0);
+                g.atAcross = args.value("at_across", 0.0);
+                g.stroke = args.value("stroke", 500.0);
+                g.cyclesPerMinute = args.value("cycles_per_minute", 6.0);
+                g.loadFactor = args.value("load_factor", 1.2);
+                const auto guide = core::piping::linearGuideCheck(g);
+                core::piping::BallScrewInput b;
+                b.diameter = args.value("screw", 16.0);
+                b.lead = args.value("lead", 5.0);
+                b.span = args.value("span", 600.0);
+                b.mounting = args.value("mounting", std::string("fixed-supported"));
+                b.axialLoad = args.value("axial_load", 500.0);
+                b.speed = args.value("speed", 0.25);
+                b.stroke = g.stroke;
+                b.cyclesPerMinute = g.cyclesPerMinute;
+                b.loadFactor = g.loadFactor;
+                const auto screw = core::piping::ballScrewCheck(b);
+                return json{{"guide", {{"loads", guide.loads}, {"maxLoad", guide.maxLoad}, {"lifeKm", guide.life}, {"hours", guide.hours},
+                                       {"staticSafety", guide.staticSafety}, {"rollMoment", guide.rollMoment}, {"warnings", guide.warnings}}},
+                            {"screw", {{"rpm", screw.rpm}, {"torque", screw.torque}, {"power", screw.power}, {"turns", screw.life},
+                                       {"hours", screw.hours}, {"rootDiameter", screw.rootDiameter}, {"criticalSpeed", screw.criticalSpeed},
+                                       {"allowedSpeed", screw.allowedSpeed}, {"bucklingLoad", screw.bucklingLoad},
+                                       {"allowedLoad", screw.allowedLoad}, {"warnings", screw.warnings}}}};
+            });
         add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
             json panels = json::array();
             for (const auto& panel : io::panelsOf(document)) {

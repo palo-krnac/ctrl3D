@@ -277,7 +277,13 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::DinRail, "panel_rail", "DIN rail"},
         {PipingKind::WireDuct, "panel_duct", "Wiring duct"},
         {PipingKind::PanelDevice, "panel_device", "Modular device"},
-        {PipingKind::PowerUnit, "power_unit", "Hydraulic power unit"}};
+        {PipingKind::PowerUnit, "power_unit", "Hydraulic power unit"},
+        {PipingKind::LinearRail, "linear_rail", "Profile rail"},
+        {PipingKind::LinearCarriage, "linear_carriage", "Ball carriage"},
+        {PipingKind::BallScrew, "linear_screw", "Ball screw"},
+        {PipingKind::BallNut, "linear_nut", "Ball nut"},
+        {PipingKind::ScrewSupport, "linear_support", "Screw support"},
+        {PipingKind::LinearPlate, "linear_plate", "Plate"}};
     return kinds;
 }
 
@@ -1174,6 +1180,11 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "type" && (value == "4sp" || value == "4sh")) return value == "4sp" ? "EN 856 4SP (four spirals)" : "EN 856 4SH (four spirals, heavy)";
     if (field == "mounting") return value == "floor" ? "Floor-standing (with plinth)" : "Wall-mounting";
     if (field == "door") return value == "closed" ? "Closed" : "None (the inside shown)";
+    if (field == "type" && (value == "flange" || value == "narrow")) return value == "flange" ? "Flanged" : "Narrow";
+    if (field == "type" && (value == "fixed" || value == "floating")) return value == "fixed" ? "Fixed (BK)" : "Floating (BF)";
+    if (field == "length" && (value == "standard" || value == "long")) return value == "long" ? "Long" : "Standard";
+    if (field == "groove") return value == "modelled" ? "Modelled" : "Plain";
+    if (field == "use") return value == "table" ? "Table" : value == "spacer" ? "Rail spacer" : value == "bracket" ? "Nut bracket" : "Plate";
     if (field == "rail") return value == "ts35x15" ? "TS 35 x 15" : "TS 35 x 7.5";
     if (field == "device") {
         if (const PanelDeviceType* t = findPanelDevice(value)) return t->name;
@@ -5600,6 +5611,350 @@ std::vector<PipingPort> powerUnitPorts(const PipingChoice& chosen) {
     return ports;
 }
 
+
+// ---- Linear motion parts. A rail along X from 0, its bottom on Y = 0, its middle on Z = 0; a
+// carriage with its middle at X = 0 on that rail; screws, nuts and supports with their axis along
+// their own Y. ----
+
+std::vector<std::string> guideSizeNames() {
+    std::vector<std::string> out;
+    for (const LinearGuideSize& g : linearGuideSizes()) out.push_back(std::to_string(g.size));
+    return out;
+}
+std::vector<std::string> screwDiameterNames() {
+    std::vector<std::string> out;
+    for (const BallScrewSize& b : ballScrewSizes()) out.push_back(number(b.diameter));
+    return out;
+}
+
+std::vector<PipingField> guideRailFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField size = choiceField("size", "Size", guideSizeNames());
+    pick(size, chosen, "20");
+    fields.push_back(size);
+    PipingField length = numberField("length", "Length", 60.0, 6000.0, "mm");
+    pick(length, chosen, "1000");
+    fields.push_back(length);
+    return fields;
+}
+// The holes' first from the rail's end: the rest of the length shared out at both ends.
+double guideRailEnd(const LinearGuideSize& g, double length) {
+    const int gaps = std::max(0, static_cast<int>(std::floor((length - g.pitch / 2.0) / g.pitch)));
+    return (length - gaps * g.pitch) / 2.0;
+}
+std::string guideRailName(const PipingChoice& chosen) {
+    const auto f = guideRailFields(chosen);
+    const LinearGuideSize* g = linearGuideSize(std::atoi(valueOf(f, "size").c_str()));
+    const double length = std::atof(valueOf(f, "length").c_str());
+    return "Profile rail " + valueOf(f, "size") + ", L = " + valueOf(f, "length") +
+           (g != nullptr ? " (holes " + number(g->pitch) + ", E = " + number(std::round(guideRailEnd(*g, length) * 10.0) / 10.0) + ")" : std::string());
+}
+std::optional<Document> makeGuideRail(const PipingChoice& chosen) {
+    const auto f = guideRailFields(chosen);
+    const LinearGuideSize* g = linearGuideSize(std::atoi(valueOf(f, "size").c_str()));
+    if (g == nullptr) return std::nullopt;
+    const double l = std::atof(valueOf(f, "length").c_str()), w = g->railWidth, h = g->railHeight;
+    Document part(DocumentType::Part, guideRailName(chosen));
+    // Its section, the ball tracks as grooves in its sides; made along X from its end at X = 0.
+    const double gw = std::max(1.0, 0.09 * w), gy = 0.55 * h, gh = 0.12 * h;
+    extrudeOn(part, frameAlong({0, 0, 0}, {0, 1, 0}, {0, 0, -1}),
+              outline({{-w / 2.0, 0}, {w / 2.0, 0}, {w / 2.0, gy - gh}, {w / 2.0 - gw, gy}, {w / 2.0, gy + gh}, {w / 2.0, h - 1.0},
+                       {w / 2.0 - 1.0, h}, {-w / 2.0 + 1.0, h}, {-w / 2.0, h - 1.0}, {-w / 2.0, gy + gh}, {-w / 2.0 + gw, gy},
+                       {-w / 2.0, gy - gh}}),
+              l);
+    // Its holes from the top: through for the bolt, counterbored for its head.
+    std::vector<std::pair<Point2, double>> through, heads;
+    for (double x = guideRailEnd(*g, l); x < l - 1.0; x += g->pitch) {
+        through.push_back({{x, 0.0}, g->hole / 2.0});
+        heads.push_back({{x, 0.0}, g->counterbore / 2.0});
+    }
+    const SketchFrame top = frameAlong({0, h, 0}, {0, 0, -1}, {1, 0, 0});
+    extrudeOn(part, top, discs(through), h + 1.0, true);
+    extrudeOn(part, top, discs(heads), g->counterboreDepth, true);
+    const int holes = static_cast<int>(through.size());
+    finish(part, "steel", {{"Description", guideRailName(chosen)},
+                           {"Bolts", std::to_string(holes) + " x " + std::string(g->bolt) + " (ISO 4762)"},
+                           {"Mass", number(std::round(g->railMass * l / 100.0) / 10.0) + " kg"},
+                           {"Linear", "rail " + std::to_string(g->size)}});
+    return part;
+}
+
+std::vector<PipingField> carriageFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField size = choiceField("size", "Size", guideSizeNames());
+    pick(size, chosen, "20");
+    fields.push_back(size);
+    PipingField type = choiceField("type", "Type", {"flange", "narrow"});
+    pick(type, chosen, "flange");
+    fields.push_back(type);
+    PipingField length = choiceField("length", "Length", {"standard", "long"});
+    pick(length, chosen, "standard");
+    fields.push_back(length);
+    return fields;
+}
+std::string carriageName(const PipingChoice& chosen) {
+    const auto f = carriageFields(chosen);
+    return std::string(valueOf(f, "type") == "narrow" ? "Ball carriage, narrow" : "Ball carriage, flanged") +
+           (valueOf(f, "length") == "long" ? ", long" : "") + ", size " + valueOf(f, "size");
+}
+std::optional<Document> makeCarriage(const PipingChoice& chosen) {
+    const auto f = carriageFields(chosen);
+    const LinearGuideSize* g = linearGuideSize(std::atoi(valueOf(f, "size").c_str()));
+    if (g == nullptr) return std::nullopt;
+    const bool flange = valueOf(f, "type") != "narrow", longer = valueOf(f, "length") == "long";
+    const double w = flange ? g->widthFlange : g->widthNarrow, top = flange ? g->heightFlange : g->heightNarrow, h1 = g->clearance;
+    const double l = g->length * (longer ? 1.3 : 1.0), body = 0.74 * l, cap = (l - body) / 2.0;
+    const double cw = g->railWidth / 2.0 + 1.5, ct = g->railHeight + 0.5;
+    Document part(DocumentType::Part, carriageName(chosen));
+    std::vector<Point2> section;
+    if (flange) {
+        const double tf = 0.38 * (top - h1), wl = g->railWidth + 0.4 * (w - g->railWidth);
+        section = {{-wl / 2.0, h1}, {-cw, h1}, {-cw, ct}, {cw, ct}, {cw, h1}, {wl / 2.0, h1}, {wl / 2.0, top - tf}, {w / 2.0, top - tf},
+                   {w / 2.0, top}, {-w / 2.0, top}, {-w / 2.0, top - tf}, {-wl / 2.0, top - tf}};
+    } else {
+        section = {{-w / 2.0, h1}, {-cw, h1}, {-cw, ct}, {cw, ct}, {cw, h1}, {w / 2.0, h1}, {w / 2.0, top}, {-w / 2.0, top}};
+    }
+    // The steel body, the end caps with their seals either side of it, a grease nipple at one end.
+    extrudeOn(part, frameAlong({-body / 2.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), outline(section), body);
+    std::vector<Point2> capSection;
+    for (const Point2& q : section) capSection.push_back({q.x * 0.97, q.y < h1 + 0.1 ? q.y : q.y > top - 0.1 ? top - 1.0 : q.y});
+    extrudeOn(part, frameAlong({-l / 2.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), outline(capSection), cap + 0.2);
+    extrudeOn(part, frameAlong({body / 2.0 - 0.2, 0, 0}, {0, 1, 0}, {0, 0, -1}), outline(capSection), cap + 0.2);
+    extrudeOn(part, frameAlong({-l / 2.0 + 0.2, (h1 + top) / 2.0 + 2.0, 0}, {0, 1, 0}, {0, 0, 1}), discs({{{0, 0}, 2.5}}), 7.0);
+    // Its mounting holes from the top: through the flange, or threaded blind holes.
+    const double b = flange ? g->bFlange : g->bNarrow, c = flange ? g->cFlange : g->cNarrow;
+    const double thread = std::atof((flange ? g->threadFlange : g->threadNarrow) + 1);
+    std::vector<std::pair<Point2, double>> holes;
+    for (const double x : {-c / 2.0, c / 2.0}) {
+        for (const double z : {-b / 2.0, b / 2.0}) holes.push_back({{x, -z}, 0.42 * thread});
+    }
+    const double deep = flange ? 0.38 * (top - h1) + 0.5 : std::min(1.5 * thread, top - ct - 1.0);
+    extrudeOn(part, frameAlong({0, top, 0}, {0, 0, -1}, {1, 0, 0}), discs(holes), deep, true);
+    const double scale = longer ? 1.21 : 1.0, scale0 = longer ? 1.3 : 1.0;
+    finish(part, "steel", {{"Description", carriageName(chosen)},
+                           {"Dynamic load rating C", number(std::round(g->dynamic * scale * 100.0) / 100.0) + " kN"},
+                           {"Static load rating C0", number(std::round(g->staticLoad * scale0 * 100.0) / 100.0) + " kN"},
+                           {"Moments MR, MP, MY", number(g->rollMoment * scale0) + ", " + number(g->pitchMoment * scale0) + ", " +
+                                                      number(g->pitchMoment * scale0) + " kNm"},
+                           {"Mounting", "4 x " + std::string(flange ? g->threadFlange : g->threadNarrow) + ", " + number(b) + " x " + number(c)},
+                           {"Height", number(top) + " mm (rail bottom to carriage top)"},
+                           {"Mass", number(std::round(g->carriageMass * (longer ? 1.3 : 1.0) * 100.0) / 100.0) + " kg"},
+                           {"Linear", "carriage " + std::to_string(g->size)},
+                           {"Ratings", "typical of the size class: enter the maker's"}});
+    return part;
+}
+
+std::vector<PipingField> screwFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField diameter = choiceField("diameter", "Diameter", screwDiameterNames());
+    diameter.unit = "mm";
+    pick(diameter, chosen, "16");
+    fields.push_back(diameter);
+    PipingField lead = choiceField("lead", "Lead");
+    lead.unit = "mm";
+    if (const BallScrewSize* b = ballScrewSize(std::atof(diameter.value.c_str()))) {
+        for (const double l : b->leads) lead.options.push_back(number(l));
+    }
+    const bool five = std::find(lead.options.begin(), lead.options.end(), "5") != lead.options.end();
+    pick(lead, chosen, five || lead.options.empty() ? std::string("5") : lead.options.front());
+    fields.push_back(lead);
+    return fields;
+}
+std::vector<PipingField> ballScrewFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields = screwFields(chosen);
+    PipingField length = numberField("length", "Length", 100.0, 6000.0, "mm");
+    pick(length, chosen, "700");
+    fields.push_back(length);
+    PipingField groove = choiceField("groove", "Ball track", {"plain", "modelled"});
+    pick(groove, chosen, "plain");
+    fields.push_back(groove);
+    return fields;
+}
+std::string ballScrewName(const PipingChoice& chosen) {
+    const auto f = ballScrewFields(chosen);
+    char code[32];
+    std::snprintf(code, sizeof code, "%02d%02d", std::atoi(valueOf(f, "diameter").c_str()), std::atoi(valueOf(f, "lead").c_str()));
+    return "Ball screw " + valueOf(f, "diameter") + " x " + valueOf(f, "lead") + " (" + code + "), L = " + valueOf(f, "length") +
+           ", ends for fixed and floating supports";
+}
+// Its parts along its axis: the drive end, the fixed support's journal, the thread, the floating one's.
+struct ScrewEnds {
+    double drive = 0, driveD = 0, journal = 0, journalD = 0, thread = 0, floating = 0;
+};
+ScrewEnds screwEnds(const BallScrewSize& b, double length) {
+    ScrewEnds e;
+    const ScrewSupportSize* s = screwSupportSize(b.support);
+    if (s == nullptr) return e;
+    e.driveD = s->drive;
+    e.drive = 2.0 * s->drive + 5.0;
+    e.journalD = s->size;
+    e.journal = s->fixedLength + 15.0;
+    e.floating = s->floatingLength + 10.0;
+    e.thread = std::max(10.0, length - e.drive - e.journal - e.floating);
+    return e;
+}
+std::optional<Document> makeBallScrew(const PipingChoice& chosen) {
+    const auto f = ballScrewFields(chosen);
+    const BallScrewSize* b = ballScrewSize(std::atof(valueOf(f, "diameter").c_str()));
+    if (b == nullptr) return std::nullopt;
+    const double length = std::atof(valueOf(f, "length").c_str()), lead = std::atof(valueOf(f, "lead").c_str());
+    const ScrewEnds e = screwEnds(*b, length);
+    const double r = b->diameter / 2.0, rj = e.journalD / 2.0, rd = e.driveD / 2.0, k = 0.5;
+    Document part(DocumentType::Part, ballScrewName(chosen));
+    double y = 0.0;
+    std::vector<Point2> side = {{0, 0}, {rd - k, 0}, {rd, k}};
+    y += e.drive;
+    side.push_back({rd, y});
+    side.push_back({rj, y});
+    y += e.journal;
+    side.push_back({rj, y});
+    side.push_back({r - k, y});
+    side.push_back({r, y + k});
+    const double threadFrom = y;
+    y += e.thread;
+    side.push_back({r, y - k});
+    side.push_back({r - k, y});
+    side.push_back({rj, y});
+    y += e.floating;
+    side.push_back({rj, y - k});
+    side.push_back({rj - k, y});
+    side.push_back({0, y});
+    revolveOn(part, SketchFrame{}, outline(side), {0, 0}, {0, 1}, 360.0);
+    // The ball track: wound in when asked (a long screw has many turns: slower to build).
+    bool modelled = valueOf(f, "groove") == "modelled" && 0.6134 * lead < r - 0.2 * lead && e.thread / lead < 400.0;
+    if (modelled) {
+        Feature sketch;
+        sketch.type = FeatureType::Sketch;
+        sketch.sketch = Sketch{};
+        sketch.sketch->plane = SketchPlane::Top;
+        sketch.sketch->offset = threadFrom;
+        sketch.sketch->circles.push_back({{0.0, 0.0}, r});
+        const FeatureId id = part.addFeature(std::move(sketch));
+        Feature thread;
+        thread.type = FeatureType::Thread;
+        thread.sketches = {id};
+        thread.params = {{"diameter", b->diameter}, {"pitch", lead}, {"depth", e.thread}, {"flip", 1.0}};
+        part.addFeature(std::move(thread));
+    }
+    const auto [ca, c0a] = ballScrewRatings(*b, lead);
+    finish(part, "steel", {{"Description", ballScrewName(chosen)},
+                           {"Thread length", number(e.thread) + " mm"},
+                           {"Journals", "drive d" + number(e.driveD) + ", supports d" + number(e.journalD)},
+                           {"Dynamic load rating Ca", number(ca) + " kN"},
+                           {"Static load rating C0a", number(c0a) + " kN"},
+                           {"Ball track", modelled ? "modelled" : "plain (the maker's model has it)"},
+                           {"Linear", "screw " + number(b->diameter)}});
+    return part;
+}
+
+std::vector<PipingField> ballNutFields(const PipingChoice& chosen) { return screwFields(chosen); }
+std::string ballNutName(const PipingChoice& chosen) {
+    const auto f = ballNutFields(chosen);
+    return "Ball nut, flanged (DIN 69051), " + valueOf(f, "diameter") + " x " + valueOf(f, "lead");
+}
+std::optional<Document> makeBallNut(const PipingChoice& chosen) {
+    const auto f = ballNutFields(chosen);
+    const BallScrewSize* b = ballScrewSize(std::atof(valueOf(f, "diameter").c_str()));
+    if (b == nullptr) return std::nullopt;
+    const double lead = std::atof(valueOf(f, "lead").c_str());
+    const double l = b->nutLength + (lead > 5.0 ? 1.6 * (lead - 5.0) : 0.0), t = b->flangeThickness;
+    const double ri = b->diameter / 2.0 + 0.5, ro = b->nutDiameter / 2.0, rf = b->flangeDiameter / 2.0;
+    Document part(DocumentType::Part, ballNutName(chosen));
+    revolveOn(part, SketchFrame{}, outline({{ri, 0}, {ro - 0.5, 0}, {ro, 0.5}, {ro, l - t}, {rf - 0.5, l - t}, {rf, l - t + 0.5}, {rf, l}, {ri, l}}),
+              {0, 0}, {0, 1}, 360.0);
+    std::vector<std::pair<Point2, double>> holes;
+    for (int i = 0; i < 6; ++i) {
+        const double a = (30.0 + 60.0 * i) * 3.14159265358979323846 / 180.0;
+        holes.push_back({{b->boltCircle / 2.0 * std::cos(a), -b->boltCircle / 2.0 * std::sin(a)}, b->boltHole / 2.0});
+    }
+    extrudeOn(part, frameAlong({0, l, 0}, {0, 0, -1}, {1, 0, 0}), discs(holes), t + 0.5, true);
+    const auto [ca, c0a] = ballScrewRatings(*b, lead);
+    finish(part, "steel", {{"Description", ballNutName(chosen)},
+                           {"Dynamic load rating Ca", number(ca) + " kN"},
+                           {"Static load rating C0a", number(c0a) + " kN"},
+                           {"Flange", "D " + number(b->flangeDiameter) + ", 6 holes d" + number(b->boltHole) + " on " + number(b->boltCircle)},
+                           {"Linear", "nut " + number(b->diameter)}});
+    return part;
+}
+
+std::vector<PipingField> screwSupportFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Type", {"fixed", "floating"});
+    pick(type, chosen, "fixed");
+    fields.push_back(type);
+    std::vector<std::string> sizes;
+    for (const ScrewSupportSize& s : screwSupportSizes()) sizes.push_back(std::to_string(s.size));
+    PipingField size = choiceField("size", "Size", sizes);
+    pick(size, chosen, "12");
+    fields.push_back(size);
+    return fields;
+}
+std::string screwSupportName(const PipingChoice& chosen) {
+    const auto f = screwSupportFields(chosen);
+    return valueOf(f, "type") == "floating" ? "Screw support, floating (BF" + valueOf(f, "size") + "), deep groove bearing"
+                                            : "Screw support, fixed (BK" + valueOf(f, "size") + "), angular contact pair, lock nut";
+}
+// Its bore along its own Y from 0, its base on X = -(centre height), across Z.
+std::optional<Document> makeScrewSupport(const PipingChoice& chosen) {
+    const auto f = screwSupportFields(chosen);
+    const ScrewSupportSize* s = screwSupportSize(std::atoi(valueOf(f, "size").c_str()));
+    if (s == nullptr) return std::nullopt;
+    const bool fixed = valueOf(f, "type") != "floating";
+    const double l = fixed ? s->fixedLength : s->floatingLength, w = s->width, h = s->height, c = s->centre, foot = 0.3 * h;
+    Document part(DocumentType::Part, screwSupportName(chosen));
+    // Sketch x across (Z), y up (X); made along Y.
+    extrudeOn(part, frameAlong({0, 0, 0}, {1, 0, 0}, {0, 0, 1}),
+              outline({{-w / 2.0, -c}, {w / 2.0, -c}, {w / 2.0, -c + foot}, {0.32 * w, -c + foot}, {0.32 * w, h - c}, {-0.32 * w, h - c},
+                       {-0.32 * w, -c + foot}, {-w / 2.0, -c + foot}}),
+              l);
+    extrudeOn(part, frameAlong({0, l, 0}, {1, 0, 0}, {0, 0, 1}), discs({{{0, 0}, s->size / 2.0 + 0.3}}), l, true);
+    extrudeOn(part, frameAlong({-c + foot, 0, 0}, {0, 0, 1}, {0, 1, 0}),
+              discs({{{l / 2.0, -s->boltSpacing / 2.0}, s->boltHole / 2.0}, {{l / 2.0, s->boltSpacing / 2.0}, s->boltHole / 2.0}}), foot + 0.5, true);
+    finish(part, "steel", {{"Description", screwSupportName(chosen)},
+                           {"Centre height", number(c) + " mm"},
+                           {"Journal", "d" + std::to_string(s->size)},
+                           {"Linear", std::string(fixed ? "support fixed " : "support floating ") + std::to_string(s->size)}});
+    return part;
+}
+
+std::vector<PipingField> plateFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    for (const auto& [id, label, fallback, low, high] : std::vector<std::tuple<std::string, std::string, std::string, double, double>>{
+             {"length", "Length", "300", 5.0, 6000.0}, {"width", "Width", "200", 5.0, 3000.0}, {"thickness", "Thickness", "15", 1.0, 1000.0},
+             {"bore", "Bore", "0", 0.0, 500.0}, {"boreHeight", "Bore height", "0", 0.0, 1000.0}}) {
+        PipingField field = numberField(id, label, low, high, "mm");
+        pick(field, chosen, fallback);
+        fields.push_back(field);
+    }
+    PipingField use = choiceField("use", "Use", {"table", "spacer", "bracket", "plate"});
+    pick(use, chosen, "plate");
+    fields.push_back(use);
+    return fields;
+}
+std::string plateName(const PipingChoice& chosen) {
+    const auto f = plateFields(chosen);
+    const std::string use = valueOf(f, "use");
+    const std::string what = use == "table" ? "Table plate" : use == "spacer" ? "Rail spacer" : use == "bracket" ? "Nut bracket" : "Plate";
+    return what + " " + valueOf(f, "length") + " x " + valueOf(f, "width") + " x " + valueOf(f, "thickness") +
+           (std::atof(valueOf(f, "bore").c_str()) > 0.0 ? ", bore " + valueOf(f, "bore") : std::string());
+}
+// Its bottom's middle at the origin: X its length, Z its width, Y its thickness; a bore along X.
+std::optional<Document> makePlate(const PipingChoice& chosen) {
+    const auto f = plateFields(chosen);
+    const double l = std::atof(valueOf(f, "length").c_str()), w = std::atof(valueOf(f, "width").c_str()),
+                 t = std::atof(valueOf(f, "thickness").c_str()), bore = std::atof(valueOf(f, "bore").c_str()),
+                 at = std::atof(valueOf(f, "boreHeight").c_str());
+    Document part(DocumentType::Part, plateName(chosen));
+    extrudeOn(part, frameAlong({0, 0, 0}, {0, 0, -1}, {1, 0, 0}), outline({{-l / 2.0, -w / 2.0}, {l / 2.0, -w / 2.0}, {l / 2.0, w / 2.0}, {-l / 2.0, w / 2.0}}),
+              t);
+    if (bore > 0.0 && bore < w && at > 0.0) {
+        extrudeOn(part, frameAlong({l / 2.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs({{{0, at}, bore / 2.0}}), l, true);
+    }
+    finish(part, valueOf(f, "use") == "table" || valueOf(f, "use") == "bracket" ? "aluminium" : "steel",
+           {{"Description", plateName(chosen)}, {"Linear", valueOf(f, "use")}});
+    return part;
+}
+
 std::vector<PipingField> dinRailFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
     PipingField rail = choiceField("rail", "Rail", {"ts35x7.5", "ts35x15"});
@@ -6380,6 +6735,12 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::WireDuct) return wireDuctFields(chosen);
     if (kind == PipingKind::PanelDevice) return panelDeviceFields(chosen);
     if (kind == PipingKind::PowerUnit) return powerUnitFields(chosen);
+    if (kind == PipingKind::LinearRail) return guideRailFields(chosen);
+    if (kind == PipingKind::LinearCarriage) return carriageFields(chosen);
+    if (kind == PipingKind::BallScrew) return ballScrewFields(chosen);
+    if (kind == PipingKind::BallNut) return ballNutFields(chosen);
+    if (kind == PipingKind::ScrewSupport) return screwSupportFields(chosen);
+    if (kind == PipingKind::LinearPlate) return plateFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return socketFields(kind, chosen);
     }
@@ -6475,6 +6836,12 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::WireDuct: return wireDuctName(chosen);
         case PipingKind::PanelDevice: return panelDeviceName(chosen);
         case PipingKind::PowerUnit: return powerUnitName(chosen);
+        case PipingKind::LinearRail: return guideRailName(chosen);
+        case PipingKind::LinearCarriage: return carriageName(chosen);
+        case PipingKind::BallScrew: return ballScrewName(chosen);
+        case PipingKind::BallNut: return ballNutName(chosen);
+        case PipingKind::ScrewSupport: return screwSupportName(chosen);
+        case PipingKind::LinearPlate: return plateName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -6667,6 +7034,12 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::WireDuct) return makeWireDuct(chosen);
     if (kind == PipingKind::PanelDevice) return makePanelDevice(chosen);
     if (kind == PipingKind::PowerUnit) return makePowerUnit(chosen);
+    if (kind == PipingKind::LinearRail) return makeGuideRail(chosen);
+    if (kind == PipingKind::LinearCarriage) return makeCarriage(chosen);
+    if (kind == PipingKind::BallScrew) return makeBallScrew(chosen);
+    if (kind == PipingKind::BallNut) return makeBallNut(chosen);
+    if (kind == PipingKind::ScrewSupport) return makeScrewSupport(chosen);
+    if (kind == PipingKind::LinearPlate) return makePlate(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -6707,7 +7080,9 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
     if (kind == PipingKind::Gasket || kind == PipingKind::Studs || kind == PipingKind::Support || kind == PipingKind::Insulation || kind == PipingKind::Instrument ||
         kind == PipingKind::RackMember || kind == PipingKind::TraySupport || kind == PipingKind::AccessPlatform ||
         kind == PipingKind::AccessStair || kind == PipingKind::AccessLadder || kind == PipingKind::AccessRail || kind == PipingKind::DuctHanger ||
-        kind == PipingKind::PanelEnclosure || kind == PipingKind::DinRail || kind == PipingKind::WireDuct || kind == PipingKind::PanelDevice)
+        kind == PipingKind::PanelEnclosure || kind == PipingKind::DinRail || kind == PipingKind::WireDuct || kind == PipingKind::PanelDevice ||
+        kind == PipingKind::LinearRail || kind == PipingKind::LinearCarriage || kind == PipingKind::BallScrew || kind == PipingKind::BallNut ||
+        kind == PipingKind::ScrewSupport || kind == PipingKind::LinearPlate)
         return ports;
     if (kind == PipingKind::Duct) return ductPorts(chosen);
     if (kind == PipingKind::DuctFitting) return ductFittingPorts(chosen);

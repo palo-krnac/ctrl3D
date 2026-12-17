@@ -1,6 +1,7 @@
 #include "ctrl3d/io/PipeRouteFiles.h"
 
 #include <sstream>
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <cstdio>
@@ -312,6 +313,55 @@ bool nozzleFromText(const std::string& text, AssemblyNozzle& nozzle) {
     nozzle.point = {v[0], v[1], v[2]};
     nozzle.direction = {v[3], v[4], v[5]};
     return true;
+}
+
+std::vector<piping::LinearAxisSpec> linearAxesOf(const core::Document& assembly) {
+    std::vector<piping::LinearAxisSpec> axes;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(piping::kAxisProperty, 0) != 0) continue;
+        if (auto axis = piping::linearAxisFromText(value)) axes.push_back(*axis);
+    }
+    return axes;
+}
+
+void withoutLinearAxis(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
+                       std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties) {
+    withoutRoute(assembly, name, components, mates, properties);
+    properties = assembly.properties();
+    properties.erase(piping::kAxisProperty + name);
+}
+
+std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const piping::LinearAxisSpec& axis, const std::string& folder,
+                                       std::string& error) {
+    if (assembly.type() != core::DocumentType::Assembly) {
+        error = "the open document is not an assembly";
+        return std::nullopt;
+    }
+    if (axis.name.empty() || axis.name.find(':') != std::string::npos || axis.name.find('|') != std::string::npos) {
+        error = "an axis's name is not empty and has no ':' or '|'";
+        return std::nullopt;
+    }
+    if (assembly.properties().count(piping::kRouteProperty + axis.name) != 0 || assembly.properties().count(piping::kPanelProperty + axis.name) != 0) {
+        error = "a route or panel is called " + axis.name;
+        return std::nullopt;
+    }
+    AxisMade made;
+    made.plan = piping::planLinearAxis(axis);
+    if (!made.plan.plan.problems.empty()) {
+        error = made.plan.plan.problems.front();
+        return std::nullopt;
+    }
+    withoutLinearAxis(assembly, axis.name, made.components, made.mates, made.properties);
+    RouteMade laid;
+    if (!layPieces(made.plan.plan, axis.name, folder, laid, error)) return std::nullopt;
+    for (std::size_t i = 0; i < laid.components.size(); ++i) {
+        core::Component c = laid.components[i];
+        if (std::find(made.plan.moving.begin(), made.plan.moving.end(), i) != made.plan.moving.end()) c.name += " [moving]";
+        made.components.push_back(c);
+    }
+    made.parts = laid.parts;
+    made.properties[piping::kAxisProperty + axis.name] = piping::linearAxisText(axis);
+    return made;
 }
 
 std::vector<HydraulicFound> hydraulicUnitsOf(const core::Document& assembly) {

@@ -66,6 +66,22 @@ std::vector<core::piping::PanelSpec> panelsOf(const core::Document& assembly);
 void withoutPanel(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                   std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
 
+// A linear axis laid out in an assembly (see planLinearAxis): its parts saved into 'folder', placed as
+// components "<name>: <part>" (those that move with its table end in " [moving]"), its definition kept
+// in the properties; laying one of the same name replaces it.
+struct AxisMade {
+    core::piping::LinearAxisPlan plan;
+    std::vector<core::Component> components;
+    std::vector<core::Mate> mates;
+    std::map<std::string, std::string> properties;
+    int parts = 0;
+};
+std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const core::piping::LinearAxisSpec& axis, const std::string& folder,
+                                       std::string& error);
+std::vector<core::piping::LinearAxisSpec> linearAxesOf(const core::Document& assembly);
+void withoutLinearAxis(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
+                       std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
+
 // The hydraulic power units placed in an assembly (parts with a "Power unit" property): each
 // unit's choice and, a station each, its consumer - named for the component where the route out of
 // its A (or B) port ends, the routes' names on the lines.
