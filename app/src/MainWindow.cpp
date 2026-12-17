@@ -737,6 +737,11 @@ QWidget* MainWindow::buildRibbon() {
                    tr("A linear axis at once: profile rails with their carriages, a table, a ball screw in its fixed and "
                       "floating supports, its nut on a bracket; the guide's and the screw's life, speed and buckling checked"),
                    [this] { linearAxis(); });
+    assemblyAction("sensors", "sensor", tr("Sensors"),
+                   tr("The sensors in the assembly - proximity sensors, position switches, photoelectric and cylinder sensors, "
+                      "encoders: what each senses now from the geometry and whether it is on; each axis's limit switches and "
+                      "home sensor checked (where they switch, whether the axis stops before its ends); their PLC signals"),
+                   [this] { sensorsDialog(); });
     assembly->addSeparator();
     assemblyAction("joint-revolute", "joint-revolute", tr("Revolute Joint"),
                    tr("Motion: a component turns about an axis of another. Click a round face "
@@ -1408,6 +1413,44 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Inductive sensor"),
+    QT_TRANSLATE_NOOP("Piping", "Capacitive sensor"),
+    QT_TRANSLATE_NOOP("Piping", "Position switch"),
+    QT_TRANSLATE_NOOP("Piping", "Photoelectric sensor"),
+    QT_TRANSLATE_NOOP("Piping", "Cylinder sensor"),
+    QT_TRANSLATE_NOOP("Piping", "Rotary encoder"),
+    QT_TRANSLATE_NOOP("Piping", "Output"),
+    QT_TRANSLATE_NOOP("Piping", "Connection"),
+    QT_TRANSLATE_NOOP("Piping", "Contacts"),
+    QT_TRANSLATE_NOOP("Piping", "Body"),
+    QT_TRANSLATE_NOOP("Piping", "Pulses per revolution"),
+    QT_TRANSLATE_NOOP("Piping", "Bits per revolution"),
+    QT_TRANSLATE_NOOP("Piping", "Flush"),
+    QT_TRANSLATE_NOOP("Piping", "Non-flush"),
+    QT_TRANSLATE_NOOP("Piping", "Connector"),
+    QT_TRANSLATE_NOOP("Piping", "Cable"),
+    QT_TRANSLATE_NOOP("Piping", "Plunger"),
+    QT_TRANSLATE_NOOP("Piping", "Roller plunger"),
+    QT_TRANSLATE_NOOP("Piping", "Roller lever"),
+    QT_TRANSLATE_NOOP("Piping", "Metal"),
+    QT_TRANSLATE_NOOP("Piping", "Plastic"),
+    QT_TRANSLATE_NOOP("Piping", "T-slot"),
+    QT_TRANSLATE_NOOP("Piping", "C-slot"),
+    QT_TRANSLATE_NOOP("Piping", "Clamping flange"),
+    QT_TRANSLATE_NOOP("Piping", "Synchro flange"),
+    QT_TRANSLATE_NOOP("Piping", "Diffuse"),
+    QT_TRANSLATE_NOOP("Piping", "Background suppression"),
+    QT_TRANSLATE_NOOP("Piping", "Retro-reflective"),
+    QT_TRANSLATE_NOOP("Piping", "Through-beam"),
+    QT_TRANSLATE_NOOP("Piping", "Electronic (magnetoresistive)"),
+    QT_TRANSLATE_NOOP("Piping", "Reed contact"),
+    QT_TRANSLATE_NOOP("Piping", "Incremental"),
+    QT_TRANSLATE_NOOP("Piping", "Absolute singleturn"),
+    QT_TRANSLATE_NOOP("Piping", "Absolute multiturn"),
+    QT_TRANSLATE_NOOP("Piping", "Switching flag"),
+    QT_TRANSLATE_NOOP("Piping", "Sensor bracket"),
+    QT_TRANSLATE_NOOP("Piping", "Actuator"),
+    QT_TRANSLATE_NOOP("Piping", "Slot"),
     QT_TRANSLATE_NOOP("Piping", "Three-phase motor"),
     QT_TRANSLATE_NOOP("Piping", "Servo motor"),
     QT_TRANSLATE_NOOP("Piping", "Jaw coupling"),
@@ -1986,18 +2029,27 @@ QWidget* MainWindow::buildTaskPane() {
         QTreeWidgetItem* ductRoot = nullptr;    // and HVAC ducts
         QTreeWidgetItem* panelRoot = nullptr;   // and electrical panels
         QTreeWidgetItem* linearRoot = nullptr;  // and linear motion
+        QTreeWidgetItem* sensorRoot = nullptr;  // and sensors
         for (const auto& entry : ctrl3d::core::piping::pipingKinds()) {
             const bool tray = std::string(entry.id).rfind("tray", 0) == 0;
             const bool access = std::string(entry.id).rfind("access", 0) == 0;
             const bool duct = std::string(entry.id).rfind("duct", 0) == 0;
             const bool panel = std::string(entry.id).rfind("panel", 0) == 0;
             const bool linear = std::string(entry.id).rfind("linear", 0) == 0 || std::string(entry.id).rfind("drive", 0) == 0;
+            const bool sensor = std::string(entry.id).rfind("sensor", 0) == 0;
             if (linear && linearRoot == nullptr) linearRoot = heading(tr("Drives and linear motion"), QStringLiteral("linear"));
+            if (sensor && sensorRoot == nullptr) sensorRoot = heading(tr("Sensors"), QStringLiteral("sensors"));
             if (panel && panelRoot == nullptr) panelRoot = heading(tr("Electrical panels"), QStringLiteral("panels"));
             if (duct && ductRoot == nullptr) ductRoot = heading(tr("HVAC ducts"), QStringLiteral("ducts"));
             if (tray && trayRoot == nullptr) trayRoot = heading(tr("Cable trays"), QStringLiteral("trays"));
             if (access && accessRoot == nullptr) accessRoot = heading(tr("Platforms, stairs and ladders"), QStringLiteral("access"));
-            auto* item = new QTreeWidgetItem(tray ? trayRoot : access ? accessRoot : duct ? ductRoot : panel ? panelRoot : linear ? linearRoot : pipingRoot);
+            auto* item = new QTreeWidgetItem(tray     ? trayRoot
+                                             : access ? accessRoot
+                                             : duct   ? ductRoot
+                                             : panel  ? panelRoot
+                                             : linear ? linearRoot
+                                             : sensor ? sensorRoot
+                                                      : pipingRoot);
             item->setText(0, pipingText(entry.name));
             item->setData(0, Qt::UserRole, -1);
             item->setData(0, Qt::UserRole + 3, QString::fromStdString(entry.id));

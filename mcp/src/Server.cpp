@@ -74,6 +74,37 @@ struct Tool {
     std::function<json(const json& args)> call;
 };
 
+json sensorCheckJson(const core::sensor::AxisSetup& setup, const core::sensor::AxisCheck& check) {
+    const auto r2 = [](double v) { return std::round(v * 100.0) / 100.0; };
+    json list = json::array();
+    for (std::size_t i = 0; i < check.sensors.size() && i < setup.sensors.size(); ++i) {
+        const auto& c = check.sensors[i];
+        const auto& s = setup.sensors[i];
+        json item{{"tag", c.tag}, {"role", c.role}, {"type", core::sensor::typeName(s.sensor.type)}, {"at", r2(s.at)}, {"gap", r2(s.gap)},
+                  {"component", s.sensor.component}};
+        if (s.sensor.type == core::sensor::SensorType::Encoder) {
+            item["resolution"] = c.resolution;
+            item["frequency"] = r2(c.frequency);
+        } else if (s.sensor.switching()) {
+            item["reaches"] = c.reaches;
+            item["onPlus"] = r2(c.onPlus);
+            item["onMinus"] = r2(c.onMinus);
+            item["offPlus"] = r2(c.offPlus);
+            item["offMinus"] = r2(c.offMinus);
+            item["pulse"] = r2(c.pulse);
+            if (c.role == "limit-" || c.role == "limit+") item["stop"] = r2(c.stop), item["margin"] = r2(c.margin);
+        }
+        list.push_back(item);
+    }
+    return json{{"axis", setup.axis},
+                {"cam", setup.cam},
+                {"soft", {setup.softMin, setup.softMax}},
+                {"hard", {setup.hardMin, setup.hardMax}},
+                {"stoppingDistance", r2(check.stoppingDistance)},
+                {"sensors", list},
+                {"warnings", check.warnings}};
+}
+
 json objectSchema(json properties = json::object(), json required = json::array()) {
     return {{"type", "object"},
             {"properties", std::move(properties)},
@@ -4440,7 +4471,9 @@ struct Server::Impl {
             "[x, y, z] its start, along +X. With 'load' (N, down, 'at_along' / 'at_across' mm from the table's middle), 'speed' "
             "(m/s) and 'cycles_per_minute' it checks the guide (ISO 14728-1: each carriage's load, life in km and hours, static "
             "safety) and the screw (ISO 3408-5 life, speed and torque, critical speed and buckling of its span). 'direction' x "
-            "(default), y (standing up) or z turns it. Parts saved into "
+            "(default), y (standing up) or z turns it. 'sensors' adds its limit switches and home sensor (inductive M12 on "
+            "brackets, a steel flag under the table; -B1 limit-, -B2 home, -B3 limit+) and checks where they switch and that the "
+            "axis stops at 'decel' (m/s2, 5) before its ends. Parts saved into "
             "'folder', named '<name>: <part>', those moving with the table marked ' [moving]'. 'plan_only' lays nothing. Undoable.",
             objectSchema({{"name", {{"type", "string"}}},
                           {"size", {{"type", "integer"}}},
@@ -4460,6 +4493,8 @@ struct Server::Impl {
                           {"cycles_per_minute", {{"type", "number"}}},
                           {"at", {{"type", "array"}}},
                           {"direction", {{"type", "string"}, {"enum", {"x", "y", "z"}}}},
+                          {"sensors", {{"type", "boolean"}}},
+                          {"decel", {{"type", "number"}}},
                           {"folder", {{"type", "string"}}},
                           {"plan_only", {{"type", "boolean"}}}}),
             [this](const json& args) {
@@ -4481,6 +4516,8 @@ struct Server::Impl {
                 axis.speed = args.value("speed", 0.25);
                 axis.cyclesPerMinute = args.value("cycles_per_minute", 6.0);
                 axis.direction = args.value("direction", std::string("x"));
+                axis.sensors = args.value("sensors", false);
+                axis.decel = args.value("decel", 5.0);
                 if (args.contains("at")) {
                     const json& p = args["at"];
                     if (!p.is_array() || p.size() != 3) throw ParamError("'at' is [x, y, z]");
@@ -4513,6 +4550,7 @@ struct Server::Impl {
                                            {"bucklingLoad", std::round(plan.screw.bucklingLoad)},
                                            {"warnings", plan.screw.warnings}}},
                                 {"parts", parts},
+                                {"sensors", sensorCheckJson(plan.sensorSetup, plan.sensorCheck)},
                                 {"problems", plan.plan.problems}};
                 };
                 if (args.value("plan_only", false)) return report(core::piping::planLinearAxis(axis));
@@ -4688,6 +4726,149 @@ struct Server::Impl {
                     shape = {};
                 }
                 return json{{"path", path}, {"model", model->name}, {"format", format}, {"warnings", result.warnings}};
+            });
+        add("sensors",
+            "The sensors in the open assembly (parts with a 'Sensor' property: Toolbox proximity sensors, position switches, "
+            "photoelectric and cylinder sensors, encoders), each with its tag (-B1...), type, kind, output, rated and assured "
+            "distance, and what it senses now from the geometry: the nearest surface along its axis within its beam, how far, "
+            "of which component and material (an inductive one's distance by its material's factor, EN 60947-5-2), and whether "
+            "it is on (a position switch: how deep it is pressed). 'signals' adds each one's PLC signal (name, type, comment). "
+            "'types' lists the sensor types with their kinds and parameters instead.",
+            objectSchema({{"types", {{"type", "boolean"}}}, {"signals", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                namespace se = core::sensor;
+                if (args.value("types", false)) {
+                    json types = json::array();
+                    for (const auto type : se::allTypes()) {
+                        json params = json::array();
+                        for (const auto& p : se::paramsOf(type)) params.push_back({{"id", p.id}, {"label", p.label}, {"unit", p.unit}, {"default", p.value}});
+                        types.push_back({{"type", se::typeName(type)}, {"kinds", se::kindsOf(type)}, {"params", params}});
+                    }
+                    return json{{"types", types}};
+                }
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                const auto placed = io::sensorsOf(document);
+                const auto built = assemblyBuilder.build(document);
+                std::map<core::ComponentId, std::string> names, materials;
+                for (const auto& c : document.components()) names[c.id] = c.name;
+                std::map<std::string, std::string> roles;  // by component, from the axes' setups
+                for (const auto& setup : io::sensorSetupsOf(document)) {
+                    for (const auto& a : setup.sensors) roles[a.sensor.component] = a.role;
+                }
+                json list = json::array();
+                for (const auto& p : placed) {
+                    const auto& s = p.sensor;
+                    const double range = se::lookRange(s);
+                    geom::Sensed seen;
+                    if (range > 0.0) seen = geom::senseAlong(built, p.origin, p.direction, se::lookRadius(s), range, p.component);
+                    std::string material;
+                    if (seen.target != 0) {
+                        if (!materials.count(seen.target)) materials[seen.target] = io::materialOf(document, seen.target);
+                        material = materials[seen.target];
+                    }
+                    const auto r = se::readAt(p, seen.distance, seen.target, material, false);
+                    const auto d = se::distancesOf(s, material.empty() ? "steel" : material);
+                    const std::string role = roles.count(p.componentName) ? roles[p.componentName] : std::string();
+                    json item{{"tag", s.tag},
+                              {"component", p.componentName},
+                              {"role", role},
+                              {"type", se::typeName(s.type)},
+                              {"kind", s.kind},
+                              {"output", s.output},
+                              {"name", s.name},
+                              {"rated", d.rated},
+                              {"assured", std::round(d.assured * 100.0) / 100.0},
+                              {"on", r.on},
+                              {"at", p.origin},
+                              {"looks", p.direction}};
+                    if (seen.distance >= 0.0) {
+                        item["distance"] = std::round(seen.distance * 100.0) / 100.0;
+                        item["target"] = names[seen.target];
+                        item["material"] = material;
+                    }
+                    if (s.type == se::SensorType::Limit) item["pressed"] = std::round(r.value * 100.0) / 100.0;
+                    if (args.value("signals", false)) {
+                        json sig = json::array();
+                        for (const auto& g : se::signalsOf(s, role)) sig.push_back({{"name", g.name}, {"type", g.type}, {"comment", g.comment}});
+                        item["signals"] = sig;
+                    }
+                    list.push_back(item);
+                }
+                return json{{"sensors", list}, {"count", list.size()}};
+            });
+        add("sensor_axis",
+            "An axis with its sensors: where each switches, whether it reaches its cam and whether the axis stops before its "
+            "ends after a limit switch. 'axis' takes the setup kept in the open assembly under that name (a linear axis laid with "
+            "sensors keeps one); else give 'cam' (mm, 40), 'cam_material' (steel), 'soft' [min, max], 'hard' [min, max] (where "
+            "it runs into its ends), 'speed' (m/s), 'decel' (m/s2), 'lead' (mm, for an encoder) and 'sensors': [{role "
+            "(limit-, limit+, home, position), at (mm along the axis), gap (mm; a position switch: how deep the cam presses "
+            "it), type, kind, output, params}] - 'keep' keeps it under 'name'. Returns each sensor's switching points moving + "
+            "and - (with its delay at speed), its pulse at speed, a limit switch's stop and margin, an encoder's resolution and "
+            "frequency, warnings; 'position' (mm) adds which are on there; 'from' and 'to' (mm) every switching on that move.",
+            objectSchema({{"axis", {{"type", "string"}}}, {"name", {{"type", "string"}}}, {"cam", {{"type", "number"}}},
+                          {"cam_material", {{"type", "string"}}}, {"soft", {{"type", "array"}}}, {"hard", {{"type", "array"}}},
+                          {"speed", {{"type", "number"}}}, {"decel", {{"type", "number"}}}, {"lead", {{"type", "number"}}},
+                          {"sensors", {{"type", "array"}}}, {"keep", {{"type", "boolean"}}}, {"position", {{"type", "number"}}},
+                          {"from", {{"type", "number"}}}, {"to", {{"type", "number"}}}}),
+            [this](const json& args) {
+                namespace se = core::sensor;
+                se::AxisSetup setup;
+                if (args.contains("axis")) {
+                    bool found = false;
+                    for (const auto& s : io::sensorSetupsOf(document)) {
+                        if (s.axis == args["axis"].get<std::string>()) setup = s, found = true;
+                    }
+                    if (!found) throw ToolError("No sensors kept for axis " + args["axis"].get<std::string>());
+                } else {
+                    setup.axis = args.value("name", std::string("X"));
+                }
+                setup.cam = args.value("cam", setup.cam);
+                setup.camMaterial = args.value("cam_material", setup.camMaterial);
+                if (args.contains("soft")) setup.softMin = args["soft"].at(0).get<double>(), setup.softMax = args["soft"].at(1).get<double>();
+                if (args.contains("hard")) setup.hardMin = args["hard"].at(0).get<double>(), setup.hardMax = args["hard"].at(1).get<double>();
+                setup.speed = args.value("speed", setup.speed);
+                setup.decel = args.value("decel", setup.decel);
+                setup.lead = args.value("lead", setup.lead);
+                if (args.contains("sensors")) {
+                    setup.sensors.clear();
+                    int n = 0;
+                    for (const json& item : args["sensors"]) {
+                        se::AxisSensor a;
+                        const auto type = se::typeFromName(item.value("type", std::string("inductive")));
+                        if (!type) throw ParamError("unknown sensor type " + item.value("type", std::string()));
+                        a.sensor.type = *type;
+                        a.sensor.kind = item.value("kind", se::kindsOf(*type).front());
+                        a.sensor.output = item.value("output", std::string("PNP NO"));
+                        const json params = item.value("params", json::object());
+                        for (const auto& [k, v] : params.items()) a.sensor.params[k] = v.get<double>();
+                        a.sensor.tag = item.value("tag", "-B" + std::to_string(++n));
+                        a.role = item.value("role", std::string("position"));
+                        a.at = item.value("at", 0.0);
+                        a.gap = item.value("gap", 1.0);
+                        setup.sensors.push_back(a);
+                    }
+                }
+                const auto check = se::checkAxis(setup);
+                json out = sensorCheckJson(setup, check);
+                if (args.contains("position")) out["on"] = se::statesAt(setup, args["position"].get<double>());
+                if (args.contains("from") && args.contains("to")) {
+                    json edges = json::array();
+                    for (const auto& e : se::sweep(setup, args["from"].get<double>(), args["to"].get<double>())) {
+                        edges.push_back({{"tag", e.tag}, {"on", e.on}, {"time", std::round(e.time * 1e5) / 1e5}, {"position", std::round(e.position * 100.0) / 100.0}});
+                    }
+                    out["edges"] = edges;
+                }
+                if (args.value("keep", false)) {
+                    if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                    auto properties = document.properties();
+                    properties[std::string(se::kSensorsProperty) + setup.axis] = se::axisSetupText(setup);
+                    if (!history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties,
+                                                                                         "Sensors " + setup.axis))) {
+                        throw ToolError("The sensors could not be kept");
+                    }
+                    out["kept"] = true;
+                }
+                return out;
             });
         add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
             json panels = json::array();

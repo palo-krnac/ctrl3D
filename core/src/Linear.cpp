@@ -301,6 +301,56 @@ LinearAxisPlan planLinearAxis(const LinearAxisSpec& spec) {
          {"boreHeight", num(hs - bracketBottom)},
          {"use", "bracket"}},
         move(nut0 + nutL + bracketT / 2.0, bracketBottom, screwZ), true);
+    // Its sensors: a steel flag under the table's edge (on the side away from the screw with one
+    // rail), inductive M12 sensors looking at it from brackets beside it - the minus limit switch,
+    // the home sensor, the plus limit switch.
+    if (spec.sensors) {
+        const double side = rails == 2 ? 1.0 : -1.0;
+        const double edge = side > 0.0 ? tableZ + out.tableWidth / 2.0 : tableZ - out.tableWidth / 2.0;
+        const double cam = 40.0, flagH = std::max(8.0, std::min(0.6 * blockH, tableBottom - 4.0)), gap = 1.0;
+        const double ys = tableBottom - flagH / 2.0;
+        put(PipingKind::LinearPlate, {{"length", num(cam)}, {"width", "3"}, {"thickness", num(flagH)}, {"use", "flag"}},
+            move(centre0, tableBottom - flagH, edge - side * 1.5), true);
+        sensor::AxisSetup& setup = out.sensorSetup;
+        setup.axis = spec.name;
+        setup.cam = cam;
+        setup.camMaterial = "steel";
+        setup.softMin = 0.0;
+        setup.softMax = spec.stroke;
+        setup.hardMin = -20.0;  // the nut's room on its thread
+        setup.hardMax = spec.stroke + 40.0;
+        setup.speed = spec.speed;
+        setup.decel = spec.decel;
+        setup.lead = lead;
+        const double half = (cam + 12.0) / 2.0;
+        const PipingChoice m12{{"size", "M12"}, {"mounting", "flush"}, {"output", "PNP NC"}, {"connection", "connector"}};
+        const struct {
+            const char* role;
+            double at;
+            const char* output;
+        } places[] = {{"limit-", -8.0 - half, "PNP NC"}, {"home", 16.0 - half, "PNP NO"}, {"limit+", spec.stroke + 8.0 + half, "PNP NC"}};
+        int n = 0;
+        for (const auto& p : places) {
+            PipingChoice choice = m12;
+            choice["output"] = p.output;
+            const double x = centre0 + p.at, zFace = edge + side * gap;
+            // Its +X (its face's way) toward the flag.
+            put(PipingKind::InductiveSensor, choice, Transform::translation(x, ys, zFace) * Transform::rotation(0, 1, 0, side * kPi / 2.0), false);
+            const double behind = 0.25 * 45.0 + 4.0 + 2.5;  // the bracket between its two nuts
+            put(PipingKind::LinearPlate,
+                {{"length", "5"}, {"width", "20"}, {"thickness", num(std::ceil(ys + 15.0))}, {"bore", "12.5"}, {"boreHeight", num(ys)}, {"use", "sensor bracket"}},
+                Transform::translation(x, 0.0, zFace + side * behind) * Transform::rotation(0, 1, 0, kPi / 2.0), false);
+            sensor::Sensor s;
+            s.type = sensor::SensorType::Inductive;
+            s.kind = "flush";
+            s.output = p.output;
+            s.params = {{"Sn", 2.0}, {"H", 0.1}, {"d", 12.0}, {"f", 1000.0}, {"ton", 0.5}, {"toff", 0.5}};
+            s.tag = "-B" + std::to_string(++n);
+            s.name = pipingDesignation(PipingKind::InductiveSensor, choice);
+            setup.sensors.push_back({s, p.role, p.at, gap});
+        }
+        out.sensorCheck = sensor::checkAxis(setup);
+    }
     Transform frame = Transform::translation(spec.at[0], spec.at[1], spec.at[2]);
     if (spec.direction == "y") frame = frame * Transform::rotation(0, 0, 1, kPi / 2.0);
     else if (spec.direction == "z") frame = frame * Transform::rotation(0, 1, 0, -kPi / 2.0);
@@ -339,7 +389,7 @@ std::string linearAxisText(const LinearAxisSpec& spec) {
         << "|" << spec.carriages << "|" << num(spec.railSpacing) << "|" << num(spec.carriageSpacing) << "\nstroke|" << num(spec.stroke) << "\nscrew|"
         << num(spec.screw) << "|" << num(spec.lead) << "\nload|" << num(spec.load) << "|" << num(spec.atAlong) << "|" << num(spec.atAcross) << "|"
         << num(spec.speed) << "|" << num(spec.cyclesPerMinute) << "\nat|" << num(spec.at[0]) << "|" << num(spec.at[1]) << "|" << num(spec.at[2])
-        << "\ndir|" << spec.direction << "\n";
+        << "\ndir|" << spec.direction << "\nsensors|" << (spec.sensors ? 1 : 0) << "|" << num(spec.decel) << "\n";
     return out.str();
 }
 
@@ -361,6 +411,7 @@ std::optional<LinearAxisSpec> linearAxisFromText(const std::string& text) {
         else if (f[0] == "load" && f.size() >= 6) spec.load = d(1), spec.atAlong = d(2), spec.atAcross = d(3), spec.speed = d(4), spec.cyclesPerMinute = d(5);
         else if (f[0] == "at" && f.size() >= 4) spec.at = {d(1), d(2), d(3)};
         else if (f[0] == "dir" && f.size() >= 2 && (f[1] == "x" || f[1] == "y" || f[1] == "z")) spec.direction = f[1];
+        else if (f[0] == "sensors" && f.size() >= 3) spec.sensors = f[1] == "1", spec.decel = d(2);
     }
     if (!named) return std::nullopt;
     return spec;

@@ -13,6 +13,7 @@ qt_add_executable(ctrl3d
   src/MainWindowPanel.cpp
   src/MainWindowLinear.cpp
   src/MainWindowMotion.cpp
+  src/MainWindowSensors.cpp
   src/MainWindowRack.cpp
   src/DrawingWidget.h
   src/DrawingWidget.cpp
