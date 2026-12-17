@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -28,6 +29,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
+#include "ctrl3d/io/DocumentFile.h"
 
 namespace piping = ctrl3d::core::piping;
 
@@ -131,6 +133,22 @@ void MainWindow::panelLayout() {
     connect(remove, &QPushButton::clicked, &dialog, [&] {
         if (table->currentRow() >= 0) table->removeRow(table->currentRow());
     });
+    // The wires, one a line: from, to, mm², colour.
+    layout->addWidget(new QLabel(tr("Wires, one a line: from, to, cross-section (mm²), colour - as \"-Q1:2 -X1:4 1.5 BK\". Odd terminals "
+                                    "are at a device's top, even ones at its bottom; a terminal block's 1 is its upper clamp, 2 its lower."),
+                                 &dialog));
+    auto* wires = new QPlainTextEdit(&dialog);
+    wires->setMaximumHeight(120);
+    {
+        QStringList lines;
+        if (!kept.empty()) {
+            for (const auto& w : kept.front().wires) {
+                lines << QString::fromStdString(w.from + " " + w.to + " " + w.section + " " + w.color);
+            }
+        }
+        wires->setPlainText(lines.join(QLatin1Char('\n')));
+    }
+    layout->addWidget(wires);
     const auto spec = [&] {
         piping::PanelSpec panel;
         panel.name = nameBox->currentText().trimmed().toStdString();
@@ -150,11 +168,22 @@ void MainWindow::panelLayout() {
             if (!product.isEmpty()) entry.device["product"] = product.toStdString();
             panel.devices.push_back(entry);
         }
+        for (const QString& line : wires->toPlainText().split(QLatin1Char('\n'))) {
+            const QStringList f = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (f.size() < 2) continue;
+            piping::PanelWire wire;
+            wire.from = f[0].toStdString();
+            wire.to = f[1].toStdString();
+            if (f.size() > 2) wire.section = f[2].toStdString();
+            if (f.size() > 3) wire.color = f[3].toStdString();
+            panel.wires.push_back(wire);
+        }
         return panel;
     };
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     QPushButton* lay = buttons->addButton(tr("Lay Out"), QDialogButtonBox::AcceptRole);
     QPushButton* plan32 = buttons->addButton(tr("Save for plan32..."), QDialogButtonBox::ActionRole);
+    QPushButton* drawingButton = buttons->addButton(tr("Panel Drawing..."), QDialogButtonBox::ActionRole);
     lay->setDefault(true);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -173,8 +202,34 @@ void MainWindow::panelLayout() {
         if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
         file.write(QByteArray::fromStdString(piping::panelPlan32(panel, plan)));
     });
-    dialog.resize(760, 640);
-    if (dialog.exec() != QDialog::Accepted) return;
+    QString toOpen;
+    connect(drawingButton, &QPushButton::clicked, &dialog, [&] {
+        const piping::PanelSpec panel = spec();
+        const piping::PanelPlan plan = piping::planPanel(panel);
+        if (!plan.plan.problems.empty()) {
+            QMessageBox::warning(&dialog, tr("Panel Layout"), QString::fromStdString(plan.plan.problems.front()));
+            return;
+        }
+        const QString path = QFileDialog::getSaveFileName(&dialog, tr("Panel Drawing"),
+                                                          (m_filePath.isEmpty() ? QDir::homePath() : QFileInfo(m_filePath).dir().path()) + QLatin1Char('/') +
+                                                              QString::fromStdString(panel.name) + QStringLiteral(".ctrl3ddrw"),
+                                                          tr("Drawings (*.ctrl3ddrw)"));
+        if (path.isEmpty()) return;
+        const auto drawing = piping::panelDrawing(panel, plan, tr("%1 - panel").arg(QString::fromStdString(panel.name)).toStdString());
+        std::string error;
+        if (!ctrl3d::io::save(drawing, path.toStdString(), error)) {
+            QMessageBox::warning(&dialog, tr("Panel Drawing"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+            return;
+        }
+        if (!plan.warnings.empty()) QMessageBox::information(&dialog, tr("Panel Drawing"), QString::fromStdString(plan.warnings.front()));
+        toOpen = path;
+        dialog.reject();
+    });
+    dialog.resize(760, 760);
+    if (dialog.exec() != QDialog::Accepted) {
+        if (!toOpen.isEmpty()) openFile(toOpen);
+        return;
+    }
     const piping::PanelSpec panel = spec();
     QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/toolbox");
     if (!m_filePath.isEmpty()) folder = QFileInfo(m_filePath).dir().filePath(QStringLiteral("toolbox"));
@@ -196,6 +251,7 @@ void MainWindow::panelLayout() {
     for (std::size_t i = 0; i < made->plan.railUsed.size(); ++i) {
         used << QString::number(100.0 * made->plan.railUsed[i] / std::max(1.0, made->plan.railLength), 'f', 0) + QStringLiteral(" %");
     }
+    if (!made->plan.warnings.empty()) QMessageBox::information(this, tr("Panel Layout"), QString::fromStdString(made->plan.warnings.front()));
     statusBar()->showMessage(tr("Panel %1 - devices: %2, rails: %3 (%4 taken).")
                                  .arg(QString::fromStdString(panel.name))
                                  .arg(made->plan.places.size())

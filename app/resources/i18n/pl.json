@@ -2431,5 +2431,9 @@
  "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Schemat hydrauliczny (ISO 1219) każdego zasilacza w złożeniu: zbiornik, silnik i pompa, zawór przelewowy, filtry, rozdzielacze z cewkami i odbiorniki, do których prowadzą trasy rur",
  "The hydraulic schematic is drawn of an assembly.": "Schemat hydrauliczny rysuje się ze złożenia.",
  "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "Zespół nie ma zasilacza hydraulicznego. Wstaw go z Toolboxa (Rurociągi, Zasilacz hydrauliczny) i poprowadź trasy rur (system stożek 24°) z jego przyłączy A i B do odbiorników.",
- "%1 - hydraulics": "%1 - hydraulika"
+ "%1 - hydraulics": "%1 - hydraulika",
+ "Wires, one a line: from, to, cross-section (mm²), colour - as \"-Q1:2 -X1:4 1.5 BK\". Odd terminals are at a device's top, even ones at its bottom; a terminal block's 1 is its upper clamp, 2 its lower.": "Przewody, jeden w wierszu: skąd, dokąd, przekrój (mm²), kolor - np. \"-Q1:2 -X1:4 1.5 BK\". Zaciski nieparzyste są u góry aparatu, parzyste u dołu; w złączce szynowej 1 to górny zacisk, 2 dolny.",
+ "Panel Drawing...": "Rysunek szafy...",
+ "Panel Drawing": "Rysunek szafy",
+ "%1 - panel": "%1 - szafa"
 }

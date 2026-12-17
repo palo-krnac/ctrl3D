@@ -2431,5 +2431,9 @@
  "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Der Hydraulikschaltplan (ISO 1219) jedes Aggregats der Baugruppe: Tank, Motor und Pumpe, Druckbegrenzungsventil, Filter, die Wegeventile mit ihren Magneten und die Verbraucher, zu denen die Rohrleitungen führen",
  "The hydraulic schematic is drawn of an assembly.": "Der Hydraulikschaltplan wird aus einer Baugruppe gezeichnet.",
  "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "Die Baugruppe hat kein Hydraulikaggregat. Fügen Sie eines aus der Toolbox (Rohrleitungen, Hydraulikaggregat) ein und verlegen Sie Rohrleitungen (System 24°-Konus) von seinen Anschlüssen A und B zu den Verbrauchern.",
- "%1 - hydraulics": "%1 - Hydraulik"
+ "%1 - hydraulics": "%1 - Hydraulik",
+ "Wires, one a line: from, to, cross-section (mm²), colour - as \"-Q1:2 -X1:4 1.5 BK\". Odd terminals are at a device's top, even ones at its bottom; a terminal block's 1 is its upper clamp, 2 its lower.": "Drähte, einer je Zeile: von, nach, Querschnitt (mm²), Farbe - etwa \"-Q1:2 -X1:4 1.5 BK\". Ungerade Klemmen liegen oben am Gerät, gerade unten; bei einer Reihenklemme ist 1 die obere, 2 die untere.",
+ "Panel Drawing...": "Schaltschrankzeichnung...",
+ "Panel Drawing": "Schaltschrankzeichnung",
+ "%1 - panel": "%1 - Schaltschrank"
 }

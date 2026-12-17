@@ -2,6 +2,7 @@
 // between them, the devices along the rails; the text a panel is kept in, its list for plan32.
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -39,7 +40,116 @@ std::string jsonText(const std::string& s) {
     return out + "\"";
 }
 
+// Where a wire's end is: the device and its terminal ("-X1:3" is terminal block -X1:3 itself when
+// there is one, else device -X1's terminal 3: the longest tag that fits).
+const PanelPlace* endOf(const PanelPlan& plan, const std::string& end, std::string& terminal) {
+    const PanelPlace* best = nullptr;
+    for (const PanelPlace& p : plan.places) {
+        if ((end == p.tag || (end.size() > p.tag.size() && end.compare(0, p.tag.size(), p.tag) == 0 && end[p.tag.size()] == ':')) &&
+            (best == nullptr || p.tag.size() > best->tag.size())) {
+            best = &p;
+        }
+    }
+    if (best != nullptr) terminal = end.size() > best->tag.size() ? end.substr(best->tag.size() + 1) : std::string();
+    return best;
+}
+
+// A terminal on its device: odd numbers (1, 3, 5, A1, 13) at its top, even ones at its bottom; the
+// poles across its width (17.5 mm a module).
+std::array<double, 2> terminalPoint(const PanelPlace& p, const std::string& terminal, bool& top) {
+    std::size_t digits = terminal.size();
+    while (digits > 0 && std::isdigit(static_cast<unsigned char>(terminal[digits - 1]))) --digits;
+    const int n = digits < terminal.size() ? std::atoi(terminal.c_str() + digits) : 1;
+    top = n % 2 == 1;
+    double x = p.left + p.width / 2.0;
+    const int poles = std::max(1, static_cast<int>(std::round(p.width / 17.5)));
+    if (digits == 0 && poles > 1 && !terminal.empty()) {
+        const int pole = std::clamp((n + 1) / 2, 1, poles);
+        x = p.left + p.width * (pole - 0.5) / poles;
+    }
+    return {x, p.middle + (top ? 1.0 : -1.0) * (p.height / 2.0 - 5.0)};
+}
+
+// Each wire through the ducts: out of its terminal into the duct over (or under) its rail, along
+// it, up or down a side duct to the other end's duct, along that, into the other terminal; the
+// ducts' fill counted.
+void layWires(const PanelSpec& panel, PanelPlan& out) {
+    std::vector<std::size_t> across;  // the ducts across, top down
+    std::size_t left = out.ducts.size(), right = out.ducts.size();
+    for (std::size_t i = 0; i < out.ducts.size(); ++i) {
+        if (out.ducts[i].name == "DL") left = i;
+        else if (out.ducts[i].name == "DR") right = i;
+        else across.push_back(i);
+    }
+    if (across.empty() || left == out.ducts.size() || right == out.ducts.size()) return;
+    std::vector<double> area(out.ducts.size(), 0.0);
+    int number = 0;
+    for (const PanelWire& wire : panel.wires) {
+        ++number;
+        std::string ta, tb;
+        const PanelPlace* a = endOf(out, wire.from, ta);
+        const PanelPlace* b = endOf(out, wire.to, tb);
+        if (a == nullptr || b == nullptr) {
+            out.plan.problems.push_back("wire " + std::to_string(number) + ": no device " + (a == nullptr ? wire.from : wire.to));
+            continue;
+        }
+        bool topA = true, topB = true;
+        const auto pa = terminalPoint(*a, ta, topA), pb = terminalPoint(*b, tb, topB);
+        // The duct over a rail is the one of its index, under it the next.
+        const std::size_t da = across[std::min(across.size() - 1, static_cast<std::size_t>(a->rail - 1 + (topA ? 0 : 1)))];
+        const std::size_t db = across[std::min(across.size() - 1, static_cast<std::size_t>(b->rail - 1 + (topB ? 0 : 1)))];
+        const double ya = (out.ducts[da].y0 + out.ducts[da].y1) / 2.0, yb = (out.ducts[db].y0 + out.ducts[db].y1) / 2.0;
+        PanelWireRun run;
+        run.number = number;
+        run.wire = wire;
+        run.path = {pa, {pa[0], ya}};
+        run.ducts = {out.ducts[da].name};
+        std::vector<std::size_t> used = {da};
+        area[da] += 0.25 * 3.14159265358979323846 * wireOutside(wire.section) * wireOutside(wire.section);
+        if (da != db) {
+            // The nearer side.
+            const double xl = (out.ducts[left].x0 + out.ducts[left].x1) / 2.0, xr = (out.ducts[right].x0 + out.ducts[right].x1) / 2.0;
+            const bool viaLeft = std::fabs(pa[0] - xl) + std::fabs(pb[0] - xl) <= std::fabs(pa[0] - xr) + std::fabs(pb[0] - xr);
+            const std::size_t side = viaLeft ? left : right;
+            const double xs = viaLeft ? xl : xr;
+            run.path.push_back({xs, ya});
+            run.path.push_back({xs, yb});
+            run.ducts.push_back(out.ducts[side].name);
+            run.ducts.push_back(out.ducts[db].name);
+            used.push_back(side);
+            used.push_back(db);
+            area[side] += 0.25 * 3.14159265358979323846 * wireOutside(wire.section) * wireOutside(wire.section);
+            area[db] += 0.25 * 3.14159265358979323846 * wireOutside(wire.section) * wireOutside(wire.section);
+        }
+        run.path.push_back({pb[0], yb});
+        run.path.push_back(pb);
+        double length = 200.0;
+        for (std::size_t k = 0; k + 1 < run.path.size(); ++k) length += std::hypot(run.path[k + 1][0] - run.path[k][0], run.path[k + 1][1] - run.path[k][1]);
+        run.length = std::ceil(length / 10.0) * 10.0;
+        for (const std::size_t d : used) ++out.ducts[d].wires;
+        out.wires.push_back(run);
+    }
+    for (std::size_t i = 0; i < out.ducts.size(); ++i) {
+        PanelDuct& d = out.ducts[i];
+        d.fill = area[i] / (d.width * d.depth);
+        if (d.fill > 0.7) {
+            out.warnings.push_back("duct " + d.name + " is " + std::to_string(static_cast<int>(std::round(d.fill * 100.0))) +
+                                   " % full (70 % at most): a wider duct, or fewer wires through it");
+        }
+    }
+}
+
 }  // namespace
+
+double wireOutside(const std::string& section) {
+    static const std::vector<std::pair<double, double>> table = {{0.5, 2.1}, {0.75, 2.4}, {1.0, 2.6},  {1.5, 3.0},  {2.5, 3.6},
+                                                                 {4.0, 4.2}, {6.0, 5.0},  {10.0, 6.4}, {16.0, 7.6}, {25.0, 9.4}};
+    const double s = std::atof(section.c_str());
+    for (const auto& [mm2, outside] : table) {
+        if (s <= mm2 + 1e-9) return outside;
+    }
+    return 1.2 * std::sqrt(s) + 3.5;
+}
 
 PanelPlan planPanel(const PanelSpec& panel) {
     PanelPlan out;
@@ -81,14 +191,30 @@ PanelPlan planPanel(const PanelSpec& panel) {
     const double band = 105.0;
     std::vector<double> rails;
     double y = y1 - gap;
-    put(PipingKind::WireDuct, {{"width", ductW}, {"height", ductH}, {"length", num(across)}}, at(inLeft, y - duct / 2.0, face));
+    const auto across_duct = [&](double middle) {
+        put(PipingKind::WireDuct, {{"width", ductW}, {"height", ductH}, {"length", num(across)}}, at(inLeft, middle, face));
+        PanelDuct d;
+        d.name = "D" + std::to_string(out.ducts.size() + 1);
+        d.x0 = inLeft, d.x1 = inLeft + across, d.y0 = middle - duct / 2.0, d.y1 = middle + duct / 2.0;
+        d.width = duct, d.depth = deep;
+        out.ducts.push_back(d);
+    };
+    across_duct(y - duct / 2.0);
     y -= duct;
     while (y - band - duct >= y0 + gap - 1e-6) {
         rails.push_back(y - band / 2.0);
         y -= band;
-        put(PipingKind::WireDuct, {{"width", ductW}, {"height", ductH}, {"length", num(across)}}, at(inLeft, y - duct / 2.0, face));
+        across_duct(y - duct / 2.0);
         y -= duct;
     }
+    for (const double x : {x0 + gap + duct / 2.0, x1 - gap - duct / 2.0}) {
+        PanelDuct d;
+        d.name = x < w / 2.0 ? "DL" : "DR";
+        d.x0 = x - duct / 2.0, d.x1 = x + duct / 2.0, d.y0 = y0 + gap, d.y1 = y0 + gap + sideLength;
+        d.width = duct, d.depth = deep;
+        out.ducts.push_back(d);
+    }
+    out.railY = rails;
     out.rails = static_cast<int>(rails.size());
     if (rails.empty()) {
         plan.problems.push_back("the enclosure is too small for a rail with ducts above and below");
@@ -129,6 +255,9 @@ PanelPlan planPanel(const PanelSpec& panel) {
         p.rail = static_cast<int>(r) + 1;
         p.x = x;
         p.width = item.width;
+        p.left = inLeft + 5.0 + x;
+        p.middle = rails[r];
+        p.height = panelDeviceHeight(p.device);
         out.places.push_back(p);
         out.railUsed[r] = std::max(out.railUsed[r], x + item.width);
     };
@@ -170,6 +299,7 @@ PanelPlan planPanel(const PanelSpec& panel) {
         place(item, static_cast<std::size_t>(r), x);
         x += item.width;
     }
+    layWires(panel, out);
     return out;
 }
 
@@ -184,6 +314,7 @@ std::string panelText(const PanelSpec& panel) {
         for (const auto& [k, v] : d.device) out << "|" << k << "=" << v;
         out << "\n";
     }
+    for (const PanelWire& w : panel.wires) out << "wire|" << w.from << "|" << w.to << "|" << w.section << "|" << w.color << "\n";
     return out.str();
 }
 
@@ -218,6 +349,8 @@ std::optional<PanelSpec> panelFromText(const std::string& text) {
             panel.at = {std::atof(f[1].c_str()), std::atof(f[2].c_str()), std::atof(f[3].c_str())};
         } else if (f[0] == "device" && f.size() >= 3) {
             panel.devices.push_back({f[1], pairs(3), std::max(1, std::atoi(f[2].c_str()))});
+        } else if (f[0] == "wire" && f.size() >= 5) {
+            panel.wires.push_back({f[1], f[2], f[3], f[4]});
         }
     }
     if (!named) return std::nullopt;
@@ -233,6 +366,21 @@ std::string panelPlan32(const PanelSpec& panel, const PanelPlan& plan) {
         const PanelPlace& p = plan.places[i];
         out << (i ? "," : "") << "\n    {\"tag\": " << jsonText(p.tag) << ", \"type\": " << jsonText(p.device) << ", \"description\": " << jsonText(p.name)
             << ", \"rail\": " << p.rail << ", \"x\": " << num(p.x) << ", \"width\": " << num(p.width) << "}";
+    }
+    out << "\n  ],\n  \"wires\": [";
+    for (std::size_t i = 0; i < plan.wires.size(); ++i) {
+        const PanelWireRun& w = plan.wires[i];
+        out << (i ? "," : "") << "\n    {\"number\": " << w.number << ", \"from\": " << jsonText(w.wire.from) << ", \"to\": " << jsonText(w.wire.to)
+            << ", \"section\": " << num(std::atof(w.wire.section.c_str())) << ", \"color\": " << jsonText(w.wire.color) << ", \"length\": " << num(w.length)
+            << ", \"ducts\": [";
+        for (std::size_t k = 0; k < w.ducts.size(); ++k) out << (k ? ", " : "") << jsonText(w.ducts[k]);
+        out << "]}";
+    }
+    out << "\n  ],\n  \"ducts\": [";
+    for (std::size_t i = 0; i < plan.ducts.size(); ++i) {
+        const PanelDuct& d = plan.ducts[i];
+        out << (i ? "," : "") << "\n    {\"name\": " << jsonText(d.name) << ", \"width\": " << num(d.width) << ", \"depth\": " << num(d.depth)
+            << ", \"wires\": " << d.wires << ", \"fill\": " << num(std::round(d.fill * 1000.0) / 1000.0) << "}";
     }
     out << "\n  ],\n  \"bill\": [";
     const auto bill = routeBill(plan.plan);

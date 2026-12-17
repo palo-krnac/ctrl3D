@@ -4182,10 +4182,14 @@ struct Server::Impl {
             "the rails in their order, terminals from the bottom rail up, 'reserve' (0.2) of each rail left free. 'at' [x, y, z] "
             "places its back's lower left corner. Its parts are saved into 'folder', named '<name>: <part>' (devices "
             "'<name>: <tag> <part>'); laying one of the same 'name' replaces it. 'plan32' (a path) writes its devices and parts "
-            "for plan32 as JSON. 'plan_only' lays nothing and says where each device goes. Undoable.",
+            "for plan32 as JSON. 'wires' ([{from, to, section (mm², 1.5), color (BK)}], ends '<tag>:<terminal>': odd terminals at a "
+            "device's top, even at its bottom; a terminal block's 1 its upper clamp, 2 its lower) are laid through the ducts: "
+            "each numbered, its ducts, its length cut; each duct's fill (70 % at most, else a warning). 'plan_only' lays nothing "
+            "and says where each device goes. Undoable.",
             objectSchema({{"name", {{"type", "string"}}},
                           {"enclosure", {{"type", "object"}}},
                           {"devices", {{"type", "array"}}},
+                          {"wires", {{"type", "array"}}},
                           {"reserve", {{"type", "number"}}},
                           {"at", {{"type", "array"}}},
                           {"folder", {{"type", "string"}}},
@@ -4216,6 +4220,15 @@ struct Server::Impl {
                     if (item.contains("product")) entry.device["product"] = item["product"].get<std::string>();
                     panel.devices.push_back(entry);
                 }
+                for (const json& item : args.value("wires", json::array())) {
+                    core::piping::PanelWire wire;
+                    wire.from = item.value("from", std::string());
+                    wire.to = item.value("to", std::string());
+                    if (item.contains("section")) wire.section = item["section"].is_string() ? item["section"].get<std::string>() : item["section"].dump();
+                    wire.color = item.value("color", std::string("BK"));
+                    if (wire.from.empty() || wire.to.empty()) throw ParamError("a wire has a 'from' and a 'to'");
+                    panel.wires.push_back(wire);
+                }
                 const auto placesJson = [](const core::piping::PanelPlan& plan) {
                     json places = json::array();
                     for (const auto& p : plan.places) {
@@ -4223,7 +4236,17 @@ struct Server::Impl {
                     }
                     json used = json::array();
                     for (const double u : plan.railUsed) used.push_back(std::round(u * 10.0) / 10.0);
-                    return json{{"places", places}, {"rails", plan.rails}, {"railLength", plan.railLength}, {"railUsed", used}};
+                    json wires = json::array();
+                    for (const auto& w : plan.wires) {
+                        wires.push_back({{"number", w.number}, {"from", w.wire.from}, {"to", w.wire.to}, {"section", w.wire.section},
+                                         {"color", w.wire.color}, {"length", w.length}, {"ducts", w.ducts}});
+                    }
+                    json ducts = json::array();
+                    for (const auto& d : plan.ducts) {
+                        ducts.push_back({{"name", d.name}, {"wires", d.wires}, {"fill", std::round(d.fill * 1000.0) / 1000.0}});
+                    }
+                    return json{{"places", places}, {"rails", plan.rails}, {"railLength", plan.railLength}, {"railUsed", used},
+                                {"wires", wires}, {"ducts", ducts}, {"warnings", plan.warnings}};
                 };
                 if (args.value("plan_only", false)) {
                     const auto plan = core::piping::planPanel(panel);
@@ -4371,6 +4394,42 @@ struct Server::Impl {
                     shape = {};
                 }
                 return json{{"path", path}, {"units", out}};
+            });
+        add("panel_drawing",
+            "The drawing of an electrical panel kept in the open assembly ('name', else the first) saved to 'path' (*.ctrl3ddrw): "
+            "its plate from the front at a usual scale - enclosure, slotted ducts with their fill, rails, devices with their tags, "
+            "its width, height and rails' heights dimensioned - then its wire list (number, from, to, mm², colour, length, ducts) "
+            "and its terminal strips (each terminal's wires on its upper and lower clamp). 'open' opens it.",
+            objectSchema({{"path", {{"type", "string"}}}, {"name", {{"type", "string"}}}, {"title", {{"type", "string"}}}, {"open", {{"type", "boolean"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                const auto panels = io::panelsOf(document);
+                if (panels.empty()) throw ToolError("No panel in the open document: lay one with panel_layout");
+                const core::piping::PanelSpec* panel = &panels.front();
+                if (args.contains("name")) {
+                    panel = nullptr;
+                    for (const auto& p : panels) {
+                        if (p.name == args["name"].get<std::string>()) panel = &p;
+                    }
+                    if (panel == nullptr) throw ToolError("No panel " + args["name"].get<std::string>());
+                }
+                const auto plan = core::piping::planPanel(*panel);
+                Document drawing = core::piping::panelDrawing(*panel, plan, args.value("title", panel->name + " - panel"));
+                const std::string path = args["path"].get<std::string>();
+                std::string error;
+                if (!io::save(drawing, path, error)) throw ToolError("The drawing could not be saved: " + error);
+                json sheets = json::array();
+                for (const auto& sheet : drawing.drawing().sheets) {
+                    sheets.push_back({{"name", sheet.name}, {"format", core::toString(sheet.format)},
+                                      {"scale", sheet.titleBlock.fields.count("scale") ? sheet.titleBlock.fields.at("scale")
+                                                                                     : "1:" + std::to_string(static_cast<int>(sheet.scaleDenominator))}});
+                }
+                if (args.value("open", false)) {
+                    document = std::move(drawing);
+                    history.clear();
+                    shape = {};
+                }
+                return json{{"path", path}, {"panel", panel->name}, {"sheets", sheets}, {"wires", plan.wires.size()}, {"warnings", plan.warnings}};
             });
         add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
             json panels = json::array();
