@@ -1,6 +1,7 @@
 #include "ctrl3d/io/PipeRouteFiles.h"
 
 #include <sstream>
+#include <cctype>
 #include <map>
 #include <cstdio>
 #include <cmath>
@@ -311,6 +312,75 @@ bool nozzleFromText(const std::string& text, AssemblyNozzle& nozzle) {
     nozzle.point = {v[0], v[1], v[2]};
     nozzle.direction = {v[3], v[4], v[5]};
     return true;
+}
+
+std::vector<HydraulicFound> hydraulicUnitsOf(const core::Document& assembly) {
+    std::vector<HydraulicFound> out;
+    if (assembly.type() != core::DocumentType::Assembly) return out;
+    const auto routes = routesOf(assembly);
+    const auto distance = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+        return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+    };
+    for (const core::Component& component : assembly.components()) {
+        if (component.path.size() < 7 || component.path.substr(component.path.size() - 7) != ".ctrl3d") continue;
+        core::Document part(core::DocumentType::Part, "");
+        std::string error;
+        if (!load(component.path, part, error)) continue;
+        const auto found = part.properties().find("Power unit");
+        if (found == part.properties().end()) continue;
+        HydraulicFound unit;
+        unit.component = component.name;
+        std::istringstream pairs(found->second);
+        for (std::string pair; std::getline(pairs, pair, ';');) {
+            const auto eq = pair.find('=');
+            if (eq != std::string::npos) unit.unit[pair.substr(0, eq)] = pair.substr(eq + 1);
+        }
+        // Where each port's route goes: its other end, and the component standing nearest it.
+        const auto ports = core::piping::pipingPorts(core::piping::PipingKind::PowerUnit, unit.unit);
+        const auto routeAt = [&](const std::array<double, 3>& at, std::array<double, 3>& far) -> std::string {
+            std::string name;
+            double best = 10.0;
+            for (const auto& route : routes) {
+                for (const auto& run : route.runs) {
+                    if (run.points.size() < 2) continue;
+                    for (const bool front : {true, false}) {
+                        const double d = distance(front ? run.points.front() : run.points.back(), at);
+                        if (d < best) best = d, name = route.name, far = front ? run.points.back() : run.points.front();
+                    }
+                }
+            }
+            return name;
+        };
+        const auto nearest = [&](const std::array<double, 3>& at) {
+            std::string name;
+            double best = 1500.0;
+            for (const core::Component& other : assembly.components()) {
+                if (other.id == component.id || other.name.find(':') != std::string::npos) continue;
+                const double d = distance(other.placement.apply({0, 0, 0}), at);
+                if (d < best) best = d, name = other.name;
+            }
+            return name;
+        };
+        const int stations = static_cast<int>((ports.size() - 2) / 2);
+        for (int i = 0; i < stations; ++i) {
+            core::piping::HydConsumer consumer;
+            std::array<double, 3> farA{}, farB{};
+            consumer.lineA = routeAt(component.placement.apply(ports[2 + 2 * i].point), farA);
+            consumer.lineB = routeAt(component.placement.apply(ports[3 + 2 * i].point), farB);
+            if (!consumer.lineA.empty()) consumer.name = nearest(farA);
+            if (consumer.name.empty() && !consumer.lineB.empty()) consumer.name = nearest(farB);
+            if (consumer.name.empty()) consumer.name = "Consumer " + std::to_string(i + 1);
+            const std::string lower = [&] {
+                std::string l = consumer.name;
+                for (char& c : l) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                return l;
+            }();
+            if (lower.find("motor") != std::string::npos) consumer.type = "motor";
+            unit.consumers.push_back(consumer);
+        }
+        out.push_back(std::move(unit));
+    }
+    return out;
 }
 
 std::vector<AssemblyNozzle> assemblyNozzles(const core::Document& assembly) {
