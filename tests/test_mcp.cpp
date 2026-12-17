@@ -4397,6 +4397,18 @@ TEST_CASE("panel_layout lays out an electrical panel, keeps it and writes it for
     const json panels = call(server, "panels");
     REQUIRE(panels["panels"].size() == 1);
     CHECK(panels["panels"][0]["enclosure"]["width"] == "500");
+    // Wired, and drawn.
+    const json wired = call(server, "panel_layout", {{"name", "RM1"}, {"devices", devices}, {"folder", (folder / "parts").string()},
+                                                     {"enclosure", {{"width", "500"}, {"height", "600"}}},
+                                                     {"wires", json::array({{{"from", "-F1:2"}, {"to", "-X1:3"}}, {{"from", "-Q1:2"}, {"to", "-F1:1"}, {"section", 2.5}}})}});
+    REQUIRE(wired["wires"].size() == 2);
+    CHECK(wired["wires"][1]["section"] == "2.5");
+    CHECK(wired["ducts"].size() > 2);
+    const json drawn = call(server, "panel_drawing", {{"path", (folder / "RM1.ctrl3ddrw").string()}});
+    INFO(drawn.dump());
+    CHECK(drawn["wires"] == 2);
+    CHECK(drawn["sheets"].size() == 3);
+    CHECK(std::filesystem::exists(folder / "RM1.ctrl3ddrw"));
     // Laid again: in place of the first, not beside it.
     const std::size_t before = call(server, "remove_panel", {{"name", "RM1"}})["components"].get<std::size_t>();
     CHECK(before == 0);

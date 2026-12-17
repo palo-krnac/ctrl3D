@@ -245,10 +245,19 @@ struct PanelDeviceEntry {
     PipingChoice device;  // the panel device's fields: "device", "modules", "product"
     int count = 1;
 };
+// A wire between two devices' terminals: "<tag>:<terminal>" ("-Q1:2", "-K1:A1", "-X1:3"; a terminal
+// block's tag alone, or its terminal 1, its upper clamp, 2 its lower), its cross-section (mm²) and
+// colour (IEC 60757: BK, BU, RD, GNYE...).
+struct PanelWire {
+    std::string from, to;
+    std::string section = "1.5";
+    std::string color = "BK";
+};
 struct PanelSpec {
     std::string name;
     PipingChoice enclosure;  // the enclosure's fields: "mounting", "width", "height", "depth", "door"
     std::vector<PanelDeviceEntry> devices;
+    std::vector<PanelWire> wires;
     double reserve = 0.2;
     std::array<double, 3> at{};  // where its back's lower left corner stands in the assembly
 };
@@ -257,6 +266,24 @@ struct PanelPlace {
     int rail = 0;          // from the top, 1 on
     double x = 0.0;        // from the rail's left end, mm
     double width = 0.0;
+    double left = 0.0, middle = 0.0, height = 0.0;  // on the enclosure's back: its left side, its rail's middle (from the bottom), its height
+};
+// A wiring duct on the plate (enclosure coordinates: x from its left side, y up from its bottom).
+struct PanelDuct {
+    std::string name;  // "D1" the top one down, "DL" / "DR" up the sides
+    double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;
+    double width = 0.0, depth = 0.0;
+    double fill = 0.0;  // its wires' cross-section over its own
+    int wires = 0;
+};
+// A wire laid: numbered, its way through the ducts (the points on the plate) and its length cut
+// (the way and 100 mm at each end to strip and dress).
+struct PanelWireRun {
+    int number = 0;
+    PanelWire wire;
+    std::vector<std::array<double, 2>> path;
+    std::vector<std::string> ducts;
+    double length = 0.0;
 };
 struct PanelPlan {
     RoutePlan plan;  // its pieces placed in the assembly, its problems
@@ -264,6 +291,10 @@ struct PanelPlan {
     int rails = 0;
     double railLength = 0.0;
     std::vector<double> railUsed;  // mm of each rail taken
+    std::vector<double> railY;     // each rail's middle, from the enclosure's bottom
+    std::vector<PanelDuct> ducts;
+    std::vector<PanelWireRun> wires;
+    std::vector<std::string> warnings;  // ducts filled past 70 %
 };
 PanelPlan planPanel(const PanelSpec& panel);
 std::string panelText(const PanelSpec& panel);
@@ -271,6 +302,8 @@ std::optional<PanelSpec> panelFromText(const std::string& text);
 constexpr const char* kPanelProperty = "Panel ";
 // The devices and parts of a panel for plan32 (its ECAD): JSON.
 std::string panelPlan32(const PanelSpec& panel, const PanelPlan& plan);
+// The outside diameter of a single-core wire (H07V-K, H05V-K below 1 mm²) of a cross-section.
+double wireOutside(const std::string& section);
 // The panel devices offered ("mcb_1p"...), a device's width on its rail and height on the plate.
 std::vector<std::string> panelDeviceIds();
 double panelDeviceWidth(const PipingChoice& device);
@@ -813,6 +846,9 @@ struct HydConsumer {
 Document hydraulicSchematic(const PipingChoice& unit, const std::vector<HydConsumer>& consumers, const std::string& title,
                             const PidEdits& edits = {});
 
+// The panel's drawing: the plate seen from the front at a usual scale - enclosure, ducts with their
+// fill, rails, devices with their tags, dimensioned - and its wire list and terminal strips.
+Document panelDrawing(const PanelSpec& panel, const PanelPlan& plan, const std::string& title, const PidEdits& edits = {});
 Document layoutDrawing(const std::vector<PipeRoute>& routes, const std::vector<LayoutItem>& items, const std::string& title, double grid = 6000.0);
 
 PidEquipmentStyle pidStyleOf(const PidEdits& edits, const std::string& name, const std::string& kind);

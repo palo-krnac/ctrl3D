@@ -2431,5 +2431,9 @@
  "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Hydraulická schéma (ISO 1219) každého agregátu v zostave: nádrž, motor a čerpadlo, poistný ventil, filtre, rozvádzače s cievkami a spotrebiče, ku ktorým vedú trasy rúrok",
  "The hydraulic schematic is drawn of an assembly.": "Hydraulická schéma sa kreslí zo zostavy.",
  "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "Zostava nemá hydraulický agregát. Vložte ho z Toolboxu (Potrubia, Hydraulický agregát) a z jeho portov A a B veďte trasy rúrok (systém 24° kužeľ) k spotrebičom.",
- "%1 - hydraulics": "%1 - hydraulika"
+ "%1 - hydraulics": "%1 - hydraulika",
+ "Wires, one a line: from, to, cross-section (mm²), colour - as \"-Q1:2 -X1:4 1.5 BK\". Odd terminals are at a device's top, even ones at its bottom; a terminal block's 1 is its upper clamp, 2 its lower.": "Vodiče, jeden na riadok: odkiaľ, kam, prierez (mm²), farba - napr. \"-Q1:2 -X1:4 1.5 BK\". Nepárne svorky sú hore na prístroji, párne dole; svorka radovej svorkovnice 1 je horná, 2 dolná.",
+ "Panel Drawing...": "Výkres rozvádzača...",
+ "Panel Drawing": "Výkres rozvádzača",
+ "%1 - panel": "%1 - rozvádzač"
 }

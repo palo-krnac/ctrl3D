@@ -2431,5 +2431,9 @@
  "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Az összeállítás minden tápegységének hidraulikus kapcsolási rajza (ISO 1219): tartály, motor és szivattyú, nyomáshatároló, szűrők, az útszelepek a mágnesekkel és a fogyasztók, ahová a csővezetékek vezetnek",
  "The hydraulic schematic is drawn of an assembly.": "A hidraulikus kapcsolási rajz összeállításból készül.",
  "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "Az összeállításban nincs hidraulikus tápegység. Szúrjon be egyet az Eszköztárból (Csővezeték, Hidraulikus tápegység), és vezessen csővezetéket (24°-os kúp rendszer) az A és B csatlakozóitól a fogyasztókhoz.",
- "%1 - hydraulics": "%1 - hidraulika"
+ "%1 - hydraulics": "%1 - hidraulika",
+ "Wires, one a line: from, to, cross-section (mm²), colour - as \"-Q1:2 -X1:4 1.5 BK\". Odd terminals are at a device's top, even ones at its bottom; a terminal block's 1 is its upper clamp, 2 its lower.": "Vezetékek, soronként egy: honnan, hova, keresztmetszet (mm²), szín - pl. \"-Q1:2 -X1:4 1.5 BK\". A páratlan kapcsok a készülék tetején, a párosak alul vannak; sorkapocsnál az 1 a felső, a 2 az alsó.",
+ "Panel Drawing...": "Szekrényrajz...",
+ "Panel Drawing": "Szekrényrajz",
+ "%1 - panel": "%1 - szekrény"
 }
