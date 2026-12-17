@@ -2420,5 +2420,16 @@
  "Checked by:": "Vérifié par :",
  "Approved by:": "Approuvé par :",
  "Date:": "Date :",
- "Title Block": "Cartouche"
+ "Title Block": "Cartouche",
+ "Hydraulic power unit": "Centrale hydraulique",
+ "Pump displacement": "Cylindrée de la pompe",
+ "Relief valve setting": "Tarage du limiteur de pression",
+ "Valve size": "Taille de distributeur",
+ "Stations": "Postes",
+ "Spool": "Tiroir",
+ "Hydraulic Schematic": "Schéma hydraulique",
+ "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Le schéma hydraulique (ISO 1219) de chaque centrale de l'assemblage : réservoir, moteur et pompe, limiteur de pression, filtres, les distributeurs avec leurs électroaimants et les récepteurs où mènent les tubes",
+ "The hydraulic schematic is drawn of an assembly.": "Le schéma hydraulique se dessine à partir d'un assemblage.",
+ "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "L'assemblage n'a pas de centrale hydraulique. Insérez-en une depuis la Toolbox (Tuyauterie, Centrale hydraulique) et posez des tubes (système cône 24°) de ses orifices A et B aux récepteurs.",
+ "%1 - hydraulics": "%1 - hydraulique"
 }

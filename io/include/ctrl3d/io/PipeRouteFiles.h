@@ -66,6 +66,16 @@ std::vector<core::piping::PanelSpec> panelsOf(const core::Document& assembly);
 void withoutPanel(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                   std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
 
+// The hydraulic power units placed in an assembly (parts with a "Power unit" property): each
+// unit's choice and, a station each, its consumer - named for the component where the route out of
+// its A (or B) port ends, the routes' names on the lines.
+struct HydraulicFound {
+    std::string component;
+    core::piping::PipingChoice unit;
+    std::vector<core::piping::HydConsumer> consumers;
+};
+std::vector<HydraulicFound> hydraulicUnitsOf(const core::Document& assembly);
+
 // A nozzle of a piece of equipment in an assembly (a part with "Nozzle <n>" properties, as the
 // Toolbox's equipment has): its flange's face and outward direction in the assembly, its size
 // and rating, and where it is ("<component>/<nozzle>": "P-101/N1 suction").

@@ -2584,4 +2584,258 @@ Document layoutDrawing(const std::vector<PipeRoute>& routes, const std::vector<L
     return document;
 }
 
+namespace {
+
+void arrowTo(Picture& p, const Point2& from, const Point2& to) {
+    const double dx = to.x - from.x, dy = to.y - from.y, l = std::hypot(dx, dy);
+    if (l < 1e-9) return;
+    const Point2 u{dx / l, dy / l}, n{-u.y, u.x};
+    const Point2 base{to.x - 2.2 * u.x, to.y - 2.2 * u.y};
+    p.line({from, base}, "PIPE", 0.25);
+    p.line({to, {base.x + 0.9 * n.x, base.y + 0.9 * n.y}, {base.x - 0.9 * n.x, base.y - 0.9 * n.y}}, "PIPE", 0.0, 1, true, true);
+}
+void blocked(Picture& p, const Point2& port, double inward) {
+    p.line({port, {port.x, port.y + inward}}, "PIPE", 0.25);
+    p.line({{port.x - 1.2, port.y + inward}, {port.x + 1.2, port.y + inward}}, "PIPE", 0.25);
+}
+void tankSymbol(Picture& p, double x, double y) { p.line({{x - 5, y + 4}, {x - 5, y}, {x + 5, y}, {x + 5, y + 4}}, "PIPE", 0.35); }
+void filterSymbol(Picture& p, double x, double y) {
+    p.line({{x, y - 3.5}, {x + 3.5, y}, {x, y + 3.5}, {x - 3.5, y}}, "PIPE", 0.35, 1, true);
+    p.line({{x - 3.5, y}, {x + 3.5, y}}, "PIPE", 0.25, 2);
+}
+void springSymbol(Picture& p, double x0, double x1, double y) {
+    std::vector<Point2> zig = {{x0, y}};
+    for (int k = 1; k < 6; ++k) zig.push_back({x0 + (x1 - x0) * k / 6.0, y + (k % 2 ? 2.0 : -2.0)});
+    zig.push_back({x1, y});
+    p.line(zig, "PIPE", 0.25);
+}
+void solenoidSymbol(Picture& p, double x0, double x1, double y) {
+    p.line({{x0, y - 4}, {x1, y - 4}, {x1, y + 4}, {x0, y + 4}}, "PIPE", 0.35, 1, true);
+    p.line({{std::min(x0, x1), y - 4}, {std::max(x0, x1), y + 4}}, "PIPE", 0.25);
+}
+
+// A sheet the smallest that takes the picture whole above its title block, drawn smaller rather than
+// on a sheet twice the size.
+Document onSheet(Picture picture, const std::string& title, const std::string& number, const std::string& name, const PidEdits& edits) {
+    double lx = 1e300, ly = 1e300, hx = -1e300, hy = -1e300;
+    for (const auto& path : picture.drawn.paths) {
+        for (const Point2& q : path.points) lx = std::min(lx, q.x), hx = std::max(hx, q.x), ly = std::min(ly, q.y), hy = std::max(hy, q.y);
+    }
+    for (const auto& t : picture.drawn.texts) {
+        const double half = textWidth(t.text, t.height) + 1.0;
+        lx = std::min(lx, t.at.x - half), hx = std::max(hx, t.at.x + half), ly = std::min(ly, t.at.y - t.height), hy = std::max(hy, t.at.y + t.height);
+    }
+    if (lx > hx) lx = ly = 0.0, hx = hy = 10.0;
+    Drawing drawing;
+    Sheet sheet = drawing.sheets.front();
+    sheet.landscape = true;
+    sheet.titleBlock.fields["title"] = title;
+    sheet.titleBlock.fields["number"] = number;
+    sheet.titleBlock.fields["scale"] = "-";
+    sheet.name = name;
+    double s = 1.0;
+    for (const SheetFormat format : {SheetFormat::A3, SheetFormat::A2, SheetFormat::A1, SheetFormat::A0}) {
+        sheet.format = format;
+        const double width = sheet.size()[0] - 60.0, height = sheet.size()[1] - 20.0 - 72.0;
+        s = std::min({1.6, width / (hx - lx), height / (hy - ly)});
+        if (s >= 0.7) break;
+    }
+    const double width = sheet.size()[0] - 60.0, height = sheet.size()[1] - 20.0 - 72.0;
+    const Point2 shift{30.0 + (width - (hx - lx) * s) / 2.0 - lx * s, 72.0 + (height - (hy - ly) * s) / 2.0 - ly * s};
+    for (auto& path : picture.drawn.paths) {
+        for (Point2& q : path.points) q = {shift.x + q.x * s, shift.y + q.y * s};
+        path.width *= s;
+    }
+    for (auto& t : picture.drawn.texts) {
+        t.at = {shift.x + t.at.x * s, shift.y + t.at.y * s};
+        t.height *= s;
+    }
+    for (const PidNote& note : edits.notes) {
+        if (note.sheet != 1) continue;
+        std::istringstream lines(note.text);
+        double y = note.y;
+        for (std::string text; std::getline(lines, text); y -= 3.6) picture.text({note.x, y}, text, 2.5, 0.0, 0, 0, "TEXT");
+    }
+    picture.drawn.source.clear();
+    picture.drawn.measure();
+    Annotation drawn;
+    drawn.kind = AnnotationKind::Underlay;
+    drawn.view = 0;
+    drawn.id = drawing.nextAnnotationId++;
+    drawn.place = {0.0, 0.0};
+    drawn.radius = 1.0;
+    drawn.underlay = std::make_shared<const Underlay>(std::move(picture.drawn));
+    sheet.annotations.push_back(std::move(drawn));
+    for (const auto& [key, value] : edits.titleBlock) sheet.titleBlock.fields[key] = value;
+    drawing.sheets = {sheet};
+    Document document(DocumentType::Drawing, title);
+    document.setDrawing(std::move(drawing));
+    return document;
+}
+
+}  // namespace
+
+Document hydraulicSchematic(const PipingChoice& unit, const std::vector<HydConsumer>& consumers, const std::string& title, const PidEdits& edits) {
+    const auto fields = pipingFields(PipingKind::PowerUnit, unit);
+    const auto value = [&](const std::string& id) {
+        for (const PipingField& f : fields) {
+            if (f.id == id) return f.value;
+        }
+        return std::string();
+    };
+    const int stations = std::clamp(std::atoi(value("stations").c_str()), 1, 8);
+    const std::string centre = value("centre");
+    const double flow = std::atof(value("pump").c_str()) * 1450.0 * 0.95 / 1000.0;
+    Picture p;
+    const auto dot = [&](double x, double y) { p.circle({x, y}, 0.7, "PIPE", true); };
+    const auto label = [&](double x, double y, const std::string& text, int align = 0) { p.text({x, y}, text, 2.5, 0.0, align, 1, "TEXT"); };
+    // The unit's frame round its parts (ISO 1219-2: dash-dot).
+    const double pitch = 75.0, first = 75.0, last = first + pitch * (stations - 1);
+    p.line({{-32, -4}, {last + 40, -4}, {last + 40, 117}, {-32, 117}}, "PIPE", 0.25, 3, true);
+    label(-30, 120, "Power unit " + value("tank") + " l", 0);
+    // Tank, strainer, pump and motor.
+    tankSymbol(p, 15, 0);
+    filterSymbol(p, 15, 11);
+    p.line({{15, 1}, {15, 7.5}}, "PIPE", 0.35);
+    p.line({{15, 14.5}, {15, 19}}, "PIPE", 0.35);
+    p.circle({15, 25}, 6.0, "PIPE", false, 0.35);
+    p.line({{15, 31}, {12.6, 27.4}, {17.4, 27.4}}, "PIPE", 0.0, 1, true, true);
+    p.circle({-4, 25}, 6.0, "PIPE", false, 0.35);
+    p.text({-4, 25}, "M", 3.5, 0.0, 1, 1, "TEXT");
+    p.line({{2, 25.6}, {9, 25.6}}, "PIPE", 0.25);
+    p.line({{2, 24.4}, {9, 24.4}}, "PIPE", 0.25);
+    label(-4, 33, "-M1", 1);
+    label(24, 21, "-P1", 0);
+    // The pressure line: check valve, gauge, relief valve, up to the block.
+    p.line({{15, 31}, {15, 38}}, "PIPE", 0.35);
+    p.line({{12.5, 42.5}, {15, 38}, {17.5, 42.5}}, "PIPE", 0.35);
+    p.circle({15, 41.5}, 1.8, "PIPE");
+    p.line({{15, 43.3}, {15, 80}}, "PIPE", 0.35);
+    // Gauge.
+    dot(15, 52);
+    p.line({{15, 52}, {23, 52}}, "PIPE", 0.35);
+    p.circle({26.5, 52}, 3.5, "PIPE", false, 0.35);
+    arrowTo(p, {24.3, 49.8}, {28.9, 54.4});
+    // Relief valve: normally closed, its pilot from the inlet, its spring set.
+    dot(15, 64);
+    p.line({{15, 64}, {-15, 64}, {-15, 58}}, "PIPE", 0.35);
+    p.line({{-20, 44}, {-10, 44}, {-10, 58}, {-20, 58}}, "PIPE", 0.35, 1, true);
+    arrowTo(p, {-17, 56}, {-17, 46});
+    p.line({{-15, 58}, {-15, 56.5}}, "PIPE", 0.25);
+    p.line({{-15, 44}, {-15, 45.5}}, "PIPE", 0.25);
+    springSymbol(p, -10, -3, 51);
+    p.line({{-8, 47}, {-4, 55}}, "PIPE", 0.25);
+    p.line({{-15, 61}, {-24, 61}, {-24, 51}, {-20, 51}}, "PIPE", 0.25, 2);
+    p.line({{-15, 44}, {-15, 1}}, "PIPE", 0.35);
+    tankSymbol(p, -15, 0);
+    label(-18, 40, value("pressure") + " bar", 2);
+    label(-18, 36, "-V0", 2);
+    // The return line: its filter into the tank.
+    p.line({{35, 72}, {35, 38.5}}, "PIPE", 0.35);
+    filterSymbol(p, 35, 35);
+    p.line({{35, 31.5}, {35, 1}}, "PIPE", 0.35);
+    tankSymbol(p, 35, 0);
+    label(39, 35, "-Z1", 0);
+    // The P and T lines along the block.
+    p.line({{15, 80}, {last - 3.5 + (centre == "4/2" ? 7.0 : 0.0), 80}}, "PIPE", 0.35);
+    p.line({{35, 72}, {last + 3.5 + (centre == "4/2" ? 7.0 : 0.0), 72}}, "PIPE", 0.35);
+    label(8, 80, "P", 2);
+    label(28, 72, "T", 2);
+    // The stations.
+    for (int i = 0; i < stations; ++i) {
+        const HydConsumer consumer = i < static_cast<int>(consumers.size()) ? consumers[i] : HydConsumer{"Consumer " + std::to_string(i + 1)};
+        const double x = first + pitch * i;
+        const bool twoWay = centre == "4/2";
+        const double cx = twoWay ? x + 7.0 : x;  // the square the lines go into
+        const double y0 = 94.0, y1 = 106.0;
+        const double left = twoWay ? x - 14.0 : x - 21.0, right = twoWay ? x + 14.0 : x + 21.0;
+        // P and T up into it.
+        if (i + 1 < stations) dot(cx - 3.5, 80);
+        if (i + 1 < stations) dot(cx + 3.5, 72);
+        p.line({{cx - 3.5, 80}, {cx - 3.5, y0}}, "PIPE", 0.35);
+        p.line({{cx + 3.5, 72}, {cx + 3.5, y0}}, "PIPE", 0.35);
+        // The squares.
+        for (double sx = left; sx < right - 1.0; sx += 14.0) p.line({{sx, y0}, {sx + 14, y0}, {sx + 14, y1}, {sx, y1}}, "PIPE", 0.35, 1, true);
+        // Position a (left): P to A, B to T.
+        const double a0 = left;
+        arrowTo(p, {a0 + 3.5, y0}, {a0 + 3.5, y1});
+        arrowTo(p, {a0 + 10.5, y1}, {a0 + 10.5, y0});
+        // Position b (right): P to B, A to T.
+        const double b0 = right - 14.0;
+        arrowTo(p, {b0 + 3.5, y0}, {b0 + 10.5, y1});
+        arrowTo(p, {b0 + 3.5, y1}, {b0 + 10.5, y0});
+        if (!twoWay) {
+            // The middle (rest) position.
+            const double m0 = x - 7.0, mid = (y0 + y1) / 2.0;
+            if (centre == "float") {
+                blocked(p, {m0 + 3.5, y0}, 2.5);
+                p.line({{m0 + 3.5, y1}, {m0 + 3.5, mid}, {m0 + 10.5, mid}, {m0 + 10.5, y1}}, "PIPE", 0.25);
+                p.line({{m0 + 10.5, y0}, {m0 + 10.5, mid}}, "PIPE", 0.25);
+            } else if (centre == "tandem") {
+                p.line({{m0 + 3.5, y0}, {m0 + 3.5, mid}, {m0 + 10.5, mid}, {m0 + 10.5, y0}}, "PIPE", 0.25);
+                blocked(p, {m0 + 3.5, y1}, -2.5);
+                blocked(p, {m0 + 10.5, y1}, -2.5);
+            } else {
+                blocked(p, {m0 + 3.5, y0}, 2.5);
+                blocked(p, {m0 + 10.5, y0}, 2.5);
+                blocked(p, {m0 + 3.5, y1}, -2.5);
+                blocked(p, {m0 + 10.5, y1}, -2.5);
+            }
+        }
+        // Solenoids and springs: both ends for a 4/3, the solenoid at a and the spring at b for a 4/2.
+        const std::string n = std::to_string(i + 1);
+        springSymbol(p, left - 5.0, left, 100);
+        solenoidSymbol(p, left - 10.0, left - 5.0, 100);
+        label(left - 7.5, 90, "Y" + n + "a", 1);
+        if (twoWay) {
+            springSymbol(p, right, right + 6.0, 100);
+        } else {
+            springSymbol(p, right, right + 5.0, 100);
+            solenoidSymbol(p, right + 5.0, right + 10.0, 100);
+            label(right + 7.5, 90, "Y" + n + "b", 1);
+        }
+        label(x, 110, "-V" + n, 1);
+        // A and B out of the unit to the consumer.
+        dot(cx - 3.5, 117);
+        dot(cx + 3.5, 117);
+        p.text({cx - 5.0, 112.0}, "A", 2.0, 0.0, 2, 1, "TEXT");
+        p.text({cx + 5.0, 112.0}, "B", 2.0, 0.0, 0, 1, "TEXT");
+        const double cy = 150.0;
+        if (consumer.type == "motor") {
+            p.line({{cx - 3.5, y1}, {cx - 3.5, 138}, {x - 8.0, 138}, {x - 8.0, cy}}, "PIPE", 0.35);
+            p.line({{cx + 3.5, y1}, {cx + 3.5, 138}, {x + 8.0, 138}, {x + 8.0, cy}}, "PIPE", 0.35);
+            p.circle({x, cy + 6.0}, 8.0, "PIPE", false, 0.35);
+            p.line({{x - 8.0, cy}, {x - 5.6, cy + 0.3}}, "PIPE", 0.35);
+            p.line({{x - 7.4, cy + 6.0}, {x - 4.0, cy + 8.0}, {x - 4.0, cy + 4.0}}, "PIPE", 0.0, 1, true, true);
+            p.line({{x + 7.4, cy + 6.0}, {x + 4.0, cy + 8.0}, {x + 4.0, cy + 4.0}}, "PIPE", 0.0, 1, true, true);
+        } else {
+            // A double-acting cylinder, its rod out to the right.
+            const double c0 = x - 16.0, c1 = x + 14.0;
+            p.line({{cx - 3.5, y1}, {cx - 3.5, 132}, {c0 + 3.0, 132}, {c0 + 3.0, cy}}, "PIPE", 0.35);
+            p.line({{cx + 3.5, y1}, {cx + 3.5, 136}, {c1 - 3.0, 136}, {c1 - 3.0, cy}}, "PIPE", 0.35);
+            p.line({{c0, cy}, {c1, cy}, {c1, cy + 10.0}, {c0, cy + 10.0}}, "PIPE", 0.35, 1, true);
+            p.line({{c0 + 9.0, cy}, {c0 + 9.0, cy + 10.0}}, "PIPE", 0.5);
+            p.line({{c0 + 9.0, cy + 5.0}, {c1 + 12.0, cy + 5.0}}, "PIPE", 0.7);
+        }
+        if (!consumer.lineA.empty()) p.text({cx - 5.0, 124.0}, consumer.lineA, 2.0, 90.0, 1, 1, "TEXT");
+        if (!consumer.lineB.empty()) p.text({cx + 5.5, 124.0}, consumer.lineB, 2.0, 90.0, 1, 1, "TEXT");
+        label(x, cy + 23.0, consumer.name, 1);
+        label(x, cy + 18.5, consumer.type == "motor" ? "-M" + std::to_string(i + 2) : "-C" + n, 1);
+    }
+    // The unit's data.
+    const std::vector<std::string> data = {
+        "M1: " + value("motor") + " kW, 1450 min-1",
+        "P1: " + value("pump") + " cm3/rev = " + [&] {
+                   std::ostringstream out;
+                   out << std::round(flow * 10.0) / 10.0;
+                   return out.str();
+               }() + " l/min",
+        "V0: relief valve set to " + value("pressure") + " bar",
+        "Z1: return filter 10 um",
+        "Tank " + value("tank") + " l, HLP 46 (ISO VG 46)",
+        std::string("Valves ") + (value("valve") == "ng10" ? "NG10 (ISO 4401-05)" : "NG6 (ISO 4401-03)") + ", 24 V DC"};
+    for (std::size_t k = 0; k < data.size(); ++k) label(-30, -10.0 - 4.0 * static_cast<double>(k), data[k], 0);
+    return onSheet(std::move(p), title, "HYD-1", "Hydraulics", edits);
+}
+
 }  // namespace ctrl3d::core::piping

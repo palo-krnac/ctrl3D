@@ -4310,6 +4310,68 @@ struct Server::Impl {
                 }
                 return json{{"path", path}, {"sheets", sheets}, {"items", items.size()}, {"routes", routes.size()}};
             });
+        add("hydraulic_schematic",
+            "The hydraulic circuit diagram (ISO 1219) saved to 'path' (*.ctrl3ddrw): of the power unit 'unit' (its choice, as "
+            "the Toolbox's power_unit takes: tank, motor, pump, pressure, valve, stations, centre) or, without it, of each power "
+            "unit placed in the open assembly - its consumers named for where the routes out of its A and B ports end, the routes "
+            "named on the lines. 'consumers' ([{name, type: cylinder|motor, lineA, lineB}]) names them instead. 'open' opens it.",
+            objectSchema({{"path", {{"type", "string"}}},
+                          {"title", {{"type", "string"}}},
+                          {"unit", {{"type", "object"}}},
+                          {"consumers", {{"type", "array"}, {"items", {{"type", "object"}}}}},
+                          {"open", {{"type", "boolean"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                std::vector<io::HydraulicFound> units;
+                if (args.contains("unit")) {
+                    io::HydraulicFound one;
+                    one.component = "Power unit";
+                    for (const auto& [key, value] : args["unit"].items()) one.unit[key] = value.is_string() ? value.get<std::string>() : value.dump();
+                    units.push_back(one);
+                } else {
+                    units = io::hydraulicUnitsOf(document);
+                    if (units.empty()) throw ToolError("No hydraulic power unit in the open document: give 'unit'");
+                }
+                std::vector<core::piping::HydConsumer> given;
+                for (const auto& c : args.value("consumers", json::array())) {
+                    core::piping::HydConsumer consumer;
+                    consumer.name = c.value("name", std::string());
+                    consumer.type = c.value("type", std::string("cylinder"));
+                    consumer.lineA = c.value("lineA", std::string());
+                    consumer.lineB = c.value("lineB", std::string());
+                    given.push_back(consumer);
+                }
+                const std::string title = args.value("title", document.name() + " - hydraulics");
+                core::Drawing all;
+                all.sheets.clear();
+                json out = json::array();
+                for (std::size_t u = 0; u < units.size(); ++u) {
+                    auto consumers = given.empty() ? units[u].consumers : given;
+                    const Document sheet = core::piping::hydraulicSchematic(units[u].unit, consumers, units.size() > 1 ? title + " - " + units[u].component : title);
+                    for (auto s : sheet.drawing().sheets) {
+                        s.titleBlock.fields["number"] = "HYD-" + std::to_string(u + 1);
+                        for (auto& a : s.annotations) a.id = all.nextAnnotationId++;
+                        all.sheets.push_back(s);
+                    }
+                    json list = json::array();
+                    for (const auto& c : consumers) list.push_back({{"name", c.name}, {"type", c.type}, {"lineA", c.lineA}, {"lineB", c.lineB}});
+                    out.push_back({{"unit", units[u].component},
+                                   {"name", core::piping::pipingDesignation(core::piping::PipingKind::PowerUnit, units[u].unit)},
+                                   {"format", core::toString(sheet.drawing().sheets.front().format)},
+                                   {"consumers", list}});
+                }
+                Document drawing(DocumentType::Drawing, title);
+                drawing.setDrawing(std::move(all));
+                const std::string path = args["path"].get<std::string>();
+                std::string error;
+                if (!io::save(drawing, path, error)) throw ToolError("The drawing could not be saved: " + error);
+                if (args.value("open", false)) {
+                    document = std::move(drawing);
+                    history.clear();
+                    shape = {};
+                }
+                return json{{"path", path}, {"units", out}};
+            });
         add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
             json panels = json::array();
             for (const auto& panel : io::panelsOf(document)) {

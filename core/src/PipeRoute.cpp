@@ -305,6 +305,15 @@ std::vector<PipingField> routeFields(const PipingChoice& chosen) {
             choose(finish, "galvanized");
             fields.push_back(finish);
         }
+        if (system.value == "hyd-l" || system.value == "hyd-s") {
+            // Hydraulic tube: elbows, or the tube bent between its fittings.
+            PipingField bends;
+            bends.id = "bends";
+            bends.label = "Bends";
+            bends.options = {"elbows", "bent3d", "bent5d"};
+            choose(bends, "elbows");
+            fields.push_back(bends);
+        }
         addSupports(fields);
         return fields;
     }
@@ -416,6 +425,7 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
         Vec3 from, to, direction;
         double length = 0.0;
         Stop head, tail;
+        bool bentHead = false, bentTail = false;  // a bend of the bent tube at its start / end
         struct On { double at, reach; bool field = false; };
         std::vector<On> on;
     };
@@ -463,9 +473,15 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
             st.length = norm(sub(st.to, st.from));
             line.push_back(st);
         }
-        // The bends: 90° or 45° elbows, their centre on the corner.
+        // The bends: 90° or 45° elbows, their centre on the corner; or the tube bent there (any angle).
+        const bool bending = cone && (spec["bends"] == "bent3d" || spec["bends"] == "bent5d");
         for (std::size_t i = 1; i < line.size(); ++i) {
             const Vec3 in = line[i - 1].direction, out = line[i].direction;
+            if (bending) {
+                line[i - 1].bentTail = true;
+                line[i].bentHead = true;
+                continue;
+            }
             const double angle = std::acos(std::clamp(dot(in, out), -1.0, 1.0)) * 180.0 / kPi;
             const std::string type = std::fabs(angle - 90.0) < 0.5 ? "elbow90" : std::fabs(angle - 45.0) < 0.5 ? "elbow45" : "";
             if (type.empty()) {
@@ -656,6 +672,12 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
     }
 
     // The pipes between the fittings, a joint at each end that goes into one; the supports.
+    struct Made {
+        std::size_t piece, straight;
+        bool head, tail;  // starts / ends at a bend of the bent tube
+        Vec3 a, b;
+    };
+    std::vector<std::vector<Made>> madePipes(route.runs.size());
     for (std::size_t r = 0; r < route.runs.size(); ++r) {
         if (runSize[r].empty()) continue;
         for (std::size_t i = 0; i < straights[r].size(); ++i) {
@@ -691,6 +713,7 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
                 piece.length = length;
                 piece.placement = placed(a, squareTo(st.direction), st.direction);
                 piece.run = static_cast<int>(r);
+                madePipes[r].push_back({plan.pieces.size(), i, k == 0 && st.bentHead, k + 2 == taken.size() && st.bentTail, a, b});
                 plan.pieces.push_back(piece);
                 plan.pipeLength += length;
                 if (pieces[k]) plan.welds.push_back({a, st.direction, outsideOf[r], static_cast<int>(r), fields[k], joint});
@@ -765,6 +788,57 @@ RoutePlan planSocketRoute(const PipeRoute& route, std::map<std::string, std::str
                 plan.pieces.push_back(piece);
             }
         }
+    }
+    // Bent tube: the pipes that meet round a bend made one tube, cut to its developed length and bent.
+    std::vector<bool> joined(plan.pieces.size(), false);
+    std::vector<RoutePiece> bentTubes;
+    for (std::size_t r = 0; r < route.runs.size(); ++r) {
+        const auto& made = madePipes[r];
+        for (std::size_t first = 0; first < made.size();) {
+            std::size_t last = first;
+            std::vector<Vec3> corners = {made[first].a};
+            while (last + 1 < made.size() && made[last].tail && made[last + 1].head && made[last + 1].straight == made[last].straight + 1) {
+                corners.push_back(straights[r][made[last + 1].straight].from);
+                ++last;
+            }
+            if (last > first) {
+                corners.push_back(made[last].b);
+                const double radius = (spec["bends"] == "bent5d" ? 5.0 : 3.0) * outsideOf[r];
+                const Vec3 y = unit(sub(corners[1], corners[0])), x = squareTo(y);
+                const Vec3 z = cross(x, y);
+                std::vector<std::array<double, 3>> local;
+                for (const Vec3& c : corners) {
+                    const Vec3 d = sub(c, corners[0]);
+                    local.push_back({dot(d, x), dot(d, y), dot(d, z)});
+                }
+                const BendTable table = bendTable(local, radius);
+                for (const std::string& problem : table.problems) plan.problems.push_back("run " + std::to_string(r + 1) + ": " + problem);
+                PipingChoice choice = {{"standard", pipeStandard}, {"size", runSize[r]}, {"wall", wallOf[r]}, {"radius", number(radius)},
+                                       {"path", bendPathText(local)}};
+                RoutePiece piece;
+                piece.kind = PipingKind::BentPipe;
+                piece.choice = completeChoice(PipingKind::BentPipe, choice);
+                piece.name = pipingDesignation(PipingKind::BentPipe, choice);
+                piece.placement = placed(corners[0], x, y);
+                piece.length = std::round(table.developed * 10.0) / 10.0;
+                piece.run = static_cast<int>(r);
+                for (std::size_t k = first; k <= last; ++k) {
+                    joined[made[k].piece] = true;
+                    plan.pipeLength -= plan.pieces[made[k].piece].length;
+                }
+                plan.pipeLength += piece.length;
+                bentTubes.push_back(piece);
+            }
+            first = last + 1;
+        }
+    }
+    if (!bentTubes.empty()) {
+        std::vector<RoutePiece> kept;
+        for (std::size_t i = 0; i < plan.pieces.size(); ++i) {
+            if (!joined[i]) kept.push_back(plan.pieces[i]);
+        }
+        kept.insert(kept.end(), bentTubes.begin(), bentTubes.end());
+        plan.pieces = std::move(kept);
     }
     return plan;
 }

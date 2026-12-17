@@ -105,6 +105,7 @@ PIPING = {
     "panel_rail": {"length": "300"},
     "panel_duct": {"width": "60", "height": "60", "length": "300"},
     "panel_device": {"device": "mcb_3p"},
+    "power_unit": {},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

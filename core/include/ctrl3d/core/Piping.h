@@ -58,6 +58,7 @@ enum class PipingKind {
     DinRail,          // a DIN rail TS 35 (EN 60715)
     WireDuct,         // a slotted wiring duct with its cover
     PanelDevice,      // a modular device on a DIN rail (DIN 43880): breakers, RCDs, contactors, terminals, PLCs
+    PowerUnit,        // a hydraulic power unit: tank, motor and pump, valve block with its directional valves
 };
 
 struct PipingKindEntry {
@@ -799,6 +800,19 @@ struct LayoutItem {
     std::string name, kind;  // kind: equipmentKind's, or "rack", "panel"
     std::array<double, 3> low{}, high{};
 };
+// A hydraulic circuit diagram (ISO 1219-1 symbols, ISO 1219-2 layout) of a power unit (PowerUnit
+// choice): its tank, motor and pump, suction strainer, check valve, relief valve, gauge, return filter,
+// the P and T lines along its valve block, and a station each: the directional valve with its
+// solenoids (Y1a, Y1b, ...) and springs, and the consumer it works (a double-acting cylinder or a
+// motor), its A and B lines named if given. One sheet, the smallest that takes it.
+struct HydConsumer {
+    std::string name;
+    std::string type = "cylinder";  // "cylinder" or "motor"
+    std::string lineA, lineB;       // the lines' names (routes), if any
+};
+Document hydraulicSchematic(const PipingChoice& unit, const std::vector<HydConsumer>& consumers, const std::string& title,
+                            const PidEdits& edits = {});
+
 Document layoutDrawing(const std::vector<PipeRoute>& routes, const std::vector<LayoutItem>& items, const std::string& title, double grid = 6000.0);
 
 PidEquipmentStyle pidStyleOf(const PidEdits& edits, const std::string& name, const std::string& kind);
