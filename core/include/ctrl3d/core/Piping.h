@@ -65,6 +65,10 @@ enum class PipingKind {
     BallNut,          // a flanged ball nut (DIN 69051)
     ScrewSupport,     // a ball screw's support unit: fixed (BK, angular contact pair) or floating (BF)
     LinearPlate,      // a plate or block: a table, a spacer, a nut bracket (with a bore for the screw)
+    DriveMotor,       // a three-phase IEC motor (IEC 60072), foot or flange mounted
+    ServoMotor,       // a servo motor with a square flange
+    JawCoupling,      // an elastic jaw coupling: two hubs and a spider
+    PlanetaryGearbox, // a planetary gearbox, one or two stages, square flanges
 };
 
 struct PipingKindEntry {
@@ -391,7 +395,8 @@ BallScrewResult ballScrewCheck(const BallScrewInput& in);
 
 // A linear axis laid out at once: two rails (or one) with their carriages, a table on them, a ball
 // screw between the rails in its fixed and floating supports, its nut under the table on a bracket;
-// spacers under the rails where the nut needs the room. Along +X from 'at', its base on Y = at[1].
+// spacers under the rails where the nut needs the room. From 'at' along its direction (+X: its base
+// on Y = at[1]; +Y: standing up, its base facing -X; +Z: its base on Y = at[1]).
 struct LinearAxisSpec {
     std::string name;
     int size = 20;
@@ -403,6 +408,7 @@ struct LinearAxisSpec {
     double screw = 0.0, lead = 5.0;                  // 0: the screw that goes with the size
     double load = 0.0, atAlong = 0.0, atAcross = 0.0, speed = 0.25, cyclesPerMinute = 6.0;
     std::array<double, 3> at{};
+    std::string direction = "x";  // its travel along X, Y or Z (laid along X and turned)
 };
 struct LinearAxisPlan {
     RoutePlan plan;

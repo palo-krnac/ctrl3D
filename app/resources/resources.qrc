@@ -113,6 +113,7 @@
     <file alias="layout.svg">icons/layout.svg</file>
     <file alias="hydraulics.svg">icons/hydraulics.svg</file>
     <file alias="linear-axis.svg">icons/linear-axis.svg</file>
+    <file alias="motion.svg">icons/motion.svg</file>
     <file alias="droplet.svg">icons/droplet.svg</file>
     <file alias="pid.svg">icons/pid.svg</file>
     <file alias="rack.svg">icons/rack.svg</file>
@@ -192,6 +193,10 @@
     <file alias="piping_linear_nut.png">toolbox/piping_linear_nut.png</file>
     <file alias="piping_linear_support.png">toolbox/piping_linear_support.png</file>
     <file alias="piping_linear_plate.png">toolbox/piping_linear_plate.png</file>
+    <file alias="piping_drive_motor.png">toolbox/piping_drive_motor.png</file>
+    <file alias="piping_drive_servo.png">toolbox/piping_drive_servo.png</file>
+    <file alias="piping_drive_coupling.png">toolbox/piping_drive_coupling.png</file>
+    <file alias="piping_drive_gearbox.png">toolbox/piping_drive_gearbox.png</file>
     <file alias="piping_access_platform.png">toolbox/piping_access_platform.png</file>
     <file alias="piping_access_stair.png">toolbox/piping_access_stair.png</file>
     <file alias="piping_access_ladder.png">toolbox/piping_access_ladder.png</file>

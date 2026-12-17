@@ -19,6 +19,7 @@
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
+#include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
@@ -4438,7 +4439,8 @@ struct Server::Impl {
             "flanged nut on a bracket under the table, spacers under the rails when the nut needs the room. 'stroke' (mm), 'at' "
             "[x, y, z] its start, along +X. With 'load' (N, down, 'at_along' / 'at_across' mm from the table's middle), 'speed' "
             "(m/s) and 'cycles_per_minute' it checks the guide (ISO 14728-1: each carriage's load, life in km and hours, static "
-            "safety) and the screw (ISO 3408-5 life, speed and torque, critical speed and buckling of its span). Parts saved into "
+            "safety) and the screw (ISO 3408-5 life, speed and torque, critical speed and buckling of its span). 'direction' x "
+            "(default), y (standing up) or z turns it. Parts saved into "
             "'folder', named '<name>: <part>', those moving with the table marked ' [moving]'. 'plan_only' lays nothing. Undoable.",
             objectSchema({{"name", {{"type", "string"}}},
                           {"size", {{"type", "integer"}}},
@@ -4457,6 +4459,7 @@ struct Server::Impl {
                           {"speed", {{"type", "number"}}},
                           {"cycles_per_minute", {{"type", "number"}}},
                           {"at", {{"type", "array"}}},
+                          {"direction", {{"type", "string"}, {"enum", {"x", "y", "z"}}}},
                           {"folder", {{"type", "string"}}},
                           {"plan_only", {{"type", "boolean"}}}}),
             [this](const json& args) {
@@ -4477,6 +4480,7 @@ struct Server::Impl {
                 axis.atAcross = args.value("at_across", 0.0);
                 axis.speed = args.value("speed", 0.25);
                 axis.cyclesPerMinute = args.value("cycles_per_minute", 6.0);
+                axis.direction = args.value("direction", std::string("x"));
                 if (args.contains("at")) {
                     const json& p = args["at"];
                     if (!p.is_array() || p.size() != 3) throw ParamError("'at' is [x, y, z]");
@@ -4571,6 +4575,119 @@ struct Server::Impl {
                                        {"hours", screw.hours}, {"rootDiameter", screw.rootDiameter}, {"criticalSpeed", screw.criticalSpeed},
                                        {"allowedSpeed", screw.allowedSpeed}, {"bucklingLoad", screw.bucklingLoad},
                                        {"allowedLoad", screw.allowedLoad}, {"warnings", screw.warnings}}}};
+            });
+        add("motion",
+            "A drive train's motion model and its steady state. 'elements': [{tag (else the next free: -M1, -G1...), type "
+            "(motor, coupling, gearbox, screw, rack, belt, winder, roll, rotary load, linear load, brake), kind (motor: "
+            "asynchronous, servo, stepper, dc; coupling: rigid, elastic, jaw, disc, slip; gearbox: planetary, spur, helical, "
+            "worm, bevel, belt, chain; winder: winding, unwinding...), from (the tag driving it; none for a motor), params "
+            "({n, P, nN, Mmax, nmax, J} for a motor; {i, eta, T2N, T2B, n1max} a gearbox; {lead, eta, Fmax} a screw; {d} a rack or "
+            "belt; {D, T, D0, Dmax} a winder; {D, F} a roll; {M} a rotary load; {F, m, mu, angle} a linear load; {Mb} a brake), "
+            "component (a component of the open assembly: a Toolbox motor, coupling or gearbox gives its own type and "
+            "parameters)}]. Returns each element's input and output (speed min-1 or m/s, torque Nm or force N, power W), its "
+            "losses, its use of its rating and warnings. 'name' keeps it in the open assembly (undoable); without 'elements' "
+            "it solves the one kept under 'name'. 'types' lists the types and their parameters.",
+            objectSchema({{"name", {{"type", "string"}}}, {"elements", {{"type", "array"}}}, {"types", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                namespace mo = core::motion;
+                if (args.value("types", false)) {
+                    json types = json::array();
+                    for (const char* t : {"motor", "coupling", "gearbox", "screw", "rack", "belt", "winder", "roll", "rotary load", "linear load", "brake"}) {
+                        const auto type = *mo::typeFromName(t);
+                        json params = json::array();
+                        for (const auto& p : mo::paramsOf(type)) params.push_back({{"id", p.id}, {"label", p.label}, {"unit", p.unit}, {"default", p.value}});
+                        types.push_back({{"type", t}, {"kinds", mo::kindsOf(type)}, {"params", params}});
+                    }
+                    return json{{"types", types}};
+                }
+                mo::Model model;
+                model.name = args.value("name", std::string("Drive"));
+                if (!args.contains("elements")) {
+                    bool found = false;
+                    for (const auto& m : io::motionModelsOf(document)) {
+                        if (m.name == model.name) model = m, found = true;
+                    }
+                    if (!found) throw ToolError("No motion model " + model.name + " in the open document");
+                }
+                for (const json& item : args.value("elements", json::array())) {
+                    mo::Element e;
+                    if (item.contains("component")) {
+                        const std::string c = item["component"].get<std::string>();
+                        if (auto fromPart = io::motionElementOf(document, c)) e = *fromPart;
+                        e.component = c;
+                    }
+                    if (item.contains("type")) {
+                        const auto type = mo::typeFromName(item["type"].get<std::string>());
+                        if (!type) throw ParamError("unknown type " + item["type"].get<std::string>());
+                        if (*type != e.type) e.params.clear(), e.kind.clear();
+                        e.type = *type;
+                    } else if (!item.contains("component")) {
+                        throw ParamError("an element has a 'type' or a 'component'");
+                    }
+                    e.kind = item.value("kind", e.kind.empty() ? mo::kindsOf(e.type).front() : e.kind);
+                    e.from = item.value("from", std::string());
+                    e.name = item.value("name", e.name);
+                    const json params = item.value("params", json::object());
+                    for (const auto& [k, v] : params.items()) e.params[k] = v.get<double>();
+                    e.tag = item.value("tag", mo::nextTag(model, e.type));
+                    model.elements.push_back(e);
+                }
+                const mo::Result result = mo::solve(model);
+                json elements = json::array();
+                const auto state = [](const mo::AxisState& s) {
+                    return json{{"linear", s.linear}, {"speed", std::round(s.speed * 1000.0) / 1000.0}, {"load", std::round(s.load * 1000.0) / 1000.0},
+                                {"power", std::round(s.power * 10.0) / 10.0}};
+                };
+                for (std::size_t i = 0; i < result.elements.size(); ++i) {
+                    const auto& r = result.elements[i];
+                    const auto& e = model.elements[i];
+                    elements.push_back({{"tag", r.tag}, {"type", mo::typeName(e.type)}, {"kind", e.kind}, {"from", e.from}, {"component", e.component},
+                                        {"in", state(r.in)}, {"out", state(r.out)}, {"loss", std::round(r.loss * 10.0) / 10.0},
+                                        {"use", std::round(r.use * 1000.0) / 1000.0}, {"warnings", r.warnings}});
+                }
+                json out{{"name", model.name}, {"elements", elements}, {"problems", result.problems}, {"warnings", result.warnings}};
+                if (args.contains("elements") && args.contains("name") && document.type() == DocumentType::Assembly) {
+                    auto properties = document.properties();
+                    properties[std::string(mo::kMotionProperty) + model.name] = mo::modelText(model);
+                    if (!history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties,
+                                                                                         "Motion " + model.name))) {
+                        throw ToolError("The motion model could not be kept");
+                    }
+                    out["kept"] = true;
+                }
+                return out;
+            });
+        add("motion_schematic",
+            "The motion schematic of a motion model kept in the open assembly ('name', else the first) saved to 'path' "
+            "(*.ctrl3ddrw): a kinematic single-line diagram with ISO 3952-1 symbols - motor, couplings, gearboxes by kind "
+            "(planetary, spur, worm, bevel, belt), screw with its nut, rack, belt, winder, roll, loads, brake - each with its "
+            "tag (IEC 81346), its main value and its output's speed and torque (or force) from the steady state; branches a "
+            "row below; warnings under it. 'open' opens it.",
+            objectSchema({{"path", {{"type", "string"}}}, {"name", {{"type", "string"}}}, {"title", {{"type", "string"}}}, {"open", {{"type", "boolean"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                const auto models = io::motionModelsOf(document);
+                if (models.empty()) throw ToolError("No motion model in the open document: keep one with motion");
+                const core::motion::Model* model = &models.front();
+                if (args.contains("name")) {
+                    model = nullptr;
+                    for (const auto& m : models) {
+                        if (m.name == args["name"].get<std::string>()) model = &m;
+                    }
+                    if (model == nullptr) throw ToolError("No motion model " + args["name"].get<std::string>());
+                }
+                const auto result = core::motion::solve(*model);
+                Document drawing = core::motion::schematic(*model, result, args.value("title", model->name + " - motion"));
+                const std::string path = args["path"].get<std::string>();
+                std::string error;
+                if (!io::save(drawing, path, error)) throw ToolError("The drawing could not be saved: " + error);
+                const std::string format = core::toString(drawing.drawing().sheets.front().format);
+                if (args.value("open", false)) {
+                    document = std::move(drawing);
+                    history.clear();
+                    shape = {};
+                }
+                return json{{"path", path}, {"model", model->name}, {"format", format}, {"warnings", result.warnings}};
             });
         add("panels", "The electrical panels kept in the open assembly: name, enclosure, devices.", objectSchema(), [this](const json&) {
             json panels = json::array();

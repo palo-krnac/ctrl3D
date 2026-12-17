@@ -364,6 +364,43 @@ std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const pip
     return made;
 }
 
+std::vector<core::motion::Model> motionModelsOf(const core::Document& assembly) {
+    std::vector<core::motion::Model> models;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(core::motion::kMotionProperty, 0) != 0) continue;
+        if (auto model = core::motion::modelFromText(value)) models.push_back(*model);
+    }
+    return models;
+}
+
+std::optional<core::motion::Element> motionElementOf(const core::Document& assembly, const std::string& name) {
+    for (const core::Component& component : assembly.components()) {
+        if (component.name != name) continue;
+        core::Document part(core::DocumentType::Part, "");
+        std::string error;
+        if (!load(component.path, part, error)) return std::nullopt;
+        const auto found = part.properties().find("Motion");
+        if (found == part.properties().end()) return std::nullopt;
+        std::vector<std::string> f;
+        std::istringstream parts(found->second);
+        for (std::string field; std::getline(parts, field, '|');) f.push_back(field);
+        if (f.size() < 2) return std::nullopt;
+        const auto type = core::motion::typeFromName(f[0]);
+        if (!type) return std::nullopt;
+        core::motion::Element e;
+        e.type = *type;
+        e.kind = f[1];
+        e.component = name;
+        e.name = part.properties().count("Description") ? part.properties().at("Description") : part.name();
+        for (std::size_t k = 2; k < f.size(); ++k) {
+            const auto eq = f[k].find('=');
+            if (eq != std::string::npos) e.params[f[k].substr(0, eq)] = std::atof(f[k].c_str() + eq + 1);
+        }
+        return e;
+    }
+    return std::nullopt;
+}
+
 std::vector<HydraulicFound> hydraulicUnitsOf(const core::Document& assembly) {
     std::vector<HydraulicFound> out;
     if (assembly.type() != core::DocumentType::Assembly) return out;
