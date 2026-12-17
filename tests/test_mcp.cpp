@@ -4515,3 +4515,31 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
     CHECK(check["screw"]["rpm"].get<double>() > 0.0);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("motion solves a drive train, keeps it in the assembly, draws its schematic") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_motion";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    CHECK(call(server, "motion", {{"types", true}})["types"].size() == 11);
+    call(server, "piping_part", {{"kind", "drive_gearbox"}, {"choice", {{"size", "80"}, {"ratio", "5"}}}});
+    call(server, "save_document", {{"path", (folder / "gearbox.ctrl3d").string()}});
+    call(server, "new_assembly", {{"name", "Line"}});
+    call(server, "add_component", {{"path", (folder / "gearbox.ctrl3d").string()}, {"name", "Gearbox"}});
+    const json solved = call(server, "motion", {{"name", "Drive"},
+                                                {"elements", json::array({json{{"type", "motor"}, {"params", {{"P", 1.5}, {"n", 1450}}}},
+                                                                          json{{"component", "Gearbox"}, {"from", "-M1"}},
+                                                                          json{{"type", "rotary load"}, {"from", "-G1"}, {"params", {{"M", 40}}}}})}});
+    INFO(solved.dump());
+    REQUIRE(solved["problems"].empty());
+    CHECK(solved["elements"][1]["tag"] == "-G1");
+    CHECK(solved["elements"][1]["kind"] == "planetary");
+    CHECK(solved["elements"][1]["out"]["speed"].get<double>() == Catch::Approx(290.0));
+    CHECK(solved["kept"] == true);
+    // Solved again from what is kept, then drawn.
+    CHECK(call(server, "motion", {{"name", "Drive"}})["elements"].size() == 3);
+    const json drawn = call(server, "motion_schematic", {{"path", (folder / "drive.ctrl3ddrw").string()}});
+    CHECK(drawn["model"] == "Drive");
+    CHECK(std::filesystem::exists(folder / "drive.ctrl3ddrw"));
+    std::filesystem::remove_all(folder);
+}

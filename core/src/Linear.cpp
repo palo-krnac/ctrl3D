@@ -252,7 +252,7 @@ LinearAxisPlan planLinearAxis(const LinearAxisSpec& spec) {
         tableZ = railZ[0] / 2.0;
         out.tableWidth = railZ[0] + blockW / 2.0 + bs->flangeDiameter / 2.0 + 20.0;
     }
-    const auto& a = spec.at;
+    const std::array<double, 3> a{};  // laid at the origin along X, then turned and moved
     const auto move = [&](double x, double y, double z) { return Transform::translation(a[0] + x, a[1] + y, a[2] + z); };
     // Shafts' parts have their axis along their own Y: turned to lie along X.
     const auto turned = [&](double x, double y, double z) {
@@ -301,6 +301,10 @@ LinearAxisPlan planLinearAxis(const LinearAxisSpec& spec) {
          {"boreHeight", num(hs - bracketBottom)},
          {"use", "bracket"}},
         move(nut0 + nutL + bracketT / 2.0, bracketBottom, screwZ), true);
+    Transform frame = Transform::translation(spec.at[0], spec.at[1], spec.at[2]);
+    if (spec.direction == "y") frame = frame * Transform::rotation(0, 0, 1, kPi / 2.0);
+    else if (spec.direction == "z") frame = frame * Transform::rotation(0, 1, 0, -kPi / 2.0);
+    for (RoutePiece& piece : plan.pieces) piece.placement = frame * piece.placement;
     // The checks: the guide under the load, the screw driving the table with it.
     LinearGuideInput guide;
     guide.size = spec.size;
@@ -335,7 +339,7 @@ std::string linearAxisText(const LinearAxisSpec& spec) {
         << "|" << spec.carriages << "|" << num(spec.railSpacing) << "|" << num(spec.carriageSpacing) << "\nstroke|" << num(spec.stroke) << "\nscrew|"
         << num(spec.screw) << "|" << num(spec.lead) << "\nload|" << num(spec.load) << "|" << num(spec.atAlong) << "|" << num(spec.atAcross) << "|"
         << num(spec.speed) << "|" << num(spec.cyclesPerMinute) << "\nat|" << num(spec.at[0]) << "|" << num(spec.at[1]) << "|" << num(spec.at[2])
-        << "\n";
+        << "\ndir|" << spec.direction << "\n";
     return out.str();
 }
 
@@ -356,6 +360,7 @@ std::optional<LinearAxisSpec> linearAxisFromText(const std::string& text) {
         else if (f[0] == "screw") spec.screw = d(1), spec.lead = d(2);
         else if (f[0] == "load" && f.size() >= 6) spec.load = d(1), spec.atAlong = d(2), spec.atAcross = d(3), spec.speed = d(4), spec.cyclesPerMinute = d(5);
         else if (f[0] == "at" && f.size() >= 4) spec.at = {d(1), d(2), d(3)};
+        else if (f[0] == "dir" && f.size() >= 2 && (f[1] == "x" || f[1] == "y" || f[1] == "z")) spec.direction = f[1];
     }
     if (!named) return std::nullopt;
     return spec;
