@@ -799,6 +799,11 @@ QWidget* MainWindow::buildRibbon() {
                                           "shows them red"));
     connect(interference, &QAction::triggered, this, &MainWindow::showInterference);
     evaluate->addAction(interference);
+    QAction* clashes = makeAction("clashes", "clashes", tr("Clashes"),
+                                  tr("Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand "
+                                     "closer than a clearance"));
+    connect(clashes, &QAction::triggered, this, &MainWindow::showClashes);
+    evaluate->addAction(clashes);
     QAction* driveSizing = makeAction("drive-sizing", "drive-sizing", tr("Drive Sizing"),
                                       tr("Works out the torque and speed a load asks for and lists the motors "
                                          "and gearboxes of the library that can drive it"));

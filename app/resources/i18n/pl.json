@@ -2386,5 +2386,13 @@
  "Terminal 2.5 mm²": "Zacisk 2,5 mm²",
  "Terminal 2.5 mm² N (blue)": "Zacisk 2,5 mm² N (niebieski)",
  "Terminal 2.5 mm² PE": "Zacisk 2,5 mm² PE",
- "End stop": "Ogranicznik końcowy"
+ "End stop": "Ogranicznik końcowy",
+ "Clashes": "Kolizje",
+ "Routes, ducts, trays, racks, platforms, panels and equipment that run into each other or stand closer than a clearance": "Rurociągi, kanały, koryta, estakady, pomosty, rozdzielnice i urządzenia, które się przenikają lub są bliżej niż odstęp",
+ "Clashes are checked in an assembly.": "Kolizje sprawdza się w złożeniu.",
+ "Clearance:": "Odstęp:",
+ "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Elementy różnych rurociągów, estakad, rozdzielnic lub urządzeń, które się przenikają (na czerwono) lub są bliżej niż odstęp, mierzony między ich prostopadłościanami obrysu wzdłuż osi. Stykające się – kołnierz na króćcu, rura na estakadzie – się nie liczą. Kliknij wiersz, aby pokazać parę.",
+ "Gap (mm)": "Odstęp (mm)",
+ "runs in": "przenika",
+ "Running into each other: %1, closer than the clearance: %2.": "Przenikają się: %1, bliżej niż odstęp: %2."
 }
