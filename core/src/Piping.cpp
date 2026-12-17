@@ -5499,7 +5499,7 @@ std::optional<Document> makeStair(const PipingChoice& chosen) {
         for (int i = 1; i < fl.risers; ++i) {
             const double x = s.going * (i - 1) - 10.0, y = h * i;
             bars.push_back(rectangle(x, y - 30.0, x + 30.0, y));
-            for (double b = x + 40.0; b + 3.0 < x + s.going + 10.0; b += 34.0) bars.push_back(rectangle(b, y - 30.0, b + 3.0, y));
+            for (double b = x + 40.0; b + 3.0 < x + s.going + 6.0; b += 34.0)  // clear of the back bar bars.push_back(rectangle(b, y - 30.0, b + 3.0, y));
             bars.push_back(rectangle(x + s.going + 7.0, y - 30.0, x + s.going + 10.0, y));
         }
         if (!bars.empty()) extrudeOn(part, plane(fl.z0 - 1.0, W + 2.0), outlines(bars), W + 2.0);

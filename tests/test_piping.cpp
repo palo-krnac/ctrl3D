@@ -2528,3 +2528,106 @@ TEST_CASE("the finite element analysis lists the springs' hot and cold loads") {
     CHECK(springs >= 2);
     CHECK(text.find(" spring: hot ") != std::string::npos);
 }
+
+TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on the vessels") {
+    CHECK(equipmentKind("MIX 1 mixing vessel") == "mixer");
+    CHECK(equipmentKind("Reactor R-1") == "mixer");
+    // A tank, a pump under it, a line on to a mixing vessel: one sheet, the lines where they stand.
+    PipeRoute suction;
+    suction.name = "S-101";
+    suction.spec = {{"size", "DN65"}, {"service", "Glycerol"}};
+    PipeRun s;
+    s.points = {{1500, 250, 0}, {2900, 250, 0}};
+    suction.runs = {s};
+    PipeRoute delivery;
+    delivery.name = "D-101";
+    delivery.spec = {{"size", "DN50"}, {"service", "Glycerol"}};
+    PipeRun d;
+    d.points = {{3000, 400, 0}, {3000, 4000, 0}, {12000, 4000, 0}, {12000, 3000, 0}};
+    delivery.runs = {d};
+    PipeRoute water;
+    water.name = "CW-1";
+    water.spec = {{"size", "DN25"}, {"service", "COLD WATER"}};
+    PipeRun w;
+    w.points = {{9000, 1000, 0}, {11200, 1000, 0}};
+    w.start = "flange";
+    water.runs = {w};
+    std::vector<PidEquipment> equipment = {{"T-101 Tank 30 m3", "vessel", "S-101", 0, true}, {"P-101 Pump 5.5 kW", "pump", "S-101", 0, false},
+                                           {"P-101 Pump 5.5 kW", "pump", "D-101", 0, true}, {"MIX-1 mixing vessel", "mixer", "D-101", 0, false},
+                                           {"MIX-1 mixing vessel", "mixer", "CW-1", 0, false}};
+    const auto box = [&](const std::string& name, std::array<double, 3> low, std::array<double, 3> high) {
+        for (auto& e : equipment) {
+            if (e.name == name) e.low = low, e.high = high;
+        }
+    };
+    box("T-101 Tank 30 m3", {0, 0, -1500}, {3000, 6000, 1500});
+    box("P-101 Pump 5.5 kW", {2800, 0, -200}, {3300, 450, 200});
+    box("MIX-1 mixing vessel", {11200, 0, -800}, {12800, 3000, 800});
+    PidEdits edits;
+    edits.instruments = {{"LT-101", "", 0, 0.5, "field", false, "T-101 Tank 30 m3"}, {"WT-201", "", 0, 0.5, "field", false, "MIX-1 mixing vessel"},
+                         {"FT-111", "D-101", 0, 0.3, "field", true}};
+    edits.valves = {{"XV-101", "S-101", 0, 0.4, "FC", true}, {"TV-201", "CW-1", 0, 0.5, "FO"}};
+    edits.links = {{"WT-201", "TV-201", "electric"}};
+    // The tank coned, insulated, with a spray ball, a manhole and a light; the mixer with three agitators on load cells.
+    edits.styles = {{"T-101 Tank 30 m3", "cone", "cone", true, true, true, false, 0, true, false},
+                    {"MIX-1 mixing vessel", "dished", "flat", false, false, false, true, 3, false, true}};
+    CHECK(pidStyleOf(edits, "MIX-2", "mixer").jacket);
+    CHECK(pidStyleOf(edits, "MIX-2", "mixer").agitators == 1);
+    CHECK(pidStyleOf(edits, "MIX-1 mixing vessel", "mixer").agitators == 3);
+    // The new fields are kept as text too.
+    const PidEdits again = pidEditsFromText(pidEditsText(edits));
+    CHECK(pidEditsText(again) == pidEditsText(edits));
+    CHECK(again.instruments[0].equipment == "T-101 Tank 30 m3");
+    CHECK(again.valves[0].onoff);
+    REQUIRE(again.styles.size() == 2);
+    CHECK(again.styles[0].bottom == "cone");
+    CHECK(again.styles[0].insulated);
+    CHECK(again.styles[1].agitators == 3);
+    CHECK(again.styles[1].loadCells);
+    CHECK_FALSE(again.valves[1].onoff);
+
+    // Unloading from a road tanker, its line dashed.
+    PipeRoute unloading;
+    unloading.name = "U-101";
+    unloading.spec = {{"size", "DN80"}, {"service", "Tanker unloading"}, {"pidLine", "dashed"}};
+    PipeRun u;
+    u.points = {{-3000, 6500, 0}, {0, 6500, 0}, {0, 6000, 0}};
+    u.start = "flange";
+    unloading.runs = {u};
+    equipment.push_back({"T-101 Tank 30 m3", "vessel", "U-101", 0, false});
+    equipment.back().low = {0, 0, -1500};
+    equipment.back().high = {3000, 6000, 1500};
+
+    const Document pid = plantPid({suction, delivery, water, unloading}, "Plant", equipment, edits);
+    REQUIRE(pid.drawing().sheets.size() == 2);  // the plant, its line list
+    const auto& drawn = *pid.drawing().sheets.front().annotations.front().underlay;
+    std::vector<std::string> texts;
+    for (const auto& t : drawn.texts) texts.push_back(t.text);
+    const auto has = [&](const std::string& t) { return std::find(texts.begin(), texts.end(), t) != texts.end(); };
+    // Each piece once, by its tag over the rest of its name.
+    CHECK(std::count(texts.begin(), texts.end(), "P-101") == 1);
+    CHECK(has("T-101"));
+    CHECK(has("MIX-1"));
+    // The mixer's three motors and the pump's; the tanker drawn with its name under it.
+    CHECK(std::count(texts.begin(), texts.end(), "M") == 4);
+    bool dashed = false;
+    for (const auto& p : drawn.paths) dashed = dashed || (p.layer == "PIPE" && p.line == 2 && p.points.size() >= 2 && std::fabs(p.width - 0.35) < 1e-9);
+    CHECK(dashed);
+    for (const char* t : {"LT", "WT", "FT", "XV-101", "TV-201", "from COLD WATER", "from Tanker unloading"}) {
+        INFO(t);
+        CHECK(has(t));
+    }
+    // The lines found between the symbols square: every stretch across or up, none through a vessel.
+    int lines = 0;
+    for (const auto& p : drawn.paths) {
+        if (p.layer != "PIPE" || p.closed || p.points.size() < 2 || std::fabs(p.width - 0.35) > 1e-9) continue;
+        ++lines;
+        for (std::size_t i = 0; i + 1 < p.points.size(); ++i) {
+            const double dx = std::fabs(p.points[i + 1].x - p.points[i].x), dy = std::fabs(p.points[i + 1].y - p.points[i].y);
+            if (dx > 0.05 && dy > 0.05) CHECK(std::min(dx, dy) < 1.4);  // a hop over another line, else square
+        }
+    }
+    CHECK(lines >= 3);
+    // Lines by themselves still draw.
+    CHECK(routesPid({suction, delivery, water, unloading}, "Lines", equipment, edits).drawing().sheets.size() >= 2);
+}
