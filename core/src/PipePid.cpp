@@ -2838,4 +2838,257 @@ Document hydraulicSchematic(const PipingChoice& unit, const std::vector<HydConsu
     return onSheet(std::move(p), title, "HYD-1", "Hydraulics", edits);
 }
 
+namespace {
+
+// A picture already drawn on paper (mm) put on a sheet of 'format', in the middle above the title block.
+Sheet placedSheet(Picture picture, SheetFormat format, Drawing& drawing, const std::string& title, const std::string& number, const std::string& name,
+                  double den) {
+    double lx = 1e300, ly = 1e300, hx = -1e300, hy = -1e300;
+    for (const auto& path : picture.drawn.paths) {
+        for (const Point2& q : path.points) lx = std::min(lx, q.x), hx = std::max(hx, q.x), ly = std::min(ly, q.y), hy = std::max(hy, q.y);
+    }
+    if (lx > hx) lx = ly = 0.0, hx = hy = 10.0;
+    Sheet sheet = drawing.sheets.front();
+    sheet.annotations.clear();
+    sheet.landscape = true;
+    sheet.format = format;
+    const double width = sheet.size()[0] - 60.0, height = sheet.size()[1] - 20.0 - 72.0;
+    const Point2 shift{30.0 + (width - (hx - lx)) / 2.0 - lx, 72.0 + (height - (hy - ly)) / 2.0 - ly};
+    for (auto& path : picture.drawn.paths) {
+        for (Point2& q : path.points) q = {shift.x + q.x, shift.y + q.y};
+    }
+    for (auto& t : picture.drawn.texts) t.at = {shift.x + t.at.x, shift.y + t.at.y};
+    picture.drawn.source.clear();
+    picture.drawn.measure();
+    Annotation drawn;
+    drawn.kind = AnnotationKind::Underlay;
+    drawn.view = 0;
+    drawn.id = drawing.nextAnnotationId++;
+    drawn.place = {0.0, 0.0};
+    drawn.radius = 1.0;
+    drawn.underlay = std::make_shared<const Underlay>(std::move(picture.drawn));
+    sheet.annotations.push_back(std::move(drawn));
+    sheet.titleBlock.fields["title"] = title;
+    sheet.titleBlock.fields["number"] = number;
+    sheet.name = name;
+    if (den > 0.0) {
+        sheet.scaleNumerator = 1.0;
+        sheet.scaleDenominator = den;
+    } else {
+        sheet.titleBlock.fields["scale"] = "-";
+    }
+    return sheet;
+}
+
+std::string mm(double v) {
+    std::ostringstream out;
+    out << std::round(v * 10.0) / 10.0;
+    return out.str();
+}
+
+// A dimension on paper between a and b (level or plumb), its line 'off' out to the left / below.
+void dimension(Picture& p, const Point2& a, const Point2& b, double off, const std::string& text) {
+    const bool level = std::fabs(a.y - b.y) < 1e-6;
+    const Point2 n = level ? Point2{0, -1} : Point2{-1, 0};
+    const Point2 da{a.x + n.x * off, a.y + n.y * off}, db{b.x + n.x * off, b.y + n.y * off};
+    p.line({{a.x + n.x * 1.0, a.y + n.y * 1.0}, {da.x + n.x * 2.0, da.y + n.y * 2.0}}, "TEXT", 0.18);
+    p.line({{b.x + n.x * 1.0, b.y + n.y * 1.0}, {db.x + n.x * 2.0, db.y + n.y * 2.0}}, "TEXT", 0.18);
+    p.line({da, db}, "TEXT", 0.18);
+    const double l = std::hypot(db.x - da.x, db.y - da.y);
+    if (l > 1e-6) {
+        const Point2 u{(db.x - da.x) / l, (db.y - da.y) / l}, v{-u.y, u.x};
+        for (const auto& [tip, dir] : std::vector<std::pair<Point2, double>>{{da, 1.0}, {db, -1.0}}) {
+            const Point2 base{tip.x + u.x * 2.5 * dir, tip.y + u.y * 2.5 * dir};
+            p.line({tip, {base.x + v.x * 0.6, base.y + v.y * 0.6}, {base.x - v.x * 0.6, base.y - v.y * 0.6}}, "TEXT", 0.0, 1, true, true);
+        }
+    }
+    const Point2 mid{(da.x + db.x) / 2.0 + (level ? 0.0 : -1.2), (da.y + db.y) / 2.0 + (level ? 1.2 : 0.0)};
+    p.text(mid, text, 2.5, level ? 0.0 : 90.0, 1, 0, "TEXT");
+}
+
+// Rows of a table on paper from 'top' down, each column its width; the first row the head.
+void table(Picture& p, double top, const std::vector<double>& widths, const std::vector<std::vector<std::string>>& rows, double rowHeight = 5.0) {
+    double total = 0.0;
+    for (const double w : widths) total += w;
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        const double y = top - rowHeight * static_cast<double>(r);
+        const bool strip = rows[r].size() == 1;  // a heading across the table
+        p.line({{0, y}, {total, y}}, "TEXT", r == 0 || r == 1 ? 0.35 : 0.18);
+        double x = 0.0;
+        for (std::size_t c = 0; c < widths.size(); ++c) {
+            if (!strip || c == 0) {
+                if (c < rows[r].size()) p.text({x + 1.2, y - rowHeight / 2.0}, rows[r][c], strip ? 2.8 : 2.5, 0.0, 0, 1, "TEXT");
+            }
+            if (!strip || c == 0) p.line({{x, y}, {x, y - rowHeight}}, "TEXT", 0.18);
+            x += widths[c];
+        }
+        p.line({{total, y}, {total, y - rowHeight}}, "TEXT", 0.18);
+    }
+    p.line({{0, top - rowHeight * static_cast<double>(rows.size())}, {total, top - rowHeight * static_cast<double>(rows.size())}}, "TEXT", 0.35);
+}
+
+}  // namespace
+
+Document panelDrawing(const PanelSpec& panel, const PanelPlan& plan, const std::string& title, const PidEdits& edits) {
+    const auto box = pipingFields(PipingKind::PanelEnclosure, panel.enclosure);
+    double w = 600.0, h = 800.0;
+    for (const PipingField& f : box) {
+        if (f.id == "width") w = std::atof(f.value.c_str());
+        if (f.id == "height") h = std::atof(f.value.c_str());
+    }
+    Drawing drawing;
+    // The front at the smallest usual scale that takes it on the smallest sheet.
+    SheetFormat format = SheetFormat::A0;
+    double den = 20.0;
+    {
+        Sheet probe = drawing.sheets.front();
+        probe.landscape = true;
+        bool found = false;
+        // 1:5 or larger on the smallest sheet that takes it (A1 at most), else 1:10 or 1:20.
+        for (const std::vector<double>& dens : {std::vector<double>{1.0, 2.0, 2.5, 5.0}, std::vector<double>{10.0, 20.0}}) {
+            for (const SheetFormat f : {SheetFormat::A3, SheetFormat::A2, SheetFormat::A1}) {
+                probe.format = f;
+                const double width = probe.size()[0] - 60.0 - 80.0, height = probe.size()[1] - 92.0 - 40.0;
+                for (const double d : dens) {
+                    if (w / d <= width && h / d <= height) {
+                        format = f, den = d, found = true;
+                        break;
+                    }
+                }
+                if (found) break;
+            }
+            if (found) break;
+        }
+    }
+    Picture p;
+    const auto at = [&](double x, double y) { return Point2{x / den, y / den}; };
+    const auto rect = [&](double x0, double y0, double x1, double y1, double width, int kind = 1) {
+        p.line({at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)}, "PIPE", width, kind, true);
+    };
+    rect(0, 0, w, h, 0.5);
+    rect(20, 20, w - 20, h - 20, 0.18);
+    rect(25, 25, w - 25, h - 25, 0.25, 2);
+    // The ducts, slotted, their names and fill.
+    for (const PanelDuct& d : plan.ducts) {
+        rect(d.x0, d.y0, d.x1, d.y1, 0.25);
+        const bool level = d.x1 - d.x0 > d.y1 - d.y0;
+        const double length = level ? d.x1 - d.x0 : d.y1 - d.y0;
+        for (double s = 12.5; s < length - 5.0; s += 25.0) {
+            if (level) {
+                p.line({at(d.x0 + s, d.y0), at(d.x0 + s, d.y0 + d.width * 0.25)}, "PIPE", 0.13);
+                p.line({at(d.x0 + s, d.y1), at(d.x0 + s, d.y1 - d.width * 0.25)}, "PIPE", 0.13);
+            } else {
+                p.line({at(d.x0, d.y0 + s), at(d.x0 + d.width * 0.25, d.y0 + s)}, "PIPE", 0.13);
+                p.line({at(d.x1, d.y0 + s), at(d.x1 - d.width * 0.25, d.y0 + s)}, "PIPE", 0.13);
+            }
+        }
+        const std::string label = d.name + (d.wires > 0 ? "  " + std::to_string(static_cast<int>(std::round(d.fill * 100.0))) + " %" : std::string());
+        const Point2 c = at((d.x0 + d.x1) / 2.0, (d.y0 + d.y1) / 2.0);
+        p.text(c, label, std::min(2.5, d.width / den * 0.6), level ? 0.0 : 90.0, 1, 1, "TEXT");
+    }
+    // The rails and devices.
+    if (!plan.ducts.empty()) {
+        const double railLeft = plan.ducts.front().x0 + 5.0;
+        for (const double y : plan.railY) rect(railLeft, y - 17.5, railLeft + plan.railLength, y + 17.5, 0.18);
+    }
+    std::map<std::string, std::pair<double, double>> strips;  // a terminal strip's left and right
+    std::map<std::string, double> stripY;
+    for (const PanelPlace& place : plan.places) {
+        rect(place.left, place.middle - place.height / 2.0, place.left + place.width, place.middle + place.height / 2.0, 0.35);
+        if (place.device.rfind("terminal", 0) == 0 || place.device == "end_stop") {
+            const std::string strip = place.tag.substr(0, place.tag.rfind(':') == std::string::npos ? place.tag.size() : place.tag.rfind(':'));
+            auto [it, fresh] = strips.emplace(strip, std::make_pair(place.left, place.left + place.width));
+            if (!fresh) it->second = {std::min(it->second.first, place.left), std::max(it->second.second, place.left + place.width)};
+            stripY[strip] = place.middle + place.height / 2.0;
+            continue;
+        }
+        const double paperWidth = place.width / den;
+        p.text(at(place.left + place.width / 2.0, place.middle), place.tag, std::min(2.5, std::max(1.2, paperWidth > 9.0 ? 2.5 : paperWidth * 0.7)),
+               paperWidth > 9.0 ? 0.0 : 90.0, 1, 1, "TEXT");
+    }
+    for (const auto& [strip, span] : strips) {
+        const Point2 a = at(span.first, stripY[strip] + 3.0 * den / den), b = at(span.second, stripY[strip]);
+        p.text({(a.x + b.x) / 2.0, b.y + 1.5}, strip, 2.5, 0.0, 1, 0, "TEXT");
+    }
+    // Dimensioned: its width and height, each rail's middle from its bottom.
+    dimension(p, at(0, 0), at(w, 0), 10.0, mm(w));
+    dimension(p, at(0, 0), at(0, h), 10.0, mm(h));
+    for (const double y : plan.railY) {
+        const Point2 e = at(w, y);
+        p.line({{e.x + 1.0, e.y}, {e.x + 12.0, e.y}}, "TEXT", 0.18);
+        p.text({e.x + 13.0, e.y}, mm(y), 2.5, 0.0, 0, 1, "TEXT");
+    }
+    {
+        const Point2 e = at(w, 0);
+        p.line({{e.x + 1.0, e.y}, {e.x + 12.0, e.y}}, "TEXT", 0.18);
+        p.text({e.x + 13.0, e.y}, "0", 2.5, 0.0, 0, 1, "TEXT");
+    }
+    std::string enclosure = pipingDesignation(PipingKind::PanelEnclosure, panel.enclosure);
+    p.text({0.0, -22.0}, enclosure, 2.5, 0.0, 0, 1, "TEXT");
+    if (!plan.ducts.empty()) {
+        p.text({0.0, -26.5},
+               "Ducts " + mm(plan.ducts.front().width) + " x " + mm(plan.ducts.front().depth) + " (fill: wires' section over the duct's, 70 % at most); rails TS 35 x 7.5, L = " +
+                   mm(plan.railLength),
+               2.5, 0.0, 0, 1, "TEXT");
+    }
+    drawing.sheets = {placedSheet(std::move(p), format, drawing, title, "PANEL-1", "Front", den)};
+    // The wire list, a sheet each 34 wires.
+    std::vector<std::vector<std::string>> rows;
+    for (const PanelWireRun& run : plan.wires) {
+        std::string ducts;
+        for (const std::string& d : run.ducts) ducts += (ducts.empty() ? "" : " - ") + d;
+        rows.push_back({std::to_string(run.number), run.wire.from, run.wire.to, run.wire.section, run.wire.color, mm(run.length), ducts});
+    }
+    // The terminal strips: each terminal, the wires on its upper and lower clamp.
+    std::vector<std::vector<std::string>> terminals;
+    for (const auto& [strip, span] : strips) {
+        terminals.push_back({"Terminal strip " + strip});
+        for (const PanelPlace& place : plan.places) {
+            if (place.device.rfind("terminal", 0) != 0) continue;
+            if (place.tag.substr(0, place.tag.rfind(':') == std::string::npos ? place.tag.size() : place.tag.rfind(':')) != strip) continue;
+            std::string upper, lower;
+            for (const PanelWireRun& run : plan.wires) {
+                for (const bool fromEnd : {true, false}) {
+                    const std::string& end = fromEnd ? run.wire.from : run.wire.to;
+                    const std::string& other = fromEnd ? run.wire.to : run.wire.from;
+                    if (end != place.tag && end.rfind(place.tag + ":", 0) != 0) continue;
+                    const std::string clamp = end.size() > place.tag.size() ? end.substr(place.tag.size() + 1) : "1";
+                    std::string& to = (clamp.empty() || (std::isdigit(static_cast<unsigned char>(clamp.back())) && (clamp.back() - '0') % 2 == 0)) ? lower : upper;
+                    to += (to.empty() ? "" : ", ") + std::to_string(run.number) + " > " + other;
+                }
+            }
+            std::string type = place.name;
+            if (type.size() > 1 && type.back() == ')' && type.rfind(" (") != std::string::npos) type = type.substr(0, type.rfind(" ("));
+            if (type.size() > 32) type = type.substr(0, 30) + "..";
+            terminals.push_back({place.tag, type, upper, lower});
+        }
+    }
+    const std::vector<double> listWidths = {12, 45, 45, 14, 16, 20, 60};
+    const std::vector<std::string> listHead = {"No.", "From", "To", "mm2", "Colour", "Length", "Ducts"};
+    const std::vector<double> stripWidths = {30, 62, 70, 70};
+    const std::vector<std::string> stripHead = {"Terminal", "Type", "Upper clamp (wire > to)", "Lower clamp (wire > to)"};
+    int number = 1;
+    const auto sheets = [&](const std::vector<std::vector<std::string>>& all, const std::vector<double>& widths, const std::vector<std::string>& head,
+                            const std::string& name) {
+        for (std::size_t from = 0; from < all.size() || (from == 0 && all.empty()); from += 34) {
+            std::vector<std::vector<std::string>> part = {head};
+            for (std::size_t i = from; i < std::min(all.size(), from + 34); ++i) part.push_back(all[i]);
+            Picture t;
+            t.text({0, 6}, name + (all.size() > 34 ? " (" + std::to_string(from / 34 + 1) + ")" : std::string()), 3.5, 0.0, 0, 0, "TEXT");
+            table(t, 0.0, widths, part);
+            drawing.sheets.push_back(placedSheet(std::move(t), SheetFormat::A3, drawing, title, "PANEL-" + std::to_string(++number), name, 0.0));
+            if (all.empty()) break;
+        }
+    };
+    sheets(rows, listWidths, listHead, "Wire list " + panel.name);
+    if (!terminals.empty()) sheets(terminals, stripWidths, stripHead, "Terminal strips " + panel.name);
+    for (Sheet& sheet : drawing.sheets) {
+        for (const auto& [key, value] : edits.titleBlock) sheet.titleBlock.fields[key] = value;
+        sheet.titleBlock.fields["title"] = title;
+    }
+    Document document(DocumentType::Drawing, title);
+    document.setDrawing(std::move(drawing));
+    return document;
+}
+
 }  // namespace ctrl3d::core::piping
