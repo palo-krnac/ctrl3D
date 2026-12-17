@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
@@ -129,6 +130,21 @@ std::vector<core::piping::PidEquipment> pidEquipment(const core::Document& assem
 using core::piping::MtoLine;
 std::vector<MtoLine> materialTakeOff(const core::Document& assembly, const AssemblyResult& built,
                                      const std::vector<core::piping::PipeRoute>& routes);
+
+// Clashes between the routes, ducts, trays, racks, platforms, panels and equipment of an assembly:
+// components of different groups (a group: what a route, rack or panel laid, "<name>: ...", else
+// the component alone) that run into each other ('gap' < 0, from the meshes, as Interference finds
+// them), or stand closer than 'clearance' (mm, between their outer boxes along the axes: exact for
+// lines along the axes, safe for the rest). Touching ones (a flange on its nozzle, a pipe on its
+// rack, a tray on its support) are left out. Only the groups 'only' (all when empty); the closest first.
+struct Clash {
+    core::ComponentId a = 0, b = 0;
+    std::string groupA, groupB, nameA, nameB;
+    double gap = 0.0;  // mm; < 0: they run into each other
+    std::array<double, 3> at{};  // between them
+};
+std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyResult& built, double clearance,
+                               const std::vector<std::string>& only = {});
 
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except);
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built,

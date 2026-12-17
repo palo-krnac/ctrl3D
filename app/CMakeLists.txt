@@ -8,6 +8,7 @@ qt_add_executable(ctrl3d
   src/MainWindowDrawing.cpp
   src/MainWindowRoute.cpp
   src/MainWindowCables.cpp
+  src/MainWindowClashes.cpp
   src/MainWindowFlow.cpp
   src/MainWindowPanel.cpp
   src/MainWindowRack.cpp
