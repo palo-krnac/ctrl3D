@@ -38,6 +38,8 @@ struct Settings {
     // New drawings: the standard (0 ISO, 1 ASME, 2 DIN, 3 STN, 4 JIS), its projection unless
     // told otherwise (0 as the standard has it, 1 first angle, 2 third angle), the paper (0 A4
     // ... 4 A0) and what the title block starts with.
+    // The ribbon: 0 small icons alone, 1 their names beside them, 2 larger icons with names under them.
+    int ribbonLabels = 0;
     int drawingStandard = 3;
     int drawingProjection = 0;
     int drawingFormat = 1;
@@ -58,6 +60,12 @@ struct Settings {
     double drawingLineThick = 0.0, drawingLineThin = 0.0, drawingTextHeight = 0.0;
     int drawingDecimal = 0;  // 1 comma, 2 point
     int drawingArrows = 0;   // 1 filled, 2 open, 3 oblique stroke, 4 dot
+    // More of one's own (0: the standard's): see Sheet; the dimension text 1 along its line, 2 level.
+    double drawingFrameWidth = 0.0, drawingCaptionHeight = 0.0, drawingTitleHeight = 0.0, drawingArrowLength = 0.0;
+    double drawingExtensionGap = 0.0, drawingExtensionOver = 0.0, drawingTextGap = 0.0;
+    int drawingTextPlacement = 0;
+    bool drawingHatchByMaterial = false;
+    bool drawingPartsList = true;
 
     // Mouse in the 3D view.
     MouseBinding rotate{Qt::MiddleButton, Qt::NoModifier};

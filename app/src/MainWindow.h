@@ -75,6 +75,8 @@ private:
     QAction* makeStub(const QString& id, const QString& icon, const QString& text,
                       const QString& milestone);
     QToolBar* addRibbonTab(const QString& title);
+    void styleRibbonBar(QToolBar* bar);
+    void styleRibbon();
 
     // Runs a command and refreshes the tree, the model and the view.
     bool execute(std::unique_ptr<ctrl3d::core::Command> command);
@@ -166,7 +168,7 @@ private:
     void insertToolboxPart(int kind);
     // A pipe, fitting or flange made to its standard, chosen field by field.
     void insertPipingPart(const QString& kind);
-    void pipeRoute();
+    void pipeRoute(const QString& system = QString());
     void pipeFlow();
     void pipePid();
     void routeLines();
@@ -400,6 +402,8 @@ private:
     double m_dragJointValue = 0.0;
     QVector3D m_dragGrab;
     int m_motionTab = -1;
+    std::vector<int> m_assemblyOnlyTabs;  // piping, HVAC, electrical, hydraulics
+    std::vector<QToolBar*> m_ribbonBars;
     ctrl3d::geom::CollisionChecker m_collisions;
     std::string m_collisionKey;  // the components the checker knows
     std::vector<ctrl3d::geom::CollisionPair> m_collisionShown;

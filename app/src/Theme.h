@@ -29,4 +29,5 @@ public:
     static QColor disabled();
     static QColor accent();       // what is active or selected
     static QColor accentText();   // text on the accent
+    static QColor active();       // a checked tool's icon and frame: orange
 };
