@@ -733,6 +733,11 @@ QWidget* MainWindow::buildRibbon() {
                    tr("A drive train: motor, couplings, gearboxes, screw, rack, belt, winder and loads; its speeds, torques, forces "
                       "and losses, each element checked against its rating; its kinematic schematic"),
                    [this] { motionModel(); });
+    assemblyAction("motion-profile", "motion-profile", tr("Motion Profile"),
+                   tr("A drive train over a move: trapezoid or S-curve, dwell, there and back, or a run at speed; the motor's "
+                      "speed, torque and power over time against its ratings, the inertias reflected to it, each gearbox, coupling "
+                      "and screw checked, the braking energy, a winder's diameter and tension"),
+                   [this] { driveSizing(); });
     assemblyAction("linear-axis", "linear-axis", tr("Linear Axis"),
                    tr("A linear axis at once: profile rails with their carriages, a table, a ball screw in its fixed and "
                       "floating supports, its nut on a bracket; the guide's and the screw's life, speed and buckling checked"),

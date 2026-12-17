@@ -25,9 +25,10 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [ ] Stavy snímačov počas animácie - s krokom 5
 
 ## 4. Dimenzovanie a simulácia v čase (R4.2-R4.4)
-- [ ] Pohybové profily, J/i², špičkový a RMS moment, kontroly
-- [ ] Integrátor, navíjačka D(t), ťah, taper
-- [ ] Grafy
+- [x] Pohybové profily, J/i², špičkový a RMS moment, kontroly
+- [x] Integrátor, navíjačka D(t), ťah, taper
+- [x] Grafy
+- [ ] Pružnosť a vôle v simulácii; grafy synchronizované s animáciou - s krokom 5
 
 ## 5. Animácia a video (R7)
 - [ ] Časová os, väzba osí na komponenty, kolízie v pohybe
