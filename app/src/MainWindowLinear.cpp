@@ -41,6 +41,10 @@ void MainWindow::linearAxis() {
     layout->addLayout(form);
     auto* name = new QLineEdit(QString::fromStdString(start.name), &dialog);
     form->addRow(tr("Axis:"), name);
+    auto* direction = new QComboBox(&dialog);
+    for (const char* d : {"x", "y", "z"}) direction->addItem(QString::fromLatin1(d).toUpper(), QString::fromLatin1(d));
+    direction->setCurrentIndex(std::max(0, direction->findData(QString::fromStdString(start.direction))));
+    form->addRow(tr("Direction:"), direction);
     auto* size = new QComboBox(&dialog);
     for (const auto& g : piping::linearGuideSizes()) size->addItem(QString::number(g.size), g.size);
     size->setCurrentIndex(std::max(0, size->findData(start.size)));
@@ -115,6 +119,7 @@ void MainWindow::linearAxis() {
         piping::LinearAxisSpec s = start;
         s.name = name->text().trimmed().toStdString();
         s.size = size->currentData().toInt();
+        s.direction = direction->currentData().toString().toStdString();
         s.carriage = carriage->currentData().toString().toStdString();
         s.longCarriage = longer->isChecked();
         s.rails = rails->value();
