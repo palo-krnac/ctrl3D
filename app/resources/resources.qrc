@@ -116,6 +116,14 @@
     <file alias="motion.svg">icons/motion.svg</file>
     <file alias="sensor.svg">icons/sensor.svg</file>
     <file alias="motion-profile.svg">icons/motion-profile.svg</file>
+    <file alias="motion-study.svg">icons/motion-study.svg</file>
+    <file alias="repeat.svg">icons/repeat.svg</file>
+    <file alias="player-pause.svg">icons/player-pause.svg</file>
+    <file alias="player-track-next.svg">icons/player-track-next.svg</file>
+    <file alias="player-track-prev.svg">icons/player-track-prev.svg</file>
+    <file alias="player-skip-back.svg">icons/player-skip-back.svg</file>
+    <file alias="trash.svg">icons/trash.svg</file>
+    <file alias="plus.svg">icons/plus.svg</file>
     <file alias="hydraulic-tube.svg">icons/hydraulic-tube.svg</file>
     <file alias="cable-tray.svg">icons/cable-tray.svg</file>
     <file alias="wind.svg">icons/wind.svg</file>

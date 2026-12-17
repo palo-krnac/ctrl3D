@@ -93,6 +93,12 @@ std::optional<core::motion::Element> motionElementOf(const core::Document& assem
 // in the components' order), where its face is and which way it looks (its part's origin and +X;
 // a position switch: its head, 'reach' behind its actuator's tip), and the axis setups kept in it.
 using core::sensor::PlacedSensor;
+// The joints that make a linear axis laid in the assembly move (by its name): the table sliding on
+// the rails (0 to the stroke), the carriages, nut, bracket and flag going with it, the screw turning
+// with it (360 / lead degrees per millimetre). Each gets an id after the assembly's own; empty when
+// the axis is not there or its table already moves.
+std::vector<core::Joint> linearAxisJoints(const core::Document& assembly, const std::string& axis);
+
 std::vector<PlacedSensor> sensorsOf(const core::Document& assembly);
 std::vector<core::sensor::AxisSetup> sensorSetupsOf(const core::Document& assembly);
 // The material of a component's part ("steel"...), empty for none or one that cannot be read.
