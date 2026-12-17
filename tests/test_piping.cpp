@@ -2584,6 +2584,9 @@ TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on
     CHECK(again.styles[0].insulated);
     CHECK(again.styles[1].agitators == 3);
     CHECK(again.styles[1].loadCells);
+    // The title block, kept and put on every sheet.
+    edits.titleBlock = {{"company", "Farmol"}, {"drawnBy", "P. K."}};
+    CHECK(pidEditsFromText(pidEditsText(edits)).titleBlock.at("company") == "Farmol");
     CHECK_FALSE(again.valves[1].onoff);
 
     // Unloading from a road tanker, its line dashed.
@@ -2600,6 +2603,7 @@ TEST_CASE("the plant's P&ID joins its lines at the equipment, its instruments on
 
     const Document pid = plantPid({suction, delivery, water, unloading}, "Plant", equipment, edits);
     REQUIRE(pid.drawing().sheets.size() == 2);  // the plant, its line list
+    for (const auto& sheet : pid.drawing().sheets) CHECK(sheet.titleBlock.fields.at("company") == "Farmol");
     const auto& drawn = *pid.drawing().sheets.front().annotations.front().underlay;
     std::vector<std::string> texts;
     for (const auto& t : drawn.texts) texts.push_back(t.text);
@@ -2708,7 +2712,7 @@ TEST_CASE("hydraulics: EN 10305-4 tube with 24 degree cone fittings, hoses, oil 
     const auto fitting = pipingPart(PipingKind::ConeFitting, {{"standard", "iso8434-1-s"}, {"type", "tee"}, {"size", "16"}}, &error);
     REQUIRE(fitting.has_value());
     CHECK(fitting->properties().at("Thread") == "M24x1.5");
-    CHECK(fitting->properties().at("Nominal pressure") == "up to 630 bar (S series)");
+    CHECK(fitting->properties().at("Nominal pressure") == "315 - 800 bar by size (S series)");
     // A hose: its DN, its pressure, its ends.
     CHECK(pipingDesignation(PipingKind::Hose, {{"type", "2sn"}, {"size", "DN12"}, {"length", "1500"}}) ==
           "Hydraulic hose EN 853 2SN DN12 - L = 1500, 2 x DKOL 16S - 275 bar");

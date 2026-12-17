@@ -174,11 +174,119 @@ std::vector<MtoLine> materialTakeOff(const core::Document& assembly, const Assem
 
 namespace ctrl3d::geom {
 
+namespace {
+
+using P3 = std::array<double, 3>;
+P3 sub3(const P3& a, const P3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+double dot3(const P3& a, const P3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+P3 at3(const P3& a, const P3& d, double t) { return {a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t}; }
+double dist3(const P3& a, const P3& b) { return std::sqrt(dot3(sub3(a, b), sub3(a, b))); }
+
+// The point of a triangle nearest p (Ericson, Real-Time Collision Detection 5.1.5).
+P3 nearestOnTriangle(const P3& p, const P3& a, const P3& b, const P3& c) {
+    const P3 ab = sub3(b, a), ac = sub3(c, a), ap = sub3(p, a);
+    const double d1 = dot3(ab, ap), d2 = dot3(ac, ap);
+    if (d1 <= 0 && d2 <= 0) return a;
+    const P3 bp = sub3(p, b);
+    const double d3 = dot3(ab, bp), d4 = dot3(ac, bp);
+    if (d3 >= 0 && d4 <= d3) return b;
+    const double vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) return at3(a, ab, d1 / (d1 - d3));
+    const P3 cp = sub3(p, c);
+    const double d5 = dot3(ab, cp), d6 = dot3(ac, cp);
+    if (d6 >= 0 && d5 <= d6) return c;
+    const double vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) return at3(a, ac, d2 / (d2 - d6));
+    const double va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return at3(b, sub3(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    const double denom = 1.0 / (va + vb + vc);
+    const double v = vb * denom, w = vc * denom;
+    return {a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w};
+}
+
+// The distance between two segments (Ericson 5.1.9).
+double segmentsDistance(const P3& p1, const P3& q1, const P3& p2, const P3& q2) {
+    const P3 d1 = sub3(q1, p1), d2 = sub3(q2, p2), r = sub3(p1, p2);
+    const double a = dot3(d1, d1), e = dot3(d2, d2), f = dot3(d2, r);
+    double s = 0.0, t = 0.0;
+    if (a <= 1e-12 && e <= 1e-12) return dist3(p1, p2);
+    if (a <= 1e-12) {
+        t = std::clamp(f / e, 0.0, 1.0);
+    } else {
+        const double c = dot3(d1, r);
+        if (e <= 1e-12) {
+            s = std::clamp(-c / a, 0.0, 1.0);
+        } else {
+            const double b = dot3(d1, d2), denom = a * e - b * b;
+            s = denom > 1e-12 ? std::clamp((b * f - c * e) / denom, 0.0, 1.0) : 0.0;
+            t = (b * s + f) / e;
+            if (t < 0.0) t = 0.0, s = std::clamp(-c / a, 0.0, 1.0);
+            else if (t > 1.0) t = 1.0, s = std::clamp((b - c) / a, 0.0, 1.0);
+        }
+    }
+    return dist3(at3(p1, d1, s), at3(p2, d2, t));
+}
+
+// The least distance between two parts' meshes, looking only at triangles within 'reach' of the other's box.
+double meshDistance(const Mesh& mesh, const AssemblyPart& a, const AssemblyPart& b, const P3& lowA, const P3& highA, const P3& lowB,
+                    const P3& highB, double reach, P3& where) {
+    struct Tri {
+        P3 v[3];
+        P3 low, high;
+    };
+    const auto gather = [&](const AssemblyPart& part, const P3& otherLow, const P3& otherHigh) {
+        std::vector<Tri> out;
+        for (std::size_t t = part.firstTriangle; t < part.firstTriangle + part.triangles && 3 * t + 2 < mesh.indices.size(); ++t) {
+            Tri tri;
+            for (int k = 0; k < 3; ++k) {
+                const std::size_t v = mesh.indices[3 * t + k];
+                tri.v[k] = {mesh.positions[3 * v], mesh.positions[3 * v + 1], mesh.positions[3 * v + 2]};
+            }
+            for (int k = 0; k < 3; ++k) {
+                tri.low[k] = std::min({tri.v[0][k], tri.v[1][k], tri.v[2][k]});
+                tri.high[k] = std::max({tri.v[0][k], tri.v[1][k], tri.v[2][k]});
+            }
+            bool near = true;
+            for (int k = 0; k < 3; ++k) near = near && tri.low[k] <= otherHigh[k] + reach && tri.high[k] >= otherLow[k] - reach;
+            if (near) out.push_back(tri);
+        }
+        return out;
+    };
+    const std::vector<Tri> ta = gather(a, lowB, highB), tb = gather(b, lowA, highA);
+    double best = reach;
+    for (const Tri& x : ta) {
+        for (const Tri& y : tb) {
+            double gap2 = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                const double d = std::max(x.low[k] - y.high[k], y.low[k] - x.high[k]);
+                if (d > 0.0) gap2 += d * d;
+            }
+            if (gap2 >= best * best) continue;
+            for (int i = 0; i < 3; ++i) {
+                const P3 p = nearestOnTriangle(x.v[i], y.v[0], y.v[1], y.v[2]);
+                const double d = dist3(p, x.v[i]);
+                if (d < best) best = d, where = p;
+                const P3 q = nearestOnTriangle(y.v[i], x.v[0], x.v[1], x.v[2]);
+                const double e = dist3(q, y.v[i]);
+                if (e < best) best = e, where = q;
+                for (int j = 0; j < 3; ++j) {
+                    const double s = segmentsDistance(x.v[i], x.v[(i + 1) % 3], y.v[j], y.v[(j + 1) % 3]);
+                    if (s < best) best = s, where = x.v[i];
+                }
+            }
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
 std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyResult& built, double clearance, const std::vector<std::string>& only) {
     struct Item {
         const core::Component* c;
         std::string group;
         std::array<double, 3> low, high;
+        const AssemblyPart* part;
     };
     std::vector<std::string> laid;  // what routes, racks and panels laid: "<name>: "
     for (const auto& [key, value] : assembly.properties()) {
@@ -197,7 +305,7 @@ std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyRes
     for (const AssemblyPart& part : built.parts) {
         const core::Component* c = assembly.findComponent(part.component);
         if (c == nullptr || c->hidden || part.vertices == 0) continue;
-        Item item{c, groupOf(c->name), {1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}};
+        Item item{c, groupOf(c->name), {1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}, &part};
         for (std::size_t v = part.firstVertex; v < part.firstVertex + part.vertices && 3 * v + 2 < built.mesh.positions.size(); ++v) {
             for (int k = 0; k < 3; ++k) {
                 item.low[k] = std::min(item.low[k], static_cast<double>(built.mesh.positions[3 * v + k]));
@@ -254,7 +362,10 @@ std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyRes
                 if (!wanted(a, b)) continue;
                 if (hard.count({std::min(a.c->id, b.c->id), std::max(a.c->id, b.c->id)}) != 0) continue;
                 std::array<double, 3> at{};
-                const double gap = boxGap(a, b, at);
+                const double boxes = boxGap(a, b, at);
+                if (boxes >= clearance) continue;
+                // Between their surfaces: the boxes only tell which to look at.
+                const double gap = meshDistance(built.mesh, *a.part, *b.part, a.low, a.high, b.low, b.high, clearance, at);
                 if (gap < 0.5 || gap >= clearance) continue;
                 out.push_back({a.c->id, b.c->id, a.group, b.group, a.c->name, b.c->name, gap, at});
             }
