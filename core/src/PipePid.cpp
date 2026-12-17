@@ -10,12 +10,14 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <set>
 #include <map>
 #include <queue>
 #include <memory>
 #include <string>
 #include <tuple>
 
+#include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/Piping.h"
 
 namespace ctrl3d::core::piping {
@@ -3092,3 +3094,298 @@ Document panelDrawing(const PanelSpec& panel, const PanelPlan& plan, const std::
 }
 
 }  // namespace ctrl3d::core::piping
+
+namespace ctrl3d::core::motion {
+
+namespace {
+
+
+
+double slotWidth(ElementType t) {
+    switch (t) {
+        case ElementType::Motor: return 34;
+        case ElementType::Coupling: return 22;
+        case ElementType::Brake: return 22;
+        case ElementType::Gearbox: return 50;
+        case ElementType::Screw: return 72;
+        case ElementType::Rack: return 52;
+        case ElementType::Belt: return 64;
+        case ElementType::Winder: return 50;
+        case ElementType::Roll: return 40;
+        case ElementType::RotaryLoad: return 30;
+        case ElementType::LinearLoad: return 36;
+    }
+    return 30;
+}
+
+std::string decimal(double v, int places) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.*f", places, v);
+    std::string s = b;
+    for (char& c : s) {
+        if (c == '.') c = ',';
+    }
+    return s;
+}
+std::string value(double v) {
+    const double a = std::fabs(v);
+    return decimal(v, a >= 100.0 ? 0 : a >= 10.0 ? 1 : 2);
+}
+
+// The ground under something: a line and its hatch.
+void ground(piping::Picture& p, double x0, double x1, double y) {
+    p.line({{x0, y}, {x1, y}}, "PIPE", 0.35);
+    for (double x = x0 + 1.5; x <= x1; x += 3.0) p.line({{x, y}, {x - 2.0, y - 2.5}}, "PIPE", 0.18);
+}
+void shaft(piping::Picture& p, double x0, double x1, double y) { p.line({{x0, y}, {x1, y}}, "PIPE", 0.7); }
+void arrowBoth(piping::Picture& p, double x0, double x1, double y) {
+    p.line({{x0 + 2.0, y}, {x1 - 2.0, y}}, "PIPE", 0.25);
+    p.line({{x0, y}, {x0 + 2.2, y + 0.9}, {x0 + 2.2, y - 0.9}}, "PIPE", 0.0, 1, true, true);
+    p.line({{x1, y}, {x1 - 2.2, y + 0.9}, {x1 - 2.2, y - 0.9}}, "PIPE", 0.0, 1, true, true);
+}
+void bearing(piping::Picture& p, double x, double y) {
+    for (const double s : {1.0, -1.0}) {
+        p.line({{x - 1.5, y + s * 2.0}, {x + 1.5, y + s * 2.0}}, "PIPE", 0.25);
+        p.line({{x - 1.5, y + s * 3.2}, {x + 1.5, y + s * 3.2}}, "PIPE", 0.25);
+    }
+}
+
+// The symbol of an element in its slot from x on a shaft at y; where its output leaves.
+double symbol(piping::Picture& p, const Element& e, double x, double y) {
+    const double w = slotWidth(e.type), mid = x + w / 2.0;
+    switch (e.type) {
+        case ElementType::Motor: {
+            p.circle({x + 12.0, y}, 9.0, "PIPE", false, 0.5);
+            p.text({x + 12.0, y}, e.kind == "servo" ? "M~" : e.kind == "stepper" ? "MS" : e.kind == "dc" ? "M=" : "M", 3.5, 0.0, 1, 1, "TEXT");
+            if (e.kind == "servo") p.line({{x + 3.0, y + 9.0}, {x + 3.0, y + 12.0}, {x + 21.0, y + 12.0}, {x + 21.0, y + 9.0}}, "PIPE", 0.25);
+            p.line({{x + 12.0, y - 9.0}, {x + 12.0, y - 12.0}}, "PIPE", 0.35);
+            ground(p, x + 3.0, x + 21.0, y - 12.0);
+            shaft(p, x + 21.0, x + w, y);
+            return x + w;
+        }
+        case ElementType::Coupling: {
+            shaft(p, x, mid - 2.0, y);
+            shaft(p, mid + 2.0, x + w, y);
+            if (e.kind == "rigid") {
+                p.line({{mid - 2.0, y - 6.0}, {mid - 2.0, y + 6.0}}, "PIPE", 0.7);
+                p.line({{mid + 2.0, y - 6.0}, {mid + 2.0, y + 6.0}}, "PIPE", 0.7);
+                p.line({{mid - 2.0, y + 4.0}, {mid + 2.0, y + 4.0}}, "PIPE", 0.25);
+                p.line({{mid - 2.0, y - 4.0}, {mid + 2.0, y - 4.0}}, "PIPE", 0.25);
+            } else if (e.kind == "slip") {
+                p.line({{mid - 2.0, y - 6.0}, {mid - 2.0, y + 6.0}}, "PIPE", 0.7);
+                p.line({{mid + 2.0, y - 6.0}, {mid + 2.0, y + 6.0}}, "PIPE", 0.7);
+                p.line({{mid - 0.6, y - 5.0}, {mid - 0.6, y + 5.0}}, "PIPE", 0.25);
+                p.line({{mid + 0.6, y - 5.0}, {mid + 0.6, y + 5.0}}, "PIPE", 0.25);
+            } else {
+                p.line({{mid - 3.0, y - 6.0}, {mid - 3.0, y + 6.0}}, "PIPE", 0.7);
+                p.line({{mid + 3.0, y - 6.0}, {mid + 3.0, y + 6.0}}, "PIPE", 0.7);
+                p.line({{mid - 3.0, y}, {mid - 2.0, y + 2.5}, {mid - 1.0, y - 2.5}, {mid, y + 2.5}, {mid + 1.0, y - 2.5}, {mid + 2.0, y + 2.5}, {mid + 3.0, y}},
+                       "PIPE", 0.25);
+            }
+            return x + w;
+        }
+        case ElementType::Brake: {
+            shaft(p, x, x + w, y);
+            p.line({{mid - 1.0, y - 7.0}, {mid - 1.0, y + 7.0}}, "PIPE", 0.7);
+            for (const double s : {1.0, -1.0}) {
+                p.line({{mid + 1.0, y + s * 3.0}, {mid + 4.0, y + s * 3.0}, {mid + 4.0, y + s * 7.0}, {mid + 1.0, y + s * 7.0}}, "PIPE", 0.35, 1, true);
+            }
+            return x + w;
+        }
+        case ElementType::Gearbox: {
+            const double h0 = x + 7.0, h1 = x + w - 7.0;
+            shaft(p, x, h0 + 9.0, y);
+            p.line({{h0, y - 15.0}, {h1, y - 15.0}, {h1, y + 15.0}, {h0, y + 15.0}}, "PIPE", 0.35, 1, true);
+            bearing(p, h0, y);
+            bearing(p, h1, y);
+            const double c = (h0 + h1) / 2.0;
+            if (e.kind == "planetary") {
+                p.line({{c - 9.0, y - 5.0}, {c - 5.0, y - 5.0}, {c - 5.0, y + 5.0}, {c - 9.0, y + 5.0}}, "PIPE", 0.35, 1, true);
+                for (const double s : {1.0, -1.0}) {
+                    p.line({{c - 3.0, y + s * 6.0}, {c + 3.0, y + s * 6.0}, {c + 3.0, y + s * 11.0}, {c - 3.0, y + s * 11.0}}, "PIPE", 0.35, 1, true);
+                    p.line({{c - 5.0, y + s * 12.5}, {c + 5.0, y + s * 12.5}}, "PIPE", 0.7);
+                    p.line({{c, y + s * 12.5}, {c, y + s * 15.0}}, "PIPE", 0.25);
+                    p.line({{c + 3.0, y + s * 8.5}, {c + 8.0, y + s * 8.5}}, "PIPE", 0.25);
+                }
+                p.line({{c + 8.0, y - 8.5}, {c + 8.0, y + 8.5}}, "PIPE", 0.35);
+                shaft(p, c + 8.0, x + w, y);
+            } else if (e.kind == "worm") {
+                p.circle({c + 3.0, y}, 7.0, "PIPE", false, 0.35);
+                p.line({{c - 8.0, y + 7.0}, {c + 8.0, y + 7.0}, {c + 8.0, y + 10.5}, {c - 8.0, y + 10.5}}, "PIPE", 0.35, 1, true);
+                for (double k = c - 6.0; k <= c + 6.0; k += 3.0) p.line({{k, y + 7.0}, {k + 1.5, y + 10.5}}, "PIPE", 0.18);
+                shaft(p, c + 3.0, x + w, y);
+            } else if (e.kind == "bevel") {
+                p.line({{c - 6.0, y - 8.0}, {c - 2.0, y - 4.0}, {c - 2.0, y + 4.0}, {c - 6.0, y + 8.0}}, "PIPE", 0.35, 1, true);
+                p.line({{c - 1.0, y + 5.0}, {c + 3.0, y + 1.0}, {c + 7.0, y + 1.0}, {c + 11.0, y + 5.0}}, "PIPE", 0.35, 1, true);
+                p.line({{c + 4.0, y + 1.0}, {c + 4.0, y}}, "PIPE", 0.35);
+                shaft(p, c + 4.0, x + w, y);
+            } else if (e.kind == "belt" || e.kind == "chain") {
+                p.circle({c - 5.0, y}, 3.5, "PIPE", false, 0.35);
+                p.circle({c + 5.0, y}, 6.0, "PIPE", false, 0.35);
+                p.line({{c - 5.0, y + 3.5}, {c + 5.0, y + 6.0}}, "PIPE", 0.25, e.kind == "chain" ? 2 : 1);
+                p.line({{c - 5.0, y - 3.5}, {c + 5.0, y - 6.0}}, "PIPE", 0.25, e.kind == "chain" ? 2 : 1);
+                shaft(p, c + 5.0, x + w, y);
+            } else {
+                // Spur or helical: two stages on a middle shaft.
+                p.line({{c - 9.0, y - 3.0}, {c - 5.0, y - 3.0}, {c - 5.0, y + 3.0}, {c - 9.0, y + 3.0}}, "PIPE", 0.35, 1, true);
+                p.line({{c - 9.0, y + 3.0}, {c - 5.0, y + 3.0}, {c - 5.0, y + 11.0}, {c - 9.0, y + 11.0}}, "PIPE", 0.35, 1, true);
+                p.line({{c + 3.0, y + 5.0}, {c + 7.0, y + 5.0}, {c + 7.0, y + 11.0}, {c + 3.0, y + 11.0}}, "PIPE", 0.35, 1, true);
+                p.line({{c + 3.0, y - 5.0}, {c + 7.0, y - 5.0}, {c + 7.0, y + 5.0}, {c + 3.0, y + 5.0}}, "PIPE", 0.35, 1, true);
+                p.line({{c - 7.0, y + 8.0}, {c + 5.0, y + 8.0}}, "PIPE", 0.5);
+                if (e.kind == "helical") {
+                    p.line({{c - 8.5, y + 3.5}, {c - 5.5, y + 10.5}}, "PIPE", 0.18);
+                    p.line({{c + 3.5, y - 4.5}, {c + 6.5, y + 4.5}}, "PIPE", 0.18);
+                }
+                shaft(p, c + 5.0, x + w, y);
+            }
+            return x + w;
+        }
+        case ElementType::Screw: {
+            shaft(p, x, x + 8.0, y);
+            bearing(p, x + 5.0, y);
+            p.line({{x + 8.0, y + 1.6}, {x + w - 6.0, y + 1.6}}, "PIPE", 0.35);
+            p.line({{x + 8.0, y - 1.6}, {x + w - 6.0, y - 1.6}}, "PIPE", 0.35);
+            for (double k = x + 9.0; k < x + w - 7.0; k += 2.5) p.line({{k, y - 1.6}, {k + 1.5, y + 1.6}}, "PIPE", 0.18);
+            bearing(p, x + w - 5.0, y);
+            const double n0 = mid - 7.0, n1 = mid + 7.0;
+            p.line({{n0, y - 5.0}, {n1, y - 5.0}, {n1, y + 5.0}, {n0, y + 5.0}}, "PIPE", 0.5, 1, true);
+            p.line({{mid, y + 5.0}, {mid, y + 10.0}}, "PIPE", 0.35);
+            arrowBoth(p, mid - 12.0, mid + 12.0, y + 12.5);
+            return x + w;  // the linear output: from the nut
+        }
+        case ElementType::Rack: {
+            shaft(p, x, mid, y);
+            p.circle({mid, y}, 7.0, "PIPE", false, 0.35);
+            p.line({{x + 4.0, y - 8.0}, {x + w - 2.0, y - 8.0}}, "PIPE", 0.5);
+            for (double k = x + 5.0; k < x + w - 2.0; k += 2.5) p.line({{k, y - 8.0}, {k, y - 10.0}}, "PIPE", 0.18);
+            arrowBoth(p, x + 8.0, x + w - 6.0, y - 13.0);
+            return x + w;
+        }
+        case ElementType::Belt: {
+            shaft(p, x, x + 14.0, y);
+            p.circle({x + 14.0, y}, 5.0, "PIPE", false, 0.35);
+            p.circle({x + w - 8.0, y}, 5.0, "PIPE", false, 0.35);
+            p.line({{x + 14.0, y + 5.0}, {x + w - 8.0, y + 5.0}}, "PIPE", 0.35);
+            p.line({{x + 14.0, y - 5.0}, {x + w - 8.0, y - 5.0}}, "PIPE", 0.35);
+            p.line({{mid - 6.0, y + 5.0}, {mid + 6.0, y + 5.0}, {mid + 6.0, y + 9.0}, {mid - 6.0, y + 9.0}}, "PIPE", 0.5, 1, true);
+            arrowBoth(p, mid - 12.0, mid + 12.0, y + 12.0);
+            return x + w;
+        }
+        case ElementType::Winder: {
+            shaft(p, x, mid, y);
+            p.circle({mid + 6.0, y}, 14.0, "PIPE", false, 0.5);
+            p.circle({mid + 6.0, y}, 3.5, "PIPE", false, 0.25);
+            const bool unwind = e.kind == "unwinding";
+            p.line({{mid + 6.0, y + 14.0}, {x + w + 14.0, y + 14.0}}, "PIPE", 0.25);
+            const double ax = x + w + 8.0;
+            if (unwind) p.line({{ax + 4.0, y + 14.0}, {ax + 1.8, y + 14.9}, {ax + 1.8, y + 13.1}}, "PIPE", 0.0, 1, true, true);
+            else p.line({{ax - 2.0, y + 14.0}, {ax + 0.2, y + 14.9}, {ax + 0.2, y + 13.1}}, "PIPE", 0.0, 1, true, true);
+            return x + w;
+        }
+        case ElementType::Roll: {
+            shaft(p, x, mid, y);
+            p.circle({mid + 4.0, y}, 9.0, "PIPE", false, 0.5);
+            p.line({{x - 2.0, y + 9.0}, {x + w + 6.0, y + 9.0}}, "PIPE", 0.25);
+            return x + w;
+        }
+        case ElementType::RotaryLoad: {
+            shaft(p, x, mid - 4.0, y);
+            p.line({{mid - 4.0, y - 10.0}, {mid + 4.0, y - 10.0}, {mid + 4.0, y + 10.0}, {mid - 4.0, y + 10.0}}, "PIPE", 0.5, 1, true);
+            p.line({{mid - 4.0, y - 10.0}, {mid + 4.0, y + 10.0}}, "PIPE", 0.18);
+            return x + w;
+        }
+        case ElementType::LinearLoad: {
+            // The carriage the linear axis drives: a mass on the ground (its slope as written).
+            p.line({{x, y}, {x + 6.0, y}}, "PIPE", 0.25, 2);
+            p.line({{x + 6.0, y - 6.0}, {x + w - 4.0, y - 6.0}, {x + w - 4.0, y + 6.0}, {x + 6.0, y + 6.0}}, "PIPE", 0.5, 1, true);
+            p.text({x + w / 2.0 + 1.0, y}, "m", 3.0, 0.0, 1, 1, "TEXT");
+            if (e.param("angle") > 45.0) {
+                // A lift: hung, its weight down.
+                p.line({{x + w / 2.0 + 1.0, y - 6.0}, {x + w / 2.0 + 1.0, y - 12.0}}, "PIPE", 0.25);
+                p.line({{x + w / 2.0 + 1.0, y - 14.0}, {x + w / 2.0 + 0.1, y - 11.8}, {x + w / 2.0 + 1.9, y - 11.8}}, "PIPE", 0.0, 1, true, true);
+            } else {
+                ground(p, x + 4.0, x + w - 2.0, y - 6.0);
+            }
+            return x + w;
+        }
+    }
+    return x + w;
+}
+
+// Its main value under its tag.
+std::string mainValue(const Element& e) {
+    switch (e.type) {
+        case ElementType::Motor: return value(e.param("P")) + " kW, " + value(e.param("nN")) + " min-1";
+        case ElementType::Coupling: return e.kind.empty() ? "" : e.kind;
+        case ElementType::Brake: return value(e.param("Mb")) + " Nm";
+        case ElementType::Gearbox: return "i = " + value(e.param("i"));
+        case ElementType::Screw: return "P = " + value(e.param("lead")) + " mm";
+        case ElementType::Rack:
+        case ElementType::Belt: return "d = " + value(e.param("d")) + " mm";
+        case ElementType::Winder: return "D " + value(e.param("D")) + ", T " + value(e.param("T")) + " N";
+        case ElementType::Roll: return "D " + value(e.param("D")) + " mm";
+        case ElementType::RotaryLoad: return value(e.param("M")) + " Nm";
+        case ElementType::LinearLoad: return value(e.param("m")) + " kg";
+    }
+    return "";
+}
+
+std::string stateText(const AxisState& s) {
+    if (s.linear) return value(s.speed) + " m/s, " + value(s.load) + " N";
+    return value(s.speed) + " min-1, " + value(s.load) + " Nm";
+}
+
+}  // namespace
+
+Document schematic(const Model& model, const Result& result, const std::string& title) {
+    piping::Picture p;
+    std::map<std::string, std::vector<std::size_t>> children;
+    std::vector<std::size_t> roots;
+    for (std::size_t i = 0; i < model.elements.size(); ++i) {
+        if (model.elements[i].type == ElementType::Motor || model.elements[i].from.empty()) roots.push_back(i);
+        else children[model.elements[i].from].push_back(i);
+    }
+    int rows = 0;
+    std::set<std::size_t> drawn;
+    // Each element in its slot; its first follower on along the row, the others each on a row below.
+    std::function<void(std::size_t, double, int)> place = [&](std::size_t i, double x, int row) {
+        if (!drawn.insert(i).second) return;
+        const Element& e = model.elements[i];
+        const double y = -60.0 * row;
+        const double end = symbol(p, e, x, y);
+        const double mid = x + slotWidth(e.type) / 2.0;
+        p.text({mid, y - 21.0}, e.tag, 3.0, 0.0, 1, 1, "TEXT");
+        const std::string main = mainValue(e);
+        if (!main.empty()) p.text({mid, y - 25.5}, main, 2.2, 0.0, 1, 1, "TEXT");
+        if (const ElementResult* r = result.of(e.tag)) {
+            if (e.type != ElementType::Coupling && e.type != ElementType::Brake) {
+                p.text({mid, y - 29.5}, stateText(e.type == ElementType::LinearLoad || e.type == ElementType::RotaryLoad ? r->in : r->out), 2.2, 0.0, 1, 1, "TEXT");
+            }
+            if (!r->warnings.empty()) p.text({mid, y + 22.0}, "!", 4.0, 0.0, 1, 1, "TEXT");
+        }
+        const auto& next = children[e.tag];
+        for (std::size_t k = 0; k < next.size(); ++k) {
+            if (k == 0) {
+                place(next[k], end, row);
+                continue;
+            }
+            const int below = ++rows;
+            const double y2 = -60.0 * below;
+            // The branch: down from the output, then on along its own row.
+            p.line({{end - 3.0, y}, {end - 3.0, y2}, {end, y2}}, "PIPE", 0.7);
+            p.circle({end - 3.0, y}, 0.9, "PIPE", true);
+            place(next[k], end, below);
+        }
+    };
+    for (const std::size_t root : roots) {
+        place(root, 0.0, rows);
+        ++rows;
+    }
+    // Its warnings under it.
+    double y = -60.0 * rows - 6.0;
+    for (const std::string& w : result.problems) p.text({0.0, y -= 4.0}, "! " + w, 2.5, 0.0, 0, 1, "TEXT");
+    for (const std::string& w : result.warnings) p.text({0.0, y -= 4.0}, "! " + w, 2.5, 0.0, 0, 1, "TEXT");
+    return piping::onSheet(std::move(p), title, "MOT-1", "Motion", piping::PidEdits{});
+}
+
+}  // namespace ctrl3d::core::motion

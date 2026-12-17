@@ -9,6 +9,7 @@
 #include "ctrl3d/core/Assembly.h"
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/Cables.h"
+#include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/Piping.h"
 
 namespace ctrl3d::io {
@@ -81,6 +82,11 @@ std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const cor
 std::vector<core::piping::LinearAxisSpec> linearAxesOf(const core::Document& assembly);
 void withoutLinearAxis(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                        std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
+
+// The motion models kept in an assembly; what a component is to the motion model (read from its
+// part's "Motion" property: a Toolbox motor, coupling or gearbox), its tag still to give.
+std::vector<core::motion::Model> motionModelsOf(const core::Document& assembly);
+std::optional<core::motion::Element> motionElementOf(const core::Document& assembly, const std::string& component);
 
 // The hydraulic power units placed in an assembly (parts with a "Power unit" property): each
 // unit's choice and, a station each, its consumer - named for the component where the route out of

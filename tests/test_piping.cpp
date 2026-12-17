@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ctrl3d/core/Cables.h"
+#include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/Piping.h"
 
 using namespace ctrl3d::core;
@@ -2934,4 +2935,134 @@ TEST_CASE("linear motion: profile rails, carriages, ball screws, their checks an
     const auto again = linearAxisFromText(linearAxisText(axis));
     REQUIRE(again.has_value());
     CHECK(linearAxisText(*again) == linearAxisText(axis));
+}
+
+TEST_CASE("motion: a drive train's steady state, branches, checks, its text and schematic") {
+    using namespace ctrl3d::core::motion;
+    // Motor 4 kW at 1450, a planetary gearbox i = 10, eta 0.97, a load of 200 Nm.
+    Model m;
+    m.name = "Drive";
+    Element motor;
+    motor.tag = "-M1";
+    motor.params = {{"P", 4.0}, {"nN", 1450.0}, {"n", 1450.0}};
+    Element gear;
+    gear.tag = "-G1";
+    gear.type = ElementType::Gearbox;
+    gear.kind = "planetary";
+    gear.from = "-M1";
+    gear.params = {{"i", 10.0}, {"eta", 0.97}, {"T2N", 150.0}};
+    Element load;
+    load.tag = "-R1";
+    load.type = ElementType::RotaryLoad;
+    load.from = "-G1";
+    load.params = {{"M", 200.0}};
+    m.elements = {motor, gear, load};
+    Result r = solve(m);
+    REQUIRE(r.problems.empty());
+    CHECK(r.of("-G1")->out.speed == Catch::Approx(145.0));
+    CHECK(r.of("-G1")->in.load == Catch::Approx(200.0 / 10.0 / 0.97));
+    CHECK(r.of("-G1")->loss == Catch::Approx(r.of("-G1")->in.power - r.of("-G1")->out.power));
+    CHECK(r.of("-M1")->use == Catch::Approx(200.0 / 9.7 / (9550.0 * 4.0 / 1450.0)));
+    // Its T2N is 150 Nm: over it.
+    REQUIRE(r.warnings.size() == 1);
+    CHECK(r.warnings.front().rfind("-G1: output torque", 0) == 0);
+    // A ball screw lead 10 at 3000 min^-1: 0.5 m/s; a carriage of 80 kg with friction 0.01 and 300 N.
+    Model axis;
+    axis.name = "X";
+    Element servo = motor;
+    servo.tag = "-M2";
+    servo.kind = "servo";
+    servo.params = {{"P", 0.75}, {"nN", 3000.0}, {"n", 3000.0}};
+    Element screw;
+    screw.tag = "-W1";
+    screw.type = ElementType::Screw;
+    screw.from = "-M2";
+    screw.params = {{"lead", 10.0}, {"eta", 0.9}};
+    Element carriage;
+    carriage.tag = "-R2";
+    carriage.type = ElementType::LinearLoad;
+    carriage.from = "-W1";
+    carriage.params = {{"m", 80.0}, {"F", 300.0}, {"mu", 0.01}};
+    axis.elements = {servo, screw, carriage};
+    r = solve(axis);
+    REQUIRE(r.problems.empty());
+    CHECK(r.of("-W1")->out.speed == Catch::Approx(0.5));
+    const double force = 300.0 + 80.0 * 9.81 * 0.01;
+    CHECK(r.of("-W1")->out.load == Catch::Approx(force));
+    CHECK(r.of("-W1")->in.load == Catch::Approx(force * 0.01 / (2.0 * 3.14159265358979) / 0.9));
+    // A winder: M = T D / 2, v = pi D n.
+    Model web;
+    web.name = "Web";
+    Element winder;
+    winder.tag = "-W2";
+    winder.type = ElementType::Winder;
+    winder.kind = "winding";
+    winder.from = "-M1";
+    winder.params = {{"D", 500.0}, {"T", 120.0}};
+    web.elements = {motor, winder};
+    r = solve(web);
+    CHECK(r.of("-W2")->in.load == Catch::Approx(30.0));
+    CHECK(r.of("-W2")->out.speed == Catch::Approx(3.14159265358979 * 0.5 * 1450.0 / 60.0));
+    // Unwinding brakes: the motor generates.
+    web.elements[1].kind = "unwinding";
+    CHECK(solve(web).of("-M1")->out.load < 0.0);
+    // A branch: two loads off one gearbox add up at it.
+    Element load2 = load;
+    load2.tag = "-R3";
+    load2.params = {{"M", 50.0}};
+    m.elements.push_back(load2);
+    r = solve(m);
+    CHECK(r.of("-G1")->out.load == Catch::Approx(250.0));
+    // Faults: a screw driving a shaft, no driver.
+    Model wrong = axis;
+    wrong.elements[2].type = ElementType::RotaryLoad;
+    CHECK_FALSE(solve(wrong).problems.empty());
+    wrong = axis;
+    wrong.elements[1].from = "-X9";
+    CHECK_FALSE(solve(wrong).problems.empty());
+    // Kept as text, the next tag, the schematic with its tags and values.
+    const auto again = modelFromText(modelText(m));
+    REQUIRE(again.has_value());
+    CHECK(modelText(*again) == modelText(m));
+    CHECK(nextTag(m, ElementType::Gearbox) == "-G2");
+    const Document drawing = schematic(m, solve(m), "Drive");
+    REQUIRE(drawing.drawing().sheets.size() == 1);
+    std::set<std::string> texts;
+    for (const auto& a : drawing.drawing().sheets.front().annotations) {
+        if (a.underlay) {
+            for (const auto& t : a.underlay->texts) texts.insert(t.text);
+        }
+    }
+    for (const std::string& want : {"-M1", "-G1", "-R1", "-R3", "M", "i = 10,0", "145 min-1, 250 Nm"}) {
+        INFO(want);
+        CHECK(texts.count(want) == 1);
+    }
+}
+
+TEST_CASE("drives in the Toolbox: motors, coupling, gearbox, with what they are to the motion model") {
+    std::string error;
+    for (const auto& [kind, choice] : std::vector<std::pair<PipingKind, PipingChoice>>{
+             {PipingKind::DriveMotor, {{"power", "4"}}},
+             {PipingKind::DriveMotor, {{"power", "0.75"}, {"mounting", "flange"}}},
+             {PipingKind::ServoMotor, {{"power", "1.5"}, {"brake", "yes"}}},
+             {PipingKind::JawCoupling, {{"size", "28"}, {"bore1", "24"}, {"bore2", "28"}}},
+             {PipingKind::PlanetaryGearbox, {{"size", "120"}, {"ratio", "25"}}}}) {
+        INFO(pipingDesignation(kind, choice));
+        const auto part = pipingPart(kind, choice, &error);
+        REQUIRE(part.has_value());
+        CHECK(part->properties().count("Motion") == 1);
+    }
+    CHECK(pipingDesignation(PipingKind::DriveMotor, {{"power", "4"}}) == "Three-phase motor 4 kW, 4 pole, IEC 112, B3");
+    CHECK(pipingDesignation(PipingKind::PlanetaryGearbox, {{"size", "120"}, {"ratio", "25"}}) == "Planetary gearbox 120, i = 25, 2 stages");
+    CHECK(pipingPart(PipingKind::PlanetaryGearbox, {{"ratio", "7"}}, &error)->properties().at("Motion").rfind("gearbox|planetary|i=7|eta=0.97", 0) == 0);
+    // The linear axis turned to stand up: its rails along Y.
+    LinearAxisSpec axis;
+    axis.name = "Z";
+    axis.direction = "y";
+    const auto plan = planLinearAxis(axis);
+    REQUIRE(plan.plan.problems.empty());
+    for (const auto& p : plan.plan.pieces) {
+        if (p.kind == PipingKind::LinearRail) CHECK(p.placement.apply({100.0, 0.0, 0.0})[1] > p.placement.apply({0.0, 0.0, 0.0})[1] + 99.0);
+    }
+    CHECK(linearAxisFromText(linearAxisText(axis))->direction == "y");
 }

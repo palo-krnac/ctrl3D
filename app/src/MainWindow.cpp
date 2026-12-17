@@ -608,6 +608,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("An electrical panel: an enclosure with its mounting plate, DIN rails with wiring ducts between "
                       "them, the breakers, contactors, PLC and terminals along the rails; its parts list and its devices for plan32"),
                    [this] { panelLayout(); });
+    assemblyAction("motion", "motion", tr("Motion"),
+                   tr("A drive train: motor, couplings, gearboxes, screw, rack, belt, winder and loads; its speeds, torques, forces "
+                      "and losses, each element checked against its rating; its kinematic schematic"),
+                   [this] { motionModel(); });
     assemblyAction("linear-axis", "linear-axis", tr("Linear Axis"),
                    tr("A linear axis at once: profile rails with their carriages, a table, a ball screw in its fixed and "
                       "floating supports, its nut on a bracket; the guide's and the screw's life, speed and buckling checked"),
@@ -1292,6 +1296,17 @@ namespace {
     QT_TRANSLATE_NOOP("Piping", "Branches"),
     QT_TRANSLATE_NOOP("Piping", "Insulation"),
     QT_TRANSLATE_NOOP("Piping", "Operating temperature"),
+    QT_TRANSLATE_NOOP("Piping", "Three-phase motor"),
+    QT_TRANSLATE_NOOP("Piping", "Servo motor"),
+    QT_TRANSLATE_NOOP("Piping", "Jaw coupling"),
+    QT_TRANSLATE_NOOP("Piping", "Planetary gearbox"),
+    QT_TRANSLATE_NOOP("Piping", "Power"),
+    QT_TRANSLATE_NOOP("Piping", "Brake"),
+    QT_TRANSLATE_NOOP("Piping", "Bore 1"),
+    QT_TRANSLATE_NOOP("Piping", "Bore 2"),
+    QT_TRANSLATE_NOOP("Piping", "Ratio"),
+    QT_TRANSLATE_NOOP("Piping", "Foot (B3)"),
+    QT_TRANSLATE_NOOP("Piping", "Flange (B5)"),
     QT_TRANSLATE_NOOP("Piping", "Profile rail"),
     QT_TRANSLATE_NOOP("Piping", "Ball carriage"),
     QT_TRANSLATE_NOOP("Piping", "Ball screw"),
@@ -1864,8 +1879,8 @@ QWidget* MainWindow::buildTaskPane() {
             const bool access = std::string(entry.id).rfind("access", 0) == 0;
             const bool duct = std::string(entry.id).rfind("duct", 0) == 0;
             const bool panel = std::string(entry.id).rfind("panel", 0) == 0;
-            const bool linear = std::string(entry.id).rfind("linear", 0) == 0;
-            if (linear && linearRoot == nullptr) linearRoot = heading(tr("Linear motion"), QStringLiteral("linear"));
+            const bool linear = std::string(entry.id).rfind("linear", 0) == 0 || std::string(entry.id).rfind("drive", 0) == 0;
+            if (linear && linearRoot == nullptr) linearRoot = heading(tr("Drives and linear motion"), QStringLiteral("linear"));
             if (panel && panelRoot == nullptr) panelRoot = heading(tr("Electrical panels"), QStringLiteral("panels"));
             if (duct && ductRoot == nullptr) ductRoot = heading(tr("HVAC ducts"), QStringLiteral("ducts"));
             if (tray && trayRoot == nullptr) trayRoot = heading(tr("Cable trays"), QStringLiteral("trays"));

@@ -112,6 +112,10 @@ PIPING = {
     "linear_nut": {"diameter": "16", "lead": "5"},
     "linear_support": {"type": "fixed", "size": "12"},
     "linear_plate": {"length": "200", "width": "150", "thickness": "15"},
+    "drive_motor": {"power": "4", "mounting": "foot"},
+    "drive_servo": {"power": "0.75"},
+    "drive_coupling": {"size": "24"},
+    "drive_gearbox": {"size": "80", "ratio": "10"},
     "insulation": {"path": "0 0 0;0 300 0;300 300 0", "outside": "60.3", "thickness": "40", "radius": "150"},
 }
 

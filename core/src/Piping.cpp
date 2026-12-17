@@ -283,7 +283,11 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::BallScrew, "linear_screw", "Ball screw"},
         {PipingKind::BallNut, "linear_nut", "Ball nut"},
         {PipingKind::ScrewSupport, "linear_support", "Screw support"},
-        {PipingKind::LinearPlate, "linear_plate", "Plate"}};
+        {PipingKind::LinearPlate, "linear_plate", "Plate"},
+        {PipingKind::DriveMotor, "drive_motor", "Three-phase motor"},
+        {PipingKind::ServoMotor, "drive_servo", "Servo motor"},
+        {PipingKind::JawCoupling, "drive_coupling", "Jaw coupling"},
+        {PipingKind::PlanetaryGearbox, "drive_gearbox", "Planetary gearbox"}};
     return kinds;
 }
 
@@ -1184,6 +1188,8 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "type" && (value == "fixed" || value == "floating")) return value == "fixed" ? "Fixed (BK)" : "Floating (BF)";
     if (field == "length" && (value == "standard" || value == "long")) return value == "long" ? "Long" : "Standard";
     if (field == "groove") return value == "modelled" ? "Modelled" : "Plain";
+    if (field == "mounting" && (value == "foot" || value == "flange")) return value == "foot" ? "Foot (B3)" : "Flange (B5)";
+    if (field == "brake") return value == "yes" ? "Yes" : "No";
     if (field == "use") return value == "table" ? "Table" : value == "spacer" ? "Rail spacer" : value == "bracket" ? "Nut bracket" : "Plate";
     if (field == "rail") return value == "ts35x15" ? "TS 35 x 15" : "TS 35 x 7.5";
     if (field == "device") {
@@ -5955,6 +5961,304 @@ std::optional<Document> makePlate(const PipingChoice& chosen) {
     return part;
 }
 
+
+// ---- Drives: motors, couplings, gearboxes. Their axis along X, the output toward +X; a "Motion"
+// property says what they are to the motion model (its type, kind and parameters). ----
+
+struct IecFrame {
+    int frame;
+    double h, d, e, ac, l, p, m, n, a, b;
+    std::vector<std::pair<double, double>> powers;  // kW, rotor inertia kgm2 (4 pole)
+};
+const std::vector<IecFrame>& iecFrames() {
+    static const std::vector<IecFrame> frames = {
+        {63, 63, 11, 23, 120, 210, 140, 115, 95, 100, 80, {{0.12, 0.0003}, {0.18, 0.0004}}},
+        {71, 71, 14, 30, 138, 240, 160, 130, 110, 112, 90, {{0.25, 0.0007}, {0.37, 0.0009}}},
+        {80, 80, 19, 40, 155, 285, 200, 165, 130, 125, 100, {{0.55, 0.0018}, {0.75, 0.0021}}},
+        {90, 90, 24, 50, 175, 330, 200, 165, 130, 140, 125, {{1.1, 0.0035}, {1.5, 0.0045}}},
+        {100, 100, 28, 60, 195, 370, 250, 215, 180, 160, 140, {{2.2, 0.0087}, {3.0, 0.012}}},
+        {112, 112, 28, 60, 220, 390, 250, 215, 180, 190, 140, {{4.0, 0.015}}},
+        {132, 132, 38, 80, 260, 470, 300, 265, 230, 216, 178, {{5.5, 0.03}, {7.5, 0.04}}},
+        {160, 160, 42, 110, 310, 600, 350, 300, 250, 254, 254, {{11.0, 0.08}, {15.0, 0.1}}},
+    };
+    return frames;
+}
+std::vector<PipingField> driveMotorFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    std::vector<std::string> powers;
+    for (const IecFrame& f : iecFrames()) {
+        for (const auto& [kw, j] : f.powers) powers.push_back(number(kw));
+    }
+    PipingField power = choiceField("power", "Power", powers);
+    power.unit = "kW";
+    pick(power, chosen, "4");
+    fields.push_back(power);
+    PipingField mount = choiceField("mounting", "Mounting", {"foot", "flange"});
+    pick(mount, chosen, "foot");
+    fields.push_back(mount);
+    return fields;
+}
+std::pair<const IecFrame*, double> iecOf(double kw) {
+    for (const IecFrame& f : iecFrames()) {
+        for (const auto& [p, j] : f.powers) {
+            if (std::fabs(p - kw) < 1e-6) return {&f, j};
+        }
+    }
+    return {&iecFrames()[5], 0.015};
+}
+std::string driveMotorName(const PipingChoice& chosen) {
+    const auto f = driveMotorFields(chosen);
+    const auto [frame, j] = iecOf(std::atof(valueOf(f, "power").c_str()));
+    return "Three-phase motor " + valueOf(f, "power") + " kW, 4 pole, IEC " + std::to_string(frame->frame) + ", " +
+           (valueOf(f, "mounting") == "flange" ? "B5" : "B3");
+}
+// Turned about X: a disc of radius r from x0 to x1 on the axis at (y, z).
+void barX(Document& part, double x0, double x1, double r, double y = 0.0, double z = 0.0) {
+    extrudeOn(part, frameAlong({x0, y, z}, {0, 1, 0}, {0, 0, -1}), discs({{{0, 0}, r}}), x1 - x0);
+}
+void boxXYZ(Document& part, double x0, double y0, double z0, double x1, double y1, double z1) {
+    extrudeOn(part, frameAlong({0, y0, 0}, {0, 0, -1}, {1, 0, 0}), outline({{x0, -z1}, {x1, -z1}, {x1, -z0}, {x0, -z0}}), y1 - y0);
+}
+std::optional<Document> makeDriveMotor(const PipingChoice& chosen) {
+    const auto f = driveMotorFields(chosen);
+    const double kw = std::atof(valueOf(f, "power").c_str());
+    const auto [g, j] = iecOf(kw);
+    const bool flange = valueOf(f, "mounting") == "flange";
+    Document part(DocumentType::Part, driveMotorName(chosen));
+    const double r = g->ac / 2.0, body = g->l - g->e;
+    // The shaft out of its front face at X = 0; the body behind it; its fan cover at the back.
+    barX(part, -0.5, g->e, g->d / 2.0);
+    barX(part, -body + 0.3 * r, 0.0, r);
+    barX(part, -body, -body + 0.3 * r + 0.5, 0.92 * r);
+    barX(part, -6.0, 0.5, 0.45 * r);
+    // Cooling ribs along it.
+    for (int k = 0; k < 8; ++k) {
+        const double a = (k + 0.5) * 3.14159265358979323846 / 8.0 * 2.0;
+        const double y = (r - 1.0) * std::cos(a), z = (r - 1.0) * std::sin(a);
+        if (y > 0.5 * r) continue;  // not under the terminal box
+        barX(part, -body + 0.3 * r + 10.0, -10.0, 0.07 * r, y, z);
+    }
+    // The terminal box on top.
+    boxXYZ(part, -0.55 * body, r - 4.0, -0.32 * r, -0.2 * body, r + 0.42 * r, 0.32 * r);
+    if (flange) {
+        barX(part, 0.0, 12.0, g->p / 2.0);
+        barX(part, 12.0, 15.0, g->n / 2.0);
+        std::vector<std::pair<Point2, double>> holes;
+        for (int k = 0; k < 4; ++k) {
+            const double a = (45.0 + 90.0 * k) * 3.14159265358979323846 / 180.0;
+            holes.push_back({{g->m / 2.0 * std::cos(a), g->m / 2.0 * std::sin(a)}, g->h < 100 ? 5.5 : 7.0});
+        }
+        extrudeOn(part, frameAlong({12.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs(holes), 12.5, true);
+        barX(part, 14.5, 15.0 + g->e, g->d / 2.0);
+    } else {
+        // Its feet: the shaft at height H over their soles.
+        for (const double x : {-body + 0.3 * r + 15.0 + g->b, -body + 0.3 * r + 15.0}) {
+            boxXYZ(part, x - 20.0, -g->h, -g->a / 2.0 - 15.0, x + 20.0, -r * 0.6, g->a / 2.0 + 15.0);
+        }
+    }
+    const double mn = 9550.0 * kw / 1450.0;
+    finish(part, "steel", {{"Description", driveMotorName(chosen)},
+                           {"Rated torque", number(std::round(mn * 10.0) / 10.0) + " Nm at 1450 min-1"},
+                           {"Shaft", "D " + number(g->d) + " x " + number(g->e) + (flange ? "" : ", height " + number(g->h))},
+                           {"Motion", "motor|asynchronous|P=" + number(kw) + "|nN=1450|n=1450|Mmax=" + number(std::round(2.7 * mn * 10.0) / 10.0) +
+                                          "|nmax=3000|J=" + number(j)}});
+    Appearance look;
+    look.color = 0xFF3A6EA5;
+    part.setAppearance(look);
+    return part;
+}
+
+struct ServoFrame {
+    int flange;
+    double d, e, spigot, holes, hole;
+    std::vector<std::pair<double, double>> powers;  // kW, J kgm2
+    double speed;
+};
+const std::vector<ServoFrame>& servoFrames() {
+    static const std::vector<ServoFrame> frames = {
+        {60, 14, 30, 50, 70, 5.5, {{0.2, 0.000018}, {0.4, 0.00003}}, 3000},
+        {80, 19, 35, 70, 90, 6.6, {{0.75, 0.00012}, {1.0, 0.00016}}, 3000},
+        {130, 22, 40, 110, 145, 9, {{1.0, 0.0006}, {1.5, 0.0009}, {2.0, 0.0012}}, 2000},
+        {180, 35, 79, 114.3, 200, 13.5, {{2.9, 0.0035}, {4.4, 0.0055}, {5.5, 0.007}}, 2000},
+    };
+    return frames;
+}
+std::vector<PipingField> servoFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    std::vector<std::string> powers;
+    for (const ServoFrame& f : servoFrames()) {
+        for (const auto& [kw, j] : f.powers) powers.push_back(number(kw));
+    }
+    PipingField power = choiceField("power", "Power", powers);
+    power.unit = "kW";
+    pick(power, chosen, "0.75");
+    fields.push_back(power);
+    PipingField brake = choiceField("brake", "Brake", {"no", "yes"});
+    pick(brake, chosen, "no");
+    fields.push_back(brake);
+    return fields;
+}
+std::pair<const ServoFrame*, double> servoOf(double kw) {
+    for (const ServoFrame& f : servoFrames()) {
+        for (const auto& [p, j] : f.powers) {
+            if (std::fabs(p - kw) < 1e-6) return {&f, j};
+        }
+    }
+    return {&servoFrames()[1], 0.00012};
+}
+std::string servoName(const PipingChoice& chosen) {
+    const auto f = servoFields(chosen);
+    const auto [s, j] = servoOf(std::atof(valueOf(f, "power").c_str()));
+    return "Servo motor " + valueOf(f, "power") + " kW, " + number(s->speed) + " min-1, flange " + std::to_string(s->flange) +
+           (valueOf(f, "brake") == "yes" ? ", with brake" : "");
+}
+std::optional<Document> makeServo(const PipingChoice& chosen) {
+    const auto f = servoFields(chosen);
+    const double kw = std::atof(valueOf(f, "power").c_str());
+    const auto [s, j] = servoOf(kw);
+    const bool brake = valueOf(f, "brake") == "yes";
+    const double a = s->flange, half = a / 2.0;
+    const double length = std::round(1.3 * a + 60.0 * kw / std::max(0.2, s->flange / 100.0)) + (brake ? 0.35 * a : 0.0);
+    Document part(DocumentType::Part, servoName(chosen));
+    barX(part, -0.5, s->e, s->d / 2.0);
+    barX(part, -0.5, 3.0, s->spigot / 2.0);
+    boxXYZ(part, -10.0, -half, -half, 0.0, half, half);
+    boxXYZ(part, -10.0 - length, -0.42 * a, -0.42 * a, -9.5, 0.42 * a, 0.42 * a);
+    barX(part, -10.0 - length - 0.25 * a, -10.0 - length + 0.5, 0.33 * a);  // the encoder's cover
+    boxXYZ(part, -10.0 - 0.35 * a, 0.42 * a - 0.5, -0.15 * a, -10.0 - 0.05 * a, 0.42 * a + 0.22 * a, 0.15 * a);  // the connectors
+    std::vector<std::pair<Point2, double>> holes;
+    for (const double y : {-1.0, 1.0}) {
+        for (const double z : {-1.0, 1.0}) holes.push_back({{y * s->holes / 2.0 / std::sqrt(2.0), z * s->holes / 2.0 / std::sqrt(2.0)}, s->hole / 2.0});
+    }
+    extrudeOn(part, frameAlong({0.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs(holes), 10.5, true);
+    const double mn = 9550.0 * kw / s->speed;
+    finish(part, "steel", {{"Description", servoName(chosen)},
+                           {"Rated torque", number(std::round(mn * 100.0) / 100.0) + " Nm"},
+                           {"Peak torque", number(std::round(3.0 * mn * 100.0) / 100.0) + " Nm"},
+                           {"Shaft", "D " + number(s->d) + " x " + number(s->e)},
+                           {"Motion", "motor|servo|P=" + number(kw) + "|nN=" + number(s->speed) + "|n=" + number(s->speed) + "|Mmax=" +
+                                          number(std::round(3.0 * mn * 100.0) / 100.0) + "|nmax=" + number(s->speed * 1.5) + "|J=" + number(j)}});
+    Appearance look;
+    look.color = 0xFF2B2B2B;
+    part.setAppearance(look);
+    return part;
+}
+
+struct JawSize {
+    int size;
+    double outer, hub, spider, tkn, nmax, maxBore;
+};
+const std::vector<JawSize>& jawSizes() {
+    static const std::vector<JawSize> sizes = {{14, 30, 11, 13, 7.5, 19000, 16}, {19, 40, 25, 16, 10, 14000, 24},   {24, 55, 30, 18, 35, 10600, 28},
+                                               {28, 65, 35, 20, 95, 8500, 38},    {38, 80, 45, 24, 190, 7100, 45}, {42, 95, 50, 26, 265, 6000, 55}};
+    return sizes;
+}
+std::vector<PipingField> jawFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    std::vector<std::string> sizes;
+    for (const JawSize& j : jawSizes()) sizes.push_back(std::to_string(j.size));
+    PipingField size = choiceField("size", "Size", sizes);
+    pick(size, chosen, "24");
+    fields.push_back(size);
+    PipingField d1 = numberField("bore1", "Bore 1", 4.0, 60.0, "mm");
+    pick(d1, chosen, "14");
+    fields.push_back(d1);
+    PipingField d2 = numberField("bore2", "Bore 2", 4.0, 60.0, "mm");
+    pick(d2, chosen, "16");
+    fields.push_back(d2);
+    return fields;
+}
+const JawSize& jawOf(int size) {
+    for (const JawSize& j : jawSizes()) {
+        if (j.size == size) return j;
+    }
+    return jawSizes()[2];
+}
+std::string jawName(const PipingChoice& chosen) {
+    const auto f = jawFields(chosen);
+    return "Jaw coupling " + valueOf(f, "size") + ", bores " + valueOf(f, "bore1") + " / " + valueOf(f, "bore2");
+}
+std::optional<Document> makeJaw(const PipingChoice& chosen) {
+    const auto f = jawFields(chosen);
+    const JawSize& j = jawOf(std::atoi(valueOf(f, "size").c_str()));
+    const double b1 = std::min(j.maxBore, std::atof(valueOf(f, "bore1").c_str())), b2 = std::min(j.maxBore, std::atof(valueOf(f, "bore2").c_str()));
+    Document part(DocumentType::Part, jawName(chosen));
+    // The hubs either side of the spider; the spider (its jaws as a ring), the bores through.
+    const double r = j.outer / 2.0, s = j.spider;
+    barX(part, -s / 2.0 - j.hub, -s / 2.0 + 0.2, r);
+    barX(part, s / 2.0 - 0.2, s / 2.0 + j.hub, r);
+    barX(part, -s / 2.0, s / 2.0, 0.93 * r);
+    extrudeOn(part, frameAlong({-s / 2.0 + 0.2, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs({{{0, 0}, b1 / 2.0}}), j.hub + 0.2, true);
+    extrudeOn(part, frameAlong({s / 2.0 + j.hub, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs({{{0, 0}, b2 / 2.0}}), j.hub + 0.2, true);
+    finish(part, "aluminium", {{"Description", jawName(chosen)},
+                               {"Rated torque TKN", number(j.tkn) + " Nm (spider 92 Shore A)"},
+                               {"Maximum speed", number(j.nmax) + " min-1"},
+                               {"Motion", "coupling|jaw|eta=1|TKN=" + number(j.tkn) + "|nmax=" + number(j.nmax)}});
+    return part;
+}
+
+struct PlanetarySize {
+    int size;
+    double d, e, t2n, n1max, spigot;
+};
+const std::vector<PlanetarySize>& planetarySizes() {
+    static const std::vector<PlanetarySize> sizes = {{60, 16, 28, 40, 6000, 50}, {80, 22, 36, 110, 5000, 70}, {120, 32, 58, 280, 4500, 110}, {160, 40, 82, 700, 4000, 130}};
+    return sizes;
+}
+std::vector<PipingField> planetaryFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    std::vector<std::string> sizes;
+    for (const PlanetarySize& p : planetarySizes()) sizes.push_back(std::to_string(p.size));
+    PipingField size = choiceField("size", "Size", sizes);
+    pick(size, chosen, "80");
+    fields.push_back(size);
+    PipingField ratio = choiceField("ratio", "Ratio", {"3", "4", "5", "7", "10", "15", "20", "25", "35", "40", "50", "70", "100"});
+    pick(ratio, chosen, "10");
+    fields.push_back(ratio);
+    return fields;
+}
+const PlanetarySize& planetaryOf(int size) {
+    for (const PlanetarySize& p : planetarySizes()) {
+        if (p.size == size) return p;
+    }
+    return planetarySizes()[1];
+}
+std::string planetaryName(const PipingChoice& chosen) {
+    const auto f = planetaryFields(chosen);
+    const int stages = std::atof(valueOf(f, "ratio").c_str()) > 10.0 ? 2 : 1;
+    return "Planetary gearbox " + valueOf(f, "size") + ", i = " + valueOf(f, "ratio") + ", " + std::to_string(stages) + " stage" + (stages > 1 ? "s" : "");
+}
+std::optional<Document> makePlanetary(const PipingChoice& chosen) {
+    const auto f = planetaryFields(chosen);
+    const PlanetarySize& p = planetaryOf(std::atoi(valueOf(f, "size").c_str()));
+    const double i = std::atof(valueOf(f, "ratio").c_str());
+    const int stages = i > 10.0 ? 2 : 1;
+    const double a = p.size, half = a / 2.0, body = a * (stages == 1 ? 0.95 : 1.3);
+    Document part(DocumentType::Part, planetaryName(chosen));
+    // The motor's adapter (square) from X = 0, the round body, the output flange (square), the shaft.
+    boxXYZ(part, 0.0, -half, -half, 0.35 * a, half, half);
+    barX(part, 0.35 * a - 0.5, 0.35 * a + body, 0.46 * a);
+    boxXYZ(part, 0.35 * a + body - 0.5, -half, -half, 0.35 * a + body + 0.15 * a, half, half);
+    const double out = 0.35 * a + body + 0.15 * a;
+    barX(part, out - 0.5, out + 3.0, p.spigot / 2.0);
+    barX(part, out + 2.5, out + 3.0 + p.e, p.d / 2.0);
+    std::vector<std::pair<Point2, double>> holes;
+    for (const double y : {-1.0, 1.0}) {
+        for (const double z : {-1.0, 1.0}) holes.push_back({{y * 0.38 * a, z * 0.38 * a}, a < 100 ? 2.75 : 4.5});
+    }
+    extrudeOn(part, frameAlong({out - 0.15 * a, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs(holes), 0.15 * a, true);
+    const double eta = stages == 1 ? 0.97 : 0.94, t2n = p.t2n * (i >= 40.0 ? 0.8 : 1.0);
+    finish(part, "steel", {{"Description", planetaryName(chosen)},
+                           {"Rated output torque T2N", number(t2n) + " Nm"},
+                           {"Maximum output torque T2B", number(1.8 * t2n) + " Nm"},
+                           {"Backlash", std::string(stages == 1 ? "< 8" : "< 10") + " arcmin"},
+                           {"Output shaft", "D " + number(p.d) + " x " + number(p.e)},
+                           {"Motion", "gearbox|planetary|i=" + number(i) + "|eta=" + number(eta) + "|T2N=" + number(t2n) + "|T2B=" + number(1.8 * t2n) +
+                                          "|n1max=" + number(p.n1max)},
+                           {"Ratings", "typical of the size class: enter the maker's"}});
+    return part;
+}
+
 std::vector<PipingField> dinRailFields(const PipingChoice& chosen) {
     std::vector<PipingField> fields;
     PipingField rail = choiceField("rail", "Rail", {"ts35x7.5", "ts35x15"});
@@ -6741,6 +7045,10 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::BallNut) return ballNutFields(chosen);
     if (kind == PipingKind::ScrewSupport) return screwSupportFields(chosen);
     if (kind == PipingKind::LinearPlate) return plateFields(chosen);
+    if (kind == PipingKind::DriveMotor) return driveMotorFields(chosen);
+    if (kind == PipingKind::ServoMotor) return servoFields(chosen);
+    if (kind == PipingKind::JawCoupling) return jawFields(chosen);
+    if (kind == PipingKind::PlanetaryGearbox) return planetaryFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return socketFields(kind, chosen);
     }
@@ -6842,6 +7150,10 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::BallNut: return ballNutName(chosen);
         case PipingKind::ScrewSupport: return screwSupportName(chosen);
         case PipingKind::LinearPlate: return plateName(chosen);
+        case PipingKind::DriveMotor: return driveMotorName(chosen);
+        case PipingKind::ServoMotor: return servoName(chosen);
+        case PipingKind::JawCoupling: return jawName(chosen);
+        case PipingKind::PlanetaryGearbox: return planetaryName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -7040,6 +7352,10 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::BallNut) return makeBallNut(chosen);
     if (kind == PipingKind::ScrewSupport) return makeScrewSupport(chosen);
     if (kind == PipingKind::LinearPlate) return makePlate(chosen);
+    if (kind == PipingKind::DriveMotor) return makeDriveMotor(chosen);
+    if (kind == PipingKind::ServoMotor) return makeServo(chosen);
+    if (kind == PipingKind::JawCoupling) return makeJaw(chosen);
+    if (kind == PipingKind::PlanetaryGearbox) return makePlanetary(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -7082,7 +7398,8 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
         kind == PipingKind::AccessStair || kind == PipingKind::AccessLadder || kind == PipingKind::AccessRail || kind == PipingKind::DuctHanger ||
         kind == PipingKind::PanelEnclosure || kind == PipingKind::DinRail || kind == PipingKind::WireDuct || kind == PipingKind::PanelDevice ||
         kind == PipingKind::LinearRail || kind == PipingKind::LinearCarriage || kind == PipingKind::BallScrew || kind == PipingKind::BallNut ||
-        kind == PipingKind::ScrewSupport || kind == PipingKind::LinearPlate)
+        kind == PipingKind::ScrewSupport || kind == PipingKind::LinearPlate || kind == PipingKind::DriveMotor || kind == PipingKind::ServoMotor ||
+        kind == PipingKind::JawCoupling || kind == PipingKind::PlanetaryGearbox)
         return ports;
     if (kind == PipingKind::Duct) return ductPorts(chosen);
     if (kind == PipingKind::DuctFitting) return ductFittingPorts(chosen);

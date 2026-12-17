@@ -12,10 +12,12 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [x] Testy, preklady, náhľady v Toolboxe, obrázky
 
 ## 2. Motion prvky, ustálený stav, schéma (R2, R3, R4.1)
-- [ ] `Motion.h`: os, prvok, väzba; motor, spojka, prevodovky, skrutka, hrebeň, remeň, navíjačka, záťaž, brzda
-- [ ] Ustálený stav s vetvením
-- [ ] Motion schéma so značkami ISO 3952-1, označenie IEC 81346, generovaná zo zostavy
-- [ ] Diely Toolboxu pre motor, spojky, prevodovky (náhrada modelom výrobcu neskôr)
+- [x] `Motion.h`: os, prvok, väzba; motor, spojka, prevodovky, skrutka, hrebeň, remeň, navíjačka, záťaž, brzda
+- [x] Ustálený stav s vetvením
+- [x] Motion schéma so značkami ISO 3952-1, označenie IEC 81346, z modelu uloženého v zostave
+- [x] Diely Toolboxu pre motor IEC, servomotor, zubovú spojku, planétovú prevodovku (s vlastnosťou Motion)
+- [x] Lineárna os aj v smere Y a Z
+- [ ] Model zostavený automaticky z geometrie zostavy (súosové hriadele) - s krokom 5
 
 ## 3. Snímače (R5)
 - [ ] Diely a detekčné zóny, dorazy a referenčný bod na osi
