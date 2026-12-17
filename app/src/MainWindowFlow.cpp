@@ -104,6 +104,9 @@ void MainWindow::pipeFlow() {
     fluid->addItem(tr("Water"), QStringLiteral("water"));
     fluid->addItem(tr("Air"), QStringLiteral("air"));
     fluid->addItem(tr("Saturated steam"), QStringLiteral("steam"));
+    fluid->addItem(tr("Hydraulic oil HLP 46, pressure line"), QStringLiteral("oil"));
+    fluid->addItem(tr("Hydraulic oil HLP 46, return line"), QStringLiteral("oil-return"));
+    fluid->addItem(tr("Hydraulic oil HLP 46, suction line"), QStringLiteral("oil-suction"));
     form->addRow(tr("Fluid:"), fluid);
     auto* temperature = numberBox(&dialog, -50.0, 600.0, 20.0, 1, QStringLiteral(" °C"));
     form->addRow(tr("Temperature:"), temperature);
@@ -342,7 +345,8 @@ void MainWindow::pipeFlow() {
     });
     connect(fluid, &QComboBox::currentIndexChanged, &dialog, [&] {
         const QString f = fluid->currentData().toString();
-        flowUnit->setCurrentIndex(f == QLatin1String("water") ? 0 : 1);
+        flowUnit->setCurrentIndex(f == QLatin1String("water") || f.startsWith(QLatin1String("oil")) ? 0 : 1);
+        if (f.startsWith(QLatin1String("oil"))) temperature->setValue(std::max(temperature->value(), 40.0));
         if (f == QLatin1String("steam")) {
             pressure->setValue(std::max(pressure->value(), 6.0));
             temperature->setValue(0.0);

@@ -176,6 +176,8 @@
     <file alias="piping_duct_damper.png">toolbox/piping_duct_damper.png</file>
     <file alias="piping_duct_terminal.png">toolbox/piping_duct_terminal.png</file>
     <file alias="piping_duct_hanger.png">toolbox/piping_duct_hanger.png</file>
+    <file alias="piping_cone_fitting.png">toolbox/piping_cone_fitting.png</file>
+    <file alias="piping_hose.png">toolbox/piping_hose.png</file>
     <file alias="piping_panel_enclosure.png">toolbox/piping_panel_enclosure.png</file>
     <file alias="piping_panel_rail.png">toolbox/piping_panel_rail.png</file>
     <file alias="piping_panel_duct.png">toolbox/piping_panel_duct.png</file>
