@@ -561,6 +561,13 @@ struct Sheet {
     double lineThick = 0.0, lineThin = 0.0, textHeight = 0.0;
     int decimalSign = 0;
     int arrowKind = 0;
+    // More of one's own over the standard's (0: the standard's): the frame's line, the views'
+    // captions and the drawing's title, the arrowheads' length, the extension lines' gap from the
+    // part and run past the dimension line, the gap of a dimension's text from its line, and where
+    // the text stands (1 over the line and turned with it as ISO, 2 level in a break as ASME).
+    double frameWidth = 0.0, captionHeight = 0.0, titleHeight = 0.0, arrowLength = 0.0;
+    double extensionGap = 0.0, extensionOver = 0.0, textGap = 0.0;
+    int textPlacement = 0;
     std::vector<DrawingView> views;
     std::vector<Annotation> annotations;
     // The parts list (ISO 7573) over the title block: the parts of the model of 'listView' (0: the

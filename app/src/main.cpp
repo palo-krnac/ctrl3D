@@ -1,4 +1,9 @@
 #include <QApplication>
+#include <QListWidget>
+#include <QTabWidget>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QWidget>
 #include <QLibraryInfo>
 #include <QTranslator>
 #include <QSurfaceFormat>
@@ -53,6 +58,47 @@ int main(int argc, char* argv[]) {
     window.resize(1440, 900);
     window.show();
     window.openFiles(QApplication::arguments().mid(1));
+    // For the documentation and its tests: CTRL3D_SCREENSHOT=<file.png> saves the windows shown after
+    // a moment (the main one, then any dialog as <file>-1.png...) and quits; CTRL3D_SCREENSHOT_RUN
+    // names a command (its object name, as in the settings) to run first.
+    const QString shot = qEnvironmentVariable("CTRL3D_SCREENSHOT");
+    if (!shot.isEmpty()) {
+        const QString run = qEnvironmentVariable("CTRL3D_SCREENSHOT_RUN");
+        const int row = qEnvironmentVariableIntValue("CTRL3D_SCREENSHOT_TREE");
+        const int tab = qEnvironmentVariableIntValue("CTRL3D_SCREENSHOT_TAB");
+        QTimer::singleShot(600, &window, [&window, row, tab] {
+            for (auto* tree : window.findChildren<QTreeWidget*>()) {
+                if (row <= 0 || tree->topLevelItemCount() != 1 || !tree->isVisible()) continue;
+                QTreeWidgetItem* top = tree->topLevelItem(0);
+                if (row <= top->childCount() && top->child(0)->text(0).contains(QStringLiteral("Plane"))) {
+                    tree->setCurrentItem(top->child(row - 1));
+                    top->child(row - 1)->setSelected(true);
+                }
+            }
+            if (auto* ribbon = window.findChild<QTabWidget*>(); ribbon != nullptr && tab > 0) ribbon->setCurrentIndex(tab);
+        });
+        if (!run.isEmpty()) {
+            QTimer::singleShot(800, &window, [&window, run] {
+                if (auto* action = window.findChild<QAction*>(run)) action->trigger();
+            });
+        }
+        const int page = qEnvironmentVariableIntValue("CTRL3D_SCREENSHOT_PAGE");
+        QTimer::singleShot(1600, &window, [page] {
+            for (QWidget* w : QApplication::topLevelWidgets()) {
+                if (auto* menu = w->findChild<QListWidget*>(QStringLiteral("settingsMenu")); menu != nullptr && page > 0) menu->setCurrentRow(page);
+            }
+        });
+        QTimer::singleShot(2500, &window, [shot] {
+            int n = 0;
+            for (QWidget* w : QApplication::topLevelWidgets()) {
+                if (!w->isVisible()) continue;
+                const QString name = n == 0 ? shot : QString(shot).replace(QStringLiteral(".png"), QStringLiteral("-%1.png").arg(n));
+                w->grab().save(name);
+                ++n;
+            }
+            QApplication::exit(0);
+        });
+    }
 
     return QApplication::exec();
 }

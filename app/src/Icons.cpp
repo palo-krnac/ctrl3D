@@ -62,9 +62,9 @@ QIcon Icons::get(const QString& name) {
     addPixmaps(icon, svg, Theme::foreground(), QIcon::Normal, QIcon::Off);
     addPixmaps(icon, svg, Theme::foreground(), QIcon::Active, QIcon::Off);
     addPixmaps(icon, svg, Theme::disabled(), QIcon::Disabled, QIcon::Off);
-    // Checked or selected: inverted, to sit on a foreground-coloured field.
-    addPixmaps(icon, svg, Theme::background(), QIcon::Normal, QIcon::On);
-    addPixmaps(icon, svg, Theme::background(), QIcon::Active, QIcon::On);
+    // Checked (the tool or mode that is on): orange, on the button's own light field.
+    addPixmaps(icon, svg, Theme::active(), QIcon::Normal, QIcon::On);
+    addPixmaps(icon, svg, Theme::active(), QIcon::Active, QIcon::On);
     addPixmaps(icon, svg, Theme::background(), QIcon::Selected, QIcon::Off);
     cache.insert(name, icon);
     return icon;

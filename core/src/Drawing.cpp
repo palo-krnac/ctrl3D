@@ -427,6 +427,18 @@ DrawingStyle Sheet::style() const {
         out.arrowLength *= k;
         out.arrowHalfWidth *= k;
     }
+    if (frameWidth > 0.0) out.frame = frameWidth;
+    if (captionHeight > 0.0) out.captionHeight = captionHeight;
+    if (titleHeight > 0.0) out.titleHeight = titleHeight;
+    if (arrowLength > 0.0) {
+        out.arrowHalfWidth *= arrowLength / out.arrowLength;
+        out.arrowLength = arrowLength;
+    }
+    if (extensionGap > 0.0) out.extensionGap = extensionGap;
+    if (extensionOver > 0.0) out.extensionOver = extensionOver;
+    if (textGap > 0.0) out.textGap = textGap;
+    if (textPlacement == 1) out.textAlongLine = true;
+    if (textPlacement == 2) out.textAlongLine = false;
     switch (arrowKind) {
         case 1: out.arrow = DrawingStyle::Arrow::Filled; break;
         case 2: out.arrow = DrawingStyle::Arrow::Open; break;
