@@ -51,6 +51,21 @@ std::optional<RouteMade> removeRack(const core::Document& assembly, const std::s
 void withoutRack(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
                  std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
 
+// An electrical panel made into an assembly the same way: its enclosure, ducts, rails and devices
+// ("<panel>: <part>"), each part saved once, its definition kept in the properties.
+struct PanelMade {
+    core::piping::PanelPlan plan;
+    std::vector<core::Component> components;
+    std::vector<core::Mate> mates;
+    std::map<std::string, std::string> properties;
+    int parts = 0;
+};
+std::optional<PanelMade> makePanel(const core::Document& assembly, const core::piping::PanelSpec& panel, const std::string& folder,
+                                   std::string& error);
+std::vector<core::piping::PanelSpec> panelsOf(const core::Document& assembly);
+void withoutPanel(const core::Document& assembly, const std::string& name, std::vector<core::Component>& components,
+                  std::vector<core::Mate>& mates, std::map<std::string, std::string>& properties);
+
 // A nozzle of a piece of equipment in an assembly (a part with "Nozzle <n>" properties, as the
 // Toolbox's equipment has): its flange's face and outward direction in the assembly, its size
 // and rating, and where it is ("<component>/<nozzle>": "P-101/N1 suction").

@@ -108,6 +108,7 @@
     <file alias="route.svg">icons/route.svg</file>
     <file alias="routes.svg">icons/routes.svg</file>
     <file alias="cables.svg">icons/cables.svg</file>
+    <file alias="panel.svg">icons/panel.svg</file>
     <file alias="droplet.svg">icons/droplet.svg</file>
     <file alias="pid.svg">icons/pid.svg</file>
     <file alias="rack.svg">icons/rack.svg</file>
@@ -174,6 +175,10 @@
     <file alias="piping_duct_damper.png">toolbox/piping_duct_damper.png</file>
     <file alias="piping_duct_terminal.png">toolbox/piping_duct_terminal.png</file>
     <file alias="piping_duct_hanger.png">toolbox/piping_duct_hanger.png</file>
+    <file alias="piping_panel_enclosure.png">toolbox/piping_panel_enclosure.png</file>
+    <file alias="piping_panel_rail.png">toolbox/piping_panel_rail.png</file>
+    <file alias="piping_panel_duct.png">toolbox/piping_panel_duct.png</file>
+    <file alias="piping_panel_device.png">toolbox/piping_panel_device.png</file>
     <file alias="piping_access_platform.png">toolbox/piping_access_platform.png</file>
     <file alias="piping_access_stair.png">toolbox/piping_access_stair.png</file>
     <file alias="piping_access_ladder.png">toolbox/piping_access_ladder.png</file>

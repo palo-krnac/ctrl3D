@@ -4373,3 +4373,34 @@ TEST_CASE("a stair whose going leaves the treads' last bars close is still one p
     const json made = call(server, "piping_part", {{"kind", "access_stair"}, {"choice", {{"height", "4500"}, {"landing", "none"}}}});
     if (made["model"]["exactKernel"].get<bool>()) CHECK(made["model"]["solids"] == 1);
 }
+
+TEST_CASE("panel_layout lays out an electrical panel, keeps it and writes it for plan32") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_panel";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    const json devices = json::array({{{"tag", "-Q1"}, {"device", "switch_3p"}},
+                                      {{"tag", "-F1"}, {"device", "mcb_1p"}, {"count", 4}},
+                                      {{"tag", "-A1"}, {"device", "inovaea"}, {"product", "inoCORE"}, {"modules", 4}},
+                                      {{"tag", "-X1"}, {"device", "terminal"}, {"count", 10}}});
+    const json plan = call(server, "panel_layout", {{"devices", devices}, {"plan_only", true}});
+    CHECK(plan["problems"].empty());
+    CHECK(plan["places"].size() == 16);
+    const json made = call(server, "panel_layout", {{"name", "RM1"}, {"devices", devices}, {"folder", (folder / "parts").string()},
+                                                    {"enclosure", {{"width", "500"}, {"height", "600"}}},
+                                                    {"plan32", (folder / "RM1.json").string()}});
+    INFO(made.dump());
+    CHECK(made["places"][1]["tag"] == "-F1");
+    CHECK(made["places"][4]["tag"] == "-F4");
+    CHECK(std::filesystem::exists(folder / "RM1.json"));
+    const json panels = call(server, "panels");
+    REQUIRE(panels["panels"].size() == 1);
+    CHECK(panels["panels"][0]["enclosure"]["width"] == "500");
+    // Laid again: in place of the first, not beside it.
+    const std::size_t before = call(server, "remove_panel", {{"name", "RM1"}})["components"].get<std::size_t>();
+    CHECK(before == 0);
+    const json bad = rpc(server, "tools/call", {{"name", "panel_layout"}, {"arguments", {{"devices", json::array({{{"device", "toaster"}}})}, {"plan_only", true}}}});
+    CHECK(bad.dump().find("no panel device 'toaster'") != std::string::npos);
+    std::filesystem::remove_all(folder);
+}
