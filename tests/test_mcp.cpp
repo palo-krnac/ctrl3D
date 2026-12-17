@@ -4434,3 +4434,19 @@ TEST_CASE("clashes finds routes running into each other and those closer than th
     CHECK(call(server, "clashes", {{"groups", {"C"}}})["clashes"].get<int>() == 0);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("layout_drawing draws the assembly's plan and elevation") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_layout";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Plant"}});
+    call(server, "pipe_route", {{"name", "A"}, {"folder", folder.string()}, {"spec", {{"size", "DN50"}, {"supports", "none"}}},
+                                {"runs", json::array({{{"points", {{0, 1000, 0}, {3000, 1000, 0}}}}})}});
+    const json made = call(server, "layout_drawing", {{"path", (folder / "layout.ctrl3ddrw").string()}, {"grid", 2000}});
+    INFO(made.dump());
+    CHECK(made["sheets"].size() == 2);
+    CHECK(made["routes"] == 1);
+    CHECK(std::filesystem::exists(folder / "layout.ctrl3ddrw"));
+    std::filesystem::remove_all(folder);
+}

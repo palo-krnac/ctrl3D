@@ -787,6 +787,17 @@ struct PidEdits {
     bool empty() const { return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty() && styles.empty(); }
 };
 // A piece of equipment's style: the one set, else its kind's (a mixer with a jacket and an agitator).
+// The layout of a plant: a plan and an elevation (seen from the front) of its equipment, racks
+// and panels (their outlines, an upright vessel a circle in plan, their tags) and its routes (as
+// wide as their pipes, ducts and trays; risers as circles in plan; labelled with their name, size and
+// level), on a grid every 'grid' mm (numbered, lettered, dimensioned), each on the smallest sheet
+// at a usual scale.
+struct LayoutItem {
+    std::string name, kind;  // kind: equipmentKind's, or "rack", "panel"
+    std::array<double, 3> low{}, high{};
+};
+Document layoutDrawing(const std::vector<PipeRoute>& routes, const std::vector<LayoutItem>& items, const std::string& title, double grid = 6000.0);
+
 PidEquipmentStyle pidStyleOf(const PidEdits& edits, const std::string& name, const std::string& kind);
 std::string pidEditsText(const PidEdits& edits);
 PidEdits pidEditsFromText(const std::string& text);
