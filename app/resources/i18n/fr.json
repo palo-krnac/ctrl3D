@@ -2394,5 +2394,21 @@
  "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Composants de lignes, racks, armoires ou équipements différents qui se pénètrent (en rouge) ou sont plus proches que l'écart, mesuré entre leurs boîtes englobantes selon les axes. Ceux qui se touchent – une bride sur sa tubulure, un tube sur son rack – ne comptent pas. Cliquez sur une ligne pour voir la paire.",
  "Gap (mm)": "Écart (mm)",
  "runs in": "pénètre",
- "Running into each other: %1, closer than the clearance: %2.": "Se pénètrent : %1, plus proches que l'écart : %2."
+ "Running into each other: %1, closer than the clearance: %2.": "Se pénètrent : %1, plus proches que l'écart : %2.",
+ "24° cone fitting": "Raccord 24° (bague coupante)",
+ "Hydraulic hose": "Flexible hydraulique",
+ "Hose": "Flexible",
+ "EN 10305-4 - precision steel tube for hydraulics": "EN 10305-4 – tube acier de précision pour hydraulique",
+ "ISO 8434-1 / DIN 2353 - 24° cone, light (L)": "ISO 8434-1 / DIN 2353 – 24°, série légère (L)",
+ "ISO 8434-1 / DIN 2353 - 24° cone, heavy (S)": "ISO 8434-1 / DIN 2353 – 24°, série lourde (S)",
+ "Hydraulic tube EN 10305-4, 24° cone fittings L": "Tube hydraulique EN 10305-4, raccords 24° L",
+ "Hydraulic tube EN 10305-4, 24° cone fittings S": "Tube hydraulique EN 10305-4, raccords 24° S",
+ "EN 853 1SN (one steel braid)": "EN 853 1SN (une tresse acier)",
+ "EN 853 2SN (two steel braids)": "EN 853 2SN (deux tresses acier)",
+ "EN 856 4SP (four spirals)": "EN 856 4SP (quatre spirales)",
+ "EN 856 4SH (four spirals, heavy)": "EN 856 4SH (quatre spirales, lourd)",
+ "Stainless": "Inox",
+ "Hydraulic oil HLP 46, pressure line": "Huile hydraulique HLP 46, conduite de pression",
+ "Hydraulic oil HLP 46, return line": "Huile hydraulique HLP 46, conduite de retour",
+ "Hydraulic oil HLP 46, suction line": "Huile hydraulique HLP 46, conduite d'aspiration"
 }

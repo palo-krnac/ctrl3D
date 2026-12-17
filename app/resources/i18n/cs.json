@@ -2394,5 +2394,21 @@
  "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Komponenty různých potrubí, mostů, rozvaděčů nebo zařízení, které do sebe zasahují (červeně) nebo jsou blíž než odstup, měřený mezi jejich obalovými kvádry v osách. Dotýkající se – příruba na hrdle, potrubí na mostě – se nepočítají. Kliknutím na řádek se dvojice ukáže.",
  "Gap (mm)": "Mezera (mm)",
  "runs in": "zasahuje",
- "Running into each other: %1, closer than the clearance: %2.": "Do sebe zasahují: %1, blíž než odstup: %2."
+ "Running into each other: %1, closer than the clearance: %2.": "Do sebe zasahují: %1, blíž než odstup: %2.",
+ "24° cone fitting": "Šroubení 24° (řezný prstenec)",
+ "Hydraulic hose": "Hydraulická hadice",
+ "Hose": "Hadice",
+ "EN 10305-4 - precision steel tube for hydraulics": "EN 10305-4 – přesná ocelová trubka pro hydrauliku",
+ "ISO 8434-1 / DIN 2353 - 24° cone, light (L)": "ISO 8434-1 / DIN 2353 – 24°, lehká řada (L)",
+ "ISO 8434-1 / DIN 2353 - 24° cone, heavy (S)": "ISO 8434-1 / DIN 2353 – 24°, těžká řada (S)",
+ "Hydraulic tube EN 10305-4, 24° cone fittings L": "Hydraulická trubka EN 10305-4, šroubení 24° L",
+ "Hydraulic tube EN 10305-4, 24° cone fittings S": "Hydraulická trubka EN 10305-4, šroubení 24° S",
+ "EN 853 1SN (one steel braid)": "EN 853 1SN (jeden ocelový oplet)",
+ "EN 853 2SN (two steel braids)": "EN 853 2SN (dva ocelové oplety)",
+ "EN 856 4SP (four spirals)": "EN 856 4SP (čtyři spirály)",
+ "EN 856 4SH (four spirals, heavy)": "EN 856 4SH (čtyři spirály, těžká)",
+ "Stainless": "Nerez",
+ "Hydraulic oil HLP 46, pressure line": "Hydraulický olej HLP 46, tlakové vedení",
+ "Hydraulic oil HLP 46, return line": "Hydraulický olej HLP 46, zpětné vedení",
+ "Hydraulic oil HLP 46, suction line": "Hydraulický olej HLP 46, sací vedení"
 }

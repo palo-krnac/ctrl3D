@@ -99,6 +99,8 @@ PIPING = {
     "duct_damper": {"shape": "rect", "width": "400", "height": "300", "damper": "motor"},
     "duct_terminal": {"diameter": "200"},
     "duct_hanger": {"shape": "rect", "width": "400", "height": "200", "rod": "300"},
+    "cone_fitting": {"standard": "iso8434-1-l", "type": "tee", "size": "15"},
+    "hose": {"type": "2sn", "size": "DN12", "length": "400"},
     "panel_enclosure": {"mounting": "wall", "width": "600", "height": "800", "depth": "250"},
     "panel_rail": {"length": "300"},
     "panel_duct": {"width": "60", "height": "60", "length": "300"},

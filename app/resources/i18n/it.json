@@ -2394,5 +2394,21 @@
  "Components of different routes, racks, panels or pieces of equipment that run into each other (red) or stand closer than the clearance, measured between their outer boxes along the axes. Touching ones - a flange on its nozzle, a pipe on its rack - are left out. Click a row to show the pair.": "Componenti di linee, rack, quadri o apparecchiature diversi che si compenetrano (in rosso) o sono più vicini della distanza, misurata tra i loro ingombri lungo gli assi. Quelli che si toccano – una flangia sul bocchello, un tubo sul rack – non contano. Fare clic su una riga per vedere la coppia.",
  "Gap (mm)": "Distanza (mm)",
  "runs in": "si compenetra",
- "Running into each other: %1, closer than the clearance: %2.": "Si compenetrano: %1, più vicini della distanza: %2."
+ "Running into each other: %1, closer than the clearance: %2.": "Si compenetrano: %1, più vicini della distanza: %2.",
+ "24° cone fitting": "Raccordo a 24° (anello tagliente)",
+ "Hydraulic hose": "Tubo flessibile idraulico",
+ "Hose": "Tubo flessibile",
+ "EN 10305-4 - precision steel tube for hydraulics": "EN 10305-4 – tubo di precisione in acciaio per oleodinamica",
+ "ISO 8434-1 / DIN 2353 - 24° cone, light (L)": "ISO 8434-1 / DIN 2353 – 24°, serie leggera (L)",
+ "ISO 8434-1 / DIN 2353 - 24° cone, heavy (S)": "ISO 8434-1 / DIN 2353 – 24°, serie pesante (S)",
+ "Hydraulic tube EN 10305-4, 24° cone fittings L": "Tubo oleodinamico EN 10305-4, raccordi 24° L",
+ "Hydraulic tube EN 10305-4, 24° cone fittings S": "Tubo oleodinamico EN 10305-4, raccordi 24° S",
+ "EN 853 1SN (one steel braid)": "EN 853 1SN (una treccia d'acciaio)",
+ "EN 853 2SN (two steel braids)": "EN 853 2SN (due trecce d'acciaio)",
+ "EN 856 4SP (four spirals)": "EN 856 4SP (quattro spirali)",
+ "EN 856 4SH (four spirals, heavy)": "EN 856 4SH (quattro spirali, pesante)",
+ "Stainless": "Inox",
+ "Hydraulic oil HLP 46, pressure line": "Olio idraulico HLP 46, linea di mandata",
+ "Hydraulic oil HLP 46, return line": "Olio idraulico HLP 46, linea di ritorno",
+ "Hydraulic oil HLP 46, suction line": "Olio idraulico HLP 46, linea di aspirazione"
 }
