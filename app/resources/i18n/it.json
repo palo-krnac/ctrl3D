@@ -2431,5 +2431,9 @@
  "The hydraulic circuit diagram (ISO 1219) of each power unit in the assembly: tank, motor and pump, relief valve, filters, the directional valves with their solenoids, and the consumers the tube routes lead to": "Lo schema idraulico (ISO 1219) di ogni centralina dell'assieme: serbatoio, motore e pompa, valvola limitatrice, filtri, le valvole direzionali con i solenoidi e gli utilizzatori a cui portano le tubazioni",
  "The hydraulic schematic is drawn of an assembly.": "Lo schema idraulico si disegna da un assieme.",
  "The assembly has no hydraulic power unit. Insert one from the Toolbox (Piping, Hydraulic power unit) and lay tube routes (system 24° cone) from its A and B ports to the consumers.": "L'assieme non ha una centralina idraulica. Inseritene una dalla Toolbox (Tubazioni, Centralina idraulica) e posate tubazioni (sistema cono 24°) dalle sue bocche A e B agli utilizzatori.",
- "%1 - hydraulics": "%1 - idraulica"
+ "%1 - hydraulics": "%1 - idraulica",
+ "Wires, one a line: from, to, cross-section (mm²), colour - as \"-Q1:2 -X1:4 1.5 BK\". Odd terminals are at a device's top, even ones at its bottom; a terminal block's 1 is its upper clamp, 2 its lower.": "Fili, uno per riga: da, a, sezione (mm²), colore - come \"-Q1:2 -X1:4 1.5 BK\". I morsetti dispari sono in alto sull'apparecchio, i pari in basso; in un morsetto componibile 1 è quello superiore, 2 quello inferiore.",
+ "Panel Drawing...": "Disegno del quadro...",
+ "Panel Drawing": "Disegno del quadro",
+ "%1 - panel": "%1 - quadro"
 }

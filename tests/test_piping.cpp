@@ -2690,6 +2690,24 @@ TEST_CASE("an electrical panel is laid out: ducts, rails, devices in order, term
     CHECK(json.find("\"format\": \"plan32-panel\"") != std::string::npos);
     CHECK(json.find("\"tag\": \"-X1:20\"") != std::string::npos);
     CHECK(json.find("inoCORE module (4 TE)") != std::string::npos);
+    // Wired: through the ducts, numbered, cut to length, the ducts' fill counted; drawn with its lists.
+    panel.wires = {{"-F1:1", "-F2:1", "2.5", "BK"}, {"-F1:2", "-X1:5", "1.5", "BK"}, {"-K1:A1", "-X1:6:2", "0.75", "RD"}, {"-Q1:2", "-Z9:1"}};
+    const PanelPlan wired = planPanel(panel);
+    REQUIRE(wired.wires.size() == 3);
+    CHECK(wired.plan.problems.size() == 1);  // no -Z9
+    CHECK(wired.wires[0].number == 1);
+    CHECK(wired.wires[0].ducts.size() == 1);  // both at the top of rail 1: the duct over it
+    CHECK(wired.wires[1].ducts.size() == 3);  // down a side duct to the terminals' rail
+    CHECK(wired.wires[1].length > 200.0);
+    CHECK(wireOutside("1.5") == Catch::Approx(3.0));
+    double fill = 0.0;
+    for (const auto& d : wired.ducts) fill += d.fill;
+    CHECK(fill > 0.0);
+    CHECK(panelFromText(panelText(panel))->wires.size() == 4);
+    CHECK(panelPlan32(panel, wired).find("\"wires\": [") != std::string::npos);
+    const Document drawn = panelDrawing(panel, wired, "RM1");
+    REQUIRE(drawn.drawing().sheets.size() == 3);  // the front, the wire list, the terminal strips
+    CHECK(drawn.drawing().sheets[0].scaleDenominator == Catch::Approx(5.0));
     // Too many devices for it.
     panel.devices.push_back({"-F100", {{"device", "mcb_4p"}}, 60});
     CHECK_FALSE(planPanel(panel).plan.problems.empty());
