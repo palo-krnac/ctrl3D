@@ -134,8 +134,7 @@ std::vector<MtoLine> materialTakeOff(const core::Document& assembly, const Assem
 // Clashes between the routes, ducts, trays, racks, platforms, panels and equipment of an assembly:
 // components of different groups (a group: what a route, rack or panel laid, "<name>: ...", else
 // the component alone) that run into each other ('gap' < 0, from the meshes, as Interference finds
-// them), or stand closer than 'clearance' (mm, between their outer boxes along the axes: exact for
-// lines along the axes, safe for the rest). Touching ones (a flange on its nozzle, a pipe on its
+// them), or stand closer than 'clearance' (mm, between their meshes' surfaces). Touching ones (a flange on its nozzle, a pipe on its
 // rack, a tray on its support) are left out. Only the groups 'only' (all when empty); the closest first.
 struct Clash {
     core::ComponentId a = 0, b = 0;

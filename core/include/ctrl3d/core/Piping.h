@@ -784,7 +784,10 @@ struct PidEdits {
     std::vector<PidNote> notes;
     std::vector<PidMove> moves;
     std::vector<PidEquipmentStyle> styles;
-    bool empty() const { return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty() && styles.empty(); }
+    std::map<std::string, std::string> titleBlock;  // its sheets' title block: company, drawnBy, checkedBy, approvedBy, date, revision...
+    bool empty() const {
+        return instruments.empty() && valves.empty() && links.empty() && notes.empty() && moves.empty() && styles.empty() && titleBlock.empty();
+    }
 };
 // A piece of equipment's style: the one set, else its kind's (a mixer with a jacket and an agitator).
 // The layout of a plant: a plan and an elevation (seen from the front) of its equipment, racks

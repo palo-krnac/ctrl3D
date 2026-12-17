@@ -3207,7 +3207,11 @@ std::optional<Document> makeSocketFitting(PipingKind kind, const PipingChoice& c
     properties["Size"] = m.small.empty() ? m.size : m.size + " x " + m.small;
     if (m.kind == PipingKind::ConeFitting) {
         if (const ConeRow* row = coneRow(m.standard, m.size)) properties["Thread"] = row->thread;
-        properties["Nominal pressure"] = m.standard == "iso8434-1-s" ? "up to 630 bar (S series)" : "up to 250 bar (L series)";
+        // The series' range (Parker EO, catalogue 4100-7): L 160 - 500 bar, S 315 - 800 bar, 20S - 38S 420 bar; the size's
+        // own from the maker.
+        const double d = std::atof(m.size.c_str());
+        properties["Nominal pressure"] = m.standard == "iso8434-1-s" ? (d >= 20.0 ? "420 bar (S series)" : "315 - 800 bar by size (S series)")
+                                                                     : "160 - 500 bar by size (L series)";
     }
     properties["Standard"] = m.kind == PipingKind::ConeFitting ? "ISO 8434-1" : m.type == "ballvalve" ? "EN 13547" : m.kind == PipingKind::ThreadedFitting ? "EN 10242" : m.kind == PipingKind::PressFitting ? "EN 1254-7"
                              : m.standard == "pvc-sc" ? "EN ISO 1452-3" : "EN 12201-3";
