@@ -440,6 +440,7 @@ std::string pidEditsText(const PidEdits& edits) {
         out << "note|" << n.sheet << "|" << num(n.x) << "|" << num(n.y) << "|" << text << "\n";
     }
     for (const PidMove& m : edits.moves) out << "move|" << m.route << "|" << num(m.dx) << "|" << num(m.dy) << "\n";
+    for (const auto& [key, value] : edits.titleBlock) out << "field|" << key << "|" << value << "\n";
     for (const PidEquipmentStyle& e : edits.styles) {
         out << "style|" << e.name << "|" << e.top << "|" << e.bottom << "|" << e.insulated << "|" << e.sprayball << "|" << e.manhole << "|" << e.jacket
             << "|" << e.agitators << "|" << e.light << "|" << e.loadCells << "\n";
@@ -475,6 +476,8 @@ PidEdits pidEditsFromText(const std::string& text) {
             edits.notes.push_back({std::atoi(f[1].c_str()), std::atof(f[2].c_str()), std::atof(f[3].c_str()), t});
         } else if (f[0] == "move" && f.size() >= 4) {
             edits.moves.push_back({f[1], std::atof(f[2].c_str()), std::atof(f[3].c_str())});
+        } else if (f[0] == "field" && f.size() >= 3) {
+            edits.titleBlock[f[1]] = f[2];
         } else if (f[0] == "style" && f.size() >= 11) {
             PidEquipmentStyle e;
             e.name = f[1];
@@ -907,6 +910,9 @@ Document routesPid(const std::vector<PipeRoute>& allRoutes, const std::string& t
     table.at = {25.0, lineSheet.size()[1] - 20.0 - table.rowHeight * static_cast<double>(table.cells.size())};
     lineSheet.tables = {table};
     drawing.sheets.push_back(std::move(lineSheet));
+    for (Sheet& sheet : drawing.sheets) {
+        for (const auto& [key, value] : edits.titleBlock) sheet.titleBlock.fields[key] = value;
+    }
 
     Document document(DocumentType::Drawing, title);
     document.setDrawing(std::move(drawing));
@@ -2075,7 +2081,10 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
     std::vector<Point2> symbols;
     // A spot on a run's line (a branch's own part past where it leaves the header; a header's on its
     // first branch's start), moved along the line, not off it, till 'room' clear of what is placed.
+    int manifold = -1;                          // the unit whose inlets' row the last spot is in
+    std::map<int, std::vector<Point2>> manifolds;  // a unit's inlet valves, one above the other
     const auto placeOnRun = [&](int route, int run, double fraction, Point2& at, Point2& along, double room) {
+        manifold = -1;
         const PlantEdge* own = nullptr;
         const PlantEdge* branch = nullptr;
         for (const PlantEdge& e : edges) {
@@ -2097,7 +2106,10 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
                 ++count;
                 if (e.b.along < own->b.along - 1e-9) ++rank;
             }
-            if (count > 1) wanted = std::max(lo + 2.0, own->length - 14.0 - 9.0 * rank);
+            if (count > 1) {
+                wanted = std::max(lo + 2.0, own->length - 14.0 - 9.0 * rank);
+                manifold = own->b.unit;
+            }
         }
         std::tie(at, along) = pointOn(on->path, wanted);
         if (room <= 0.0) return true;
@@ -2184,6 +2196,17 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
             if (std::fabs(d.x) > 0.5 && u.leftX() > at.x && u.leftX() - at.x < 16.0 && std::fabs(u.c.y - at.y) < u.h / 2.0) tagLeft = true;
         }
         centres[v.tag] = v.onoff ? onoffValveSymbol(picture, at, d, v.tag, v.fail, tagLeft) : controlValveSymbol(picture, at, d, v.tag, v.fail, tagLeft);
+        if (manifold >= 0) manifolds[manifold].push_back(at);
+    }
+    // A unit's inlet valves in a row: one valve block, framed.
+    for (const auto& [unit, points] : manifolds) {
+        if (points.size() < 2) continue;
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        for (const Point2& q : points) x0 = std::min(x0, q.x), x1 = std::max(x1, q.x), y0 = std::min(y0, q.y), y1 = std::max(y1, q.y);
+        x0 -= 4.0, x1 += 4.0, y0 -= 4.0, y1 += 4.0;
+        picture.line({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, "PIPE", 0.25, 2, true);
+        picture.text({x0 - 1.0, y1}, "VB-" + units[static_cast<std::size_t>(unit)].tag, 1.8, 0.0, 2, 2, "TEXT");
+        taken.push_back({x0, y0, x1, y1});
     }
     for (const PidInstrument& in : edits.instruments) {
         if (!in.equipment.empty()) continue;
@@ -2338,6 +2361,9 @@ Document plantPid(const std::vector<PipeRoute>& allRoutes, const std::string& ti
     // The line list, as the lines' diagram has it.
     const Document lines = routesPid(routes, title, equipment, PidEdits{});
     if (!lines.drawing().sheets.empty()) drawing.sheets.push_back(lines.drawing().sheets.back());
+    for (Sheet& sheet : drawing.sheets) {
+        for (const auto& [key, value] : edits.titleBlock) sheet.titleBlock.fields[key] = value;
+    }
     Document document(DocumentType::Drawing, title);
     document.setDrawing(std::move(drawing));
     return document;

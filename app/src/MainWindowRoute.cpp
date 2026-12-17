@@ -1449,6 +1449,20 @@ void MainWindow::pipePid() {
              }
              addStyle(piping::pidStyleOf({}, name, kind));
          });
+    // The title block on every sheet.
+    auto* titlePage = new QWidget(tabs);
+    auto* titleForm = new QFormLayout(titlePage);
+    std::map<std::string, QLineEdit*> titleFields;
+    for (const auto& [key, label] : std::vector<std::pair<std::string, QString>>{{"company", tr("Company:")},       {"drawnBy", tr("Drawn by:")},
+                                                                               {"checkedBy", tr("Checked by:")},   {"approvedBy", tr("Approved by:")},
+                                                                               {"date", tr("Date:")},              {"revision", tr("Revision:")}}) {
+        auto* edit = new QLineEdit(titlePage);
+        const auto found = edits.titleBlock.find(key);
+        if (found != edits.titleBlock.end()) edit->setText(QString::fromStdString(found->second));
+        titleForm->addRow(label, edit);
+        titleFields[key] = edit;
+    }
+    tabs->addTab(titlePage, tr("Title Block"));
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     QPushButton* make = buttons->addButton(tr("Make P&&ID"), QDialogButtonBox::AcceptRole);
     make->setDefault(true);
@@ -1500,6 +1514,9 @@ void MainWindow::pipePid() {
         e.light = cell(styles, r, 8) == QStringLiteral("1");
         e.loadCells = cell(styles, r, 9) == QStringLiteral("1");
         made.styles.push_back(e);
+    }
+    for (const auto& [key, edit] : titleFields) {
+        if (!edit->text().trimmed().isEmpty()) made.titleBlock[key] = edit->text().trimmed().toStdString();
     }
     if (piping::pidEditsText(made) != piping::pidEditsText(edits)) {
         auto properties = m_document.properties();
