@@ -766,3 +766,74 @@ TEST_CASE("more controllers: Denso, Epson, Comau, Nachi, Mitsubishi, Doosan and 
     CHECK(std::string(controllerFormat("Denso")) == "pacscript");
     CHECK(std::string(controllerFormat("Doosan")) == "drl");
 }
+
+TEST_CASE("delta robots: the platform from the motors and back, rods their length, the fourth axis turning the flange") {
+    RobotModel d;
+    d.name = "Delta";
+    DeltaGeometry g;
+    g.baseRadius = 200;
+    g.platformRadius = 60;
+    g.upperArm = 350;
+    g.lowerArm = 850;
+    g.rodGap = 70;
+    g.height = 1400;
+    g.flangeDrop = 20;
+    d.delta = g;
+    d.links = {"base", "u1", "u2", "u3", "r1a", "r1b", "r2a", "r2b", "r3a", "r3b", "platform", "flange"};
+    for (int i = 0; i < 3; ++i) {
+        RobotJoint j;
+        j.name = "J" + std::to_string(i + 1);
+        j.child = 1 + i;
+        j.axis = {0, 1, 0};
+        j.low = -45;
+        j.high = 110;
+        d.joints.push_back(j);
+    }
+    RobotJoint four;
+    four.name = "J4";
+    four.parent = 10;
+    four.child = 11;
+    four.low = -360;
+    four.high = 360;
+    d.joints.push_back(four);
+    d.flangeLink = 11;
+    // All three alike: straight down the middle.
+    const auto mid = deltaPlatform(g, {40, 40, 40});
+    REQUIRE(mid);
+    CHECK((*mid)[0] == Approx(0).margin(1e-6));
+    CHECK((*mid)[1] == Approx(0).margin(1e-6));
+    for (const std::array<double, 3> m : {std::array<double, 3>{20, 60, 45}, std::array<double, 3>{70, 10, 30}, std::array<double, 3>{-10, 5, 80}}) {
+        const auto p = deltaPlatform(g, m);
+        REQUIRE(p);
+        const auto back = deltaMotors(g, *p);
+        REQUIRE(back);
+        for (int k = 0; k < 3; ++k) CHECK((*back)[static_cast<std::size_t>(k)] == Approx(m[static_cast<std::size_t>(k)]).margin(1e-6));
+        // Every rod as long as it is, its two rods parallel.
+        const auto poses = linkPoses(d, {m[0], m[1], m[2], 25});
+        for (int i = 0; i < 3; ++i) {
+            const auto& a = poses[static_cast<std::size_t>(4 + 2 * i)];
+            const auto& b = poses[static_cast<std::size_t>(5 + 2 * i)];
+            const double ang = std::acos(std::clamp(a.m[2] * b.m[2] + a.m[6] * b.m[6] + a.m[10] * b.m[10], -1.0, 1.0));
+            CHECK(ang < 1e-6);
+            const auto end = a.apply({0, 0, g.lowerArm});
+            // Its lower end on the platform's cross bar: as far from the platform's middle across as half the gap.
+            const double angle = i * 2.0 * 3.14159265358979323846 / 3.0;
+            const std::array<double, 3> foot{(*p)[0] + std::cos(angle) * g.platformRadius, (*p)[1] + std::sin(angle) * g.platformRadius, (*p)[2]};
+            const double gapNow = std::sqrt((end[0] - foot[0]) * (end[0] - foot[0]) + (end[1] - foot[1]) * (end[1] - foot[1]) + (end[2] - foot[2]) * (end[2] - foot[2]));
+            CHECK(gapNow == Approx(g.rodGap / 2).margin(1e-6));
+        }
+    }
+    CHECK_FALSE(deltaMotors(g, {0, 0, 1400 - 2000}));  // too far down
+    // The tool to a pose: its point and its turn about the vertical; tilting is not asked.
+    const Transform tool = Transform::translation(0, 0, 50);
+    const Transform target = Transform::translation(150, -120, 300) * Transform::rotation(1, 0, 0, 3.14159265358979323846) * Transform::rotation(0, 0, 1, 0.5);
+    const auto ik = inverse(d, target, {30, 30, 30, 0}, tool);
+    REQUIRE(ik.reached);
+    const Transform got = flangePose(d, ik.axes) * tool;
+    CHECK(got.m[3] == Approx(150).margin(1e-6));
+    CHECK(got.m[11] == Approx(300).margin(1e-6));
+    CHECK(got.m[0] == Approx(target.m[0]).margin(1e-6));  // its X turned as asked
+    CHECK(got.m[4] == Approx(target.m[4]).margin(1e-6));
+    CHECK(manipulability(d, ik.axes, tool) > 0.0);
+    CHECK_FALSE(inverse(d, Transform::translation(0, 0, -800), {30, 30, 30, 0}).reached);
+}

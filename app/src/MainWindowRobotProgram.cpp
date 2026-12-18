@@ -539,6 +539,7 @@ void MainWindow::robotProgram() {
             state->model = ctrl3d::io::loadRobot(state->placed.folder, &error);
         }
         state->program = program;
+        if (state->model) format->setCurrentIndex(std::max(0, format->findData(QString::fromStdString(rb::controllerFormat(state->model->maker)))));
         const auto abc = rb::toRpy(program.tool);
         const double t[6] = {program.tool.m[3], program.tool.m[7], program.tool.m[11], abc[2], abc[1], abc[0]};
         for (int k = 0; k < 6; ++k) tool[static_cast<std::size_t>(k)]->setValue(t[k]);
@@ -562,6 +563,7 @@ void MainWindow::robotProgram() {
         state->placed = placedNow();
         std::string error;
         state->model = ctrl3d::io::loadRobot(state->placed.folder, &error);
+        if (state->model) format->setCurrentIndex(std::max(0, format->findData(QString::fromStdString(rb::controllerFormat(state->model->maker)))));
         keep();
     });
     for (auto* box : tool) {
@@ -618,7 +620,8 @@ void MainWindow::robotProgram() {
                 if (j.name == state->program.externals[k].joint) ctrl3d::core::driveJoint(joints, j.id, a[main.size() + k]);
             }
         }
-        execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Go to point"));
+        const std::vector<double> arm(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(std::min(a.size(), main.size())));
+        execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Go to point", ctrl3d::io::robotFreeLinks(state->placed, *state->model, arm)));
     });
     connect(removePoint, &QPushButton::clicked, dialog, [=] {
         const int row = points->currentRow();
@@ -1197,12 +1200,16 @@ void MainWindow::robotProgram() {
         QApplication::setOverrideCursor(Qt::WaitCursor);
         const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
         double gap = clearance->value();
-        auto cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, gap);
+        const auto freeLinks = [=](const std::vector<double>& q) {
+            const std::vector<double> arm(q.begin(), q.begin() + static_cast<std::ptrdiff_t>(std::min(q.size(), state->model->axes().size())));
+            return ctrl3d::io::robotFreeLinks(state->placed, *state->model, arm);
+        };
+        auto cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, gap, freeLinks);
         bool gapDropped = false;
         if (gap > 0 && (!cellPtr->clear(start) || !cellPtr->clear(goal->axes))) {
             gap = 0.0;  // an end nearer than the gap (a point on a table): only crossing counts
             gapDropped = true;
-            cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, 0.0);
+            cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, 0.0, freeLinks);
         }
         auto& cell = *cellPtr;
         const auto plan = rb::planFreePath(*state->model, start, goal->axes, [&](const std::vector<double>& q) { return cell.clear(q); });

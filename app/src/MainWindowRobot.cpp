@@ -31,6 +31,7 @@
 #include <memory>
 
 #include "ctrl3d/core/History.h"
+#include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/Robot.h"
 #include "ctrl3d/io/RobotFiles.h"
 
@@ -188,10 +189,17 @@ void MainWindow::robotJog(const QString& wanted) {
             const std::size_t index = static_cast<std::size_t>(main[k]);
             if (index < state->placed.joints.size()) ctrl3d::core::driveJoint(joints, state->placed.joints[index], state->axes[k]);
         }
+        const auto free = ctrl3d::io::robotFreeLinks(state->placed, *state->robot, state->axes);
         if (commit) {
-            execute(std::make_unique<ctrl3d::core::SetJointsCommand>(joints, "Move robot"));
-        } else {
+            execute(std::make_unique<ctrl3d::core::SetJointsCommand>(joints, "Move robot", free));
+        } else if (free.empty()) {
             previewJoints(joints);
+        } else {
+            // A delta: its rods and platform placed by its geometry, not by joints.
+            ctrl3d::core::study::Frame f;
+            for (const auto& j : joints) f.values.push_back({j.id, j.value});
+            for (const auto& [id, placement] : free) f.carried.push_back({id, 0, placement});
+            previewFrame(f);
         }
         state->quiet = true;
         for (std::size_t k = 0; k < state->sliders.size() && k < state->axes.size(); ++k) {

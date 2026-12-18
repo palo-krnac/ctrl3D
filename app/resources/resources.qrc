@@ -299,6 +299,12 @@
     <file alias="robot_kawasaki_rs025n.png">toolbox/robot_kawasaki_rs025n.png</file>
     <file alias="robot_kawasaki_rs030n.png">toolbox/robot_kawasaki_rs030n.png</file>
     <file alias="robot_kawasaki_rs080n.png">toolbox/robot_kawasaki_rs080n.png</file>
+    <file alias="robot_abb_irb360_1_800.png">toolbox/robot_abb_irb360_1_800.png</file>
+    <file alias="robot_abb_irb360_8_1130.png">toolbox/robot_abb_irb360_8_1130.png</file>
+    <file alias="robot_fanuc_m1ia_0_5a.png">toolbox/robot_fanuc_m1ia_0_5a.png</file>
+    <file alias="robot_fanuc_m3ia_6s.png">toolbox/robot_fanuc_m3ia_6s.png</file>
+    <file alias="robot_kuka_kr3_d1200.png">toolbox/robot_kuka_kr3_d1200.png</file>
+    <file alias="robot_yaskawa_mpp3h.png">toolbox/robot_yaskawa_mpp3h.png</file>
     <file alias="piping_sensor_magnetic.png">toolbox/piping_sensor_magnetic.png</file>
     <file alias="piping_sensor_optical.png">toolbox/piping_sensor_optical.png</file>
     <file alias="piping_sensor_limit.png">toolbox/piping_sensor_limit.png</file>

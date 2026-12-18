@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <map>
 #include <tuple>
 #include <fstream>
 #include <iterator>
@@ -4816,6 +4817,48 @@ TEST_CASE("conveyor carries parts to a sensor the robot waits for; SHOW feeds a 
     CHECK(study["collisions"].empty());
     call(server, "conveyor", {{"name", "Belt"}, {"remove", true}});
     CHECK(call(server, "conveyor", json::object())["conveyors"].empty());
+    std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("a delta robot from the library: placed, moved, its rods following, programs and their exports") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_delta";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    const json robots = call(server, "robots", json::object());
+    bool listed = false;
+    for (const auto& r : robots["robots"]) listed = listed || r["id"] == "abb_irb360_8_1130";
+    CHECK(listed);
+    call(server, "place_robot", {{"id", "abb_irb360_8_1130"}, {"folder", (folder / "robots").string()}});
+    const json moved = call(server, "robot_move", {{"name", "R1"}, {"axes", {20, 60, 45, 30}}});
+    CHECK(moved["reached"].get<bool>());
+    // Every rod stays its length between its upper arm's elbow and the platform.
+    const json doc = call(server, "get_document");
+    std::map<std::string, std::array<double, 12>> at;
+    for (const auto& c : doc["components"]) at[c["name"].get<std::string>()] = c["placement"].get<std::array<double, 12>>();
+    const auto find = [&](const std::string& end) {
+        for (const auto& [n, m] : at) {
+            if (n.size() >= end.size() && n.compare(n.size() - end.size(), end.size(), end) == 0) return m;
+        }
+        FAIL("no " << end);
+        return std::array<double, 12>{};
+    };
+    const auto platform = find("platform");
+    const auto rod = find("rod_1a");
+    // The rod's frame: its Z down the rod (the world's Y is up: the robot's Z), 850 mm to its foot by the platform.
+    const double foot[3] = {rod[3] + rod[2] * 850, rod[7] + rod[6] * 850, rod[11] + rod[10] * 850};
+    const double gap = std::hypot(std::hypot(foot[0] - (platform[3] + 60), foot[1] - platform[7]), foot[2] - platform[11]);
+    CHECK(gap == Catch::Approx(35.0).margin(0.05));  // half the rod gap across the platform's cross bar
+    const json target = call(server, "robot_target", {{"name", "Main"}, {"point", "P"}, {"position", {150, 450, -100}}, {"normal", {0, 1, 0}}, {"spin", 45}});
+    INFO(target.dump());
+    CHECK(target["axes"]["P"].size() == 4);
+    const json program = call(server, "robot_program", {{"name", "Main"}, {"points", {{{"name", "H"}, {"axes", {30, 30, 30, 0}}}}},
+                                                         {"steps", {{{"type", "PTP"}, {"point", "H"}}, {{"type", "LIN"}, {"point", "P"}, {"speed", 1000}},
+                                                                    {{"type", "PTP"}, {"point", "H"}}}}});
+    CHECK(program["ok"].get<bool>());
+    CHECK(call(server, "motion_study", {{"program", "Main"}, {"collisions", true}})["collisions"].empty());
+    const json files = call(server, "robot_program_export", {{"name", "Main"}, {"folder", (folder / "out").string()}});
+    CHECK(files["format"] == "rapid");  // by its maker
     std::filesystem::remove_all(folder);
 }
 

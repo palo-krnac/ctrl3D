@@ -101,7 +101,7 @@ Postprocesory (okrem KRL, RAPID, TP):
 - [x] Denso (PacScript), Epson (SPEL+), Comau (PDL2), Nachi (FD), Mitsubishi (MELFA BASIC), Doosan (DRL), G-kód polohy nástroja (oblúky ako 5 mm úseky)
 - [x] ROS: import URDF/xacro, export balíka ROS 2 (URDF, meshe, launch), živé prepojenie cez rosbridge
 - [x] Universal Robots (9, s ich podmienkami pre grafiku a copyrightom), Yaskawa (12), Stäubli (12), Kawasaki (7, kinematika; tvary kreslí ctrl3D, CAD dáta Kawasaki sa nesmú šíriť)
-- [ ] Delta roboty (paralelná kinematika: ABB IRB 360 FlexPicker, FANUC M-1iA / M-3iA, KUKA KR DELTA, Yaskawa MPP3): analytická priama a inverzná kinematika, ramená a tyče kreslené podľa polohy platformy, pick-and-place z dopravníka
+- [x] Delta roboty (paralelná kinematika: ABB IRB 360 FlexPicker, FANUC M-1iA / M-3iA, KUKA KR DELTA, Yaskawa MPP3): analytická priama a inverzná kinematika, ramená a tyče kreslené podľa polohy platformy, pick-and-place z dopravníka
 
 ## 9. Popri tom
 - [ ] Ozubenia (R10)

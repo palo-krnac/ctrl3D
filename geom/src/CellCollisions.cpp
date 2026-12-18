@@ -5,11 +5,13 @@
 
 namespace ctrl3d::geom {
 
-CellCollisions::CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven, double clearance)
+CellCollisions::CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven, double clearance,
+                               FreeLinks freeLinks)
     : m_built(built),
       m_components(assembly.components()),
       m_joints(assembly.joints()),
       m_driven(std::move(driven)),
+      m_freeLinks(std::move(freeLinks)),
       m_checker(std::make_unique<CollisionChecker>()) {
     // What the driven joints move: every component that goes elsewhere when they all turn a little.
     std::vector<double> now;
@@ -44,7 +46,11 @@ CellCollisions::CellCollisions(const core::Document& assembly, const AssemblyRes
         return true;
     };
     for (const auto& pair : m_checker->check(m_built.mesh, m_built.parts, m_components, m_components, m_movers, {})) {
-        if (together(pair.a, pair.b)) m_ignored.push_back(pair);
+        // Two moving parts touching as the cell stands are made to (a tool on its flange, a delta's rod
+        // in its ball joints); a moving part in something that stands is not.
+        const bool bothMove = std::find(m_movers.begin(), m_movers.end(), pair.a) != m_movers.end() &&
+                              std::find(m_movers.begin(), m_movers.end(), pair.b) != m_movers.end();
+        if (together(pair.a, pair.b) || bothMove) m_ignored.push_back(pair);
         else m_restHits.push_back(pair);
     }
     for (const auto& j : m_joints) m_ignored.push_back({std::min(j.base, j.moving), std::max(j.base, j.moving)});
@@ -52,7 +58,9 @@ CellCollisions::CellCollisions(const core::Document& assembly, const AssemblyRes
         m_gapChecker = std::make_unique<CollisionChecker>();
         m_gapChecker->setClearance(clearance);
         for (const auto& pair : m_gapChecker->check(m_built.mesh, m_built.parts, m_components, m_components, m_movers, {})) {
-            if (together(pair.a, pair.b)) m_gapIgnored.push_back(pair);
+            const bool bothMove = std::find(m_movers.begin(), m_movers.end(), pair.a) != m_movers.end() &&
+                                  std::find(m_movers.begin(), m_movers.end(), pair.b) != m_movers.end();
+            if (together(pair.a, pair.b) || bothMove) m_gapIgnored.push_back(pair);
         }
         m_gapIgnored.insert(m_gapIgnored.end(), m_ignored.begin(), m_ignored.end());
         for (std::size_t i = 0; i < m_movers.size(); ++i) {
@@ -67,6 +75,14 @@ std::vector<core::Component> CellCollisions::placed(const std::vector<double>& v
     std::vector<core::Joint> joints = m_joints;
     for (std::size_t k = 0; k < m_driven.size() && k < values.size(); ++k) core::driveJoint(joints, m_driven[k], values[k]);
     std::vector<core::Component> components = m_components;
+    if (m_freeLinks) {
+        // Free links first: joints on them (a delta's flange) follow.
+        for (const auto& [id, placement] : m_freeLinks(values)) {
+            for (auto& c : components) {
+                if (c.id == id) c.placement = placement;
+            }
+        }
+    }
     core::applyJoints(components, joints);
     return components;
 }

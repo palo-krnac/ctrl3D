@@ -225,6 +225,9 @@ class SetJointsCommand final : public Command {
 public:
     explicit SetJointsCommand(std::vector<Joint> joints, std::string name = "Change joints")
         : m_joints(std::move(joints)), m_name(std::move(name)) {}
+    // With components no joint places set too (a delta robot's rods and platform).
+    SetJointsCommand(std::vector<Joint> joints, std::string name, std::vector<std::pair<ComponentId, Transform>> placements)
+        : m_joints(std::move(joints)), m_name(std::move(name)), m_placements(std::move(placements)) {}
 
     std::string name() const override { return m_name; }
     bool redo(Document& document) override;
@@ -235,6 +238,7 @@ private:
     std::vector<Joint> m_oldJoints;
     std::vector<Component> m_oldComponents;
     std::string m_name;
+    std::vector<std::pair<ComponentId, Transform>> m_placements;
 };
 
 // Changes the material and colour of the part.
