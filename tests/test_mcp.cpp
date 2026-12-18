@@ -4969,6 +4969,48 @@ TEST_CASE("a feeder of copies, an outfeed the robot puts parts on, PLACE and HOM
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("gravity in a robot program: a part let go in the air falls onto the table under it") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_gravity";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const auto box = [&](const std::string& name, const double lo[3], const double hi[3]) {
+        std::ofstream stl(folder / name);
+        stl << "solid b\n";
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? hi[0] : lo[0]) << " " << (k & 2 ? hi[1] : lo[1]) << " " << (k & 4 ? hi[2] : lo[2]) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    };
+    const double tl[3] = {350, 0, 200}, th[3] = {750, 180, 600}, pl[3] = {-40, 0, -40}, ph[3] = {40, 80, 40};
+    box("table.stl", tl, th);
+    box("part.stl", pl, ph);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "add_component", {{"path", (folder / "table.stl").string()}});
+    const json a = call(server, "add_component", {{"path", (folder / "part.stl").string()}, {"position", {550, 180, -300}}});
+    const auto id = a.contains("id") ? a["id"].get<std::uint64_t>() : a["components"].back()["id"].get<std::uint64_t>();
+    call(server, "set_component", {{"id", id}, {"name", "Part"}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}});
+    call(server, "robot_target", {{"name", "Main"}, {"point", "PICK"}, {"position", {550, 260, -300}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_target", {{"name", "Main"}, {"point", "HIGH"}, {"position", {550, 460, 400}}, {"normal", {0, 1, 0}}});  // 200 mm over the table
+    const json run = call(server, "robot_program", {{"name", "Main"},
+                                                     {"steps", {{{"type", "PTP"}, {"point", "PICK"}}, {{"type", "GRIP"}, {"part", "Part"}},
+                                                                {{"type", "PTP"}, {"point", "HIGH"}}, {{"type", "RELEASE"}}, {{"type", "WAIT"}, {"seconds", 0.5}}}}});
+    CHECK(run["ok"].get<bool>());
+    call(server, "camera", {{"name", "Side"}, {"position", {550, 300, 2000}}, {"target", {550, 300, 400}}, {"up", {0, 1, 0}}, {"fov", 40}});
+    const json shot = call(server, "camera_image", {{"name", "Side"}, {"program", "Main"}, {"t", run["duration"].get<double>()}});
+    double top = -1;
+    for (const auto& seen : shot["seen"]) {
+        if (seen["name"] == "Part") top = seen["high"][1].get<double>();
+    }
+    CHECK(top == Catch::Approx(260).margin(1));  // on the table (180) and 80 high, not 200 over it
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

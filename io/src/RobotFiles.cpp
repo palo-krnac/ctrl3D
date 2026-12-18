@@ -453,7 +453,7 @@ std::vector<double> programAxes(const core::Document& assembly, const core::robo
 }
 
 std::optional<core::study::Timeline> programTimeline(const core::Document& assembly, const core::robot::Program& program, double fps,
-                                                     core::robot::ProgramRun* runOut, std::string* error) {
+                                                     core::robot::ProgramRun* runOut, std::string* error, const FallDistance& fall) {
     std::optional<PlacedRobot> placed;
     for (const auto& r : robotsOf(assembly)) {
         if (r.name == program.robot) placed = r;
@@ -624,6 +624,11 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
                     if (h.held && (e.part.empty() || findPart(e.part) == nullptr || findPart(e.part)->id == h.part)) {
                         h.offset = placementOf(h.part);
                         h.held = false;
+                        if (fall) {
+                            // Let go in the air: it falls onto what is under it.
+                            const double d = fall(h.part, now);
+                            if (d > 0.01) h.offset = core::Transform::translation(0, -d, 0) * h.offset;
+                        }
                     }
                 }
             }
