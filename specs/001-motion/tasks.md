@@ -59,7 +59,7 @@ Inštrukcie programu:
 - [x] Bezpečný odstup pri plánovaní dráhy bez kolízií
 - [x] Správa, pauza, volanie podprogramu, čakanie na vstup, inline podprogramy (simulácia rozvinie volania; export zapíše aj volané programy)
 - [x] Udalosti simulácie: skryť / zobraziť objekt (SHOW / HIDE; prvé SHOW = diel začína skrytý, privezenie dielu), čakanie na diel (WAITIN na snímač dopravníka), dopravník
-- [ ] Ďalšie udalosti: absolútna a relatívna poloha objektu, robot domov, kópia dielu (nekonečný prísun)
+- [x] Ďalšie udalosti: absolútna a relatívna poloha objektu (PLACE), robot domov (HOME), kópie dielu a podávač (prísun po s)
 - [ ] Prevod kruhových pohybov na lineárne, delenie veľkých programov
 
 Ciele:
@@ -83,7 +83,8 @@ Simulácia a kontrola:
 - [ ] Mapa kolízií (ktoré dvojice kontrolovať), správa o čase cyklu po krokoch
 - [x] Dopravníky (smer, rýchlosť, doraz, rad dielov s rozostupom, výstup spúšťa, koncový snímač)
 - [x] Simulované kamery (2D / 3D): obraz cez objektív, hĺbka (16-bit PNG), mračno bodov (PLY), nájdené diely a ich poloha, kamera na prírube, video cez kameru
-- [ ] Jednoduchá gravitácia, diel položený na dopravník ide ďalej
+- [x] Diel položený na dopravník ide ďalej (aj na pás, ktorý začína prázdny)
+- [ ] Jednoduchá gravitácia (pustený diel padne na to, čo je pod ním)
 - [x] Export videa; [ ] 3D HTML simulácia na zdieľanie
 
 Externé osi a mechanizmy:

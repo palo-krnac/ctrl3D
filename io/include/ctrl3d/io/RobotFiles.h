@@ -64,6 +64,9 @@ std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const s
 // its conveyor from where it stands); 'problems' names parts not there.
 std::vector<core::robot::Conveyor> conveyorsOf(const core::Document& assembly);
 std::vector<core::robot::ConveyorSetup> conveyorSetups(const core::Document& assembly, std::vector<std::string>* problems = nullptr);
+// Where a part a robot lets go comes down on a conveyor (its tool's point over the line the
+// conveyor's parts go along): for runProgram.
+core::robot::DropOnto dropOntoBelts(const core::Document& assembly, const PlacedRobot& robot, const core::robot::RobotModel& model, const core::Transform& tool);
 // The cameras kept in the assembly; a camera as it stands when the components have moved from
 // 'original' to 'now' (one on a mount moves with it).
 std::vector<core::robot::CellCamera> camerasOf(const core::Document& assembly);

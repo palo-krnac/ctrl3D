@@ -5,6 +5,13 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Podávač na dopravníku: kópie dielu (MCP `conveyor` `copies`) prichádzajú na pás jedna po druhej každých `feed` s, keď je miesto voľné.
+- Diel, ktorý robot pustí nad pásom, ide ďalej s pásom. Platí aj pre odvozný pás, ktorý začína prázdny (`start`).
+- Nové kroky programu:
+  - **PLACE**: diel položený v simulácii na danú polohu alebo posunutý o toľko, napríklad zmetok do koša.
+  - **HOME**: PTP do bodu HOME; ak program bod HOME nemá, všetky osi idú na 0.
+  - V exporte je HOME pohyb PTP do bodu HOME, PLACE je len komentár.
+- Ciele robota (`robot_target`, `robot_curve`) sa nájdu aj vtedy, keď robot stojí v nule a program ešte nemá žiadny bod. Výpočet skúša aj ohnuté rameno natočené k cieľu.
 - Simulované kamery v bunke robota (tlačidlo Kamery... v okne Program robota; MCP `camera`, `camera_image`, `motion_video` s `view`):
   - Kamera má polohu, cieľ, objektív a rozlíšenie. Môže stáť, alebo byť pripevnená na komponent (napríklad na prírubu robota) a hýbať sa s ním.
   - Odfotí bunku tak, ako stojí, alebo v čase behu programu. Diely majú svoju farbu a vzdialenejšie sú tmavšie.
