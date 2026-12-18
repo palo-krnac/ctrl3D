@@ -30,9 +30,12 @@ Sources (the commits they were made from):
 - Kawasaki: https://github.com/Kawasaki-Robotics/khi_robot, BSD 3-Clause (LICENSE-Kawasaki-BSD-3-Clause.txt), the
   kinematics only: its meshes come from Kawasaki's CAD data under Kawasaki's own disclaimer and are not
   redistributed here; the Kawasaki robots' shapes are plain ones drawn by ctrl3D.
+- Delta robots (ABB IRB 360 FlexPicker, FANUC M-1iA and M-3iA, KUKA KR DELTA, Yaskawa MPP3H): drawn by ctrl3D
+  (tools/delta_robots.py) from the makers' published working range and sizes - no maker data is used; their
+  geometry is close to the data sheets, not exact. Same licence as ctrl3D.
 
 The meshes were changed (simplified, scaled to mm, moved into each link's frame, recoloured to the
 makers' usual colours; ABB's arms got a plain red plate where the maker puts its label - no logo is
 drawn). The models are the
 ROS-Industrial project's, not the makers': check them against the maker's data sheet before relying
-on them. KUKA, ABB, FANUC, Universal Robots, Yaskawa, Motoman, Staubli and Kawasaki are trademarks of their owners.
+on them. KUKA, ABB, FANUC, Universal Robots, Yaskawa, Motoman, Staubli, Kawasaki, FlexPicker and KR DELTA are trademarks of their owners.

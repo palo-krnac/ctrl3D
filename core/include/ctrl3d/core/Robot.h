@@ -28,8 +28,24 @@ struct RobotJoint {
     double mimicRatio = 1.0, mimicOffset = 0.0;
 };
 
+// A delta (parallel) robot: three arms on motors round the vertical at 120 degrees (the first
+// along +X), each a parallelogram of two rods down to a platform that stays level; a fourth axis
+// can turn the flange under it. Its links: 0 the base, 1-3 the upper arms, 4-9 the rods (two an
+// arm), 10 the platform, 11 the flange (with a fourth axis). Motor angle 0: the arm level,
+// pointing out; more turns it down.
+struct DeltaGeometry {
+    double baseRadius = 150.0;      // the motors' axes from the middle, mm
+    double platformRadius = 50.0;   // the rods' lower ends from the platform's middle
+    double upperArm = 300.0, lowerArm = 700.0;
+    double rodGap = 60.0;           // between the two rods of an arm
+    double height = 1000.0;         // the motors' axes over the base frame
+    double flangeDrop = 40.0;       // the flange under the platform's middle
+    bool fourth = true;
+};
+
 struct RobotModel {
     std::string id, maker, name, licence, source, notice;
+    std::optional<DeltaGeometry> delta;  // a parallel robot: its geometry, not its joints, places its links
     double payload = 0.0, reach = 0.0;  // kg, mm
     std::vector<std::string> links, meshes;  // each link's name and mesh file
     std::vector<RobotJoint> joints;
@@ -39,6 +55,10 @@ struct RobotModel {
     std::vector<int> axes() const;
 };
 
+// A delta robot's platform middle for its motor angles (nullopt where the rods cannot reach), and
+// the motor angles that put it at a point (nullopt out of reach).
+std::optional<std::array<double, 3>> deltaPlatform(const DeltaGeometry& delta, const std::array<double, 3>& motors);
+std::optional<std::array<double, 3>> deltaMotors(const DeltaGeometry& delta, const std::array<double, 3>& platform);
 // Where each link stands in the robot's base frame for the axes' values (degrees, mm).
 std::vector<Transform> linkPoses(const RobotModel& robot, const std::vector<double>& axes);
 // The flange's pose, and the tool's (the flange times 'tool').

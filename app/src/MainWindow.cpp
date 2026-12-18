@@ -73,6 +73,7 @@
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
 #include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
 
@@ -3239,6 +3240,19 @@ std::vector<ctrl3d::geom::CollisionPair> MainWindow::collisionsAt(const std::vec
             if (const ctrl3d::core::Joint* driver = m_document.findJoint(joint.driver)) {
                 fitted.push_back({driver->moving, joint.moving});
             }
+        }
+        // A delta robot's rods and platform move without joints: in its ball joints they fit.
+        for (const auto& robot : ctrl3d::io::robotsOf(m_document)) {
+            if (robot.links.size() != 12 || robot.joints.size() != 4) continue;
+            const auto& l = robot.links;
+            for (std::size_t i = 4; i < 12; ++i) movers.push_back(l[i]);
+            for (std::size_t i = 0; i < 3; ++i) {
+                for (std::size_t s = 0; s < 2; ++s) {
+                    fitted.push_back({l[1 + i], l[4 + 2 * i + s]});
+                    fitted.push_back({l[4 + 2 * i + s], l[10]});
+                }
+            }
+            fitted.push_back({l[10], l[11]});
         }
     }
     return m_collisions.check(m_viewport->mesh(), m_assemblyParts, shown, now, movers, fitted,

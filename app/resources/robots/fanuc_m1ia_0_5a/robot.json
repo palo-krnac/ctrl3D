@@ -1,0 +1,200 @@
+{
+ "id": "fanuc_m1ia_0_5a",
+ "maker": "FANUC",
+ "name": "M-1iA/0.5A",
+ "payload": 0.5,
+ "reach": 140.0,
+ "source": "drawn by ctrl3D from the maker's published working range and sizes",
+ "licence": "ctrl3D (GPL)",
+ "notice": "A delta robot drawn by ctrl3D: its sizes are close to the maker's data sheet, not its CAD; check them before relying on them.",
+ "up": "z",
+ "links": [
+  {
+   "name": "base_link",
+   "mesh": "link_0.stl",
+   "triangles": 760
+  },
+  {
+   "name": "upper_arm_1",
+   "mesh": "link_1.stl",
+   "triangles": 172
+  },
+  {
+   "name": "upper_arm_2",
+   "mesh": "link_2.stl",
+   "triangles": 172
+  },
+  {
+   "name": "upper_arm_3",
+   "mesh": "link_3.stl",
+   "triangles": 172
+  },
+  {
+   "name": "rod_1a",
+   "mesh": "link_4.stl",
+   "triangles": 168
+  },
+  {
+   "name": "rod_1b",
+   "mesh": "link_5.stl",
+   "triangles": 168
+  },
+  {
+   "name": "rod_2a",
+   "mesh": "link_6.stl",
+   "triangles": 168
+  },
+  {
+   "name": "rod_2b",
+   "mesh": "link_7.stl",
+   "triangles": 168
+  },
+  {
+   "name": "rod_3a",
+   "mesh": "link_8.stl",
+   "triangles": 168
+  },
+  {
+   "name": "rod_3b",
+   "mesh": "link_9.stl",
+   "triangles": 168
+  },
+  {
+   "name": "platform",
+   "mesh": "link_10.stl",
+   "triangles": 288
+  },
+  {
+   "name": "flange",
+   "mesh": "link_11.stl",
+   "triangles": 192
+  }
+ ],
+ "joints": [
+  {
+   "name": "J1",
+   "urdf": "joint_1",
+   "type": "revolute",
+   "parent": 0,
+   "child": 1,
+   "xyz": [
+    60.0,
+    0.0,
+    615.3868
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -45.0,
+   "high": 110.0,
+   "speed": 600.0
+  },
+  {
+   "name": "J2",
+   "urdf": "joint_2",
+   "type": "revolute",
+   "parent": 0,
+   "child": 2,
+   "xyz": [
+    -30.0,
+    51.9615,
+    615.3868
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    120.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -45.0,
+   "high": 110.0,
+   "speed": 600.0
+  },
+  {
+   "name": "J3",
+   "urdf": "joint_3",
+   "type": "revolute",
+   "parent": 0,
+   "child": 3,
+   "xyz": [
+    -30.0,
+    -51.9615,
+    615.3868
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    240.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -45.0,
+   "high": 110.0,
+   "speed": 600.0
+  },
+  {
+   "name": "J4",
+   "urdf": "joint_4",
+   "type": "revolute",
+   "parent": 10,
+   "child": 11,
+   "xyz": [
+    0.0,
+    0.0,
+    -15.0
+   ],
+   "rpy": [
+    180.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "low": -360.0,
+   "high": 360.0,
+   "speed": 3000.0
+  }
+ ],
+ "flange": {
+  "link": 11,
+  "xyz": [
+   0,
+   0,
+   0
+  ],
+  "rpy": [
+   0,
+   0,
+   0
+  ]
+ },
+ "delta": {
+  "baseRadius": 60,
+  "platformRadius": 25,
+  "upperArm": 100,
+  "lowerArm": 230,
+  "rodGap": 24,
+  "height": 615.387,
+  "flangeDrop": 15.0,
+  "fourth": true,
+  "diameter": 280,
+  "stroke": 100
+ }
+}

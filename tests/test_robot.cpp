@@ -29,22 +29,28 @@ RobotModel kr6() {
 
 }  // namespace
 
-TEST_CASE("the robot library: every robot reads, six axes each") {
+TEST_CASE("the robot library: every robot reads, six axes each (a delta four, its links twelve)") {
     const auto all = io::robotLibrary(library());
     CHECK(all.size() >= 70);
     for (const char* maker : {"Universal Robots", "Yaskawa", "Staubli", "Kawasaki"}) {
         INFO(maker);
         CHECK(std::count_if(all.begin(), all.end(), [&](const io::RobotEntry& e) { return e.maker == maker; }) >= 7);
     }
-    int kuka = 0, abb = 0, fanuc = 0;
+    int kuka = 0, abb = 0, fanuc = 0, deltas = 0;
     for (const auto& e : all) {
         kuka += e.maker == "KUKA", abb += e.maker == "ABB", fanuc += e.maker == "FANUC";
         std::string error;
         const auto r = io::loadRobot(library() + "/" + e.id, &error);
         INFO(e.id << " " << error);
         REQUIRE(r);
-        CHECK(r->axes().size() == 6);
-        CHECK(r->links.size() == r->joints.size() + 1);
+        if (r->delta) {
+            CHECK(r->axes().size() == 4);
+            CHECK(r->links.size() == 12);
+            ++deltas;
+        } else {
+            CHECK(r->axes().size() == 6);
+            CHECK(r->links.size() == r->joints.size() + 1);
+        }
         CHECK(r->flangeLink >= 0);
         CHECK_FALSE(r->licence.empty());
         for (const auto& mesh : r->meshes) CHECK(std::filesystem::exists(library() + "/" + e.id + "/" + mesh));
@@ -52,6 +58,7 @@ TEST_CASE("the robot library: every robot reads, six axes each") {
     CHECK(kuka >= 8);
     CHECK(abb >= 10);
     CHECK(fanuc >= 10);
+    CHECK(deltas == 6);
 }
 
 TEST_CASE("a KUKA KR 6 R900's flange where its data sheet has it") {

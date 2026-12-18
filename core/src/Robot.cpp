@@ -93,7 +93,134 @@ std::vector<double> jointValues(const RobotModel& robot, const std::vector<doubl
     return values;
 }
 
+namespace {
+
+std::array<double, 3> unitArm(int i) {
+    const double a = i * 2.0 * 3.14159265358979323846 / 3.0;
+    return {std::cos(a), std::sin(a), 0.0};
+}
+
+}  // namespace
+
+std::optional<std::array<double, 3>> deltaPlatform(const DeltaGeometry& d, const std::array<double, 3>& motors) {
+    // Each arm: the sphere of the rods' reach about its elbow, moved in by the platform's radius.
+    std::array<std::array<double, 3>, 3> c;
+    for (int i = 0; i < 3; ++i) {
+        const auto u = unitArm(i);
+        const double t = motors[static_cast<std::size_t>(i)] * kDeg;
+        const double radial = d.baseRadius + d.upperArm * std::cos(t) - d.platformRadius;
+        c[static_cast<std::size_t>(i)] = {u[0] * radial, u[1] * radial, d.height - d.upperArm * std::sin(t)};
+    }
+    // Three spheres of the same radius: the point below where they meet.
+    const auto sub = [](const std::array<double, 3>& a, const std::array<double, 3>& b) { return std::array<double, 3>{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+    const auto dot = [](const std::array<double, 3>& a, const std::array<double, 3>& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto cross = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+        return std::array<double, 3>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    const auto e12 = sub(c[1], c[0]), e13 = sub(c[2], c[0]);
+    const double d12 = std::sqrt(dot(e12, e12));
+    if (d12 < 1e-9) return std::nullopt;
+    const std::array<double, 3> ex{e12[0] / d12, e12[1] / d12, e12[2] / d12};
+    const double i = dot(ex, e13);
+    std::array<double, 3> ey{e13[0] - i * ex[0], e13[1] - i * ex[1], e13[2] - i * ex[2]};
+    const double ly = std::sqrt(dot(ey, ey));
+    if (ly < 1e-9) return std::nullopt;
+    for (double& v : ey) v /= ly;
+    const auto ez = cross(ex, ey);
+    const double j = dot(ey, e13);
+    // With the same radius r for all: x = d/2, y = (i^2 + j^2 - 2 i x) / (2 j), z^2 = r^2 - x^2 - y^2.
+    const double r = d.lowerArm;
+    const double x = d12 / 2.0;
+    const double y = (i * i + j * j - 2.0 * i * x) / (2.0 * j);
+    const double zz = r * r - x * x - y * y;
+    if (zz < 0) return std::nullopt;
+    const double z = std::sqrt(zz);
+    std::array<double, 3> a{}, b{};
+    for (int k = 0; k < 3; ++k) {
+        a[static_cast<std::size_t>(k)] = c[0][static_cast<std::size_t>(k)] + x * ex[static_cast<std::size_t>(k)] + y * ey[static_cast<std::size_t>(k)] + z * ez[static_cast<std::size_t>(k)];
+        b[static_cast<std::size_t>(k)] = c[0][static_cast<std::size_t>(k)] + x * ex[static_cast<std::size_t>(k)] + y * ey[static_cast<std::size_t>(k)] - z * ez[static_cast<std::size_t>(k)];
+    }
+    return a[2] < b[2] ? a : b;
+}
+
+std::optional<std::array<double, 3>> deltaMotors(const DeltaGeometry& d, const std::array<double, 3>& p) {
+    std::array<double, 3> out{};
+    for (int i = 0; i < 3; ++i) {
+        const auto u = unitArm(i);
+        const std::array<double, 3> t{-u[1], u[0], 0.0};
+        // The rods' lower end from the motor's axis: out along the arm (a), across it (b), up (c).
+        const std::array<double, 3> q{p[0] + d.platformRadius * u[0] - d.baseRadius * u[0], p[1] + d.platformRadius * u[1] - d.baseRadius * u[1], p[2] - d.height};
+        const double a = q[0] * u[0] + q[1] * u[1], b = q[0] * t[0] + q[1] * t[1], c = q[2];
+        // (a - L cos th)^2 + b^2 + (c + L sin th)^2 = l^2  ->  a cos th - c sin th = K
+        const double L = d.upperArm, l = d.lowerArm;
+        const double K = (a * a + b * b + c * c + L * L - l * l) / (2.0 * L);
+        const double R = std::sqrt(a * a + c * c);
+        if (R < 1e-9 || std::abs(K) > R) return std::nullopt;
+        const double delta = std::atan2(c, a);
+        // Two elbows: the one out from the middle (the arm's own side).
+        const double t1 = -delta + std::acos(K / R), t2 = -delta - std::acos(K / R);
+        const double th = std::cos(t1) >= std::cos(t2) ? t1 : t2;
+        double deg = th / kDeg;
+        while (deg > 180.0) deg -= 360.0;
+        while (deg < -180.0) deg += 360.0;
+        out[static_cast<std::size_t>(i)] = deg;
+    }
+    return out;
+}
+
+namespace {
+
+std::vector<Transform> deltaPoses(const RobotModel& robot, const std::vector<double>& axes) {
+    const DeltaGeometry& d = *robot.delta;
+    std::vector<Transform> poses(robot.links.size());
+    const std::array<double, 3> m{axes.size() > 0 ? axes[0] : 0.0, axes.size() > 1 ? axes[1] : 0.0, axes.size() > 2 ? axes[2] : 0.0};
+    const auto p = deltaPlatform(d, m).value_or(std::array<double, 3>{0, 0, d.height - d.lowerArm});
+    for (int i = 0; i < 3; ++i) {
+        const auto u = unitArm(i);
+        const std::array<double, 3> t{-u[1], u[0], 0.0};
+        const double th = m[static_cast<std::size_t>(i)] * kDeg;
+        // The upper arm turns about its motor's axis (across the arm).
+        if (static_cast<std::size_t>(1 + i) < poses.size()) {
+            poses[static_cast<std::size_t>(1 + i)] = Transform::translation(u[0] * d.baseRadius, u[1] * d.baseRadius, d.height) *
+                                                     Transform::rotation(0, 0, 1, i * 2.0 * 3.14159265358979323846 / 3.0) * Transform::rotation(0, 1, 0, th);
+        }
+        const std::array<double, 3> elbow{u[0] * (d.baseRadius + d.upperArm * std::cos(th)), u[1] * (d.baseRadius + d.upperArm * std::cos(th)),
+                                          d.height - d.upperArm * std::sin(th)};
+        const std::array<double, 3> foot{p[0] + u[0] * d.platformRadius, p[1] + u[1] * d.platformRadius, p[2]};
+        std::array<double, 3> z{foot[0] - elbow[0], foot[1] - elbow[1], foot[2] - elbow[2]};
+        const double zl = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+        for (double& v : z) v /= zl > 0 ? zl : 1.0;
+        // The rod's frame: Z down the rod, X across (as near the motor's axis as the rod lets it).
+        std::array<double, 3> x{t[0] - (t[0] * z[0] + t[1] * z[1]) * z[0], t[1] - (t[0] * z[0] + t[1] * z[1]) * z[1], -(t[0] * z[0] + t[1] * z[1]) * z[2]};
+        const double xl = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+        for (double& v : x) v /= xl > 0 ? xl : 1.0;
+        const std::array<double, 3> y{z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+        for (int side = 0; side < 2; ++side) {
+            const double off = (side == 0 ? -0.5 : 0.5) * d.rodGap;
+            Transform r;
+            for (int k = 0; k < 3; ++k) {
+                r.m[k * 4 + 0] = x[static_cast<std::size_t>(k)];
+                r.m[k * 4 + 1] = y[static_cast<std::size_t>(k)];
+                r.m[k * 4 + 2] = z[static_cast<std::size_t>(k)];
+                r.m[k * 4 + 3] = elbow[static_cast<std::size_t>(k)] + off * t[static_cast<std::size_t>(k)];
+            }
+            const std::size_t link = static_cast<std::size_t>(4 + 2 * i + side);
+            if (link < poses.size()) poses[link] = r;
+        }
+    }
+    if (poses.size() > 10) poses[10] = Transform::translation(p[0], p[1], p[2]);
+    if (poses.size() > 11) {
+        const double turn = d.fourth && axes.size() > 3 ? axes[3] : 0.0;
+        poses[11] = Transform::translation(p[0], p[1], p[2] - d.flangeDrop) * Transform::rotation(1, 0, 0, 3.14159265358979323846) *
+                    Transform::rotation(0, 0, 1, turn * kDeg);
+    }
+    return poses;
+}
+
+}  // namespace
+
 std::vector<Transform> linkPoses(const RobotModel& robot, const std::vector<double>& axes) {
+    if (robot.delta) return deltaPoses(robot, axes);
     std::vector<Transform> poses(robot.links.size());
     std::vector<bool> done(robot.links.size(), false);
     if (!poses.empty()) done[0] = true;
@@ -194,6 +321,51 @@ double manipulability(const RobotModel& robot, const std::vector<double>& axes, 
 }
 
 IkResult inverse(const RobotModel& robot, const Transform& target, const std::vector<double>& seedIn, const Transform& tool, bool positionOnly) {
+    if (robot.delta) {
+        // A delta: the flange's point gives the motors; the fourth axis the turn about the vertical.
+        const DeltaGeometry& d = *robot.delta;
+        IkResult out;
+        const Transform flange = target * tool.inverse();
+        const std::array<double, 3> p{flange.m[3], flange.m[7], flange.m[11] + d.flangeDrop};
+        const auto motors = deltaMotors(d, p);
+        const auto main = robot.axes();
+        out.axes = seedIn;
+        out.axes.resize(main.size(), 0.0);
+        if (!motors) {
+            out.positionError = 1e9;
+            return out;
+        }
+        for (int k = 0; k < 3; ++k) out.axes[static_cast<std::size_t>(k)] = (*motors)[static_cast<std::size_t>(k)];
+        if (d.fourth && out.axes.size() > 3) {
+            // The flange's X from the turn: the flange is the platform turned over, then turned about its Z.
+            const Transform base = Transform::rotation(1, 0, 0, 3.14159265358979323846);
+            Transform turnOnly = flange;
+            turnOnly.m[3] = turnOnly.m[7] = turnOnly.m[11] = 0.0;
+            const Transform local = base.inverse() * turnOnly;
+            double turn = std::atan2(local.m[4], local.m[0]) / kDeg;
+            // The nearest to the seed, a whole turn either way.
+            const double seed = seedIn.size() > 3 ? seedIn[3] : 0.0;
+            while (turn - seed > 180.0) turn -= 360.0;
+            while (turn - seed < -180.0) turn += 360.0;
+            const RobotJoint& j = robot.joints[static_cast<std::size_t>(main[3])];
+            if (turn > j.high) turn -= 360.0;
+            if (turn < j.low) turn += 360.0;
+            out.axes[3] = turn;
+        }
+        for (std::size_t k = 0; k < out.axes.size() && k < main.size(); ++k) {
+            const RobotJoint& j = robot.joints[static_cast<std::size_t>(main[k])];
+            if (out.axes[k] < j.low - 1e-6 || out.axes[k] > j.high + 1e-6) out.atLimit = true;
+        }
+        const Transform now = flangePose(robot, out.axes) * tool;
+        out.positionError = std::sqrt((now.m[3] - target.m[3]) * (now.m[3] - target.m[3]) + (now.m[7] - target.m[7]) * (now.m[7] - target.m[7]) +
+                                      (now.m[11] - target.m[11]) * (now.m[11] - target.m[11]));
+        const auto r = rotationError(target, now);
+        out.angleError = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) / kDeg;
+        // It cannot tilt: only its point (and, with a fourth axis, its turn about the vertical) is asked of it.
+        out.reached = !out.atLimit && out.positionError < 0.01;
+        (void)positionOnly;
+        return out;
+    }
     const auto main = robot.axes();
     const int n = static_cast<int>(main.size());
     std::vector<double> seed = seedIn;
