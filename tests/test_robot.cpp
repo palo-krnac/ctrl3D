@@ -151,7 +151,8 @@ TEST_CASE("a robot placed in an assembly: its meshes, joints and base, kept by n
     CHECK(mesh.triangleCount() > 500);
     CHECK_FALSE(mesh.faceColor.empty());
     CHECK(mesh.faceColor[0] != 0u);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a mesh simplified keeps its shape and colours") {

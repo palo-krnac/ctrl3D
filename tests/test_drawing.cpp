@@ -623,7 +623,8 @@ TEST_CASE("A DWG goes through a converter, and without one the export says what 
     REQUIRE(ctrl3d::geom::writeDwg(picture, out, error, oda.string()));
     CHECK(std::filesystem::file_size(out) > 0);
 #endif
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("A weld bead keeps its width, side and whether it is seen cut") {

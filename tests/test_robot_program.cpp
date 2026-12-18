@@ -239,7 +239,8 @@ TEST_CASE("a robot program in an assembly: the robot moves, the part it grips go
     properties[std::string(kProgramProperty) + "Main"] = programText(p);
     cell.setProperties(properties);
     REQUIRE(io::programsOf(cell).size() == 1);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("external axes: a rail the robot rides on, a turntable the work turns on, LIN relative to the work") {

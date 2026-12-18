@@ -2747,7 +2747,8 @@ TEST_CASE("the views' projections are worked out side by side and kept on disk w
     // Without a cache, alike.
     ctrl3d::geom::DrawingBuilder plain(*kernel, loader);
     CHECK(plain.draw(opened.drawing(), 0).items.size() == changed);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("an assembly's other position is drawn over its view in double chain lines") {
@@ -2818,7 +2819,8 @@ TEST_CASE("an assembly's other position is drawn over its view in double chain l
     CHECK(again["sheets"][0]["views"][0]["alternates"] == json::array({"Closed"}));
     call(server, "alternate_position", {{"view", view}, {"pose", ""}, {"remove", "Closed"}});
     CHECK(alternateLines() == 0);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("dimensions lost when the model changes are found and put back") {
@@ -2865,7 +2867,8 @@ TEST_CASE("dimensions lost when the model changes are found and put back") {
     CHECK(call(server, "check_drawing", {})["lost"].empty());
     // Saved with what each point lies on; nothing left to put back.
     CHECK(rpc(server, "tools/call", {{"name", "reattach_annotations"}, {"arguments", json::object()}})["result"]["isError"] == true);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a DXF laid on a sheet stands in for the title block, is moved and reloaded") {
@@ -2918,7 +2921,8 @@ TEST_CASE("a DXF laid on a sheet stands in for the title block, is moved and rel
     const json missing = rpc(server, "tools/call", {{"name", "add_underlay"}, {"arguments", {{"path", folder + "/none.dxf"}}}});
     CHECK(missing["result"]["isError"] == true);
     CHECK(rpc(server, "tools/call", {{"name", "add_underlay"}, {"arguments", json::object()}}).contains("error"));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("layers colour, widen, hide and keep from print what is on them") {
@@ -3941,7 +3945,8 @@ TEST_CASE("a pipe route is laid in an assembly, kept, listed and taken out") {
     CHECK(iso["welds"] == 4);
     CHECK(std::filesystem::exists(drawing));
     CHECK(call(server, "get_document", {})["type"] == "Drawing");
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a pipe rack under routes carries their shoes, and they come off it with it") {
@@ -4053,7 +4058,8 @@ TEST_CASE("a route starts and ends on the equipment's nozzles: its face, its axi
     const json wrong = json::array({{{"start_nozzle", "P-101/N1"}, {"size", "DN80"}, {"points", {{-1000, 300, 0}}}}});
     const json refused = rpc(server, "tools/call", {{"name", "pipe_route"}, {"arguments", {{"name", "L-2"}, {"runs", wrong}, {"folder", folder.string()}}}});
     CHECK(refused.dump().find("is DN100, the run DN80") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a run between two nozzles finds its own way over a wall") {
@@ -4095,7 +4101,8 @@ TEST_CASE("a run between two nozzles finds its own way over a wall") {
     CHECK(kept["start"] == "nozzle");
     CHECK(kept["end"] == "nozzle");
     CHECK(kept["points"].size() == points.size());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("the P&ID's additions are kept in the assembly and undone") {
@@ -4139,7 +4146,8 @@ TEST_CASE("the P&ID's additions are kept in the assembly and undone") {
     CHECK(badHead.dump().find("dished, cone or flat") != std::string::npos);
     const json badLayout = rpc(server, "tools/call", {{"name", "route_pid"}, {"arguments", {{"path", (folder / "x.ctrl3ddrw").string()}, {"layout", "tree"}}}});
     CHECK(badLayout.dump().find("lines or plant") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("route_check gives the support loads and the basic stress check") {
@@ -4165,7 +4173,8 @@ TEST_CASE("route_check gives the support loads and the basic stress check") {
     }
     CHECK(sustained);
     CHECK(expansion);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("nozzle_loads checks the pump's nozzles against API 610") {
@@ -4193,7 +4202,8 @@ TEST_CASE("nozzle_loads checks the pump's nozzles against API 610") {
     CHECK_FALSE(loads["nozzles"][1].contains("api610"));  // a vessel's: for its maker
     const double ratio = pump["api610"]["ratio"].get<double>();
     CHECK(call(server, "nozzle_loads", {{"factor", 2.0}})["nozzles"][0]["api610"]["ratio"].get<double>() == Catch::Approx(ratio / 2.0).margin(0.002));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("route_test gives the route's hydrostatic test") {
@@ -4212,7 +4222,8 @@ TEST_CASE("route_test gives the route's hydrostatic test") {
     for (const auto& line : test["lines"]) blinds = blinds || line.get<std::string>().find("blind off") != std::string::npos;
     CHECK(blinds);
     CHECK(rpc(server, "tools/call", {{"name", "route_test"}, {"arguments", {{"name", "X"}}}}).dump().find("No route 'X'") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("route_weld_log and route_mto write the fabrication lists") {
@@ -4241,7 +4252,8 @@ TEST_CASE("route_weld_log and route_mto write the fabrication lists") {
     }
     CHECK(pipe);
     CHECK(std::filesystem::file_size(folder / "mto.xlsx") > 1000);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("auto_route_many finds and lays lines from nozzle to nozzle") {
@@ -4272,7 +4284,8 @@ TEST_CASE("auto_route_many finds and lays lines from nozzle to nozzle") {
     const json kept = call(server, "pipe_routes", {})["routes"][0]["runs"][0];
     CHECK(kept["start"] == "nozzle");
     CHECK(kept["end"] == "nozzle");
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("pipe_route lays a cable tray with its fill and load") {
@@ -4326,7 +4339,8 @@ TEST_CASE("route_fem analyses a laid route") {
     CHECK(fem["expansion_ratio"].get<double>() > 0.0);
     CHECK(fem["nodes"].size() > 10);
     CHECK(call(server, "route_fem", {{"name", "L1"}, {"nodes", false}}).contains("nodes") == false);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("pipe_route lays an HVAC duct with its air check") {
@@ -4366,7 +4380,8 @@ TEST_CASE("cable_schedule keeps the cables in the assembly and lays them over it
     CHECK(std::filesystem::exists(folder / "cables.xlsx"));
     // Kept: asked again without cables, the same one.
     CHECK(call(server, "cable_schedule", {})["cables"].size() == 1);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a stair whose going leaves the treads' last bars close is still one piece") {
@@ -4416,7 +4431,8 @@ TEST_CASE("panel_layout lays out an electrical panel, keeps it and writes it for
     CHECK(before == 0);
     const json bad = rpc(server, "tools/call", {{"name", "panel_layout"}, {"arguments", {{"devices", json::array({{{"device", "toaster"}}})}, {"plan_only", true}}}});
     CHECK(bad.dump().find("no panel device 'toaster'") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("clashes finds routes running into each other and those closer than the clearance") {
@@ -4446,7 +4462,8 @@ TEST_CASE("clashes finds routes running into each other and those closer than th
     // Closer than 30 mm: only the clash.
     CHECK(call(server, "clashes", {{"clearance", 30}})["tooClose"].get<int>() == 0);
     CHECK(call(server, "clashes", {{"groups", {"C"}}})["clashes"].get<int>() == 0);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("layout_drawing draws the assembly's plan and elevation") {
@@ -4462,7 +4479,8 @@ TEST_CASE("layout_drawing draws the assembly's plan and elevation") {
     CHECK(made["sheets"].size() == 2);
     CHECK(made["routes"] == 1);
     CHECK(std::filesystem::exists(folder / "layout.ctrl3ddrw"));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("hydraulic_schematic draws a power unit's circuit, its consumers where its tube routes end") {
@@ -4515,7 +4533,8 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
                                                      {"screw", 12}, {"lead", 4}, {"span", 400}, {"axial_load", 300}});
     CHECK(check["guide"]["rollMoment"].get<double>() == Catch::Approx(20.0));
     CHECK(check["screw"]["rpm"].get<double>() > 0.0);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a linear axis gets its joints; motion_study drives them; motion_video films it") {
@@ -4549,7 +4568,8 @@ TEST_CASE("a linear axis gets its joints; motion_study drives them; motion_video
     CHECK(std::filesystem::exists(folder / "frames" / "frame_00001.png"));
     CHECK(callExpectingToolError(server, "motion_study", {{"name", "Other"}, {"drive", "None"}})["content"][0]["text"].get<std::string>().find("No drive train") !=
           std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robots lists the library; place_robot puts one in; robot_move moves it by axes or to a pose") {
@@ -4573,7 +4593,8 @@ TEST_CASE("robots lists the library; place_robot puts one in; robot_move moves i
     CHECK(moved["pose"][2].get<double>() == Catch::Approx(400.0).margin(0.02));
     CHECK_FALSE(call(server, "robot_move", {{"name", "R1"}, {"pose", {3000, 0, 0, 0, 0, 0}}})["reached"].get<bool>());
     CHECK(callExpectingToolError(server, "robot_move", {{"name", "R9"}})["content"][0]["text"].get<std::string>().find("No robot") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("import_urdf places a ROS robot; export_ros writes the assembly as a ROS 2 package") {
@@ -4608,7 +4629,8 @@ TEST_CASE("import_urdf places a ROS robot; export_ros writes the assembly as a R
     CHECK(std::filesystem::exists(folder / "pkg" / "urdf" / "my_cell.urdf"));
     CHECK(callExpectingToolError(server, "import_urdf", {{"path", (folder / "none.urdf").string()}})["content"][0]["text"].get<std::string>().find("none.urdf") !=
           std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_program teaches, runs and exports a program; motion_study plays it") {
@@ -4642,7 +4664,8 @@ TEST_CASE("robot_program teaches, runs and exports a program; motion_study plays
     CHECK(call(server, "robot_reach", {{"name", "R1"}})["reach"].get<double>() > 900.0);
     CHECK(callExpectingToolError(server, "robot_program", {{"steps", {{{"type", "LIN"}, {"point", "NOPE"}}}}})["content"][0]["text"].get<std::string>().find("NOPE") !=
           std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_target and robot_curve put points and paths on the model into a robot program") {
@@ -4677,7 +4700,8 @@ TEST_CASE("robot_target and robot_curve put points and paths on the model into a
     CHECK(path["length"].get<double>() == Catch::Approx(180.0).margin(0.5));
     CHECK(path["prefix"] == "C1_");
     CHECK(path["points"].get<int>() == 12);  // 10 + approach + retract
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_plan takes a move round a wall; robot_calibrate finds the TCP and a work frame") {
@@ -4739,7 +4763,8 @@ TEST_CASE("robot_plan takes a move round a wall; robot_calibrate finds the TCP a
     CHECK(frame["origin"][1].get<double>() == Catch::Approx(-300.0).margin(0.05));
     CHECK(frame["x"][0].get<double>() == Catch::Approx(1.0).margin(1e-4));
     CHECK(frame["z"][2].get<double>() == Catch::Approx(1.0).margin(1e-4));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_program calls another program, waits for inputs and pauses; the export writes both programs") {
@@ -4773,7 +4798,8 @@ TEST_CASE("robot_program calls another program, waits for inputs and pauses; the
     CHECK(text.find("WAIT FOR $IN[2]") != std::string::npos);
     const json video = call(server, "motion_study", {{"program", "Main"}});
     CHECK(video["duration"].get<double>() == Catch::Approx(main["duration"].get<double>()).margin(0.05));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("conveyor carries parts to a sensor the robot waits for; SHOW feeds a part in; frames hide it until then") {
@@ -4818,7 +4844,8 @@ TEST_CASE("conveyor carries parts to a sensor the robot waits for; SHOW feeds a 
     CHECK(study["collisions"].empty());
     call(server, "conveyor", {{"name", "Belt"}, {"remove", true}});
     CHECK(call(server, "conveyor", json::object())["conveyors"].empty());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a delta robot from the library: placed, moved, its rods following, programs and their exports") {
@@ -4860,7 +4887,8 @@ TEST_CASE("a delta robot from the library: placed, moved, its rods following, pr
     CHECK(call(server, "motion_study", {{"program", "Main"}, {"collisions", true}})["collisions"].empty());
     const json files = call(server, "robot_program_export", {{"name", "Main"}, {"folder", (folder / "out").string()}});
     CHECK(files["format"] == "rapid");  // by its maker
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("camera and camera_image: a vision system's picture, depth, point cloud and the parts it finds") {
@@ -4902,7 +4930,8 @@ TEST_CASE("camera and camera_image: a vision system's picture, depth, point clou
     callExpectingToolError(server, "camera_image", {{"name", "Nobody"}});
     call(server, "camera", {{"name", "Top"}, {"remove", true}});
     CHECK(call(server, "camera", json::object())["cameras"].empty());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a feeder of copies, an outfeed the robot puts parts on, PLACE and HOME through MCP") {
@@ -4967,7 +4996,8 @@ TEST_CASE("a feeder of copies, an outfeed the robot puts parts on, PLACE and HOM
     REQUIRE(at.count("Part"));
     CHECK(at["Part"][0] < -300.0);  // carried along the outfeed (-X) from where it was let go at 0
     CHECK(at["Part"][2] == Catch::Approx(450).margin(15));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("gravity in a robot program: a part let go in the air falls onto the table under it") {
@@ -5009,7 +5039,8 @@ TEST_CASE("gravity in a robot program: a part let go in the air falls onto the t
         if (seen["name"] == "Part") top = seen["high"][1].get<double>();
     }
     CHECK(top == Catch::Approx(260).margin(1));  // on the table (180) and 80 high, not 200 over it
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("motion_sizing sizes a drive train over a move") {
@@ -5067,7 +5098,8 @@ TEST_CASE("a linear axis with sensors; sensors reads them from the geometry; sen
                                                    {"keep", true}});
     CHECK(mine["kept"].get<bool>());
     CHECK(mine["sensors"][0]["type"] == "limit");
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("motion solves a drive train, keeps it in the assembly, draws its schematic") {
@@ -5095,7 +5127,8 @@ TEST_CASE("motion solves a drive train, keeps it in the assembly, draws its sche
     const json drawn = call(server, "motion_schematic", {{"path", (folder / "drive.ctrl3ddrw").string()}});
     CHECK(drawn["model"] == "Drive");
     CHECK(std::filesystem::exists(folder / "drive.ctrl3ddrw"));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("a sheet's own lines, lettering and dimension settings over its standard, kept in its file") {
@@ -5162,7 +5195,8 @@ TEST_CASE("robot_target: an arm configuration asked for, every one that reaches 
     CHECK(dat.find(",S 6,T ") != std::string::npos);  // elbow up, axis 5 negative
     CHECK(mod.find(",1],[") != std::string::npos);    // cfx 1: axis 5 negative
     CHECK(ls.find("'F U T") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_target: Cartesian targets in a work frame follow it when it moves") {
@@ -5192,7 +5226,8 @@ TEST_CASE("robot_target: Cartesian targets in a work frame follow it when it mov
     run = call(server, "robot_program", {{"name", "Main"}, {"bases", {{{"name", "Fixture"}, {"frame", {3000, 0, 0, 0, 0, 0}}}}}});
     CHECK_FALSE(run["ok"].get<bool>());
     CHECK(run["warnings"].dump().find("out of reach where its work frame is now") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_curve: a whole edge in one click, smooth edges joined; a path from a CSV file in a work frame") {
@@ -5253,7 +5288,8 @@ TEST_CASE("robot_curve: a whole edge in one click, smooth edges joined; a path f
     CHECK(withNormals["path"].size() == 2);
     const json bad = rpc(server, "tools/call", {{"name", "robot_curve"}, {"arguments", {{"csv", (folder / "nothing.csv").string()}}}});
     CHECK(bad["result"]["isError"].get<bool>());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_points: drilling at points - over each, in, dwell with the spindle on, out; nearest next") {
@@ -5297,7 +5333,8 @@ TEST_CASE("robot_points: drilling at points - over each, in, dwell with the spin
     CHECK(rivets["ok"].get<bool>());
     const json none = rpc(server, "tools/call", {{"name", "robot_points"}, {"arguments", {{"holes", {{"min", 5}, {"max", 10}}}}}});
     CHECK(none["result"]["isError"].get<bool>());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_program_export: arcs as lines and a long program in parts") {
@@ -5326,7 +5363,8 @@ TEST_CASE("robot_program_export: arcs as lines and a long program in parts") {
     CHECK(all.find("C_ARC1") != std::string::npos);
     CHECK(all.find("Main_2") != std::string::npos);  // called
     CHECK(out["notes"].dump().find("cut into") != std::string::npos);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_cycle reports each step's time and share; collision_map leaves pairs out of the checks") {
@@ -5382,7 +5420,8 @@ TEST_CASE("robot_cycle reports each step's time and share; collision_map leaves 
     CHECK(hits() > 0);
     const json bad = rpc(server, "tools/call", {{"name", "collision_map"}, {"arguments", {{"add", json::array({json::array({"R1", "Nothing"})})}}}});
     CHECK(bad["result"]["isError"].get<bool>());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_gcode: a pocket's G-code in a work frame, the spindle output round the cutting") {
@@ -5414,7 +5453,8 @@ TEST_CASE("robot_gcode: a pocket's G-code in a work frame, the spindle output ro
     CHECK(p2["pose"][2].get<double>() == Catch::Approx(198).margin(0.05));
     const json bad = rpc(server, "tools/call", {{"name", "robot_gcode"}, {"arguments", {{"text", "G1 X0\n"}, {"frame", "Nope"}}}});
     CHECK(bad["result"]["isError"].get<bool>());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_curve with a weave: more points, swung across the seam") {
@@ -5440,7 +5480,8 @@ TEST_CASE("robot_curve with a weave: more points, swung across the seam") {
     CHECK(hi - lo == Catch::Approx(8).margin(0.05));  // the base's Y is across the seam (the assembly's Z)
     const json bad = rpc(server, "tools/call", {{"name", "robot_curve"}, {"arguments", {{"points", {{450, 200, 0}, {550, 200, 0}}}, {"weave", {{"pattern", "x"}}}}}});
     CHECK(bad["result"]["isError"].get<bool>());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("robot_paint: a raster of passes over a panel, the film's numbers and its picture") {
@@ -5482,7 +5523,8 @@ TEST_CASE("robot_paint: a raster of passes over a panel, the film's numbers and 
     // The gun never on: nothing.
     const json dry = call(server, "robot_paint", {{"parts", {"Panel"}}, {"output", 9}});
     CHECK(dry["maximum"].get<double>() == 0.0);
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
 
 TEST_CASE("tool_mechanism: a gripper's fingers close on GRIP and open on RELEASE in the program's timeline") {
@@ -5540,5 +5582,6 @@ TEST_CASE("tool_mechanism: a gripper's fingers close on GRIP and open on RELEASE
     CHECK(call(server, "tool_mechanism", {{"name", "Gripper"}, {"remove", true}})["mechanisms"].empty());
     const json bad = rpc(server, "tools/call", {{"name", "tool_mechanism"}, {"arguments", {{"name", "X"}, {"joints", json::array({{{"joint", "Nope"}}})}}}});
     CHECK(bad["result"]["isError"].get<bool>());
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
