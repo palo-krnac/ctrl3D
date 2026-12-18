@@ -44,6 +44,7 @@
 #include "ctrl3d/io/PipeRouteFiles.h"
 #include "ctrl3d/io/Xlsx.h"
 #include "ctrl3d/view/PathTracer.h"
+#include "ctrl3d/view/SimCamera.h"
 #include "ctrl3d/view/Video.h"
 
 namespace ctrl3d::mcp {
@@ -285,6 +286,16 @@ struct Server::Impl {
                 {"ratio", joint.ratio},
                 {"offset", joint.offset},
                 {"unit", joint.type == core::Joint::Type::Revolute ? "deg" : "mm"}};
+    }
+
+    // Each part's component colour (0xFFRRGGBB, 0 none), for a camera's picture.
+    std::vector<std::uint32_t> partColors(const geom::AssemblyResult& built) const {
+        std::vector<std::uint32_t> out;
+        for (const auto& part : built.parts) {
+            const auto* c = document.findComponent(part.component);
+            out.push_back(c && c->color != 0 ? (0xFF000000u | (c->color & 0xFFFFFFu)) : 0u);
+        }
+        return out;
     }
 
     static json componentJson(const core::Component& component) {
@@ -2431,9 +2442,10 @@ struct Server::Impl {
             properties["name"] = {{"type", "string"}};
             properties["hidden"] = {{"type", "boolean"}};
             properties["fixed"] = {{"type", "boolean"}};
+            properties["color"] = {{"type", "string"}};
             add("set_component",
                 "Changes a component of the assembly: its placement or position, name, hidden or "
-                "fixed state. Fields left out stay as they are. Undoable.",
+                "fixed state, 'color' (#RRGGBB; empty: its own look). Fields left out stay as they are. Undoable.",
                 objectSchema(properties, {"id"}),
                 [this](const json& args) {
                     core::Component component = requireComponent(args);
@@ -2447,6 +2459,16 @@ struct Server::Impl {
                     }
                     if (args.contains("fixed") && args["fixed"].is_boolean()) {
                         component.fixed = args["fixed"].get<bool>();
+                    }
+                    if (args.contains("color") && args["color"].is_string()) {
+                        const std::string c = args["color"].get<std::string>();
+                        if (c.empty()) {
+                            component.color = 0;
+                        } else {
+                            if (c.size() != 7 || c[0] != '#' || c.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+                                throw ToolError("'color' is #RRGGBB");
+                            component.color = 0xFF000000u | static_cast<std::uint32_t>(std::stoul(c.substr(1), nullptr, 16));
+                        }
                     }
                     const core::ComponentId id = component.id;
                     history.execute(document,
@@ -5026,13 +5048,13 @@ struct Server::Impl {
             "(shaded, with edges) at 'width' x 'height' (1280 x 720), the camera 'fixed' (isometric, the whole motion in view) or "
             "'orbit' (going round the model by 'orbit' degrees, 90, over the film), written to 'path': .mp4 (H.264), .webm or .gif "
             "through ffmpeg, or a folder of PNG pictures (frame_00001.png...). 'every' takes every n-th frame (1); 'overlay' (true) "
-            "writes the time and the drive's values (position, speed, motor speed, torque, power) in the picture. Returns the "
-            "frames written.",
+            "writes the time and the drive's values (position, speed, motor speed, torque, power) in the picture. 'view' films "
+            "through a camera of the cell (see camera) instead: its lens, where it stands (or rides). Returns the frames written.",
             objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
                           {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
                           {"program", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"width", {{"type", "integer"}}}, {"height", {{"type", "integer"}}},
                           {"camera", {{"type", "string"}, {"enum", {"fixed", "orbit"}}}}, {"orbit", {{"type", "number"}}},
-                          {"every", {{"type", "integer"}}}, {"overlay", {{"type", "boolean"}}}}, {"path"}),
+                          {"every", {{"type", "integer"}}}, {"overlay", {{"type", "boolean"}}}, {"view", {{"type", "string"}}}}, {"path"}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
                 const core::study::Study study = studyFrom(args);
@@ -5052,6 +5074,13 @@ struct Server::Impl {
                 const auto built = assemblyBuilder.build(document);
                 const bool orbit = args.value("camera", std::string("fixed")) == "orbit";
                 const double sweep = args.value("orbit", 90.0);
+                std::optional<core::robot::CellCamera> cellCamera;
+                if (args.contains("view")) {
+                    for (const auto& c : io::camerasOf(document)) {
+                        if (c.name == args["view"].get<std::string>()) cellCamera = c;
+                    }
+                    if (!cellCamera) throw ToolError("No camera " + args["view"].get<std::string>() + " in the assembly");
+                }
                 view::Style style;
                 style.background = 0xFFF4F5F7;
                 // The camera fitted to the whole motion: the meshes of its first, middle and last frames together.
@@ -5065,9 +5094,17 @@ struct Server::Impl {
                 for (std::size_t k = 0; k < line.frames.size(); k += every) {
                     std::vector<core::Component> now = core::study::componentsAt(document.components(), document.joints(), line.frames[k]);
                     const geom::Mesh mesh = view::posedMesh(built, document.components(), now);
-                    const double turn = orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0;
-                    const auto cam = view::fitCamera(span, width, height, view::isometricRotation(), turn, 0.1);
-                    auto picture = view::renderPicture(mesh, cam, width, height, style);
+                    std::vector<std::uint32_t> picture;
+                    if (cellCamera) {
+                        core::study::putAwayHidden(now, document.components());
+                        const auto c = io::cameraNow(*cellCamera, document.components(), now);
+                        view::CameraView v{c.position, c.target, c.up, c.fieldOfView, width, height, c.nearest, c.farthest};
+                        picture = view::renderCamera(mesh, built.parts, v, partColors(built)).color;
+                    } else {
+                        const double turn = orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0;
+                        const auto cam = view::fitCamera(span, width, height, view::isometricRotation(), turn, 0.1);
+                        picture = view::renderPicture(mesh, cam, width, height, style);
+                    }
                     if (args.value("overlay", true)) {
                         const auto& f = line.frames[k];
                         char a[96], b[96], c[96];
@@ -5092,6 +5129,121 @@ struct Server::Impl {
                 }
                 if (!sink->finish()) throw ToolError(sink->error().empty() ? "The video could not be finished" : sink->error());
                 return json{{"path", path}, {"frames", written}, {"duration", line.duration}, {"size", {width, height}}};
+            });
+        add("camera",
+            "Sets, lists or removes a camera of the open assembly - a vision system's camera for robot simulations. 'name'; "
+            "'position' and 'target' [x, y, z] (mm, the assembly's: Y up) where it stands and what it looks at; 'up' [x, y, z] "
+            "which way the picture's top is (0 0 -1); 'fov' its lens, degrees top to bottom (60); 'width' x 'height' its "
+            "picture (640 x 480); 'near' and 'far' mm it sees between (50, 5000); 'mount' a component it rides on (a robot's "
+            "flange: as it stands now); 'depth' true for a 3D camera. 'remove' true removes it; no 'name' lists them. "
+            "camera_image takes its picture; motion_video 'view' films through it.",
+            objectSchema({{"name", {{"type", "string"}}}, {"position", {{"type", "array"}}}, {"target", {{"type", "array"}}}, {"up", {{"type", "array"}}},
+                          {"fov", {{"type", "number"}}}, {"width", {{"type", "integer"}}}, {"height", {{"type", "integer"}}}, {"near", {{"type", "number"}}},
+                          {"far", {{"type", "number"}}}, {"mount", {{"type", "string"}}}, {"depth", {{"type", "boolean"}}}, {"remove", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                const auto list = [&] {
+                    json out = json::array();
+                    for (const auto& c : io::camerasOf(document)) {
+                        out.push_back({{"name", c.name}, {"position", c.position}, {"target", c.target}, {"up", c.up}, {"fov", c.fieldOfView},
+                                       {"width", c.width}, {"height", c.height}, {"near", c.nearest}, {"far", c.farthest}, {"mount", c.mount}, {"depth", c.depth}});
+                    }
+                    return out;
+                };
+                if (!args.contains("name")) return json{{"cameras", list()}};
+                const std::string name = args["name"].get<std::string>();
+                const std::string key = std::string(rb::kCameraProperty) + name;
+                auto properties = document.properties();
+                if (args.value("remove", false)) {
+                    if (!properties.erase(key)) throw ToolError("No camera " + name);
+                } else {
+                    rb::CellCamera c;
+                    if (properties.count(key)) {
+                        if (auto old = rb::cameraFromText(properties[key])) c = *old;
+                    }
+                    c.name = name;
+                    const auto triple = [&](const char* k, std::array<double, 3>& into) {
+                        if (!args.contains(k)) return;
+                        const auto v = args[k].get<std::vector<double>>();
+                        if (v.size() < 3) throw ToolError(std::string("'") + k + "' is x, y, z");
+                        into = {v[0], v[1], v[2]};
+                    };
+                    triple("position", c.position);
+                    triple("target", c.target);
+                    triple("up", c.up);
+                    c.fieldOfView = args.value("fov", c.fieldOfView);
+                    c.width = args.value("width", c.width);
+                    c.height = args.value("height", c.height);
+                    c.nearest = args.value("near", c.nearest);
+                    c.farthest = args.value("far", c.farthest);
+                    c.mount = args.value("mount", c.mount);
+                    c.depth = args.value("depth", c.depth);
+                    if (!c.mount.empty() && std::none_of(document.components().begin(), document.components().end(),
+                                                         [&](const core::Component& x) { return x.name == c.mount; }))
+                        throw ToolError("No component " + c.mount + " to mount the camera on");
+                    properties[key] = rb::cameraText(*rb::cameraFromText(rb::cameraText(c)));
+                }
+                history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Camera " + name));
+                return json{{"cameras", list()}};
+            });
+        add("camera_image",
+            "Takes a picture with a camera of the open assembly ('name'; see camera): as the assembly stands, or at 't' "
+            "seconds into robot program 'program' (or a kept motion study 'study'). Writes 'path' (.png); a 3D camera's "
+            "'depth' (16-bit PNG, mm along its axis) and 'points' (.ply point cloud, the assembly's mm, every 'step'-th "
+            "pixel). Returns what it sees - each component's pixels and where its seen surface lies (middle, low and high "
+            "corners, mm): a vision system finding parts.",
+            objectSchema({{"name", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"depth", {{"type", "string"}}}, {"points", {{"type", "string"}}},
+                          {"step", {{"type", "integer"}}}, {"program", {{"type", "string"}}}, {"study", {{"type", "string"}}}, {"t", {{"type", "number"}}}},
+                         {"name"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                std::optional<core::robot::CellCamera> camera;
+                for (const auto& c : io::camerasOf(document)) {
+                    if (c.name == args["name"].get<std::string>()) camera = c;
+                }
+                if (!camera) throw ToolError("No camera " + args["name"].get<std::string>() + " in the assembly");
+                std::vector<core::Component> now = document.components();
+                if (args.contains("program") || args.contains("study")) {
+                    json studyArgs = json::object();
+                    if (args.contains("program")) studyArgs["program"] = args["program"];
+                    if (args.contains("study")) studyArgs["name"] = args["study"];
+                    const core::study::Study study = studyFrom(studyArgs);
+                    const core::study::Timeline line = timelineOf(study);
+                    if (!line.problems.empty()) throw ToolError(line.problems.front());
+                    if (!line.frames.empty()) {
+                        const std::size_t k = core::study::frameAt(line, args.value("t", 0.0));
+                        now = core::study::componentsAt(document.components(), document.joints(), line.frames[k]);
+                    }
+                }
+                core::study::putAwayHidden(now, document.components());
+                const auto built = assemblyBuilder.build(document);
+                const geom::Mesh mesh = view::posedMesh(built, document.components(), now);
+                const auto c = io::cameraNow(*camera, document.components(), now);
+                const view::CameraView v{c.position, c.target, c.up, c.fieldOfView, c.width, c.height, c.nearest, c.farthest};
+                const auto image = view::renderCamera(mesh, built.parts, v, partColors(built));
+                json out{{"camera", c.name}, {"size", {image.width, image.height}}, {"position", c.position}, {"target", c.target}};
+                if (args.contains("path")) {
+                    if (!view::writePng(image.color, image.width, image.height, args["path"].get<std::string>())) throw ToolError("Cannot write " + args["path"].get<std::string>());
+                    out["path"] = args["path"];
+                }
+                if (args.contains("depth")) {
+                    if (!view::writePng16(view::depthImage16(image), image.width, image.height, args["depth"].get<std::string>()))
+                        throw ToolError("Cannot write " + args["depth"].get<std::string>());
+                    out["depth"] = args["depth"];
+                }
+                if (args.contains("points")) {
+                    std::ofstream ply(args["points"].get<std::string>(), std::ios::binary);
+                    ply << view::pointCloudPly(image, std::max(1, args.value("step", 2)));
+                    if (!ply) throw ToolError("Cannot write " + args["points"].get<std::string>());
+                    out["points"] = args["points"];
+                }
+                json seen = json::array();
+                for (const auto& s : view::seenParts(image, built.parts.size())) {
+                    const auto* comp = document.findComponent(built.parts[s.part].component);
+                    seen.push_back({{"name", comp ? comp->name : std::string()}, {"pixels", s.pixels}, {"centre", s.centre}, {"low", s.low}, {"high", s.high}});
+                }
+                out["seen"] = seen;
+                return out;
             });
         add("robots",
             "The robot library: industrial robots from the ROS-Industrial project (KUKA, ABB, FANUC: kinematics, limits, "

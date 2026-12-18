@@ -296,6 +296,22 @@ struct Conveyor {
 };
 constexpr const char* kConveyorProperty = "Conveyor ";
 std::string conveyorText(const Conveyor& conveyor);
+
+// A camera in the cell (property kCameraProperty + name): where it stands and looks (the
+// assembly's coordinates, as the assembly stands), its lens and picture; 'mount' the component it
+// rides on (a robot's flange: it moves with it), empty for one that stays. 'depth': a 3D camera.
+struct CellCamera {
+    std::string name;
+    std::array<double, 3> position{0, 1500, 0}, target{0, 0, 0}, up{0, 0, -1};
+    double fieldOfView = 60.0;
+    int width = 640, height = 480;
+    double nearest = 50.0, farthest = 5000.0;
+    std::string mount;
+    bool depth = false;
+};
+constexpr const char* kCameraProperty = "Camera ";
+std::string cameraText(const CellCamera& camera);
+std::optional<CellCamera> cameraFromText(const std::string& text);
 std::optional<Conveyor> conveyorFromText(const std::string& text);
 
 // The program for the robot's own controller: KUKA KRL (.src and .dat), ABB RAPID (.mod), FANUC

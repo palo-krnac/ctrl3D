@@ -86,5 +86,7 @@ Camera isometricCamera(const geom::Mesh& mesh, int width, int height);
 
 // Writes 0xFFRRGGBB pixels as a PNG file (UTF-8 path), not compressed.
 bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, const std::string& path);
+// A 16-bit grey PNG (a depth picture, mm).
+bool writePng16(const std::vector<std::uint16_t>& values, int width, int height, const std::string& path);
 
 }  // namespace ctrl3d::view

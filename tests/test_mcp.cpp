@@ -4862,6 +4862,48 @@ TEST_CASE("a delta robot from the library: placed, moved, its rods following, pr
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("camera and camera_image: a vision system's picture, depth, point cloud and the parts it finds") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_camera";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    {
+        std::ofstream stl(folder / "block.stl");
+        stl << "solid b\n";
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? 40 : -40) << " " << (k & 2 ? 80 : 0) << " " << (k & 4 ? 40 : -40) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    }
+    call(server, "new_assembly", {{"name", "Cell"}});
+    const json added = call(server, "add_component", {{"path", (folder / "block.stl").string()}, {"position", {200, 0, -100}}});
+    const auto id = added.contains("id") ? added["id"].get<std::uint64_t>() : added["components"].back()["id"].get<std::uint64_t>();
+    call(server, "set_component", {{"id", id}, {"name", "Block"}, {"color", "#2060C0"}});
+    callExpectingToolError(server, "set_component", {{"id", id}, {"color", "blue"}});
+    callExpectingToolError(server, "camera", {{"name", "C"}, {"mount", "Nothing"}});
+    const json cams = call(server, "camera", {{"name", "Top"}, {"position", {200, 1000, -100}}, {"target", {200, 0, -100}}, {"depth", true}, {"width", 320},
+                                              {"height", 240}});
+    CHECK(cams["cameras"].size() == 1);
+    const json shot = call(server, "camera_image", {{"name", "Top"}, {"path", (folder / "top.png").string()}, {"depth", (folder / "depth.png").string()},
+                                                     {"points", (folder / "cloud.ply").string()}});
+    INFO(shot.dump());
+    REQUIRE(shot["seen"].size() == 1);
+    CHECK(shot["seen"][0]["name"] == "Block");
+    CHECK(shot["seen"][0]["centre"][0].get<double>() == Catch::Approx(200).margin(1));
+    CHECK(shot["seen"][0]["centre"][2].get<double>() == Catch::Approx(-100).margin(1));
+    CHECK(shot["seen"][0]["high"][1].get<double>() == Catch::Approx(80).margin(0.5));
+    CHECK(std::filesystem::file_size(folder / "top.png") > 1000);
+    CHECK(std::filesystem::file_size(folder / "depth.png") > 1000);
+    CHECK(std::filesystem::file_size(folder / "cloud.ply") > 1000);
+    callExpectingToolError(server, "camera_image", {{"name", "Nobody"}});
+    call(server, "camera", {{"name", "Top"}, {"remove", true}});
+    CHECK(call(server, "camera", json::object())["cameras"].empty());
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

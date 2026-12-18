@@ -5,6 +5,13 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Simulované kamery v bunke robota (tlačidlo Kamery... v okne Program robota; MCP `camera`, `camera_image`, `motion_video` s `view`):
+  - Kamera má polohu, cieľ, objektív a rozlíšenie. Môže stáť, alebo byť pripevnená na komponent (napríklad na prírubu robota) a hýbať sa s ním.
+  - Odfotí bunku tak, ako stojí, alebo v čase behu programu. Diely majú svoju farbu a vzdialenejšie sú tmavšie.
+  - 3D kamera dáva navyše hĺbku (16-bit PNG v mm) a mračno bodov (PLY).
+  - Kamera vráti, čo vidí: každý diel s počtom pixelov a polohou viditeľnej plochy, teda ako kamerový systém, ktorý hľadá diely.
+  - Video sa dá natočiť cez kameru bunky.
+- MCP `set_component` vie nastaviť farbu komponentu (`color` #RRGGBB).
 - Delta roboty v knižnici: ABB IRB 360-1/800 a 360-8/1130 FlexPicker, FANUC M-1iA/0.5A a M-3iA/6S, KUKA KR 3 D1200 (KR DELTA), Yaskawa MPP3H:
   - Paralelná kinematika s analytickou priamou aj inverznou úlohou: tri motory, rovnobežníkové tyče, platforma zostáva vodorovná, 4. os otáča prírubu.
   - Ramená, tyče a platforma sa kreslia podľa polohy (v aplikácii, vo videu, v kontrole kolízií aj v plánovači).
