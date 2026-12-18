@@ -405,6 +405,26 @@ std::string programText(const Program& program);
 std::optional<Program> programFromText(const std::string& text);
 constexpr const char* kProgramProperty = "RobotProgram ";
 
+// A tool's own mechanism - a gripper's fingers, a pneumatic slide, a turning wrist on the tool: joints
+// of the assembly that go from 'open' to 'closed' when the robot's output 'output' comes on (GRIP
+// or OUT) and back when it goes off (RELEASE), taking 'seconds'. Kept as the property
+// kToolMechanismProperty + name.
+struct MechanismJoint {
+    std::string joint;  // its name in the assembly
+    double open = 0.0, closed = 0.0;
+};
+struct ToolMechanism {
+    std::string name;
+    int output = 1;
+    double seconds = 0.3;
+    std::vector<MechanismJoint> joints;
+};
+constexpr const char* kToolMechanismProperty = "Tool mechanism ";
+std::string mechanismText(const ToolMechanism& m);
+std::optional<ToolMechanism> mechanismFromText(const std::string& text);
+// How far closed (0 open .. 1 closed) at time t from a run's events (GRIP, RELEASE, OUT on its output).
+double mechanismClosed(const ToolMechanism& m, const std::vector<ProgramEvent>& events, double t);
+
 // A conveyor as the assembly keeps it (property kConveyorProperty + name): its parts by name, the
 // first of them 'travel' mm from the end stop; see ConveyorSetup.
 struct Conveyor {

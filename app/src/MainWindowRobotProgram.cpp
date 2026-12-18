@@ -272,6 +272,10 @@ void MainWindow::robotProgram() {
     framesButton->setToolTip(tr("More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and "
                                 "wobjdata, UTOOL)"));
     toolRow->addWidget(framesButton);
+    auto* mechanismsButton = new QPushButton(tr("Mechanisms..."), dialog);
+    mechanismsButton->setToolTip(tr("The tool's own moving parts - a gripper's fingers, a slide or cylinder: joints that close when an "
+                                    "output comes on (GRIP, OUT) and open when it goes off"));
+    toolRow->addWidget(mechanismsButton);
     layout->addLayout(toolRow);
     auto* frameLabel = new QLabel(dialog);
     layout->addWidget(frameLabel);
@@ -1964,6 +1968,93 @@ void MainWindow::robotProgram() {
         connect(buttons, &QDialogButtonBox::rejected, &view, &QDialog::reject);
         l->addWidget(buttons);
         view.exec();
+    });
+    connect(mechanismsButton, &QPushButton::clicked, dialog, [=, this] {
+        if (m_document.joints().empty()) {
+            QMessageBox::information(dialog, tr("Mechanisms"), tr("Join the tool's moving parts with joints first (Assembly > Joint): a finger "
+                                                                  "sliding on the gripper's body, the body on the robot's flange."));
+            return;
+        }
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Mechanisms"));
+        d.resize(720, 420);
+        auto* l = new QVBoxLayout(&d);
+        auto* help = new QLabel(tr("Each row: a joint of a mechanism, its value open and closed. Rows with the same mechanism name move "
+                                   "together, when its output comes on (GRIP, OUT on) and off (RELEASE, OUT off)."),
+                                &d);
+        help->setWordWrap(true);
+        l->addWidget(help);
+        auto* table = new QTableWidget(0, 6, &d);
+        table->setHorizontalHeaderLabels({tr("Mechanism"), tr("Output"), tr("Time"), tr("Joint"), tr("Open"), tr("Closed")});
+        table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+        table->verticalHeader()->hide();
+        l->addWidget(table, 1);
+        const auto addRow = [&](const std::string& name, int out, double seconds, const std::string& joint, double open, double closed) {
+            const int r = table->rowCount();
+            table->insertRow(r);
+            table->setItem(r, 0, new QTableWidgetItem(QString::fromStdString(name)));
+            auto* o = new QSpinBox(table);
+            o->setRange(1, 4096);
+            o->setValue(out);
+            table->setCellWidget(r, 1, o);
+            auto* sec = new QDoubleSpinBox(table);
+            sec->setRange(0, 60);
+            sec->setDecimals(2);
+            sec->setSuffix(QStringLiteral(" s"));
+            sec->setValue(seconds);
+            table->setCellWidget(r, 2, sec);
+            auto* j = new QComboBox(table);
+            for (const auto& x : m_document.joints()) j->addItem(QString::fromStdString(x.name));
+            j->setCurrentText(QString::fromStdString(joint));
+            table->setCellWidget(r, 3, j);
+            for (int c = 4; c < 6; ++c) {
+                auto* v = new QDoubleSpinBox(table);
+                v->setRange(-100000, 100000);
+                v->setDecimals(2);
+                v->setValue(c == 4 ? open : closed);
+                table->setCellWidget(r, c, v);
+            }
+        };
+        for (const auto& m : ctrl3d::io::toolMechanismsOf(m_document)) {
+            for (const auto& j : m.joints) addRow(m.name, m.output, m.seconds, j.joint, j.open, j.closed);
+        }
+        auto* rowButtons = new QHBoxLayout;
+        auto* add = new QPushButton(tr("Add Joint"), &d);
+        auto* remove = new QPushButton(tr("Delete"), &d);
+        rowButtons->addWidget(add);
+        rowButtons->addWidget(remove);
+        rowButtons->addStretch();
+        l->addLayout(rowButtons);
+        connect(add, &QPushButton::clicked, &d, [&] {
+            const auto& j = m_document.joints().back();
+            addRow("Gripper", 1, 0.3, j.name, j.low, j.high);
+        });
+        connect(remove, &QPushButton::clicked, &d, [&] {
+            if (table->currentRow() >= 0) table->removeRow(table->currentRow());
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        l->addWidget(buttons);
+        if (d.exec() != QDialog::Accepted) return;
+        std::map<std::string, rb::ToolMechanism> made;
+        for (int r = 0; r < table->rowCount(); ++r) {
+            const std::string name = table->item(r, 0) ? table->item(r, 0)->text().trimmed().toStdString() : std::string();
+            if (name.empty()) continue;
+            auto& m = made[name];
+            m.name = name;
+            m.output = static_cast<QSpinBox*>(table->cellWidget(r, 1))->value();
+            m.seconds = static_cast<QDoubleSpinBox*>(table->cellWidget(r, 2))->value();
+            m.joints.push_back({static_cast<QComboBox*>(table->cellWidget(r, 3))->currentText().toStdString(),
+                                static_cast<QDoubleSpinBox*>(table->cellWidget(r, 4))->value(), static_cast<QDoubleSpinBox*>(table->cellWidget(r, 5))->value()});
+        }
+        auto properties = m_document.properties();
+        for (auto it = properties.begin(); it != properties.end();) {
+            it = it->first.rfind(rb::kToolMechanismProperty, 0) == 0 ? properties.erase(it) : std::next(it);
+        }
+        for (const auto& [name, m] : made) properties[std::string(rb::kToolMechanismProperty) + name] = rb::mechanismText(m);
+        execute(std::make_unique<ctrl3d::core::SetRouteCommand>(m_document.components(), m_document.mates(), properties, "Tool mechanisms"));
+        keep();
     });
     connect(paintButton, &QPushButton::clicked, dialog, [=, this] {
         if (!state->model) return;
