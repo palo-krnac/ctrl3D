@@ -3012,5 +3012,11 @@
  "Shortest way: each next point the nearest": "Legrövidebb út: mindig a legközelebbi pont következik",
  "Speed between points:": "Sebesség a pontok között:",
  "Speed in and out:": "Sebesség be és ki:",
- "to:": "eddig:"
+ "to:": "eddig:",
+ "Arcs kept": "Ívek maradnak",
+ "Arcs (CIRC) written as straight pieces, none more than this off the circle - for a controller or a process without arcs": "Ívek (CIRC) egyenes szakaszokként, egyik sem távolabb ennél a körtől - ívek nélküli vezérlőhöz vagy folyamathoz",
+ "One program": "Egy program",
+ "Parts of ": "Részek: ",
+ " steps": " lépés",
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Hosszú program legfeljebb ennyi lépéses részekre bontva, amelyeket a program sorban hív - a vezérlő sorkorlátjához vagy lassú feltöltéshez"
 }

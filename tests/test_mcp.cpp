@@ -5299,3 +5299,32 @@ TEST_CASE("robot_points: drilling at points - over each, in, dwell with the spin
     CHECK(none["result"]["isError"].get<bool>());
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("robot_program_export: arcs as lines and a long program in parts") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_split";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}});
+    call(server, "robot_target", {{"point", "A"}, {"pose", {600, 0, 400, 0, 180, 0}}});
+    call(server, "robot_target", {{"point", "B"}, {"pose", {500, 100, 400, 0, 180, 0}}});
+    call(server, "robot_target", {{"point", "C"}, {"pose", {400, 0, 400, 0, 180, 0}}});
+    json steps = json::array();
+    steps.push_back({{"type", "PTP"}, {"point", "A"}});
+    steps.push_back({{"type", "CIRC"}, {"via", "B"}, {"point", "C"}, {"speed", 100}});
+    for (int k = 0; k < 6; ++k) steps.push_back({{"type", "PTP"}, {"point", k % 2 ? "A" : "C"}});
+    REQUIRE(call(server, "robot_program", {{"name", "Main"}, {"steps", steps}})["ok"].get<bool>());
+    const json out = call(server, "robot_program_export", {{"name", "Main"}, {"format", "rapid"}, {"folder", (folder / "rapid").string()}, {"arc_tolerance", 0.2}, {"max_steps", 20}});
+    INFO(out.dump());
+    std::string all;
+    for (const auto& f : out["files"]) {
+        std::ifstream in(f.get<std::string>());
+        all += std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    CHECK(all.find("MoveC") == std::string::npos);
+    CHECK(all.find("C_ARC1") != std::string::npos);
+    CHECK(all.find("Main_2") != std::string::npos);  // called
+    CHECK(out["notes"].dump().find("cut into") != std::string::npos);
+    std::filesystem::remove_all(folder);
+}
