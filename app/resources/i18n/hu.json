@@ -3018,5 +3018,18 @@
  "One program": "Egy program",
  "Parts of ": "Részek: ",
  " steps": " lépés",
- "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Hosszú program legfeljebb ennyi lépéses részekre bontva, amelyeket a program sorban hív - a vezérlő sorkorlátjához vagy lassú feltöltéshez"
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Hosszú program legfeljebb ennyi lépéses részekre bontva, amelyeket a program sorban hív - a vezérlő sorkorlátjához vagy lassú feltöltéshez",
+ "<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).": "<b>%1 s</b> ciklus: mozgás %2 s (%3 %), várakozás %4 s (%5 %), kapcsolás %6 s (%7 %), hívott programok %8 s (%9 %).",
+ "Collision Map": "Ütközési térkép",
+ "Collision Map...": "Ütközési térkép...",
+ "Collision map: %1 pairs left out.": "Ütközési térkép: %1 pár kihagyva.",
+ "Cycle Time of %1": "%1 ciklusideje",
+ "Cycle Time...": "Ciklusidő...",
+ "Save CSV": "CSV mentése",
+ "Save CSV...": "CSV mentése...",
+ "Share": "Arány",
+ "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Bejelölve: a pár ütközésre ellenőrzött. Vedd ki a megfogó ujjait és a tartott alkatrészt, a kábelköteget és robotját. Robot önmagával: tagjai egymás között.",
+ "Time": "Idő",
+ "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Hová megy a ciklusidő lépésről lépésre: mozgás, várakozás, kapcsolás; a leglassabb lépések",
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "A cella mely párjait ellenőrizze ütközésre: hagyd ki a megfogó ujjait az alkatrészben, a kábelköteget a roboton"
 }

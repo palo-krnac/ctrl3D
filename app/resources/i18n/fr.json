@@ -3018,5 +3018,18 @@
  "One program": "Un programme",
  "Parts of ": "Parties de ",
  " steps": " pas",
- "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Un long programme coupé en parties d'au plus autant de pas, que le programme appelle tour à tour - pour la limite de lignes d'une commande ou un transfert lent"
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Un long programme coupé en parties d'au plus autant de pas, que le programme appelle tour à tour - pour la limite de lignes d'une commande ou un transfert lent",
+ "<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).": "<b>%1 s</b> par cycle : mouvement %2 s (%3 %), attente %4 s (%5 %), commutation %6 s (%7 %), programmes appelés %8 s (%9 %).",
+ "Collision Map": "Carte des collisions",
+ "Collision Map...": "Carte des collisions...",
+ "Collision map: %1 pairs left out.": "Carte des collisions : %1 paires ignorées.",
+ "Cycle Time of %1": "Temps de cycle de %1",
+ "Cycle Time...": "Temps de cycle...",
+ "Save CSV": "Enregistrer CSV",
+ "Save CSV...": "Enregistrer CSV...",
+ "Share": "Part",
+ "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Coché : la paire est vérifiée. Décochez les doigts d'une pince et la pièce tenue, un faisceau et son robot. Un robot avec lui-même : ses segments entre eux.",
+ "Time": "Temps",
+ "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Où va le temps du cycle, pas à pas : mouvement, attente, commutation ; les pas les plus lents",
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Quelles paires de la cellule sont vérifiées : ignorez les doigts d'une pince dans sa pièce, un faisceau sur son robot"
 }

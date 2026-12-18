@@ -22,8 +22,9 @@ public:
     // stands are left out).
     // 'freeLinks': components no joint places, where they stand for the values (a delta's rods).
     using FreeLinks = std::function<std::vector<std::pair<core::ComponentId, core::Transform>>(const std::vector<double>&)>;
+    // 'skip': pairs never checked (the cell's collision map).
     CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven, double clearance = 0.0,
-                   FreeLinks freeLinks = {});
+                   FreeLinks freeLinks = {}, std::vector<CollisionPair> skip = {});
     ~CellCollisions();
 
     bool clear(const std::vector<double>& values);

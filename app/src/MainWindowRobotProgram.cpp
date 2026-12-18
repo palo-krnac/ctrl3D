@@ -14,6 +14,7 @@
 #include <QCheckBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QProgressBar>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -278,7 +279,14 @@ void MainWindow::robotProgram() {
     playRow->addWidget(run);
     playRow->addWidget(scrub, 1);
     playRow->addWidget(clock);
+    auto* cycleButton = new QPushButton(tr("Cycle Time..."), dialog);
+    cycleButton->setToolTip(tr("Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps"));
+    auto* mapButton = new QPushButton(tr("Collision Map..."), dialog);
+    mapButton->setToolTip(tr("Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, "
+                             "a dress pack on its robot"));
     playRow->addWidget(reach);
+    playRow->addWidget(cycleButton);
+    playRow->addWidget(mapButton);
     layout->addLayout(playRow);
     auto* report = new QLabel(dialog);
     report->setWordWrap(true);
@@ -1661,16 +1669,18 @@ void MainWindow::robotProgram() {
         QApplication::setOverrideCursor(Qt::WaitCursor);
         const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
         double gap = clearance->value();
+        std::vector<ctrl3d::geom::CollisionPair> skipped;
+        for (const auto& [a, b] : ctrl3d::io::skippedPairs(m_document)) skipped.push_back({a, b});
         const auto freeLinks = [=](const std::vector<double>& q) {
             const std::vector<double> arm(q.begin(), q.begin() + static_cast<std::ptrdiff_t>(std::min(q.size(), state->model->axes().size())));
             return ctrl3d::io::robotFreeLinks(state->placed, *state->model, arm);
         };
-        auto cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, gap, freeLinks);
+        auto cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, gap, freeLinks, skipped);
         bool gapDropped = false;
         if (gap > 0 && (!cellPtr->clear(start) || !cellPtr->clear(goal->axes))) {
             gap = 0.0;  // an end nearer than the gap (a point on a table): only crossing counts
             gapDropped = true;
-            cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, 0.0, freeLinks);
+            cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, 0.0, freeLinks, skipped);
         }
         auto& cell = *cellPtr;
         const auto plan = rb::planFreePath(*state->model, start, goal->axes, [&](const std::vector<double>& q) { return cell.clear(q); });
@@ -1799,6 +1809,125 @@ void MainWindow::robotProgram() {
         note->setWordWrap(true);
         l->addWidget(note);
         view.exec();
+    });
+    connect(cycleButton, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        const auto rep = rb::cycleReport(*state->model, state->program, state->result);
+        QDialog view(dialog);
+        view.setWindowTitle(tr("Cycle Time of %1").arg(QString::fromStdString(state->program.name)));
+        view.resize(820, 560);
+        auto* l = new QVBoxLayout(&view);
+        const auto pct = [&](double x) { return rep.total > 0 ? x / rep.total * 100.0 : 0.0; };
+        auto* head = new QLabel(tr("<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).")
+                                    .arg(rep.total, 0, 'f', 2)
+                                    .arg(rep.moving, 0, 'f', 2).arg(pct(rep.moving), 0, 'f', 0)
+                                    .arg(rep.waiting, 0, 'f', 2).arg(pct(rep.waiting), 0, 'f', 0)
+                                    .arg(rep.switching, 0, 'f', 2).arg(pct(rep.switching), 0, 'f', 0)
+                                    .arg(rep.calling, 0, 'f', 2).arg(pct(rep.calling), 0, 'f', 0),
+                                &view);
+        head->setWordWrap(true);
+        l->addWidget(head);
+        auto* table = new QTableWidget(static_cast<int>(rep.rows.size()), 7, &view);
+        table->setHorizontalHeaderLabels({tr("Step"), tr("Move"), tr("To"), tr("Time"), tr("Share"), tr("Way"), tr("Speed")});
+        table->verticalHeader()->hide();
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+        double longest = 0.0;
+        for (const auto& r : rep.rows) longest = std::max(longest, r.seconds);
+        for (int i = 0; i < table->rowCount(); ++i) {
+            const auto& r = rep.rows[static_cast<std::size_t>(i)];
+            const bool slow = std::find(rep.slowest.begin(), rep.slowest.end(), r.step) != rep.slowest.end();
+            const auto item = [&](const QString& text) {
+                auto* it = new QTableWidgetItem(text);
+                if (slow) it->setForeground(QColor(0xd9, 0x48, 0x1c));
+                return it;
+            };
+            table->setItem(i, 0, item(QString::number(r.step)));
+            table->setItem(i, 1, item(QString::fromStdString(r.type)));
+            table->setItem(i, 2, item(QString::fromStdString(r.target)));
+            table->setItem(i, 3, item(QStringLiteral("%1 s").arg(r.seconds, 0, 'f', 2)));
+            auto* bar = new QProgressBar(table);
+            bar->setRange(0, 1000);
+            bar->setValue(longest > 0 ? static_cast<int>(std::lround(r.seconds / longest * 1000)) : 0);
+            bar->setFormat(QStringLiteral("%1 %").arg(r.share * 100.0, 0, 'f', 1));
+            table->setCellWidget(i, 4, bar);
+            table->setItem(i, 5, item(r.distance > 0 ? QStringLiteral("%1 mm").arg(r.distance, 0, 'f', 0) : QString()));
+            table->setItem(i, 6, item(r.speed > 0 ? QStringLiteral("%1 mm/s").arg(r.speed, 0, 'f', 0) : QString()));
+        }
+        l->addWidget(table, 1);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &view);
+        QPushButton* save = buttons->addButton(tr("Save CSV..."), QDialogButtonBox::ActionRole);
+        connect(save, &QPushButton::clicked, &view, [&] {
+            const QString path = QFileDialog::getSaveFileName(&view, tr("Save CSV"), QString::fromStdString(state->program.name) + QStringLiteral("_cycle.csv"), tr("CSV (*.csv)"));
+            if (path.isEmpty()) return;
+            std::ofstream out(path.toStdString(), std::ios::binary);
+            out << rb::cycleCsv(rep);
+        });
+        connect(buttons, &QDialogButtonBox::rejected, &view, &QDialog::reject);
+        l->addWidget(buttons);
+        view.exec();
+    });
+    connect(mapButton, &QPushButton::clicked, dialog, [=, this] {
+        const auto groups = ctrl3d::io::collisionGroups(m_document);
+        if (groups.empty()) return;
+        auto map = ctrl3d::io::collisionMapOf(m_document);
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Collision Map"));
+        d.resize(760, 560);
+        auto* l = new QVBoxLayout(&d);
+        auto* help = new QLabel(tr("Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress "
+                                   "pack and its robot. A robot with itself: its links among each other."),
+                                &d);
+        help->setWordWrap(true);
+        l->addWidget(help);
+        const int n = static_cast<int>(groups.size());
+        auto* table = new QTableWidget(n, n, &d);
+        QStringList names;
+        for (const auto& g : groups) names << QString::fromStdString(g.name);
+        table->setHorizontalHeaderLabels(names);
+        table->setVerticalHeaderLabels(names);
+        const auto off = [&](const std::string& a, const std::string& b) {
+            for (const auto& [x, y] : map) {
+                if ((x == a && y == b) || (x == b && y == a) || (x == "*" && (y == a || y == b)) || (y == "*" && (x == a || x == b))) return true;
+            }
+            return false;
+        };
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                auto* it = new QTableWidgetItem;
+                if (j < i || (i == j && !groups[static_cast<std::size_t>(i)].robot)) {
+                    it->setFlags(Qt::NoItemFlags);
+                } else {
+                    it->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
+                    it->setCheckState(off(groups[static_cast<std::size_t>(i)].name, groups[static_cast<std::size_t>(j)].name) ? Qt::Unchecked : Qt::Checked);
+                }
+                table->setItem(i, j, it);
+            }
+        }
+        table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        l->addWidget(table, 1);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        l->addWidget(buttons);
+        if (d.exec() != QDialog::Accepted) return;
+        // Wildcards stay as they were; the named pairs from the table.
+        std::vector<std::pair<std::string, std::string>> next;
+        for (const auto& p : map) {
+            if (p.first == "*" || p.second == "*") next.push_back(p);
+        }
+        for (int i = 0; i < n; ++i) {
+            for (int j = i; j < n; ++j) {
+                auto* it = table->item(i, j);
+                if ((it->flags() & Qt::ItemIsUserCheckable) && it->checkState() == Qt::Unchecked)
+                    next.push_back({groups[static_cast<std::size_t>(i)].name, groups[static_cast<std::size_t>(j)].name});
+            }
+        }
+        auto properties = m_document.properties();
+        if (next.empty()) properties.erase(ctrl3d::io::kCollisionMapProperty);
+        else properties[ctrl3d::io::kCollisionMapProperty] = ctrl3d::io::collisionMapText(next);
+        execute(std::make_unique<ctrl3d::core::SetRouteCommand>(m_document.components(), m_document.mates(), properties, "Collision map"));
+        statusBar()->showMessage(tr("Collision map: %1 pairs left out.").arg(next.size()), 6000);
     });
     // The controller's own program.
     if (state->model) {

@@ -487,8 +487,9 @@ void MainWindow::motionStudy() {
         }
         std::map<std::pair<ctrl3d::core::ComponentId, ctrl3d::core::ComponentId>, std::pair<double, double>> when;
         // What already touches as assembled (a carriage round its rail) is how it is meant to be.
-        const auto rest = movers.empty() ? std::vector<ctrl3d::geom::CollisionPair>{}
-                                         : checker.check(built.mesh, built.parts, m_document.components(), m_document.components(), movers, {});
+        auto rest = movers.empty() ? std::vector<ctrl3d::geom::CollisionPair>{}
+                                   : checker.check(built.mesh, built.parts, m_document.components(), m_document.components(), movers, {});
+        for (const auto& [a, b] : ctrl3d::io::skippedPairs(m_document)) rest.push_back({a, b});  // the collision map
         for (std::size_t k = 0; k < placed.size() && !movers.empty(); ++k) {
             for (const auto& p : checker.check(built.mesh, built.parts, m_document.components(), placed[k], movers, rest)) {
                 const auto key = std::minmax(p.a, p.b);
