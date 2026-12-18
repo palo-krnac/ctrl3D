@@ -115,6 +115,7 @@
     <file alias="linear-axis.svg">icons/linear-axis.svg</file>
     <file alias="motion.svg">icons/motion.svg</file>
     <file alias="sensor.svg">icons/sensor.svg</file>
+    <file alias="motion-profile.svg">icons/motion-profile.svg</file>
     <file alias="hydraulic-tube.svg">icons/hydraulic-tube.svg</file>
     <file alias="cable-tray.svg">icons/cable-tray.svg</file>
     <file alias="wind.svg">icons/wind.svg</file>
