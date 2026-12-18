@@ -3,6 +3,7 @@
 #include "ctrl3d/core/Robot.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace ctrl3d::core::robot {
@@ -454,6 +455,117 @@ IkResult inverse(const RobotModel& robot, const Transform& target, const std::ve
         }
     }
     return best;
+}
+
+ArmConfig armConfig(const RobotModel& robot, const std::vector<double>& axes) {
+    ArmConfig c;
+    const auto main = robot.axes();
+    if (robot.delta || main.size() < 6) return c;
+    const auto poses = linkPoses(robot, axes);
+    const auto at = [&](int axis) {
+        const int link = robot.joints[static_cast<std::size_t>(main[static_cast<std::size_t>(axis)])].child;
+        const auto& m = poses[static_cast<std::size_t>(link)].m;
+        return std::array<double, 3>{m[3], m[7], m[11]};
+    };
+    const auto shoulder = at(1), elbow = at(2), wrist = at(4);
+    const double a1 = axes[0] * kDeg;
+    const std::array<double, 3> ahead{std::cos(a1), std::sin(a1), 0.0};
+    c.front = wrist[0] * ahead[0] + wrist[1] * ahead[1] >= 0.0;
+    // The elbow over the line from the shoulder to the wrist, seen across the arm's plane.
+    const std::array<double, 3> v{wrist[0] - shoulder[0], wrist[1] - shoulder[1], wrist[2] - shoulder[2]};
+    const std::array<double, 3> e{elbow[0] - shoulder[0], elbow[1] - shoulder[1], elbow[2] - shoulder[2]};
+    const double h = std::hypot(v[0], v[1]);
+    // In the arm's plane: out along the horizontal towards the wrist (or 'ahead'), and up.
+    const std::array<double, 2> out = h > 1e-9 ? std::array<double, 2>{v[0] / h, v[1] / h} : std::array<double, 2>{ahead[0], ahead[1]};
+    const double vx = v[0] * out[0] + v[1] * out[1], vz = v[2];
+    const double ex = e[0] * out[0] + e[1] * out[1], ez = e[2];
+    c.elbowUp = vx * ez - vz * ex >= 0.0;
+    c.flip = axes[4] < 0.0;
+    return c;
+}
+
+std::string configText(const ArmConfig& c) {
+    return std::string(c.front ? "front" : "back") + ", elbow " + (c.elbowUp ? "up" : "down") + ", " + (c.flip ? "flip" : "no flip");
+}
+
+ArmConfig configFromText(const std::string& textIn, ArmConfig c) {
+    std::string text;
+    for (const char ch : textIn) text += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (text.find("back") != std::string::npos || text.find("rear") != std::string::npos) c.front = false;
+    if (text.find("front") != std::string::npos) c.front = true;
+    if (text.find("down") != std::string::npos) c.elbowUp = false;
+    if (text.find("up") != std::string::npos) c.elbowUp = true;
+    if (text.find("no flip") != std::string::npos || text.find("noflip") != std::string::npos) {
+        c.flip = false;
+    } else if (text.find("flip") != std::string::npos) {
+        c.flip = true;
+    }
+    return c;
+}
+
+std::vector<IkResult> inverseAll(const RobotModel& robot, const Transform& target, const std::vector<double>& seedIn, const Transform& tool) {
+    std::vector<IkResult> out;
+    const auto first = inverse(robot, target, seedIn, tool);
+    if (robot.delta) {
+        if (first.reached) out.push_back(first);
+        return out;
+    }
+    const auto main = robot.axes();
+    const std::size_t n = main.size();
+    std::vector<double> seed = seedIn;
+    seed.resize(n, 0.0);
+    std::vector<std::pair<ArmConfig, IkResult>> found;
+    const auto distance = [&](const std::vector<double>& a) {
+        double d = 0;
+        for (std::size_t k = 0; k < n; ++k) d += std::abs(a[k] - seed[k]);
+        return d;
+    };
+    const auto keep = [&](const IkResult& r) {
+        if (!r.reached) return;
+        const ArmConfig c = armConfig(robot, r.axes);
+        for (auto& [fc, fr] : found) {
+            if (fc == c) {
+                if (distance(r.axes) < distance(fr.axes)) fr = r;
+                return;
+            }
+        }
+        found.push_back({c, r});
+    };
+    keep(first);
+    if (n >= 6) {
+        // Seeds round the postures an arm can take.
+        const Transform flange = target * tool.inverse();
+        const double towards = std::atan2(flange.m[7], flange.m[3]) / kDeg;
+        const auto clampTo = [&](std::size_t k, double v) {
+            const auto& j = robot.joints[static_cast<std::size_t>(main[k])];
+            while (v > j.high && v - 360.0 >= j.low) v -= 360.0;
+            while (v < j.low && v + 360.0 <= j.high) v += 360.0;
+            return std::clamp(v, j.low, j.high);
+        };
+        for (const double a1 : {towards, towards + 180.0}) {
+            for (const double a2 : {-120.0, -60.0, 0.0}) {
+                for (const double a3 : {-150.0, -60.0, 60.0, 120.0}) {
+                    for (const double a5 : {-60.0, 60.0}) {
+                        std::vector<double> s(n, 0.0);
+                        s[0] = clampTo(0, a1), s[1] = clampTo(1, a2), s[2] = clampTo(2, a3), s[4] = clampTo(4, a5);
+                        keep(inverse(robot, target, s, tool));
+                    }
+                }
+            }
+        }
+    }
+    std::sort(found.begin(), found.end(), [&](const auto& a, const auto& b) { return distance(a.second.axes) < distance(b.second.axes); });
+    for (auto& [c, r] : found) out.push_back(r);
+    return out;
+}
+
+std::optional<IkResult> inverseIn(const RobotModel& robot, const Transform& target, const std::vector<double>& seed, const ArmConfig& config, const Transform& tool) {
+    const auto first = inverse(robot, target, seed, tool);
+    if (first.reached && (robot.delta || armConfig(robot, first.axes) == config)) return first;
+    for (const auto& r : inverseAll(robot, target, seed, tool)) {
+        if (armConfig(robot, r.axes) == config) return r;
+    }
+    return std::nullopt;
 }
 
 }  // namespace ctrl3d::core::robot
