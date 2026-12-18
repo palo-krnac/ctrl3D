@@ -2857,5 +2857,12 @@
  "Points every:": "Punkty co:",
  "Stand-off from the surface:": "Odstęp od powierzchni:",
  "Turn the tool about its axis to keep the wrist from singularities": "Obrócić narzędzie wokół osi, by nadgarstek omijał osobliwości",
- "Work angle (side tilt):": "Kąt roboczy (pochylenie boczne):"
+ "Work angle (side tilt):": "Kąt roboczy (pochylenie boczne):",
+ "A rail: the robot (its first link) rides on it. A positioner: the work turns or slides on it. Points taught from now on keep their values; points taught before get them as they stand now.": "Tor: robot (jego pierwsze ogniwo) po nim jeździ. Pozycjoner: detal na nim obraca się lub przesuwa. Punkty uczone od teraz zachowują swoje wartości; wcześniejsze dostają wartości obecne.",
+ "External Axes": "Osie zewnętrzne",
+ "External Axes...": "Osie zewnętrzne...",
+ "Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work turns on. Their values go with each point; LIN and CIRC then go straight relative to the work": "Przeguby złożenia poruszające się z robotem: tor, po którym jeździ, stół obrotowy lub pozycjoner, na którym obraca się detal. Ich wartości idą z każdym punktem; LIN i CIRC idą wtedy prosto względem detalu",
+ "Not used": "Nieużywane",
+ "Positioner (the work moves on it)": "Pozycjoner (detal porusza się na nim)",
+ "Rail (the robot rides on it)": "Tor (robot po nim jeździ)"
 }

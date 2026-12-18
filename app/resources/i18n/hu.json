@@ -2857,5 +2857,12 @@
  "Points every:": "Pontok minden:",
  "Stand-off from the surface:": "Távolság a felülettől:",
  "Turn the tool about its axis to keep the wrist from singularities": "A szerszám elforgatása a tengelye körül, hogy a csukló elkerülje a szingularitásokat",
- "Work angle (side tilt):": "Munkaszög (oldalirányú dőlés):"
+ "Work angle (side tilt):": "Munkaszög (oldalirányú dőlés):",
+ "A rail: the robot (its first link) rides on it. A positioner: the work turns or slides on it. Points taught from now on keep their values; points taught before get them as they stand now.": "Pálya: a robot (első tagja) rajta halad. Pozicionáló: a munkadarab rajta fordul vagy csúszik. Mostantól tanított pontok megtartják értékeiket; a korábbiak a mostani értékeket kapják.",
+ "External Axes": "Külső tengelyek",
+ "External Axes...": "Külső tengelyek...",
+ "Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work turns on. Their values go with each point; LIN and CIRC then go straight relative to the work": "Az összeállítás robottal együtt mozgó csuklói: pálya, amelyen halad, forgóasztal vagy pozicionáló, amelyen a munkadarab fordul. Értékeik minden ponttal mennek; a LIN és CIRC ekkor a munkadarabhoz képest egyenes",
+ "Not used": "Nincs használva",
+ "Positioner (the work moves on it)": "Pozicionáló (a munkadarab mozog rajta)",
+ "Rail (the robot rides on it)": "Pálya (a robot halad rajta)"
 }

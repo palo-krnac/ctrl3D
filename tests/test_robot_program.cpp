@@ -238,3 +238,73 @@ TEST_CASE("a robot program in an assembly: the robot moves, the part it grips go
     REQUIRE(io::programsOf(cell).size() == 1);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("external axes: a rail the robot rides on, a turntable the work turns on, LIN relative to the work") {
+    const RobotModel r = kr6();
+    Program p;
+    p.tool = Transform::translation(0, 0, 120);
+    p.externals = {{"rail", true}, {"table", false}};
+    ExternalAxis rail;
+    rail.name = "rail";
+    rail.direction = {0, 1, 0};  // along the base's Y
+    rail.low = 0;
+    rail.high = 3000;
+    ExternalAxis table;
+    table.name = "table";
+    table.revolute = true;
+    table.carriesRobot = false;
+    table.point = {700, 0, 0};
+    table.direction = {0, 0, 1};
+    table.low = -360;
+    table.high = 360;
+    const std::vector<ExternalAxis> ext{rail, table};
+    // A: the arm at its home, rail 0; B: the same arm, rail 1000. LIN: the rail does the move.
+    p.points = {{"A", {0, -90, 90, 0, 90, 0, 0, 0}}, {"B", {0, -90, 90, 0, 90, 0, 1000, 0}}};
+    ProgramStep lin;
+    lin.type = StepType::LIN;
+    lin.point = "B";
+    lin.speed = 500;
+    p.steps = {lin};
+    auto run = runProgram(r, p, p.points[0].axes, 0.01, ext);
+    REQUIRE(run.ok);
+    CHECK(run.duration >= 2.0);  // 1000 mm at 500 mm/s
+    const auto mid = run.axesAt(run.duration / 2);
+    REQUIRE(mid.size() == 8);
+    CHECK(mid[6] == Approx(500).margin(2));
+    CHECK(mid[0] == Approx(0).margin(0.01));  // the arm stays: the rail carries it
+    const auto start = toolInWork(r, p, p.points[0].axes, ext);
+    const auto halfway = toolInWork(r, p, mid, ext);
+    CHECK(halfway.m[7] - start.m[7] == Approx(mid[6]).margin(0.05));
+    CHECK(halfway.m[3] == Approx(start.m[3]).margin(0.05));
+    // The turntable: the tool stays on the same spot of the work while the table turns 30 degrees.
+    std::vector<double> c0{0, -90, 90, 0, 90, 0, 0, 0};
+    const auto where = toolInWork(r, p, c0, ext);
+    std::vector<double> turned = c0;
+    turned[7] = 30;
+    // The arm that keeps the tool on that spot of the work, the table turned.
+    const Transform goal = Transform::rotation(0, 0, 1, 0) * where;
+    const Transform turn = Transform::translation(700, 0, 0) * Transform::rotation(0, 0, 1, 30 * 3.14159265358979323846 / 180) * Transform::translation(-700, 0, 0);
+    const auto ik = inverse(r, turn * goal, {0, -90, 90, 0, 90, 0}, p.tool);
+    REQUIRE(ik.reached);
+    for (std::size_t k = 0; k < 6; ++k) turned[k] = ik.axes[k];
+    p.points = {{"C0", c0}, {"C1", turned}};
+    lin.point = "C1";
+    lin.speed = 50;
+    p.steps = {lin};
+    run = runProgram(r, p, c0, 0.01, ext);
+    REQUIRE(run.ok);
+    for (double f : {0.25, 0.5, 0.75}) {
+        const auto t = toolInWork(r, p, run.axesAt(run.duration * f), ext);
+        CHECK(t.m[3] == Approx(where.m[3]).margin(0.2));
+        CHECK(t.m[7] == Approx(where.m[7]).margin(0.2));
+        CHECK(t.m[11] == Approx(where.m[11]).margin(0.2));
+    }
+    CHECK(run.axesAt(run.duration / 2)[7] == Approx(15).margin(0.5));
+    // Kept in the text; the controllers get E1, E2.
+    const auto back = programFromText(programText(p));
+    REQUIRE(back);
+    REQUIRE(back->externals.size() == 2);
+    CHECK_FALSE(back->externals[1].rail);
+    CHECK(krlProgram(r, *back).files[1].second.find("E2 30.000") != std::string::npos);
+    CHECK(rapidProgram(r, *back).files[0].second.find(",[0.000,30.000,9E9,9E9,9E9,9E9]]") != std::string::npos);
+}

@@ -83,7 +83,7 @@ Simulácia a kontrola:
 - [x] Export videa; [ ] 3D HTML simulácia na zdieľanie
 
 Externé osi a mechanizmy:
-- [ ] Lineárna dráha (7. os) a otočný stôl / polohovadlo synchronizované s robotom (až +6 osí)
+- [x] Lineárna dráha (7. os) a otočný stôl / polohovadlo synchronizované s robotom (až +6 osí; LIN a CIRC voči obrobku, E1..E6 v KRL, RAPID, TP)
 - [ ] Vlastné mechanizmy (chápadlá s pohybom prstov, lineárne osi) ako nástroje
 - [ ] Kalibrácia nástroja (TCP zo 4 bodov) a rámca (3 body); kalibrácia robota neskôr
 

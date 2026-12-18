@@ -156,8 +156,12 @@ void MainWindow::robotProgram() {
                               "points on one edge it follows the edge. The tool stays square to the surface (in a corner, between "
                               "its faces), the wrist kept away from singularities"));
     auto* jog = new QPushButton(tr("Robot..."), pointsBox);
+    auto* externalsButton = new QPushButton(tr("External Axes..."), pointsBox);
+    externalsButton->setToolTip(tr("Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work "
+                                   "turns on. Their values go with each point; LIN and CIRC then go straight relative to the work"));
     for (auto* b : {teach, goTo, removePoint, onSurface, followPath}) pointButtons->addWidget(b);
     pointButtons->addStretch();
+    pointButtons->addWidget(externalsButton);
     pointButtons->addWidget(jog);
     pointsLayout->addLayout(pointButtons);
     // ---- Steps ----
@@ -258,7 +262,7 @@ void MainWindow::robotProgram() {
         return ctrl3d::io::PlacedRobot{};
     };
     const auto currentAxes = [=, this] {
-        return state->model ? ctrl3d::io::robotAxes(m_document, state->placed, *state->model) : std::vector<double>{};
+        return state->model ? ctrl3d::io::programAxes(m_document, state->program, state->placed, *state->model) : std::vector<double>{};
     };
     const auto pointNames = [=] {
         QStringList names;
@@ -488,6 +492,11 @@ void MainWindow::robotProgram() {
             const auto index = static_cast<std::size_t>(main[k]);
             if (index < state->placed.joints.size()) ctrl3d::core::driveJoint(joints, state->placed.joints[index], a[k]);
         }
+        for (std::size_t k = 0; k < state->program.externals.size() && main.size() + k < a.size(); ++k) {
+            for (const auto& j : m_document.joints()) {
+                if (j.name == state->program.externals[k].joint) ctrl3d::core::driveJoint(joints, j.id, a[main.size() + k]);
+            }
+        }
         execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Go to point"));
     });
     connect(removePoint, &QPushButton::clicked, dialog, [=] {
@@ -499,6 +508,74 @@ void MainWindow::robotProgram() {
         keep();
     });
     connect(jog, &QPushButton::clicked, dialog, [=, this] { robotJog(robot->currentText()); });
+    connect(externalsButton, &QPushButton::clicked, dialog, [=, this] {
+        QDialog d(dialog);
+        d.setWindowTitle(tr("External Axes"));
+        auto* l = new QVBoxLayout(&d);
+        auto* note = new QLabel(tr("A rail: the robot (its first link) rides on it. A positioner: the work turns or slides on it. "
+                                   "Points taught from now on keep their values; points taught before get them as they stand now."),
+                                &d);
+        note->setWordWrap(true);
+        l->addWidget(note);
+        auto* table = new QTableWidget(0, 2, &d);
+        table->setHorizontalHeaderLabels({tr("Joint"), tr("Role")});
+        table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+        table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        table->verticalHeader()->hide();
+        const auto own = state->placed.joints;
+        for (const auto& j : m_document.joints()) {
+            if (std::find(own.begin(), own.end(), j.id) != own.end() || j.driver != 0 || j.low == j.high) continue;
+            const int row = table->rowCount();
+            table->insertRow(row);
+            auto* item = new QTableWidgetItem(QString::fromStdString(j.name));
+            item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+            table->setItem(row, 0, item);
+            auto* role = new QComboBox(table);
+            role->addItem(tr("Not used"), QString());
+            role->addItem(tr("Rail (the robot rides on it)"), QStringLiteral("rail"));
+            role->addItem(tr("Positioner (the work moves on it)"), QStringLiteral("positioner"));
+            for (const auto& e : state->program.externals) {
+                if (e.joint == j.name) role->setCurrentIndex(e.rail ? 1 : 2);
+            }
+            table->setCellWidget(row, 1, role);
+        }
+        l->addWidget(table);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        l->addWidget(buttons);
+        d.resize(520, 360);
+        if (d.exec() != QDialog::Accepted) return;
+        const auto old = state->program.externals;
+        std::vector<rb::ExternalRef> chosen;
+        for (int row = 0; row < table->rowCount(); ++row) {
+            const QString role = static_cast<QComboBox*>(table->cellWidget(row, 1))->currentData().toString();
+            if (!role.isEmpty()) chosen.push_back({table->item(row, 0)->text().toStdString(), role == QStringLiteral("rail")});
+        }
+        // Each point's external values follow the new list: kept where the joint stays, as it stands now where it is new.
+        const std::size_t n = state->model ? state->model->axes().size() : 0;
+        for (auto& p : state->program.points) {
+            std::vector<double> values(p.axes.begin(), p.axes.begin() + static_cast<std::ptrdiff_t>(std::min(n, p.axes.size())));
+            values.resize(n, 0.0);
+            for (const auto& c : chosen) {
+                double v = 0.0;
+                bool found = false;
+                for (std::size_t k = 0; k < old.size(); ++k) {
+                    if (old[k].joint == c.joint && n + k < p.axes.size()) v = p.axes[n + k], found = true;
+                }
+                if (!found) {
+                    for (const auto& j : m_document.joints()) {
+                        if (j.name == c.joint) v = j.value;
+                    }
+                }
+                values.push_back(v);
+            }
+            p.axes = values;
+        }
+        state->program.externals = chosen;
+        fillPoints();
+        keep();
+    });
     // Points clicked on the model, until Enter or Esc.
     const auto pick = [this](const QString& message) {
         std::vector<std::array<double, 3>> picked;
@@ -518,7 +595,7 @@ void MainWindow::robotProgram() {
         return picked;
     };
     const auto toBase = [=](const std::array<double, 3>& p, bool direction) {
-        const auto t = state->placed.base.inverse();
+        const auto t = ctrl3d::io::robotBaseNow(m_document, state->placed).inverse();
         const auto a = t.apply(p);
         if (!direction) return a;
         const auto o = t.apply({0, 0, 0});
@@ -549,8 +626,14 @@ void MainWindow::robotProgram() {
             report->setText(tr("<b>Out of the robot's reach</b> there (%1 mm off).").arg(ik.positionError, 0, 'f', 1));
             return;
         }
-        if (ikUp.reached) state->program.points.push_back({name + "_UP", ikUp.axes});
-        state->program.points.push_back({name, ik.axes});
+        const auto now = currentAxes();
+        const std::vector<double> ext(now.begin() + static_cast<std::ptrdiff_t>(std::min(now.size(), state->model->axes().size())), now.end());
+        const auto withExternals = [&](std::vector<double> a) {
+            a.insert(a.end(), ext.begin(), ext.end());
+            return a;
+        };
+        if (ikUp.reached) state->program.points.push_back({name + "_UP", withExternals(ikUp.axes)});
+        state->program.points.push_back({name, withExternals(ik.axes)});
         fillPoints();
         (*fillSteps)();
         keep();
@@ -616,6 +699,10 @@ void MainWindow::robotProgram() {
         cs.work = work->value();
         cs.optimiseSpin = optimise->isChecked();
         cs.prefix = rb::nextCurvePrefix(state->program);
+        {
+            const auto now = currentAxes();
+            cs.externals.assign(now.begin() + static_cast<std::ptrdiff_t>(std::min(now.size(), state->model->axes().size())), now.end());
+        }
         const auto added = rb::addCurve(*state->model, state->program, positions, normals, seedAxes(), cs);
         QApplication::restoreOverrideCursor();
         if (!added.problems.empty()) {
