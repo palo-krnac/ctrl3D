@@ -4643,6 +4643,41 @@ TEST_CASE("robot_program teaches, runs and exports a program; motion_study plays
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("robot_target and robot_curve put points and paths on the model into a robot program") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_curve";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    // A block in front of the robot: an STL box 200 x 100 x 200 mm.
+    {
+        std::ofstream stl(folder / "block.stl");
+        stl << "solid b\n";
+        const double lo[3] = {0, 0, 0}, hi[3] = {200, 100, 200};
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? hi[0] : lo[0]) << " " << (k & 2 ? hi[1] : lo[1]) << " " << (k & 4 ? hi[2] : lo[2]) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    }
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "add_component", {{"path", (folder / "block.stl").string()}, {"position", {450, 0, -100}}});
+    call(server, "robot_move", {{"name", "R1"}, {"axes", {0, -90, 90, 0, 0, 0}}});
+    const json target = call(server, "robot_target", {{"point", "T"}, {"position", {550, 100, 0}}, {"approach", 40}});
+    INFO(target.dump());
+    CHECK(target["normal"][1].get<double>() == Catch::Approx(1.0).margin(0.02));
+    CHECK(target["axes"].contains("T_UP"));
+    const json path = call(server, "robot_curve", {{"points", {{460, 100, -90}, {640, 100, -90}}}, {"spacing", 20}, {"speed", 50}});
+    INFO(path.dump().substr(0, 500));
+    CHECK(path["ok"].get<bool>());
+    CHECK(path["length"].get<double>() == Catch::Approx(180.0).margin(0.5));
+    CHECK(path["prefix"] == "C1_");
+    CHECK(path["points"].get<int>() == 12);  // 10 + approach + retract
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

@@ -62,15 +62,18 @@ Inštrukcie programu:
 
 Ciele:
 - [x] Ciele v kĺboch (osi)
-- [ ] Karteziánske ciele v rámci, ciele na povrchu (klik na plochu: normála), priblíženie a odsun (posun pozdĺž nástroja)
+- [x] Ciele na povrchu (klik na plochu: normála, v kúte os kúta), priblíženie a odsun
+- [ ] Karteziánske ciele v rámci (base / work object)
 - [ ] Konfigurácia ramena (flip / up / top, KUKA S a T, ABB cf, FANUC config) zvoliteľná pri cieli
 
 Projekty výroby:
-- [ ] Sledovanie krivky (hrany telesa alebo CSV bodov): zváranie, odihlovanie, lepenie, leštenie, s nastavením náklonu nástroja
+- [x] Sledovanie krivky (body na modeli, po hrane medzi bodmi na jednej hrane): zváranie, odihlovanie, lepenie, s uhlom vedenia, pracovným uhlom a odstupom
+- [ ] Krivka z CSV a z celej hrany jedným klikom
 - [ ] Sledovanie bodov (vŕtanie, nitovanie)
 - [ ] Obrábanie robotom z G-kódu / APT (CAM) a 3D tlač robotom
 - [ ] Zváranie s rozkyvom (weave), lakovanie a striekanie (simulácia pištole)
-- [ ] Optimalizácia dráhy: otáčanie nástroja okolo jeho osi, aby sa obišli singularity, limity a kolízie
+- [x] Optimalizácia dráhy: otáčanie nástroja okolo jeho osi, aby sa obišli singularity a limity
+- [ ] ... aj kolízie
 
 Simulácia a kontrola:
 - [x] Kolízie počas pohybu, singularity, limity a rýchlosti osí
