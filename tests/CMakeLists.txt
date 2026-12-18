@@ -34,6 +34,7 @@ add_executable(ctrl3d_tests
   test_motion_study.cpp
   test_robot.cpp
   test_urdf.cpp
+  test_robot_program.cpp
   test_piping.cpp
   test_weldment.cpp
 )

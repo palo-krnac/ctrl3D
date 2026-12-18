@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 
 #include <nlohmann/json.hpp>
 
@@ -185,6 +186,125 @@ bool saveRobot(const core::robot::RobotModel& r, const std::string& folder, std:
         return false;
     }
     return true;
+}
+
+std::vector<core::robot::Program> programsOf(const core::Document& assembly) {
+    std::vector<core::robot::Program> out;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(core::robot::kProgramProperty, 0) != 0) continue;
+        if (auto p = core::robot::programFromText(value)) out.push_back(*p);
+    }
+    return out;
+}
+
+std::vector<double> robotAxes(const core::Document& assembly, const PlacedRobot& robot, const core::robot::RobotModel& model) {
+    std::vector<double> out;
+    for (int k : model.axes()) {
+        double v = 0.0;
+        if (static_cast<std::size_t>(k) < robot.joints.size()) {
+            if (const core::Joint* j = assembly.findJoint(robot.joints[static_cast<std::size_t>(k)])) v = j->value;
+        }
+        out.push_back(v);
+    }
+    return out;
+}
+
+std::optional<core::study::Timeline> programTimeline(const core::Document& assembly, const core::robot::Program& program, double fps,
+                                                     core::robot::ProgramRun* runOut, std::string* error) {
+    std::optional<PlacedRobot> placed;
+    for (const auto& r : robotsOf(assembly)) {
+        if (r.name == program.robot) placed = r;
+    }
+    if (!placed) {
+        if (error) *error = "no robot " + program.robot + " in the assembly";
+        return std::nullopt;
+    }
+    const auto model = loadRobot(placed->folder, error);
+    if (!model) return std::nullopt;
+    fps = std::clamp(fps, 1.0, 240.0);
+    const auto main = model->axes();
+    const auto run = core::robot::runProgram(*model, program, robotAxes(assembly, *placed, *model), std::min(0.01, 1.0 / fps));
+    if (runOut) *runOut = run;
+    core::study::Timeline line;
+    line.duration = run.duration;
+    line.problems = run.problems;
+    line.warnings = run.warnings;
+    line.element = program.name;
+    const core::ComponentId holder =
+        model->flangeLink >= 0 && static_cast<std::size_t>(model->flangeLink) < placed->links.size() ? placed->links[static_cast<std::size_t>(model->flangeLink)]
+                                                                                                    : (placed->links.empty() ? 0 : placed->links.back());
+    // Which part is where: carried (on the flange) or put down, from each grip and release on.
+    struct Held {
+        core::ComponentId part = 0;
+        bool held = false;
+        core::Transform offset;
+    };
+    std::vector<Held> parts;
+    std::size_t nextEvent = 0;
+    const auto frameValues = [&](double t) {
+        core::study::Frame f;
+        f.t = t;
+        const auto axes = run.axesAt(t);
+        for (std::size_t k = 0; k < main.size() && k < axes.size(); ++k) {
+            const auto index = static_cast<std::size_t>(main[k]);
+            if (index < placed->joints.size()) f.values.push_back({placed->joints[index], axes[k]});
+        }
+        return f;
+    };
+    const auto findPart = [&](const std::string& name) -> const core::Component* {
+        for (const auto& c : assembly.components()) {
+            if (c.name == name) return &c;
+        }
+        for (const auto& c : assembly.components()) {
+            if (!name.empty() && c.name.find(name) != std::string::npos) return &c;
+        }
+        return nullptr;
+    };
+    const int count = static_cast<int>(std::floor(run.duration * fps + 1e-9)) + 1;
+    for (int k = 0; k <= count; ++k) {
+        const double t = std::min(run.duration, k / fps);
+        core::study::Frame f = frameValues(t);
+        while (nextEvent < run.events.size() && run.events[nextEvent].t <= t + 1e-9) {
+            const auto& e = run.events[nextEvent++];
+            if (e.type != core::robot::StepType::Grip && e.type != core::robot::StepType::Release) continue;
+            // Where everything stands at the event.
+            core::study::Frame at = frameValues(e.t);
+            for (const Held& h : parts) at.carried.push_back({h.part, h.held ? holder : 0, h.offset});
+            const auto now = core::study::componentsAt(assembly.components(), assembly.joints(), at);
+            const auto placementOf = [&](core::ComponentId id) {
+                for (const auto& c : now) {
+                    if (c.id == id) return c.placement;
+                }
+                return core::Transform{};
+            };
+            if (e.type == core::robot::StepType::Grip) {
+                const core::Component* part = findPart(e.part);
+                if (!part) {
+                    line.warnings.push_back("grip: no component " + e.part + " in the assembly");
+                    continue;
+                }
+                const core::Transform offset = placementOf(holder).inverse() * placementOf(part->id);
+                auto it = std::find_if(parts.begin(), parts.end(), [&](const Held& h) { return h.part == part->id; });
+                if (it == parts.end()) {
+                    parts.push_back({part->id, true, offset});
+                } else {
+                    it->held = true;
+                    it->offset = offset;
+                }
+            } else {
+                for (Held& h : parts) {
+                    if (h.held && (e.part.empty() || findPart(e.part) == nullptr || findPart(e.part)->id == h.part)) {
+                        h.offset = placementOf(h.part);
+                        h.held = false;
+                    }
+                }
+            }
+        }
+        for (const Held& h : parts) f.carried.push_back({h.part, h.held ? holder : 0, h.offset});
+        line.frames.push_back(std::move(f));
+        if (t >= run.duration) break;
+    }
+    return line;
 }
 
 RosNames rosNamesOf(const core::Document& assembly) {

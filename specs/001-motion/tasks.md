@@ -47,9 +47,50 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [x] Knižnica robotov z ROS-Industrial (KUKA, ABB, FANUC; kinematika, limity, rýchlosti, meshe, pasívne kĺby)
 - [x] Mesh komponenty (STL s farbami), zjednodušenie siete
 - [x] Dopredná a inverzná kinematika, jog (osi, X Y Z A B C, nástroj), singularity
-- [ ] Program robota: body, PTP / LIN / CIRC, rýchlosť, zaoblenie, uchopenie a pustenie dielu
-- [ ] Obálka dosahu
-- [ ] Export KRL, RAPID, TP
+- [x] Program robota: body, PTP / LIN / CIRC, rýchlosť, zaoblenie, čakanie, výstupy, uchopenie a pustenie dielu
+- [x] Obálka dosahu
+- [x] Export KRL, RAPID, TP
+- [ ] Farby robotov podľa výrobcov (ABB biela s červeným logom, KUKA oranžová, FANUC žltá...)
+
+### 8.1 Čo má RoboDK a čo z toho chceme (aby nič nechýbalo)
+Inštrukcie programu:
+- [x] MoveJ (PTP), MoveL (LIN), MoveC (CIRC), rýchlosť, zaoblenie, čakanie, nastavenie výstupu, pripojenie a odpojenie objektu (GRIP, RELEASE)
+- [ ] Nastavenie nástroja a referenčného rámca (base / work object) v programe, viac nástrojov a rámcov
+- [ ] Správa, pauza, volanie podprogramu, čakanie na vstup, inline podprogramy
+- [ ] Udalosti simulácie: skryť / zobraziť objekt, absolútna a relatívna poloha objektu, robot domov, vytvorenie a zmazanie dielu, čakanie na diel, dopravník
+- [ ] Prevod kruhových pohybov na lineárne, delenie veľkých programov
+
+Ciele:
+- [x] Ciele v kĺboch (osi)
+- [ ] Karteziánske ciele v rámci, ciele na povrchu (klik na plochu: normála), priblíženie a odsun (posun pozdĺž nástroja)
+- [ ] Konfigurácia ramena (flip / up / top, KUKA S a T, ABB cf, FANUC config) zvoliteľná pri cieli
+
+Projekty výroby:
+- [ ] Sledovanie krivky (hrany telesa alebo CSV bodov): zváranie, odihlovanie, lepenie, leštenie, s nastavením náklonu nástroja
+- [ ] Sledovanie bodov (vŕtanie, nitovanie)
+- [ ] Obrábanie robotom z G-kódu / APT (CAM) a 3D tlač robotom
+- [ ] Zváranie s rozkyvom (weave), lakovanie a striekanie (simulácia pištole)
+- [ ] Optimalizácia dráhy: otáčanie nástroja okolo jeho osi, aby sa obišli singularity, limity a kolízie
+
+Simulácia a kontrola:
+- [x] Kolízie počas pohybu, singularity, limity a rýchlosti osí
+- [ ] Plánovač dráhy bez kolízií (PRM / RRT) medzi dvoma bodmi
+- [ ] Mapa kolízií (ktoré dvojice kontrolovať), správa o čase cyklu po krokoch
+- [ ] Dopravníky, simulované kamery (2D / 3D), jednoduchá gravitácia
+- [x] Export videa; [ ] 3D HTML simulácia na zdieľanie
+
+Externé osi a mechanizmy:
+- [ ] Lineárna dráha (7. os) a otočný stôl / polohovadlo synchronizované s robotom (až +6 osí)
+- [ ] Vlastné mechanizmy (chápadlá s pohybom prstov, lineárne osi) ako nástroje
+- [ ] Kalibrácia nástroja (TCP zo 4 bodov) a rámca (3 body); kalibrácia robota neskôr
+
+Reálny robot a rozhrania:
+- [x] ROS (rosbridge): sledovanie aj posielanie trajektórie
+- [ ] Ovládače pre priame pripojenie k riadiacim systémom (KUKA RSI / EKI, ABB EGM / RWS, FANUC Stream Motion, URScript cez socket)
+- [x] API pre AI agentov (MCP); [ ] Python API
+
+Postprocesory (okrem KRL, RAPID, TP):
+- [ ] Universal Robots (URScript), Yaskawa (INFORM), Stäubli (VAL3), Kawasaki (AS), Denso, Epson (SPEL+), Comau (PDL2), Nachi, Mitsubishi (MELFA), Doosan, G-kód
 - [x] ROS: import URDF/xacro, export balíka ROS 2 (URDF, meshe, launch), živé prepojenie cez rosbridge
 - [ ] Universal Robots (s ich podmienkami pre grafiku)
 

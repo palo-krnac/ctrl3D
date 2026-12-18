@@ -1,0 +1,619 @@
+// A robot's program in the app: points taught where the robot stands, the steps that move between
+// them (PTP, LIN, CIRC, waits, gripping and releasing a part, outputs), run in the view with what
+// goes wrong, its reach, and the program written for KUKA, ABB or FANUC.
+#include "MainWindow.h"
+
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QSettings>
+#include <QSlider>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QTableWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <memory>
+
+#include "Theme.h"
+#include "ctrl3d/core/History.h"
+#include "ctrl3d/core/RobotProgram.h"
+#include "ctrl3d/io/RobotFiles.h"
+
+namespace rb = ctrl3d::core::robot;
+
+namespace {
+
+// The robot's reach drawn from the side: its outer and inner edges, the tool where it is.
+class ReachView : public QWidget {
+public:
+    ReachView(rb::ReachEnvelope envelope, std::array<double, 2> tool, QString caption, QWidget* parent)
+        : QWidget(parent), m_env(std::move(envelope)), m_tool(tool), m_caption(std::move(caption)) {
+        setMinimumSize(420, 360);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillRect(rect(), palette().base());
+        if (m_env.outer.empty()) return;
+        double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+        for (const auto& q : m_env.outer) {
+            for (int k = 0; k < 2; ++k) lo[k] = std::min(lo[k], q[k]), hi[k] = std::max(hi[k], q[k]);
+        }
+        for (int k = 0; k < 2; ++k) lo[k] = std::min(lo[k], 0.0), hi[k] = std::max(hi[k], 0.0);
+        const double scale = std::min((width() - 40) / (hi[0] - lo[0]), (height() - 40) / (hi[1] - lo[1]));
+        const auto at = [&](double x, double z) { return QPointF(20 + (x - lo[0]) * scale, height() - 20 - (z - lo[1]) * scale); };
+        const QColor ink = palette().text().color();
+        // The floor and the first axis.
+        p.setPen(QPen(ink, 1, Qt::DashLine));
+        p.drawLine(at(lo[0], 0), at(hi[0], 0));
+        p.drawLine(at(0, lo[1]), at(0, hi[1]));
+        QPainterPath area;
+        area.moveTo(at(m_env.outer[0][0], m_env.outer[0][1]));
+        for (const auto& q : m_env.outer) area.lineTo(at(q[0], q[1]));
+        QPainterPath hole;
+        hole.moveTo(at(m_env.inner[0][0], m_env.inner[0][1]));
+        for (const auto& q : m_env.inner) hole.lineTo(at(q[0], q[1]));
+        QColor fill = Theme::active();
+        fill.setAlpha(50);
+        p.setPen(QPen(Theme::active(), 2));
+        p.setBrush(fill);
+        p.drawPath(area.subtracted(hole));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(hole);
+        p.setPen(QPen(ink, 2));
+        p.setBrush(ink);
+        p.drawEllipse(at(m_tool[0], m_tool[1]), 4, 4);
+        p.setPen(ink);
+        p.drawText(rect().adjusted(8, 6, -8, -6), Qt::AlignTop | Qt::AlignLeft, m_caption);
+    }
+
+private:
+    rb::ReachEnvelope m_env;
+    std::array<double, 2> m_tool;
+    QString m_caption;
+};
+
+QString axesText(const std::vector<double>& a) {
+    QStringList parts;
+    for (double v : a) parts << QString::number(v, 'f', 1);
+    return parts.join(QStringLiteral("  "));
+}
+
+}  // namespace
+
+void MainWindow::robotProgram() {
+    if (m_document.type() != ctrl3d::core::DocumentType::Assembly || ctrl3d::io::robotsOf(m_document).empty()) {
+        QMessageBox::information(this, tr("Robot Program"), tr("Place a robot from the Library (Robots) or import one (URDF) first."));
+        return;
+    }
+    auto* dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Robot Program"));
+    dialog->setModal(false);
+    auto* layout = new QVBoxLayout(dialog);
+    auto* top = new QHBoxLayout;
+    auto* programName = new QComboBox(dialog);
+    programName->setEditable(true);
+    for (const auto& p : ctrl3d::io::programsOf(m_document)) programName->addItem(QString::fromStdString(p.name));
+    if (programName->count() == 0) programName->addItem(QStringLiteral("Main"));
+    auto* robot = new QComboBox(dialog);
+    for (const auto& r : ctrl3d::io::robotsOf(m_document)) robot->addItem(QString::fromStdString(r.name));
+    top->addWidget(new QLabel(tr("Program:"), dialog));
+    top->addWidget(programName, 1);
+    top->addWidget(new QLabel(tr("Robot:"), dialog));
+    top->addWidget(robot);
+    layout->addLayout(top);
+
+    auto* split = new QSplitter(Qt::Vertical, dialog);
+    layout->addWidget(split, 1);
+    // ---- Points ----
+    auto* pointsBox = new QGroupBox(tr("Points (taught where the robot stands)"), split);
+    auto* pointsLayout = new QVBoxLayout(pointsBox);
+    auto* points = new QTableWidget(0, 3, pointsBox);
+    points->setHorizontalHeaderLabels({tr("Name"), tr("Axes"), tr("Tool X Y Z")});
+    points->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    points->setSelectionBehavior(QAbstractItemView::SelectRows);
+    points->verticalHeader()->hide();
+    pointsLayout->addWidget(points);
+    auto* pointButtons = new QHBoxLayout;
+    auto* teach = new QPushButton(tr("Teach"), pointsBox);
+    teach->setToolTip(tr("Keeps where the robot stands now as a new point, or as the selected one (move it with Motion > Robot)"));
+    auto* goTo = new QPushButton(tr("Go To"), pointsBox);
+    auto* removePoint = new QPushButton(tr("Delete"), pointsBox);
+    auto* jog = new QPushButton(tr("Robot..."), pointsBox);
+    for (auto* b : {teach, goTo, removePoint}) pointButtons->addWidget(b);
+    pointButtons->addStretch();
+    pointButtons->addWidget(jog);
+    pointsLayout->addLayout(pointButtons);
+    // ---- Steps ----
+    auto* stepsBox = new QGroupBox(tr("Steps"), split);
+    auto* stepsLayout = new QVBoxLayout(stepsBox);
+    auto* steps = new QTableWidget(0, 7, stepsBox);
+    steps->setHorizontalHeaderLabels({tr("Move"), tr("To"), tr("Via"), tr("Speed"), tr("Blend mm"), tr("Part / s / output"), tr("Comment")});
+    steps->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    steps->setSelectionBehavior(QAbstractItemView::SelectRows);
+    steps->verticalHeader()->setDefaultSectionSize(28);
+    stepsLayout->addWidget(steps);
+    auto* stepButtons = new QHBoxLayout;
+    QList<QPair<rb::StepType, QPushButton*>> adders;
+    for (auto type : {rb::StepType::PTP, rb::StepType::LIN, rb::StepType::CIRC, rb::StepType::Wait, rb::StepType::Grip, rb::StepType::Release, rb::StepType::Output}) {
+        auto* b = new QPushButton(QString::fromLatin1(rb::toString(type)), stepsBox);
+        b->setToolTip(type == rb::StepType::PTP    ? tr("Every axis at once to the point: the fastest way, not a straight line")
+                      : type == rb::StepType::LIN  ? tr("The tool on a straight line to the point, at a speed in mm/s")
+                      : type == rb::StepType::CIRC ? tr("The tool on the arc through a via point to the point")
+                      : type == rb::StepType::Wait ? tr("Waits a while")
+                      : type == rb::StepType::Grip ? tr("The tool takes a part (a component by its name): it goes with the robot")
+                      : type == rb::StepType::Release ? tr("The tool lets the part go where it is")
+                                                      : tr("Sets an output"));
+        stepButtons->addWidget(b);
+        adders.append({type, b});
+    }
+    stepButtons->addStretch();
+    auto* up = new QPushButton(QStringLiteral("↑"), stepsBox);
+    auto* down = new QPushButton(QStringLiteral("↓"), stepsBox);
+    auto* removeStep = new QPushButton(tr("Delete"), stepsBox);
+    for (auto* b : {up, down, removeStep}) stepButtons->addWidget(b);
+    stepsLayout->addLayout(stepButtons);
+    split->setStretchFactor(0, 1);
+    split->setStretchFactor(1, 2);
+    // ---- Tool, run, export ----
+    auto* toolRow = new QHBoxLayout;
+    toolRow->addWidget(new QLabel(tr("Tool (TCP) on the flange:"), dialog));
+    std::vector<QDoubleSpinBox*> tool;
+    for (const QString& n : {QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("Z"), QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")}) {
+        auto* box = new QDoubleSpinBox(dialog);
+        box->setRange(-5000, 5000);
+        box->setDecimals(1);
+        box->setPrefix(n + QStringLiteral(" "));
+        box->setKeyboardTracking(false);
+        toolRow->addWidget(box);
+        tool.push_back(box);
+    }
+    layout->addLayout(toolRow);
+    auto* playRow = new QHBoxLayout;
+    auto* run = new QPushButton(tr("Run"), dialog);
+    run->setToolTip(tr("Runs the program in the view, from where the robot stands"));
+    auto* scrub = new QSlider(Qt::Horizontal, dialog);
+    scrub->setRange(0, 1000);
+    auto* clock = new QLabel(dialog);
+    auto* reach = new QPushButton(tr("Reach..."), dialog);
+    playRow->addWidget(run);
+    playRow->addWidget(scrub, 1);
+    playRow->addWidget(clock);
+    playRow->addWidget(reach);
+    layout->addLayout(playRow);
+    auto* report = new QLabel(dialog);
+    report->setWordWrap(true);
+    report->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(report);
+    auto* bottom = new QHBoxLayout;
+    auto* format = new QComboBox(dialog);
+    format->addItem(tr("KUKA KRL (.src, .dat)"), QStringLiteral("krl"));
+    format->addItem(tr("ABB RAPID (.mod)"), QStringLiteral("rapid"));
+    format->addItem(tr("FANUC TP (.LS)"), QStringLiteral("tp"));
+    auto* exportButton = new QPushButton(tr("Write Program..."), dialog);
+    auto* close = new QPushButton(tr("Close"), dialog);
+    bottom->addWidget(new QLabel(tr("For the controller:"), dialog));
+    bottom->addWidget(format);
+    bottom->addWidget(exportButton);
+    bottom->addStretch();
+    bottom->addWidget(close);
+    layout->addLayout(bottom);
+    dialog->resize(820, 720);
+
+    struct State {
+        rb::Program program;
+        ctrl3d::io::PlacedRobot placed;
+        std::optional<rb::RobotModel> model;
+        std::optional<ctrl3d::core::study::Timeline> line;
+        rb::ProgramRun result;
+        QTimer timer;
+        double time = 0.0;
+        bool quiet = false;
+    };
+    auto state = std::make_shared<State>();
+    const auto placedNow = [=, this] {
+        for (const auto& r : ctrl3d::io::robotsOf(m_document)) {
+            if (QString::fromStdString(r.name) == robot->currentText()) return r;
+        }
+        return ctrl3d::io::PlacedRobot{};
+    };
+    const auto currentAxes = [=, this] {
+        return state->model ? ctrl3d::io::robotAxes(m_document, state->placed, *state->model) : std::vector<double>{};
+    };
+    const auto pointNames = [=] {
+        QStringList names;
+        for (const auto& p : state->program.points) names << QString::fromStdString(p.name);
+        return names;
+    };
+    std::shared_ptr<std::function<void()>> fillSteps = std::make_shared<std::function<void()>>();
+    // The program into the assembly (a step that can be undone) and run again.
+    const auto keep = [=, this] {
+        if (state->quiet) return;
+        auto properties = m_document.properties();
+        properties[std::string(rb::kProgramProperty) + state->program.name] = rb::programText(state->program);
+        execute(std::make_unique<ctrl3d::core::SetRouteCommand>(m_document.components(), m_document.mates(), properties, "Robot program"));
+        state->line.reset();
+        if (!state->model) return;
+        std::string error;
+        state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &error);
+        QStringList lines;
+        lines << tr("<b>%1 s</b> for %2 steps.").arg(state->result.duration, 0, 'f', 2).arg(state->program.steps.size());
+        for (const auto& p : state->result.problems) lines << QStringLiteral("<span style='color:#d33'>") + QString::fromStdString(p).toHtmlEscaped() + QStringLiteral("</span>");
+        for (const auto& w : state->result.warnings) lines << QStringLiteral("<span style='color:#b70'>") + QString::fromStdString(w).toHtmlEscaped() + QStringLiteral("</span>");
+        if (state->line) {
+            for (const auto& w : state->line->warnings) {
+                if (std::find(state->result.warnings.begin(), state->result.warnings.end(), w) == state->result.warnings.end())
+                    lines << QStringLiteral("<span style='color:#b70'>") + QString::fromStdString(w).toHtmlEscaped() + QStringLiteral("</span>");
+            }
+        }
+        report->setText(lines.join(QStringLiteral("<br>")));
+    };
+    const auto fillPoints = [=] {
+        state->quiet = true;
+        points->setRowCount(static_cast<int>(state->program.points.size()));
+        for (int i = 0; i < points->rowCount(); ++i) {
+            const auto& p = state->program.points[static_cast<std::size_t>(i)];
+            points->setItem(i, 0, new QTableWidgetItem(QString::fromStdString(p.name)));
+            auto* axes = new QTableWidgetItem(axesText(p.axes));
+            axes->setFlags(axes->flags() & ~Qt::ItemIsEditable);
+            points->setItem(i, 1, axes);
+            QString where;
+            if (state->model) {
+                const auto t = rb::flangePose(*state->model, p.axes) * state->program.tool;
+                where = QStringLiteral("%1  %2  %3").arg(t.m[3], 0, 'f', 1).arg(t.m[7], 0, 'f', 1).arg(t.m[11], 0, 'f', 1);
+            }
+            auto* xyz = new QTableWidgetItem(where);
+            xyz->setFlags(xyz->flags() & ~Qt::ItemIsEditable);
+            points->setItem(i, 2, xyz);
+        }
+        state->quiet = false;
+    };
+    *fillSteps = [=] {
+        state->quiet = true;
+        steps->setRowCount(0);
+        steps->setRowCount(static_cast<int>(state->program.steps.size()));
+        const QStringList names = pointNames();
+        for (int i = 0; i < steps->rowCount(); ++i) {
+            rb::ProgramStep& s = state->program.steps[static_cast<std::size_t>(i)];
+            const bool move = s.type == rb::StepType::PTP || s.type == rb::StepType::LIN || s.type == rb::StepType::CIRC;
+            auto* type = new QComboBox(steps);
+            for (auto t : {rb::StepType::PTP, rb::StepType::LIN, rb::StepType::CIRC, rb::StepType::Wait, rb::StepType::Grip, rb::StepType::Release, rb::StepType::Output})
+                type->addItem(QString::fromLatin1(rb::toString(t)), static_cast<int>(t));
+            type->setCurrentIndex(type->findData(static_cast<int>(s.type)));
+            steps->setCellWidget(i, 0, type);
+            connect(type, &QComboBox::currentIndexChanged, steps, [=](int) {
+                auto& st = state->program.steps[static_cast<std::size_t>(i)];
+                const auto was = st.type;
+                st.type = static_cast<rb::StepType>(type->currentData().toInt());
+                if ((was == rb::StepType::PTP) != (st.type == rb::StepType::PTP) && (st.type == rb::StepType::LIN || st.type == rb::StepType::CIRC || st.type == rb::StepType::PTP))
+                    st.speed = st.type == rb::StepType::PTP ? 100.0 : 250.0;
+                QTimer::singleShot(0, steps, [=] {
+                    (*fillSteps)();
+                    keep();
+                });
+            });
+            const auto pointCombo = [&](int column, std::string& field) {
+                auto* c = new QComboBox(steps);
+                c->addItems(names);
+                c->setCurrentText(QString::fromStdString(field));
+                steps->setCellWidget(i, column, c);
+                connect(c, &QComboBox::currentTextChanged, steps, [=, &field](const QString& t) {
+                    field = t.toStdString();
+                    keep();
+                });
+            };
+            if (move) pointCombo(1, s.point);
+            if (s.type == rb::StepType::CIRC) pointCombo(2, s.via);
+            const auto number = [&](int column, double& field, double low, double high, const QString& suffix) {
+                auto* b = new QDoubleSpinBox(steps);
+                b->setRange(low, high);
+                b->setDecimals(1);
+                b->setSuffix(suffix);
+                b->setValue(field);
+                b->setKeyboardTracking(false);
+                steps->setCellWidget(i, column, b);
+                connect(b, &QDoubleSpinBox::valueChanged, steps, [=, &field](double v) {
+                    field = v;
+                    keep();
+                });
+            };
+            if (s.type == rb::StepType::PTP) number(3, s.speed, 1, 100, QStringLiteral(" %"));
+            if (s.type == rb::StepType::LIN || s.type == rb::StepType::CIRC) number(3, s.speed, 1, 5000, QStringLiteral(" mm/s"));
+            if (move) number(4, s.blend, 0, 1000, QString());
+            if (s.type == rb::StepType::Wait) number(5, s.seconds, 0, 3600, QStringLiteral(" s"));
+            if (s.type == rb::StepType::Grip) {
+                auto* c = new QComboBox(steps);
+                c->setEditable(true);
+                const auto robotLinks = state->placed.links;
+                for (const auto& comp : m_document.components()) {
+                    if (std::find(robotLinks.begin(), robotLinks.end(), comp.id) == robotLinks.end()) c->addItem(QString::fromStdString(comp.name));
+                }
+                c->setCurrentText(QString::fromStdString(s.part));
+                steps->setCellWidget(i, 5, c);
+                connect(c, &QComboBox::currentTextChanged, steps, [=](const QString& t) {
+                    state->program.steps[static_cast<std::size_t>(i)].part = t.toStdString();
+                    keep();
+                });
+            }
+            if (s.type == rb::StepType::Output) {
+                auto* c = new QLineEdit(QStringLiteral("%1=%2").arg(s.output).arg(s.value ? 1 : 0), steps);
+                c->setToolTip(tr("output=value, e.g. 3=1"));
+                steps->setCellWidget(i, 5, c);
+                connect(c, &QLineEdit::editingFinished, steps, [=] {
+                    const QStringList kv = c->text().split(QLatin1Char('='));
+                    auto& st = state->program.steps[static_cast<std::size_t>(i)];
+                    st.output = std::max(1, kv.value(0).toInt());
+                    st.value = kv.value(1, QStringLiteral("1")).trimmed() != QStringLiteral("0");
+                    keep();
+                });
+            }
+            steps->setItem(i, 6, new QTableWidgetItem(QString::fromStdString(s.comment)));
+        }
+        steps->resizeColumnsToContents();
+        state->quiet = false;
+    };
+    const auto load = [=, this] {
+        state->quiet = true;
+        state->timer.stop();
+        state->placed = placedNow();
+        std::string error;
+        state->model = ctrl3d::io::loadRobot(state->placed.folder, &error);
+        rb::Program program;
+        program.name = programName->currentText().toStdString();
+        program.robot = state->placed.name;
+        program.tool = state->placed.tool;
+        bool found = false;
+        for (const auto& p : ctrl3d::io::programsOf(m_document)) {
+            if (p.name == program.name) {
+                program = p;
+                found = true;
+            }
+        }
+        if (found && QString::fromStdString(program.robot) != robot->currentText() && robot->findText(QString::fromStdString(program.robot)) >= 0) {
+            robot->setCurrentText(QString::fromStdString(program.robot));
+            state->placed = placedNow();
+            state->model = ctrl3d::io::loadRobot(state->placed.folder, &error);
+        }
+        state->program = program;
+        const auto abc = rb::toRpy(program.tool);
+        const double t[6] = {program.tool.m[3], program.tool.m[7], program.tool.m[11], abc[2], abc[1], abc[0]};
+        for (int k = 0; k < 6; ++k) tool[static_cast<std::size_t>(k)]->setValue(t[k]);
+        state->quiet = false;
+        fillPoints();
+        (*fillSteps)();
+        if (!state->model) report->setText(QString::fromStdString(error));
+        else if (found) {
+            state->quiet = false;
+            std::string e;
+            state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &e);
+            report->setText(tr("<b>%1 s</b> for %2 steps.").arg(state->result.duration, 0, 'f', 2).arg(state->program.steps.size()));
+        } else {
+            report->setText(tr("A new program: teach points where the robot stands, then add the steps between them."));
+        }
+    };
+    connect(programName, &QComboBox::currentTextChanged, dialog, [=](const QString&) { load(); });
+    connect(robot, &QComboBox::currentIndexChanged, dialog, [=](int) {
+        state->program.robot = robot->currentText().toStdString();
+        state->placed = placedNow();
+        std::string error;
+        state->model = ctrl3d::io::loadRobot(state->placed.folder, &error);
+        keep();
+    });
+    for (auto* box : tool) {
+        connect(box, &QDoubleSpinBox::valueChanged, dialog, [=](double) {
+            if (state->quiet) return;
+            state->program.tool = rb::fromRpy(tool[0]->value(), tool[1]->value(), tool[2]->value(), tool[5]->value(), tool[4]->value(), tool[3]->value());
+            fillPoints();
+            keep();
+        });
+    }
+    connect(teach, &QPushButton::clicked, dialog, [=] {
+        const auto axes = currentAxes();
+        if (axes.empty()) return;
+        const int row = points->currentRow();
+        if (row >= 0 && row < static_cast<int>(state->program.points.size()) && !points->selectedItems().isEmpty()) {
+            state->program.points[static_cast<std::size_t>(row)].axes = axes;
+        } else {
+            int n = static_cast<int>(state->program.points.size()) + 1;
+            while (state->program.find("P" + std::to_string(n))) ++n;
+            state->program.points.push_back({"P" + std::to_string(n), axes});
+        }
+        fillPoints();
+        (*fillSteps)();
+        keep();
+    });
+    connect(points, &QTableWidget::itemChanged, dialog, [=](QTableWidgetItem* item) {
+        if (state->quiet || item->column() != 0) return;
+        auto& p = state->program.points[static_cast<std::size_t>(item->row())];
+        const std::string old = p.name, now = item->text().trimmed().toStdString();
+        if (now.empty() || state->program.find(now)) {
+            QTimer::singleShot(0, points, fillPoints);
+            return;
+        }
+        p.name = now;
+        for (auto& s : state->program.steps) {
+            if (s.point == old) s.point = now;
+            if (s.via == old) s.via = now;
+        }
+        (*fillSteps)();
+        keep();
+    });
+    connect(goTo, &QPushButton::clicked, dialog, [=, this] {
+        const int row = points->currentRow();
+        if (row < 0 || row >= static_cast<int>(state->program.points.size()) || !state->model) return;
+        auto joints = m_document.joints();
+        const auto main = state->model->axes();
+        const auto& a = state->program.points[static_cast<std::size_t>(row)].axes;
+        for (std::size_t k = 0; k < main.size() && k < a.size(); ++k) {
+            const auto index = static_cast<std::size_t>(main[k]);
+            if (index < state->placed.joints.size()) ctrl3d::core::driveJoint(joints, state->placed.joints[index], a[k]);
+        }
+        execute(std::make_unique<ctrl3d::core::SetJointsCommand>(std::move(joints), "Go to point"));
+    });
+    connect(removePoint, &QPushButton::clicked, dialog, [=] {
+        const int row = points->currentRow();
+        if (row < 0 || row >= static_cast<int>(state->program.points.size())) return;
+        state->program.points.erase(state->program.points.begin() + row);
+        fillPoints();
+        (*fillSteps)();
+        keep();
+    });
+    connect(jog, &QPushButton::clicked, dialog, [=, this] { robotJog(robot->currentText()); });
+    for (const auto& [type, button] : adders) {
+        connect(button, &QPushButton::clicked, dialog, [=, type = type] {
+            rb::ProgramStep s;
+            s.type = type;
+            if (type == rb::StepType::LIN || type == rb::StepType::CIRC) s.speed = 250.0;
+            if (type == rb::StepType::Wait) s.seconds = 1.0;
+            const QStringList names = pointNames();
+            const int row = points->currentRow();
+            if (!names.isEmpty()) s.point = (row >= 0 && row < names.size() ? names[row] : names.back()).toStdString();
+            if (type == rb::StepType::CIRC && names.size() > 1) s.via = names[std::max<qsizetype>(0, names.indexOf(QString::fromStdString(s.point)) - 1)].toStdString();
+            const int at = steps->currentRow() >= 0 ? steps->currentRow() + 1 : static_cast<int>(state->program.steps.size());
+            state->program.steps.insert(state->program.steps.begin() + std::min<std::size_t>(static_cast<std::size_t>(at), state->program.steps.size()), s);
+            (*fillSteps)();
+            steps->selectRow(at);
+            keep();
+        });
+    }
+    const auto moveStep = [=](int by) {
+        const int row = steps->currentRow();
+        const int to = row + by;
+        if (row < 0 || to < 0 || to >= static_cast<int>(state->program.steps.size())) return;
+        std::swap(state->program.steps[static_cast<std::size_t>(row)], state->program.steps[static_cast<std::size_t>(to)]);
+        (*fillSteps)();
+        steps->selectRow(to);
+        keep();
+    };
+    connect(up, &QPushButton::clicked, dialog, [=] { moveStep(-1); });
+    connect(down, &QPushButton::clicked, dialog, [=] { moveStep(1); });
+    connect(removeStep, &QPushButton::clicked, dialog, [=] {
+        const int row = steps->currentRow();
+        if (row < 0 || row >= static_cast<int>(state->program.steps.size())) return;
+        state->program.steps.erase(state->program.steps.begin() + row);
+        (*fillSteps)();
+        keep();
+    });
+    connect(steps, &QTableWidget::itemChanged, dialog, [=](QTableWidgetItem* item) {
+        if (state->quiet || item->column() != 6) return;
+        state->program.steps[static_cast<std::size_t>(item->row())].comment = item->text().toStdString();
+        keep();
+    });
+    // Playing: the frame at the time in the view.
+    const auto show = [=, this] {
+        if (!state->line || state->line->frames.empty()) return;
+        const std::size_t k = ctrl3d::core::study::frameAt(*state->line, state->time);
+        previewFrame(state->line->frames[k]);
+        const QSignalBlocker quiet(scrub);
+        scrub->setValue(state->line->duration > 0 ? static_cast<int>(1000 * state->time / state->line->duration) : 0);
+        clock->setText(tr("%1 of %2 s").arg(state->time, 0, 'f', 2).arg(state->line->duration, 0, 'f', 2));
+        for (std::size_t i = 0; i < state->result.stepStart.size(); ++i) {
+            if (state->time >= state->result.stepStart[i] - 1e-9 && state->time <= state->result.stepEnd[i] + 1e-9) {
+                const QSignalBlocker q2(steps);
+                steps->selectRow(static_cast<int>(i));
+            }
+        }
+    };
+    connect(&state->timer, &QTimer::timeout, dialog, [=] {
+        if (!state->line) return;
+        state->time += 0.033;
+        if (state->time >= state->line->duration) {
+            state->time = state->line->duration;
+            state->timer.stop();
+            run->setText(tr("Run"));
+        }
+        show();
+    });
+    connect(run, &QPushButton::clicked, dialog, [=, this] {
+        if (state->timer.isActive()) {
+            state->timer.stop();
+            run->setText(tr("Run"));
+            return;
+        }
+        if (!state->line) {
+            std::string error;
+            state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &error);
+            if (!state->line) {
+                report->setText(QString::fromStdString(error));
+                return;
+            }
+        }
+        if (state->time >= state->line->duration - 1e-9) state->time = 0.0;
+        state->timer.start(33);
+        run->setText(tr("Stop"));
+    });
+    connect(scrub, &QSlider::valueChanged, dialog, [=](int v) {
+        if (!state->line) return;
+        state->timer.stop();
+        run->setText(tr("Run"));
+        state->time = state->line->duration * v / 1000.0;
+        show();
+    });
+    connect(reach, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        const auto env = rb::reachEnvelope(*state->model, state->program.tool);
+        const auto now = rb::flangePose(*state->model, currentAxes()) * state->program.tool;
+        QDialog view(dialog);
+        view.setWindowTitle(tr("Reach of %1").arg(QString::fromStdString(state->model->name)));
+        auto* l = new QVBoxLayout(&view);
+        l->addWidget(new ReachView(env, {now.m[3], now.m[11]}, tr("Reach %1 mm from the first axis; the dot: the tool now").arg(env.reach, 0, 'f', 0), &view));
+        auto* note = new QLabel(tr("From the side, in the robot's base: its first axis at 0, the wrist straight. Inside the band the tool gets to."), &view);
+        note->setWordWrap(true);
+        l->addWidget(note);
+        view.exec();
+    });
+    // The controller's own program.
+    if (state->model) {
+        const std::string maker = state->model->maker;
+        format->setCurrentIndex(maker == "ABB" ? 1 : maker == "FANUC" ? 2 : 0);
+    }
+    connect(exportButton, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        QSettings settings;
+        const QString folder = QFileDialog::getExistingDirectory(dialog, tr("Where the program goes"), settings.value(QStringLiteral("robot/exportFolder"), QDir::homePath()).toString());
+        if (folder.isEmpty()) return;
+        settings.setValue(QStringLiteral("robot/exportFolder"), folder);
+        const QString f = format->currentData().toString();
+        const rb::ControllerFiles files = f == QStringLiteral("rapid") ? rb::rapidProgram(*state->model, state->program)
+                                          : f == QStringLiteral("tp")  ? rb::tpProgram(*state->model, state->program)
+                                                                       : rb::krlProgram(*state->model, state->program);
+        QStringList written;
+        for (const auto& [name, text] : files.files) {
+            const QString path = QDir(folder).filePath(QString::fromStdString(name));
+            std::ofstream out(path.toStdString(), std::ios::binary);
+            out << text;
+            written << QString::fromStdString(name);
+        }
+        QStringList notes;
+        for (const auto& n : files.notes) notes << QString::fromStdString(n).toHtmlEscaped();
+        QMessageBox::information(dialog, tr("Robot Program"),
+                                 tr("Written: %1").arg(written.join(QStringLiteral(", "))) + QStringLiteral("<ul><li>") + notes.join(QStringLiteral("</li><li>")) +
+                                     QStringLiteral("</li></ul>") + tr("Run it slowly on the robot first (T1 or reduced speed)."));
+    });
+    connect(close, &QPushButton::clicked, dialog, &QDialog::close);
+    connect(dialog, &QDialog::finished, this, [this] { previewJoints(m_document.joints()); });
+    load();
+    dialog->show();
+}
