@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Dráha robota z celej hrany jedným klikom (plynulo nadväzujúce hrany spojené, celý kruh) a zo súboru CSV (x, y, z alebo s normálou) v zostave alebo v pracovnom rámci.
+- Bodová práca (vŕtanie, nitovanie, skrutkovanie, bodové zváranie): v okrúhlych otvoroch modelu danej veľkosti, v kliknutých bodoch alebo v bodoch z CSV - nad bod, dnu do hĺbky, zotrvanie so zapnutým výstupom, von; najkratšie poradie. Tlačidlo Otvory..., MCP `robot_points`.
 - Karteziánske ciele v pracovnom rámci: bod robota uložený ako poloha nástroja v base alebo v pomenovanom rámci (stĺpec Uložený ako, MCP `robot_target` s `frame` a `pose`); keď sa rámec posunie alebo znovu zameria, body sa prepočítajú v tej istej konfigurácii ramena.
 - Konfigurácia ramena (vpredu / vzadu, lakeť hore / dole, preklopené zápästie) zvoliteľná pri cieli robota (MCP `robot_target` s `config`, v okne Robot výber Konfigurácia); export zapíše KUKA S a T, ABB cfx a FANUC CONFIG podľa skutočnej konfigurácie.
 - Jednoduchá gravitácia v programe robota: diel pustený robotom padne na to, čo je pod ním (stôl, iný diel, podlaha), v simulácii, videu aj v kamere.
