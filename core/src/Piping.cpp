@@ -287,7 +287,13 @@ const std::vector<PipingKindEntry>& pipingKinds() {
         {PipingKind::DriveMotor, "drive_motor", "Three-phase motor"},
         {PipingKind::ServoMotor, "drive_servo", "Servo motor"},
         {PipingKind::JawCoupling, "drive_coupling", "Jaw coupling"},
-        {PipingKind::PlanetaryGearbox, "drive_gearbox", "Planetary gearbox"}};
+        {PipingKind::PlanetaryGearbox, "drive_gearbox", "Planetary gearbox"},
+        {PipingKind::InductiveSensor, "sensor_inductive", "Inductive sensor"},
+        {PipingKind::CapacitiveSensor, "sensor_capacitive", "Capacitive sensor"},
+        {PipingKind::PositionSwitch, "sensor_limit", "Position switch"},
+        {PipingKind::PhotoSensor, "sensor_optical", "Photoelectric sensor"},
+        {PipingKind::CylinderSensor, "sensor_magnetic", "Cylinder sensor"},
+        {PipingKind::RotaryEncoder, "sensor_encoder", "Rotary encoder"}};
     return kinds;
 }
 
@@ -1182,7 +1188,21 @@ double panelDeviceHeight(const std::string& device) {
 std::string pipingOptionName(const std::string& field, const std::string& value) {
     if (field == "type" && (value == "1sn" || value == "2sn")) return value == "1sn" ? "EN 853 1SN (one steel braid)" : "EN 853 2SN (two steel braids)";
     if (field == "type" && (value == "4sp" || value == "4sh")) return value == "4sp" ? "EN 856 4SP (four spirals)" : "EN 856 4SH (four spirals, heavy)";
-    if (field == "mounting") return value == "floor" ? "Floor-standing (with plinth)" : "Wall-mounting";
+    if (field == "mounting" && (value == "floor" || value == "wall")) return value == "floor" ? "Floor-standing (with plinth)" : "Wall-mounting";
+    if (field == "mounting" && (value == "flush" || value == "non-flush")) return value == "flush" ? "Flush" : "Non-flush";
+    if (field == "connection") return value == "connector" ? "Connector" : "Cable";
+    if (field == "actuator") return value == "plunger" ? "Plunger" : value == "roller plunger" ? "Roller plunger" : "Roller lever";
+    if (field == "body") return value == "metal" ? "Metal" : "Plastic";
+    if (field == "slot") return value == "T" ? "T-slot" : "C-slot";
+    if (field == "flange" && (value == "clamping" || value == "synchro")) return value == "clamping" ? "Clamping flange" : "Synchro flange";
+    if (field == "type") {
+        static const std::map<std::string, std::string> sensorTypes = {
+            {"diffuse", "Diffuse"},           {"background suppression", "Background suppression"}, {"retro-reflective", "Retro-reflective"},
+            {"through-beam", "Through-beam"}, {"electronic", "Electronic (magnetoresistive)"},       {"reed", "Reed contact"},
+            {"incremental", "Incremental"},   {"absolute singleturn", "Absolute singleturn"},        {"absolute multiturn", "Absolute multiturn"}};
+        const auto found = sensorTypes.find(value);
+        if (found != sensorTypes.end()) return found->second;
+    }
     if (field == "door") return value == "closed" ? "Closed" : "None (the inside shown)";
     if (field == "type" && (value == "flange" || value == "narrow")) return value == "flange" ? "Flanged" : "Narrow";
     if (field == "type" && (value == "fixed" || value == "floating")) return value == "fixed" ? "Fixed (BK)" : "Floating (BF)";
@@ -1190,7 +1210,14 @@ std::string pipingOptionName(const std::string& field, const std::string& value)
     if (field == "groove") return value == "modelled" ? "Modelled" : "Plain";
     if (field == "mounting" && (value == "foot" || value == "flange")) return value == "foot" ? "Foot (B3)" : "Flange (B5)";
     if (field == "brake") return value == "yes" ? "Yes" : "No";
-    if (field == "use") return value == "table" ? "Table" : value == "spacer" ? "Rail spacer" : value == "bracket" ? "Nut bracket" : "Plate";
+    if (field == "use") {
+        return value == "table"            ? "Table"
+               : value == "spacer"         ? "Rail spacer"
+               : value == "bracket"        ? "Nut bracket"
+               : value == "flag"           ? "Switching flag"
+               : value == "sensor bracket" ? "Sensor bracket"
+                                           : "Plate";
+    }
     if (field == "rail") return value == "ts35x15" ? "TS 35 x 15" : "TS 35 x 7.5";
     if (field == "device") {
         if (const PanelDeviceType* t = findPanelDevice(value)) return t->name;
@@ -5932,7 +5959,7 @@ std::vector<PipingField> plateFields(const PipingChoice& chosen) {
         pick(field, chosen, fallback);
         fields.push_back(field);
     }
-    PipingField use = choiceField("use", "Use", {"table", "spacer", "bracket", "plate"});
+    PipingField use = choiceField("use", "Use", {"table", "spacer", "bracket", "plate", "flag", "sensor bracket"});
     pick(use, chosen, "plate");
     fields.push_back(use);
     return fields;
@@ -5940,7 +5967,12 @@ std::vector<PipingField> plateFields(const PipingChoice& chosen) {
 std::string plateName(const PipingChoice& chosen) {
     const auto f = plateFields(chosen);
     const std::string use = valueOf(f, "use");
-    const std::string what = use == "table" ? "Table plate" : use == "spacer" ? "Rail spacer" : use == "bracket" ? "Nut bracket" : "Plate";
+    const std::string what = use == "table"            ? "Table plate"
+                             : use == "spacer"         ? "Rail spacer"
+                             : use == "bracket"        ? "Nut bracket"
+                             : use == "flag"           ? "Switching flag"
+                             : use == "sensor bracket" ? "Sensor bracket"
+                                                       : "Plate";
     return what + " " + valueOf(f, "length") + " x " + valueOf(f, "width") + " x " + valueOf(f, "thickness") +
            (std::atof(valueOf(f, "bore").c_str()) > 0.0 ? ", bore " + valueOf(f, "bore") : std::string());
 }
@@ -5956,7 +5988,8 @@ std::optional<Document> makePlate(const PipingChoice& chosen) {
     if (bore > 0.0 && bore < w && at > 0.0) {
         extrudeOn(part, frameAlong({l / 2.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs({{{0, at}, bore / 2.0}}), l, true);
     }
-    finish(part, valueOf(f, "use") == "table" || valueOf(f, "use") == "bracket" ? "aluminium" : "steel",
+    const std::string use = valueOf(f, "use");
+    finish(part, use == "table" || use == "bracket" || use == "sensor bracket" ? "aluminium" : "steel",
            {{"Description", plateName(chosen)}, {"Linear", valueOf(f, "use")}});
     return part;
 }
@@ -6256,6 +6289,392 @@ std::optional<Document> makePlanetary(const PipingChoice& chosen) {
                            {"Motion", "gearbox|planetary|i=" + number(i) + "|eta=" + number(eta) + "|T2N=" + number(t2n) + "|T2B=" + number(1.8 * t2n) +
                                           "|n1max=" + number(p.n1max)},
                            {"Ratings", "typical of the size class: enter the maker's"}});
+    return part;
+}
+
+// ---- Sensors: proximity sensors, position switches, photoelectric sensors, cylinder sensors,
+// encoders. Each senses along +X, its face (an encoder: its flange) at X = 0, its body behind it; a
+// "Sensor" property says what it senses, how far, with what hysteresis and delay. ----
+
+struct ThreadedSize {
+    int m;
+    double pitch, length, nutFlats, nutThick;
+    double snFlush, snNonFlush, fFlush;   // inductive
+    double capFlush, capNonFlush;         // capacitive
+};
+const std::vector<ThreadedSize>& threadedSizes() {
+    // Operating distances of the usual cylindrical sensors (EN 60947-5-2 Annex D sizes).
+    static const std::vector<ThreadedSize> sizes = {
+        {8, 1.0, 40, 13, 4, 1.5, 2.5, 1500, 0, 0},
+        {12, 1.0, 45, 17, 4, 2.0, 4.0, 1000, 4, 8},
+        {18, 1.0, 50, 24, 4, 5.0, 8.0, 500, 8, 12},
+        {30, 1.5, 55, 36, 5, 10.0, 15.0, 300, 15, 25},
+    };
+    return sizes;
+}
+const ThreadedSize& threadedOf(int m) {
+    for (const ThreadedSize& s : threadedSizes()) {
+        if (s.m == m) return s;
+    }
+    return threadedSizes()[1];
+}
+const std::vector<std::string>& switchOutputs() {
+    static const std::vector<std::string> outputs = {"PNP NO", "PNP NC", "NPN NO", "NPN NC"};
+    return outputs;
+}
+std::vector<PipingField> proximityFields(bool capacitive, const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    std::vector<std::string> sizes;
+    for (const ThreadedSize& s : threadedSizes()) {
+        if (!capacitive || s.capFlush > 0) sizes.push_back("M" + std::to_string(s.m));
+    }
+    PipingField size = choiceField("size", "Size", sizes);
+    pick(size, chosen, capacitive ? "M18" : "M12");
+    fields.push_back(size);
+    PipingField mount = choiceField("mounting", "Mounting", {"flush", "non-flush"});
+    pick(mount, chosen, "flush");
+    fields.push_back(mount);
+    PipingField out = choiceField("output", "Output", switchOutputs());
+    pick(out, chosen, "PNP NO");
+    fields.push_back(out);
+    PipingField conn = choiceField("connection", "Connection", {"connector", "cable"});
+    pick(conn, chosen, "connector");
+    fields.push_back(conn);
+    return fields;
+}
+std::string proximityName(bool capacitive, const PipingChoice& chosen) {
+    const auto f = proximityFields(capacitive, chosen);
+    const ThreadedSize& s = threadedOf(std::atoi(valueOf(f, "size").c_str() + 1));
+    const bool flush = valueOf(f, "mounting") == "flush";
+    const double sn = capacitive ? (flush ? s.capFlush : s.capNonFlush) : (flush ? s.snFlush : s.snNonFlush);
+    return std::string(capacitive ? "Capacitive" : "Inductive") + " sensor " + valueOf(f, "size") + ", " + valueOf(f, "mounting") + ", Sn " + number(sn) +
+           " mm, " + valueOf(f, "output");
+}
+// A hexagon of 'flats' across its flats, in a sketch's plane.
+std::vector<Point2> hexagon(double flats) {
+    std::vector<Point2> points;
+    const double r = flats / std::sqrt(3.0);
+    for (int k = 0; k < 6; ++k) {
+        const double a = (30.0 + 60.0 * k) * kPi / 180.0;
+        points.push_back({r * std::cos(a), r * std::sin(a)});
+    }
+    return points;
+}
+// Its thread from X = x0 back to X = x1 (x1 < x0), turned as a saw-tooth (a real thread's look).
+void threadX(Document& part, double x0, double x1, double major, double pitch) {
+    const double ro = major / 2.0, ri = ro - 0.6134 * pitch;
+    std::vector<Point2> section{{0.0, x1}, {ri, x1}};
+    for (double y = x1; y + pitch <= x0 + 1e-9; y += pitch) {
+        section.push_back({ro, y + pitch / 2.0});
+        section.push_back({ri, y + pitch});
+    }
+    section.push_back({ri, x0});
+    section.push_back({0.0, x0});
+    // Sketch y along X, x along Y.
+    revolveOn(part, frameAlong({0, 0, 0}, {1, 0, 0}, {0, 1, 0}), outline(section), {0.0, 0.0}, {0.0, 1.0}, 360.0);
+}
+std::optional<Document> makeProximity(bool capacitive, const PipingChoice& chosen) {
+    const auto f = proximityFields(capacitive, chosen);
+    const ThreadedSize& s = threadedOf(std::atoi(valueOf(f, "size").c_str() + 1));
+    const bool flush = valueOf(f, "mounting") == "flush", connector = valueOf(f, "connection") == "connector";
+    Document part(DocumentType::Part, proximityName(capacitive, chosen));
+    const double cap = flush ? 0.0 : std::round(0.2 * s.m + 1.0);
+    const double l = s.length;
+    // The sensing cap ahead of the thread (non-flush), the threaded sleeve, its back end.
+    if (cap > 0.0) barX(part, -cap - 0.5, 0.0, 0.42 * s.m);
+    threadX(part, -cap, -l, s.m, s.pitch);
+    barX(part, -l - 4.0, -l + 0.5, 0.4 * s.m);
+    if (connector) {
+        const double r = s.m <= 8 ? 4.0 : 6.0;
+        threadX(part, -l - 4.0, -l - 4.0 - (s.m <= 8 ? 8.0 : 10.0), 2.0 * r, s.m <= 8 ? 0.5 : 1.0);
+    } else {
+        barX(part, -l - 34.0, -l - 3.5, s.m <= 8 ? 2.0 : 2.6);
+    }
+    // Two nuts: the front one a quarter of the way in, the back one 5 mm behind it (a bracket between).
+    const double front = -cap - 0.25 * l;
+    for (const double x : {front - s.nutThick, front - 2.0 * s.nutThick - 5.0}) {
+        extrudeOn(part, frameAlong({x, 0, 0}, {0, 1, 0}, {0, 0, -1}), outline(hexagon(s.nutFlats)), s.nutThick);
+    }
+    const double sn = capacitive ? (flush ? s.capFlush : s.capNonFlush) : (flush ? s.snFlush : s.snNonFlush);
+    const double fHz = capacitive ? (s.m >= 30 ? 30.0 : 50.0) : s.fFlush * (flush ? 1.0 : 0.6);
+    const double h = capacitive ? 0.15 : 0.1, t = capacitive ? 10.0 : std::round(500.0 / fHz * 10.0) / 10.0;
+    const std::string kind = capacitive ? "capacitive" : "inductive";
+    finish(part, "stainless",
+           {{"Description", proximityName(capacitive, chosen)},
+            {"Operating distance Sn", number(sn) + " mm" + (capacitive ? " (adjustable)" : "")},
+            {"Assured operating distance Sa", number(std::round(0.81 * sn * 100.0) / 100.0) + " mm (steel Fe 360)"},
+            {"Hysteresis", "< " + number(h * 100.0) + " % of Sr"},
+            {"Switching frequency", number(fHz) + " Hz"},
+            {"Supply", "10 - 30 V DC"},
+            {"Output", valueOf(f, "output")},
+            {"Connection", connector ? std::string(s.m <= 8 ? "M8" : "M12") + " connector, 3 pins" : "cable 2 m, 3 x 0.25 mm2"},
+            {"Mounting", flush ? "flush in metal" : "non-flush: a free zone of 3 Sn round its face"},
+            {"Sensor", kind + "|" + valueOf(f, "mounting") + "|" + valueOf(f, "output") + "|Sn=" + number(sn) + "|H=" + number(h) +
+                           "|d=" + number(flush ? s.m : 0.84 * s.m) + "|f=" + number(fHz) + "|ton=" + number(t) + "|toff=" + number(t) +
+                           "|nut=" + number(-front)}});
+    return part;
+}
+
+struct LimitActuator {
+    const char* id;
+    double pre, over, diff;
+};
+const std::vector<LimitActuator>& limitActuators() {
+    static const std::vector<LimitActuator> all = {{"plunger", 1.5, 5.0, 0.3}, {"roller plunger", 1.5, 5.0, 0.3}, {"roller lever", 4.0, 8.0, 1.0}};
+    return all;
+}
+std::vector<PipingField> limitFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField act = choiceField("actuator", "Actuator", {"plunger", "roller plunger", "roller lever"});
+    pick(act, chosen, "roller plunger");
+    fields.push_back(act);
+    PipingField contacts = choiceField("contacts", "Contacts", {"1 NO + 1 NC", "2 NC"});
+    pick(contacts, chosen, "1 NO + 1 NC");
+    fields.push_back(contacts);
+    PipingField body = choiceField("body", "Body", {"metal", "plastic"});
+    pick(body, chosen, "metal");
+    fields.push_back(body);
+    return fields;
+}
+std::string limitName(const PipingChoice& chosen) {
+    const auto f = limitFields(chosen);
+    return "Position switch EN 50041, " + valueOf(f, "actuator") + ", " + valueOf(f, "contacts") + ", " + valueOf(f, "body");
+}
+std::optional<Document> makeLimit(const PipingChoice& chosen) {
+    const auto f = limitFields(chosen);
+    const std::string a = valueOf(f, "actuator");
+    LimitActuator act = limitActuators()[1];
+    for (const LimitActuator& x : limitActuators()) {
+        if (a == x.id) act = x;
+    }
+    Document part(DocumentType::Part, limitName(chosen));
+    const double reach = a == "roller lever" ? 20.0 : 14.0;  // from its head to its actuator's tip
+    const double head = -reach, body0 = head - 25.0, body1 = body0 - 72.0;
+    // The body (40 x 31), its head, the cable gland at its back.
+    boxXYZ(part, body1, -20.0, -15.5, body0, 20.0, 15.5);
+    boxXYZ(part, body0 - 0.5, -15.0, -15.5, head, 15.0, 15.5);
+    barX(part, body1 - 14.0, body1 + 0.5, 10.0);
+    // Its mounting holes, 30 x 60, through it.
+    std::vector<std::pair<Point2, double>> holes;
+    for (const double x : {body0 - 6.0, body0 - 66.0}) {
+        for (const double y : {-15.0, 15.0}) holes.push_back({{x, y}, 2.65});
+    }
+    extrudeOn(part, frameAlong({0, 0, 15.5}, {0, 1, 0}, {1, 0, 0}), discs(holes), 31.0, true);
+    // The actuator, its tip at X = 0.
+    const auto rollerZ = [&](double x, double y, double r, double w) {
+        extrudeOn(part, frameAlong({0, 0, -w / 2.0}, {0, 1, 0}, {1, 0, 0}), discs({{{x, y}, r}}), w);
+    };
+    if (a == "plunger") {
+        barX(part, head - 0.5, 0.0, 5.0);
+    } else if (a == "roller plunger") {
+        barX(part, head - 0.5, -10.0, 5.0);
+        boxXYZ(part, -12.0, -4.0, -4.0, -6.0, 4.0, 4.0);
+        rollerZ(-6.5, 0.0, 6.5, 5.0);
+    } else {
+        // A lever from a hub on the head out along +Y, its roller (D 18) at its end.
+        barX(part, head - 0.5, head + 4.0, 6.0);
+        boxXYZ(part, head + 2.0, -3.0, -2.0, -9.0, 32.0, 2.0);
+        rollerZ(-9.0, 30.0, 9.0, 7.0);
+    }
+    const bool plastic = valueOf(f, "body") == "plastic";
+    const std::string nc = valueOf(f, "contacts") == "2 NC" ? "contact NC" : "contact NO+NC";
+    finish(part, plastic ? "nylon" : "aluminium",
+           {{"Description", limitName(chosen)},
+            {"Pretravel", number(act.pre) + " mm"},
+            {"Overtravel", number(act.over) + " mm"},
+            {"Differential travel", number(act.diff) + " mm"},
+            {"Contacts", valueOf(f, "contacts") + ", positive opening (EN 60947-5-1 Annex K)"},
+            {"Rating", "AC-15 230 V 4 A, DC-13 24 V 2 A"},
+            {"Mounting holes", "4 x D 5.3, 30 x 60"},
+            {"Sensor", "limit|" + a + "|" + nc + "|pre=" + number(act.pre) + "|over=" + number(act.over) + "|diff=" + number(act.diff) +
+                           "|ton=2|toff=2|reach=" + number(reach)}});
+    Appearance look;
+    look.material = plastic ? "nylon" : "aluminium";
+    look.color = plastic ? 0xFFE8B500 : 0xFF9EA4AB;
+    part.setAppearance(look);
+    return part;
+}
+
+struct OpticalType {
+    const char* id;
+    double range;
+    int lenses;
+};
+const std::vector<OpticalType>& opticalTypes() {
+    static const std::vector<OpticalType> all = {
+        {"diffuse", 1000, 2}, {"background suppression", 200, 2}, {"retro-reflective", 4000, 1}, {"through-beam", 15000, 1}};
+    return all;
+}
+std::vector<PipingField> opticalFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Type", {"diffuse", "background suppression", "retro-reflective", "through-beam"});
+    pick(type, chosen, "diffuse");
+    fields.push_back(type);
+    PipingField out = choiceField("output", "Output", switchOutputs());
+    pick(out, chosen, "PNP NO");
+    fields.push_back(out);
+    PipingField conn = choiceField("connection", "Connection", {"connector", "cable"});
+    pick(conn, chosen, "connector");
+    fields.push_back(conn);
+    return fields;
+}
+const OpticalType& opticalOf(const std::string& id) {
+    for (const OpticalType& t : opticalTypes()) {
+        if (id == t.id) return t;
+    }
+    return opticalTypes().front();
+}
+std::string opticalName(const PipingChoice& chosen) {
+    const auto f = opticalFields(chosen);
+    const OpticalType& t = opticalOf(valueOf(f, "type"));
+    const std::string range = t.range >= 1000 ? number(t.range / 1000.0) + " m" : number(t.range) + " mm";
+    return "Photoelectric sensor, " + valueOf(f, "type") + ", " + range + ", " + valueOf(f, "output");
+}
+std::optional<Document> makeOptical(const PipingChoice& chosen) {
+    const auto f = opticalFields(chosen);
+    const OpticalType& t = opticalOf(valueOf(f, "type"));
+    Document part(DocumentType::Part, opticalName(chosen));
+    // Its body 20 deep, 31 tall, 11 thick; the lenses on its front.
+    boxXYZ(part, -20.0, -15.5, -5.5, -0.6, 15.5, 5.5);
+    if (t.lenses == 2) {
+        barX(part, -1.0, 0.0, 3.2, 6.5);
+        barX(part, -1.0, 0.0, 3.2, -6.5);
+    } else {
+        barX(part, -1.0, 0.0, 4.0, 3.0);
+    }
+    // Two holes for M3 screws across it.
+    extrudeOn(part, frameAlong({0, 0, 5.5}, {0, 1, 0}, {1, 0, 0}), discs({{{-10.0, 12.0}, 1.6}, {{-10.0, -12.0}, 1.6}}), 11.0, true);
+    if (valueOf(f, "connection") == "connector") {
+        barX(part, -32.0, -19.5, 4.0, -10.0);
+    } else {
+        barX(part, -50.0, -19.5, 2.0, -10.0);
+    }
+    finish(part, "abs",
+           {{"Description", opticalName(chosen)},
+            {"Sensing range", t.range >= 1000 ? number(t.range / 1000.0) + " m" : number(t.range) + " mm"},
+            {"Light", "red LED 660 nm"},
+            {"Response time", "0.5 ms"},
+            {"Supply", "10 - 30 V DC"},
+            {"Output", valueOf(f, "output") + ", light / dark on"},
+            {"Connection", valueOf(f, "connection") == "connector" ? "M8 connector, 4 pins" : "cable 2 m"},
+            {"Sensor", "optical|" + valueOf(f, "type") + "|" + valueOf(f, "output") + "|Sn=" + number(t.range) + "|H=0.1|d=6|f=1000|ton=0.5|toff=0.5"}});
+    Appearance look;
+    look.material = "abs";
+    look.color = 0xFF2E3034;
+    part.setAppearance(look);
+    return part;
+}
+
+std::vector<PipingField> cylinderSensorFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Type", {"electronic", "reed"});
+    pick(type, chosen, "electronic");
+    fields.push_back(type);
+    PipingField slot = choiceField("slot", "Slot", {"T", "C"});
+    pick(slot, chosen, "T");
+    fields.push_back(slot);
+    PipingField out = choiceField("output", "Output", {"PNP NO", "NPN NO", "2-wire NO"});
+    pick(out, chosen, "PNP NO");
+    fields.push_back(out);
+    return fields;
+}
+std::string cylinderSensorName(const PipingChoice& chosen) {
+    const auto f = cylinderSensorFields(chosen);
+    return "Cylinder sensor, " + valueOf(f, "type") + ", " + valueOf(f, "slot") + "-slot, " + valueOf(f, "output");
+}
+// Its length along Y (the piston's travel), its face toward +X (the magnet), 30 long.
+std::optional<Document> makeCylinderSensor(const PipingChoice& chosen) {
+    const auto f = cylinderSensorFields(chosen);
+    const bool reed = valueOf(f, "type") == "reed";
+    const bool tSlot = valueOf(f, "slot") == "T";
+    Document part(DocumentType::Part, cylinderSensorName(chosen));
+    const double w = tSlot ? 4.5 : 3.2, h = tSlot ? 4.8 : 3.0;
+    // Sketch x along -Z, y along Y: its section along X, drawn and pushed along Y.
+    boxXYZ(part, -h, -15.0, -w / 2.0, 0.0, 15.0, w / 2.0);
+    if (tSlot) boxXYZ(part, -h - 1.8, -14.0, -w / 2.0 - 1.5, -h + 0.1, 14.0, w / 2.0 + 1.5);
+    // The cable out of its end.
+    extrudeOn(part, frameAlong({-h / 2.0, -35.0, 0.0}, {1, 0, 0}, {0, 0, 1}), discs({{{0.0, 0.0}, 1.5}}), 20.5);
+    const double zone = reed ? 10.0 : 7.0, hyst = reed ? 1.5 : 0.5, t = reed ? 1.0 : 0.1;
+    finish(part, "nylon",
+           {{"Description", cylinderSensorName(chosen)},
+            {"Operating range", number(zone) + " mm of the piston's travel"},
+            {"Hysteresis", number(hyst) + " mm"},
+            {"Supply", reed ? "5 - 30 V AC/DC" : "10 - 30 V DC"},
+            {"Output", valueOf(f, "output")},
+            {"Connection", "cable 0.3 m with an M8 connector"},
+            {"Sensor", "magnetic|" + valueOf(f, "type") + "|" + valueOf(f, "output") + "|Sn=3|H=" + number(hyst) + "|d=" + number(zone) +
+                           "|f=" + std::string(reed ? "200" : "1000") + "|ton=" + number(t) + "|toff=" + number(t)}});
+    Appearance look;
+    look.material = "nylon";
+    look.color = 0xFF2B2D31;
+    part.setAppearance(look);
+    return part;
+}
+
+std::vector<PipingField> encoderFields(const PipingChoice& chosen) {
+    std::vector<PipingField> fields;
+    PipingField type = choiceField("type", "Type", {"incremental", "absolute singleturn", "absolute multiturn"});
+    pick(type, chosen, "incremental");
+    fields.push_back(type);
+    if (valueOf(fields, "type") == "incremental") {
+        PipingField ppr = choiceField("ppr", "Pulses per revolution", {"100", "360", "500", "1000", "1024", "2048", "2500", "4096", "5000"});
+        pick(ppr, chosen, "1024");
+        fields.push_back(ppr);
+        PipingField out = choiceField("output", "Output", {"HTL", "TTL (RS422)"});
+        pick(out, chosen, "HTL");
+        fields.push_back(out);
+    } else {
+        PipingField bits = choiceField("bits", "Bits per revolution", {"12", "13", "16"});
+        pick(bits, chosen, "13");
+        fields.push_back(bits);
+        PipingField out = choiceField("output", "Output", {"SSI", "PROFINET", "EtherCAT"});
+        pick(out, chosen, "SSI");
+        fields.push_back(out);
+    }
+    PipingField flange = choiceField("flange", "Flange", {"clamping", "synchro"});
+    pick(flange, chosen, "clamping");
+    fields.push_back(flange);
+    return fields;
+}
+std::string encoderName(const PipingChoice& chosen) {
+    const auto f = encoderFields(chosen);
+    const bool inc = valueOf(f, "type") == "incremental";
+    return "Rotary encoder D 58, " + valueOf(f, "type") + ", " + (inc ? valueOf(f, "ppr") + " ppr" : valueOf(f, "bits") + " bit") + ", " +
+           valueOf(f, "output") + ", " + valueOf(f, "flange") + " flange";
+}
+std::optional<Document> makeEncoder(const PipingChoice& chosen) {
+    const auto f = encoderFields(chosen);
+    const bool clamp = valueOf(f, "flange") == "clamping", inc = valueOf(f, "type") == "incremental";
+    Document part(DocumentType::Part, encoderName(chosen));
+    const double d = clamp ? 10.0 : 6.0, e = clamp ? 20.0 : 10.0, spigot = clamp ? 36.0 : 50.0;
+    // Its housing (D 58), its flange, the spigot, the shaft out along +X; the connector out radially.
+    barX(part, -42.0, -6.0, 29.0);
+    barX(part, -6.5, -3.0, 29.0);
+    barX(part, -3.5, 0.0, spigot / 2.0);
+    barX(part, -0.5, e, d / 2.0);
+    std::vector<std::pair<Point2, double>> holes;
+    const double pitch = clamp ? 24.0 : 21.0, r = clamp ? 1.25 : 1.6;
+    for (int k = 0; k < 3; ++k) {
+        const double a = (90.0 + 120.0 * k) * kPi / 180.0;
+        holes.push_back({{pitch * std::cos(a), pitch * std::sin(a)}, r});
+    }
+    extrudeOn(part, frameAlong({-3.0, 0, 0}, {0, 1, 0}, {0, 0, -1}), discs(holes), 6.0, true);
+    extrudeOn(part, frameAlong({-24.0, 28.0, 0}, {1, 0, 0}, {0, 0, 1}), discs({{{0.0, 0.0}, 9.0}}), 18.0);
+    const std::string kind = valueOf(f, "type");
+    std::string sensor = "encoder|" + kind + "|" + valueOf(f, "output");
+    if (inc) sensor += "|ppr=" + valueOf(f, "ppr") + "|fmax=" + std::string(valueOf(f, "output") == "HTL" ? "200" : "300") + "|nmax=6000";
+    else sensor += "|bits=" + valueOf(f, "bits") + "|turns=" + std::string(kind == "absolute multiturn" ? "12" : "0") + "|nmax=6000";
+    std::map<std::string, std::string> props{{"Description", encoderName(chosen)},
+                                             {"Shaft", "D " + number(d) + " x " + number(e)},
+                                             {"Maximum speed", "6000 min-1"},
+                                             {"Supply", inc && valueOf(f, "output") == "TTL (RS422)" ? "5 V DC" : "10 - 30 V DC"},
+                                             {"Output", valueOf(f, "output")},
+                                             {"Connection", "M23 connector, radial"},
+                                             {"Protection", "IP 65"},
+                                             {"Sensor", sensor}};
+    if (inc) props["Resolution"] = valueOf(f, "ppr") + " pulses, x4 = " + std::to_string(4 * std::atoi(valueOf(f, "ppr").c_str())) + " counts per revolution";
+    else props["Resolution"] = valueOf(f, "bits") + " bit per revolution" + (kind == "absolute multiturn" ? ", 12 bit revolutions" : "");
+    finish(part, "aluminium", props);
     return part;
 }
 
@@ -7049,6 +7468,12 @@ std::vector<PipingField> pipingFields(PipingKind kind, const PipingChoice& chose
     if (kind == PipingKind::ServoMotor) return servoFields(chosen);
     if (kind == PipingKind::JawCoupling) return jawFields(chosen);
     if (kind == PipingKind::PlanetaryGearbox) return planetaryFields(chosen);
+    if (kind == PipingKind::InductiveSensor) return proximityFields(false, chosen);
+    if (kind == PipingKind::CapacitiveSensor) return proximityFields(true, chosen);
+    if (kind == PipingKind::PositionSwitch) return limitFields(chosen);
+    if (kind == PipingKind::PhotoSensor) return opticalFields(chosen);
+    if (kind == PipingKind::CylinderSensor) return cylinderSensorFields(chosen);
+    if (kind == PipingKind::RotaryEncoder) return encoderFields(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return socketFields(kind, chosen);
     }
@@ -7154,6 +7579,12 @@ std::string pipingDesignation(PipingKind kind, const PipingChoice& chosen) {
         case PipingKind::ServoMotor: return servoName(chosen);
         case PipingKind::JawCoupling: return jawName(chosen);
         case PipingKind::PlanetaryGearbox: return planetaryName(chosen);
+        case PipingKind::InductiveSensor: return proximityName(false, chosen);
+        case PipingKind::CapacitiveSensor: return proximityName(true, chosen);
+        case PipingKind::PositionSwitch: return limitName(chosen);
+        case PipingKind::PhotoSensor: return opticalName(chosen);
+        case PipingKind::CylinderSensor: return cylinderSensorName(chosen);
+        case PipingKind::RotaryEncoder: return encoderName(chosen);
         case PipingKind::ExpansionJoint: {
             const auto made = jointMade(chosen, nullptr);
             return made ? jointName(*made) : std::string("Expansion joint");
@@ -7356,6 +7787,12 @@ std::optional<Document> pipingPart(PipingKind kind, const PipingChoice& chosen, 
     if (kind == PipingKind::ServoMotor) return makeServo(chosen);
     if (kind == PipingKind::JawCoupling) return makeJaw(chosen);
     if (kind == PipingKind::PlanetaryGearbox) return makePlanetary(chosen);
+    if (kind == PipingKind::InductiveSensor) return makeProximity(false, chosen);
+    if (kind == PipingKind::CapacitiveSensor) return makeProximity(true, chosen);
+    if (kind == PipingKind::PositionSwitch) return makeLimit(chosen);
+    if (kind == PipingKind::PhotoSensor) return makeOptical(chosen);
+    if (kind == PipingKind::CylinderSensor) return makeCylinderSensor(chosen);
+    if (kind == PipingKind::RotaryEncoder) return makeEncoder(chosen);
     if (kind == PipingKind::PlasticFitting || kind == PipingKind::ThreadedFitting || kind == PipingKind::PressFitting || kind == PipingKind::ConeFitting) {
         return makeSocketFitting(kind, chosen, error);
     }
@@ -7399,7 +7836,9 @@ std::vector<PipingPort> pipingPorts(PipingKind kind, const PipingChoice& chosen)
         kind == PipingKind::PanelEnclosure || kind == PipingKind::DinRail || kind == PipingKind::WireDuct || kind == PipingKind::PanelDevice ||
         kind == PipingKind::LinearRail || kind == PipingKind::LinearCarriage || kind == PipingKind::BallScrew || kind == PipingKind::BallNut ||
         kind == PipingKind::ScrewSupport || kind == PipingKind::LinearPlate || kind == PipingKind::DriveMotor || kind == PipingKind::ServoMotor ||
-        kind == PipingKind::JawCoupling || kind == PipingKind::PlanetaryGearbox)
+        kind == PipingKind::JawCoupling || kind == PipingKind::PlanetaryGearbox || kind == PipingKind::InductiveSensor ||
+        kind == PipingKind::CapacitiveSensor || kind == PipingKind::PositionSwitch || kind == PipingKind::PhotoSensor ||
+        kind == PipingKind::CylinderSensor || kind == PipingKind::RotaryEncoder)
         return ports;
     if (kind == PipingKind::Duct) return ductPorts(chosen);
     if (kind == PipingKind::DuctFitting) return ductFittingPorts(chosen);

@@ -149,6 +149,16 @@ std::vector<core::piping::LayoutItem> layoutItems(const core::Document& assembly
 std::vector<Clash> findClashes(const core::Document& assembly, const AssemblyResult& built, double clearance,
                                const std::vector<std::string>& only = {});
 
+// What a sensor sees: from 'origin' along 'direction' (any length), within a beam of 'radius' (mm;
+// its axis and six lines round it at 0.7 of it), up to 'range': the nearest surface of another
+// component (not 'self') and how far it is. distance < 0: nothing within range.
+struct Sensed {
+    double distance = -1.0;
+    core::ComponentId target = 0;
+};
+Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& origin, const std::array<double, 3>& direction, double radius,
+                  double range, core::ComponentId self);
+
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except);
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built,
                                                    const std::vector<std::string>& except);
