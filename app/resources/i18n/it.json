@@ -2972,5 +2972,13 @@
  "Place Part": "Posiziona pezzo",
  "Start X Y Z": "Inizio X Y Z",
  "Where (mm, the assembly's: Y up) and turned how (degrees about X Y Z)": "Dove (mm, dell'assieme: Y in alto) e come ruotato (gradi attorno a X Y Z)",
- "by": "di"
+ "by": "di",
+ "%1, %2, %3": "%1, %2, %3",
+ "<b>Not reached in that configuration</b>: the robot stays.": "<b>Non raggiunto in quella configurazione</b>: il robot resta.",
+ "Configuration:": "Configurazione:",
+ "The arm's configuration (KUKA Status, ABB cfx, FANUC config): the same tool pose with the arm turned to the back, the elbow down or the wrist flipped. Pick one to move the robot to it.": "Configurazione del braccio (KUKA Status, ABB cfx, FANUC config): la stessa posa dell'utensile con il braccio girato all'indietro, il gomito in basso o il polso ribaltato. Sceglierne una porta il robot lì.",
+ "elbow down": "gomito in basso",
+ "elbow up": "gomito in alto",
+ "wrist flipped": "polso ribaltato",
+ "wrist not flipped": "polso non ribaltato"
 }

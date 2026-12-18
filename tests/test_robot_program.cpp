@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -939,4 +940,46 @@ TEST_CASE("feeders, parts let go onto a belt, PLACE and HOME") {
     CHECK(cb->feed == Approx(1.5));
     CHECK(cb->hasStart);
     CHECK(cb->start[2] == Approx(3));
+}
+
+TEST_CASE("arm configurations: front or back, elbow up or down, wrist flipped or not; every one that reaches") {
+    const RobotModel r = kr6();
+    const std::vector<double> home{0, -90, 90, 0, 90, 0};
+    const auto c = armConfig(r, home);
+    CHECK(c.front);
+    CHECK(c.elbowUp);
+    CHECK_FALSE(c.flip);
+    CHECK(configText(c) == "front, elbow up, no flip");
+    std::vector<double> flipped = home;
+    flipped[3] = 180, flipped[4] = -90, flipped[5] = 180;  // the same flange, the wrist the other way
+    CHECK(armConfig(r, flipped).flip);
+    const Transform tool = Transform::translation(0, 0, 100);
+    const Transform target = flangePose(r, {20, -70, 100, 10, 50, 30}) * tool;
+    const auto all = inverseAll(r, target, home, tool);
+    INFO(all.size());
+    REQUIRE(all.size() >= 4);
+    std::vector<ArmConfig> seen;
+    for (const auto& s : all) {
+        CHECK(s.reached);
+        const Transform got = flangePose(r, s.axes) * tool;
+        CHECK(got.m[3] == Approx(target.m[3]).margin(0.02));
+        CHECK(got.m[11] == Approx(target.m[11]).margin(0.02));
+        const auto k = armConfig(r, s.axes);
+        CHECK(std::find(seen.begin(), seen.end(), k) == seen.end());  // each configuration once
+        seen.push_back(k);
+    }
+    // Asked for: the elbow down, the wrist flipped.
+    ArmConfig want;
+    want.elbowUp = false;
+    want.flip = true;
+    if (std::find(seen.begin(), seen.end(), want) != seen.end()) {
+        const auto in = inverseIn(r, target, home, want, tool);
+        REQUIRE(in);
+        CHECK(armConfig(r, in->axes) == want);
+    }
+    want.front = false;
+    want.elbowUp = true;
+    want.flip = false;
+    const bool back = std::find(seen.begin(), seen.end(), want) != seen.end();
+    CHECK(inverseIn(r, target, home, want, tool).has_value() == back);
 }
