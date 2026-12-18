@@ -74,6 +74,43 @@ struct Tool {
     std::function<json(const json& args)> call;
 };
 
+core::motion::Model motionModelFrom(const json& args, const Document& document) {
+    namespace mo = core::motion;
+    mo::Model model;
+    model.name = args.value("name", std::string("Drive"));
+    if (!args.contains("elements")) {
+        bool found = false;
+        for (const auto& m : io::motionModelsOf(document)) {
+            if (m.name == model.name) model = m, found = true;
+        }
+        if (!found) throw ToolError("No motion model " + model.name + " in the open document");
+    }
+    for (const json& item : args.value("elements", json::array())) {
+        mo::Element e;
+        if (item.contains("component")) {
+            const std::string c = item["component"].get<std::string>();
+            if (auto fromPart = io::motionElementOf(document, c)) e = *fromPart;
+            e.component = c;
+        }
+        if (item.contains("type")) {
+            const auto type = mo::typeFromName(item["type"].get<std::string>());
+            if (!type) throw ParamError("unknown type " + item["type"].get<std::string>());
+            if (*type != e.type) e.params.clear(), e.kind.clear();
+            e.type = *type;
+        } else if (!item.contains("component")) {
+            throw ParamError("an element has a 'type' or a 'component'");
+        }
+        e.kind = item.value("kind", e.kind.empty() ? mo::kindsOf(e.type).front() : e.kind);
+        e.from = item.value("from", std::string());
+        e.name = item.value("name", e.name);
+        const json params = item.value("params", json::object());
+        for (const auto& [k, v] : params.items()) e.params[k] = v.get<double>();
+        e.tag = item.value("tag", mo::nextTag(model, e.type));
+        model.elements.push_back(e);
+    }
+    return model;
+}
+
 json sensorCheckJson(const core::sensor::AxisSetup& setup, const core::sensor::AxisCheck& check) {
     const auto r2 = [](double v) { return std::round(v * 100.0) / 100.0; };
     json list = json::array();
@@ -4638,38 +4675,7 @@ struct Server::Impl {
                     }
                     return json{{"types", types}};
                 }
-                mo::Model model;
-                model.name = args.value("name", std::string("Drive"));
-                if (!args.contains("elements")) {
-                    bool found = false;
-                    for (const auto& m : io::motionModelsOf(document)) {
-                        if (m.name == model.name) model = m, found = true;
-                    }
-                    if (!found) throw ToolError("No motion model " + model.name + " in the open document");
-                }
-                for (const json& item : args.value("elements", json::array())) {
-                    mo::Element e;
-                    if (item.contains("component")) {
-                        const std::string c = item["component"].get<std::string>();
-                        if (auto fromPart = io::motionElementOf(document, c)) e = *fromPart;
-                        e.component = c;
-                    }
-                    if (item.contains("type")) {
-                        const auto type = mo::typeFromName(item["type"].get<std::string>());
-                        if (!type) throw ParamError("unknown type " + item["type"].get<std::string>());
-                        if (*type != e.type) e.params.clear(), e.kind.clear();
-                        e.type = *type;
-                    } else if (!item.contains("component")) {
-                        throw ParamError("an element has a 'type' or a 'component'");
-                    }
-                    e.kind = item.value("kind", e.kind.empty() ? mo::kindsOf(e.type).front() : e.kind);
-                    e.from = item.value("from", std::string());
-                    e.name = item.value("name", e.name);
-                    const json params = item.value("params", json::object());
-                    for (const auto& [k, v] : params.items()) e.params[k] = v.get<double>();
-                    e.tag = item.value("tag", mo::nextTag(model, e.type));
-                    model.elements.push_back(e);
-                }
+                mo::Model model = motionModelFrom(args, document);
                 const mo::Result result = mo::solve(model);
                 json elements = json::array();
                 const auto state = [](const mo::AxisState& s) {
@@ -4692,6 +4698,76 @@ struct Server::Impl {
                         throw ToolError("The motion model could not be kept");
                     }
                     out["kept"] = true;
+                }
+                return out;
+            });
+        add("motion_sizing",
+            "Sizes a drive train over time: a move of one element's output ('element', its tag; else the first load, winder "
+            "or roll) - 'distance' (mm, or revolutions for a rotary one), 'speed' (m/s or min-1), 'accel' (m/s2 or rad/s2; 0: "
+            "from 'ramp' s), 'jerk' (0: a trapezoid, else an S-curve), 'dwell' (s), 'back' (there and back, true), 'cycles', "
+            "'run' (s at speed: a winder or conveyor) - stepped every 'dt' (s, 0.001). The model is the one kept under 'name' or "
+            "'elements' as for motion. Returns the motor's peak and RMS torque, peak and mean speed, peak and mean power, the "
+            "braking energy per cycle and its peak power (a braking resistor), the inertia at the motor and the load's ratio to "
+            "it, each element's peak and RMS loads and speed checked against its ratings (motor Mmax and rated torque, gearbox "
+            "T2B, T2N, n1max, coupling TKN, screw Fmax), warnings; 'samples' (a number) adds that many points over time "
+            "(t, position, speed, accel, motor speed, torque, power, a winder's diameter and tension); 'csv' writes them all.",
+            objectSchema({{"name", {{"type", "string"}}}, {"elements", {{"type", "array"}}}, {"element", {{"type", "string"}}},
+                          {"distance", {{"type", "number"}}}, {"speed", {{"type", "number"}}}, {"accel", {{"type", "number"}}},
+                          {"ramp", {{"type", "number"}}}, {"jerk", {{"type", "number"}}}, {"dwell", {{"type", "number"}}},
+                          {"back", {{"type", "boolean"}}}, {"cycles", {{"type", "integer"}}}, {"run", {{"type", "number"}}},
+                          {"dt", {{"type", "number"}}}, {"samples", {{"type", "integer"}}}, {"csv", {{"type", "string"}}}}),
+            [this](const json& args) {
+                namespace mo = core::motion;
+                const mo::Model model = motionModelFrom(args, document);
+                mo::MoveProfile p;
+                p.element = args.value("element", std::string());
+                p.distance = args.value("distance", p.distance);
+                p.speed = args.value("speed", p.speed);
+                p.accel = args.value("accel", p.accel);
+                p.ramp = args.value("ramp", p.ramp);
+                p.jerk = args.value("jerk", p.jerk);
+                p.dwell = args.value("dwell", p.dwell);
+                p.back = args.value("back", p.back);
+                p.cycles = args.value("cycles", p.cycles);
+                p.run = args.value("run", p.run);
+                const mo::Sizing s = mo::size(model, p, args.value("dt", 0.001));
+                if (!s.problems.empty()) throw ToolError(s.problems.front());
+                const auto r = [](double v, double k = 1000.0) { return std::round(v * k) / k; };
+                json elements = json::array();
+                for (const auto& e : s.elements) {
+                    elements.push_back({{"tag", e.tag}, {"peakIn", r(e.peakIn)}, {"rmsIn", r(e.rmsIn)}, {"peakOut", r(e.peakOut)}, {"rmsOut", r(e.rmsOut)},
+                                        {"peakSpeedIn", r(e.peakSpeedIn)}, {"use", r(e.use)}, {"warnings", e.warnings}});
+                }
+                json out{{"element", s.element},
+                         {"linear", s.linear},
+                         {"cycleTime", r(s.cycleTime)},
+                         {"motor", {{"peakTorque", r(s.peakTorque)}, {"rmsTorque", r(s.rmsTorque)}, {"peakSpeed", r(s.peakSpeed, 10)},
+                                    {"meanSpeed", r(s.meanSpeed, 10)}, {"peakPower", r(s.peakPower, 10)}, {"meanPower", r(s.meanPower, 10)},
+                                    {"inertia", s.motorInertia}, {"loadInertia", s.loadInertia}, {"inertiaRatio", r(s.inertiaRatio)}}},
+                         {"braking", {{"energyPerCycle", r(s.regenEnergy, 10)}, {"peakPower", r(s.regenPeak, 10)}}},
+                         {"elements", elements},
+                         {"warnings", s.warnings}};
+                const int want = args.value("samples", 0);
+                if (want > 0 && !s.samples.empty()) {
+                    json list = json::array();
+                    const std::size_t every = std::max<std::size_t>(1, s.samples.size() / static_cast<std::size_t>(want));
+                    for (std::size_t i = 0; i < s.samples.size(); i += every) {
+                        const auto& x = s.samples[i];
+                        list.push_back({r(x.t, 1e4), r(x.position), r(x.speed, 1e4), r(x.accel), r(x.motorSpeed, 10), r(x.motorTorque), r(x.motorPower, 10),
+                                        r(x.diameter, 100), r(x.tension, 100)});
+                    }
+                    out["sampleColumns"] = {"t", "position", "speed", "accel", "motorSpeed", "motorTorque", "motorPower", "diameter", "tension"};
+                    out["samples"] = list;
+                }
+                if (args.contains("csv")) {
+                    std::ofstream file(args["csv"].get<std::string>());
+                    if (!file) throw ToolError("The file cannot be written");
+                    file << "t [s];position;speed;accel;motor speed [min-1];motor torque [Nm];motor power [W];diameter [mm];tension [N]\n";
+                    for (const auto& x : s.samples) {
+                        file << x.t << ';' << x.position << ';' << x.speed << ';' << x.accel << ';' << x.motorSpeed << ';' << x.motorTorque << ';' << x.motorPower
+                             << ';' << x.diameter << ';' << x.tension << '\n';
+                    }
+                    out["csv"] = args["csv"];
                 }
                 return out;
             });

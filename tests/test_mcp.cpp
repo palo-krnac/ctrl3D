@@ -4516,6 +4516,25 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("motion_sizing sizes a drive train over a move") {
+    Server server;
+    const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},
+                           {{"tag", "-W1"}, {"type", "screw"}, {"from", "-M1"}, {"params", {{"lead", 10}, {"eta", 1}}}},
+                           {{"tag", "-R1"}, {"type", "linear load"}, {"from", "-W1"}, {"params", {{"m", 100}, {"mu", 0}}}}};
+    const std::string csv = (std::filesystem::temp_directory_path() / "ctrl3d_sizing.csv").string();
+    const json s = call(server, "motion_sizing", {{"elements", elements}, {"distance", 100}, {"speed", 0.5}, {"accel", 5}, {"back", false},
+                                                  {"dwell", 0}, {"samples", 20}, {"csv", csv}});
+    INFO(s.dump());
+    CHECK(s["element"] == "-R1");
+    CHECK(s["motor"]["peakTorque"].get<double>() == Catch::Approx(1.424).margin(0.002));
+    CHECK(s["motor"]["peakSpeed"].get<double>() == Catch::Approx(3000.0));
+    CHECK(s["elements"].size() == 3);
+    CHECK(s["samples"].size() >= 20);
+    CHECK(std::filesystem::exists(csv));
+    std::filesystem::remove(csv);
+    CHECK(callExpectingToolError(server, "motion_sizing", {{"name", "None"}})["content"][0]["text"].get<std::string>().find("No motion model") != std::string::npos);
+}
+
 TEST_CASE("a linear axis with sensors; sensors reads them from the geometry; sensor_axis checks an axis") {
     Server server;
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_sensors";
