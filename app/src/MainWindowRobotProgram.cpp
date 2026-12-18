@@ -145,8 +145,10 @@ void MainWindow::robotProgram() {
     // ---- Points ----
     auto* pointsBox = new QGroupBox(tr("Points (taught where the robot stands)"), split);
     auto* pointsLayout = new QVBoxLayout(pointsBox);
-    auto* points = new QTableWidget(0, 3, pointsBox);
-    points->setHorizontalHeaderLabels({tr("Name"), tr("Axes"), tr("Tool X Y Z")});
+    auto* points = new QTableWidget(0, 4, pointsBox);
+    points->setHorizontalHeaderLabels({tr("Name"), tr("Axes"), tr("Tool X Y Z"), tr("Kept as")});
+    points->horizontalHeaderItem(3)->setToolTip(tr("Axes: the point stays where the axes put it. A work frame: the tool's pose in "
+                                                   "it is kept, and the point moves with the frame (measured again, moved)"));
     points->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     points->setSelectionBehavior(QAbstractItemView::SelectRows);
     points->verticalHeader()->hide();
@@ -344,6 +346,8 @@ void MainWindow::robotProgram() {
     // The program into the assembly (a step that can be undone) and run again.
     const auto keep = [=, this] {
         if (state->quiet) return;
+        // Cartesian points follow their work frames.
+        if (state->model) rb::solveFramedPoints(*state->model, state->program);
         auto properties = m_document.properties();
         properties[std::string(rb::kProgramProperty) + state->program.name] = rb::programText(state->program);
         execute(std::make_unique<ctrl3d::core::SetRouteCommand>(m_document.components(), m_document.mates(), properties, "Robot program"));
@@ -363,7 +367,7 @@ void MainWindow::robotProgram() {
         }
         report->setText(lines.join(QStringLiteral("<br>")));
     };
-    const auto fillPoints = [=] {
+    const auto fillPoints = [=, this] {
         state->quiet = true;
         points->setRowCount(static_cast<int>(state->program.points.size()));
         for (int i = 0; i < points->rowCount(); ++i) {
@@ -380,6 +384,23 @@ void MainWindow::robotProgram() {
             auto* xyz = new QTableWidgetItem(where);
             xyz->setFlags(xyz->flags() & ~Qt::ItemIsEditable);
             points->setItem(i, 2, xyz);
+            // Axes, or a Cartesian target in the program's base or one of its work frames.
+            auto* kept = new QComboBox(points);
+            kept->addItem(tr("Axes"), QString());
+            kept->addItem(tr("Pose in the base"), QStringLiteral(" "));
+            for (const auto& b : state->program.bases) kept->addItem(tr("Pose in %1").arg(QString::fromStdString(b.name)), QString::fromStdString(b.name));
+            int at = 0;
+            if (p.cartesian) at = std::max(1, kept->findData(QString::fromStdString(p.frame)));
+            kept->setCurrentIndex(at);
+            points->setCellWidget(i, 3, kept);
+            connect(kept, &QComboBox::activated, points, [=, this](int index) {
+                if (state->quiet || i >= static_cast<int>(state->program.points.size()) || !state->model) return;
+                auto& q = state->program.points[static_cast<std::size_t>(i)];
+                q.cartesian = index > 0;
+                q.frame = index > 1 ? kept->currentData().toString().toStdString() : std::string();
+                if (q.cartesian) q.pose = rb::frameOf(state->program, q.frame).inverse() * rb::flangePose(*state->model, q.axes) * state->program.pointTool(q.name);
+                keep();
+            });
         }
         state->quiet = false;
     };
@@ -626,7 +647,9 @@ void MainWindow::robotProgram() {
         if (axes.empty()) return;
         const int row = points->currentRow();
         if (row >= 0 && row < static_cast<int>(state->program.points.size()) && !points->selectedItems().isEmpty()) {
-            state->program.points[static_cast<std::size_t>(row)].axes = axes;
+            auto& q = state->program.points[static_cast<std::size_t>(row)];
+            q.axes = axes;
+            if (q.cartesian && state->model) q.pose = rb::frameOf(state->program, q.frame).inverse() * rb::flangePose(*state->model, axes) * state->program.pointTool(q.name);
         } else {
             int n = static_cast<int>(state->program.points.size()) + 1;
             while (state->program.find("P" + std::to_string(n))) ++n;

@@ -218,6 +218,39 @@ const Transform& Program::pointBase(const std::string& point) const {
     return base;
 }
 
+const Transform& frameOf(const Program& p, const std::string& frame) {
+    for (const auto& b : p.bases) {
+        if (b.name == frame) return b.frame;
+    }
+    return p.base;
+}
+
+std::vector<std::string> solveFramedPoints(const RobotModel& robot, Program& p) {
+    std::vector<std::string> lost;
+    const std::size_t n = robot.axes().size();
+    for (auto& pt : p.points) {
+        if (!pt.cartesian) continue;
+        std::vector<double> seed = pt.axes;
+        seed.resize(n, 0.0);
+        const Transform target = frameOf(p, pt.frame) * pt.pose;
+        const Transform& tool = p.pointTool(pt.name);
+        std::optional<IkResult> ik;
+        if (!robot.delta && n >= 6) {
+            ik = inverseIn(robot, target, seed, armConfig(robot, seed), tool);
+        } else {
+            const auto r = inverse(robot, target, seed, tool);
+            if (r.reached) ik = r;
+        }
+        if (!ik) {
+            lost.push_back(pt.name);
+            continue;
+        }
+        for (std::size_t k = 0; k < n && k < pt.axes.size(); ++k) pt.axes[k] = ik->axes[k];
+        if (pt.axes.size() < n) pt.axes = ik->axes;
+    }
+    return lost;
+}
+
 std::string conveyorText(const Conveyor& c) {
     std::ostringstream out;
     out.precision(10);
@@ -1481,6 +1514,11 @@ std::string programText(const Program& p) {
         out << "point|" << clean(pt.name) << "|";
         for (std::size_t i = 0; i < pt.axes.size(); ++i) out << (i ? " " : "") << num(pt.axes[i], 12);
         out << "\n";
+        if (pt.cartesian) {
+            out << "pointpose|" << clean(pt.name) << "|" << clean(pt.frame) << "|";
+            for (std::size_t i = 0; i < 12; ++i) out << (i ? " " : "") << num(pt.pose.m[i], 12);
+            out << "\n";
+        }
     }
     for (const auto& s : p.steps) {
         out << "step|" << toString(s.type) << "|" << clean(s.point) << "|" << clean(s.via) << "|" << num(s.speed) << "|" << num(s.blend) << "|"
@@ -1527,6 +1565,14 @@ std::optional<Program> programFromText(const std::string& text) {
             std::istringstream v(f[2]);
             for (double x; v >> x;) pt.axes.push_back(x);
             p.points.push_back(pt);
+        } else if (f[0] == "pointpose" && f.size() >= 4) {
+            for (auto& pt : p.points) {
+                if (pt.name != f[1]) continue;
+                pt.cartesian = true;
+                pt.frame = f[2];
+                std::istringstream v(f[3]);
+                for (std::size_t i = 0; i < 12; ++i) v >> pt.pose.m[i];
+            }
         } else if (f[0] == "step" && f.size() >= 2) {
             ProgramStep s;
             if (!stepTypeFromString(f[1], s.type)) continue;

@@ -2980,5 +2980,9 @@
  "elbow down": "łokieć w dole",
  "elbow up": "łokieć w górze",
  "wrist flipped": "nadgarstek odwrócony",
- "wrist not flipped": "nadgarstek nieodwrócony"
+ "wrist not flipped": "nadgarstek nieodwrócony",
+ "Kept as": "Zapisany jako",
+ "Axes: the point stays where the axes put it. A work frame: the tool's pose in it is kept, and the point moves with the frame (measured again, moved)": "Osie: punkt zostaje tam, gdzie ustawią go osie. Układ roboczy: zapisuje się poza narzędzia w nim, a punkt przesuwa się z układem (zmierzonym ponownie, przesuniętym)",
+ "Pose in the base": "Poza w bazie",
+ "Pose in %1": "Poza w %1"
 }
