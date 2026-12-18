@@ -16,6 +16,8 @@ Sources (the commits they were made from):
 - ABB: https://github.com/ros-industrial/abb, Apache License 2.0 (LICENSE-ABB-Apache-2.0.txt)
 - FANUC: https://github.com/ros-industrial/fanuc, BSD 3-Clause (LICENSE-FANUC-BSD-3-Clause.txt)
 
-The meshes were changed (simplified, scaled to mm, moved into each link's frame). The models are the
+The meshes were changed (simplified, scaled to mm, moved into each link's frame, recoloured to the
+makers' usual colours; ABB's arms got a plain red plate where the maker puts its label - no logo is
+drawn). The models are the
 ROS-Industrial project's, not the makers': check them against the maker's data sheet before relying
 on them. KUKA, ABB and FANUC are trademarks of their owners.

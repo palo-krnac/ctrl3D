@@ -44,7 +44,11 @@ QString MainWindow::robotFolder(const QString& id) {
     QDir().mkpath(folder);
     for (const QString& name : source.entryList(QDir::Files)) {
         const QString from = source.filePath(name), to = folder + QLatin1Char('/') + name;
-        if (QFileInfo(to).size() == QFileInfo(from).size()) continue;
+        // Unchanged: the same bytes (a robot's colours may change while its size stays).
+        if (QFileInfo(to).size() == QFileInfo(from).size()) {
+            QFile a(from), b(to);
+            if (a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly) && a.readAll() == b.readAll()) continue;
+        }
         QFile::remove(to);
         QFile::copy(from, to);
         QFile::setPermissions(to, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser);
