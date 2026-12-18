@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   0.0,
+   -0.0,
+   0.0
+  ],
+  "xyz": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "id": "kawasaki_rs007l",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "child": 1,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "JT1",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 370.0,
+   "type": "revolute",
+   "urdf": "joint1",
+   "xyz": [
+    0.0,
+    0.0,
+    360.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 2,
+   "high": 135.0,
+   "low": -135.0,
+   "name": "JT2",
+   "parent": 1,
+   "rpy": [
+    -0.0,
+    -90.0,
+    0.0
+   ],
+   "speed": 310.0,
+   "type": "revolute",
+   "urdf": "joint2",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "child": 3,
+   "high": 156.99999999999997,
+   "low": -156.99999999999997,
+   "name": "JT3",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 410.0,
+   "type": "revolute",
+   "urdf": "joint3",
+   "xyz": [
+    454.99999999999994,
+    0.0,
+    -6.162975822039155e-30
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 4,
+   "high": 200.0,
+   "low": -200.0,
+   "name": "JT4",
+   "parent": 3,
+   "rpy": [
+    -0.0,
+    90.0,
+    0.0
+   ],
+   "speed": 550.0,
+   "type": "revolute",
+   "urdf": "joint4",
+   "xyz": [
+    92.50000000000003,
+    0.0,
+    1.232595164407831e-29
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "child": 5,
+   "high": 124.99999999999999,
+   "low": -124.99999999999999,
+   "name": "JT5",
+   "parent": 4,
+   "rpy": [
+    -0.0,
+    -90.0,
+    0.0
+   ],
+   "speed": 550.0,
+   "type": "revolute",
+   "urdf": "joint5",
+   "xyz": [
+    0.0,
+    0.0,
+    382.50000000000006
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 6,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "JT6",
+   "parent": 5,
+   "rpy": [
+    -0.0,
+    90.0,
+    0.0
+   ],
+   "speed": 999.9999999999999,
+   "type": "revolute",
+   "urdf": "joint6",
+   "xyz": [
+    78.00000000000007,
+    0.0,
+    1.232595164407831e-29
+   ]
+  }
+ ],
+ "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "world"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link1"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link2"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link3"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link4"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link5"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link6"
+  }
+ ],
+ "maker": "Kawasaki",
+ "name": "RS007L",
+ "notice": "Kinematics from Kawasaki's ROS description; the shapes are drawn by ctrl3D (the maker's CAD data is not redistributed: import khi_robot's URDF for them). Check it against the data sheet.",
+ "payload": 7,
+ "reach": 930,
+ "source": "https://github.com/Kawasaki-Robotics/khi_robot (khi_rs_description/urdf/rs007l.urdf.xacro)",
+ "up": "z"
+}

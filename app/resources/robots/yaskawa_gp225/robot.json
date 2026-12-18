@@ -1,0 +1,274 @@
+{
+ "flange": {
+  "link": 8,
+  "rpy": [
+   180.0,
+   -90.0,
+   0.0
+  ],
+  "xyz": [
+   250.0,
+   0.0,
+   0.0
+  ]
+ },
+ "id": "yaskawa_gp225",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "S",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 119.99999999999999,
+   "type": "revolute",
+   "urdf": "joint_1_s",
+   "xyz": [
+    0.0,
+    0.0,
+    650.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 2,
+   "high": 75.99999999999999,
+   "low": -59.99999999999999,
+   "name": "L",
+   "parent": 1,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 97.0,
+   "type": "revolute",
+   "urdf": "joint_2_l",
+   "xyz": [
+    325.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 3,
+   "high": 75.99999999999999,
+   "low": -59.99999999999999,
+   "mimic": {
+    "joint": 1,
+    "offset": 0.0,
+    "ratio": 0.7634
+   },
+   "name": "linkage 1",
+   "parent": 1,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 97.0,
+   "type": "revolute",
+   "urdf": "joint_1_s_2",
+   "xyz": [
+    398.9,
+    0.0,
+    -257.6
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 4,
+   "high": 90.0,
+   "low": -86.0,
+   "name": "U",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 115.0,
+   "type": "revolute",
+   "urdf": "joint_3_u",
+   "xyz": [
+    0.0,
+    0.0,
+    1150.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 5,
+   "high": 75.99999999999999,
+   "low": -59.99999999999999,
+   "mimic": {
+    "joint": 1,
+    "offset": 0.0,
+    "ratio": -0.2366
+   },
+   "name": "linkage 2",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 97.0,
+   "type": "revolute",
+   "urdf": "joint_2_l_2",
+   "xyz": [
+    0.0,
+    0.0,
+    720.0000000000001
+   ]
+  },
+  {
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "child": 6,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "R",
+   "parent": 4,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 145.0,
+   "type": "revolute",
+   "urdf": "joint_4_r",
+   "xyz": [
+    1225.0,
+    0.0,
+    299.99999999999983
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 7,
+   "high": 124.99999999999999,
+   "low": -124.99999999999999,
+   "name": "B",
+   "parent": 6,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 145.0,
+   "type": "revolute",
+   "urdf": "joint_5_b",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "child": 8,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "T",
+   "parent": 7,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 220.0,
+   "type": "revolute",
+   "urdf": "joint_6_t",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "licence": "BSD-3-Clause",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "base_link"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link_1_s"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link_2_l"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link_1_s_2"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link_3_u"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link_2_l_2"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link_4_r"
+  },
+  {
+   "mesh": "link_7.stl",
+   "name": "link_5_b"
+  },
+  {
+   "mesh": "link_8.stl",
+   "name": "link_6_t"
+  }
+ ],
+ "maker": "Yaskawa",
+ "name": "GP225",
+ "notice": "Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 225,
+ "reach": 2702,
+ "source": "https://github.com/ros-industrial/motoman (motoman_gp225_support/urdf/gp225.xacro)",
+ "up": "z"
+}

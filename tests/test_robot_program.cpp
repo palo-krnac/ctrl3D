@@ -159,6 +159,23 @@ TEST_CASE("a robot program: approximation shortens it, a point out of reach stop
     CHECK(tp.files[0].first == "MAIN.LS");
     CHECK(tp.files[0].second.find("J P[1] 100% FINE") != std::string::npos);
     CHECK(tp.files[0].second.find("J3=40.000 deg") != std::string::npos);  // 100 + 1 x -60
+    // The other makers' languages.
+    CHECK(controllerFormat("Universal Robots") == "urscript");
+    CHECK(controllerFormat("Staubli") == "val3");
+    const auto ur = controllerProgram("urscript", r, *back);
+    CHECK(ur.files[0].second.find("movej([0.52360, -1.04720, 1.74533") != std::string::npos);
+    CHECK(ur.files[0].second.find("movec(p[") != std::string::npos);
+    const auto jbi = controllerProgram("inform", r, *back);
+    CHECK(jbi.files[0].first == "MAIN.JBI");
+    CHECK(jbi.files[0].second.find("MOVJ C00000 VJ=100.00") != std::string::npos);
+    CHECK(jbi.files[0].second.find("///NPOS 3,0,0,0,0,0") != std::string::npos);
+    const auto val3 = controllerProgram("val3", r, *back);
+    REQUIRE(val3.files.size() == 3);
+    CHECK(val3.files[1].second.find("movec(pC[0], pB[0], tTool, mDesc[1])") != std::string::npos);
+    const auto as = controllerProgram("as", r, *back);
+    CHECK(as.files[0].second.find("JMOVE #A") != std::string::npos);
+    CHECK(as.files[0].second.find("C1MOVE C") != std::string::npos);
+    CHECK(as.files[0].second.find("t_tool 0.000 0.000 120.000") != std::string::npos);
     // Reach: the KR 6 R900's 901 mm (to its wrist) and its 80 mm to the flange.
     const auto env = reachEnvelope(r);
     CHECK(env.reach == Approx(981.0).margin(5.0));

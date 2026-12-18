@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -212,6 +213,10 @@ void MainWindow::robotProgram() {
     format->addItem(tr("KUKA KRL (.src, .dat)"), QStringLiteral("krl"));
     format->addItem(tr("ABB RAPID (.mod)"), QStringLiteral("rapid"));
     format->addItem(tr("FANUC TP (.LS)"), QStringLiteral("tp"));
+    format->addItem(tr("Universal Robots URScript (.script)"), QStringLiteral("urscript"));
+    format->addItem(tr("Yaskawa INFORM (.JBI)"), QStringLiteral("inform"));
+    format->addItem(tr("Staubli VAL3 (application)"), QStringLiteral("val3"));
+    format->addItem(tr("Kawasaki AS (.as)"), QStringLiteral("as"));
     auto* exportButton = new QPushButton(tr("Write Program..."), dialog);
     auto* close = new QPushButton(tr("Close"), dialog);
     bottom->addWidget(new QLabel(tr("For the controller:"), dialog));
@@ -586,8 +591,7 @@ void MainWindow::robotProgram() {
     });
     // The controller's own program.
     if (state->model) {
-        const std::string maker = state->model->maker;
-        format->setCurrentIndex(maker == "ABB" ? 1 : maker == "FANUC" ? 2 : 0);
+        format->setCurrentIndex(std::max(0, format->findData(QString::fromStdString(rb::controllerFormat(state->model->maker)))));
     }
     connect(exportButton, &QPushButton::clicked, dialog, [=, this] {
         if (!state->model) return;
@@ -596,12 +600,11 @@ void MainWindow::robotProgram() {
         if (folder.isEmpty()) return;
         settings.setValue(QStringLiteral("robot/exportFolder"), folder);
         const QString f = format->currentData().toString();
-        const rb::ControllerFiles files = f == QStringLiteral("rapid") ? rb::rapidProgram(*state->model, state->program)
-                                          : f == QStringLiteral("tp")  ? rb::tpProgram(*state->model, state->program)
-                                                                       : rb::krlProgram(*state->model, state->program);
+        const rb::ControllerFiles files = rb::controllerProgram(f.toStdString(), *state->model, state->program);
         QStringList written;
         for (const auto& [name, text] : files.files) {
             const QString path = QDir(folder).filePath(QString::fromStdString(name));
+            QDir().mkpath(QFileInfo(path).absolutePath());
             std::ofstream out(path.toStdString(), std::ios::binary);
             out << text;
             written << QString::fromStdString(name);

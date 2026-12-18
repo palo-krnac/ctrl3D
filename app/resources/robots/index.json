@@ -262,5 +262,325 @@
   "payload": 10,
   "reach": 1418,
   "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "ur_ur3e",
+  "maker": "Universal Robots",
+  "name": "UR3e",
+  "payload": 3,
+  "reach": 500,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur5e",
+  "maker": "Universal Robots",
+  "name": "UR5e",
+  "payload": 5,
+  "reach": 850,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur7e",
+  "maker": "Universal Robots",
+  "name": "UR7e",
+  "payload": 7.5,
+  "reach": 850,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur10e",
+  "maker": "Universal Robots",
+  "name": "UR10e",
+  "payload": 12.5,
+  "reach": 1300,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur12e",
+  "maker": "Universal Robots",
+  "name": "UR12e",
+  "payload": 12,
+  "reach": 1300,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur15",
+  "maker": "Universal Robots",
+  "name": "UR15",
+  "payload": 15,
+  "reach": 1300,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur16e",
+  "maker": "Universal Robots",
+  "name": "UR16e",
+  "payload": 16,
+  "reach": 900,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur20",
+  "maker": "Universal Robots",
+  "name": "UR20",
+  "payload": 20,
+  "reach": 1750,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "ur_ur30",
+  "maker": "Universal Robots",
+  "name": "UR30",
+  "payload": 30,
+  "reach": 1300,
+  "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation"
+ },
+ {
+  "id": "yaskawa_motomini",
+  "maker": "Yaskawa",
+  "name": "MotoMINI",
+  "payload": 0.5,
+  "reach": 350,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp7",
+  "maker": "Yaskawa",
+  "name": "GP7",
+  "payload": 7,
+  "reach": 926,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp8",
+  "maker": "Yaskawa",
+  "name": "GP8",
+  "payload": 8,
+  "reach": 727,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp12",
+  "maker": "Yaskawa",
+  "name": "GP12",
+  "payload": 12,
+  "reach": 1439,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp25",
+  "maker": "Yaskawa",
+  "name": "GP25",
+  "payload": 25,
+  "reach": 1729,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp50",
+  "maker": "Yaskawa",
+  "name": "GP50",
+  "payload": 50,
+  "reach": 2061,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp88",
+  "maker": "Yaskawa",
+  "name": "GP88",
+  "payload": 88,
+  "reach": 2236,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp180",
+  "maker": "Yaskawa",
+  "name": "GP180",
+  "payload": 180,
+  "reach": 2702,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_gp225",
+  "maker": "Yaskawa",
+  "name": "GP225",
+  "payload": 225,
+  "reach": 2702,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_ar2010",
+  "maker": "Yaskawa",
+  "name": "AR2010",
+  "payload": 12,
+  "reach": 2010,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_hc10",
+  "maker": "Yaskawa",
+  "name": "HC10",
+  "payload": 10,
+  "reach": 1211,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "yaskawa_hc20",
+  "maker": "Yaskawa",
+  "name": "HC20",
+  "payload": 20,
+  "reach": 1700,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "staubli_tx60",
+  "maker": "Staubli",
+  "name": "TX60",
+  "payload": 3.5,
+  "reach": 670,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx60l",
+  "maker": "Staubli",
+  "name": "TX60L",
+  "payload": 2,
+  "reach": 920,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx90",
+  "maker": "Staubli",
+  "name": "TX90",
+  "payload": 7,
+  "reach": 1001,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx90l",
+  "maker": "Staubli",
+  "name": "TX90L",
+  "payload": 6,
+  "reach": 1200,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx90xl",
+  "maker": "Staubli",
+  "name": "TX90XL",
+  "payload": 5,
+  "reach": 1450,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx2_60",
+  "maker": "Staubli",
+  "name": "TX2-60",
+  "payload": 4.5,
+  "reach": 670,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx2_60l",
+  "maker": "Staubli",
+  "name": "TX2-60L",
+  "payload": 3.7,
+  "reach": 920,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx2_90",
+  "maker": "Staubli",
+  "name": "TX2-90",
+  "payload": 14,
+  "reach": 1001,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx2_90l",
+  "maker": "Staubli",
+  "name": "TX2-90L",
+  "payload": 12,
+  "reach": 1200,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_tx2_90xl",
+  "maker": "Staubli",
+  "name": "TX2-90XL",
+  "payload": 7,
+  "reach": 1450,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_rx160",
+  "maker": "Staubli",
+  "name": "RX160",
+  "payload": 20,
+  "reach": 1709,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "staubli_rx160l",
+  "maker": "Staubli",
+  "name": "RX160L",
+  "payload": 14,
+  "reach": 2009,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kawasaki_rs007n",
+  "maker": "Kawasaki",
+  "name": "RS007N",
+  "payload": 7,
+  "reach": 730,
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+ },
+ {
+  "id": "kawasaki_rs007l",
+  "maker": "Kawasaki",
+  "name": "RS007L",
+  "payload": 7,
+  "reach": 930,
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+ },
+ {
+  "id": "kawasaki_rs013n",
+  "maker": "Kawasaki",
+  "name": "RS013N",
+  "payload": 13,
+  "reach": 1460,
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+ },
+ {
+  "id": "kawasaki_rs020n",
+  "maker": "Kawasaki",
+  "name": "RS020N",
+  "payload": 20,
+  "reach": 1725,
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+ },
+ {
+  "id": "kawasaki_rs025n",
+  "maker": "Kawasaki",
+  "name": "RS025N",
+  "payload": 25,
+  "reach": 1885,
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+ },
+ {
+  "id": "kawasaki_rs030n",
+  "maker": "Kawasaki",
+  "name": "RS030N",
+  "payload": 30,
+  "reach": 1950,
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+ },
+ {
+  "id": "kawasaki_rs080n",
+  "maker": "Kawasaki",
+  "name": "RS080N",
+  "payload": 80,
+  "reach": 2100,
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
  }
 ]

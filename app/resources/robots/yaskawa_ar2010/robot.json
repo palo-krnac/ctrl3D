@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   180.0,
+   -0.0,
+   0.0
+  ],
+  "xyz": [
+   0.0,
+   -1.3402112360802016e-30,
+   -8.970537803754362e-14
+  ]
+ },
+ "id": "yaskawa_ar2010",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "S",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 210.00000000000003,
+   "type": "revolute",
+   "urdf": "joint_1_s",
+   "xyz": [
+    0.0,
+    0.0,
+    505.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 2,
+   "high": 155.0,
+   "low": -105.00000000000001,
+   "name": "L",
+   "parent": 1,
+   "rpy": [
+    -90.0,
+    -90.0,
+    0.0
+   ],
+   "speed": 210.00000000000003,
+   "type": "revolute",
+   "urdf": "joint_2_l",
+   "xyz": [
+    150.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 3,
+   "high": 160.0,
+   "low": -86.0,
+   "name": "U",
+   "parent": 2,
+   "rpy": [
+    180.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 220.0,
+   "type": "revolute",
+   "urdf": "joint_3_u",
+   "xyz": [
+    760.0000000000001,
+    -5.8078168008166426e-15,
+    5.84647094062855e-31
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 4,
+   "high": 150.0,
+   "low": -150.0,
+   "name": "R",
+   "parent": 3,
+   "rpy": [
+    -90.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 435.0,
+   "type": "revolute",
+   "urdf": "joint_4_r",
+   "xyz": [
+    199.99999999999994,
+    -1081.9999999999998,
+    8.173292676159458e-30
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 5,
+   "high": 90.0,
+   "low": -135.0,
+   "name": "B",
+   "parent": 4,
+   "rpy": [
+    90.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 435.0,
+   "type": "revolute",
+   "urdf": "joint_5_b",
+   "xyz": [
+    0.0,
+    -1.3402112360802016e-30,
+    -8.970537803754362e-14
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 6,
+   "high": 210.00000000000003,
+   "low": -210.00000000000003,
+   "name": "T",
+   "parent": 5,
+   "rpy": [
+    -90.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 699.9999999999999,
+   "type": "revolute",
+   "urdf": "joint_6_t",
+   "xyz": [
+    0.0,
+    -100.00000000000017,
+    -1.6478610611997163e-29
+   ]
+  }
+ ],
+ "licence": "BSD-3-Clause",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "base_link"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link_1_s"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link_2_l"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link_3_u"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link_4_r"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link_5_b"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link_6_t"
+  }
+ ],
+ "maker": "Yaskawa",
+ "name": "AR2010",
+ "notice": "Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 12,
+ "reach": 2010,
+ "source": "https://github.com/ros-industrial/motoman (motoman_ar2010_support/urdf/ar2010.xacro)",
+ "up": "z"
+}

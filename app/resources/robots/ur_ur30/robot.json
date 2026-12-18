@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   0.0,
+   -3.508354649267437e-15,
+   3.508354649267437e-15
+  ],
+  "xyz": [
+   9.429780366227179e-15,
+   0.0,
+   2.348549048367738e-14
+  ]
+ },
+ "id": "ur_ur30",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "shoulder_pan_joint",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    180.0
+   ],
+   "speed": 119.99999999999999,
+   "type": "revolute",
+   "urdf": "shoulder_pan_joint",
+   "xyz": [
+    0.0,
+    0.0,
+    236.3
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 2,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "shoulder_lift_joint",
+   "parent": 1,
+   "rpy": [
+    90.00000001175157,
+    -0.0,
+    0.0
+   ],
+   "speed": 119.99999999999999,
+   "type": "revolute",
+   "urdf": "shoulder_lift_joint",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 3,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "elbow_joint",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 150.0,
+   "type": "revolute",
+   "urdf": "elbow_joint",
+   "xyz": [
+    -637.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 4,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "wrist_1_joint",
+   "parent": 3,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 210.00000000000003,
+   "type": "revolute",
+   "urdf": "wrist_1_joint",
+   "xyz": [
+    -503.70000000000005,
+    0.0,
+    201.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 5,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "wrist_2_joint",
+   "parent": 4,
+   "rpy": [
+    90.00000001175157,
+    -0.0,
+    0.0
+   ],
+   "speed": 210.00000000000003,
+   "type": "revolute",
+   "urdf": "wrist_2_joint",
+   "xyz": [
+    2.4615400654859213e-14,
+    -159.3,
+    -3.267296138707952e-08
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 6,
+   "high": 360.0,
+   "low": -360.0,
+   "name": "wrist_3_joint",
+   "parent": 5,
+   "rpy": [
+    -90.00000001175158,
+    7.016709298534877e-15,
+    -7.016709298534877e-15
+   ],
+   "speed": 210.00000000000003,
+   "type": "revolute",
+   "urdf": "wrist_3_joint",
+   "xyz": [
+    4.351170076570287e-14,
+    154.29999999999995,
+    -3.16474624284524e-08
+   ]
+  }
+ ],
+ "licence": "BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "world"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "shoulder_link"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "upper_arm_link"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "forearm_link"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "wrist_1_link"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "wrist_2_link"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "wrist_3_link"
+  }
+ ],
+ "maker": "Universal Robots",
+ "name": "UR30",
+ "notice": "\u00a9 2023 Universal Robots A/S. Use hereof is subject to Universal Robots A/S' Terms and Conditions for Use of Graphical Documentation (LICENSE-UR-Graphical-Documentation.txt). Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 30,
+ "reach": 1300,
+ "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description (urdf/ur.urdf.xacro)",
+ "up": "z"
+}
