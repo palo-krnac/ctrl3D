@@ -25,8 +25,9 @@ struct ProgramPoint {
 
 // Message: a line for the operator; Pause: the robot stops until the operator goes on; WaitInput:
 // waits for an input ('output' its number, 'value' the state); Call: runs another program of the
-// same robot ('text' its name) and comes back.
-enum class StepType { PTP, LIN, CIRC, Wait, Grip, Release, Output, Message, Pause, WaitInput, Call };
+// same robot ('text' its name) and comes back. Show and Hide: a part ('part', by name) appears or
+// goes in the simulation (a part fed in, a part taken away) - nothing for the controller.
+enum class StepType { PTP, LIN, CIRC, Wait, Grip, Release, Output, Message, Pause, WaitInput, Call, Show, Hide };
 const char* toString(StepType type);
 bool stepTypeFromString(const std::string& text, StepType& type);
 
@@ -107,6 +108,32 @@ struct ProgramEvent {
     bool value = false;
     std::string text;  // Message, Pause, Call
 };
+// A conveyor in the simulation: it carries its parts along 'direction' (the assembly's, unit) at
+// 'speed' mm/s while output 'output' is on (0: always), the first of them as far as 'travel' mm
+// from where it stands, the others queued behind it 'pitch' apart; input 'sensor' is on while a
+// part stands at the end. A part a robot takes leaves it; a part shown later comes onto it.
+struct ConveyorPart {
+    std::string name;
+    double s = 0.0;  // where it stands now: mm along the direction, the end stop at 0
+};
+struct ConveyorSetup {
+    std::string name;
+    std::array<double, 3> direction{1, 0, 0};
+    double speed = 200.0;
+    double pitch = 100.0;
+    int output = 0;
+    int sensor = 0;
+    std::vector<ConveyorPart> parts;
+};
+// How a part went along a conveyor: its 's' at times (straight between them).
+struct ConveyorTrack {
+    std::string part;
+    std::array<double, 3> direction{1, 0, 0};
+    double s0 = 0.0;
+    std::vector<std::pair<double, double>> keys;  // t, s
+    double at(double t) const;
+};
+
 struct ProgramRun {
     std::vector<ProgramSample> samples;  // every dt
     std::vector<ProgramEvent> events;
@@ -114,6 +141,7 @@ struct ProgramRun {
     double duration = 0.0;
     bool ok = true;  // it runs to the end
     std::vector<std::string> problems, warnings;
+    std::vector<ConveyorTrack> conveyed;  // the parts the conveyors moved
     // The axes at time t (between the samples).
     std::vector<double> axesAt(double t) const;
 };
@@ -121,11 +149,45 @@ struct ProgramRun {
 // Runs the program from 'start' (the axes where the robot stands, then its external axes'), a
 // sample every 'dt' s; 'externals' the geometry of the program's external axes, in its order.
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt = 0.01,
-                      const std::vector<ExternalAxis>& externals = {});
+                      const std::vector<ExternalAxis>& externals = {}, const std::vector<ConveyorSetup>& conveyors = {});
 // The same run, the programs it calls ('library': the robot's programs) run where they are called.
 // Steps, their times and events stay the caller's: a call's step spans what it called.
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<Program>& library, const std::vector<double>& start,
-                      double dt = 0.01, const std::vector<ExternalAxis>& externals = {});
+                      double dt = 0.01, const std::vector<ExternalAxis>& externals = {}, const std::vector<ConveyorSetup>& conveyors = {});
+
+// The conveyors of a cell as the program runs: outputs switch them, a robot takes parts off,
+// parts appear; inputs read their sensors.
+class ConveyorSim {
+public:
+    explicit ConveyorSim(std::vector<ConveyorSetup> conveyors);
+    // Runs them on to time t.
+    void advance(double t);
+    void setOutput(int output, bool on, double t);
+    void take(const std::string& part, double t);
+    void show(const std::string& part, bool shown, double t);
+    // Whether input n is on now, and whether a sensor reads it at all.
+    bool input(int n) const;
+    bool hasSensor(int n) const;
+    // When input n will be 'value' from time t on (as things stand), or nullopt within 'limit' s.
+    std::optional<double> whenInput(int n, bool value, double t, double limit) const;
+    std::vector<ConveyorTrack> tracks() const;
+
+private:
+    struct Part {
+        std::string name;
+        double s = 0.0, s0 = 0.0;
+        bool on = true;  // on the belt (shown, not taken)
+        std::vector<std::pair<double, double>> keys;
+    };
+    struct Belt {
+        ConveyorSetup setup;
+        bool running = false;
+        std::vector<Part> parts;
+    };
+    std::vector<Belt> m_belts;
+    std::vector<bool> m_outputs = std::vector<bool>(256, false);
+    double m_t = 0.0;
+};
 // The program with every call replaced by what it calls (points, tools and frames of a called
 // program prefixed "<name>."); 'origin' says for each step which step of 'program' it came from.
 Program expandCalls(const Program& program, const std::vector<Program>& library, std::vector<int>* origin = nullptr,
@@ -222,6 +284,19 @@ bool freeMove(const std::vector<double>& from, const std::vector<double>& to, co
 std::string programText(const Program& program);
 std::optional<Program> programFromText(const std::string& text);
 constexpr const char* kProgramProperty = "RobotProgram ";
+
+// A conveyor as the assembly keeps it (property kConveyorProperty + name): its parts by name, the
+// first of them 'travel' mm from the end stop; see ConveyorSetup.
+struct Conveyor {
+    std::string name;
+    std::array<double, 3> direction{1, 0, 0};
+    double speed = 200.0, travel = 500.0, pitch = 100.0;
+    int output = 0, sensor = 0;
+    std::vector<std::string> parts;
+};
+constexpr const char* kConveyorProperty = "Conveyor ";
+std::string conveyorText(const Conveyor& conveyor);
+std::optional<Conveyor> conveyorFromText(const std::string& text);
 
 // The program for the robot's own controller: KUKA KRL (.src and .dat), ABB RAPID (.mod), FANUC
 // TP (.ls). Points are the taught axes for PTP and the tool's poses in the robot's base for LIN and

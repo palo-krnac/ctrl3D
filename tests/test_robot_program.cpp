@@ -566,3 +566,95 @@ TEST_CASE("RAPID: a called program is a procedure by its name, its data local to
     CHECK(files.files[1].second.find("PROC main()") == std::string::npos);
     CHECK(files.files[1].second.find("LOCAL CONST jointtarget jHOME") != std::string::npos);  // both have a HOME
 }
+
+TEST_CASE("conveyors: parts carried to the end stop and queued, a sensor the program waits for, parts taken off and fed in") {
+    ConveyorSetup belt;
+    belt.name = "Infeed";
+    belt.direction = {0, 0, 1};
+    belt.speed = 100;
+    belt.pitch = 50;
+    belt.output = 3;
+    belt.sensor = 2;
+    belt.parts = {{"A", -200}, {"B", -300}};
+    ConveyorSim sim({belt});
+    sim.advance(1.0);
+    CHECK_FALSE(sim.input(2));  // not running: output 3 off
+    sim.setOutput(3, true, 1.0);
+    CHECK(sim.hasSensor(2));
+    CHECK_FALSE(sim.hasSensor(1));
+    const auto when = sim.whenInput(2, true, 1.0, 60);
+    REQUIRE(when);
+    CHECK(*when == Approx(3.0).margin(0.02));  // 200 mm at 100 mm/s
+    sim.advance(5.0);
+    CHECK(sim.input(2));
+    auto tracks = sim.tracks();
+    REQUIRE(tracks.size() == 2);
+    CHECK(tracks[0].at(2.0) == Approx(-100).margin(0.5));
+    CHECK(tracks[0].at(5.0) == Approx(0).margin(0.01));
+    CHECK(tracks[1].at(5.0) == Approx(-50).margin(0.01));  // queued a pitch behind
+    sim.take("A", 5.0);
+    CHECK_FALSE(sim.input(2));
+    sim.advance(6.0);
+    CHECK(sim.input(2));  // B moved up
+    sim.show("A", true, 6.0);  // fed in again at its start
+    CHECK(sim.tracks()[0].at(6.0) == Approx(-200).margin(0.01));
+    sim.setOutput(3, false, 6.0);
+    sim.advance(8.0);
+    CHECK(sim.tracks()[0].at(8.0) == Approx(-200).margin(0.01));
+
+    // In a program: WAITIN on the sensor waits until the part arrives; the conveyor's tracks come with the run.
+    const RobotModel r = kr6();
+    Program p;
+    p.points = {{"H", {0, -90, 90, 0, 90, 0}}};
+    ProgramStep on;
+    on.type = StepType::Output;
+    on.output = 3;
+    ProgramStep wait;
+    wait.type = StepType::WaitInput;
+    wait.output = 2;
+    ProgramStep show;
+    show.type = StepType::Show;
+    show.part = "B";
+    p.steps = {on, show, wait};
+    const auto run = runProgram(r, p, p.points[0].axes, 0.01, {}, {belt});
+    REQUIRE(run.ok);
+    CHECK(run.stepEnd[2] - run.stepStart[2] == Approx(2.0).margin(0.02));
+    REQUIRE(run.conveyed.size() == 2);
+    // B is first shown: off the belt until then, then fed in where it stood.
+    ProgramStep never = wait;
+    never.value = false;
+    p.steps = {on, wait, never};  // waits for A, then for the sensor to go off: it never does
+    CHECK_FALSE(runProgram(r, p, p.points[0].axes, 0.01, {}, {belt}).ok);
+
+    Conveyor c;
+    c.name = "Infeed";
+    c.direction = {0, 0, 2};
+    c.parts = {"A", "B"};
+    c.sensor = 2;
+    const auto back = conveyorFromText(conveyorText(c));
+    REQUIRE(back);
+    CHECK(back->direction[2] == Approx(1));  // made a unit
+    CHECK(back->parts.size() == 2);
+    CHECK(back->sensor == 2);
+    c.direction = {0, 0, 0};
+    CHECK_FALSE(conveyorFromText(conveyorText(c)));
+}
+
+TEST_CASE("a frame hides parts: componentsAt marks them, putAwayHidden takes them out of the way") {
+    using ctrl3d::core::Component;
+    namespace study = ctrl3d::core::study;
+    Component a;
+    a.id = 1;
+    a.placement = Transform::translation(10, 20, 30);
+    Component b;
+    b.id = 2;
+    const std::vector<Component> all{a, b};
+    study::Frame f;
+    f.hidden = {2};
+    auto now = study::componentsAt(all, {}, f);
+    CHECK_FALSE(now[0].hidden);
+    CHECK(now[1].hidden);
+    study::putAwayHidden(now, all);
+    CHECK(now[0].placement.m[7] == Approx(20));
+    CHECK(now[1].placement.m[7] < -1e6);
+}

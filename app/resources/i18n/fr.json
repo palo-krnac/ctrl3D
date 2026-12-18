@@ -2920,5 +2920,20 @@
  "Wait for Input": "Attendre une entrée",
  "Waiting for input %1 = %2": "Attente de l'entrée %1 = %2",
  "Waits until an input is on (or off)": "Attend qu'une entrée soit active (ou inactive)",
- "input=value it waits for, e.g. 3=1": "entrée=valeur attendue, p. ex. 3=1"
+ "input=value it waits for, e.g. 3=1": "entrée=valeur attendue, p. ex. 3=1",
+ "%1: the direction is 0": "%1 : la direction est 0",
+ "A part appears in the simulation (fed in); one first shown starts hidden": "Une pièce apparaît dans la simulation (amenée) ; une pièce d'abord affichée commence cachée",
+ "A part goes from the simulation (taken away)": "Une pièce quitte la simulation (enlevée)",
+ "Add Conveyor": "Ajouter un convoyeur",
+ "Conveyors of the cell for the simulation: the parts they carry, which output runs them, which input their end sensor is": "Convoyeurs de la cellule pour la simulation : les pièces qu'ils portent, quelle sortie les fait tourner, quelle entrée est leur capteur de fin",
+ "Conveyors": "Convoyeurs",
+ "Conveyors...": "Convoyeurs...",
+ "Direction X Y Z": "Direction X Y Z",
+ "Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. Its sensor input is on while a part stands at the end: WAITIN on it waits for the part.": "Chaque convoyeur porte ses pièces (noms séparés par des virgules) dans sa direction tant que sa sortie est active (0 : toujours). La pièce la plus avancée parcourt Course mm jusqu'à la butée, les autres s'alignent derrière au Pas. Son entrée capteur est active tant qu'une pièce est au bout : WAITIN dessus attend la pièce.",
+ "Hide Part": "Masquer la pièce",
+ "Pitch mm": "Pas mm",
+ "Sensor input": "Entrée capteur",
+ "Show Part": "Afficher la pièce",
+ "Speed mm/s": "Vitesse mm/s",
+ "Travel mm": "Course mm"
 }

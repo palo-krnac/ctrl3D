@@ -2920,5 +2920,20 @@
  "Wait for Input": "Auf Eingang warten",
  "Waiting for input %1 = %2": "Wartet auf Eingang %1 = %2",
  "Waits until an input is on (or off)": "Wartet, bis ein Eingang an (oder aus) ist",
- "input=value it waits for, e.g. 3=1": "Eingang=Wert, auf den gewartet wird, z. B. 3=1"
+ "input=value it waits for, e.g. 3=1": "Eingang=Wert, auf den gewartet wird, z. B. 3=1",
+ "%1: the direction is 0": "%1: die Richtung ist 0",
+ "A part appears in the simulation (fed in); one first shown starts hidden": "Ein Teil erscheint in der Simulation (zugeführt); ein zuerst gezeigtes beginnt verborgen",
+ "A part goes from the simulation (taken away)": "Ein Teil verschwindet aus der Simulation (abgeführt)",
+ "Add Conveyor": "Förderband hinzufügen",
+ "Conveyors of the cell for the simulation: the parts they carry, which output runs them, which input their end sensor is": "Förderbänder der Zelle für die Simulation: die Teile, die sie tragen, welcher Ausgang sie antreibt, welcher Eingang ihr Endsensor ist",
+ "Conveyors": "Förderbänder",
+ "Conveyors...": "Förderbänder...",
+ "Direction X Y Z": "Richtung X Y Z",
+ "Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. Its sensor input is on while a part stands at the end: WAITIN on it waits for the part.": "Jedes Förderband trägt seine Teile (Namen, durch Komma getrennt) in seiner Richtung, solange sein Ausgang an ist (0: immer). Das vorderste Teil fährt Weg mm bis zum Anschlag, die anderen stauen sich im Abstand dahinter. Sein Sensoreingang ist an, solange ein Teil am Ende steht: WAITIN darauf wartet auf das Teil.",
+ "Hide Part": "Teil ausblenden",
+ "Pitch mm": "Abstand mm",
+ "Sensor input": "Sensoreingang",
+ "Show Part": "Teil einblenden",
+ "Speed mm/s": "Geschwindigkeit mm/s",
+ "Travel mm": "Weg mm"
 }

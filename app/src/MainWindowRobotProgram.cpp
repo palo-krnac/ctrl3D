@@ -159,11 +159,15 @@ void MainWindow::robotProgram() {
                               "points on one edge it follows the edge. The tool stays square to the surface (in a corner, between "
                               "its faces), the wrist kept away from singularities"));
     auto* jog = new QPushButton(tr("Robot..."), pointsBox);
+    auto* conveyorsButton = new QPushButton(tr("Conveyors..."), pointsBox);
+    conveyorsButton->setToolTip(tr("Conveyors of the cell for the simulation: the parts they carry, which output runs them, which "
+                                   "input their end sensor is"));
     auto* externalsButton = new QPushButton(tr("External Axes..."), pointsBox);
     externalsButton->setToolTip(tr("Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work "
                                    "turns on. Their values go with each point; LIN and CIRC then go straight relative to the work"));
     for (auto* b : {teach, goTo, removePoint, onSurface, followPath}) pointButtons->addWidget(b);
     pointButtons->addStretch();
+    pointButtons->addWidget(conveyorsButton);
     pointButtons->addWidget(externalsButton);
     pointButtons->addWidget(jog);
     pointsLayout->addLayout(pointButtons);
@@ -196,7 +200,9 @@ void MainWindow::robotProgram() {
     for (auto [type, label, tip] : {std::tuple{rb::StepType::Message, tr("Message"), tr("Shows a line to the operator")},
                                     std::tuple{rb::StepType::Pause, tr("Pause"), tr("The robot stops until the operator goes on")},
                                     std::tuple{rb::StepType::WaitInput, tr("Wait for Input"), tr("Waits until an input is on (or off)")},
-                                    std::tuple{rb::StepType::Call, tr("Call Program"), tr("Runs another program of this robot and comes back")}}) {
+                                    std::tuple{rb::StepType::Call, tr("Call Program"), tr("Runs another program of this robot and comes back")},
+                                    std::tuple{rb::StepType::Show, tr("Show Part"), tr("A part appears in the simulation (fed in); one first shown starts hidden")},
+                                    std::tuple{rb::StepType::Hide, tr("Hide Part"), tr("A part goes from the simulation (taken away)")}}) {
         QAction* a = moreMenu->addAction(label);
         a->setToolTip(tip);
         moreAdders.append({type, a});
@@ -371,7 +377,7 @@ void MainWindow::robotProgram() {
             const bool move = s.type == rb::StepType::PTP || s.type == rb::StepType::LIN || s.type == rb::StepType::CIRC;
             auto* type = new QComboBox(steps);
             for (auto t : {rb::StepType::PTP, rb::StepType::LIN, rb::StepType::CIRC, rb::StepType::Wait, rb::StepType::Grip, rb::StepType::Release, rb::StepType::Output,
-                           rb::StepType::Message, rb::StepType::Pause, rb::StepType::WaitInput, rb::StepType::Call})
+                           rb::StepType::Message, rb::StepType::Pause, rb::StepType::WaitInput, rb::StepType::Call, rb::StepType::Show, rb::StepType::Hide})
                 type->addItem(QString::fromLatin1(rb::toString(t)), static_cast<int>(t));
             type->setCurrentIndex(type->findData(static_cast<int>(s.type)));
             steps->setCellWidget(i, 0, type);
@@ -415,7 +421,7 @@ void MainWindow::robotProgram() {
             if (s.type == rb::StepType::LIN || s.type == rb::StepType::CIRC) number(3, s.speed, 1, 5000, QStringLiteral(" mm/s"));
             if (move) number(4, s.blend, 0, 1000, QString());
             if (s.type == rb::StepType::Wait) number(5, s.seconds, 0, 3600, QStringLiteral(" s"));
-            if (s.type == rb::StepType::Grip) {
+            if (s.type == rb::StepType::Grip || s.type == rb::StepType::Show || s.type == rb::StepType::Hide) {
                 auto* c = new QComboBox(steps);
                 c->setEditable(true);
                 const auto robotLinks = state->placed.links;
@@ -616,6 +622,92 @@ void MainWindow::robotProgram() {
         keep();
     });
     connect(jog, &QPushButton::clicked, dialog, [=, this] { robotJog(robot->currentText()); });
+    connect(conveyorsButton, &QPushButton::clicked, dialog, [=, this] {
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Conveyors"));
+        auto* l = new QVBoxLayout(&d);
+        auto* note = new QLabel(tr("Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: "
+                                   "always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. "
+                                   "Its sensor input is on while a part stands at the end: WAITIN on it waits for the part."),
+                                &d);
+        note->setWordWrap(true);
+        l->addWidget(note);
+        auto* table = new QTableWidget(0, 8, &d);
+        table->setHorizontalHeaderLabels({tr("Name"), tr("Parts"), tr("Direction X Y Z"), tr("Speed mm/s"), tr("Travel mm"), tr("Pitch mm"), tr("Output"), tr("Sensor input")});
+        table->verticalHeader()->hide();
+        table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+        const auto addRow = [=](const rb::Conveyor& c) {
+            const int r = table->rowCount();
+            table->insertRow(r);
+            QStringList parts;
+            for (const auto& p : c.parts) parts << QString::fromStdString(p);
+            table->setItem(r, 0, new QTableWidgetItem(QString::fromStdString(c.name)));
+            table->setItem(r, 1, new QTableWidgetItem(parts.join(QStringLiteral(", "))));
+            table->setItem(r, 2, new QTableWidgetItem(QStringLiteral("%1 %2 %3").arg(c.direction[0]).arg(c.direction[1]).arg(c.direction[2])));
+            const double values[5] = {c.speed, c.travel, c.pitch, static_cast<double>(c.output), static_cast<double>(c.sensor)};
+            for (int k = 0; k < 5; ++k) {
+                auto* b = new QDoubleSpinBox(table);
+                b->setRange(0, k < 3 ? 100000 : 999);
+                b->setDecimals(k < 3 ? 1 : 0);
+                b->setValue(values[k]);
+                table->setCellWidget(r, 3 + k, b);
+            }
+        };
+        for (const auto& c : ctrl3d::io::conveyorsOf(m_document)) addRow(c);
+        l->addWidget(table, 1);
+        auto* rowButtons = new QHBoxLayout;
+        auto* add = new QPushButton(tr("Add Conveyor"), &d);
+        auto* remove = new QPushButton(tr("Delete"), &d);
+        rowButtons->addWidget(add);
+        rowButtons->addStretch();
+        rowButtons->addWidget(remove);
+        l->addLayout(rowButtons);
+        connect(add, &QPushButton::clicked, &d, [=] {
+            rb::Conveyor c;
+            c.name = "Conveyor" + std::to_string(table->rowCount() + 1);
+            addRow(c);
+        });
+        connect(remove, &QPushButton::clicked, &d, [=] {
+            if (table->currentRow() >= 0) table->removeRow(table->currentRow());
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        l->addWidget(buttons);
+        d.resize(980, 360);
+        if (d.exec() != QDialog::Accepted) return;
+        auto properties = m_document.properties();
+        for (auto it = properties.begin(); it != properties.end();) {
+            if (it->first.rfind(rb::kConveyorProperty, 0) == 0) it = properties.erase(it);
+            else ++it;
+        }
+        QStringList problems;
+        for (int r = 0; r < table->rowCount(); ++r) {
+            rb::Conveyor c;
+            c.name = table->item(r, 0) ? table->item(r, 0)->text().trimmed().toStdString() : std::string();
+            if (c.name.empty()) continue;
+            for (const QString& part : (table->item(r, 1) ? table->item(r, 1)->text() : QString()).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (!part.trimmed().isEmpty()) c.parts.push_back(part.trimmed().toStdString());
+            }
+            const QStringList d3 = (table->item(r, 2) ? table->item(r, 2)->text() : QString()).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            for (int k = 0; k < 3; ++k) c.direction[static_cast<std::size_t>(k)] = d3.value(k).toDouble();
+            const auto value = [&](int k) { return static_cast<QDoubleSpinBox*>(table->cellWidget(r, 3 + k))->value(); };
+            c.speed = value(0);
+            c.travel = value(1);
+            c.pitch = value(2);
+            c.output = static_cast<int>(value(3));
+            c.sensor = static_cast<int>(value(4));
+            const auto checked = rb::conveyorFromText(rb::conveyorText(c));
+            if (!checked) {
+                problems << tr("%1: the direction is 0").arg(QString::fromStdString(c.name));
+                continue;
+            }
+            properties[std::string(rb::kConveyorProperty) + c.name] = rb::conveyorText(*checked);
+        }
+        execute(std::make_unique<ctrl3d::core::SetRouteCommand>(m_document.components(), m_document.mates(), properties, "Conveyors"));
+        if (!problems.isEmpty()) QMessageBox::warning(dialog, tr("Conveyors"), problems.join(QStringLiteral("\n")));
+        keep();
+    });
     connect(externalsButton, &QPushButton::clicked, dialog, [=, this] {
         QDialog d(dialog);
         d.setWindowTitle(tr("External Axes"));

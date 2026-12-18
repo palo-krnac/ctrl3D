@@ -2920,5 +2920,20 @@
  "Wait for Input": "Čekat na vstup",
  "Waiting for input %1 = %2": "Čeká na vstup %1 = %2",
  "Waits until an input is on (or off)": "Čeká, dokud je vstup zapnutý (nebo vypnutý)",
- "input=value it waits for, e.g. 3=1": "vstup=hodnota, na kterou čeká, např. 3=1"
+ "input=value it waits for, e.g. 3=1": "vstup=hodnota, na kterou čeká, např. 3=1",
+ "%1: the direction is 0": "%1: směr je 0",
+ "A part appears in the simulation (fed in); one first shown starts hidden": "Díl se objeví v simulaci (přivezený); díl nejprve zobrazený začíná skrytý",
+ "A part goes from the simulation (taken away)": "Díl zmizí ze simulace (odvezený)",
+ "Add Conveyor": "Přidat dopravník",
+ "Conveyors of the cell for the simulation: the parts they carry, which output runs them, which input their end sensor is": "Dopravníky buňky pro simulaci: díly, které vezou, který výstup je spouští a který vstup je jejich koncový snímač",
+ "Conveyors": "Dopravníky",
+ "Conveyors...": "Dopravníky...",
+ "Direction X Y Z": "Směr X Y Z",
+ "Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. Its sensor input is on while a part stands at the end: WAITIN on it waits for the part.": "Každý dopravník veze své díly (jména oddělená čárkou) ve svém směru, dokud je jeho výstup zapnutý (0: stále). Nejvzdálenější díl ujede Dráhu mm k dorazu, ostatní se řadí za ním po Rozestupu. Jeho vstup snímače je zapnutý, dokud na konci stojí díl: WAITIN na něj čeká na díl.",
+ "Hide Part": "Skrýt díl",
+ "Pitch mm": "Rozestup mm",
+ "Sensor input": "Vstup snímače",
+ "Show Part": "Zobrazit díl",
+ "Speed mm/s": "Rychlost mm/s",
+ "Travel mm": "Dráha mm"
 }

@@ -188,6 +188,47 @@ bool saveRobot(const core::robot::RobotModel& r, const std::string& folder, std:
     return true;
 }
 
+std::vector<core::robot::Conveyor> conveyorsOf(const core::Document& assembly) {
+    std::vector<core::robot::Conveyor> out;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(core::robot::kConveyorProperty, 0) != 0) continue;
+        if (auto c = core::robot::conveyorFromText(value)) out.push_back(*c);
+    }
+    return out;
+}
+
+std::vector<core::robot::ConveyorSetup> conveyorSetups(const core::Document& assembly, std::vector<std::string>* problems) {
+    std::vector<core::robot::ConveyorSetup> out;
+    for (const auto& c : conveyorsOf(assembly)) {
+        core::robot::ConveyorSetup setup;
+        setup.name = c.name;
+        setup.direction = c.direction;
+        setup.speed = c.speed;
+        setup.pitch = c.pitch;
+        setup.output = c.output;
+        setup.sensor = c.sensor;
+        // Along the direction: the part farthest on is 'travel' short of the end.
+        std::vector<std::pair<std::string, double>> along;
+        for (const auto& name : c.parts) {
+            const core::Component* found = nullptr;
+            for (const auto& comp : assembly.components()) {
+                if (comp.name == name) found = &comp;
+            }
+            if (!found) {
+                if (problems) problems->push_back("conveyor " + c.name + ": no part " + name);
+                continue;
+            }
+            const auto& m = found->placement.m;
+            along.push_back({name, m[3] * c.direction[0] + m[7] * c.direction[1] + m[11] * c.direction[2]});
+        }
+        double lead = -1e300;
+        for (const auto& [n, a] : along) lead = std::max(lead, a);
+        for (const auto& [n, a] : along) setup.parts.push_back({n, a - lead - c.travel});
+        out.push_back(std::move(setup));
+    }
+    return out;
+}
+
 std::vector<core::robot::Program> programsOf(const core::Document& assembly) {
     std::vector<core::robot::Program> out;
     for (const auto& [key, value] : assembly.properties()) {
@@ -311,7 +352,11 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
     const auto main = model->axes();
     const auto externals = externalAxesOf(assembly, program, *placed, error);
     if (externals.size() != program.externals.size()) return std::nullopt;
-    const auto run = core::robot::runProgram(*model, program, programsOf(assembly), programAxes(assembly, program, *placed, *model), std::min(0.01, 1.0 / fps), externals);
+    std::vector<std::string> beltProblems;
+    const auto belts = conveyorSetups(assembly, &beltProblems);
+    auto run = core::robot::runProgram(*model, program, programsOf(assembly), programAxes(assembly, program, *placed, *model), std::min(0.01, 1.0 / fps),
+                                       externals, belts);
+    run.warnings.insert(run.warnings.end(), beltProblems.begin(), beltProblems.end());
     if (runOut) *runOut = run;
     core::study::Timeline line;
     line.duration = run.duration;
@@ -329,9 +374,41 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
     };
     std::vector<Held> parts;
     std::size_t nextEvent = 0;
+    // The conveyors' parts where the belts took them; shown and hidden parts.
+    const auto componentNamed = [&](const std::string& name) -> const core::Component* {
+        for (const auto& c : assembly.components()) {
+            if (c.name == name) return &c;
+        }
+        return nullptr;
+    };
+    // A part whose first show or hide is a show starts hidden.
+    std::vector<std::pair<std::string, std::vector<std::pair<double, bool>>>> shows;
+    for (const auto& e : run.events) {
+        if (e.type != core::robot::StepType::Show && e.type != core::robot::StepType::Hide) continue;
+        auto it = std::find_if(shows.begin(), shows.end(), [&](const auto& x) { return x.first == e.part; });
+        if (it == shows.end()) {
+            shows.push_back({e.part, {}});
+            it = shows.end() - 1;
+        }
+        it->second.push_back({e.t, e.type == core::robot::StepType::Show});
+    }
     const auto frameValues = [&](double t) {
         core::study::Frame f;
         f.t = t;
+        for (const auto& track : run.conveyed) {
+            const core::Component* c = componentNamed(track.part);
+            if (!c) continue;
+            const double d = track.at(t) - track.s0;
+            if (std::abs(d) < 1e-9) continue;
+            f.carried.push_back({c->id, 0, core::Transform::translation(track.direction[0] * d, track.direction[1] * d, track.direction[2] * d) * c->placement});
+        }
+        for (const auto& [name, changes] : shows) {
+            bool shown = !changes.front().second;
+            for (const auto& [when, show] : changes) {
+                if (when <= t + 1e-9) shown = show;
+            }
+            if (const core::Component* c = componentNamed(name); c && !shown) f.hidden.push_back(c->id);
+        }
         const auto axes = run.axesAt(t);
         for (std::size_t k = 0; k < main.size() && k < axes.size(); ++k) {
             const auto index = static_cast<std::size_t>(main[k]);

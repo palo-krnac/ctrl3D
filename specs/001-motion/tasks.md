@@ -58,7 +58,8 @@ Inštrukcie programu:
 - [x] Nastavenie nástroja a referenčného rámca (base / work object) v programe, viac nástrojov a rámcov (každý pohyb svoj; KRL $TOOL/$BASE, RAPID tooldata/wobjdata, TP UTOOL, UR set_tcp)
 - [x] Bezpečný odstup pri plánovaní dráhy bez kolízií
 - [x] Správa, pauza, volanie podprogramu, čakanie na vstup, inline podprogramy (simulácia rozvinie volania; export zapíše aj volané programy)
-- [ ] Udalosti simulácie: skryť / zobraziť objekt, absolútna a relatívna poloha objektu, robot domov, vytvorenie a zmazanie dielu, čakanie na diel, dopravník
+- [x] Udalosti simulácie: skryť / zobraziť objekt (SHOW / HIDE; prvé SHOW = diel začína skrytý, privezenie dielu), čakanie na diel (WAITIN na snímač dopravníka), dopravník
+- [ ] Ďalšie udalosti: absolútna a relatívna poloha objektu, robot domov, kópia dielu (nekonečný prísun)
 - [ ] Prevod kruhových pohybov na lineárne, delenie veľkých programov
 
 Ciele:
@@ -80,7 +81,8 @@ Simulácia a kontrola:
 - [x] Kolízie počas pohybu, singularity, limity a rýchlosti osí
 - [x] Plánovač dráhy bez kolízií (RRT-Connect + skracovanie) medzi dvoma bodmi; s externými osami
 - [ ] Mapa kolízií (ktoré dvojice kontrolovať), správa o čase cyklu po krokoch
-- [ ] Dopravníky, simulované kamery (2D / 3D), jednoduchá gravitácia
+- [x] Dopravníky (smer, rýchlosť, doraz, rad dielov s rozostupom, výstup spúšťa, koncový snímač)
+- [ ] Simulované kamery (2D / 3D), jednoduchá gravitácia, diel položený na dopravník ide ďalej
 - [x] Export videa; [ ] 3D HTML simulácia na zdieľanie
 
 Externé osi a mechanizmy:
