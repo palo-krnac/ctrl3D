@@ -4550,6 +4550,30 @@ TEST_CASE("a linear axis gets its joints; motion_study drives them; motion_video
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("robots lists the library; place_robot puts one in; robot_move moves it by axes or to a pose") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_robot";
+    std::filesystem::remove_all(folder);
+    CHECK(call(server, "robots", {})["count"].get<int>() >= 30);
+    CHECK(call(server, "robots", {{"maker", "KUKA"}})["count"].get<int>() >= 8);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    const json placed = call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", folder.string()}});
+    CHECK(placed["name"] == "R1");
+    CHECK(placed["joints"].size() == 6);
+    CHECK(placed["joints"][0]["name"] == "R1 A1");
+    const json home = call(server, "robot_move", {{"name", "R1"}, {"axes", {0, -90, 90, 0, 0, 0}}});
+    CHECK(home["pose"][0].get<double>() == Catch::Approx(525.0).margin(0.01));
+    CHECK(home["world"][1].get<double>() == Catch::Approx(890.0).margin(0.01));
+    const json moved = call(server, "robot_move", {{"name", "R1"}, {"pose", {500, 100, 400, 0, 180, 0}}});
+    INFO(moved.dump());
+    CHECK(moved["reached"].get<bool>());
+    CHECK(moved["pose"][0].get<double>() == Catch::Approx(500.0).margin(0.02));
+    CHECK(moved["pose"][2].get<double>() == Catch::Approx(400.0).margin(0.02));
+    CHECK_FALSE(call(server, "robot_move", {{"name", "R1"}, {"pose", {3000, 0, 0, 0, 0, 0}}})["reached"].get<bool>());
+    CHECK(callExpectingToolError(server, "robot_move", {{"name", "R9"}})["content"][0]["text"].get<std::string>().find("No robot") != std::string::npos);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

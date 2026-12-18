@@ -409,6 +409,9 @@ ComponentKind componentKind(const std::string& path) {
     if (extension == "step" || extension == "stp" || extension == "brep" || extension == "brp") {
         return ComponentKind::Solid;
     }
+    if (extension == "stl") {
+        return ComponentKind::Mesh;
+    }
     return ComponentKind::Unknown;
 }
 

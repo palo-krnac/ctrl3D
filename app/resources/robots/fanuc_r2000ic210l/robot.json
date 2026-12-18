@@ -1,0 +1,214 @@
+{
+ "id": "fanuc_r2000ic210l",
+ "maker": "FANUC",
+ "name": "R-2000iC/210L",
+ "payload": 210,
+ "reach": 3100,
+ "source": "https://github.com/ros-industrial/fanuc (fanuc_r2000ic_support/r2000ic210l)",
+ "licence": "BSD-3-Clause",
+ "notice": "Model data from the ROS-Industrial project; check it against the maker's data sheet before relying on it.",
+ "up": "z",
+ "links": [
+  {
+   "name": "base_link",
+   "mesh": "link_0.stl",
+   "triangles": 170
+  },
+  {
+   "name": "link_1",
+   "mesh": "link_1.stl",
+   "triangles": 392
+  },
+  {
+   "name": "link_2",
+   "mesh": "link_2.stl",
+   "triangles": 668
+  },
+  {
+   "name": "link_3",
+   "mesh": "link_3.stl",
+   "triangles": 586
+  },
+  {
+   "name": "link_4",
+   "mesh": "link_4.stl",
+   "triangles": 528
+  },
+  {
+   "name": "link_5",
+   "mesh": "link_5.stl",
+   "triangles": 1504
+  },
+  {
+   "name": "link_6",
+   "mesh": "link_6.stl",
+   "triangles": 590
+  }
+ ],
+ "joints": [
+  {
+   "name": "J1",
+   "urdf": "joint_1",
+   "type": "revolute",
+   "parent": 0,
+   "child": 1,
+   "xyz": [
+    0.0,
+    0.0,
+    670.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "low": -185.0,
+   "high": 185.0,
+   "speed": 105.0
+  },
+  {
+   "name": "J2",
+   "urdf": "joint_2",
+   "type": "revolute",
+   "parent": 1,
+   "child": 2,
+   "xyz": [
+    312.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -60.0,
+   "high": 76.0,
+   "speed": 90.0
+  },
+  {
+   "name": "J3",
+   "urdf": "joint_3",
+   "type": "revolute",
+   "parent": 2,
+   "child": 3,
+   "xyz": [
+    0.0,
+    0.0,
+    1075.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "low": -121.0,
+   "high": 180.0,
+   "speed": 85.0
+  },
+  {
+   "name": "J4",
+   "urdf": "joint_4",
+   "type": "revolute",
+   "parent": 3,
+   "child": 4,
+   "xyz": [
+    0.0,
+    0.0,
+    225.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "low": -360.0,
+   "high": 360.0,
+   "speed": 120.0
+  },
+  {
+   "name": "J5",
+   "urdf": "joint_5",
+   "type": "revolute",
+   "parent": 4,
+   "child": 5,
+   "xyz": [
+    1730.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "low": -125.0,
+   "high": 125.0,
+   "speed": 120.0
+  },
+  {
+   "name": "J6",
+   "urdf": "joint_6",
+   "type": "revolute",
+   "parent": 5,
+   "child": 6,
+   "xyz": [
+    240.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "low": -360.0,
+   "high": 360.0,
+   "speed": 200.0
+  }
+ ],
+ "flange": {
+  "link": 6,
+  "xyz": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "rpy": [
+   180.0,
+   -90.0,
+   0.0
+  ],
+  "frame": "tool0"
+ }
+}

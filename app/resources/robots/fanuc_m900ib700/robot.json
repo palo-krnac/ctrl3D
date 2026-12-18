@@ -1,0 +1,424 @@
+{
+ "id": "fanuc_m900ib700",
+ "maker": "FANUC",
+ "name": "M-900iB/700",
+ "payload": 700,
+ "reach": 2832,
+ "source": "https://github.com/ros-industrial/fanuc (fanuc_m900ib_support/m900ib700)",
+ "licence": "BSD-3-Clause",
+ "notice": "Model data from the ROS-Industrial project; check it against the maker's data sheet before relying on it.",
+ "up": "z",
+ "links": [
+  {
+   "name": "base_link",
+   "mesh": "link_0.stl",
+   "triangles": 338
+  },
+  {
+   "name": "link_1",
+   "mesh": "link_1.stl",
+   "triangles": 398
+  },
+  {
+   "name": "link_2",
+   "mesh": "link_2.stl",
+   "triangles": 322
+  },
+  {
+   "name": "link_3",
+   "mesh": "link_3.stl",
+   "triangles": 408
+  },
+  {
+   "name": "link_4",
+   "mesh": "link_4.stl",
+   "triangles": 258
+  },
+  {
+   "name": "link_5",
+   "mesh": "link_5.stl",
+   "triangles": 446
+  },
+  {
+   "name": "link_6",
+   "mesh": "link_6.stl",
+   "triangles": 384
+  },
+  {
+   "name": "plink_1",
+   "mesh": "link_7.stl",
+   "triangles": 366
+  },
+  {
+   "name": "plink_2",
+   "mesh": "link_8.stl",
+   "triangles": 196
+  },
+  {
+   "name": "balancer_left",
+   "mesh": "link_9.stl",
+   "triangles": 436
+  },
+  {
+   "name": "piston_left",
+   "mesh": "link_10.stl",
+   "triangles": 198
+  },
+  {
+   "name": "balancer_right",
+   "mesh": "link_11.stl",
+   "triangles": 436
+  },
+  {
+   "name": "piston_right",
+   "mesh": "link_12.stl",
+   "triangles": 198
+  }
+ ],
+ "joints": [
+  {
+   "name": "J1",
+   "urdf": "joint_1",
+   "type": "revolute",
+   "parent": 0,
+   "child": 1,
+   "xyz": [
+    0.0,
+    0.0,
+    940.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "low": -179.9947,
+   "high": 179.9947,
+   "speed": 79.996
+  },
+  {
+   "name": "J2",
+   "urdf": "joint_2",
+   "type": "revolute",
+   "parent": 1,
+   "child": 2,
+   "xyz": [
+    410.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -63.9994,
+   "high": 89.9945,
+   "speed": 79.996
+  },
+  {
+   "name": "J3",
+   "urdf": "joint_3",
+   "type": "revolute",
+   "parent": 2,
+   "child": 3,
+   "xyz": [
+    0.0,
+    0.0,
+    1120.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "low": -129.9984,
+   "high": 29.9943,
+   "speed": 79.996
+  },
+  {
+   "name": "J4",
+   "urdf": "joint_4",
+   "type": "revolute",
+   "parent": 3,
+   "child": 4,
+   "xyz": [
+    0.0,
+    0.0,
+    250.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "low": -359.9951,
+   "high": 359.9951,
+   "speed": 99.998
+  },
+  {
+   "name": "J5",
+   "urdf": "joint_5",
+   "type": "revolute",
+   "parent": 4,
+   "child": 5,
+   "xyz": [
+    1285.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "low": -121.9999,
+   "high": 121.9999,
+   "speed": 99.998
+  },
+  {
+   "name": "J6",
+   "urdf": "joint_6",
+   "type": "revolute",
+   "parent": 5,
+   "child": 6,
+   "xyz": [
+    300.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "low": -359.9951,
+   "high": 359.9951,
+   "speed": 159.998
+  },
+  {
+   "name": "linkage 7",
+   "urdf": "pjoint_1",
+   "type": "revolute",
+   "parent": 2,
+   "child": 7,
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -360,
+   "high": 360,
+   "speed": 0,
+   "mimic": {
+    "joint": 2,
+    "ratio": -1.0,
+    "offset": 0.0
+   }
+  },
+  {
+   "name": "linkage 8",
+   "urdf": "pjoint_2",
+   "type": "revolute",
+   "parent": 3,
+   "child": 8,
+   "xyz": [
+    -750.0,
+    80.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -360,
+   "high": 360,
+   "speed": 0,
+   "mimic": {
+    "joint": 2,
+    "ratio": 1.0,
+    "offset": 0.0
+   }
+  },
+  {
+   "name": "linkage 9",
+   "urdf": "balancer_left_joint",
+   "type": "revolute",
+   "parent": 2,
+   "child": 9,
+   "xyz": [
+    0.0,
+    0.0,
+    1120.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -360,
+   "high": 360,
+   "speed": 0,
+   "mimic": {
+    "joint": 1,
+    "ratio": 0.18,
+    "offset": 0.0
+   }
+  },
+  {
+   "name": "linkage 10",
+   "urdf": "piston_left_joint",
+   "type": "revolute",
+   "parent": 1,
+   "child": 10,
+   "xyz": [
+    410.0,
+    0.0,
+    235.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -360,
+   "high": 360,
+   "speed": 0,
+   "mimic": {
+    "joint": 1,
+    "ratio": 1.18,
+    "offset": 0.0
+   }
+  },
+  {
+   "name": "linkage 11",
+   "urdf": "balancer_right_joint",
+   "type": "revolute",
+   "parent": 2,
+   "child": 11,
+   "xyz": [
+    0.0,
+    0.0,
+    1120.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -360,
+   "high": 360,
+   "speed": 0,
+   "mimic": {
+    "joint": 1,
+    "ratio": 0.18,
+    "offset": 0.0
+   }
+  },
+  {
+   "name": "linkage 12",
+   "urdf": "piston_right_joint",
+   "type": "revolute",
+   "parent": 1,
+   "child": 12,
+   "xyz": [
+    410.0,
+    0.0,
+    235.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -360,
+   "high": 360,
+   "speed": 0,
+   "mimic": {
+    "joint": 1,
+    "ratio": 1.18,
+    "offset": 0.0
+   }
+  }
+ ],
+ "flange": {
+  "link": 6,
+  "xyz": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "rpy": [
+   180.0,
+   -90.0,
+   0.0
+  ],
+  "frame": "tool0"
+ }
+}

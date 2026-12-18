@@ -22,6 +22,8 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/MotionStudy.h"
+#include "ctrl3d/core/Robot.h"
+#include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
@@ -467,6 +469,10 @@ struct Server::Impl {
             for (std::size_t k = 0; k < placed.size(); ++k) {
                 for (const geom::CollisionPair& p : checker.check(built.mesh, built.parts, document.components(), placed[k], movers, rest)) {
                     const auto key = std::minmax(p.a, p.b);
+                // Two links joined by a joint turn into each other at the joint as they are modelled: not a collision.
+                bool joined = false;
+                for (const auto& j : document.joints()) joined = joined || std::minmax(j.base, j.moving) == key;
+                if (joined) continue;
                     auto found = when.find(key);
                     if (found == when.end()) when[key] = {line.frames[k].t, line.frames[k].t};
                     else found->second.second = line.frames[k].t;
@@ -480,6 +486,16 @@ struct Server::Impl {
             out.push_back({{"a", a ? a->name : std::string()}, {"b", b ? b->name : std::string()}, {"from", span.first}, {"to", span.second}});
         }
         return out;
+    }
+    // The robot library: 'library', else CTRL3D_ROBOTS, else the program's own (its source's in a build).
+    static std::string robotLibraryFolder(const json& args) {
+        if (args.contains("library")) return args["library"].get<std::string>();
+        if (const char* env = std::getenv("CTRL3D_ROBOTS")) return env;
+#ifdef CTRL3D_ROBOT_LIBRARY
+        return CTRL3D_ROBOT_LIBRARY;
+#else
+        return "robots";
+#endif
     }
     json modelJson() {
         if (document.type() == DocumentType::Assembly) {
@@ -4992,6 +5008,127 @@ struct Server::Impl {
                 }
                 if (!sink->finish()) throw ToolError(sink->error().empty() ? "The video could not be finished" : sink->error());
                 return json{{"path", path}, {"frames", written}, {"duration", line.duration}, {"size", {width, height}}};
+            });
+        add("robots",
+            "The robot library: industrial robots from the ROS-Industrial project (KUKA, ABB, FANUC: kinematics, limits, "
+            "speeds and 3D models; Apache-2.0 or BSD), each with its id, maker, name, payload (kg), reach (mm) and licence. "
+            "'library' is another folder of robots (robot.json and a mesh per link); else the program's own.",
+            objectSchema({{"library", {{"type", "string"}}}, {"maker", {{"type", "string"}}}}), [this](const json& args) {
+                json list = json::array();
+                for (const auto& r : io::robotLibrary(robotLibraryFolder(args))) {
+                    if (args.contains("maker") && r.maker != args["maker"].get<std::string>()) continue;
+                    list.push_back({{"id", r.id}, {"maker", r.maker}, {"name", r.name}, {"payload", r.payload}, {"reach", r.reach}, {"licence", r.licence}});
+                }
+                return json{{"robots", list}, {"count", list.size()}};
+            });
+        add("place_robot",
+            "Places a robot from the library in the open assembly: a mesh component per link, a joint per axis (A1..A6 for "
+            "KUKA, J1..J6 for FANUC, axis 1..6 for ABB; a passive linkage joint follows its axis), its base at 'position' "
+            "(mm, on the floor: the world's Y is up) turned 'turn' degrees about the vertical. 'name' (R1) names it; its "
+            "meshes are copied into 'folder' (beside the assembly). Returns its components and joints.",
+            objectSchema({{"id", {{"type", "string"}}}, {"name", {{"type", "string"}}}, {"position", {{"type", "array"}}},
+                          {"turn", {{"type", "number"}}}, {"folder", {{"type", "string"}}}, {"library", {{"type", "string"}}}},
+                         {"id"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("A robot is placed in an assembly");
+                const std::string id = args["id"].get<std::string>();
+                const std::string folder = robotLibraryFolder(args) + "/" + id;
+                std::string name = args.value("name", std::string());
+                if (name.empty()) {
+                    int n = 1;
+                    while (document.properties().count(std::string(io::kRobotProperty) + "R" + std::to_string(n))) ++n;
+                    name = "R" + std::to_string(n);
+                }
+                std::array<double, 3> at{0, 0, 0};
+                if (args.contains("position")) at = {args["position"].at(0).get<double>(), args["position"].at(1).get<double>(), args["position"].at(2).get<double>()};
+                const std::string meshes = args.value("folder", (std::filesystem::temp_directory_path() / "ctrl3d_robots").string());
+                std::string error;
+                const auto made = io::placeRobot(document, folder, meshes, name, at, args.value("turn", 0.0), &error);
+                if (!made) throw ToolError(error);
+                auto components = document.components();
+                components.insert(components.end(), made->components.begin(), made->components.end());
+                auto properties = document.properties();
+                properties[made->property] = made->propertyValue;
+                if (!history.execute(document, std::make_unique<core::SetRouteCommand>(std::move(components), document.mates(), properties, "Place robot " + name))) {
+                    throw ToolError("The robot could not be placed");
+                }
+                auto joints = document.joints();
+                joints.insert(joints.end(), made->joints.begin(), made->joints.end());
+                history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Robot joints " + name));
+                json links = json::array(), axes = json::array();
+                for (const auto& c : made->components) links.push_back({{"id", c.id}, {"name", c.name}});
+                for (const auto& j : made->joints) axes.push_back({{"id", j.id}, {"name", j.name}, {"low", j.low}, {"high", j.high}, {"follows", j.driver}});
+                return json{{"name", name}, {"robot", made->placed.id}, {"components", links}, {"joints", axes}};
+            });
+        add("robot_move",
+            "Moves a robot of the open assembly ('name'): to axis values ('axes', degrees, A1 first), or its tool to a pose "
+            "('pose': x, y, z in mm and a, b, c in degrees - KUKA's angles: A about Z, B about Y, C about X - in the robot's "
+            "base frame, Z up; or 'world': true for the assembly's coordinates, its Y up) found by inverse kinematics from where "
+            "it stands, 'position_only' leaving the tool's turn free. 'tool' [x, y, z, a, b, c] sets its tool (TCP) on the "
+            "flange first. Returns the axes, whether it reached, how near a singularity it is (0..1) and the tool's pose.",
+            objectSchema({{"name", {{"type", "string"}}}, {"axes", {{"type", "array"}}}, {"pose", {{"type", "array"}}},
+                          {"world", {{"type", "boolean"}}}, {"position_only", {{"type", "boolean"}}}, {"tool", {{"type", "array"}}}},
+                         {"name"}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                const std::string name = args["name"].get<std::string>();
+                auto placed = [&]() -> io::PlacedRobot {
+                    for (const auto& r : io::robotsOf(document)) {
+                        if (r.name == name) return r;
+                    }
+                    throw ToolError("No robot " + name + " in the assembly");
+                }();
+                std::string error;
+                const auto model = io::loadRobot(placed.folder, &error);
+                if (!model) throw ToolError(error);
+                const auto main = model->axes();
+                if (args.contains("tool")) {
+                    const json& t = args["tool"];
+                    const auto at = [&](std::size_t k) { return k < t.size() ? t[k].get<double>() : 0.0; };
+                    placed.tool = rb::fromRpy(at(0), at(1), at(2), at(5), at(4), at(3));
+                    auto properties = document.properties();
+                    properties[std::string(io::kRobotProperty) + name] = io::placedRobotText(placed);
+                    history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Robot tool"));
+                }
+                // Where its axes stand now.
+                std::vector<double> now;
+                for (const int k : main) {
+                    const core::Joint* j = k < static_cast<int>(placed.joints.size()) ? document.findJoint(placed.joints[static_cast<std::size_t>(k)]) : nullptr;
+                    now.push_back(j ? j->value : 0.0);
+                }
+                std::vector<double> axes = now;
+                bool reached = true;
+                double posErr = 0.0, angErr = 0.0;
+                if (args.contains("axes")) {
+                    for (std::size_t k = 0; k < axes.size() && k < args["axes"].size(); ++k) axes[k] = args["axes"][k].get<double>();
+                } else if (args.contains("pose")) {
+                    const json& p = args["pose"];
+                    const auto at = [&](std::size_t k) { return k < p.size() ? p[k].get<double>() : 0.0; };
+                    core::Transform target = rb::fromRpy(at(0), at(1), at(2), at(5), at(4), at(3));
+                    // The assembly's coordinates (Y up) into the robot's base frame (Z up).
+                    if (args.value("world", false)) target = placed.base.inverse() * target;
+                    const auto ik = rb::inverse(*model, target, now, placed.tool, args.value("position_only", false));
+                    axes = ik.axes;
+                    reached = ik.reached;
+                    posErr = ik.positionError;
+                    angErr = ik.angleError;
+                }
+                auto joints = document.joints();
+                for (std::size_t k = 0; k < main.size() && k < axes.size(); ++k) {
+                    const std::size_t index = static_cast<std::size_t>(main[k]);
+                    if (index < placed.joints.size()) core::driveJoint(joints, placed.joints[index], axes[k]);
+                }
+                if (!history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Move robot " + name))) {
+                    throw ToolError("The robot's joints could not be set");
+                }
+                const auto tcp = rb::flangePose(*model, axes) * placed.tool;
+                const auto abc = rb::toRpy(tcp);
+                json out{{"name", name}, {"axes", axes}, {"reached", reached}, {"singularity", 1.0 - std::min(1.0, 10.0 * rb::manipulability(*model, axes, placed.tool))},
+                         {"pose", {tcp.m[3], tcp.m[7], tcp.m[11], abc[2], abc[1], abc[0]}}};
+                if (!reached) out["error"] = {{"position", posErr}, {"angle", angErr}};
+                const auto world = placed.base * tcp;
+                out["world"] = {world.m[3], world.m[7], world.m[11]};
+                return out;
             });
         add("motion_schematic",
             "The motion schematic of a motion model kept in the open assembly ('name', else the first) saved to 'path' "
