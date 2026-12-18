@@ -11,6 +11,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <ostream>
 #include <stdexcept>
 #include <string_view>

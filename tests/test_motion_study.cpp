@@ -125,5 +125,6 @@ TEST_CASE("pictures of a moved assembly and a sequence of them") {
     CHECK(sink->add(picture, 320, 180));
     CHECK(sink->finish());
     CHECK(std::filesystem::exists(folder / "frame_00002.png"));
-    std::filesystem::remove_all(folder);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
