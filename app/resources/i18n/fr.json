@@ -2905,5 +2905,20 @@
  "Tool": "Outil",
  "Tools && Frames...": "Outils && repères...",
  "Tools and Frames": "Outils et repères",
- "Work frame": "Repère de travail"
+ "Work frame": "Repère de travail",
+ "Call Program": "Appeler un programme",
+ "Message": "Message",
+ "Message: %1": "Message : %1",
+ "More": "Plus",
+ "Part / s / I/O / text": "Pièce / s / E/S / texte",
+ "Pause": "Pause",
+ "Paused: %1": "Pause : %1",
+ "Runs another program of this robot and comes back": "Exécute un autre programme de ce robot et revient",
+ "Shows a line to the operator": "Affiche une ligne à l'opérateur",
+ "Text for the operator": "Texte pour l'opérateur",
+ "The robot stops until the operator goes on": "Le robot s'arrête jusqu'à ce que l'opérateur reprenne",
+ "Wait for Input": "Attendre une entrée",
+ "Waiting for input %1 = %2": "Attente de l'entrée %1 = %2",
+ "Waits until an input is on (or off)": "Attend qu'une entrée soit active (ou inactive)",
+ "input=value it waits for, e.g. 3=1": "entrée=valeur attendue, p. ex. 3=1"
 }
