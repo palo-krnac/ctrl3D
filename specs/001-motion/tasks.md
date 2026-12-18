@@ -80,7 +80,7 @@ Projekty výroby:
 Simulácia a kontrola:
 - [x] Kolízie počas pohybu, singularity, limity a rýchlosti osí
 - [x] Plánovač dráhy bez kolízií (RRT-Connect + skracovanie) medzi dvoma bodmi; s externými osami
-- [ ] Mapa kolízií (ktoré dvojice kontrolovať), správa o čase cyklu po krokoch
+- [x] Mapa kolízií (ktoré dvojice kontrolovať), správa o čase cyklu po krokoch
 - [x] Dopravníky (smer, rýchlosť, doraz, rad dielov s rozostupom, výstup spúšťa, koncový snímač)
 - [x] Simulované kamery (2D / 3D): obraz cez objektív, hĺbka (16-bit PNG), mračno bodov (PLY), nájdené diely a ich poloha, kamera na prírube, video cez kameru
 - [x] Diel položený na dopravník ide ďalej (aj na pás, ktorý začína prázdny)

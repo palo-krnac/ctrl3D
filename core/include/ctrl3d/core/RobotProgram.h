@@ -171,6 +171,23 @@ struct ProgramRun {
     std::vector<double> axesAt(double t) const;
 };
 
+// Where a run's time goes, step by step: each step's start, end and share of the cycle, the tool's
+// way along it (LIN and CIRC, mm) and its mean speed; the cycle split into moving, waiting (WAIT,
+// a signal, the operator), switching (outputs, gripping) and called programs; the slowest steps.
+struct CycleRow {
+    int step = 0;  // 1...
+    std::string type, target, comment, kind;  // kind: move, wait, switch, call, other
+    double start = 0, end = 0, seconds = 0, share = 0;  // share of the cycle, 0..1
+    double distance = 0, speed = 0;  // mm and mm/s of the tool (LIN, CIRC)
+};
+struct CycleReport {
+    std::vector<CycleRow> rows;
+    double total = 0, moving = 0, waiting = 0, switching = 0, calling = 0;
+    std::vector<int> slowest;  // step numbers, the longest first (up to 5)
+};
+CycleReport cycleReport(const RobotModel& robot, const Program& program, const ProgramRun& run);
+std::string cycleCsv(const CycleReport& report);  // a line per step, ';' between fields
+
 // Runs the program from 'start' (the axes where the robot stands, then its external axes'), a
 // sample every 'dt' s; 'externals' the geometry of the program's external axes, in its order.
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt = 0.01,

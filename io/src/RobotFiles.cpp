@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <algorithm>
 
@@ -783,6 +784,72 @@ std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const s
     out.property = std::string(kRobotProperty) + name;
     out.propertyValue = placedRobotText(placed);
     return out;
+}
+
+std::vector<std::pair<std::string, std::string>> collisionMapOf(const core::Document& assembly) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const auto found = assembly.properties().find(kCollisionMapProperty);
+    if (found == assembly.properties().end()) return out;
+    std::istringstream in(found->second);
+    for (std::string line; std::getline(in, line);) {
+        const auto a = line.find('|');
+        const auto b = a == std::string::npos ? std::string::npos : line.find('|', a + 1);
+        if (b == std::string::npos || line.substr(0, a) != "off") continue;
+        out.push_back({line.substr(a + 1, b - a - 1), line.substr(b + 1)});
+    }
+    return out;
+}
+
+std::string collisionMapText(const std::vector<std::pair<std::string, std::string>>& off) {
+    std::string out;
+    for (const auto& [a, b] : off) out += "off|" + a + "|" + b + "\n";
+    return out;
+}
+
+std::vector<CollisionGroup> collisionGroups(const core::Document& assembly) {
+    std::vector<CollisionGroup> out;
+    std::set<core::ComponentId> inRobot;
+    for (const auto& r : robotsOf(assembly)) {
+        CollisionGroup g;
+        g.name = r.name;
+        g.robot = true;
+        g.components = r.links;
+        inRobot.insert(r.links.begin(), r.links.end());
+        out.push_back(g);
+    }
+    for (const auto& c : assembly.components()) {
+        if (inRobot.count(c.id)) continue;
+        out.push_back({c.name, {c.id}, false});
+    }
+    return out;
+}
+
+std::vector<std::pair<core::ComponentId, core::ComponentId>> skippedPairs(const core::Document& assembly) {
+    std::set<std::pair<core::ComponentId, core::ComponentId>> out;
+    const auto map = collisionMapOf(assembly);
+    if (map.empty()) return {};
+    const auto groups = collisionGroups(assembly);
+    std::vector<core::ComponentId> all;
+    for (const auto& c : assembly.components()) all.push_back(c.id);
+    const auto ids = [&](const std::string& name) {
+        if (name == "*") return all;
+        for (const auto& g : groups) {
+            if (g.name == name) return g.components;
+        }
+        std::vector<core::ComponentId> one;
+        for (const auto& c : assembly.components()) {
+            if (c.name == name) one.push_back(c.id);
+        }
+        return one;
+    };
+    for (const auto& [a, b] : map) {
+        for (const auto x : ids(a)) {
+            for (const auto y : ids(b)) {
+                if (x != y) out.insert(std::minmax(x, y));
+            }
+        }
+    }
+    return {out.begin(), out.end()};
 }
 
 }  // namespace ctrl3d::io

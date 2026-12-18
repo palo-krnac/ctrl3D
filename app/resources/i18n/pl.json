@@ -3018,5 +3018,18 @@
  "One program": "Jeden program",
  "Parts of ": "Części po ",
  " steps": " krokach",
- "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Długi program podzielony na części po najwyżej tylu krokach, wywoływane kolejno przez program - dla limitu linii sterownika lub wolnego wgrywania"
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Długi program podzielony na części po najwyżej tylu krokach, wywoływane kolejno przez program - dla limitu linii sterownika lub wolnego wgrywania",
+ "<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).": "<b>%1 s</b> na cykl: ruch %2 s (%3 %), czekanie %4 s (%5 %), przełączanie %6 s (%7 %), wywołane programy %8 s (%9 %).",
+ "Collision Map": "Mapa kolizji",
+ "Collision Map...": "Mapa kolizji...",
+ "Collision map: %1 pairs left out.": "Mapa kolizji: pominięto %1 par.",
+ "Cycle Time of %1": "Czas cyklu %1",
+ "Cycle Time...": "Czas cyklu...",
+ "Save CSV": "Zapisz CSV",
+ "Save CSV...": "Zapisz CSV...",
+ "Share": "Udział",
+ "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Zaznaczone: para jest sprawdzana pod kątem kolizji. Odznacz palce chwytaka i trzymaną część, wiązkę przewodów i jej robota. Robot sam ze sobą: jego człony między sobą.",
+ "Time": "Czas",
+ "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Na co idzie czas cyklu, krok po kroku: ruch, czekanie, przełączanie; najwolniejsze kroki",
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Które pary celi są sprawdzane pod kątem kolizji: pomiń palce chwytaka w jego części, wiązkę na robocie"
 }

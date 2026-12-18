@@ -3256,6 +3256,8 @@ std::vector<ctrl3d::geom::CollisionPair> MainWindow::collisionsAt(const std::vec
             fitted.push_back({l[10], l[11]});
         }
     }
+    // The cell's collision map: pairs not to check.
+    for (const auto& [a, b] : ctrl3d::io::skippedPairs(m_document)) fitted.push_back({a, b});
     return m_collisions.check(m_viewport->mesh(), m_assemblyParts, shown, now, movers, fitted,
                               m_settings.meshQuality().relativeDeflection);
 }

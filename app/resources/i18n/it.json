@@ -3018,5 +3018,18 @@
  "One program": "Un programma",
  "Parts of ": "Parti da ",
  " steps": " passi",
- "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Un programma lungo diviso in parti di al massimo tanti passi, che il programma chiama a turno - per il limite di righe di un controllore o un caricamento lento"
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Un programma lungo diviso in parti di al massimo tanti passi, che il programma chiama a turno - per il limite di righe di un controllore o un caricamento lento",
+ "<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).": "<b>%1 s</b> a ciclo: movimento %2 s (%3 %), attesa %4 s (%5 %), commutazione %6 s (%7 %), programmi chiamati %8 s (%9 %).",
+ "Collision Map": "Mappa delle collisioni",
+ "Collision Map...": "Mappa delle collisioni...",
+ "Collision map: %1 pairs left out.": "Mappa delle collisioni: %1 coppie escluse.",
+ "Cycle Time of %1": "Tempo ciclo di %1",
+ "Cycle Time...": "Tempo ciclo...",
+ "Save CSV": "Salva CSV",
+ "Save CSV...": "Salva CSV...",
+ "Share": "Quota",
+ "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Spuntato: la coppia è controllata per le collisioni. Togli la spunta alle dita di una pinza e al pezzo che tengono, a un fascio cavi e al suo robot. Un robot con sé stesso: i suoi membri tra loro.",
+ "Time": "Tempo",
+ "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Dove va il tempo del ciclo, passo per passo: movimento, attesa, commutazione; i passi più lenti",
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Quali coppie della cella si controllano per le collisioni: escludi le dita di una pinza nel suo pezzo, un fascio cavi sul suo robot"
 }
