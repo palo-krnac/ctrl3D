@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Farby robotov v knižnici podľa výrobcov: ABB biela (Graphite White) s červeným štítkom na spodnom ramene (IRB 1200 má červené logo už vo svojom modeli), GoFa biela; KUKA oranžová s tmavou základňou; FANUC žltá, CR zelená, CRX biela. Program pri vkladaní robota prepíše aj staršie rozbalené súbory s inými farbami.
 - Program robota (karta Pohyb > Program robota, MCP `robot_program`, `robot_program_export`, `robot_reach`):
   - Body sa učia tam, kde robot stojí.
   - Kroky: PTP (všetky osi synchronne, % rýchlosti), LIN (nástroj po priamke, mm/s, natočenie sa mení rovnomerne), CIRC (oblúk cez pomocný bod), zaoblenie v mm, čakanie, výstupy.
