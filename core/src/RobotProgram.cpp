@@ -6,7 +6,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
 #include <map>
+#include <random>
 #include <sstream>
 
 namespace ctrl3d::core::robot {
@@ -707,10 +709,299 @@ ReachEnvelope reachEnvelope(const RobotModel& robot, const Transform& tool, int 
     return out;
 }
 
+TcpCalibration calibrateTcp(const std::vector<Transform>& flanges) {
+    TcpCalibration out;
+    if (flanges.size() < 4) {
+        out.problem = "needs at least 4 poses";
+        return out;
+    }
+    // R_i t - P = -p_i, least squares over the 6 unknowns (t on the flange, P in the base).
+    double a[6][6] = {};
+    double b[6] = {};
+    for (const auto& f : flanges) {
+        for (int r = 0; r < 3; ++r) {
+            double row[6];
+            for (int c = 0; c < 3; ++c) row[c] = f.m[r * 4 + c];
+            for (int c = 0; c < 3; ++c) row[3 + c] = r == c ? -1.0 : 0.0;
+            const double rhs = -f.m[r * 4 + 3];
+            for (int i = 0; i < 6; ++i) {
+                for (int j = 0; j < 6; ++j) a[i][j] += row[i] * row[j];
+                b[i] += row[i] * rhs;
+            }
+        }
+    }
+    // The turns between the poses: too alike and the tip is not determined.
+    for (std::size_t i = 0; i < flanges.size(); ++i) {
+        for (std::size_t j = i + 1; j < flanges.size(); ++j) {
+            double tr = 0;
+            for (int k = 0; k < 3; ++k) {
+                for (int c = 0; c < 3; ++c) tr += flanges[i].m[k * 4 + c] * flanges[j].m[k * 4 + c];
+            }
+            out.spread = std::max(out.spread, std::acos(std::clamp((tr - 1.0) / 2.0, -1.0, 1.0)) * 57.29577951308232);
+        }
+    }
+    // Gauss-Jordan with partial pivoting.
+    double x[6];
+    int idx[6] = {0, 1, 2, 3, 4, 5};
+    (void)idx;
+    double m[6][7];
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 6; ++j) m[i][j] = a[i][j];
+        m[i][6] = b[i];
+    }
+    for (int c = 0; c < 6; ++c) {
+        int piv = c;
+        for (int r = c + 1; r < 6; ++r) {
+            if (std::abs(m[r][c]) > std::abs(m[piv][c])) piv = r;
+        }
+        if (std::abs(m[piv][c]) < 1e-9) {
+            out.problem = "the poses are too alike: turn the tool more between them";
+            return out;
+        }
+        for (int j = 0; j < 7; ++j) std::swap(m[c][j], m[piv][j]);
+        for (int r = 0; r < 6; ++r) {
+            if (r == c) continue;
+            const double k = m[r][c] / m[c][c];
+            for (int j = c; j < 7; ++j) m[r][j] -= k * m[c][j];
+        }
+    }
+    for (int i = 0; i < 6; ++i) x[i] = m[i][6] / m[i][i];
+    out.tcp = {x[0], x[1], x[2]};
+    out.point = {x[3], x[4], x[5]};
+    for (const auto& f : flanges) {
+        double e = 0;
+        for (int r = 0; r < 3; ++r) {
+            const double v = f.m[r * 4] * x[0] + f.m[r * 4 + 1] * x[1] + f.m[r * 4 + 2] * x[2] + f.m[r * 4 + 3] - x[3 + r];
+            e += v * v;
+        }
+        out.errors.push_back(std::sqrt(e));
+        out.maxError = std::max(out.maxError, out.errors.back());
+    }
+    if (out.spread < 20.0) {
+        out.problem = "the poses turn less than 20 degrees from each other: the tip is not reliable";
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
+
+std::optional<Transform> frameFrom3Points(const std::array<double, 3>& o, const std::array<double, 3>& px, const std::array<double, 3>& py) {
+    const auto sub = [](const std::array<double, 3>& a, const std::array<double, 3>& b) { return std::array<double, 3>{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+    const auto cross = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+        return std::array<double, 3>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    const auto unit = [](std::array<double, 3> v) -> std::optional<std::array<double, 3>> {
+        const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (l < 1e-6) return std::nullopt;
+        return std::array<double, 3>{v[0] / l, v[1] / l, v[2] / l};
+    };
+    const auto x = unit(sub(px, o));
+    if (!x) return std::nullopt;
+    const auto z = unit(cross(*x, sub(py, o)));
+    if (!z) return std::nullopt;
+    const auto y = cross(*z, *x);
+    Transform t;
+    for (int r = 0; r < 3; ++r) {
+        t.m[r * 4 + 0] = (*x)[r];
+        t.m[r * 4 + 1] = y[r];
+        t.m[r * 4 + 2] = (*z)[r];
+        t.m[r * 4 + 3] = o[r];
+    }
+    return t;
+}
+
+bool freeMove(const std::vector<double>& from, const std::vector<double>& to, const std::function<bool(const std::vector<double>&)>& free,
+              double resolution, int* checks) {
+    double longest = 0.0;
+    for (std::size_t k = 0; k < from.size() && k < to.size(); ++k) longest = std::max(longest, std::abs(to[k] - from[k]));
+    const int n = std::max(1, static_cast<int>(std::ceil(longest / std::max(0.01, resolution))));
+    // Halving order: a hit in the middle is found before the ends are walked.
+    std::vector<int> order;
+    for (int step = n; step >= 1; step /= 2) {
+        for (int i = step; i < n; i += step) {
+            if (std::find(order.begin(), order.end(), i) == order.end()) order.push_back(i);
+        }
+        if (step == 1) break;
+    }
+    order.push_back(n);
+    std::vector<double> q(from.size());
+    for (int i : order) {
+        const double f = static_cast<double>(i) / n;
+        for (std::size_t k = 0; k < q.size(); ++k) q[k] = from[k] + (k < to.size() ? (to[k] - from[k]) * f : 0.0);
+        if (checks) ++*checks;
+        if (!free(q)) return false;
+    }
+    return true;
+}
+
+PlannedPath planFreePath(const RobotModel& robot, const std::vector<double>& start, const std::vector<double>& goal,
+                         const std::function<bool(const std::vector<double>&)>& isFree, const PlanOptions& o) {
+    PlannedPath out;
+    const auto begun = std::chrono::steady_clock::now();
+    const auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count(); };
+    const std::size_t dims = std::min(start.size(), goal.size());
+    if (dims == 0) {
+        out.problem = "no axes";
+        return out;
+    }
+    const auto free = [&](const std::vector<double>& q) {
+        ++out.checks;
+        return isFree(q);
+    };
+    if (!free(start)) {
+        out.problem = "the start already touches something";
+        return out;
+    }
+    if (!free(goal)) {
+        out.problem = "the goal touches something";
+        return out;
+    }
+    if (freeMove(start, goal, free, o.resolution)) {
+        out.ok = true;
+        out.seconds = elapsed();
+        return out;
+    }
+    std::vector<double> low(dims), high(dims);
+    const auto axes = robot.axes();
+    for (std::size_t k = 0; k < dims; ++k) {
+        if (k < axes.size()) {
+            low[k] = robot.joints[static_cast<std::size_t>(axes[k])].low;
+            high[k] = robot.joints[static_cast<std::size_t>(axes[k])].high;
+        } else {
+            low[k] = std::min(start[k], goal[k]);
+            high[k] = std::max(start[k], goal[k]);
+        }
+    }
+    struct Tree {
+        std::vector<std::vector<double>> q;
+        std::vector<int> parent;
+    };
+    Tree a{{start}, {-1}}, b{{goal}, {-1}};
+    std::mt19937 rng(o.seed);
+    const double stepSize = 15.0;  // degrees: how far a branch grows at once
+    const auto distance = [&](const std::vector<double>& x, const std::vector<double>& y) {
+        double d = 0;
+        for (std::size_t k = 0; k < dims; ++k) d += (x[k] - y[k]) * (x[k] - y[k]);
+        return std::sqrt(d);
+    };
+    const auto nearest = [&](const Tree& t, const std::vector<double>& q) {
+        int best = 0;
+        double bd = 1e300;
+        for (std::size_t i = 0; i < t.q.size(); ++i) {
+            const double d = distance(t.q[i], q);
+            if (d < bd) bd = d, best = static_cast<int>(i);
+        }
+        return best;
+    };
+    // Grows 't' towards 'q' step by step while clear; the last node reached (or -1).
+    const auto connect = [&](Tree& t, const std::vector<double>& q, bool whole) {
+        int at = nearest(t, q);
+        int added = -1;
+        for (;;) {
+            const auto& from = t.q[static_cast<std::size_t>(at)];
+            const double d = distance(from, q);
+            std::vector<double> next = q;
+            const bool last = d <= stepSize;
+            if (!last) {
+                for (std::size_t k = 0; k < dims; ++k) next[k] = from[k] + (q[k] - from[k]) * stepSize / d;
+            }
+            if (!freeMove(from, next, free, o.resolution)) return std::pair{added, false};
+            t.q.push_back(next);
+            t.parent.push_back(at);
+            at = added = static_cast<int>(t.q.size() - 1);
+            if (last) return std::pair{added, true};
+            if (!whole) return std::pair{added, false};
+        }
+    };
+    std::vector<std::vector<double>> path;
+    bool found = false;
+    while (!found) {
+        if (out.samples >= o.maxSamples || elapsed() > o.maxSeconds) {
+            out.problem = "no clear way found in " + std::to_string(out.samples) + " tries";
+            out.seconds = elapsed();
+            return out;
+        }
+        ++out.samples;
+        std::vector<double> q(dims);
+        for (std::size_t k = 0; k < dims; ++k) q[k] = std::uniform_real_distribution<double>(low[k], high[k])(rng);
+        const auto [reached, done] = connect(a, q, false);
+        (void)done;
+        if (reached >= 0) {
+            const auto target = a.q[static_cast<std::size_t>(reached)];
+            const auto [met, joined] = connect(b, target, true);
+            if (joined) {
+                // a: start .. reached, b: met .. goal
+                std::vector<std::vector<double>> first, second;
+                for (int i = reached; i >= 0; i = a.parent[static_cast<std::size_t>(i)]) first.push_back(a.q[static_cast<std::size_t>(i)]);
+                std::reverse(first.begin(), first.end());
+                for (int i = b.parent[static_cast<std::size_t>(met)]; i >= 0; i = b.parent[static_cast<std::size_t>(i)]) second.push_back(b.q[static_cast<std::size_t>(i)]);
+                path = first;
+                path.insert(path.end(), second.begin(), second.end());
+                found = true;
+                break;
+            }
+            (void)met;
+        }
+        std::swap(a, b);
+        // keep 'a' rooted at whichever tree; the path is put in order below
+    }
+    if (distance(path.front(), start) > 1e-9) std::reverse(path.begin(), path.end());
+    // Shorten: jump straight wherever the way is clear, from the far end back.
+    std::vector<std::vector<double>> shortened{path.front()};
+    std::size_t i = 0;
+    while (i + 1 < path.size()) {
+        std::size_t j = path.size() - 1;
+        while (j > i + 1 && !freeMove(path[i], path[j], free, o.resolution)) --j;
+        shortened.push_back(path[j]);
+        i = j;
+    }
+    // Then a few random shortcuts between points on the segments.
+    for (int round = 0; round < 60 && shortened.size() > 2; ++round) {
+        std::uniform_int_distribution<std::size_t> pick(0, shortened.size() - 2);
+        std::size_t s0 = pick(rng), s1 = pick(rng);
+        if (s0 == s1) continue;
+        if (s0 > s1) std::swap(s0, s1);
+        const double f0 = std::uniform_real_distribution<double>(0, 1)(rng), f1 = std::uniform_real_distribution<double>(0, 1)(rng);
+        std::vector<double> p0(dims), p1(dims);
+        for (std::size_t k = 0; k < dims; ++k) {
+            p0[k] = shortened[s0][k] + (shortened[s0 + 1][k] - shortened[s0][k]) * f0;
+            p1[k] = shortened[s1][k] + (shortened[s1 + 1][k] - shortened[s1][k]) * f1;
+        }
+        // Each new piece checked as it will be moved, the pieces of the old segments too.
+        if (!freeMove(shortened[s0], p0, free, o.resolution) || !freeMove(p0, p1, free, o.resolution) ||
+            !freeMove(p1, shortened[s1 + 1], free, o.resolution))
+            continue;
+        std::vector<std::vector<double>> next(shortened.begin(), shortened.begin() + static_cast<std::ptrdiff_t>(s0 + 1));
+        next.push_back(p0);
+        next.push_back(p1);
+        next.insert(next.end(), shortened.begin() + static_cast<std::ptrdiff_t>(s1 + 1), shortened.end());
+        // Only keep it when it is shorter.
+        const auto length = [&](const std::vector<std::vector<double>>& w) {
+            double l = 0;
+            for (std::size_t k = 1; k < w.size(); ++k) l += distance(w[k - 1], w[k]);
+            return l;
+        };
+        if (length(next) < length(shortened) - 1e-6) shortened = next;
+    }
+    // Drop waypoints that the straight way skips anyway.
+    for (std::size_t k = 1; k + 1 < shortened.size();) {
+        if (freeMove(shortened[k - 1], shortened[k + 1], free, o.resolution)) shortened.erase(shortened.begin() + static_cast<std::ptrdiff_t>(k));
+        else ++k;
+    }
+    out.waypoints.assign(shortened.begin() + 1, shortened.end() - 1);
+    out.ok = true;
+    out.seconds = elapsed();
+    return out;
+}
+
 std::string programText(const Program& p) {
     std::ostringstream out;
     out << "program|" << clean(p.name) << "|" << clean(p.robot) << "\ntool|";
     for (std::size_t i = 0; i < 12; ++i) out << (i ? " " : "") << num(p.tool.m[i], 12);
+    if (!(p.base == Transform{})) {
+        out << "\nbase|";
+        for (std::size_t i = 0; i < 12; ++i) out << (i ? " " : "") << num(p.base.m[i], 12);
+    }
     out << "\naccel|" << num(p.accel) << "|" << num(p.linearAccel) << "\n";
     for (const auto& e : p.externals) out << "external|" << clean(e.joint) << "|" << (e.rail ? "rail" : "positioner") << "\n";
     for (const auto& pt : p.points) {
@@ -740,6 +1031,9 @@ std::optional<Program> programFromText(const std::string& text) {
         } else if (f[0] == "tool" && f.size() >= 2) {
             std::istringstream v(f[1]);
             for (std::size_t i = 0; i < 12; ++i) v >> p.tool.m[i];
+        } else if (f[0] == "base" && f.size() >= 2) {
+            std::istringstream v(f[1]);
+            for (std::size_t i = 0; i < 12; ++i) v >> p.base.m[i];
         } else if (f[0] == "accel") {
             p.accel = d(1, 100.0);
             p.linearAccel = d(2, 2000.0);
@@ -831,7 +1125,7 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
     };
     src << "&ACCESS RVP\n&REL 1\nDEF " << name << "( )\n; Written by ctrl3D for " << robot.name << ". Check it in T1 at reduced speed first.\n"
         << ";FOLD INI\n  BAS (#INITMOV,0 )\n;ENDFOLD (INI)\n\n"
-        << "$BASE = $NULLFRAME\n$TOOL = {" << abc(p.tool) << "}\n$ACC.CP = " << fixed(p.linearAccel / 1000.0, 2) << "\nBAS (#ACC_PTP, " << fixed(p.accel, 0) << ")\n\n";
+        << "$BASE = " << (p.base == Transform{} ? std::string("$NULLFRAME") : "{" + abc(p.base) + "}") << "\n$TOOL = {" << abc(p.tool) << "}\n$ACC.CP = " << fixed(p.linearAccel / 1000.0, 2) << "\nBAS (#ACC_PTP, " << fixed(p.accel, 0) << ")\n\n";
     dat << "&ACCESS RVP\n&REL 1\nDEFDAT " << name << "\n; The points of " << name << " (ctrl3D)\n";
     for (const auto& pt : p.points) {
         const auto a = axesOf(robot, pt);
@@ -842,7 +1136,7 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
     for (const auto& n : lin) {
         const ProgramPoint* pt = p.find(n);
         if (!pt) continue;
-        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(flangePose(robot, axesOf(robot, *pt)) * p.tool) << externalText(robot, *pt, ",E%d %.3f") << "}\n";
+        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(p.base.inverse() * flangePose(robot, axesOf(robot, *pt)) * p.tool) << externalText(robot, *pt, ",E%d %.3f") << "}\n";
     }
     dat << "ENDDAT\n";
     for (std::size_t i = 0; i < p.steps.size(); ++i) {
@@ -873,7 +1167,8 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
     src << "END\n";
     out.files.push_back({upper(name) == name ? name + ".src" : name + ".src", src.str()});
     out.files.push_back({name + ".dat", dat.str()});
-    out.notes.push_back("PTP points as axes (E6AXIS), LIN and CIRC targets as the tool's pose in the robot's base (E6POS, $BASE = $NULLFRAME).");
+    out.notes.push_back(p.base == Transform{} ? "PTP points as axes (E6AXIS), LIN and CIRC targets as the tool's pose in the robot's base (E6POS, $BASE = $NULLFRAME)."
+                                              : "PTP points as axes (E6AXIS), LIN and CIRC targets as the tool's pose in the work frame ($BASE, set in the program; on a real cell use BASE_DATA).");
     out.notes.push_back("$TOOL is set from the program's tool; on a real cell use the controller's TOOL_DATA instead.");
     if (!p.externals.empty()) out.notes.push_back("External axes as E1..E6 (mm or degrees); the controller's coupled kinematics ($ROBROOT on a rail, $BASE on a positioner) must match the cell.");
     return out;
@@ -890,6 +1185,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
     };
     const auto xyz = [](const Transform& t) { return "[" + fixed(t.m[3]) + "," + fixed(t.m[7]) + "," + fixed(t.m[11]) + "]"; };
     mod << "MODULE " << name << "\n    ! Written by ctrl3D for " << robot.name << ". Check it at reduced speed first.\n";
+    mod << "    PERS wobjdata wCtrl3D := [FALSE,TRUE,\"\",[" << xyz(p.base) << "," << quat(p.base) << "],[[0,0,0],[1,0,0,0]]];\n";
     mod << "    PERS tooldata tCtrl3D := [TRUE," << "[" << xyz(p.tool) << "," << quat(p.tool) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
     for (const auto& pt : p.points) {
         const auto a = axesOf(robot, pt);
@@ -908,7 +1204,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
         if (!pt) continue;
         const auto a = axesOf(robot, *pt);
         const auto quadrant = [&](std::size_t k) { return k < a.size() ? static_cast<int>(std::floor(a[k] / 90.0)) : 0; };
-        const Transform t = flangePose(robot, a) * p.tool;
+        const Transform t = p.base.inverse() * flangePose(robot, a) * p.tool;
         const std::size_t used = pt->axes.size() > robot.axes().size() ? pt->axes.size() - robot.axes().size() : 0;
         std::string extax;
         for (std::size_t k = 0; k < 6; ++k) extax += (k ? "," : "") + (k < used ? fixed(pt->axes[robot.axes().size() + k]) : std::string("9E9"));
@@ -935,8 +1231,8 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
             case StepType::LIN:
             case StepType::CIRC:
                 mod << "    CONST speeddata v" << id << " := [" << fixed(s.speed, 1) << ",500,5000,1000];\n";
-                if (s.type == StepType::LIN) body << "        MoveL p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", tCtrl3D;\n";
-                else body << "        MoveC p" << identifier(s.via, "P") << ", p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", tCtrl3D;\n";
+                if (s.type == StepType::LIN) body << "        MoveL p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", tCtrl3D\\WObj:=wCtrl3D;\n";
+                else body << "        MoveC p" << identifier(s.via, "P") << ", p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", tCtrl3D\\WObj:=wCtrl3D;\n";
                 break;
             case StepType::Wait: body << "        WaitTime " << fixed(s.seconds, 2) << ";\n"; break;
             case StepType::Grip:
@@ -950,7 +1246,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
     }
     mod << "\n    PROC main()\n        ConfL \\Off;\n        AccSet " << fixed(p.accel, 0) << ", 100;\n" << body.str() << "    ENDPROC\nENDMODULE\n";
     out.files.push_back({name + ".mod", mod.str()});
-    out.notes.push_back("PTP as MoveAbsJ to the taught axes; LIN and CIRC targets in the robot's base (wobj0), ConfL off.");
+    out.notes.push_back("PTP as MoveAbsJ to the taught axes; LIN and CIRC targets in the work object wCtrl3D (the program's work frame), ConfL off.");
     out.notes.push_back("The digital outputs (doGrip1, do1...) must exist in the controller's I/O configuration.");
     return out;
 }

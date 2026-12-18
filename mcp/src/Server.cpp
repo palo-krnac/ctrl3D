@@ -27,6 +27,7 @@
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/CellCollisions.h"
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
@@ -5401,6 +5402,146 @@ struct Server::Impl {
                 put(name, pose);
                 keepProgram(c, "Robot point");
                 return json{{"axes", out}, {"normal", normal}};
+            });
+        add("robot_calibrate",
+            "Calibrates a robot program's tool or work frame from taught points ('name', Main; 'robot'). 'kind' tool: the TCP "
+            "the 4-point way - 'points' (4 or more point names, or axes arrays) where the tool's tip touched one fixed point "
+            "from differently turned poses; returns the tip on the flange, the touched point, each pose's error (mm) and "
+            "sets the program's tool position (its turn kept). 'kind' frame: the work frame the 3-point way - 'points' "
+            "[origin, a point on +X, a point on the +Y side] touched with the tool; sets the program's work frame (the base, "
+            "work object or user frame the controller programs write LIN and CIRC targets in). 'apply' false only reports.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"kind", {{"type", "string"}, {"enum", {"tool", "frame"}}}},
+                          {"points", {{"type", "array"}}}, {"apply", {{"type", "boolean"}}}},
+                         {"kind", "points"}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                std::vector<std::vector<double>> axes;
+                for (const auto& p : args["points"]) {
+                    if (p.is_string()) {
+                        const auto* found = c.program.find(p.get<std::string>());
+                        if (!found) throw ToolError("No point " + p.get<std::string>() + " in program " + c.program.name);
+                        axes.push_back(found->axes);
+                    } else {
+                        axes.push_back(p.get<std::vector<double>>());
+                    }
+                }
+                const std::size_t n = c.model.axes().size();
+                const auto flange = [&](std::vector<double> a) {
+                    a.resize(n, 0.0);
+                    return rb::flangePose(c.model, a);
+                };
+                const bool apply = args.value("apply", true);
+                if (args["kind"] == "tool") {
+                    std::vector<core::Transform> poses;
+                    for (const auto& a : axes) poses.push_back(flange(a));
+                    const auto cal = rb::calibrateTcp(poses);
+                    if (!cal.ok && cal.errors.empty()) throw ToolError(cal.problem);
+                    if (apply && cal.ok) {
+                        c.program.tool.m[3] = cal.tcp[0];
+                        c.program.tool.m[7] = cal.tcp[1];
+                        c.program.tool.m[11] = cal.tcp[2];
+                        keepProgram(c, "Tool calibration");
+                    }
+                    return json{{"ok", cal.ok}, {"tcp", cal.tcp}, {"point", cal.point}, {"errors", cal.errors}, {"maxError", cal.maxError},
+                                {"spread", cal.spread}, {"problem", cal.problem}, {"applied", apply && cal.ok}};
+                }
+                if (axes.size() != 3) throw ToolError("A frame takes 3 points: origin, on +X, on the +Y side");
+                std::array<std::array<double, 3>, 3> at{};
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const auto t = flange(axes[k]) * c.program.tool;
+                    at[k] = {t.m[3], t.m[7], t.m[11]};
+                }
+                const auto frame = rb::frameFrom3Points(at[0], at[1], at[2]);
+                if (!frame) throw ToolError("The 3 points are on one line");
+                if (apply) {
+                    c.program.base = *frame;
+                    keepProgram(c, "Work frame calibration");
+                }
+                const auto rpy = rb::toRpy(*frame);
+                return json{{"origin", at[0]}, {"x", {frame->m[0], frame->m[4], frame->m[8]}}, {"y", {frame->m[1], frame->m[5], frame->m[9]}},
+                            {"z", {frame->m[2], frame->m[6], frame->m[10]}}, {"abc", {rpy[2], rpy[1], rpy[0]}}, {"applied", apply}};
+            });
+        add("robot_plan",
+            "Makes a move of a robot program ('name', Main; 'robot') clear of the cell: plans a way in the axes (RRT-Connect, "
+            "then shortened) from the point before step 'step' (1 = first) to its point, around everything in the assembly - "
+            "the robot's own links, the tool and what it carries, its external axes - and puts the way's points before the "
+            "step as PTP moves (<point>_V1...). 'resolution' degrees between checks (1), 'tries' (3000), 'seconds' (20), "
+            "'apply' false only reports. Returns the waypoints, checks and time; 'collisions' lists what the program's "
+            "steps would hit as they were.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"step", {{"type", "integer"}}}, {"resolution", {{"type", "number"}}},
+                          {"tries", {{"type", "integer"}}}, {"seconds", {{"type", "number"}}}, {"apply", {{"type", "boolean"}}}},
+                         {"step"}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                const int index = args["step"].get<int>() - 1;
+                if (index < 0 || index >= static_cast<int>(c.program.steps.size())) throw ToolError("No step " + std::to_string(index + 1));
+                const rb::ProgramStep step = c.program.steps[static_cast<std::size_t>(index)];
+                const auto* goal = c.program.find(step.point);
+                if (!goal || (step.type != rb::StepType::PTP && step.type != rb::StepType::LIN)) throw ToolError("Step " + std::to_string(index + 1) + " is not a move to a point");
+                std::vector<double> start = io::programAxes(document, c.program, c.placed, c.model);
+                for (int k = index - 1; k >= 0; --k) {
+                    if (const auto* p = c.program.find(c.program.steps[static_cast<std::size_t>(k)].point)) {
+                        start = p->axes;
+                        break;
+                    }
+                }
+                std::vector<core::JointId> driven;
+                for (int k : c.model.axes()) driven.push_back(c.placed.joints.at(static_cast<std::size_t>(k)));
+                for (const auto& e : c.program.externals) {
+                    for (const auto& j : document.joints()) {
+                        if (j.name == e.joint) driven.push_back(j.id);
+                    }
+                }
+                const geom::AssemblyResult built = assemblyBuilder.build(document);
+                geom::CellCollisions cell(document, built, driven);
+                rb::PlanOptions o;
+                o.resolution = args.value("resolution", 1.0);
+                o.maxSamples = args.value("tries", 3000);
+                o.maxSeconds = args.value("seconds", 20.0);
+                const auto plan = rb::planFreePath(c.model, start, goal->axes, [&](const std::vector<double>& q) { return cell.clear(q); }, o);
+                json hits = json::array();
+                if (!plan.ok) {
+                    const std::vector<double>* ends[2] = {&start, &goal->axes};
+                    for (const std::vector<double>* q : ends) {
+                        for (const auto& h : cell.hits(*q)) {
+                            const auto* a = document.findComponent(h.a);
+                            const auto* b = document.findComponent(h.b);
+                            hits.push_back({{"a", a ? a->name : std::string()}, {"b", b ? b->name : std::string()}, {"at", std::string(q == &start ? "start" : "goal")}});
+                        }
+                    }
+                }
+                json way = json::array();
+                std::vector<std::string> names;
+                if (plan.ok && args.value("apply", true) && !plan.waypoints.empty()) {
+                    // Old waypoints of this move go first.
+                    const std::string prefix = step.point + "_V";
+                    auto& steps = c.program.steps;
+                    int at = index;
+                    while (at > 0 && steps[static_cast<std::size_t>(at - 1)].type == rb::StepType::PTP &&
+                           steps[static_cast<std::size_t>(at - 1)].point.rfind(prefix, 0) == 0) {
+                        steps.erase(steps.begin() + at - 1);
+                        --at;
+                    }
+                    std::erase_if(c.program.points, [&](const rb::ProgramPoint& p) { return p.name.rfind(prefix, 0) == 0; });
+                    for (std::size_t k = 0; k < plan.waypoints.size(); ++k) {
+                        const std::string n = prefix + std::to_string(k + 1);
+                        c.program.points.push_back({n, plan.waypoints[k]});
+                        rb::ProgramStep s;
+                        s.type = rb::StepType::PTP;
+                        s.point = n;
+                        s.speed = step.type == rb::StepType::PTP ? step.speed : 50.0;
+                        s.blend = 0.0;  // the corner as checked: a rounded one leaves the planned way
+                        s.comment = k == 0 ? "clear of the cell (planned)" : std::string();
+                        steps.insert(steps.begin() + at + static_cast<std::ptrdiff_t>(k), s);
+                        names.push_back(n);
+                    }
+                    keepProgram(c, "Robot clear path");
+                }
+                for (const auto& w : plan.waypoints) way.push_back(w);
+                return json{{"ok", plan.ok}, {"waypoints", way}, {"names", names}, {"samples", plan.samples}, {"checks", plan.checks},
+                            {"seconds", plan.seconds}, {"problem", plan.problem}, {"collisions", hits}};
             });
         add("robot_program_export",
             "Writes a kept robot program ('name', Main) in its robot's controller language into 'folder': 'format' krl (KUKA: .src "

@@ -42,6 +42,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/RobotProgram.h"
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/CellCollisions.h"
 #include "ctrl3d/geom/CurveFollow.h"
 #include "Viewport.h"
 #include "ctrl3d/io/RobotFiles.h"
@@ -191,6 +192,10 @@ void MainWindow::robotProgram() {
     auto* up = new QPushButton(QStringLiteral("↑"), stepsBox);
     auto* down = new QPushButton(QStringLiteral("↓"), stepsBox);
     auto* removeStep = new QPushButton(tr("Delete"), stepsBox);
+    auto* clearPath = new QPushButton(tr("Clear Path"), stepsBox);
+    clearPath->setToolTip(tr("Makes the chosen move clear of the cell: plans a way around everything in the assembly and puts "
+                             "its points before the step as PTP moves"));
+    stepButtons->insertWidget(stepButtons->count() - 1, clearPath);
     for (auto* b : {up, down, removeStep}) stepButtons->addWidget(b);
     stepsLayout->addLayout(stepButtons);
     split->setStretchFactor(0, 1);
@@ -208,7 +213,13 @@ void MainWindow::robotProgram() {
         toolRow->addWidget(box);
         tool.push_back(box);
     }
+    auto* calibrate = new QPushButton(tr("Calibrate..."), dialog);
+    calibrate->setToolTip(tr("The tool's TCP from 4 or more points where its tip touched one fixed point, or the work frame "
+                             "from 3 points (origin, +X, +Y side)"));
+    toolRow->addWidget(calibrate);
     layout->addLayout(toolRow);
+    auto* frameLabel = new QLabel(dialog);
+    layout->addWidget(frameLabel);
     auto* playRow = new QHBoxLayout;
     auto* run = new QPushButton(tr("Run"), dialog);
     run->setToolTip(tr("Runs the program in the view, from where the robot stands"));
@@ -270,6 +281,17 @@ void MainWindow::robotProgram() {
         return names;
     };
     std::shared_ptr<std::function<void()>> fillSteps = std::make_shared<std::function<void()>>();
+    const auto showFrame = [=] {
+        const auto& b = state->program.base;
+        if (b == ctrl3d::core::Transform{}) {
+            frameLabel->setText(tr("Work frame: the robot's base (LIN and CIRC targets written in it)"));
+            return;
+        }
+        const auto r = rb::toRpy(b);
+        frameLabel->setText(tr("Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)")
+                                .arg(b.m[3], 0, 'f', 1).arg(b.m[7], 0, 'f', 1).arg(b.m[11], 0, 'f', 1)
+                                .arg(r[2], 0, 'f', 2).arg(r[1], 0, 'f', 2).arg(r[0], 0, 'f', 2));
+    };
     // The program into the assembly (a step that can be undone) and run again.
     const auto keep = [=, this] {
         if (state->quiet) return;
@@ -422,6 +444,7 @@ void MainWindow::robotProgram() {
         const auto abc = rb::toRpy(program.tool);
         const double t[6] = {program.tool.m[3], program.tool.m[7], program.tool.m[11], abc[2], abc[1], abc[0]};
         for (int k = 0; k < 6; ++k) tool[static_cast<std::size_t>(k)]->setValue(t[k]);
+        showFrame();
         state->quiet = false;
         fillPoints();
         (*fillSteps)();
@@ -752,6 +775,200 @@ void MainWindow::robotProgram() {
         state->program.steps.erase(state->program.steps.begin() + row);
         (*fillSteps)();
         keep();
+    });
+    connect(calibrate, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Calibrate"));
+        auto* l = new QVBoxLayout(&d);
+        auto* kind = new QComboBox(&d);
+        kind->addItem(tr("Tool (TCP), 4 or more points"));
+        kind->addItem(tr("Work frame, 3 points"));
+        l->addWidget(kind);
+        auto* help = new QLabel(&d);
+        help->setWordWrap(true);
+        l->addWidget(help);
+        auto* list = new QTableWidget(0, 2, &d);
+        list->setHorizontalHeaderLabels({tr("Point"), tr("Use as")});
+        list->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+        list->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        list->verticalHeader()->hide();
+        l->addWidget(list, 1);
+        auto* result = new QLabel(&d);
+        result->setWordWrap(true);
+        result->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        l->addWidget(result);
+        auto* buttons = new QDialogButtonBox(&d);
+        auto* compute = buttons->addButton(tr("Compute"), QDialogButtonBox::ActionRole);
+        auto* use = buttons->addButton(tr("Use"), QDialogButtonBox::AcceptRole);
+        buttons->addButton(QDialogButtonBox::Cancel);
+        use->setEnabled(false);
+        l->addWidget(buttons);
+        const auto& pts = state->program.points;
+        const auto fill = [=, &d] {
+            list->setRowCount(static_cast<int>(pts.size()));
+            const bool frame = kind->currentIndex() == 1;
+            help->setText(frame ? tr("Touch with the tool (its TCP set first) the frame's origin, a point on its +X axis and a point on "
+                                     "the +Y side of its XY plane; teach each as a point and choose them here.")
+                                : tr("Touch one fixed point (a cone's tip) with the tool's tip from 4 or more poses turned "
+                                     "differently (the more, the better); teach each as a point and tick them here."));
+            for (int i = 0; i < list->rowCount(); ++i) {
+                auto* item = new QTableWidgetItem(QString::fromStdString(pts[static_cast<std::size_t>(i)].name));
+                item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+                list->setItem(i, 0, item);
+                auto* role = new QComboBox(list);
+                if (frame) role->addItems({tr("-"), tr("Origin"), tr("On +X"), tr("+Y side")});
+                else role->addItems({tr("-"), tr("Touch")});
+                list->setCellWidget(i, 1, role);
+            }
+            result->clear();
+            use->setEnabled(false);
+            (void)d;
+        };
+        fill();
+        connect(kind, &QComboBox::currentIndexChanged, &d, [=](int) { fill(); });
+        auto computed = std::make_shared<std::optional<ctrl3d::core::Transform>>();
+        connect(compute, &QPushButton::clicked, &d, [=] {
+            const std::size_t n = state->model->axes().size();
+            const auto flange = [&](std::vector<double> a) {
+                a.resize(n, 0.0);
+                return rb::flangePose(*state->model, a);
+            };
+            computed->reset();
+            if (kind->currentIndex() == 0) {
+                std::vector<ctrl3d::core::Transform> poses;
+                QStringList names;
+                for (int i = 0; i < list->rowCount(); ++i) {
+                    if (static_cast<QComboBox*>(list->cellWidget(i, 1))->currentIndex() == 1) {
+                        poses.push_back(flange(pts[static_cast<std::size_t>(i)].axes));
+                        names << list->item(i, 0)->text();
+                    }
+                }
+                const auto cal = rb::calibrateTcp(poses);
+                QStringList lines;
+                if (!cal.errors.empty()) {
+                    lines << tr("<b>TCP on the flange: X %1  Y %2  Z %3 mm</b>").arg(cal.tcp[0], 0, 'f', 2).arg(cal.tcp[1], 0, 'f', 2).arg(cal.tcp[2], 0, 'f', 2);
+                    lines << tr("Largest error %1 mm, poses turned up to %2 degrees apart.").arg(cal.maxError, 0, 'f', 2).arg(cal.spread, 0, 'f', 0);
+                    for (std::size_t k = 0; k < cal.errors.size(); ++k) lines << QStringLiteral("%1: %2 mm").arg(names[static_cast<int>(k)]).arg(cal.errors[k], 0, 'f', 2);
+                }
+                if (!cal.problem.empty()) lines << QStringLiteral("<span style='color:#d33'>") + QString::fromStdString(cal.problem).toHtmlEscaped() + QStringLiteral("</span>");
+                result->setText(lines.join(QStringLiteral("<br>")));
+                if (cal.ok) {
+                    ctrl3d::core::Transform t = state->program.tool;
+                    t.m[3] = cal.tcp[0];
+                    t.m[7] = cal.tcp[1];
+                    t.m[11] = cal.tcp[2];
+                    *computed = t;
+                }
+            } else {
+                std::array<std::optional<std::array<double, 3>>, 3> at;
+                for (int i = 0; i < list->rowCount(); ++i) {
+                    const int role = static_cast<QComboBox*>(list->cellWidget(i, 1))->currentIndex();
+                    if (role < 1) continue;
+                    const auto t = flange(pts[static_cast<std::size_t>(i)].axes) * state->program.tool;
+                    at[static_cast<std::size_t>(role - 1)] = std::array<double, 3>{t.m[3], t.m[7], t.m[11]};
+                }
+                if (!at[0] || !at[1] || !at[2]) {
+                    result->setText(tr("Choose a point for the origin, one on +X and one on the +Y side."));
+                } else if (auto f = rb::frameFrom3Points(*at[0], *at[1], *at[2])) {
+                    const auto r = rb::toRpy(*f);
+                    result->setText(tr("<b>Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6</b> (in the robot's base)")
+                                        .arg(f->m[3], 0, 'f', 2).arg(f->m[7], 0, 'f', 2).arg(f->m[11], 0, 'f', 2)
+                                        .arg(r[2], 0, 'f', 2).arg(r[1], 0, 'f', 2).arg(r[0], 0, 'f', 2));
+                    *computed = *f;
+                } else {
+                    result->setText(tr("The 3 points are on one line."));
+                }
+            }
+            use->setEnabled(computed->has_value());
+        });
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        d.resize(560, 520);
+        if (d.exec() != QDialog::Accepted || !computed->has_value()) return;
+        if (kind->currentIndex() == 0) {
+            state->program.tool = **computed;
+            state->quiet = true;
+            const auto abc = rb::toRpy(state->program.tool);
+            const double t[6] = {state->program.tool.m[3], state->program.tool.m[7], state->program.tool.m[11], abc[2], abc[1], abc[0]};
+            for (int k = 0; k < 6; ++k) tool[static_cast<std::size_t>(k)]->setValue(t[k]);
+            state->quiet = false;
+            fillPoints();
+        } else {
+            state->program.base = **computed;
+            showFrame();
+        }
+        keep();
+    });
+    connect(clearPath, &QPushButton::clicked, dialog, [=, this] {
+        const int row = steps->currentRow();
+        if (!state->model || row < 0 || row >= static_cast<int>(state->program.steps.size())) return;
+        const rb::ProgramStep step = state->program.steps[static_cast<std::size_t>(row)];
+        const auto* goal = state->program.find(step.point);
+        if (!goal || (step.type != rb::StepType::PTP && step.type != rb::StepType::LIN)) {
+            report->setText(tr("Choose a PTP or LIN step to a point."));
+            return;
+        }
+        std::vector<double> start = currentAxes();
+        for (int k = row - 1; k >= 0; --k) {
+            if (const auto* p = state->program.find(state->program.steps[static_cast<std::size_t>(k)].point)) {
+                start = p->axes;
+                break;
+            }
+        }
+        std::vector<ctrl3d::core::JointId> driven;
+        for (int k : state->model->axes()) {
+            if (static_cast<std::size_t>(k) < state->placed.joints.size()) driven.push_back(state->placed.joints[static_cast<std::size_t>(k)]);
+        }
+        for (const auto& e : state->program.externals) {
+            for (const auto& j : m_document.joints()) {
+                if (j.name == e.joint) driven.push_back(j.id);
+            }
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+        ctrl3d::geom::CellCollisions cell(m_document, built, driven);
+        const auto plan = rb::planFreePath(*state->model, start, goal->axes, [&](const std::vector<double>& q) { return cell.clear(q); });
+        QApplication::restoreOverrideCursor();
+        if (!plan.ok) {
+            QStringList hits;
+            for (const std::vector<double>* q : {static_cast<const std::vector<double>*>(&start), &goal->axes}) {
+                for (const auto& h : cell.hits(*q)) {
+                    const auto* a = m_document.findComponent(h.a);
+                    const auto* b = m_document.findComponent(h.b);
+                    hits << QStringLiteral("%1 / %2").arg(a ? QString::fromStdString(a->name) : QString(), b ? QString::fromStdString(b->name) : QString());
+                }
+            }
+            report->setText(QStringLiteral("<span style='color:#d33'>") + tr("No clear way: %1").arg(QString::fromStdString(plan.problem).toHtmlEscaped()) +
+                            (hits.isEmpty() ? QString() : QStringLiteral(" (") + hits.join(QStringLiteral(", ")).toHtmlEscaped() + QStringLiteral(")")) +
+                            QStringLiteral("</span>"));
+            return;
+        }
+        auto& stepsNow = state->program.steps;
+        const std::string prefix = step.point + "_V";
+        int at = row;
+        while (at > 0 && stepsNow[static_cast<std::size_t>(at - 1)].type == rb::StepType::PTP && stepsNow[static_cast<std::size_t>(at - 1)].point.rfind(prefix, 0) == 0) {
+            stepsNow.erase(stepsNow.begin() + at - 1);
+            --at;
+        }
+        std::erase_if(state->program.points, [&](const rb::ProgramPoint& p) { return p.name.rfind(prefix, 0) == 0; });
+        for (std::size_t k = 0; k < plan.waypoints.size(); ++k) {
+            const std::string n = prefix + std::to_string(k + 1);
+            state->program.points.push_back({n, plan.waypoints[k]});
+            rb::ProgramStep s;
+            s.point = n;
+            s.speed = step.type == rb::StepType::PTP ? step.speed : 50.0;
+            s.comment = k == 0 ? tr("clear of the cell (planned)").toStdString() : std::string();
+            stepsNow.insert(stepsNow.begin() + at + static_cast<std::ptrdiff_t>(k), s);
+        }
+        fillPoints();
+        (*fillSteps)();
+        steps->selectRow(at + static_cast<int>(plan.waypoints.size()));
+        keep();
+        statusBar()->showMessage(plan.waypoints.empty() ? tr("The move is clear as it is")
+                                                        : tr("%n point(s) added around the cell (%1 checks, %2 s)", nullptr, static_cast<int>(plan.waypoints.size()))
+                                                              .arg(plan.checks).arg(plan.seconds, 0, 'f', 2),
+                                 6000);
     });
     connect(steps, &QTableWidget::itemChanged, dialog, [=](QTableWidgetItem* item) {
         if (state->quiet || item->column() != 6) return;

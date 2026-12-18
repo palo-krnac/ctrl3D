@@ -153,7 +153,7 @@ TEST_CASE("a robot program: approximation shortens it, a point out of reach stop
     CHECK(krl.files[0].second.find("CIRC XLC, XLB C_DIS") != std::string::npos);
     CHECK(krl.files[1].second.find("DECL E6AXIS XHOME={A1 0.000,A2 -90.000,A3 90.000") != std::string::npos);
     const auto rapid = rapidProgram(r, *back);
-    CHECK(rapid.files[0].second.find("MoveC pC, pB, v4, z4, tCtrl3D;") != std::string::npos);
+    CHECK(rapid.files[0].second.find("MoveC pC, pB, v4, z4, tCtrl3D\\WObj:=wCtrl3D;") != std::string::npos);
     CHECK(rapid.files[0].second.find("CONST jointtarget jA := [[30.000,-60.000,100.000") != std::string::npos);
     const auto tp = tpProgram(r, *back);
     CHECK(tp.files[0].first == "MAIN.LS");
@@ -307,4 +307,88 @@ TEST_CASE("external axes: a rail the robot rides on, a turntable the work turns 
     CHECK_FALSE(back->externals[1].rail);
     CHECK(krlProgram(r, *back).files[1].second.find("E2 30.000") != std::string::npos);
     CHECK(rapidProgram(r, *back).files[0].second.find(",[0.000,30.000,9E9,9E9,9E9,9E9]]") != std::string::npos);
+}
+
+TEST_CASE("tool calibration: the TCP from 4 or more poses touching one point; a frame from 3 points") {
+    const RobotModel r = kr6();
+    const Transform tcp = Transform::translation(12, -7, 160);
+    const std::array<double, 3> fixedPoint{560, 120, 180};
+    std::vector<Transform> poses;
+    std::vector<double> seed{0, -90, 90, 0, 90, 0};
+    const double turns[][3] = {{0, 0, 0}, {25, 0, 0}, {0, 25, 90}, {-20, 15, 180}, {10, -25, -90}};
+    for (const auto& t : turns) {
+        const Transform down = Transform::rotation(0, 1, 0, 3.14159265358979323846);
+        const Transform pose = Transform::translation(fixedPoint[0], fixedPoint[1], fixedPoint[2]) * down * fromRpy(0, 0, 0, t[0], t[1], t[2]);
+        const auto ik = inverse(r, pose, seed, tcp);
+        REQUIRE(ik.reached);
+        poses.push_back(flangePose(r, ik.axes));
+    }
+    auto cal = calibrateTcp(poses);
+    REQUIRE(cal.ok);
+    CHECK(cal.tcp[0] == Approx(12).margin(0.01));
+    CHECK(cal.tcp[1] == Approx(-7).margin(0.01));
+    CHECK(cal.tcp[2] == Approx(160).margin(0.01));
+    CHECK(cal.point[0] == Approx(560).margin(0.01));
+    CHECK(cal.maxError < 0.01);
+    CHECK(cal.spread > 20);
+    // A pose 0.5 mm off shows in its error.
+    poses[2] = Transform::translation(0.5, 0, 0) * poses[2];
+    cal = calibrateTcp(poses);
+    CHECK(cal.maxError > 0.2);
+    CHECK_FALSE(calibrateTcp({poses[0], poses[1], poses[2]}).ok);
+    CHECK_FALSE(calibrateTcp({poses[0], poses[0], poses[0], poses[0]}).ok);  // not turned: not determined
+
+    const auto f = frameFrom3Points({100, 200, 50}, {300, 200, 50}, {150, 400, 50});
+    REQUIRE(f);
+    CHECK(f->m[3] == Approx(100));
+    CHECK(f->m[0] == Approx(1));   // X along +x
+    CHECK(f->m[5] == Approx(1));   // Y along +y
+    CHECK(f->m[10] == Approx(1));  // Z up
+    CHECK_FALSE(frameFrom3Points({0, 0, 0}, {1, 0, 0}, {2, 0, 0}));
+
+    // The work frame goes with the program; KRL and RAPID write LIN targets in it.
+    Program p;
+    p.tool = tcp;
+    p.base = *f;
+    p.points = {{"P1", {0, -90, 90, 0, 90, 0}}};
+    ProgramStep lin;
+    lin.type = StepType::LIN;
+    lin.point = "P1";
+    p.steps = {lin};
+    const auto back = programFromText(programText(p));
+    REQUIRE(back);
+    CHECK(back->base.m[3] == Approx(100));
+    const auto krl = krlProgram(r, *back);
+    CHECK(krl.files[0].second.find("$BASE = {X 100.000,Y 200.000,Z 50.000") != std::string::npos);
+    const Transform inFrame = f->inverse() * flangePose(r, p.points[0].axes) * tcp;
+    char x[32];
+    std::snprintf(x, sizeof x, "X %.3f", inFrame.m[3]);
+    CHECK(krl.files[1].second.find(x) != std::string::npos);
+    CHECK(rapidProgram(r, *back).files[0].second.find("\\WObj:=wCtrl3D") != std::string::npos);
+}
+
+TEST_CASE("collision-free planning in the axes goes round what is in the way") {
+    const RobotModel r = kr6();
+    // Something in the way: axis 1 cannot pass 0 while axis 2 is below -60 (an arm low over a wall).
+    int calls = 0;
+    const auto free = [&](const std::vector<double>& q) {
+        ++calls;
+        return !(std::abs(q[0]) < 10 && q[1] < -60);
+    };
+    const std::vector<double> a{-40, -80, 90, 0, 60, 0}, b{40, -80, 90, 0, 60, 0};
+    CHECK_FALSE(freeMove(a, b, free, 2.0));
+    PlanOptions o;
+    o.seed = 7;
+    const auto plan = planFreePath(r, a, b, free, o);
+    REQUIRE(plan.ok);
+    REQUIRE_FALSE(plan.waypoints.empty());
+    std::vector<std::vector<double>> way{a};
+    way.insert(way.end(), plan.waypoints.begin(), plan.waypoints.end());
+    way.push_back(b);
+    for (std::size_t k = 1; k < way.size(); ++k) CHECK(freeMove(way[k - 1], way[k], free, o.resolution));
+    // A clear move needs no waypoints; a goal inside the obstacle has no way.
+    CHECK(planFreePath(r, a, {-20, -80, 90, 0, 60, 0}, free).waypoints.empty());
+    const auto none = planFreePath(r, a, {0, -80, 90, 0, 60, 0}, free);
+    CHECK_FALSE(none.ok);
+    CHECK(none.problem.find("goal") != std::string::npos);
 }
