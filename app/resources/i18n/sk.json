@@ -2835,5 +2835,9 @@
  "Where the program goes": "Kam pôjde program",
  "Write Program...": "Zapísať program...",
  "output=value, e.g. 3=1": "výstup=hodnota, napr. 3=1",
- "Reach %1 mm from the first axis; the dot: the tool now": "Dosah %1 mm od prvej osi; bodka: nástroj teraz"
+ "Reach %1 mm from the first axis; the dot: the tool now": "Dosah %1 mm od prvej osi; bodka: nástroj teraz",
+ "Kawasaki AS (.as)": "Kawasaki AS (.as)",
+ "Universal Robots URScript (.script)": "Universal Robots URScript (.script)",
+ "Yaskawa INFORM (.JBI)": "Yaskawa INFORM (.JBI)",
+ "Staubli VAL3 (application)": "Staubli VAL3 (aplikácia)"
 }

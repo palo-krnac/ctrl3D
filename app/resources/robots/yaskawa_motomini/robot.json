@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   180.0,
+   -0.0,
+   0.0
+  ],
+  "xyz": [
+   0.0,
+   0.0,
+   -40.00000000000001
+  ]
+ },
+ "id": "yaskawa_motomini",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 169.99657781531525,
+   "low": -169.99657781531525,
+   "name": "S",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 314.99500702907267,
+   "type": "revolute",
+   "urdf": "joint_1_s",
+   "xyz": [
+    0.0,
+    0.0,
+    103.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 2,
+   "high": 89.9944808811984,
+   "low": -84.99828890765762,
+   "name": "L",
+   "parent": 1,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 314.99500702907267,
+   "type": "revolute",
+   "urdf": "joint_2_l",
+   "xyz": [
+    20.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 3,
+   "high": 89.9944808811984,
+   "low": -49.99629720311564,
+   "name": "U",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 420.00098214269866,
+   "type": "revolute",
+   "urdf": "joint_3_u",
+   "xyz": [
+    0.0,
+    0.0,
+    165.00000000000003
+   ]
+  },
+  {
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "child": 4,
+   "high": 139.99650766226534,
+   "low": -139.99650766226534,
+   "name": "R",
+   "parent": 3,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 599.9956734830467,
+   "type": "revolute",
+   "urdf": "joint_4_r",
+   "xyz": [
+    165.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 5,
+   "high": 209.99476149339802,
+   "low": -29.994340575098594,
+   "name": "B",
+   "parent": 4,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 599.9956734830467,
+   "type": "revolute",
+   "urdf": "joint_5_b",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 6,
+   "high": 359.99511225864757,
+   "low": -359.99511225864757,
+   "name": "T",
+   "parent": 5,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 599.9956734830467,
+   "type": "revolute",
+   "urdf": "joint_6_t",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "licence": "BSD-3-Clause",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "base_link"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link_1_s"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link_2_l"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link_3_u"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link_4_r"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link_5_b"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link_6_t"
+  }
+ ],
+ "maker": "Yaskawa",
+ "name": "MotoMINI",
+ "notice": "Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 0.5,
+ "reach": 350,
+ "source": "https://github.com/ros-industrial/motoman (motoman_motomini_support/urdf/motomini.xacro)",
+ "up": "z"
+}

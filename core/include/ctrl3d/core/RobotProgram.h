@@ -100,5 +100,15 @@ struct ControllerFiles {
 ControllerFiles krlProgram(const RobotModel& robot, const Program& program);
 ControllerFiles rapidProgram(const RobotModel& robot, const Program& program);
 ControllerFiles tpProgram(const RobotModel& robot, const Program& program, double j23 = 1.0);
+// Universal Robots URScript (.script; poses in UR's base frame, turned half round from ROS's base_link),
+// Yaskawa INFORM (.JBI, robot coordinates), Staubli VAL3 (an application: .pjx, start.pgx, .dtx),
+// Kawasaki AS (.as, OAT angles).
+ControllerFiles urProgram(const RobotModel& robot, const Program& program);
+ControllerFiles informProgram(const RobotModel& robot, const Program& program);
+ControllerFiles val3Program(const RobotModel& robot, const Program& program);
+ControllerFiles asProgram(const RobotModel& robot, const Program& program);
+// The language a maker's robots speak: krl, rapid, tp, urscript, inform, val3, as.
+std::string controllerFormat(const std::string& maker);
+ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, double j23 = 1.0);
 
 }  // namespace ctrl3d::core::robot

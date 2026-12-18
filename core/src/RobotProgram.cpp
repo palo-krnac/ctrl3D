@@ -784,4 +784,329 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
     return out;
 }
 
+namespace {
+
+// Rotation vector (axis x angle, radians) of a rotation.
+std::array<double, 3> rotationVector(const Transform& t) {
+    const auto q = quaternionOf(t);
+    const double s = std::sqrt(std::max(0.0, 1.0 - q[0] * q[0]));
+    const double angle = 2.0 * std::acos(std::clamp(q[0], -1.0, 1.0));
+    if (s < 1e-9) return {0, 0, 0};
+    return {q[1] / s * angle, q[2] / s * angle, q[3] / s * angle};
+}
+
+// R = Rx(a) Ry(b) Rz(c) (Staubli's rx, ry, rz), degrees.
+std::array<double, 3> xyzMoving(const Transform& t) {
+    const auto& m = t.m;
+    const double b = std::asin(std::clamp(m[2], -1.0, 1.0));
+    double a, c;
+    if (std::fabs(std::cos(b)) > 1e-9) {
+        a = std::atan2(-m[6], m[10]);
+        c = std::atan2(-m[1], m[0]);
+    } else {
+        a = std::atan2(m[9], m[5]);
+        c = 0.0;
+    }
+    return {a / kDeg, b / kDeg, c / kDeg};
+}
+
+// R = Rz(o) Ry(a) Rz(t) (Kawasaki's O, A, T), degrees.
+std::array<double, 3> zyz(const Transform& tr) {
+    const auto& m = tr.m;
+    const double a = std::acos(std::clamp(m[10], -1.0, 1.0));
+    double o, t;
+    if (std::fabs(std::sin(a)) > 1e-9) {
+        o = std::atan2(m[6], m[2]);
+        t = std::atan2(m[9], -m[8]);
+    } else {
+        o = 0.0;
+        t = std::atan2(m[4], m[0]) * (m[10] > 0 ? 1.0 : -1.0);
+    }
+    return {o / kDeg, a / kDeg, t / kDeg};
+}
+
+Transform toolPose(const RobotModel& robot, const Program& p, const std::string& name) {
+    const ProgramPoint* pt = p.find(name);
+    return pt ? flangePose(robot, axesOf(robot, *pt)) * p.tool : Transform{};
+}
+
+}  // namespace
+
+ControllerFiles urProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    // UR's base frame is ROS's base_link turned half round about Z.
+    const Transform base = Transform::rotation(0, 0, 1, kPi);
+    const auto pose = [&](const Transform& t) {
+        const Transform u = base * t;
+        const auto r = rotationVector(u);
+        return "p[" + fixed(u.m[3] / 1000.0, 5) + ", " + fixed(u.m[7] / 1000.0, 5) + ", " + fixed(u.m[11] / 1000.0, 5) + ", " + fixed(r[0], 5) + ", " + fixed(r[1], 5) +
+               ", " + fixed(r[2], 5) + "]";
+    };
+    const auto tcp = [&](const Transform& t) {
+        const auto r = rotationVector(t);
+        return "p[" + fixed(t.m[3] / 1000.0, 5) + ", " + fixed(t.m[7] / 1000.0, 5) + ", " + fixed(t.m[11] / 1000.0, 5) + ", " + fixed(r[0], 5) + ", " + fixed(r[1], 5) + ", " +
+               fixed(r[2], 5) + "]";
+    };
+    std::ostringstream s;
+    s << "# Written by ctrl3D for " << robot.name << ". Run it slowly first (speed slider down).\ndef " << name << "():\n  set_tcp(" << tcp(p.tool) << ")\n";
+    const double a = std::clamp(p.accel, 1.0, 100.0) / 100.0;
+    for (const auto& st : p.steps) {
+        if (!st.comment.empty()) s << "  # " << st.comment << "\n";
+        const std::string r = ", r=" + fixed(st.blend / 1000.0, 4);
+        switch (st.type) {
+            case StepType::PTP: {
+                const ProgramPoint* pt = p.find(st.point);
+                std::string q = "[";
+                if (pt) {
+                    const auto ax = axesOf(robot, *pt);
+                    for (std::size_t k = 0; k < ax.size(); ++k) q += (k ? ", " : "") + fixed(ax[k] * kDeg, 5);
+                }
+                q += "]";
+                s << "  movej(" << q << ", a=" << fixed(1.4 * a, 3) << ", v=" << fixed(3.14 * st.speed / 100.0, 3) << r << ")  # " << st.point << "\n";
+                break;
+            }
+            case StepType::LIN:
+                s << "  movel(" << pose(toolPose(robot, p, st.point)) << ", a=" << fixed(p.linearAccel * a / 1000.0, 3) << ", v=" << fixed(st.speed / 1000.0, 4) << r
+                  << ")  # " << st.point << "\n";
+                break;
+            case StepType::CIRC:
+                s << "  movec(" << pose(toolPose(robot, p, st.via)) << ", " << pose(toolPose(robot, p, st.point)) << ", a=" << fixed(p.linearAccel * a / 1000.0, 3)
+                  << ", v=" << fixed(st.speed / 1000.0, 4) << r << ", mode=0)\n";
+                break;
+            case StepType::Wait: s << "  sleep(" << fixed(st.seconds, 2) << ")\n"; break;
+            case StepType::Grip:
+                s << "  # grip " << st.part << "\n  set_digital_out(" << st.output - 1 << ", True)\n  sleep(" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << ")\n";
+                break;
+            case StepType::Release:
+                s << "  set_digital_out(" << st.output - 1 << ", False)\n  sleep(" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << ")\n";
+                break;
+            case StepType::Output: s << "  set_digital_out(" << st.output - 1 << ", " << (st.value ? "True" : "False") << ")\n"; break;
+        }
+    }
+    s << "end\n" << name << "()\n";
+    out.files.push_back({name + ".script", s.str()});
+    out.notes.push_back("Poses in UR's base frame (ROS's base_link turned 180 degrees about Z), metres and rotation vectors; outputs from 0 (output 1 = DO 0).");
+    return out;
+}
+
+ControllerFiles informProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    std::string name = upper(identifier(p.name, "P"));
+    if (name.size() > 32) name.resize(32);
+    std::vector<std::string> order;  // C00000... in the order the moves use them
+    std::ostringstream inst;
+    const auto index = [&](const std::string& n) {
+        auto it = std::find(order.begin(), order.end(), n);
+        if (it == order.end()) {
+            order.push_back(n);
+            return static_cast<int>(order.size()) - 1;
+        }
+        return static_cast<int>(it - order.begin());
+    };
+    const auto c = [](int k) {
+        char b[16];
+        std::snprintf(b, sizeof b, "C%05d", k);
+        return std::string(b);
+    };
+    const auto pl = [](double blend) { return blend <= 0 ? std::string() : " PL=" + std::to_string(std::clamp(static_cast<int>(std::lround(blend / 25.0)), 1, 8)); };
+    int lines = 0;
+    std::string last;  // where the robot is
+    for (const auto& st : p.steps) {
+        if (!st.comment.empty()) inst << "'" << st.comment.substr(0, 32) << "\n", ++lines;
+        const std::string target = st.type == StepType::PTP || st.type == StepType::LIN || st.type == StepType::CIRC ? st.point : last;
+        switch (st.type) {
+            case StepType::PTP: inst << "MOVJ " << c(index(st.point)) << " VJ=" << fixed(st.speed, 2) << pl(st.blend) << "\n"; break;
+            case StepType::LIN: inst << "MOVL " << c(index(st.point)) << " V=" << fixed(st.speed, 1) << pl(st.blend) << "\n"; break;
+            case StepType::CIRC:
+                // INFORM's arc: three MOVC in a row, the first where the arc starts.
+                if (!last.empty()) inst << "MOVC " << c(index(last)) << " V=" << fixed(st.speed, 1) << "\n", ++lines;
+                inst << "MOVC " << c(index(st.via)) << " V=" << fixed(st.speed, 1) << "\nMOVC " << c(index(st.point)) << " V=" << fixed(st.speed, 1) << pl(st.blend) << "\n";
+                ++lines;
+                break;
+            case StepType::Wait: inst << "TIMER T=" << fixed(st.seconds, 2) << "\n"; break;
+            case StepType::Grip:
+                inst << "DOUT OT#(" << st.output << ") ON\nTIMER T=" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << "\n";
+                ++lines;
+                break;
+            case StepType::Release:
+                inst << "DOUT OT#(" << st.output << ") OFF\nTIMER T=" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << "\n";
+                ++lines;
+                break;
+            case StepType::Output: inst << "DOUT OT#(" << st.output << ") " << (st.value ? "ON" : "OFF") << "\n"; break;
+        }
+        ++lines;
+        last = target;
+    }
+    std::ostringstream jbi;
+    jbi << "/JOB\n//NAME " << name << "\n//POS\n///NPOS " << order.size() << ",0,0,0,0,0\n///TOOL 0\n///POSTYPE ROBOT\n///RECTAN\n///RCONF 0,0,0,0,0,0,0,0\n";
+    for (std::size_t k = 0; k < order.size(); ++k) {
+        const Transform t = toolPose(robot, p, order[k]);
+        const auto r = toRpy(t);
+        jbi << c(static_cast<int>(k)) << "=" << fixed(t.m[3]) << "," << fixed(t.m[7]) << "," << fixed(t.m[11]) << "," << fixed(r[0], 4) << "," << fixed(r[1], 4) << ","
+            << fixed(r[2], 4) << "\n";
+    }
+    jbi << "//INST\n///DATE 2026/01/01 00:00\n///COMM ctrl3D " << robot.name << "\n///ATTR SC,RW\n///GROUP1 RB1\nNOP\n" << inst.str() << "END\n";
+    out.files.push_back({name + ".JBI", jbi.str()});
+    out.notes.push_back("Every point in robot coordinates (base frame, tool 0: set the tool's TCP on the controller); RCONF 0 - check the arm's configuration.");
+    out.notes.push_back("PL from the blend: 25 mm a step, up to PL=8.");
+    return out;
+}
+
+ControllerFiles val3Program(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string app = identifier(p.name, "P");
+    std::ostringstream code, data;
+    std::vector<std::string> joints, points, descs;
+    const auto pointName = [](const std::string& n) { return "p" + identifier(n, "P"); };
+    const auto jointName = [](const std::string& n) { return "j" + identifier(n, "P"); };
+    code << "begin\n  // Written by ctrl3D for " << robot.name << ". Run it slowly first.\n";
+    for (std::size_t i = 0; i < p.steps.size(); ++i) {
+        const auto& st = p.steps[i];
+        if (!st.comment.empty()) code << "  // " << st.comment << "\n";
+        const std::string desc = "mDesc[" + std::to_string(descs.size()) + "]";
+        const auto addDesc = [&](double vel, double tmax) {
+            descs.push_back("<Value key=\"" + std::to_string(descs.size()) + "\" accel=\"" + fixed(p.accel, 0) + "\" vel=\"" + fixed(vel, 0) + "\" decel=\"" +
+                            fixed(p.accel, 0) + "\" tmax=\"" + fixed(tmax, 0) + "\" rmax=\"9999\" blend=\"" + (st.blend > 0 ? "Cartesian" : "off") + "\" leave=\"" +
+                            fixed(st.blend, 1) + "\" reach=\"" + fixed(st.blend, 1) + "\" />");
+        };
+        switch (st.type) {
+            case StepType::PTP:
+                if (std::find(joints.begin(), joints.end(), st.point) == joints.end()) joints.push_back(st.point);
+                addDesc(st.speed, 9999);
+                code << "  movej(" << jointName(st.point) << "[0], tTool, " << desc << ")\n";
+                break;
+            case StepType::LIN:
+            case StepType::CIRC:
+                for (const auto& n : {st.point, st.via}) {
+                    if (!n.empty() && std::find(points.begin(), points.end(), n) == points.end()) points.push_back(n);
+                }
+                addDesc(100, st.speed);
+                if (st.type == StepType::LIN) code << "  movel(" << pointName(st.point) << "[0], tTool, " << desc << ")\n";
+                else code << "  movec(" << pointName(st.via) << "[0], " << pointName(st.point) << "[0], tTool, " << desc << ")\n";
+                break;
+            case StepType::Wait: code << "  waitEndMove()\n  delay(" << fixed(st.seconds, 2) << ")\n"; break;
+            case StepType::Grip:
+                code << "  // grip " << st.part << "\n  waitEndMove()\n  dioGrip[" << st.output - 1 << "] = true\n  delay(" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << ")\n";
+                break;
+            case StepType::Release:
+                code << "  waitEndMove()\n  dioGrip[" << st.output - 1 << "] = false\n  delay(" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << ")\n";
+                break;
+            case StepType::Output: code << "  waitEndMove()\n  dioGrip[" << st.output - 1 << "] = " << (st.value ? "true" : "false") << "\n"; break;
+        }
+    }
+    code << "  waitEndMove()\nend\n";
+    std::ostringstream pgx;
+    pgx << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Programs xmlns=\"http://www.staubli.com/robotics/VAL3/Program/2\">\n  <Program name=\"start\">\n    <Code><![CDATA["
+        << code.str() << "]]></Code>\n  </Program>\n</Programs>\n";
+    data << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Database xmlns=\"http://www.staubli.com/robotics/VAL3/Data/2\">\n  <Datas>\n";
+    const auto rpy = xyzMoving(p.tool);
+    data << "    <Data name=\"tTool\" access=\"public\" xsi:type=\"array\" type=\"tool\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" size=\"1\">\n"
+         << "      <Value key=\"0\" x=\"" << fixed(p.tool.m[3]) << "\" y=\"" << fixed(p.tool.m[7]) << "\" z=\"" << fixed(p.tool.m[11]) << "\" rx=\"" << fixed(rpy[0])
+         << "\" ry=\"" << fixed(rpy[1]) << "\" rz=\"" << fixed(rpy[2]) << "\" fatherId=\"flange[0]\" />\n    </Data>\n";
+    data << "    <Data name=\"mDesc\" access=\"public\" xsi:type=\"array\" type=\"mdesc\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" size=\"" << descs.size()
+         << "\">\n";
+    for (const auto& d : descs) data << "      " << d << "\n";
+    data << "    </Data>\n";
+    for (const auto& n : joints) {
+        const ProgramPoint* pt = p.find(n);
+        const auto a = pt ? axesOf(robot, *pt) : std::vector<double>(6, 0.0);
+        data << "    <Data name=\"" << "j" << identifier(n, "P") << "\" access=\"public\" xsi:type=\"array\" type=\"jointRx\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" size=\"1\">\n      <Value key=\"0\"";
+        for (std::size_t k = 0; k < 6; ++k) data << " j" << k + 1 << "=\"" << fixed(k < a.size() ? a[k] : 0.0) << "\"";
+        data << " />\n    </Data>\n";
+    }
+    for (const auto& n : points) {
+        const Transform t = toolPose(robot, p, n);
+        const auto r = xyzMoving(t);
+        data << "    <Data name=\"p" << identifier(n, "P") << "\" access=\"public\" xsi:type=\"array\" type=\"pointRx\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" size=\"1\">\n"
+             << "      <Value key=\"0\" x=\"" << fixed(t.m[3]) << "\" y=\"" << fixed(t.m[7]) << "\" z=\"" << fixed(t.m[11]) << "\" rx=\"" << fixed(r[0]) << "\" ry=\"" << fixed(r[1])
+             << "\" rz=\"" << fixed(r[2]) << "\" shoulder=\"free\" elbow=\"free\" wrist=\"free\" fatherId=\"world[0]\" />\n    </Data>\n";
+    }
+    data << "    <Data name=\"dioGrip\" access=\"public\" xsi:type=\"array\" type=\"dio\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" size=\"8\" />\n  </Datas>\n</Database>\n";
+    std::ostringstream pjx;
+    pjx << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Project xmlns=\"http://www.staubli.com/robotics/VAL3/Project/3\">\n  <Parameters version=\"s7.3\" stackSize=\"5000\" millimeterUnit=\"true\" />\n"
+        << "  <Programs>\n    <Program file=\"start.pgx\" />\n  </Programs>\n  <Database>\n    <Data file=\"" << app << ".dtx\" />\n  </Database>\n  <Libraries />\n</Project>\n";
+    out.files.push_back({app + "/" + app + ".pjx", pjx.str()});
+    out.files.push_back({app + "/start.pgx", pgx.str()});
+    out.files.push_back({app + "/" + app + ".dtx", data.str()});
+    out.notes.push_back("A VAL3 application folder: open it in Staubli Robotics Suite; link dioGrip to the controller's outputs.");
+    return out;
+}
+
+ControllerFiles asProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::vector<std::string> joints, trans;
+    std::ostringstream prog;
+    prog << ".PROGRAM " << name << "()\n  ; Written by ctrl3D for " << robot.name << ". Run it slowly first.\n  BASE NULL\n  TOOL t_tool\n";
+    for (const auto& st : p.steps) {
+        if (!st.comment.empty()) prog << "  ; " << st.comment << "\n";
+        const std::string acc = st.blend > 0 ? "  ACCURACY " + fixed(st.blend, 0) + "\n" : "  ACCURACY 1 FINE\n";
+        switch (st.type) {
+            case StepType::PTP:
+                if (std::find(joints.begin(), joints.end(), st.point) == joints.end()) joints.push_back(st.point);
+                prog << acc << "  SPEED " << fixed(st.speed, 0) << "\n  JMOVE #" << identifier(st.point, "P") << "\n";
+                break;
+            case StepType::LIN:
+            case StepType::CIRC:
+                for (const auto& n : {st.point, st.via}) {
+                    if (!n.empty() && std::find(trans.begin(), trans.end(), n) == trans.end()) trans.push_back(n);
+                }
+                prog << acc << "  SPEED " << fixed(st.speed, 0) << " MM/S\n";
+                if (st.type == StepType::LIN) prog << "  LMOVE " << identifier(st.point, "P") << "\n";
+                else prog << "  C1MOVE " << identifier(st.via, "P") << "\n  C2MOVE " << identifier(st.point, "P") << "\n";
+                break;
+            case StepType::Wait: prog << "  TWAIT " << fixed(st.seconds, 2) << "\n"; break;
+            case StepType::Grip:
+                prog << "  ; grip " << st.part << "\n  BREAK\n  SIGNAL " << st.output << "\n  TWAIT " << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << "\n";
+                break;
+            case StepType::Release:
+                prog << "  BREAK\n  SIGNAL -" << st.output << "\n  TWAIT " << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << "\n";
+                break;
+            case StepType::Output: prog << "  SIGNAL " << (st.value ? "" : "-") << st.output << "\n"; break;
+        }
+    }
+    prog << ".END\n";
+    std::ostringstream as;
+    as << prog.str() << ".TRANS\n";
+    const auto oat = [](const Transform& t) {
+        const auto r = zyz(t);
+        return fixed(t.m[3]) + " " + fixed(t.m[7]) + " " + fixed(t.m[11]) + " " + fixed(r[0]) + " " + fixed(r[1]) + " " + fixed(r[2]);
+    };
+    as << "t_tool " << oat(p.tool) << "\n";
+    for (const auto& n : trans) as << identifier(n, "P") << " " << oat(toolPose(robot, p, n)) << "\n";
+    as << ".END\n.JOINTS\n";
+    for (const auto& n : joints) {
+        const ProgramPoint* pt = p.find(n);
+        const auto a = pt ? axesOf(robot, *pt) : std::vector<double>(6, 0.0);
+        as << "#" << identifier(n, "P");
+        for (std::size_t k = 0; k < 6; ++k) as << " " << fixed(k < a.size() ? a[k] : 0.0);
+        as << "\n";
+    }
+    as << ".END\n";
+    out.files.push_back({name + ".as", as.str()});
+    out.notes.push_back("Poses as X Y Z O A T (Z-Y-Z) in the robot's base; joint points with #.");
+    return out;
+}
+
+std::string controllerFormat(const std::string& maker) {
+    if (maker == "ABB") return "rapid";
+    if (maker == "FANUC") return "tp";
+    if (maker == "Universal Robots") return "urscript";
+    if (maker == "Yaskawa") return "inform";
+    if (maker == "Staubli") return "val3";
+    if (maker == "Kawasaki") return "as";
+    return "krl";
+}
+
+ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, double j23) {
+    if (format == "rapid") return rapidProgram(robot, program);
+    if (format == "tp") return tpProgram(robot, program, j23);
+    if (format == "urscript") return urProgram(robot, program);
+    if (format == "inform") return informProgram(robot, program);
+    if (format == "val3") return val3Program(robot, program);
+    if (format == "as") return asProgram(robot, program);
+    return krlProgram(robot, program);
+}
+
 }  // namespace ctrl3d::core::robot

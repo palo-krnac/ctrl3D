@@ -2835,5 +2835,9 @@
  "Where the program goes": "Dove va il programma",
  "Write Program...": "Scrivi programma...",
  "output=value, e.g. 3=1": "uscita=valore, es. 3=1",
- "Reach %1 mm from the first axis; the dot: the tool now": "Sbraccio %1 mm dal primo asse; il punto: l'utensile ora"
+ "Reach %1 mm from the first axis; the dot: the tool now": "Sbraccio %1 mm dal primo asse; il punto: l'utensile ora",
+ "Kawasaki AS (.as)": "Kawasaki AS (.as)",
+ "Universal Robots URScript (.script)": "Universal Robots URScript (.script)",
+ "Yaskawa INFORM (.JBI)": "Yaskawa INFORM (.JBI)",
+ "Staubli VAL3 (application)": "Staubli VAL3 (applicazione)"
 }

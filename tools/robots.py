@@ -13,6 +13,7 @@ library small; the collision meshes check that the visual ones stand where they 
 
 import json
 import math
+import shutil
 import os
 import re
 import struct
@@ -657,6 +658,202 @@ def convert(robot, packages, out_root):
     return data, warnings, cell
 
 
+# ---- More makers, read by ctrl3D's own URDF/xacro reader (ctrl3d-cli urdf) ----
+# (id, maker, name, repository folder, xacro (in the repository), xacro arguments, payload kg)
+ROBOTS_CLI = [
+    # Universal Robots: their meshes under UR's Terms and Conditions for Use of Graphical Documentation
+    ("ur_ur3e", "Universal Robots", "UR3e", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur3e", "name": "ur3e"}, 3),
+    ("ur_ur5e", "Universal Robots", "UR5e", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur5e", "name": "ur5e"}, 5),
+    ("ur_ur7e", "Universal Robots", "UR7e", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur7e", "name": "ur7e"}, 7.5),
+    ("ur_ur10e", "Universal Robots", "UR10e", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur10e", "name": "ur10e"}, 12.5),
+    ("ur_ur12e", "Universal Robots", "UR12e", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur12e", "name": "ur12e"}, 12),
+    ("ur_ur15", "Universal Robots", "UR15", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur15", "name": "ur15"}, 15),
+    ("ur_ur16e", "Universal Robots", "UR16e", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur16e", "name": "ur16e"}, 16),
+    ("ur_ur20", "Universal Robots", "UR20", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur20", "name": "ur20"}, 20),
+    ("ur_ur30", "Universal Robots", "UR30", "Universal_Robots_ROS2_Description", "urdf/ur.urdf.xacro", {"ur_type": "ur30", "name": "ur30"}, 30),
+    # Yaskawa Motoman (BSD-3-Clause)
+    ("yaskawa_motomini", "Yaskawa", "MotoMINI", "motoman", "motoman_motomini_support/urdf/motomini.xacro", {}, 0.5),
+    ("yaskawa_gp7", "Yaskawa", "GP7", "motoman", "motoman_gp7_support/urdf/gp7.xacro", {}, 7),
+    ("yaskawa_gp8", "Yaskawa", "GP8", "motoman", "motoman_gp8_support/urdf/gp8.xacro", {}, 8),
+    ("yaskawa_gp12", "Yaskawa", "GP12", "motoman", "motoman_gp12_support/urdf/gp12.xacro", {}, 12),
+    ("yaskawa_gp25", "Yaskawa", "GP25", "motoman", "motoman_gp25_support/urdf/gp25.xacro", {}, 25),
+    ("yaskawa_gp50", "Yaskawa", "GP50", "motoman", "motoman_gp50_support/urdf/gp50.xacro", {}, 50),
+    ("yaskawa_gp88", "Yaskawa", "GP88", "motoman", "motoman_gp88_support/urdf/gp88.xacro", {}, 88),
+    ("yaskawa_gp180", "Yaskawa", "GP180", "motoman", "motoman_gp180_support/urdf/gp180.xacro", {}, 180),
+    ("yaskawa_gp225", "Yaskawa", "GP225", "motoman", "motoman_gp225_support/urdf/gp225.xacro", {}, 225),
+    ("yaskawa_ar2010", "Yaskawa", "AR2010", "motoman", "motoman_ar2010_support/urdf/ar2010.xacro", {}, 12),
+    ("yaskawa_hc10", "Yaskawa", "HC10", "motoman", "motoman_hc10_support/urdf/hc10.xacro", {}, 10),
+    ("yaskawa_hc20", "Yaskawa", "HC20", "motoman", "motoman_hc20_support/urdf/hc20.xacro", {}, 20),
+    # Staubli (Apache-2.0)
+    ("staubli_tx60", "Staubli", "TX60", "staubli_experimental", "staubli_tx60_support/urdf/tx60.xacro", {}, 3.5),
+    ("staubli_tx60l", "Staubli", "TX60L", "staubli_experimental", "staubli_tx60_support/urdf/tx60l.xacro", {}, 2),
+    ("staubli_tx90", "Staubli", "TX90", "staubli_experimental", "staubli_tx90_support/urdf/tx90.xacro", {}, 7),
+    ("staubli_tx90l", "Staubli", "TX90L", "staubli_experimental", "staubli_tx90_support/urdf/tx90l.xacro", {}, 6),
+    ("staubli_tx90xl", "Staubli", "TX90XL", "staubli_experimental", "staubli_tx90_support/urdf/tx90xl.xacro", {}, 5),
+    ("staubli_tx2_60", "Staubli", "TX2-60", "staubli_experimental", "staubli_tx2_60_support/urdf/tx2_60.xacro", {}, 4.5),
+    ("staubli_tx2_60l", "Staubli", "TX2-60L", "staubli_experimental", "staubli_tx2_60_support/urdf/tx2_60l.xacro", {}, 3.7),
+    ("staubli_tx2_90", "Staubli", "TX2-90", "staubli_experimental", "staubli_tx2_90_support/urdf/tx2_90.xacro", {}, 14),
+    ("staubli_tx2_90l", "Staubli", "TX2-90L", "staubli_experimental", "staubli_tx2_90_support/urdf/tx2_90l.xacro", {}, 12),
+    ("staubli_tx2_90xl", "Staubli", "TX2-90XL", "staubli_experimental", "staubli_tx2_90_support/urdf/tx2_90xl.xacro", {}, 7),
+    ("staubli_rx160", "Staubli", "RX160", "staubli", "staubli_rx160_support/urdf/rx160.xacro", {}, 20),
+    ("staubli_rx160l", "Staubli", "RX160L", "staubli", "staubli_rx160_support/urdf/rx160l.xacro", {}, 14),
+    # Kawasaki (kinematics BSD; the maker's CAD meshes are not redistributed: drawn by ctrl3D)
+    ("kawasaki_rs007n", "Kawasaki", "RS007N", "khi_robot", "khi_rs_description/urdf/rs007n.urdf.xacro", {}, 7),
+    ("kawasaki_rs007l", "Kawasaki", "RS007L", "khi_robot", "khi_rs_description/urdf/rs007l.urdf.xacro", {}, 7),
+    ("kawasaki_rs013n", "Kawasaki", "RS013N", "khi_robot", "khi_rs_description/urdf/rs013n.urdf.xacro", {}, 13),
+    ("kawasaki_rs020n", "Kawasaki", "RS020N", "khi_robot", "khi_rs_description/urdf/rs020n.urdf.xacro", {}, 20),
+    ("kawasaki_rs025n", "Kawasaki", "RS025N", "khi_robot", "khi_rs_description/urdf/rs025n.urdf.xacro", {}, 25),
+    ("kawasaki_rs030n", "Kawasaki", "RS030N", "khi_robot", "khi_rs_description/urdf/rs030n.urdf.xacro", {}, 30),
+    ("kawasaki_rs080n", "Kawasaki", "RS080N", "khi_robot", "khi_rs_description/urdf/rs080n.urdf.xacro", {}, 80),
+]
+LICENCE.update({"Universal Robots": ("BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation", "UniversalRobots/Universal_Robots_ROS2_Description"),
+                "Yaskawa": ("BSD-3-Clause", "ros-industrial/motoman"), "Staubli": ("Apache-2.0", "ros-industrial/staubli_experimental"),
+                "Kawasaki": ("BSD-3-Clause (kinematics); meshes drawn by ctrl3D", "Kawasaki-Robotics/khi_robot")})
+AXIS_NAMES = {"KUKA": "A{n}", "FANUC": "J{n}", "ABB": "axis {n}", "Universal Robots": None, "Yaskawa": "SLURBT", "Staubli": "J{n}", "Kawasaki": "JT{n}"}
+UR_REACH = {"ur_ur3e": 500, "ur_ur5e": 850, "ur_ur7e": 850, "ur_ur10e": 1300, "ur_ur12e": 1300, "ur_ur15": 1300, "ur_ur16e": 900,
+            "ur_ur20": 1750, "ur_ur30": 1300}  # UR gives its reach to the tool flange's edge
+UR_NOTICE = ("\u00a9 2023 Universal Robots A/S. Use hereof is subject to Universal Robots A/S' Terms and Conditions for Use of Graphical "
+             "Documentation (LICENSE-UR-Graphical-Documentation.txt).")
+
+
+def fk_points(data, axes):
+    """Each link's frame (4x4, mm) for the axes' values, from robot.json."""
+    joints = data["joints"]
+    main = [i for i, j in enumerate(joints) if "mimic" not in j]
+    values = [0.0] * len(joints)
+    for k, i in enumerate(main):
+        values[i] = axes[k] if k < len(axes) else 0.0
+    for i, j in enumerate(joints):
+        if "mimic" in j:
+            values[i] = j["mimic"]["offset"] + j["mimic"]["ratio"] * values[j["mimic"]["joint"]]
+    frames = {0: np.eye(4)}
+    for _ in range(4):
+        for i, j in enumerate(joints):
+            if j["parent"] not in frames or j["child"] in frames:
+                continue
+            T = np.eye(4)
+            T[:3, :3] = rpy_matrix(*[math.radians(v) for v in j["rpy"]])
+            T[:3, 3] = j["xyz"]
+            M = np.eye(4)
+            ax = np.array(j["axis"], dtype=float)
+            ax /= np.linalg.norm(ax)
+            if j["type"] == "revolute":
+                a = math.radians(values[i])
+                K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+                M[:3, :3] = np.eye(3) + math.sin(a) * K + (1 - math.cos(a)) * K @ K
+            else:
+                M[:3, 3] = ax * values[i]
+            frames[j["child"]] = frames[j["parent"]] @ T @ M
+    return frames
+
+
+def wrist_reach(data, axis=5):
+    """The farthest the wrist point (the fifth axis' frame; for UR and Staubli the sixth, as they
+    give it) gets from the first axis, mm."""
+    joints = data["joints"]
+    main = [i for i, j in enumerate(joints) if "mimic" not in j]
+    if len(main) < 5:
+        return 0.0
+    j2, j3, j5 = joints[main[1]], joints[main[2]], joints[main[axis - 1]]
+    best = 0.0
+    for a in np.linspace(j2["low"], j2["high"], 61):
+        for b in np.linspace(j3["low"], j3["high"], 61):
+            ax = [0.0] * len(main)
+            ax[1], ax[2] = a, b
+            f = fk_points(data, ax)
+            p = f[j5["child"]][:3, 3]
+            best = max(best, math.hypot(p[0], p[1]))
+    return best
+
+
+def cylinder(p0, p1, r, n=20):
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    d = p1 - p0
+    L = np.linalg.norm(d)
+    if L < 1e-6:
+        return np.zeros((0, 3, 3))
+    w = d / L
+    u = np.cross(w, [1, 0, 0] if abs(w[0]) < 0.9 else [0, 1, 0])
+    u /= np.linalg.norm(u)
+    v = np.cross(w, u)
+    tris = []
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        c0, c1 = r * (math.cos(a0) * u + math.sin(a0) * v), r * (math.cos(a1) * u + math.sin(a1) * v)
+        tris += [(p0 + c0, p0 + c1, p1 + c1), (p0 + c0, p1 + c1, p1 + c0), (p0, p0 + c1, p0 + c0), (p1, p1 + c0, p1 + c1)]
+    return np.array(tris)
+
+
+def drawn_meshes(folder, data, payload):
+    """Plain shapes for each link where the maker's meshes may not be shared: a cylinder from each
+    link's frame to each of its children's joints, a housing round each joint, a base."""
+    scale = max(45.0, 0.075 * data["reach"]) if data.get("reach") else max(40.0, 30.0 + 2.2 * payload ** 0.75)
+    body, dark = (0.93, 0.93, 0.90), (0.25, 0.25, 0.26)
+    joints = data["joints"]
+    for i, link in enumerate(data["links"]):
+        parts = []
+        r = scale * (1.0 if i < 3 else 0.72 if i < 5 else 0.5)
+        if i == 0:
+            parts.append((cylinder([0, 0, 0], [0, 0, 0.35 * scale * 3], scale * 1.9, 40) / 1000.0, dark))
+        for j in joints:
+            if j["parent"] != i:
+                continue
+            end = np.array(j["xyz"], float)
+            if np.linalg.norm(end) > 1:
+                parts.append((cylinder([0, 0, 0], end, r) / 1000.0, body))
+        # The joint's own housing: a short drum along its axis at the link's frame.
+        own = [j for j in joints if j["child"] == i]
+        if own:
+            ax = np.array(own[0]["axis"], float)
+            ax /= np.linalg.norm(ax)
+            parts.append((cylinder(-ax * r * 1.1, ax * r * 1.1, r * 1.3, 32) / 1000.0, dark if i >= 4 else body))
+        if i == len(data["links"]) - 1:
+            parts.append((cylinder([0, 0, 0], [0, 0, 8], r * 0.8) / 1000.0, dark))
+        write_stl(os.path.join(folder, link["mesh"]), [(t * 1000.0, c) for t, c in parts])
+
+
+def convert_cli(robot, root, out_root):
+    rid, maker, name, repo, xacro, args, payload = robot
+    folder = os.path.join(out_root, rid)
+    shutil.rmtree(folder, ignore_errors=True)
+    cmd = [CLI, "urdf", os.path.join(root, repo, xacro), folder, "--packages", os.path.join(root, repo), "--triangles", str(TRIANGLES)]
+    if repo.startswith("staubli"):
+        cmd += ["--packages", os.path.join(root, "staubli"), "--packages", os.path.join(root, "staubli_experimental")]
+    cmd += [f"{k}:={v}" for k, v in args.items()]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or r.stdout.strip())
+    warnings = [l.strip()[9:] for l in r.stdout.splitlines() if l.strip().startswith("warning:")]
+    data = json.load(open(os.path.join(folder, "robot.json")))
+    main = [j for j in data["joints"] if "mimic" not in j]
+    pattern = AXIS_NAMES.get(maker)
+    passive = 0
+    for k, j in enumerate(main):
+        if pattern is None:
+            continue
+        j["name"] = pattern[k] if len(pattern) == 6 and "{" not in pattern and k < 6 else pattern.format(n=k + 1)
+    for j in data["joints"]:
+        if "mimic" in j:
+            passive += 1
+            j["name"] = "linkage " + str(passive)
+    lic, src = LICENCE[maker]
+    data.update({"id": rid, "maker": maker, "name": name, "payload": payload, "licence": lic,
+                 "source": f"https://github.com/{src} ({xacro})",
+                 "notice": (UR_NOTICE + " " if maker == "Universal Robots" else "")
+                 + "Model data from its ROS description; check it against the maker's data sheet before relying on it."})
+    if maker == "Kawasaki":
+        data["reach"] = round(wrist_reach(data, 5))
+        drawn_meshes(folder, data, payload)
+        data["notice"] = ("Kinematics from Kawasaki's ROS description; the shapes are drawn by ctrl3D (the maker's CAD data is not "
+                          "redistributed: import khi_robot's URDF for them). Check it against the data sheet.")
+    data["reach"] = UR_REACH.get(rid) or round(wrist_reach(data, 6 if maker == "Staubli" else 5))
+    json.dump(data, open(os.path.join(folder, "robot.json"), "w"), indent=1)
+    if maker == "Universal Robots":
+        shutil.copy(os.path.join(root, repo, "meshes/ur20/LICENSE.txt"), os.path.join(folder, "LICENSE-UR-Graphical-Documentation.txt"))
+    recolour(folder, maker, rid)
+    return data, warnings
+
+
 # ---- The makers' own colours ----
 # ABB: Graphite White with the red label on the lower arm (a plain red patch where the maker puts its
 # logo; the logo itself is not drawn); KUKA: KUKA orange; FANUC: its yellow (CR: green, CRX: white).
@@ -685,6 +882,10 @@ def palette(maker, rid, c):
             return KUKA_ORANGE
         if s_ < 0.35 and 0.35 < v < 0.7:
             return (0.22, 0.22, 0.22)  # motors and the base, dark grey
+        return c
+    if maker == "Yaskawa":
+        if 0.55 < h < 0.72 and s_ > 0.4 and v > 0.2:
+            return (0.12, 0.38, 0.78)  # Motoman blue
         return c
     if maker == "FANUC":
         if 0.1 < h < 0.18 and s_ > 0.6:
@@ -780,6 +981,30 @@ def main():
         return
     src, out = sys.argv[1], sys.argv[2]
     only = set(sys.argv[3:])
+    if os.path.exists(os.path.join(out, "index.json")):
+        index = json.load(open(os.path.join(out, "index.json")))
+    else:
+        index = []
+    done = {e["id"] for e in index}
+    for r in ROBOTS_CLI:
+        if only and r[0] not in only:
+            continue
+        try:
+            data, warnings = convert_cli(r, src, out)
+        except Exception as e:  # noqa: BLE001
+            print("FAILED", r[0], type(e).__name__, e)
+            continue
+        tris = sum(l.get("triangles", 0) for l in data["links"])
+        print(f"{r[0]:26s} {len(data['joints'])} joints, reach {data['reach']} mm", ("; " + "; ".join(warnings)) if warnings else "")
+        entry = {k: data[k] for k in ("id", "maker", "name", "payload", "reach", "licence")}
+        index = [e for e in index if e["id"] != r[0]] + [entry]
+    if only and all(o.split("_")[0] in ("ur", "yaskawa", "staubli", "kawasaki") for o in only) or os.environ.get("CTRL3D_ONLY_CLI"):
+        order = [x[0] for x in ROBOTS] + [x[0] for x in ROBOTS_CLI]
+        index.sort(key=lambda e: order.index(e["id"]) if e["id"] in order else 999)
+        json.dump(index, open(os.path.join(out, "index.json"), "w"), indent=1)
+        write_qrc(out)
+        return
+    index = [e for e in index if e["id"] not in {x[0] for x in ROBOTS}]
     packages = packages_in(src)
     index = []
     for r in ROBOTS:
@@ -794,6 +1019,8 @@ def main():
         tris = sum(l["triangles"] for l in data["links"])
         print(f"{r[0]:26s} {len(data['joints'])} joints, {tris:6d} triangles of {cell}", ("; " + "; ".join(warnings)) if warnings else "")
         index.append({k: data[k] for k in ("id", "maker", "name", "payload", "reach", "licence")})
+    order = [x[0] for x in ROBOTS] + [x[0] for x in ROBOTS_CLI]
+    index.sort(key=lambda e: order.index(e["id"]) if e["id"] in order else 999)
     if not only:
         json.dump(index, open(os.path.join(out, "index.json"), "w"), indent=1)
         write_qrc(out)

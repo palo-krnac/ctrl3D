@@ -1934,7 +1934,8 @@ std::map<std::string, std::string> rosPackagesIn(const std::string& folder, int 
             walk(e.path(), left - 1);
         }
     };
-    walk(pathOf(folder), depth);
+    std::error_code ec;
+    walk(fs::absolute(pathOf(folder), ec), depth);
     return out;
 }
 
@@ -1975,7 +1976,8 @@ std::vector<std::pair<std::string, std::string>> xacroArguments(const std::strin
 }
 
 std::optional<std::string> expandXacro(const std::string& path, const UrdfOptions& options, std::string* error) {
-    const fs::path file = pathOf(path);
+    std::error_code ec;
+    const fs::path file = fs::absolute(pathOf(path), ec);
     Xacro xacro(packagesAround(file, options), options.args);
     auto robot = xacro.run(file, error);
     if (!robot) return std::nullopt;
@@ -1985,7 +1987,8 @@ std::optional<std::string> expandXacro(const std::string& path, const UrdfOption
 }
 
 std::optional<UrdfRobot> readUrdf(const std::string& path, const UrdfOptions& options, std::string* error) {
-    const fs::path file = pathOf(path);
+    std::error_code ec;
+    const fs::path file = fs::absolute(pathOf(path), ec);
     const auto packages = packagesAround(file, options);
     Xacro xacro(packages, options.args);
     auto urdf = xacro.run(file, error);

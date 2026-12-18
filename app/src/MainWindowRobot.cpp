@@ -230,7 +230,8 @@ void MainWindow::robotJog(const QString& wanted) {
                            .arg(QString::fromStdString(r.maker), QString::fromStdString(r.name))
                            .arg(r.payload)
                            .arg(r.reach)
-                           .arg(QString::fromStdString(r.source), QString::fromStdString(r.licence)));
+                           .arg(QString::fromStdString(r.source), QString::fromStdString(r.licence)) +
+                       (r.notice.empty() ? QString() : QStringLiteral(" ") + QString::fromStdString(r.notice)));
         const auto main = r.axes();
         for (std::size_t k = 0; k < main.size(); ++k) {
             const auto& j = r.joints[static_cast<std::size_t>(main[k])];

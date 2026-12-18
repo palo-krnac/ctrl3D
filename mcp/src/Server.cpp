@@ -5223,9 +5223,10 @@ struct Server::Impl {
             });
         add("robot_program_export",
             "Writes a kept robot program ('name', Main) in its robot's controller language into 'folder': 'format' krl (KUKA: .src "
-            "and .dat), rapid (ABB: .mod) or tp (FANUC: .LS, 'j23' the J2/J3 coupling, 1); default by the robot's maker. Returns "
-            "the files and notes.",
-            objectSchema({{"name", {{"type", "string"}}}, {"format", {{"type", "string"}, {"enum", {"krl", "rapid", "tp"}}}}, {"folder", {{"type", "string"}}},
+            "and .dat), rapid (ABB: .mod), tp (FANUC: .LS, 'j23' the J2/J3 coupling, 1), urscript (Universal Robots: .script), "
+            "inform (Yaskawa: .JBI), val3 (Staubli: an application folder) or as (Kawasaki: .as); default by the robot's maker. "
+            "Returns the files and notes.",
+            objectSchema({{"name", {{"type", "string"}}}, {"format", {{"type", "string"}, {"enum", {"krl", "rapid", "tp", "urscript", "inform", "val3", "as"}}}}, {"folder", {{"type", "string"}}},
                           {"j23", {{"type", "number"}}}},
                          {"folder"}),
             [this](const json& args) {
@@ -5245,14 +5246,13 @@ struct Server::Impl {
                 const auto model = io::loadRobot(placed->folder, &error);
                 if (!model) throw ToolError(error);
                 std::string format = args.value("format", std::string());
-                if (format.empty()) format = model->maker == "ABB" ? "rapid" : model->maker == "FANUC" ? "tp" : "krl";
-                const rb::ControllerFiles files = format == "rapid" ? rb::rapidProgram(*model, *program)
-                                                  : format == "tp"  ? rb::tpProgram(*model, *program, args.value("j23", 1.0))
-                                                                    : rb::krlProgram(*model, *program);
+                if (format.empty()) format = rb::controllerFormat(model->maker);
+                const rb::ControllerFiles files = rb::controllerProgram(format, *model, *program, args.value("j23", 1.0));
                 const std::filesystem::path folder = args["folder"].get<std::string>();
                 std::filesystem::create_directories(folder);
                 json written = json::array();
                 for (const auto& [file, text] : files.files) {
+                    std::filesystem::create_directories((folder / file).parent_path());
                     std::ofstream out(folder / file, std::ios::binary);
                     out << text;
                     if (!out) throw ToolError("Cannot write " + (folder / file).string());
