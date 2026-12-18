@@ -250,4 +250,118 @@ std::vector<PathPoint> followCurve(const AssemblyResult& built, const std::vecto
     return out;
 }
 
+std::vector<std::array<double, 3>> edgeAt(const AssemblyResult& built, const std::array<double, 3>& point, double tolerance, bool tangent, double turn) {
+    std::vector<std::vector<V>> edges;
+    for (const auto& e : built.mesh.edges) {
+        std::vector<V> line;
+        for (std::size_t i = 0; i + 2 < e.size(); i += 3) line.push_back({e[i], e[i + 1], e[i + 2]});
+        if (line.size() >= 2) edges.push_back(std::move(line));
+    }
+    int nearest = -1;
+    double best = tolerance;
+    for (std::size_t k = 0; k < edges.size(); ++k) {
+        const double d = project(edges[k], point).distance;
+        if (d <= best) best = d, nearest = static_cast<int>(k);
+    }
+    if (nearest < 0) return {};
+    std::vector<V> chain = edges[static_cast<std::size_t>(nearest)];
+    if (!tangent) return chain;
+    const double same = 1e-3;
+    const double cosTurn = std::cos(turn * 3.14159265358979323846 / 180.0);
+    std::vector<bool> used(edges.size(), false);
+    used[static_cast<std::size_t>(nearest)] = true;
+    const auto closed = [&] { return chain.size() > 2 && length(sub(chain.front(), chain.back())) < same; };
+    const auto direction = [](const V& from, const V& to) {
+        const V d = sub(to, from);
+        const double l = length(d);
+        return l > 0 ? mul(d, 1.0 / l) : d;
+    };
+    // Grows the chain at its end (then, reversed, at its start) by the edge that goes on straightest.
+    for (int side = 0; side < 2; ++side) {
+        while (!closed()) {
+            const V end = chain.back();
+            const V out = direction(chain[chain.size() - 2], end);
+            int pick = -1;
+            bool flip = false;
+            double straightest = cosTurn;
+            for (std::size_t k = 0; k < edges.size(); ++k) {
+                if (used[k]) continue;
+                const auto& e = edges[k];
+                for (int f = 0; f < 2; ++f) {
+                    const V& a = f ? e.back() : e.front();
+                    const V& b = f ? e[e.size() - 2] : e[1];
+                    if (length(sub(a, end)) > same) continue;
+                    const double c = dot(out, direction(a, b));
+                    if (c >= straightest) straightest = c, pick = static_cast<int>(k), flip = f;
+                }
+            }
+            if (pick < 0) break;
+            used[static_cast<std::size_t>(pick)] = true;
+            std::vector<V> e = edges[static_cast<std::size_t>(pick)];
+            if (flip) std::reverse(e.begin(), e.end());
+            chain.insert(chain.end(), e.begin() + 1, e.end());
+        }
+        if (closed()) break;
+        std::reverse(chain.begin(), chain.end());
+    }
+    return chain;
+}
+
+std::vector<Hole> holesOf(const AssemblyResult& built, double minDiameter, double maxDiameter, const std::optional<std::array<double, 3>>& facingIn) {
+    std::vector<Hole> found;
+    std::optional<V> facing;
+    if (facingIn && length(*facingIn) > 1e-9) facing = mul(*facingIn, 1.0 / length(*facingIn));
+    for (const auto& e : built.mesh.edges) {
+        std::vector<V> line;
+        for (std::size_t i = 0; i + 2 < e.size(); i += 3) line.push_back({e[i], e[i + 1], e[i + 2]});
+        if (line.size() < 8 || length(sub(line.front(), line.back())) > 1e-3) continue;  // closed, and round enough to tell
+        line.pop_back();
+        V c{0, 0, 0};
+        for (const auto& p : line) c = add(c, p);
+        c = mul(c, 1.0 / static_cast<double>(line.size()));
+        // Its plane (Newell) and radius; round when every point is near the mean radius.
+        V nrm{0, 0, 0};
+        for (std::size_t i = 0; i < line.size(); ++i) nrm = add(nrm, cross(sub(line[i], c), sub(line[(i + 1) % line.size()], c)));
+        if (length(nrm) < 1e-9) continue;
+        nrm = mul(nrm, 1.0 / length(nrm));
+        double r = 0.0;
+        for (const auto& p : line) r += length(sub(p, c));
+        r /= static_cast<double>(line.size());
+        bool round = r > 1e-6;
+        for (const auto& p : line) {
+            if (std::fabs(length(sub(p, c)) - r) > std::max(0.02 * r, 0.05) || std::fabs(dot(sub(p, c), nrm)) > std::max(0.02 * r, 0.05)) round = false;
+        }
+        if (!round || 2 * r < minDiameter || 2 * r > maxDiameter) continue;
+        // Out of the material: the face's normal just outside the rim.
+        V out = nrm;
+        const V radial = mul(sub(line.front(), c), 1.0 / length(sub(line.front(), c)));
+        if (auto n = surfaceNormal(built.mesh, add(c, mul(radial, r + std::max(0.5, 0.05 * r))), 0.5)) {
+            out = dot(*n, nrm) >= 0 ? nrm : mul(nrm, -1.0);
+        } else if (facing && dot(*facing, nrm) < 0) {
+            out = mul(nrm, -1.0);
+        }
+        if (facing && dot(out, *facing) < std::cos(45.0 * 3.14159265358979323846 / 180.0)) continue;
+        Hole h;
+        h.centre = c;
+        h.normal = out;
+        h.diameter = 2 * r;
+        found.push_back(h);
+    }
+    if (!facing) return found;
+    // Of the rims on one axis, the one farthest along 'facing'.
+    std::vector<Hole> kept;
+    for (const auto& h : found) {
+        bool replaced = false, beaten = false;
+        for (auto& k : kept) {
+            const V d = sub(h.centre, k.centre);
+            const V across = sub(d, mul(k.normal, dot(d, k.normal)));
+            if (length(across) > 0.1 * k.diameter || std::fabs(h.diameter - k.diameter) > 0.05 * k.diameter) continue;
+            if (dot(h.centre, *facing) > dot(k.centre, *facing)) k = h, replaced = true;
+            else beaten = true;
+        }
+        if (!replaced && !beaten) kept.push_back(h);
+    }
+    return kept;
+}
+
 }  // namespace ctrl3d::geom

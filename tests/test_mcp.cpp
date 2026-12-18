@@ -5194,3 +5194,108 @@ TEST_CASE("robot_target: Cartesian targets in a work frame follow it when it mov
     CHECK(run["warnings"].dump().find("out of reach where its work frame is now") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("robot_curve: a whole edge in one click, smooth edges joined; a path from a CSV file in a work frame") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_edgecsv";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    {
+        // A round boss: a cylinder r 60, 80 high, 72 sides, standing on Y.
+        std::ofstream stl(folder / "boss.stl");
+        stl << "solid c\n";
+        const int n = 72;
+        const double r = 60, h = 80, pi = 3.14159265358979323846;
+        const auto v = [&](double a, double y) { return "vertex " + std::to_string(r * std::cos(a)) + " " + std::to_string(y) + " " + std::to_string(r * std::sin(a)) + "\n"; };
+        for (int i = 0; i < n; ++i) {
+            const double a = 2 * pi * i / n, b = 2 * pi * (i + 1) / n;
+            stl << "facet normal 0 0 0\nouter loop\n" << v(a, 0) << v(b, h) << v(b, 0) << "endloop\nendfacet\n";
+            stl << "facet normal 0 0 0\nouter loop\n" << v(a, 0) << v(a, h) << v(b, h) << "endloop\nendfacet\n";
+            stl << "facet normal 0 0 0\nouter loop\nvertex 0 " << h << " 0\n" << v(b, h) << v(a, h) << "endloop\nendfacet\n";
+            stl << "facet normal 0 0 0\nouter loop\nvertex 0 0 0\n" << v(a, 0) << v(b, 0) << "endloop\nendfacet\n";
+        }
+        stl << "endsolid c\n";
+    }
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "add_component", {{"path", (folder / "boss.stl").string()}, {"position", {550, 0, 0}}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}});
+    // One click on the top edge: the whole circle round.
+    const json ring = call(server, "robot_curve", {{"edge", {610, 80, 0}}, {"spacing", 10}, {"approach", 30}});
+    INFO(ring.dump().substr(0, 400));
+    CHECK(ring["ok"].get<bool>());
+    CHECK(ring["length"].get<double>() == Catch::Approx(2 * 3.14159265358979323846 * 60).epsilon(0.01));
+    // This mesh's circle is one edge already: the same with 'tangent' false.
+    const json piece = call(server, "robot_curve", {{"edge", {610, 80, 0}}, {"tangent", false}, {"approach", 30}});
+    CHECK(piece["length"].get<double>() == Catch::Approx(ring["length"].get<double>()).margin(0.01));
+    // A CSV in a work frame over the boss: a line 100 mm along its X, the tool down its Z.
+    call(server, "robot_program", {{"name", "Main"}, {"bases", {{{"name", "Top"}, {"frame", {500, 0, 80, 0, 0, 0}}}}}});
+    {
+        std::ofstream csv(folder / "line.csv");
+        csv << "x;y;z\n0;0;0\n50;0;0\n100;0;0\n";
+    }
+    const json line = call(server, "robot_curve", {{"csv", (folder / "line.csv").string()}, {"frame", "Top"}, {"spacing", 25}, {"approach", 30}});
+    INFO(line.dump().substr(0, 600));
+    CHECK(line["ok"].get<bool>());
+    CHECK(line["length"].get<double>() == Catch::Approx(100).margin(0.01));
+    CHECK(line["points"].get<int>() == 7);  // 4 + approach + retract... 5 along the line
+    REQUIRE(line["path"].size() == 5);
+    // The frame's (500, 0, 80) in the robot's base is (500, 80, 0) in the assembly (its Y up).
+    CHECK(line["path"][0]["position"][0].get<double>() == Catch::Approx(500).margin(0.01));
+    CHECK(line["path"][0]["position"][1].get<double>() == Catch::Approx(80).margin(0.01));
+    CHECK(line["path"][0]["normal"][1].get<double>() == Catch::Approx(1).margin(0.01));
+    // With normals: used as they are, no resampling.
+    {
+        std::ofstream csv(folder / "normals.csv");
+        csv << "# x y z i j k\n0 0 0 0 0 1\n100 0 0 0 0 1\n";
+    }
+    const json withNormals = call(server, "robot_curve", {{"csv", (folder / "normals.csv").string()}, {"frame", "Top"}, {"approach", 30}});
+    CHECK(withNormals["path"].size() == 2);
+    const json bad = rpc(server, "tools/call", {{"name", "robot_curve"}, {"arguments", {{"csv", (folder / "nothing.csv").string()}}}});
+    CHECK(bad["result"]["isError"].get<bool>());
+    std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("robot_points: drilling at points - over each, in, dwell with the spindle on, out; nearest next") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_points";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 150, 0, 0, 0}}});
+    const json drill = call(server, "robot_points", {{"points", {{450, 200, -50}, {600, 200, -50}, {460, 200, 50}}},
+                                                     {"normal", {0, 1, 0}}, {"depth", 12}, {"approach", 25}, {"dwell", 0.5}, {"output", 3}});
+    INFO(drill.dump().substr(0, 600));
+    CHECK(drill["ok"].get<bool>());
+    CHECK(drill["prefix"] == "H1_");
+    CHECK(drill["points"].get<int>() == 6);
+    CHECK(drill["steps"].get<int>() == 3 * 6);  // over, in, on, wait, off, out
+    const json prog = call(server, "robot_program", {{"name", "Main"}});
+    // Nearest next: the third point (460, 50) before the far one (600).
+    std::vector<std::string> overs;
+    for (const auto& st : prog["steps"]) {
+        if (st["point"].get<std::string>().ends_with("_UP") && st["type"] != "PTP" ? true : st["type"] == "PTP") overs.push_back(st["point"]);
+    }
+    const auto pose = [&](const std::string& name) {
+        for (const auto& p : prog["points"]) {
+            if (p["name"] == name) return p["pose"];
+        }
+        return json();
+    };
+    // H1_2 is the one near the first: (460, 200, 50) in the assembly - in the base x 460, y -50, z 200 - 12 mm in.
+    CHECK(pose("H1_2")[0].get<double>() == Catch::Approx(460).margin(0.05));
+    CHECK(pose("H1_2")[2].get<double>() == Catch::Approx(188).margin(0.05));
+    CHECK(pose("H1_2_UP")[2].get<double>() == Catch::Approx(225).margin(0.05));
+    CHECK(pose("H1_3")[0].get<double>() == Catch::Approx(600).margin(0.05));
+    // Riveting again from a CSV in the base, order kept.
+    {
+        std::ofstream csv(folder / "rivets.csv");
+        csv << "500 0 150\n520 0 150\n";
+    }
+    const json rivets = call(server, "robot_points", {{"csv", (folder / "rivets.csv").string()}, {"frame", "base"}, {"order", "given"}});
+    CHECK(rivets["prefix"] == "H2_");
+    CHECK(rivets["ok"].get<bool>());
+    const json none = rpc(server, "tools/call", {{"name", "robot_points"}, {"arguments", {{"holes", {{"min", 5}, {"max", 10}}}}}});
+    CHECK(none["result"]["isError"].get<bool>());
+    std::filesystem::remove_all(folder);
+}

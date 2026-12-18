@@ -70,8 +70,8 @@ Ciele:
 
 Projekty výroby:
 - [x] Sledovanie krivky (body na modeli, po hrane medzi bodmi na jednej hrane): zváranie, odihlovanie, lepenie, s uhlom vedenia, pracovným uhlom a odstupom
-- [ ] Krivka z CSV a z celej hrany jedným klikom
-- [ ] Sledovanie bodov (vŕtanie, nitovanie)
+- [x] Krivka z CSV a z celej hrany jedným klikom
+- [x] Sledovanie bodov (vŕtanie, nitovanie)
 - [ ] Obrábanie robotom z G-kódu / APT (CAM) a 3D tlač robotom
 - [ ] Zváranie s rozkyvom (weave), lakovanie a striekanie (simulácia pištole)
 - [x] Optimalizácia dráhy: otáčanie nástroja okolo jeho osi, aby sa obišli singularity a limity

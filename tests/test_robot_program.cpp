@@ -1014,3 +1014,20 @@ TEST_CASE("Cartesian points: kept with their frame and pose, solved again when t
     CHECK(at.m[7] == Approx(100).margin(0.02));
     CHECK(armConfig(r, p.points[0].axes) == before);  // the same configuration
 }
+
+TEST_CASE("curveFromCsv reads x y z (and normals), skips a header and comments, says what is wrong") {
+    std::string error;
+    auto c = curveFromCsv("X,Y,Z\n# a comment\n1,2,3\r\n4;5;6\n\n7\t8\t9\n", &error);
+    REQUIRE(c);
+    CHECK(c->positions.size() == 3);
+    CHECK(c->positions[2][2] == 9);
+    CHECK(c->normals.empty());
+    c = curveFromCsv("0 0 0 0 0 2\n1 0 0 0 0 1\n", &error);
+    REQUIRE(c);
+    CHECK(c->normals[0][2] == Approx(1.0));
+    CHECK_FALSE(curveFromCsv("0 0 0 0 0 1\n1 0 0\n", &error));
+    CHECK(error.find("every point") != std::string::npos);
+    CHECK_FALSE(curveFromCsv("1 2\n", &error));
+    CHECK(error.find("Line 1") != std::string::npos);
+    CHECK_FALSE(curveFromCsv("x y z\n", &error));
+}

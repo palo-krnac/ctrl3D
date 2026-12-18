@@ -12,6 +12,7 @@
 #include <QDoubleSpinBox>
 #include <QEventLoop>
 #include <QCheckBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -164,6 +165,9 @@ void MainWindow::robotProgram() {
     followPath->setToolTip(tr("A path on the model for the tool to follow (a weld, glue, deburring): click its points; between two "
                               "points on one edge it follows the edge. The tool stays square to the surface (in a corner, between "
                               "its faces), the wrist kept away from singularities"));
+    auto* pointWork = new QPushButton(tr("Holes..."), pointsBox);
+    pointWork->setToolTip(tr("Point work - drilling, riveting, screwing, spot welding: at points clicked on the model, at its round "
+                             "holes of a size, or at points from a CSV file - over each, in, a dwell with an output on, out"));
     auto* jog = new QPushButton(tr("Robot..."), pointsBox);
     auto* conveyorsButton = new QPushButton(tr("Conveyors..."), pointsBox);
     conveyorsButton->setToolTip(tr("Conveyors of the cell for the simulation: the parts they carry, which output runs them, which "
@@ -173,7 +177,7 @@ void MainWindow::robotProgram() {
     auto* externalsButton = new QPushButton(tr("External Axes..."), pointsBox);
     externalsButton->setToolTip(tr("Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work "
                                    "turns on. Their values go with each point; LIN and CIRC then go straight relative to the work"));
-    for (auto* b : {teach, goTo, removePoint, onSurface, followPath}) pointButtons->addWidget(b);
+    for (auto* b : {teach, goTo, removePoint, onSurface, followPath, pointWork}) pointButtons->addWidget(b);
     pointButtons->addStretch();
     pointButtons->addWidget(camerasButton);
     pointButtons->addWidget(conveyorsButton);
@@ -1123,6 +1127,19 @@ void MainWindow::robotProgram() {
         auto* standoff = box(0, 100, 0, QStringLiteral(" mm"));
         auto* lead = box(-80, 80, 0, QStringLiteral("°"));
         auto* work = box(-80, 80, 0, QStringLiteral("°"));
+        auto* source = new QComboBox(&settings);
+        source->addItem(tr("Points clicked on the model"));
+        source->addItem(tr("A whole edge, one click (smooth edges joined)"));
+        source->addItem(tr("Points from a CSV file"));
+        source->setToolTip(tr("A CSV file: x, y, z per line (or x, y, z, i, j, k with the surface's normal), a header line skipped"));
+        auto* csvFrame = new QComboBox(&settings);
+        csvFrame->addItem(tr("The assembly"), QStringLiteral("assembly"));
+        csvFrame->addItem(tr("The program's work frame"), QStringLiteral("base"));
+        for (const auto& b : state->program.bases) csvFrame->addItem(QString::fromStdString(b.name), QString::fromStdString(b.name));
+        csvFrame->setEnabled(false);
+        connect(source, &QComboBox::currentIndexChanged, &settings, [csvFrame](int i) { csvFrame->setEnabled(i == 2); });
+        form->addRow(tr("Path from:"), source);
+        form->addRow(tr("CSV coordinates in:"), csvFrame);
         auto* edges = new QCheckBox(tr("Follow the model's edges between points on one edge"), &settings);
         edges->setChecked(true);
         auto* optimise = new QCheckBox(tr("Turn the tool about its axis to keep the wrist from singularities"), &settings);
@@ -1142,14 +1159,59 @@ void MainWindow::robotProgram() {
         connect(buttons, &QDialogButtonBox::rejected, &settings, &QDialog::reject);
         form->addRow(buttons);
         if (settings.exec() != QDialog::Accepted) return;
-        const auto picked = pick(tr("Click the path's points on the model (two on one edge: along the edge), then Enter."));
-        if (picked.empty()) return;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
         ctrl3d::geom::CurveOptions options;
         options.spacing = spacing->value();
         options.alongEdges = edges->isChecked();
-        const auto path = ctrl3d::geom::followCurve(built, picked, options);
+        std::vector<ctrl3d::geom::PathPoint> path;
+        if (source->currentIndex() == 2) {
+            const QString file = QFileDialog::getOpenFileName(dialog, tr("Path Points"), QString(), tr("CSV (*.csv *.txt);;All files (*)"));
+            if (file.isEmpty()) return;
+            QFile in(file);
+            if (!in.open(QIODevice::ReadOnly)) return;
+            std::string error;
+            const auto csv = rb::curveFromCsv(in.readAll().toStdString(), &error);
+            if (!csv) {
+                report->setText(QStringLiteral("<span style='color:#d33'>") + QString::fromStdString(error).toHtmlEscaped() + QStringLiteral("</span>"));
+                return;
+            }
+            const std::string frame = csvFrame->currentData().toString().toStdString();
+            ctrl3d::core::Transform toAssembly;
+            if (frame != "assembly") toAssembly = ctrl3d::io::robotBaseNow(m_document, state->placed) * rb::frameOf(state->program, frame == "base" ? std::string() : frame);
+            const auto o = toAssembly.apply({0, 0, 0});
+            std::vector<std::array<double, 3>> picked;
+            for (const auto& p : csv->positions) picked.push_back(toAssembly.apply(p));
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            if (!csv->normals.empty()) {
+                for (std::size_t i = 0; i < picked.size(); ++i) {
+                    const auto n = toAssembly.apply(csv->normals[i]);
+                    path.push_back({picked[i], {n[0] - o[0], n[1] - o[1], n[2] - o[2]}});
+                }
+            } else {
+                options.alongEdges = false;
+                if (frame != "assembly") {
+                    const auto n = toAssembly.apply({0, 0, 1});
+                    options.normal = std::array<double, 3>{n[0] - o[0], n[1] - o[1], n[2] - o[2]};
+                }
+                path = ctrl3d::geom::followCurve(m_assemblyBuilder->build(m_document, m_settings.meshQuality()), picked, options);
+            }
+        } else {
+            const bool wholeEdge = source->currentIndex() == 1;
+            auto picked = pick(wholeEdge ? tr("Click on the edge to follow, then Enter.")
+                                         : tr("Click the path's points on the model (two on one edge: along the edge), then Enter."));
+            if (picked.empty()) return;
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+            if (wholeEdge) {
+                picked = ctrl3d::geom::edgeAt(built, picked.front(), 5.0, true);
+                if (picked.empty()) {
+                    QApplication::restoreOverrideCursor();
+                    report->setText(QStringLiteral("<span style='color:#d33'>") + tr("No edge of the model near where you clicked.") + QStringLiteral("</span>"));
+                    return;
+                }
+                options.alongEdges = true;
+            }
+            path = ctrl3d::geom::followCurve(built, picked, options);
+        }
         std::vector<std::array<double, 3>> positions, normals;
         for (const auto& p : path) {
             positions.push_back(toBase(p.position, false));
@@ -1182,6 +1244,128 @@ void MainWindow::robotProgram() {
                                      .arg(path.size())
                                      .arg(added.spin, 0, 'f', 0),
                                  8000);
+    });
+    connect(pointWork, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        QDialog settings(dialog);
+        settings.setWindowTitle(tr("Point Work"));
+        auto* form = new QFormLayout(&settings);
+        const auto box = [&](double low, double high, double value, const QString& suffix, int decimals = 1) {
+            auto* b = new QDoubleSpinBox(&settings);
+            b->setRange(low, high);
+            b->setDecimals(decimals);
+            b->setValue(value);
+            b->setSuffix(suffix);
+            return b;
+        };
+        auto* source = new QComboBox(&settings);
+        source->addItem(tr("Round holes of the model, facing up"));
+        source->addItem(tr("Points clicked on the model"));
+        source->addItem(tr("Points from a CSV file"));
+        auto* smallest = box(0.1, 1000, 3, QStringLiteral(" mm"));
+        auto* largest = box(0.1, 1000, 20, QStringLiteral(" mm"));
+        auto* approach = box(0, 1000, 30, QStringLiteral(" mm"));
+        auto* depth = box(0, 500, 0, QStringLiteral(" mm"));
+        auto* speed = box(1, 2000, 20, QStringLiteral(" mm/s"));
+        auto* travel = box(1, 5000, 300, QStringLiteral(" mm/s"));
+        auto* dwell = box(0, 60, 0, QStringLiteral(" s"), 2);
+        auto* output = new QSpinBox(&settings);
+        output->setRange(0, 4096);
+        output->setSpecialValueText(tr("none"));
+        auto* nearest = new QCheckBox(tr("Shortest way: each next point the nearest"), &settings);
+        nearest->setChecked(true);
+        form->addRow(tr("Points from:"), source);
+        form->addRow(tr("Hole diameter from:"), smallest);
+        form->addRow(tr("to:"), largest);
+        form->addRow(tr("Approach and retract:"), approach);
+        form->addRow(tr("Depth into the surface:"), depth);
+        form->addRow(tr("Speed in and out:"), speed);
+        form->addRow(tr("Speed between points:"), travel);
+        form->addRow(tr("Dwell at the bottom:"), dwell);
+        form->addRow(tr("Output on at the bottom:"), output);
+        form->addRow(nearest);
+        connect(source, &QComboBox::currentIndexChanged, &settings, [=](int i) {
+            smallest->setEnabled(i == 0);
+            largest->setEnabled(i == 0);
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &settings);
+        connect(buttons, &QDialogButtonBox::accepted, &settings, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &settings, &QDialog::reject);
+        form->addRow(buttons);
+        if (settings.exec() != QDialog::Accepted) return;
+        std::vector<std::array<double, 3>> at, normals;  // in the assembly
+        const auto fail = [&](const QString& why) {
+            QApplication::restoreOverrideCursor();
+            report->setText(QStringLiteral("<span style='color:#d33'>") + why.toHtmlEscaped() + QStringLiteral("</span>"));
+        };
+        if (source->currentIndex() == 0) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            // The work's holes, not the robots'.
+            ctrl3d::core::Document work = m_document;
+            for (const auto& r : ctrl3d::io::robotsOf(m_document)) {
+                for (const auto id : r.links) {
+                    if (const auto* comp = work.findComponent(id)) {
+                        auto hidden = *comp;
+                        hidden.hidden = true;
+                        work.setComponent(id, hidden);
+                    }
+                }
+            }
+            const auto built = m_assemblyBuilder->build(work, m_settings.meshQuality());
+            for (const auto& h : ctrl3d::geom::holesOf(built, smallest->value(), largest->value(), std::array<double, 3>{0, 1, 0})) {
+                at.push_back(h.centre);
+                normals.push_back(h.normal);
+            }
+            if (at.empty()) return fail(tr("No round holes of that size on faces facing up."));
+        } else if (source->currentIndex() == 1) {
+            at = pick(tr("Click the points on the model, then Enter."));
+            if (at.empty()) return;
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+            for (const auto& p : at) normals.push_back(ctrl3d::geom::surfaceNormal(built.mesh, p, 1.0).value_or(std::array<double, 3>{0, 1, 0}));
+        } else {
+            const QString file = QFileDialog::getOpenFileName(dialog, tr("Path Points"), QString(), tr("CSV (*.csv *.txt);;All files (*)"));
+            if (file.isEmpty()) return;
+            QFile in(file);
+            if (!in.open(QIODevice::ReadOnly)) return;
+            std::string error;
+            const auto csv = rb::curveFromCsv(in.readAll().toStdString(), &error);
+            if (!csv) return fail(QString::fromStdString(error));
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            // In the program's work frame, its Z out of the work.
+            const auto toAssembly = ctrl3d::io::robotBaseNow(m_document, state->placed) * state->program.base;
+            const auto o = toAssembly.apply({0, 0, 0});
+            for (std::size_t i = 0; i < csv->positions.size(); ++i) {
+                at.push_back(toAssembly.apply(csv->positions[i]));
+                const auto n = toAssembly.apply(csv->normals.empty() ? std::array<double, 3>{0, 0, 1} : csv->normals[i]);
+                normals.push_back({n[0] - o[0], n[1] - o[1], n[2] - o[2]});
+            }
+        }
+        std::vector<std::array<double, 3>> positions, dirs;
+        for (std::size_t i = 0; i < at.size(); ++i) {
+            positions.push_back(toBase(at[i], false));
+            dirs.push_back(toBase(normals[i], true));
+        }
+        rb::PointWorkSettings ws;
+        ws.approach = approach->value();
+        ws.depth = depth->value();
+        ws.speed = speed->value();
+        ws.travelSpeed = travel->value();
+        ws.dwell = dwell->value();
+        ws.output = output->value();
+        ws.nearest = nearest->isChecked();
+        ws.prefix = rb::nextPointWorkPrefix(state->program);
+        {
+            const auto now = currentAxes();
+            ws.externals.assign(now.begin() + static_cast<std::ptrdiff_t>(std::min(now.size(), state->model->axes().size())), now.end());
+        }
+        const auto added = rb::addPointWork(*state->model, state->program, positions, dirs, seedAxes(), ws);
+        QApplication::restoreOverrideCursor();
+        if (!added.problems.empty()) return fail(QString::fromStdString(added.problems.front()));
+        fillPoints();
+        (*fillSteps)();
+        keep();
+        statusBar()->showMessage(tr("%1 points of work added.").arg(at.size()), 8000);
     });
     const auto addOther = [=, this](rb::StepType type) {
         rb::ProgramStep s;

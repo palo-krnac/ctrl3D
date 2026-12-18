@@ -251,6 +251,178 @@ std::vector<std::string> solveFramedPoints(const RobotModel& robot, Program& p) 
     return lost;
 }
 
+std::string nextPointWorkPrefix(const Program& program) {
+    for (int n = 1;; ++n) {
+        const std::string prefix = "H" + std::to_string(n) + "_";
+        if (std::none_of(program.points.begin(), program.points.end(), [&](const ProgramPoint& p) { return p.name.rfind(prefix, 0) == 0; })) return prefix;
+    }
+}
+
+CurveAdded addPointWork(const RobotModel& robot, Program& program, std::vector<std::array<double, 3>> positions, std::vector<std::array<double, 3>> normals,
+                        const std::vector<double>& seed, const PointWorkSettings& s) {
+    CurveAdded out;
+    if (positions.empty()) {
+        out.problems.push_back("no points");
+        return out;
+    }
+    normals.resize(positions.size(), normals.empty() ? std::array<double, 3>{0, 0, 1} : normals.back());
+    if (s.nearest && positions.size() > 2) {
+        // Nearest next, from the first.
+        std::vector<std::size_t> order{0};
+        std::vector<bool> done(positions.size(), false);
+        done[0] = true;
+        for (std::size_t k = 1; k < positions.size(); ++k) {
+            const auto& at = positions[order.back()];
+            std::size_t best = 0;
+            double bestD = 1e300;
+            for (std::size_t j = 0; j < positions.size(); ++j) {
+                if (done[j]) continue;
+                const double d = std::pow(positions[j][0] - at[0], 2) + std::pow(positions[j][1] - at[1], 2) + std::pow(positions[j][2] - at[2], 2);
+                if (d < bestD) bestD = d, best = j;
+            }
+            done[best] = true;
+            order.push_back(best);
+        }
+        std::vector<std::array<double, 3>> p2, n2;
+        for (const auto i : order) p2.push_back(positions[i]), n2.push_back(normals[i]);
+        positions = p2, normals = n2;
+    }
+    const std::size_t n = robot.axes().size();
+    std::vector<double> q(seed.begin(), seed.begin() + static_cast<std::ptrdiff_t>(std::min(seed.size(), n)));
+    q.resize(n, 0.0);
+    const auto offset = [](const Transform& t, double d) {
+        Transform o = t;
+        for (int k = 0; k < 3; ++k) o.m[static_cast<std::size_t>(k * 4 + 3)] -= t.m[static_cast<std::size_t>(k * 4 + 2)] * d;
+        return o;
+    };
+    std::vector<ProgramPoint> points;
+    std::vector<ProgramStep> steps;
+    out.manipulability = 1e300;
+    const std::string tag = s.prefix.substr(0, s.prefix.size() - 1);
+    for (std::size_t i = 0; i < positions.size(); ++i) {
+        // The tool's X along a fixed direction across the surface, so the wrist turns little between points.
+        const Transform at = surfacePose(positions[i], normals[i], {1, 0, 0}, 0.0, 0.0, s.spin);
+        const std::string name = s.prefix + std::to_string(i + 1);
+        const std::pair<std::string, Transform> wanted[2] = {{name + "_UP", offset(at, s.approach)}, {name, offset(at, -s.depth)}};
+        for (const auto& [pn, pose] : wanted) {
+            const IkResult ik = inverse(robot, pose, q, program.tool);
+            if (!ik.reached) {
+                out.problems.push_back(pn + ": out of the robot's reach (" + fixed(ik.positionError, 1) + " mm off)");
+                return out;
+            }
+            q = ik.axes;
+            out.manipulability = std::min(out.manipulability, manipulability(robot, q, program.tool));
+            std::vector<double> full = q;
+            full.insert(full.end(), s.externals.begin(), s.externals.end());
+            points.push_back({pn, full});
+        }
+        ProgramStep over;
+        over.type = i == 0 ? StepType::PTP : StepType::LIN;
+        over.point = name + "_UP";
+        over.speed = i == 0 ? 50.0 : s.travelSpeed;
+        over.comment = tag + " point " + std::to_string(i + 1);
+        steps.push_back(over);
+        ProgramStep in;
+        in.type = StepType::LIN;
+        in.point = name;
+        in.speed = s.speed;
+        steps.push_back(in);
+        if (s.output > 0) {
+            ProgramStep on;
+            on.type = StepType::Output;
+            on.output = s.output;
+            on.value = true;
+            steps.push_back(on);
+        }
+        if (s.dwell > 0) {
+            ProgramStep w;
+            w.type = StepType::Wait;
+            w.seconds = s.dwell;
+            steps.push_back(w);
+        }
+        if (s.output > 0) {
+            ProgramStep off;
+            off.type = StepType::Output;
+            off.output = s.output;
+            off.value = false;
+            steps.push_back(off);
+        }
+        ProgramStep back;
+        back.type = StepType::LIN;
+        back.point = name + "_UP";
+        back.speed = s.speed;
+        steps.push_back(back);
+    }
+    for (auto& p : points) {
+        bool replaced = false;
+        for (auto& existing : program.points) {
+            if (existing.name == p.name) existing.axes = p.axes, replaced = true;
+        }
+        if (!replaced) program.points.push_back(p);
+    }
+    program.steps.insert(program.steps.end(), steps.begin(), steps.end());
+    out.points = static_cast<int>(points.size());
+    out.steps = static_cast<int>(steps.size());
+    return out;
+}
+
+std::optional<CsvCurve> curveFromCsv(const std::string& text, std::string* error) {
+    CsvCurve out;
+    std::istringstream in(text);
+    int lineNo = 0;
+    bool sawData = false;
+    for (std::string line; std::getline(in, line);) {
+        ++lineNo;
+        std::string t = line;
+        for (char& ch : t) {
+            if (ch == ',' || ch == ';' || ch == '\t' || ch == '\r') ch = ' ';
+        }
+        const auto first = t.find_first_not_of(' ');
+        if (first == std::string::npos || t[first] == '#') continue;
+        std::istringstream v(t);
+        std::vector<double> nums;
+        std::string word;
+        bool words = false;
+        while (v >> word) {
+            char* end = nullptr;
+            const double x = std::strtod(word.c_str(), &end);
+            if (end == word.c_str() || *end != '\0') {
+                words = true;
+                break;
+            }
+            nums.push_back(x);
+        }
+        if (words) {
+            if (!sawData) continue;  // a header
+            if (error) *error = "Line " + std::to_string(lineNo) + ": not a number";
+            return std::nullopt;
+        }
+        if (nums.size() < 3) {
+            if (error) *error = "Line " + std::to_string(lineNo) + ": x, y, z wanted";
+            return std::nullopt;
+        }
+        sawData = true;
+        out.positions.push_back({nums[0], nums[1], nums[2]});
+        if (nums.size() >= 6) {
+            const double l = std::sqrt(nums[3] * nums[3] + nums[4] * nums[4] + nums[5] * nums[5]);
+            if (l < 1e-12) {
+                if (error) *error = "Line " + std::to_string(lineNo) + ": the normal is 0";
+                return std::nullopt;
+            }
+            out.normals.push_back({nums[3] / l, nums[4] / l, nums[5] / l});
+        }
+    }
+    if (out.positions.empty()) {
+        if (error) *error = "No points in the file";
+        return std::nullopt;
+    }
+    if (!out.normals.empty() && out.normals.size() != out.positions.size()) {
+        if (error) *error = "Give the normal (i, j, k) for every point or for none";
+        return std::nullopt;
+    }
+    return out;
+}
+
 std::string conveyorText(const Conveyor& c) {
     std::ostringstream out;
     out.precision(10);
