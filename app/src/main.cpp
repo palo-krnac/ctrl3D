@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QListWidget>
 #include <QTabWidget>
+#include <QPushButton>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QWidget>
@@ -88,7 +89,23 @@ int main(int argc, char* argv[]) {
                 if (auto* menu = w->findChild<QListWidget*>(QStringLiteral("settingsMenu")); menu != nullptr && page > 0) menu->setCurrentRow(page);
             }
         });
-        QTimer::singleShot(2500, &window, [shot] {
+        // CTRL3D_SCREENSHOT_CLICK presses dialogs' buttons by their texts (a|b, a second apart); CTRL3D_SCREENSHOT_DELAY (ms)
+        // waits longer before the pictures.
+        const QStringList clicks = qEnvironmentVariable("CTRL3D_SCREENSHOT_CLICK").split(QLatin1Char('|'), Qt::SkipEmptyParts);
+        for (int k = 0; k < clicks.size(); ++k) {
+            QTimer::singleShot(1800 + 1200 * k, &window, [click = clicks[k]] {
+                for (QWidget* w : QApplication::topLevelWidgets()) {
+                    for (auto* button : w->findChildren<QPushButton*>()) {
+                        if (button->isVisible() && button->text().remove(QLatin1Char('&')) == click) {
+                            button->click();
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+        const int delay = std::max(2500, qEnvironmentVariableIntValue("CTRL3D_SCREENSHOT_DELAY"));
+        QTimer::singleShot(delay, &window, [shot] {
             int n = 0;
             for (QWidget* w : QApplication::topLevelWidgets()) {
                 if (!w->isVisible()) continue;

@@ -50,7 +50,7 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [ ] Program robota: body, PTP / LIN / CIRC, rýchlosť, zaoblenie, uchopenie a pustenie dielu
 - [ ] Obálka dosahu
 - [ ] Export KRL, RAPID, TP
-- [ ] ROS: import URDF/xacro, export balíka ROS 2 (URDF, meshe, launch), živé prepojenie cez rosbridge
+- [x] ROS: import URDF/xacro, export balíka ROS 2 (URDF, meshe, launch), živé prepojenie cez rosbridge
 - [ ] Universal Robots (s ich podmienkami pre grafiku)
 
 ## 9. Popri tom

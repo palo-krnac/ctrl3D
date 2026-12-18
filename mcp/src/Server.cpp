@@ -35,6 +35,7 @@
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
+#include "ctrl3d/geom/Urdf.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
@@ -486,6 +487,35 @@ struct Server::Impl {
             out.push_back({{"a", a ? a->name : std::string()}, {"b", b ? b->name : std::string()}, {"from", span.first}, {"to", span.second}});
         }
         return out;
+    }
+    // Places the robot in 'folder' (robot.json and its meshes) in the open assembly.
+    json placeRobotFrom(const std::string& folder, const json& args) {
+        std::string name = args.value("name", std::string());
+        if (name.empty()) {
+            int n = 1;
+            while (document.properties().count(std::string(io::kRobotProperty) + "R" + std::to_string(n))) ++n;
+            name = "R" + std::to_string(n);
+        }
+        std::array<double, 3> at{0, 0, 0};
+        if (args.contains("position")) at = {args["position"].at(0).get<double>(), args["position"].at(1).get<double>(), args["position"].at(2).get<double>()};
+        const std::string meshes = args.value("folder", (std::filesystem::temp_directory_path() / "ctrl3d_robots").string());
+        std::string error;
+        const auto made = io::placeRobot(document, folder, meshes, name, at, args.value("turn", 0.0), &error);
+        if (!made) throw ToolError(error);
+        auto components = document.components();
+        components.insert(components.end(), made->components.begin(), made->components.end());
+        auto properties = document.properties();
+        properties[made->property] = made->propertyValue;
+        if (!history.execute(document, std::make_unique<core::SetRouteCommand>(std::move(components), document.mates(), properties, "Place robot " + name))) {
+            throw ToolError("The robot could not be placed");
+        }
+        auto joints = document.joints();
+        joints.insert(joints.end(), made->joints.begin(), made->joints.end());
+        history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Robot joints " + name));
+        json links = json::array(), axes = json::array();
+        for (const auto& c : made->components) links.push_back({{"id", c.id}, {"name", c.name}});
+        for (const auto& j : made->joints) axes.push_back({{"id", j.id}, {"name", j.name}, {"low", j.low}, {"high", j.high}, {"follows", j.driver}});
+        return json{{"name", name}, {"robot", made->placed.id}, {"components", links}, {"joints", axes}};
     }
     // The robot library: 'library', else CTRL3D_ROBOTS, else the program's own (its source's in a build).
     static std::string robotLibraryFolder(const json& args) {
@@ -5031,34 +5061,56 @@ struct Server::Impl {
                          {"id"}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("A robot is placed in an assembly");
-                const std::string id = args["id"].get<std::string>();
-                const std::string folder = robotLibraryFolder(args) + "/" + id;
-                std::string name = args.value("name", std::string());
-                if (name.empty()) {
-                    int n = 1;
-                    while (document.properties().count(std::string(io::kRobotProperty) + "R" + std::to_string(n))) ++n;
-                    name = "R" + std::to_string(n);
+                return placeRobotFrom(robotLibraryFolder(args) + "/" + args["id"].get<std::string>(), args);
+            });
+        add("import_urdf",
+            "Reads a ROS robot description (a .urdf or .xacro file: xacro expanded with 'args' {name: value}; package:// "
+            "meshes, STL or COLLADA, found in the ROS packages around the file or in 'packages' folders) and places it in the "
+            "open assembly like place_robot: a mesh component per body (fixed links merged), a joint per moving joint keeping "
+            "its URDF name, mimic joints following theirs. 'folder' keeps the robot (robot.json and its meshes). Returns what "
+            "place_robot does, and the warnings.",
+            objectSchema({{"path", {{"type", "string"}}}, {"args", {{"type", "object"}}}, {"packages", {{"type", "array"}}}, {"name", {{"type", "string"}}},
+                          {"position", {{"type", "array"}}}, {"turn", {{"type", "number"}}}, {"folder", {{"type", "string"}}}},
+                         {"path"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("A robot is placed in an assembly");
+                geom::UrdfOptions options;
+                if (args.contains("args")) {
+                    for (const auto& [k, v] : args["args"].items()) options.args[k] = v.is_string() ? v.get<std::string>() : v.dump();
                 }
-                std::array<double, 3> at{0, 0, 0};
-                if (args.contains("position")) at = {args["position"].at(0).get<double>(), args["position"].at(1).get<double>(), args["position"].at(2).get<double>()};
-                const std::string meshes = args.value("folder", (std::filesystem::temp_directory_path() / "ctrl3d_robots").string());
+                if (args.contains("packages")) {
+                    for (const auto& f : args["packages"]) options.packageFolders.push_back(f.get<std::string>());
+                }
                 std::string error;
-                const auto made = io::placeRobot(document, folder, meshes, name, at, args.value("turn", 0.0), &error);
-                if (!made) throw ToolError(error);
-                auto components = document.components();
-                components.insert(components.end(), made->components.begin(), made->components.end());
-                auto properties = document.properties();
-                properties[made->property] = made->propertyValue;
-                if (!history.execute(document, std::make_unique<core::SetRouteCommand>(std::move(components), document.mates(), properties, "Place robot " + name))) {
-                    throw ToolError("The robot could not be placed");
-                }
-                auto joints = document.joints();
-                joints.insert(joints.end(), made->joints.begin(), made->joints.end());
-                history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Robot joints " + name));
-                json links = json::array(), axes = json::array();
-                for (const auto& c : made->components) links.push_back({{"id", c.id}, {"name", c.name}});
-                for (const auto& j : made->joints) axes.push_back({{"id", j.id}, {"name", j.name}, {"low", j.low}, {"high", j.high}, {"follows", j.driver}});
-                return json{{"name", name}, {"robot", made->placed.id}, {"components", links}, {"joints", axes}};
+                const auto robot = geom::readUrdf(args["path"].get<std::string>(), options, &error);
+                if (!robot) throw ToolError(error);
+                const std::filesystem::path keep = std::filesystem::path(args.value("folder", (std::filesystem::temp_directory_path() / "ctrl3d_robots").string())) /
+                                                   ("urdf_" + robot->model.id);
+                if (!geom::writeRobotMeshes(*robot, keep.string(), &error) || !io::saveRobot(robot->model, keep.string(), &error)) throw ToolError(error);
+                json out = placeRobotFrom(keep.string(), args);
+                out["warnings"] = robot->warnings;
+                out["bodies"] = robot->model.links;
+                return out;
+            });
+        add("export_ros",
+            "Writes the open assembly as a ROS 2 description package in 'folder': urdf/<name>.urdf (a link per component, its "
+            "mesh in metres, a joint per joint - limits, couplings as mimic joints; a robot's joints keep their URDF names), "
+            "meshes, package.xml, CMakeLists.txt, launch/display.launch.py (RViz with joint sliders) and "
+            "launch/ctrl3d_bridge.launch.py (rosbridge for ctrl3D's live link). Z is up in ROS. Returns the files and the joints.",
+            objectSchema({{"folder", {{"type", "string"}}}, {"name", {{"type", "string"}}}}, {"folder"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("Only an assembly is written as a ROS package");
+                const auto built = assemblyBuilder.build(document);
+                geom::RosExportOptions options;
+                options.name = args.value("name", document.name().empty() ? std::string("ctrl3d_assembly") : document.name());
+                const auto names = io::rosNamesOf(document);
+                options.linkNames = names.links;
+                options.jointNames = names.joints;
+                std::string error;
+                const auto exported = geom::writeRosPackage(document, built, args["folder"].get<std::string>(), options, &error);
+                if (!exported) throw ToolError(error);
+                return json{{"package", geom::rosName(options.name)}, {"urdf", exported->urdfPath}, {"links", exported->links},
+                            {"joints", exported->joints}, {"jointNames", exported->jointNames}, {"warnings", exported->warnings}};
             });
         add("robot_move",
             "Moves a robot of the open assembly ('name'): to axis values ('axes', degrees, A1 first), or its tool to a pose "
