@@ -3018,5 +3018,18 @@
  "One program": "Jeden program",
  "Parts of ": "Části po ",
  " steps": " krocích",
- "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Dlouhý program rozdělený na části s nejvýše tolika kroky, které program volá postupně - pro limit řádků řídicího systému nebo pomalé nahrávání"
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Dlouhý program rozdělený na části s nejvýše tolika kroky, které program volá postupně - pro limit řádků řídicího systému nebo pomalé nahrávání",
+ "<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).": "<b>%1 s</b> cyklus: pohyb %2 s (%3 %), čekání %4 s (%5 %), spínání %6 s (%7 %), volané programy %8 s (%9 %).",
+ "Collision Map": "Mapa kolizí",
+ "Collision Map...": "Mapa kolizí...",
+ "Collision map: %1 pairs left out.": "Mapa kolizí: %1 dvojic vynecháno.",
+ "Cycle Time of %1": "Čas cyklu %1",
+ "Cycle Time...": "Čas cyklu...",
+ "Save CSV": "Uložit CSV",
+ "Save CSV...": "Uložit CSV...",
+ "Share": "Podíl",
+ "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Zaškrtnuto: dvojice se kontroluje na kolize. Odškrtni prsty chapadla a díl, který drží, kabelový svazek a jeho robot. Robot sám se sebou: jeho články mezi sebou.",
+ "Time": "Čas",
+ "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Kam jde čas cyklu, krok za krokem: pohyb, čekání, spínání; nejpomalejší kroky",
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Které dvojice buňky se kontrolují na kolize: vynech prsty chapadla v jeho dílu, kabelový svazek na robotu"
 }

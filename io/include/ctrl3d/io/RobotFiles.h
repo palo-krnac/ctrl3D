@@ -106,4 +106,21 @@ RosNames rosNamesOf(const core::Document& assembly);
 // The base frame of a robot standing at 'position' turned 'turnDegrees': Z up becomes Y up.
 core::Transform robotBase(const std::array<double, 3>& position, double turnDegrees);
 
+// The cell's collision map: pairs not to check (a gripper's fingers in the part they hold, a cable
+// guide brushing its robot, a fixture the work rests in). Each side is a component's name, a
+// robot's name (all its links) or * (anything). Kept in the property "Collision map", a line
+// "off|A|B" each.
+constexpr const char* kCollisionMapProperty = "Collision map";
+std::vector<std::pair<std::string, std::string>> collisionMapOf(const core::Document& assembly);
+std::string collisionMapText(const std::vector<std::pair<std::string, std::string>>& off);
+// The map's pairs as component ids (each pair once, smaller id first).
+std::vector<std::pair<core::ComponentId, core::ComponentId>> skippedPairs(const core::Document& assembly);
+// The groups the map speaks of: each robot (its links together) and each other top-level component.
+struct CollisionGroup {
+    std::string name;
+    std::vector<core::ComponentId> components;
+    bool robot = false;
+};
+std::vector<CollisionGroup> collisionGroups(const core::Document& assembly);
+
 }  // namespace ctrl3d::io

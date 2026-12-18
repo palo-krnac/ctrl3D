@@ -480,6 +480,12 @@ struct Server::Impl {
         }
         throw ToolError("No drive train " + s.drive + " in the assembly");
     }
+    // The collision map's pairs, for the checker.
+    std::vector<geom::CollisionPair> skipped() const {
+        std::vector<geom::CollisionPair> out;
+        for (const auto& [a, b] : io::skippedPairs(document)) out.push_back({a, b});
+        return out;
+    }
     // The pairs of components that run into each other during the motion, and when.
     json studyCollisions(const core::study::Timeline& line) {
         const auto built = assemblyBuilder.build(document);
@@ -502,7 +508,8 @@ struct Server::Impl {
         std::map<std::pair<core::ComponentId, core::ComponentId>, std::pair<double, double>> when;
         if (!movers.empty()) {
             // What already touches as assembled (a carriage round its rail) is how it is meant to be.
-            const auto rest = checker.check(built.mesh, built.parts, document.components(), document.components(), movers, {});
+            auto rest = checker.check(built.mesh, built.parts, document.components(), document.components(), movers, {});
+            for (const auto& [a, b] : io::skippedPairs(document)) rest.push_back({a, b});  // the collision map
             for (std::size_t k = 0; k < placed.size(); ++k) {
                 for (const geom::CollisionPair& p : checker.check(built.mesh, built.parts, document.components(), placed[k], movers, rest)) {
                     const auto key = std::minmax(p.a, p.b);
@@ -5999,14 +6006,14 @@ struct Server::Impl {
                     const std::vector<double> arm(q.begin(), q.begin() + static_cast<std::ptrdiff_t>(std::min(q.size(), c.model.axes().size())));
                     return io::robotFreeLinks(c.placed, c.model, arm);
                 };
-                auto cell = std::make_unique<geom::CellCollisions>(document, built, driven, clearance, freeLinks);
+                auto cell = std::make_unique<geom::CellCollisions>(document, built, driven, clearance, freeLinks, skipped());
                 json notes = json::array();
                 if (clearance > 0 && (!cell->clear(start) || !cell->clear(goal->axes))) {
                     // An end nearer than the gap (a point on a table): only crossing counts then.
                     notes.push_back("an end of the move is nearer than " + std::to_string(static_cast<int>(clearance)) +
                                     " mm to something: planned without the clearance");
                     clearance = 0.0;
-                    cell = std::make_unique<geom::CellCollisions>(document, built, driven, 0.0, freeLinks);
+                    cell = std::make_unique<geom::CellCollisions>(document, built, driven, 0.0, freeLinks, skipped());
                 }
                 rb::PlanOptions o;
                 o.resolution = args.value("resolution", 1.0);
@@ -6100,6 +6107,78 @@ struct Server::Impl {
                     written.push_back((folder / file).string());
                 }
                 return json{{"format", format}, {"files", written}, {"notes", files.notes}};
+            });
+        add("robot_cycle",
+            "The cycle time of a robot program ('name', Main) step by step: each step's start, end, time and share of the "
+            "cycle, the tool's way (mm) and mean speed on LIN and CIRC; the cycle split into moving, waiting, switching and "
+            "called programs; the slowest steps. 'csv' writes it to a file (';' between fields).",
+            objectSchema({{"name", {{"type", "string"}}}, {"csv", {{"type", "string"}}}}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                const auto run = rb::runProgram(c.model, c.program, io::programsOf(document), io::programAxes(document, c.program, c.placed, c.model), 0.01,
+                                                io::externalAxesOf(document, c.program, c.placed), io::conveyorSetups(document),
+                                                io::dropOntoBelts(document, c.placed, c.model, c.program.tool));
+                const auto report = rb::cycleReport(c.model, c.program, run);
+                json rows = json::array();
+                for (const auto& r : report.rows) {
+                    rows.push_back({{"step", r.step}, {"type", r.type}, {"target", r.target}, {"kind", r.kind}, {"start", r.start}, {"end", r.end},
+                                    {"seconds", r.seconds}, {"share", r.share}, {"distance", r.distance}, {"speed", r.speed}});
+                }
+                if (args.contains("csv")) {
+                    std::ofstream out(args["csv"].get<std::string>(), std::ios::binary);
+                    out << rb::cycleCsv(report);
+                    if (!out) throw ToolError("Cannot write " + args["csv"].get<std::string>());
+                }
+                return json{{"total", report.total}, {"moving", report.moving}, {"waiting", report.waiting}, {"switching", report.switching},
+                            {"calling", report.calling}, {"slowest", report.slowest}, {"steps", rows}, {"ok", run.ok}};
+            });
+        add("collision_map",
+            "The cell's collision map: pairs of components not checked for collisions (a gripper's fingers in the part they "
+            "hold, a dress pack on its robot). Each side a component's name, a robot's name (all its links) or *. 'off' "
+            "[[a, b]...] sets the map (empty: everything checked); 'add' and 'remove' change it pair by pair. Returns the "
+            "map and the groups it can name.",
+            objectSchema({{"off", {{"type", "array"}}}, {"add", {{"type", "array"}}}, {"remove", {{"type", "array"}}}}),
+            [this](const json& args) {
+                auto map = io::collisionMapOf(document);
+                const auto groups = io::collisionGroups(document);
+                const auto known = [&](const std::string& n) {
+                    return n == "*" || std::any_of(groups.begin(), groups.end(), [&](const io::CollisionGroup& g) { return g.name == n; }) ||
+                           std::any_of(document.components().begin(), document.components().end(), [&](const core::Component& x) { return x.name == n; });
+                };
+                const auto pairs = [&](const char* key) {
+                    std::vector<std::pair<std::string, std::string>> out;
+                    for (const json& p : args[key]) {
+                        if (!p.is_array() || p.size() != 2) throw ToolError(std::string("'") + key + "' pairs are [a, b]");
+                        const std::string a = p[0].get<std::string>(), b = p[1].get<std::string>();
+                        if (!known(a)) throw ToolError("No component or robot " + a);
+                        if (!known(b)) throw ToolError("No component or robot " + b);
+                        out.push_back({a, b});
+                    }
+                    return out;
+                };
+                const bool change = args.contains("off") || args.contains("add") || args.contains("remove");
+                if (args.contains("off")) map = pairs("off");
+                if (args.contains("add")) {
+                    for (const auto& p : pairs("add")) {
+                        if (std::find(map.begin(), map.end(), p) == map.end()) map.push_back(p);
+                    }
+                }
+                if (args.contains("remove")) {
+                    for (const auto& p : pairs("remove")) {
+                        std::erase_if(map, [&](const auto& q) { return q == p || (q.first == p.second && q.second == p.first); });
+                    }
+                }
+                if (change) {
+                    auto properties = document.properties();
+                    if (map.empty()) properties.erase(io::kCollisionMapProperty);
+                    else properties[io::kCollisionMapProperty] = io::collisionMapText(map);
+                    history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Collision map"));
+                }
+                json off = json::array(), names = json::array();
+                for (const auto& [a, b] : map) off.push_back({a, b});
+                for (const auto& g : groups) names.push_back({{"name", g.name}, {"robot", g.robot}, {"components", g.components.size()}});
+                return json{{"off", off}, {"groups", names}, {"pairs", io::skippedPairs(document).size()}};
             });
         add("robot_reach",
             "The reach of a placed robot ('name'): the outer and inner edges of where its flange (or its tool) gets to in its base's "

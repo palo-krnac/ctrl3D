@@ -3098,4 +3098,75 @@ ControllerFiles exportProgram(const std::string& format, const RobotModel& robot
     return out;
 }
 
+CycleReport cycleReport(const RobotModel& robot, const Program& program, const ProgramRun& run) {
+    CycleReport out;
+    out.total = run.duration;
+    std::string at;
+    for (std::size_t i = 0; i < program.steps.size() && i < run.stepStart.size() && i < run.stepEnd.size(); ++i) {
+        const ProgramStep& st = program.steps[i];
+        CycleRow r;
+        r.step = static_cast<int>(i) + 1;
+        r.type = toString(st.type);
+        r.comment = st.comment;
+        r.start = run.stepStart[i];
+        r.end = run.stepEnd[i];
+        r.seconds = std::max(0.0, r.end - r.start);
+        switch (st.type) {
+            case StepType::PTP:
+            case StepType::LIN:
+            case StepType::CIRC:
+            case StepType::Home: r.kind = "move"; break;
+            case StepType::Wait:
+            case StepType::WaitInput:
+            case StepType::Pause: r.kind = "wait"; break;
+            case StepType::Output:
+            case StepType::Grip:
+            case StepType::Release: r.kind = "switch"; break;
+            case StepType::Call: r.kind = "call"; break;
+            default: r.kind = "other"; break;
+        }
+        if (st.type == StepType::Call) r.target = st.text;
+        else if (st.type == StepType::Grip) r.target = st.part;
+        else if (st.type == StepType::Output || st.type == StepType::WaitInput) r.target = std::to_string(st.output) + (st.value ? " on" : " off");
+        else r.target = st.point;
+        if ((st.type == StepType::LIN || st.type == StepType::CIRC) && !at.empty() && program.find(at) && program.find(st.point)) {
+            // The tool's way: along the samples of the step.
+            const Transform& tool = program.toolOf(st);
+            std::optional<std::array<double, 3>> last;
+            for (const auto& smp : run.samples) {
+                if (smp.t < r.start - 1e-9 || smp.t > r.end + 1e-9) continue;
+                const std::vector<double> arm(smp.axes.begin(), smp.axes.begin() + static_cast<std::ptrdiff_t>(std::min(smp.axes.size(), robot.axes().size())));
+                const Transform t = flangePose(robot, arm) * tool;
+                const std::array<double, 3> p{t.m[3], t.m[7], t.m[11]};
+                if (last) r.distance += std::sqrt(std::pow(p[0] - (*last)[0], 2) + std::pow(p[1] - (*last)[1], 2) + std::pow(p[2] - (*last)[2], 2));
+                last = p;
+            }
+            r.speed = r.seconds > 1e-9 ? r.distance / r.seconds : 0.0;
+        }
+        if (st.type == StepType::PTP || st.type == StepType::LIN || st.type == StepType::CIRC) at = st.point;
+        if (st.type == StepType::Home) at = "HOME";
+        r.share = out.total > 0 ? r.seconds / out.total : 0.0;
+        (r.kind == "move" ? out.moving : r.kind == "wait" ? out.waiting : r.kind == "switch" ? out.switching : out.calling) += r.seconds;
+        out.rows.push_back(r);
+    }
+    std::vector<const CycleRow*> order;
+    for (const auto& r : out.rows) order.push_back(&r);
+    std::stable_sort(order.begin(), order.end(), [](const CycleRow* a, const CycleRow* b) { return a->seconds > b->seconds; });
+    for (std::size_t k = 0; k < order.size() && k < 5; ++k) {
+        if (order[k]->seconds > 0) out.slowest.push_back(order[k]->step);
+    }
+    return out;
+}
+
+std::string cycleCsv(const CycleReport& report) {
+    std::ostringstream out;
+    out << "step;type;target;kind;start s;end s;time s;share %;distance mm;speed mm/s;comment\n";
+    for (const auto& r : report.rows) {
+        out << r.step << ";" << r.type << ";" << r.target << ";" << r.kind << ";" << fixed(r.start, 3) << ";" << fixed(r.end, 3) << ";" << fixed(r.seconds, 3) << ";"
+            << fixed(r.share * 100.0, 1) << ";" << fixed(r.distance, 1) << ";" << fixed(r.speed, 1) << ";" << r.comment << "\n";
+    }
+    out << ";;;total;;;" << fixed(report.total, 3) << ";100.0;;;\n";
+    return out.str();
+}
+
 }  // namespace ctrl3d::core::robot

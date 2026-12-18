@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Mapa kolízií bunky: ktoré dvojice (robot, komponent, * ) sa nekontrolujú - v kolíziách pohybu, plánovači aj kontrole; okno Mapa kolízií, MCP `collision_map`.
+- Správa o čase cyklu po krokoch: čas, podiel, dráha a rýchlosť nástroja, rozdelenie na pohyb / čakanie / spínanie / volané programy, najpomalšie kroky, CSV; okno Čas cyklu, MCP `robot_cycle`.
 - Zápis programu robota: oblúky (CIRC) ako priame úseky v zadanej odchýlke od kružnice a dlhý program rozdelený na časti s najviac N krokmi, ktoré hlavný program volá postupne (okno Program robota, MCP `robot_program_export` s `arc_tolerance` a `max_steps`).
 - Dráha robota z celej hrany jedným klikom (plynulo nadväzujúce hrany spojené, celý kruh) a zo súboru CSV (x, y, z alebo s normálou) v zostave alebo v pracovnom rámci.
 - Bodová práca (vŕtanie, nitovanie, skrutkovanie, bodové zváranie): v okrúhlych otvoroch modelu danej veľkosti, v kliknutých bodoch alebo v bodoch z CSV - nad bod, dnu do hĺbky, zotrvanie so zapnutým výstupom, von; najkratšie poradie. Tlačidlo Otvory..., MCP `robot_points`.
