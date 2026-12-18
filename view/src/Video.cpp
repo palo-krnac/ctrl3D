@@ -126,6 +126,17 @@ private:
 
 }  // namespace
 
+void tintParts(geom::Mesh& mesh, const geom::AssemblyResult& built, const std::vector<core::ComponentId>& components, std::uint32_t color) {
+    for (const geom::AssemblyPart& part : built.parts) {
+        if (std::find(components.begin(), components.end(), part.component) == components.end()) continue;
+        for (std::size_t t = part.firstTriangle; t < part.firstTriangle + part.triangles && t < mesh.triangleFace.size(); ++t) {
+            const std::uint32_t face = mesh.triangleFace[t];
+            if (mesh.faceColor.size() <= face) mesh.faceColor.resize(face + 1, 0);
+            mesh.faceColor[face] = color;
+        }
+    }
+}
+
 geom::Mesh posedMesh(const geom::AssemblyResult& built, const std::vector<core::Component>& shown, const std::vector<core::Component>& now) {
     geom::Mesh mesh = built.mesh;
     for (std::size_t i = 0; i < now.size() && i < shown.size(); ++i) {

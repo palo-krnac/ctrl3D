@@ -778,6 +778,11 @@ AssemblyResult AssemblyBuilder::build(const core::Document& assembly, const Mesh
 
 Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& origin, const std::array<double, 3>& direction, double radius,
                   double range, core::ComponentId self) {
+    return senseAlong(built, origin, direction, radius, range, self, {});
+}
+
+Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& origin, const std::array<double, 3>& direction, double radius,
+                  double range, core::ComponentId self, const std::map<core::ComponentId, core::Transform>& moved) {
     Sensed out;
     const double len = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
     if (len < 1e-12 || range <= 0.0) return out;
@@ -804,8 +809,27 @@ Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& orig
     const auto& p = built.mesh.positions;
     const auto& idx = built.mesh.indices;
     double best = range;
+    const std::array<double, 3> dWorld = d;
+    const std::vector<std::array<double, 3>> startsWorld = starts;
+    const std::array<double, 3> loWorld = lo, hiWorld = hi;
     for (const AssemblyPart& part : built.parts) {
         if (part.component == self || part.triangles == 0) continue;
+        // A moved part: the beam taken back into where its triangles stand.
+        auto d = dWorld;
+        auto starts = startsWorld;
+        auto lo = loWorld, hi = hiWorld;
+        if (const auto m = moved.find(part.component); m != moved.end()) {
+            const core::Transform back = m->second.inverse();
+            for (auto& s0 : starts) s0 = back.apply(s0);
+            const auto o = back.apply({0, 0, 0});
+            const auto w = back.apply(dWorld);
+            d = {w[0] - o[0], w[1] - o[1], w[2] - o[2]};
+            const auto a = starts.front();
+            for (int i = 0; i < 3; ++i) {
+                lo[i] = std::min(a[i], a[i] + range * d[i]) - radius;
+                hi[i] = std::max(a[i], a[i] + range * d[i]) + radius;
+            }
+        }
         std::array<double, 3> plo{1e300, 1e300, 1e300}, phi{-1e300, -1e300, -1e300};
         for (std::size_t k = part.firstVertex; k < part.firstVertex + part.vertices; ++k) {
             for (int i = 0; i < 3; ++i) {
@@ -841,6 +865,50 @@ Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& orig
                     out.target = part.component;
                 }
             }
+        }
+    }
+    return out;
+}
+
+}  // namespace ctrl3d::geom
+
+namespace ctrl3d::geom {
+
+std::vector<SensorTrack> sensorTimeline(const AssemblyResult& built, const std::vector<core::Component>& shown,
+                                        const std::vector<std::vector<core::Component>>& frames, const std::vector<core::sensor::PlacedSensor>& sensors,
+                                        const std::map<core::ComponentId, std::string>& materials) {
+    namespace se = core::sensor;
+    std::vector<SensorTrack> out(sensors.size());
+    std::map<core::ComponentId, std::size_t> index;
+    for (std::size_t i = 0; i < shown.size(); ++i) index[shown[i].id] = i;
+    for (std::size_t k = 0; k < frames.size(); ++k) {
+        const auto& now = frames[k];
+        // What moved since the assembly as it stands: by how much.
+        std::map<core::ComponentId, core::Transform> moved;
+        for (std::size_t i = 0; i < now.size() && i < shown.size(); ++i) {
+            if (!(now[i].placement == shown[i].placement)) moved[now[i].id] = now[i].placement * shown[i].placement.inverse();
+        }
+        for (std::size_t s = 0; s < sensors.size(); ++s) {
+            const auto& p = sensors[s];
+            auto origin = p.origin;
+            auto direction = p.direction;
+            // A sensor riding on a moving part goes with it.
+            if (const auto m = moved.find(p.component); m != moved.end()) {
+                origin = m->second.apply(p.origin);
+                const auto o = m->second.apply({0, 0, 0});
+                const auto w = m->second.apply(p.direction);
+                direction = {w[0] - o[0], w[1] - o[1], w[2] - o[2]};
+            }
+            const double range = se::lookRange(p.sensor);
+            Sensed seen;
+            if (range > 0.0) seen = senseAlong(built, origin, direction, se::lookRadius(p.sensor), range, p.component, moved);
+            std::string material;
+            if (const auto f = materials.find(seen.target); f != materials.end()) material = f->second;
+            const bool was = !out[s].on.empty() && out[s].on.back();
+            const auto r = se::readAt(p, seen.distance, seen.target, material, was);
+            out[s].on.push_back(r.on);
+            out[s].distance.push_back(seen.distance);
+            out[s].value.push_back(r.value);
         }
     }
     return out;

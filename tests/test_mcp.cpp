@@ -5098,6 +5098,24 @@ TEST_CASE("a linear axis with sensors; sensors reads them from the geometry; sen
                                                    {"keep", true}});
     CHECK(mine["kept"].get<bool>());
     CHECK(mine["sensors"][0]["type"] == "limit");
+    // Through a motion: the carriage leaves home - its sensor goes off on the way, from the geometry.
+    call(server, "set_joints", {{"values", {{{"id", 1}, {"value", 0}}}}});
+    call(server, "save_pose", {{"seconds", 1}});
+    call(server, "set_joints", {{"values", {{{"id", 1}, {"value", 200}}}}});
+    call(server, "save_pose", {{"seconds", 2}});
+    const json study = call(server, "motion_study", {{"poses", true}, {"sensors", true}});
+    INFO(study.dump().substr(0, 800));
+    REQUIRE(study["sensors"].size() == 3);
+    if (made["model"]["exactKernel"].get<bool>()) {
+        const json& home = study["sensors"][1];
+        CHECK(home["tag"] == "-B2");
+        CHECK(home["start"].get<bool>());
+        CHECK_FALSE(home["end"].get<bool>());
+        REQUIRE(home["edges"].size() == 2);
+        CHECK_FALSE(home["edges"][1]["on"].get<bool>());
+        CHECK(home["edges"][1]["t"].get<double>() > 0.0);  // on the way: 17 mm of the 200
+        CHECK(home["edges"][1]["t"].get<double>() < 1.0);
+    }
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }

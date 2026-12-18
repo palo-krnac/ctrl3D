@@ -488,6 +488,32 @@ struct Server::Impl {
         for (const auto& [a, b] : io::skippedPairs(document)) out.push_back({a, b});
         return out;
     }
+    // The sensors through a motion: when each switches.
+    json studySensors(const core::study::Timeline& line) {
+        const auto placedSensors = io::sensorsOf(document);
+        json out = json::array();
+        if (placedSensors.empty()) return out;
+        const auto built = assemblyBuilder.build(document);
+        std::vector<std::vector<core::Component>> frames;
+        for (const auto& f : line.frames) {
+            auto now = core::study::componentsAt(document.components(), document.joints(), f);
+            core::study::putAwayHidden(now, document.components());
+            frames.push_back(std::move(now));
+        }
+        std::map<core::ComponentId, std::string> materials;
+        for (const auto& c : document.components()) materials[c.id] = io::materialOf(document, c.id);
+        const auto tracks = geom::sensorTimeline(built, document.components(), frames, placedSensors, materials);
+        for (std::size_t s = 0; s < placedSensors.size(); ++s) {
+            json edges = json::array();
+            const auto& on = tracks[s].on;
+            for (std::size_t k = 0; k < on.size(); ++k) {
+                if (k == 0 ? on[k] : on[k] != on[k - 1]) edges.push_back({{"t", line.frames[k].t}, {"on", static_cast<bool>(on[k])}});
+            }
+            out.push_back({{"tag", placedSensors[s].sensor.tag}, {"component", placedSensors[s].componentName}, {"edges", edges},
+                           {"start", !on.empty() && on.front()}, {"end", !on.empty() && on.back()}});
+        }
+        return out;
+    }
     // The pairs of components that run into each other during the motion, and when.
     json studyCollisions(const core::study::Timeline& line) {
         const auto built = assemblyBuilder.build(document);
@@ -5034,11 +5060,14 @@ struct Server::Impl {
             "through its poses ('poses': true), or by a robot program ('program', as robot_program keeps it), at 'fps' (30). 'name' (Study) keeps it with 'keep'; with only 'name' the kept one "
             "is taken. Returns its duration and frames; 'at' (s) the joints and the drive's values then; 'collisions' every "
             "pair of components that run into each other during it (not those that already touch as assembled), with when "
+            "(from, to); 'sensors' each sensor's switching through it (when it comes on and goes off, from the geometry, a "
+            "sensor on a moving part going with it) and its state at the end; or with "
             "(from, to) - the whole motion checked frame by "
             "frame.",
             objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
                           {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
-                          {"program", {{"type", "string"}}}, {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}}}),
+                          {"program", {{"type", "string"}}}, {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}},
+                          {"sensors", {{"type", "boolean"}}}}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
                 const core::study::Study study = studyFrom(args);
@@ -5054,6 +5083,7 @@ struct Server::Impl {
                                  {"motorTorque", f.motorTorque}, {"diameter", f.diameter}};
                 }
                 if (args.value("collisions", false)) out["collisions"] = studyCollisions(line);
+                if (args.value("sensors", false)) out["sensors"] = studySensors(line);
                 if (args.value("keep", false)) {
                     auto properties = document.properties();
                     properties[std::string(core::study::kStudyProperty) + study.name] = core::study::studyText(study);
@@ -5112,10 +5142,29 @@ struct Server::Impl {
                     const auto m = view::posedMesh(built, document.components(), now);
                     span.positions.insert(span.positions.end(), m.positions.begin(), m.positions.end());
                 }
+                // The sensors through it: green while on, their states in the picture.
+                const auto sensorsHere = io::sensorsOf(document);
+                std::vector<geom::SensorTrack> tracks;
+                if (!sensorsHere.empty()) {
+                    std::vector<std::vector<core::Component>> frames;
+                    for (const auto& fr : line.frames) {
+                        auto now = core::study::componentsAt(document.components(), document.joints(), fr);
+                        core::study::putAwayHidden(now, document.components());
+                        frames.push_back(std::move(now));
+                    }
+                    std::map<core::ComponentId, std::string> materials;
+                    for (const auto& c : document.components()) materials[c.id] = io::materialOf(document, c.id);
+                    tracks = geom::sensorTimeline(built, document.components(), frames, sensorsHere, materials);
+                }
                 int written = 0;
                 for (std::size_t k = 0; k < line.frames.size(); k += every) {
                     std::vector<core::Component> now = core::study::componentsAt(document.components(), document.joints(), line.frames[k]);
-                    const geom::Mesh mesh = view::posedMesh(built, document.components(), now);
+                    geom::Mesh mesh = view::posedMesh(built, document.components(), now);
+                    std::vector<core::ComponentId> lit;
+                    for (std::size_t i = 0; i < tracks.size(); ++i) {
+                        if (k < tracks[i].on.size() && tracks[i].on[k]) lit.push_back(sensorsHere[i].component);
+                    }
+                    view::tintParts(mesh, built, lit, 0xFF2CA02C);
                     std::vector<std::uint32_t> picture;
                     if (cellCamera) {
                         core::study::putAwayHidden(now, document.components());
@@ -5143,6 +5192,13 @@ struct Server::Impl {
                                 std::snprintf(d, sizeof d, "D %.1f MM  T %.0f N", f.diameter, f.tension);
                                 lines.push_back(d);
                             }
+                        }
+                        if (!tracks.empty()) {
+                            std::string sensorLine = "SENSORS";
+                            for (std::size_t i = 0; i < tracks.size(); ++i) {
+                                sensorLine += "  " + sensorsHere[i].sensor.tag + (k < tracks[i].on.size() && tracks[i].on[k] ? " ON" : " OFF");
+                            }
+                            lines.push_back(sensorLine);
                         }
                         view::drawText(picture, width, height, width / 60, height / 40, lines, std::max(1, height / 360));
                     }
