@@ -2980,5 +2980,9 @@
  "elbow down": "codo abajo",
  "elbow up": "codo arriba",
  "wrist flipped": "muñeca volteada",
- "wrist not flipped": "muñeca sin voltear"
+ "wrist not flipped": "muñeca sin voltear",
+ "Kept as": "Guardado como",
+ "Axes: the point stays where the axes put it. A work frame: the tool's pose in it is kept, and the point moves with the frame (measured again, moved)": "Ejes: el punto queda donde lo ponen los ejes. Un marco de trabajo: se guarda la pose de la herramienta en él y el punto se mueve con el marco (medido de nuevo, movido)",
+ "Pose in the base": "Pose en la base",
+ "Pose in %1": "Pose en %1"
 }

@@ -585,7 +585,9 @@ struct Server::Impl {
     }
     void keepProgram(const ProgramContext& c, const std::string& what) {
         auto properties = document.properties();
-        properties[c.key] = core::robot::programText(c.program);
+        core::robot::Program program = c.program;
+        core::robot::solveFramedPoints(c.model, program);
+        properties[c.key] = core::robot::programText(program);
         history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, what));
     }
     // The axes a new path starts from: the program's last point, else where the robot stands.
@@ -5461,6 +5463,8 @@ struct Server::Impl {
                         program.steps.push_back(st);
                     }
                 }
+                // Cartesian points follow their frames, the base and the tool.
+                const auto lost = rb::solveFramedPoints(*model, program);
                 auto properties = document.properties();
                 properties[key] = rb::programText(program);
                 history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Robot program " + name));
@@ -5473,8 +5477,9 @@ struct Server::Impl {
                 for (const auto& p : program.points) {
                     const auto tcp = rb::flangePose(*model, p.axes) * program.tool;
                     const auto abc = rb::toRpy(tcp);
-                    points.push_back({{"name", p.name}, {"axes", p.axes}, {"pose", {tcp.m[3], tcp.m[7], tcp.m[11], abc[2], abc[1], abc[0]}}});
-                    (void)0;
+                    json jp{{"name", p.name}, {"axes", p.axes}, {"pose", {tcp.m[3], tcp.m[7], tcp.m[11], abc[2], abc[1], abc[0]}}};
+                    if (p.cartesian) jp["frame"] = p.frame.empty() ? std::string("base") : p.frame;
+                    points.push_back(jp);
                 }
                 for (std::size_t i = 0; i < program.steps.size(); ++i) {
                     const auto& st = program.steps[i];
@@ -5489,8 +5494,10 @@ struct Server::Impl {
                     if (i < run.stepStart.size()) j["start"] = run.stepStart[i], j["end"] = run.stepEnd[i];
                     steps.push_back(j);
                 }
+                auto warnings = run.warnings;
+                for (const auto& l : lost) warnings.push_back(l + ": out of reach where its work frame is now (its axes kept)");
                 return json{{"name", program.name}, {"robot", program.robot}, {"points", points}, {"steps", steps}, {"duration", run.duration},
-                            {"ok", run.ok}, {"problems", run.problems}, {"warnings", run.warnings}};
+                            {"ok", run.ok && lost.empty()}, {"problems", run.problems}, {"warnings", warnings}};
             });
         add("robot_curve",
             "Adds a path the tool follows to a robot program ('name', Main; 'robot'): through 'points' [[x, y, z]...] picked on "
@@ -5565,15 +5572,25 @@ struct Server::Impl {
             "against 'normal' [x, y, z]), its X along 'along' [x, y, z] if given, 'lead', 'work', 'spin' degrees; "
             "'approach' mm (0) adds <point>_UP that far off. Solved by inverse kinematics from the program's last point; "
             "'config' asks for an arm configuration ('front'/'back', 'elbow up'/'elbow down', 'flip'/'no flip', e.g. 'back, elbow down'), "
-            "else the nearest one. Returns the axes, the configuration taken and every one that reaches the point.",
+            "else the nearest one. Or 'pose' [x, y, z, a, b, c] (mm, degrees; KUKA's A B C) of the tool in a work frame "
+            "in place of 'position'. The point is kept as a Cartesian target in 'frame' (a named work frame of the program's "
+            "'bases'; none: its own base): moving that frame moves the point. Returns the axes, the configuration taken and "
+            "every one that reaches the point.",
             objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"point", {{"type", "string"}}}, {"position", {{"type", "array"}}},
                           {"normal", {{"type", "array"}}}, {"along", {{"type", "array"}}}, {"approach", {{"type", "number"}}}, {"lead", {{"type", "number"}}},
-                          {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}}, {"config", {{"type", "string"}}}},
-                         {"point", "position"}),
+                          {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}}, {"config", {{"type", "string"}}},
+                          {"pose", {{"type", "array"}}}, {"frame", {{"type", "string"}}}},
+                         {"point"}),
             [this](const json& args) {
                 namespace rb = core::robot;
                 ProgramContext c = programContext(args);
-                const std::array<double, 3> at{args["position"].at(0).get<double>(), args["position"].at(1).get<double>(), args["position"].at(2).get<double>()};
+                const std::string frame = args.value("frame", std::string());
+                if (!frame.empty() && std::none_of(c.program.bases.begin(), c.program.bases.end(), [&](const rb::NamedFrame& b) { return b.name == frame; }))
+                    throw ToolError("No work frame '" + frame + "' in the program ('bases')");
+                if (!args.contains("position") && !args.contains("pose")) throw ToolError("Give 'position' (on the model) or 'pose' (in the work frame)");
+                const std::array<double, 3> at = args.contains("position")
+                                                     ? std::array<double, 3>{args["position"].at(0).get<double>(), args["position"].at(1).get<double>(), args["position"].at(2).get<double>()}
+                                                     : std::array<double, 3>{0, 0, 0};
                 std::array<double, 3> normal{0, 1, 0};
                 if (args.contains("normal")) {
                     normal = {args["normal"].at(0).get<double>(), args["normal"].at(1).get<double>(), args["normal"].at(2).get<double>()};
@@ -5588,7 +5605,12 @@ struct Server::Impl {
                     const auto w = toBase.apply(v);
                     return std::array<double, 3>{w[0] - o[0], w[1] - o[1], w[2] - o[2]};
                 };
-                const auto pose = rb::surfacePose(toBase.apply(at), toDir(normal), toDir(along), args.value("lead", 0.0), args.value("work", 0.0), args.value("spin", 0.0));
+                core::Transform pose = rb::surfacePose(toBase.apply(at), toDir(normal), toDir(along), args.value("lead", 0.0), args.value("work", 0.0), args.value("spin", 0.0));
+                if (args.contains("pose")) {
+                    const auto v = args["pose"].get<std::vector<double>>();
+                    if (v.size() < 6) throw ToolError("'pose' is x, y, z, a, b, c");
+                    pose = rb::frameOf(c.program, frame) * rb::fromRpy(v[0], v[1], v[2], v[5], v[4], v[3]);
+                }
                 const std::string name = args["point"].get<std::string>();
                 json out = json::object();
                 std::vector<double> seed = lastAxes(c);
@@ -5624,6 +5646,12 @@ struct Server::Impl {
                         if (p.name == n) p.axes = full, replaced = true;
                     }
                     if (!replaced) c.program.points.push_back({n, full});
+                    for (auto& p : c.program.points) {
+                        if (p.name != n) continue;
+                        p.cartesian = true;
+                        p.frame = frame;
+                        p.pose = rb::frameOf(c.program, frame).inverse() * t;
+                    }
                     out[n] = full;
                 };
                 const double approach = args.value("approach", 0.0);

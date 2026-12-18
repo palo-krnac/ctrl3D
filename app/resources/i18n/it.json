@@ -2980,5 +2980,9 @@
  "elbow down": "gomito in basso",
  "elbow up": "gomito in alto",
  "wrist flipped": "polso ribaltato",
- "wrist not flipped": "polso non ribaltato"
+ "wrist not flipped": "polso non ribaltato",
+ "Kept as": "Salvato come",
+ "Axes: the point stays where the axes put it. A work frame: the tool's pose in it is kept, and the point moves with the frame (measured again, moved)": "Assi: il punto resta dove lo mettono gli assi. Un sistema di lavoro: si salva la posa dell'utensile in esso e il punto si muove con il sistema (rimisurato, spostato)",
+ "Pose in the base": "Posa nella base",
+ "Pose in %1": "Posa in %1"
 }
