@@ -28,6 +28,7 @@
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/CellCollisions.h"
+#include "ctrl3d/geom/Paint.h"
 #include "ctrl3d/geom/Gravity.h"
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/CurveFollow.h"
@@ -5783,6 +5784,86 @@ struct Server::Impl {
                 return json{{"prefix", gs.prefix}, {"moves", moves.size()}, {"points", added.points}, {"steps", added.steps},
                             {"manipulability", added.manipulability}, {"duration", run.duration}, {"ok", run.ok}, {"problems", run.problems},
                             {"warnings", run.warnings}};
+            });
+        add("robot_paint",
+            "Simulates spray painting by a robot program ('name', Main): the tool's Z the spray's way, a cone 'angle' degrees "
+            "(40), 'rate' µm/s straight on at 'distance' mm (20 at 200), nothing beyond 'range' mm (600); the gun on while "
+            "'output' is (0: the whole run). The film on 'parts' [component names] cut into triangles of 'cell' mm (5): "
+            "the least, mean and most thickness, the share of the area with at least 'wanted' µm, and with 'image' a picture "
+            "of it coloured by thickness (blue none, green wanted, red twice) from 'view' {position, target, up} (above the "
+            "parts). 'facing' [x, y, z]: the numbers only over the faces turned that way (the painted side). Faces hidden "
+            "from the gun are not taken into account.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"parts", {{"type", "array"}}}, {"output", {{"type", "integer"}}},
+                          {"angle", {{"type", "number"}}}, {"rate", {{"type", "number"}}}, {"distance", {{"type", "number"}}}, {"range", {{"type", "number"}}},
+                          {"cell", {{"type", "number"}}}, {"wanted", {{"type", "number"}}}, {"image", {{"type", "string"}}}, {"view", {{"type", "object"}}},
+                          {"facing", {{"type", "array"}}}},
+                         {"parts"}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                std::vector<core::ComponentId> targets;
+                for (const json& n : args["parts"]) {
+                    bool found = false;
+                    for (const auto& x : document.components()) {
+                        if (x.name == n.get<std::string>()) targets.push_back(x.id), found = true;
+                    }
+                    if (!found) throw ToolError("No component " + n.get<std::string>());
+                }
+                const auto run = rb::runProgram(c.model, c.program, io::programsOf(document), io::programAxes(document, c.program, c.placed, c.model), 0.01,
+                                                io::externalAxesOf(document, c.program, c.placed), io::conveyorSetups(document),
+                                                io::dropOntoBelts(document, c.placed, c.model, c.program.tool));
+                // When the gun sprays.
+                const int output = args.value("output", 0);
+                std::vector<std::pair<double, bool>> switches;
+                for (const auto& e : run.events) {
+                    if (e.type == rb::StepType::Output && e.output == output) switches.push_back({e.t, e.value});
+                }
+                const auto spraying = [&](double t) {
+                    if (output == 0) return true;
+                    bool on = false;
+                    for (const auto& [at, v] : switches) {
+                        if (at <= t + 1e-9) on = v;
+                    }
+                    return on;
+                };
+                const core::Transform base = io::robotBaseNow(document, c.placed);
+                std::vector<core::Transform> gun;
+                const double dt = 0.02;
+                for (double t = 0.0; t <= run.duration + 1e-9; t += dt) {
+                    if (!spraying(t)) continue;
+                    auto q = run.axesAt(t);
+                    q.resize(c.model.axes().size());
+                    gun.push_back(base * rb::flangePose(c.model, q) * c.program.tool);
+                }
+                geom::PaintGun g;
+                g.angle = args.value("angle", 40.0);
+                g.rate = args.value("rate", 20.0);
+                g.distance = args.value("distance", 200.0);
+                g.range = args.value("range", 600.0);
+                const double wanted = args.value("wanted", 0.0);
+                const auto built = assemblyBuilder.build(document);
+                std::optional<std::array<double, 3>> facing;
+                if (args.contains("facing")) facing = std::array<double, 3>{args["facing"].at(0).get<double>(), args["facing"].at(1).get<double>(), args["facing"].at(2).get<double>()};
+                const auto paint = geom::paintSimulation(built, targets, gun, dt, g, args.value("cell", 5.0), wanted, facing);
+                json out{{"minimum", paint.minimum}, {"mean", paint.mean}, {"maximum", paint.maximum}, {"covered", paint.covered},
+                         {"area", paint.totalArea}, {"triangles", paint.thickness.size()}, {"spraying", gun.size() * dt}, {"duration", run.duration}};
+                if (args.contains("image")) {
+                    std::vector<core::ComponentId> leaveOut;  // the robots would hide the work
+                    for (const auto& r : io::robotsOf(document)) leaveOut.insert(leaveOut.end(), r.links.begin(), r.links.end());
+                    std::optional<view::CameraView> v;
+                    if (args.contains("view")) {
+                        const json& vj = args["view"];
+                        const auto vec = [](const json& a) { return std::array<double, 3>{a.at(0).get<double>(), a.at(1).get<double>(), a.at(2).get<double>()}; };
+                        v = view::paintView(paint);
+                        if (vj.contains("position")) v->eye = vec(vj["position"]);
+                        if (vj.contains("target")) v->target = vec(vj["target"]);
+                        if (vj.contains("up")) v->up = vec(vj["up"]);
+                    }
+                    const auto image = view::paintPicture(built, paint, targets, leaveOut, v);
+                    if (!view::writePng(image.color, image.width, image.height, args["image"].get<std::string>())) throw ToolError("Cannot write " + args["image"].get<std::string>());
+                    out["image"] = args["image"];
+                }
+                return out;
             });
         add("robot_target",
             "Adds a point to a robot program ('name', Main; 'robot') from where the tool should be: 'point' (its name), "

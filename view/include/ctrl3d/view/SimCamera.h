@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/Paint.h"
 
 namespace ctrl3d::view {
 
@@ -52,5 +53,11 @@ std::vector<SeenPart> seenParts(const CameraImage& image, std::size_t partCount)
 // Depth as a 16-bit grey picture (mm, 0 none) and the seen points as an ASCII PLY cloud (with colour).
 std::vector<std::uint16_t> depthImage16(const CameraImage& image);
 std::string pointCloudPly(const CameraImage& image, int step = 1);
+
+// A painting simulation's picture: the cell (but 'leaveOut', e.g. the robots) with the painted
+// parts in their film's colours, from above them unless 'view' says otherwise.
+CameraView paintView(const geom::PaintResult& paint);
+CameraImage paintPicture(const geom::AssemblyResult& built, const geom::PaintResult& paint, const std::vector<core::ComponentId>& painted,
+                         const std::vector<core::ComponentId>& leaveOut, const std::optional<CameraView>& view = std::nullopt);
 
 }  // namespace ctrl3d::view
