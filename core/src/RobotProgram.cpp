@@ -2124,6 +2124,378 @@ ControllerFiles asProgram(const RobotModel& robot, const Program& p) {
     return out;
 }
 
+
+namespace {
+
+// The program's moves in order, with the point each move starts from (an arc needs it).
+std::string previousPoint(const Program& p, std::size_t i) {
+    for (std::size_t k = i; k-- > 0;) {
+        const auto& s = p.steps[k];
+        if (s.type == StepType::PTP || s.type == StepType::LIN || s.type == StepType::CIRC) return s.point;
+    }
+    return std::string();
+}
+std::string rpyText(const Transform& t, const std::string& sep = ", ") {
+    const auto r = toRpy(t);  // roll about X, pitch about Y, yaw about Z (fixed axes)
+    return fixed(t.m[3]) + sep + fixed(t.m[7]) + sep + fixed(t.m[11]) + sep + fixed(r[0]) + sep + fixed(r[1]) + sep + fixed(r[2]);
+}
+std::string zyzText(const Transform& t, const std::string& sep = ", ") {
+    const auto r = zyz(t);
+    return fixed(t.m[3]) + sep + fixed(t.m[7]) + sep + fixed(t.m[11]) + sep + fixed(r[0]) + sep + fixed(r[1]) + sep + fixed(r[2]);
+}
+std::string jointText(const RobotModel& robot, const Program& p, const std::string& name, const std::string& sep = ", ", std::size_t atLeast = 6) {
+    const ProgramPoint* pt = p.find(name);
+    auto a = pt ? axesOf(robot, *pt) : std::vector<double>();
+    if (a.size() < atLeast) a.resize(atLeast, 0.0);
+    std::string out;
+    for (std::size_t k = 0; k < a.size(); ++k) out += (k ? sep : std::string()) + fixed(a[k]);
+    return out;
+}
+double gripSeconds(const ProgramStep& s) { return s.seconds > 0 ? s.seconds : 0.3; }
+// A share of a top linear speed, for controllers that take a move's speed in %.
+double linearPercent(double mmPerSecond) { return std::clamp(mmPerSecond / 20.0, 1.0, 100.0); }  // of 2000 mm/s
+
+}  // namespace
+
+ControllerFiles densoProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::ostringstream s;
+    s << "'!TITLE \"" << plainText(p.name, 30) << "\"\n' Written by ctrl3D for " << robot.name << ". Check it at low speed first.\nSub Main\n"
+      << "  TakeArm Keep = 0\n  Motor On\n  ChangeTool 1\n  ChangeWork 0\n";
+    int tool = 1;
+    for (std::size_t i = 0; i < p.steps.size(); ++i) {
+        const ProgramStep& st = p.steps[i];
+        if (!st.comment.empty()) s << "  ' " << st.comment << "\n";
+        if ((st.type == StepType::LIN || st.type == StepType::CIRC) && toolNumber(p, st.tool) != tool) s << "  ChangeTool " << (tool = toolNumber(p, st.tool)) << "\n";
+        const std::string pass = st.blend > 0 ? "@P " : "@E ";
+        switch (st.type) {
+            case StepType::PTP: s << "  Speed " << fixed(st.speed, 0) << "\n  Move P, " << pass << "J(" << jointText(robot, p, st.point) << ")\n"; break;
+            case StepType::LIN:
+                s << "  Speed " << fixed(linearPercent(st.speed), 0) << "  ' " << fixed(st.speed, 0) << " mm/s\n  Move L, " << pass << "P(" << rpyText(toolPose(robot, p, st.point)) << ", -1)\n";
+                break;
+            case StepType::CIRC:
+                s << "  Speed " << fixed(linearPercent(st.speed), 0) << "\n  Move C, P(" << rpyText(toolPose(robot, p, st.via)) << ", -1), " << pass << "P("
+                  << rpyText(toolPose(robot, p, st.point)) << ", -1)\n";
+                break;
+            case StepType::Wait: s << "  Delay " << fixed(st.seconds * 1000.0, 0) << "\n"; break;
+            case StepType::Grip: s << "  ' grip " << st.part << "\n  Set IO[" << 23 + st.output << "]\n  Delay " << fixed(gripSeconds(st) * 1000, 0) << "\n"; break;
+            case StepType::Release: s << "  Reset IO[" << 23 + st.output << "]\n  Delay " << fixed(gripSeconds(st) * 1000, 0) << "\n"; break;
+            case StepType::Output: s << "  " << (st.value ? "Set" : "Reset") << " IO[" << 23 + st.output << "]\n"; break;
+            case StepType::Message: s << "  PrintMsg \"" << plainText(st.text, 60) << "\"\n"; break;
+            case StepType::Pause: s << (st.text.empty() ? std::string() : "  PrintMsg \"" + plainText(st.text, 60) + "\"\n") << "  Halt\n"; break;
+            case StepType::WaitInput: s << "  Wait IO[" << st.output << "] = " << (st.value ? "ON" : "OFF") << "\n"; break;
+            case StepType::Call: s << "  Call " << identifier(st.text, "P") << "\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "  ' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+        }
+    }
+    s << "  GiveArm\nEnd Sub\n";
+    out.files.push_back({name + ".pcs", s.str()});
+    out.notes.push_back("Poses P(X, Y, Z, Rx, Ry, Rz, -1) in the robot's base, joints J(...); outputs from IO[24] (output 1), inputs IO[n] as numbered.");
+    out.notes.push_back("Linear speeds are given as % (of 2000 mm/s) with the mm/s in a comment; tools 1, 2... must be set on the controller.");
+    return out;
+}
+
+ControllerFiles epsonProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::ostringstream s;
+    s << "' Written by ctrl3D for " << robot.name << ". Check it at low power first.\nFunction " << name << "\n  Motor On\n  Power High\n";
+    s << "  TLSet 1, XY(" << rpyText(p.tool) << ")\n";
+    for (std::size_t k = 0; k < p.tools.size(); ++k) s << "  TLSet " << k + 2 << ", XY(" << rpyText(p.tools[k].frame) << ")\n";
+    s << "  Tool 1\n";
+    int tool = 1;
+    // SPEL's XY(x, y, z, u, v, w): u about Z, v about Y, w about X.
+    const auto xy = [&](const std::string& n) {
+        const Transform t = toolPose(robot, p, n);
+        const auto r = toRpy(t);
+        return "XY(" + fixed(t.m[3]) + ", " + fixed(t.m[7]) + ", " + fixed(t.m[11]) + ", " + fixed(r[2]) + ", " + fixed(r[1]) + ", " + fixed(r[0]) + ")";
+    };
+    for (const ProgramStep& st : p.steps) {
+        if (!st.comment.empty()) s << "  ' " << st.comment << "\n";
+        if ((st.type == StepType::LIN || st.type == StepType::CIRC) && toolNumber(p, st.tool) != tool) s << "  Tool " << (tool = toolNumber(p, st.tool)) << "\n";
+        const std::string cp = st.blend > 0 ? " CP" : "";
+        switch (st.type) {
+            case StepType::PTP: s << "  Speed " << fixed(st.speed, 0) << "\n  Go AglToPls(" << jointText(robot, p, st.point) << ")" << cp << "\n"; break;
+            case StepType::LIN: s << "  SpeedS " << fixed(st.speed, 0) << "\n  Move " << xy(st.point) << cp << "\n"; break;
+            case StepType::CIRC: s << "  SpeedS " << fixed(st.speed, 0) << "\n  Arc3 " << xy(st.via) << ", " << xy(st.point) << cp << "\n"; break;
+            case StepType::Wait: s << "  Wait " << fixed(st.seconds, 2) << "\n"; break;
+            case StepType::Grip: s << "  ' grip " << st.part << "\n  On " << st.output << "\n  Wait " << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Release: s << "  Off " << st.output << "\n  Wait " << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Output: s << "  " << (st.value ? "On " : "Off ") << st.output << "\n"; break;
+            case StepType::Message: s << "  Print \"" << plainText(st.text, 80) << "\"\n"; break;
+            case StepType::Pause: s << (st.text.empty() ? std::string() : "  Print \"" + plainText(st.text, 80) + "\"\n") << "  Pause\n"; break;
+            case StepType::WaitInput: s << "  Wait Sw(" << st.output << ") = " << (st.value ? "On" : "Off") << "\n"; break;
+            case StepType::Call: s << "  Call " << identifier(st.text, "P") << "\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "  ' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+        }
+    }
+    s << "Fend\n";
+    out.files.push_back({name + ".prg", s.str()});
+    out.notes.push_back("Poses XY(X, Y, Z, U, V, W) in the robot's base (U about Z, V about Y, W about X); joints through AglToPls; tools set with TLSet.");
+    return out;
+}
+
+ControllerFiles comauProgram(const RobotModel& robot, const Program& p, bool entry) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::ostringstream head, s;
+    head << "PROGRAM " << name << (entry ? "" : " NOHOLD") << "\n-- Written by ctrl3D for " << robot.name << ". Check it in T1 first.\n";
+    std::vector<std::string> called;
+    for (const auto& st : p.steps) {
+        if (st.type == StepType::Call && std::find(called.begin(), called.end(), st.text) == called.end()) called.push_back(st.text);
+    }
+    for (const auto& c : called) head << "ROUTINE " << identifier(c, "P") << " EXPORTED FROM " << identifier(c, "P") << "\n";
+    s << "BEGIN\n  $TOOL := POS(" << zyzText(p.tool) << ", '')\n  $UFRAME := POS(" << zyzText(p.base) << ", '')\n  $TERM_TYPE := FINE\n";
+    for (const ProgramStep& st : p.steps) {
+        if (!st.comment.empty()) s << "  -- " << st.comment << "\n";
+        if (st.type == StepType::LIN || st.type == StepType::CIRC) s << "  $TOOL := POS(" << zyzText(p.toolOf(st)) << ", '')\n";
+        const std::string fly = st.blend > 0 ? "MOVEFLY" : "MOVE";
+        const std::string adv = st.blend > 0 ? " ADVANCE" : "";
+        const auto pos = [&](const std::string& n) { return "POS(" + zyzText(toolPose(robot, p, n)) + ", '')"; };
+        switch (st.type) {
+            case StepType::PTP:
+                s << "  $PROG_SPD_OVR := " << fixed(st.speed, 0) << "\n  " << fly << " JOINT TO " << pos(st.point) << adv << "\n";
+                break;
+            case StepType::LIN: s << "  $LIN_SPD := " << fixed(st.speed / 1000.0, 3) << "\n  " << fly << " LINEAR TO " << pos(st.point) << adv << "\n"; break;
+            case StepType::CIRC:
+                s << "  $LIN_SPD := " << fixed(st.speed / 1000.0, 3) << "\n  " << fly << " CIRCULAR TO " << pos(st.point) << " VIA " << pos(st.via) << adv << "\n";
+                break;
+            case StepType::Wait: s << "  DELAY " << fixed(st.seconds * 1000.0, 0) << "\n"; break;
+            case StepType::Grip: s << "  -- grip " << st.part << "\n  $DOUT[" << st.output << "] := ON\n  DELAY " << fixed(gripSeconds(st) * 1000, 0) << "\n"; break;
+            case StepType::Release: s << "  $DOUT[" << st.output << "] := OFF\n  DELAY " << fixed(gripSeconds(st) * 1000, 0) << "\n"; break;
+            case StepType::Output: s << "  $DOUT[" << st.output << "] := " << (st.value ? "ON" : "OFF") << "\n"; break;
+            case StepType::Message: s << "  WRITE LUN_TP ('" << plainText(st.text, 80) << "', NL)\n"; break;
+            case StepType::Pause: s << (st.text.empty() ? std::string() : "  WRITE LUN_TP ('" + plainText(st.text, 80) + "', NL)\n") << "  PAUSE\n"; break;
+            case StepType::WaitInput: s << "  WAIT FOR $DIN[" << st.output << "] = " << (st.value ? "ON" : "OFF") << "\n"; break;
+            case StepType::Call: s << "  " << identifier(st.text, "P") << "\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "  -- simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+        }
+    }
+    s << "END " << name << "\n";
+    // Called: a routine exported from its own program of the same name.
+    const std::string text = entry ? head.str() + s.str()
+                                   : head.str() + "ROUTINE " + name + " EXPORTED FROM " + name + "\nROUTINE " + name + "\n" + s.str() + "BEGIN\nEND " + name + "\n";
+    out.files.push_back({name + ".pdl", text});
+    out.notes.push_back("Positions POS(X, Y, Z, E1, E2, E3) with Z-Y-Z Euler angles; moves JOINT to Cartesian positions, so check the arm's configuration on the controller.");
+    if (!called.empty()) out.notes.push_back("A called program must be a ROUTINE exported from its own .pdl of the same name.");
+    return out;
+}
+
+ControllerFiles nachiProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::ostringstream s;
+    s << "' " << name << ": written by ctrl3D for " << robot.name << ". Check it in teach mode first.\n";
+    for (const ProgramStep& st : p.steps) {
+        if (!st.comment.empty()) s << "' " << st.comment << "\n";
+        const std::string tool = std::to_string(toolNumber(p, st.tool));
+        const std::string acc = st.blend > 0 ? "A=0" : "A=1";
+        switch (st.type) {
+            case StepType::PTP:
+                s << "MOVEX " << acc << ",AC=0,SM=0,M1J,P,(" << jointText(robot, p, st.point, ",") << "),R=" << fixed(st.speed, 1) << ",H=" << tool << ",MS\n";
+                break;
+            case StepType::LIN:
+                s << "MOVEX " << acc << ",AC=0,SM=0,M1X,L,(" << rpyText(toolPose(robot, p, st.point), ",") << "),S=" << fixed(st.speed, 1) << ",H=" << tool << ",MS\n";
+                break;
+            case StepType::CIRC:
+                s << "MOVEX " << acc << ",AC=0,SM=0,M1X,C1,(" << rpyText(toolPose(robot, p, st.via), ",") << "),S=" << fixed(st.speed, 1) << ",H=" << tool << ",MS\n";
+                s << "MOVEX " << acc << ",AC=0,SM=0,M1X,C2,(" << rpyText(toolPose(robot, p, st.point), ",") << "),S=" << fixed(st.speed, 1) << ",H=" << tool << ",MS\n";
+                break;
+            case StepType::Wait: s << "DELAY " << fixed(st.seconds, 2) << "\n"; break;
+            case StepType::Grip: s << "' grip " << st.part << "\nSET O" << st.output << "\nDELAY " << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Release: s << "RESET O" << st.output << "\nDELAY " << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Output: s << (st.value ? "SET O" : "RESET O") << st.output << "\n"; break;
+            case StepType::Message: s << "MSG \"" << plainText(st.text, 40) << "\"\n"; break;
+            case StepType::Pause: s << (st.text.empty() ? std::string() : "MSG \"" + plainText(st.text, 40) + "\"\n") << "STOP\n"; break;
+            case StepType::WaitInput: s << (st.value ? "WAITI I" : "WAITJ I") << st.output << "\n"; break;
+            case StepType::Call: s << "CALLP " << upper(identifier(st.text, "P")) << "\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+        }
+    }
+    s << "END\n";
+    out.files.push_back({name + ".nachi", s.str()});
+    out.notes.push_back("Nachi FD: joints M1J in degrees, poses M1X (X, Y, Z, roll, pitch, yaw) in the robot's base; H= the tool number. Copy into a program "
+                        "file (NNNN) on the controller; CALLP needs the called program's number.");
+    return out;
+}
+
+ControllerFiles melfaProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::ostringstream s, data;
+    s << "' Written by ctrl3D for " << robot.name << ". Check it at low override first.\nServo On\nTool (" << rpyText(p.tool) << ")\n";
+    std::vector<std::string> joints, poses;
+    const auto use = [](std::vector<std::string>& list, const std::string& n) {
+        if (std::find(list.begin(), list.end(), n) == list.end()) list.push_back(n);
+        return n;
+    };
+    for (std::size_t i = 0; i < p.steps.size(); ++i) {
+        const ProgramStep& st = p.steps[i];
+        if (!st.comment.empty()) s << "' " << st.comment << "\n";
+        if (st.type == StepType::LIN || st.type == StepType::CIRC) s << "Tool (" << rpyText(p.toolOf(st)) << ")\n";
+        s << (st.blend > 0 ? "Cnt 1\n" : "");
+        switch (st.type) {
+            case StepType::PTP: s << "Ovrd " << fixed(st.speed, 0) << "\nMov J" << identifier(use(joints, st.point), "P") << "\n"; break;
+            case StepType::LIN: s << "Spd " << fixed(st.speed, 0) << "\nMvs P" << identifier(use(poses, st.point), "P") << "\n"; break;
+            case StepType::CIRC: {
+                const std::string from = previousPoint(p, i);
+                s << "Spd " << fixed(st.speed, 0) << "\nMvr P" << identifier(use(poses, from.empty() ? st.via : from), "P") << ", P" << identifier(use(poses, st.via), "P")
+                  << ", P" << identifier(use(poses, st.point), "P") << "\n";
+                break;
+            }
+            case StepType::Wait: s << "Dly " << fixed(st.seconds, 2) << "\n"; break;
+            case StepType::Grip: s << "' grip " << st.part << "\nM_Out(" << st.output << ")=1\nDly " << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Release: s << "M_Out(" << st.output << ")=0\nDly " << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Output: s << "M_Out(" << st.output << ")=" << (st.value ? 1 : 0) << "\n"; break;
+            case StepType::Message: s << "' " << plainText(st.text, 80) << "\n"; break;
+            case StepType::Pause: s << "' " << plainText(st.text, 80) << "\nHlt\n"; break;
+            case StepType::WaitInput: s << "Wait M_In(" << st.output << ")=" << (st.value ? 1 : 0) << "\n"; break;
+            case StepType::Call: s << "CallP \"" << upper(identifier(st.text, "P")) << "\"\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+        }
+        s << (st.blend > 0 ? "Cnt 0\n" : "");
+    }
+    s << "End\n";
+    for (const auto& n : joints) data << "J" << identifier(n, "P") << "=(" << jointText(robot, p, n, ",") << ",0,0)\n";
+    for (const auto& n : poses) data << "P" << identifier(n, "P") << "=(" << rpyText(toolPose(robot, p, n), ",") << ",0,0)(7,0)\n";
+    out.files.push_back({upper(name) + ".prg", s.str() + data.str()});
+    out.notes.push_back("MELFA BASIC: joints J..., poses P... (X, Y, Z, A, B, C about X, Y, Z) after the program; the flag (7,0) is a right, above, non-flip arm: "
+                        "check it against the taught poses.");
+    return out;
+}
+
+ControllerFiles doosanProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::ostringstream s;
+    s << "# Written by ctrl3D for " << robot.name << ". Check it in manual mode at low speed first.\n";
+    for (const ProgramStep& st : p.steps) {
+        if (!st.comment.empty()) s << "# " << st.comment << "\n";
+        const std::string r = st.blend > 0 ? ", radius=" + fixed(st.blend, 1) : std::string();
+        const auto posx = [&](const std::string& n) {
+            const Transform t = toolPose(robot, p, n);
+            return "posx(" + zyzText(t) + ")";
+        };
+        if (st.type == StepType::LIN || st.type == StepType::CIRC) s << "set_tcp(\"" << (st.tool.empty() ? std::string("ctrl3d") : plainText(st.tool, 30)) << "\")\n";
+        switch (st.type) {
+            case StepType::PTP:
+                s << "movej([" << jointText(robot, p, st.point) << "], vel=" << fixed(st.speed, 0) << ", acc=" << fixed(st.speed, 0) << r << ")\n";
+                break;
+            case StepType::LIN: s << "movel(" << posx(st.point) << ", vel=" << fixed(st.speed, 0) << ", acc=" << fixed(st.speed * 2, 0) << r << ")\n"; break;
+            case StepType::CIRC:
+                s << "movec(" << posx(st.via) << ", " << posx(st.point) << ", vel=" << fixed(st.speed, 0) << ", acc=" << fixed(st.speed * 2, 0) << r << ")\n";
+                break;
+            case StepType::Wait: s << "wait(" << fixed(st.seconds, 2) << ")\n"; break;
+            case StepType::Grip: s << "# grip " << st.part << "\nset_digital_output(" << st.output << ", ON)\nwait(" << fixed(gripSeconds(st), 2) << ")\n"; break;
+            case StepType::Release: s << "set_digital_output(" << st.output << ", OFF)\nwait(" << fixed(gripSeconds(st), 2) << ")\n"; break;
+            case StepType::Output: s << "set_digital_output(" << st.output << ", " << (st.value ? "ON" : "OFF") << ")\n"; break;
+            case StepType::Message: s << "tp_log(\"" << plainText(st.text, 80) << "\")\n"; break;
+            case StepType::Pause: s << "tp_popup(\"" << plainText(st.text.empty() ? std::string("Paused") : st.text, 80) << "\", DR_PM_MESSAGE)\n"; break;
+            case StepType::WaitInput: s << "wait_digital_input(" << st.output << ", " << (st.value ? "ON" : "OFF") << ")\n"; break;
+            case StepType::Call: s << "sub_program_run(\"" << identifier(st.text, "P") << "\")\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "# simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+        }
+    }
+    out.files.push_back({name + ".py", s.str()});
+    out.notes.push_back("Doosan DRL: joints in degrees, posx(X, Y, Z, A, B, C) with Z-Y-Z angles in the robot's base; register the TCP \"ctrl3d\" (and the named "
+                        "tools) on the controller.");
+    return out;
+}
+
+ControllerFiles gcodeProgram(const RobotModel& robot, const Program& p) {
+    ControllerFiles out;
+    const std::string name = identifier(p.name, "P");
+    std::ostringstream s;
+    s << "; " << name << ": written by ctrl3D for " << robot.name << " - the tool's pose (X Y Z mm, A B C degrees about X Y Z) in the robot's base\n"
+      << "G21 G90 G94\n";
+    const auto line = [&](const char* g, const Transform& t, double feed) {
+        const auto r = toRpy(t);
+        s << g << " X" << fixed(t.m[3]) << " Y" << fixed(t.m[7]) << " Z" << fixed(t.m[11]) << " A" << fixed(r[0]) << " B" << fixed(r[1]) << " C" << fixed(r[2]);
+        if (feed > 0) s << " F" << fixed(feed * 60.0, 0);
+        s << "\n";
+    };
+    std::string at;
+    for (std::size_t i = 0; i < p.steps.size(); ++i) {
+        const ProgramStep& st = p.steps[i];
+        if (!st.comment.empty()) s << "(" << plainText(st.comment, 60) << ")\n";
+        switch (st.type) {
+            case StepType::PTP: line("G0", toolPose(robot, p, st.point), 0); at = st.point; break;
+            case StepType::LIN: line("G1", toolPose(robot, p, st.point), st.speed); at = st.point; break;
+            case StepType::CIRC: {
+                // An arc in space: straight pieces along the circle through the start, the via and the end.
+                const Transform a = toolPose(robot, p, at.empty() ? st.via : at), b = toolPose(robot, p, st.via), c = toolPose(robot, p, st.point);
+                const std::array<double, 3> pa{a.m[3], a.m[7], a.m[11]}, pb{b.m[3], b.m[7], b.m[11]}, pc{c.m[3], c.m[7], c.m[11]};
+                const auto sub = [](const std::array<double, 3>& x, const std::array<double, 3>& y) { return std::array<double, 3>{x[0] - y[0], x[1] - y[1], x[2] - y[2]}; };
+                const auto dot = [](const std::array<double, 3>& x, const std::array<double, 3>& y) { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+                const auto cross = [](const std::array<double, 3>& x, const std::array<double, 3>& y) {
+                    return std::array<double, 3>{x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]};
+                };
+                const auto u = sub(pb, pa), v = sub(pc, pa), w = cross(u, v);
+                const double ww = dot(w, w);
+                if (ww < 1e-9) {
+                    line("G1", b, st.speed);
+                    line("G1", c, st.speed);
+                } else {
+                    // The centre: pa + (|u|^2 (v x w) + |v|^2 (w x u)) / (2 |w|^2).
+                    const auto vw = cross(v, w), wu = cross(w, u);
+                    const double uu = dot(u, u), vv = dot(v, v);
+                    const std::array<double, 3> centre{pa[0] + (uu * vw[0] + vv * wu[0]) / (2 * ww), pa[1] + (uu * vw[1] + vv * wu[1]) / (2 * ww),
+                                                       pa[2] + (uu * vw[2] + vv * wu[2]) / (2 * ww)};
+                    const auto ra = sub(pa, centre), rb = sub(pb, centre), rc = sub(pc, centre);
+                    const double radius = std::sqrt(dot(ra, ra));
+                    const double wl = std::sqrt(ww);
+                    const std::array<double, 3> n{w[0] / wl, w[1] / wl, w[2] / wl};
+                    const auto e1 = std::array<double, 3>{ra[0] / radius, ra[1] / radius, ra[2] / radius};
+                    const auto e2 = cross(n, e1);
+                    const auto angle = [&](const std::array<double, 3>& r) {
+                        double t = std::atan2(dot(r, e2), dot(r, e1));
+                        return t < 0 ? t + 2 * 3.14159265358979323846 : t;
+                    };
+                    const double end = angle(rc);
+                    const int pieces = std::max(4, static_cast<int>(std::ceil(end * radius / 5.0)));  // about 5 mm each
+                    (void)rb;
+                    for (int k = 1; k <= pieces; ++k) {
+                        const double t = end * k / pieces;
+                        Transform q = k == pieces ? c : a;
+                        if (k < pieces) {
+                            for (int j = 0; j < 3; ++j) q.m[j * 4 + 3] = centre[static_cast<std::size_t>(j)] + radius * (std::cos(t) * e1[static_cast<std::size_t>(j)] + std::sin(t) * e2[static_cast<std::size_t>(j)]);
+                            const Transform& turn = t < angle(rb) ? a : (t < end ? b : c);
+                            for (int j = 0; j < 3; ++j) {
+                                for (int i2 = 0; i2 < 3; ++i2) q.m[j * 4 + i2] = turn.m[j * 4 + i2];
+                            }
+                        }
+                        line("G1", q, st.speed);
+                    }
+                }
+                at = st.point;
+                break;
+            }
+            case StepType::Wait: s << "G4 P" << fixed(st.seconds, 2) << "\n"; break;
+            case StepType::Grip: s << "(grip " << plainText(st.part, 40) << ")\nM62 P" << st.output << "\nG4 P" << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Release: s << "M63 P" << st.output << "\nG4 P" << fixed(gripSeconds(st), 2) << "\n"; break;
+            case StepType::Output: s << (st.value ? "M62 P" : "M63 P") << st.output << "\n"; break;
+            case StepType::Message: s << "(MSG, " << plainText(st.text, 60) << ")\n"; break;
+            case StepType::Pause: s << "(MSG, " << plainText(st.text, 60) << ")\nM0\n"; break;
+            case StepType::WaitInput: s << "M66 P" << st.output << " L" << (st.value ? 3 : 4) << " Q600\n"; break;
+            case StepType::Call: s << "O<" << identifier(st.text, "P") << "> call\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "(simulation: " << (st.type == StepType::Show ? "show " : "hide ") << plainText(st.part, 40) << ")\n"; break;
+        }
+    }
+    s << "M2\n";
+    out.files.push_back({name + ".ngc", s.str()});
+    out.notes.push_back("G-code for a robot controller that takes the tool's pose: G0 for PTP (the pose, not the axes), G1 at F mm/min, arcs as 5 mm pieces; "
+                        "outputs M62/M63, inputs M66 (LinuxCNC style).");
+    return out;
+}
+
 std::string controllerFormat(const std::string& maker) {
     if (maker == "ABB") return "rapid";
     if (maker == "FANUC") return "tp";
@@ -2131,6 +2503,12 @@ std::string controllerFormat(const std::string& maker) {
     if (maker == "Yaskawa") return "inform";
     if (maker == "Staubli") return "val3";
     if (maker == "Kawasaki") return "as";
+    if (maker == "Denso") return "pacscript";
+    if (maker == "Epson") return "spel";
+    if (maker == "Comau") return "pdl2";
+    if (maker == "Nachi") return "nachi";
+    if (maker == "Mitsubishi") return "melfa";
+    if (maker == "Doosan") return "drl";
     return "krl";
 }
 
@@ -2141,6 +2519,13 @@ ControllerFiles controllerProgram(const std::string& format, const RobotModel& r
     if (format == "inform") return informProgram(robot, program);
     if (format == "val3") return val3Program(robot, program);
     if (format == "as") return asProgram(robot, program);
+    if (format == "pacscript") return densoProgram(robot, program);
+    if (format == "spel") return epsonProgram(robot, program);
+    if (format == "pdl2") return comauProgram(robot, program);
+    if (format == "nachi") return nachiProgram(robot, program);
+    if (format == "melfa") return melfaProgram(robot, program);
+    if (format == "drl") return doosanProgram(robot, program);
+    if (format == "gcode") return gcodeProgram(robot, program);
     return krlProgram(robot, program);
 }
 
@@ -2163,7 +2548,9 @@ ControllerFiles controllerProgram(const std::string& format, const RobotModel& r
                 continue;
             }
             // RAPID: a called program is a procedure by its name, not another main.
-            const ControllerFiles more = format == "rapid" ? rapidProgram(robot, *called, false) : controllerProgram(format, robot, *called, j23);
+            const ControllerFiles more = format == "rapid"  ? rapidProgram(robot, *called, false)
+                                         : format == "pdl2" ? comauProgram(robot, *called, false)
+                                                            : controllerProgram(format, robot, *called, j23);
             out.files.insert(out.files.end(), more.files.begin(), more.files.end());
             todo.push_back(called);
         }
