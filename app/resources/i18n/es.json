@@ -3018,5 +3018,18 @@
  "One program": "Un programa",
  "Parts of ": "Partes de ",
  " steps": " pasos",
- "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Un programa largo dividido en partes de como mucho tantos pasos, que el programa llama por turno - para el límite de líneas de un controlador o una carga lenta"
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Un programa largo dividido en partes de como mucho tantos pasos, que el programa llama por turno - para el límite de líneas de un controlador o una carga lenta",
+ "<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).": "<b>%1 s</b> por ciclo: movimiento %2 s (%3 %), espera %4 s (%5 %), conmutación %6 s (%7 %), programas llamados %8 s (%9 %).",
+ "Collision Map": "Mapa de colisiones",
+ "Collision Map...": "Mapa de colisiones...",
+ "Collision map: %1 pairs left out.": "Mapa de colisiones: %1 pares omitidos.",
+ "Cycle Time of %1": "Tiempo de ciclo de %1",
+ "Cycle Time...": "Tiempo de ciclo...",
+ "Save CSV": "Guardar CSV",
+ "Save CSV...": "Guardar CSV...",
+ "Share": "Parte",
+ "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Marcado: el par se comprueba por colisiones. Desmarque los dedos de una pinza y la pieza que sujetan, un paquete de cables y su robot. Un robot consigo mismo: sus eslabones entre sí.",
+ "Time": "Tiempo",
+ "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Adónde va el tiempo del ciclo, paso a paso: movimiento, espera, conmutación; los pasos más lentos",
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Qué pares de la célula se comprueban por colisiones: omita los dedos de una pinza en su pieza, un paquete de cables en su robot"
 }

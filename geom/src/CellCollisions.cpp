@@ -6,7 +6,7 @@
 namespace ctrl3d::geom {
 
 CellCollisions::CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven, double clearance,
-                               FreeLinks freeLinks)
+                               FreeLinks freeLinks, std::vector<CollisionPair> skip)
     : m_built(built),
       m_components(assembly.components()),
       m_joints(assembly.joints()),
@@ -54,6 +54,7 @@ CellCollisions::CellCollisions(const core::Document& assembly, const AssemblyRes
         else m_restHits.push_back(pair);
     }
     for (const auto& j : m_joints) m_ignored.push_back({std::min(j.base, j.moving), std::max(j.base, j.moving)});
+    m_ignored.insert(m_ignored.end(), skip.begin(), skip.end());
     if (clearance > 0.0) {
         m_gapChecker = std::make_unique<CollisionChecker>();
         m_gapChecker->setClearance(clearance);

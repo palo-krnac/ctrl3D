@@ -5328,3 +5328,59 @@ TEST_CASE("robot_program_export: arcs as lines and a long program in parts") {
     CHECK(out["notes"].dump().find("cut into") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("robot_cycle reports each step's time and share; collision_map leaves pairs out of the checks") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_cycle";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    {
+        std::ofstream stl(folder / "post.stl");
+        stl << "solid b\n";
+        const double lo[3] = {380, 0, -40}, hi[3] = {460, 700, 40};
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? hi[0] : lo[0]) << " " << (k & 2 ? hi[1] : lo[1]) << " " << (k & 4 ? hi[2] : lo[2]) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    }
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}});
+    call(server, "robot_target", {{"point", "A"}, {"pose", {500, -300, 400, 0, 180, 0}}});
+    call(server, "robot_target", {{"point", "B"}, {"pose", {500, 300, 400, 0, 180, 0}}});
+    const json run = call(server, "robot_program", {{"name", "Main"}, {"steps", {{{"type", "PTP"}, {"point", "A"}}, {{"type", "LIN"}, {"point", "B"}, {"speed", 200}},
+                                                                                   {{"type", "WAIT"}, {"seconds", 1.5}}, {{"type", "OUT"}, {"output", 2}}}}});
+    REQUIRE(run["ok"].get<bool>());
+    const json cycle = call(server, "robot_cycle", {{"name", "Main"}, {"csv", (folder / "cycle.csv").string()}});
+    INFO(cycle.dump());
+    REQUIRE(cycle["steps"].size() == 4);
+    CHECK(cycle["steps"][1]["distance"].get<double>() == Catch::Approx(600).margin(2));
+    CHECK(cycle["steps"][1]["seconds"].get<double>() > 3.0);   // 600 mm at 200 mm/s
+    CHECK(cycle["steps"][2]["kind"] == "wait");
+    CHECK(cycle["waiting"].get<double>() == Catch::Approx(1.5).margin(0.02));
+    CHECK(cycle["slowest"][0].get<int>() == 2);
+    double shares = 0;
+    for (const auto& s : cycle["steps"]) shares += s["share"].get<double>();
+    CHECK(shares == Catch::Approx(1.0).margin(0.02));
+    CHECK(std::filesystem::exists(folder / "cycle.csv"));
+    // A post in the way of the LIN: a collision - until the map leaves it out.
+    const json post = call(server, "add_component", {{"path", (folder / "post.stl").string()}});
+    call(server, "set_component", {{"id", post.contains("id") ? post["id"] : post["components"].back()["id"]}, {"name", "Post"}});
+    const auto hits = [&] {
+        const json res = call(server, "motion_study", {{"name", "S"}, {"program", "Main"}, {"collisions", true}});
+        return res.value("collisions", json::array()).size();
+    };
+    CHECK(hits() > 0);
+    const json map = call(server, "collision_map", {{"add", json::array({json::array({"R1", "Post"})})}});
+    CHECK(map["off"].size() == 1);
+    CHECK(map["pairs"].get<int>() == 7);
+    CHECK(hits() == 0);
+    call(server, "collision_map", {{"remove", json::array({json::array({"Post", "R1"})})}});
+    CHECK(hits() > 0);
+    const json bad = rpc(server, "tools/call", {{"name", "collision_map"}, {"arguments", {{"add", json::array({json::array({"R1", "Nothing"})})}}}});
+    CHECK(bad["result"]["isError"].get<bool>());
+    std::filesystem::remove_all(folder);
+}

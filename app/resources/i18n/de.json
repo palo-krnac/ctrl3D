@@ -3018,5 +3018,18 @@
  "One program": "Ein Programm",
  "Parts of ": "Teile zu ",
  " steps": " Schritten",
- "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Ein langes Programm in Teile von höchstens so vielen Schritten geteilt, die das Programm nacheinander aufruft - für die Zeilengrenze einer Steuerung oder ein langsames Hochladen"
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Ein langes Programm in Teile von höchstens so vielen Schritten geteilt, die das Programm nacheinander aufruft - für die Zeilengrenze einer Steuerung oder ein langsames Hochladen",
+ "<b>%1 s</b> a cycle: moving %2 s (%3 %), waiting %4 s (%5 %), switching %6 s (%7 %), called programs %8 s (%9 %).": "<b>%1 s</b> je Zyklus: Bewegen %2 s (%3 %), Warten %4 s (%5 %), Schalten %6 s (%7 %), aufgerufene Programme %8 s (%9 %).",
+ "Collision Map": "Kollisionskarte",
+ "Collision Map...": "Kollisionskarte...",
+ "Collision map: %1 pairs left out.": "Kollisionskarte: %1 Paare ausgelassen.",
+ "Cycle Time of %1": "Zykluszeit von %1",
+ "Cycle Time...": "Zykluszeit...",
+ "Save CSV": "CSV speichern",
+ "Save CSV...": "CSV speichern...",
+ "Share": "Anteil",
+ "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Angehakt: das Paar wird auf Kollisionen geprüft. Greiferfinger und das gehaltene Teil, ein Schlauchpaket und seinen Roboter abhaken. Ein Roboter mit sich selbst: seine Glieder untereinander.",
+ "Time": "Zeit",
+ "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Wohin die Zykluszeit geht, Schritt für Schritt: Bewegen, Warten, Schalten; die langsamsten Schritte",
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Welche Paare der Zelle auf Kollisionen geprüft werden: Greiferfinger in ihrem Teil, ein Schlauchpaket am Roboter auslassen"
 }
