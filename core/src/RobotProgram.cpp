@@ -225,6 +225,42 @@ std::string conveyorText(const Conveyor& c) {
     return out.str();
 }
 
+std::string cameraText(const CellCamera& c) {
+    std::ostringstream out;
+    out.precision(10);
+    out << "camera|" << c.name << "\nposition|" << c.position[0] << " " << c.position[1] << " " << c.position[2] << "\ntarget|" << c.target[0] << " "
+        << c.target[1] << " " << c.target[2] << "\nup|" << c.up[0] << " " << c.up[1] << " " << c.up[2] << "\nfov|" << c.fieldOfView << "\nsize|" << c.width << " "
+        << c.height << "\nrange|" << c.nearest << " " << c.farthest << "\nmount|" << c.mount << "\ndepth|" << (c.depth ? 1 : 0) << "\n";
+    return out.str();
+}
+
+std::optional<CellCamera> cameraFromText(const std::string& text) {
+    CellCamera c;
+    std::istringstream in(text);
+    std::string line;
+    bool any = false;
+    while (std::getline(in, line)) {
+        const auto bar = line.find('|');
+        if (bar == std::string::npos) continue;
+        const std::string key = line.substr(0, bar), value = line.substr(bar + 1);
+        std::istringstream v(value);
+        if (key == "camera") c.name = value, any = true;
+        else if (key == "position") v >> c.position[0] >> c.position[1] >> c.position[2];
+        else if (key == "target") v >> c.target[0] >> c.target[1] >> c.target[2];
+        else if (key == "up") v >> c.up[0] >> c.up[1] >> c.up[2];
+        else if (key == "fov") v >> c.fieldOfView;
+        else if (key == "size") v >> c.width >> c.height;
+        else if (key == "range") v >> c.nearest >> c.farthest;
+        else if (key == "mount") c.mount = value;
+        else if (key == "depth") c.depth = value == "1";
+    }
+    if (!any) return std::nullopt;
+    c.fieldOfView = std::clamp(c.fieldOfView, 1.0, 170.0);
+    c.width = std::clamp(c.width, 8, 8192);
+    c.height = std::clamp(c.height, 8, 8192);
+    return c;
+}
+
 std::optional<Conveyor> conveyorFromText(const std::string& text) {
     Conveyor c;
     std::istringstream in(text);

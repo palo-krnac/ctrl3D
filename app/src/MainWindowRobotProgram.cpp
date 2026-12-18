@@ -44,6 +44,10 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/RobotProgram.h"
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/core/MotionStudy.h"
+#include "ctrl3d/view/PathTracer.h"
+#include "ctrl3d/view/SimCamera.h"
+#include "ctrl3d/view/Video.h"
 #include "ctrl3d/geom/CellCollisions.h"
 #include "ctrl3d/geom/CurveFollow.h"
 #include "Viewport.h"
@@ -162,11 +166,14 @@ void MainWindow::robotProgram() {
     auto* conveyorsButton = new QPushButton(tr("Conveyors..."), pointsBox);
     conveyorsButton->setToolTip(tr("Conveyors of the cell for the simulation: the parts they carry, which output runs them, which "
                                    "input their end sensor is"));
+    auto* camerasButton = new QPushButton(tr("Cameras..."), pointsBox);
+    camerasButton->setToolTip(tr("Cameras of the cell: what a vision system sees through them, its depth and where the parts it sees lie"));
     auto* externalsButton = new QPushButton(tr("External Axes..."), pointsBox);
     externalsButton->setToolTip(tr("Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work "
                                    "turns on. Their values go with each point; LIN and CIRC then go straight relative to the work"));
     for (auto* b : {teach, goTo, removePoint, onSurface, followPath}) pointButtons->addWidget(b);
     pointButtons->addStretch();
+    pointButtons->addWidget(camerasButton);
     pointButtons->addWidget(conveyorsButton);
     pointButtons->addWidget(externalsButton);
     pointButtons->addWidget(jog);
@@ -632,6 +639,180 @@ void MainWindow::robotProgram() {
         keep();
     });
     connect(jog, &QPushButton::clicked, dialog, [=, this] { robotJog(robot->currentText()); });
+    connect(camerasButton, &QPushButton::clicked, dialog, [=, this] {
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Cameras"));
+        auto* l = new QVBoxLayout(&d);
+        auto* note = new QLabel(tr("A camera stands at Position looking at Target (mm, Y up), its picture's top towards Up, its lens Field of view "
+                                   "degrees top to bottom. Mounted on a component (a robot's flange) it moves with it. A 3D camera also gives "
+                                   "depth and a point cloud."),
+                                &d);
+        note->setWordWrap(true);
+        l->addWidget(note);
+        auto* table = new QTableWidget(0, 8, &d);
+        table->setHorizontalHeaderLabels({tr("Name"), tr("Position X Y Z"), tr("Target X Y Z"), tr("Up X Y Z"), tr("Field of view"), tr("Picture W x H"),
+                                          tr("Mounted on"), tr("3D")});
+        table->verticalHeader()->hide();
+        table->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+        const auto xyz = [](const std::array<double, 3>& v) { return QStringLiteral("%1 %2 %3").arg(v[0]).arg(v[1]).arg(v[2]); };
+        const auto addRow = [=, this](const rb::CellCamera& c) {
+            const int r = table->rowCount();
+            table->insertRow(r);
+            table->setItem(r, 0, new QTableWidgetItem(QString::fromStdString(c.name)));
+            table->setItem(r, 1, new QTableWidgetItem(xyz(c.position)));
+            table->setItem(r, 2, new QTableWidgetItem(xyz(c.target)));
+            table->setItem(r, 3, new QTableWidgetItem(xyz(c.up)));
+            auto* fov = new QDoubleSpinBox(table);
+            fov->setRange(1, 170);
+            fov->setSuffix(QStringLiteral(" °"));
+            fov->setValue(c.fieldOfView);
+            table->setCellWidget(r, 4, fov);
+            table->setItem(r, 5, new QTableWidgetItem(QStringLiteral("%1 x %2").arg(c.width).arg(c.height)));
+            auto* mount = new QComboBox(table);
+            mount->addItem(tr("(stays)"), QString());
+            for (const auto& comp : m_document.components()) mount->addItem(QString::fromStdString(comp.name), QString::fromStdString(comp.name));
+            const int at = mount->findData(QString::fromStdString(c.mount));
+            mount->setCurrentIndex(at >= 0 ? at : 0);
+            table->setCellWidget(r, 6, mount);
+            auto* depth = new QCheckBox(table);
+            depth->setChecked(c.depth);
+            table->setCellWidget(r, 7, depth);
+        };
+        for (const auto& c : ctrl3d::io::camerasOf(m_document)) addRow(c);
+        table->resizeColumnsToContents();
+        l->addWidget(table, 1);
+        const auto cameraAt = [=](int r) {
+            rb::CellCamera c;
+            c.name = table->item(r, 0) ? table->item(r, 0)->text().trimmed().toStdString() : std::string();
+            const auto read = [&](int col, std::array<double, 3>& into) {
+                const QStringList v = (table->item(r, col) ? table->item(r, col)->text() : QString()).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                if (v.size() >= 3) into = {v[0].toDouble(), v[1].toDouble(), v[2].toDouble()};
+            };
+            read(1, c.position);
+            read(2, c.target);
+            read(3, c.up);
+            c.fieldOfView = static_cast<QDoubleSpinBox*>(table->cellWidget(r, 4))->value();
+            const QStringList size = (table->item(r, 5) ? table->item(r, 5)->text() : QString()).split(QLatin1Char('x'), Qt::SkipEmptyParts);
+            if (size.size() == 2) c.width = size[0].trimmed().toInt(), c.height = size[1].trimmed().toInt();
+            c.mount = static_cast<QComboBox*>(table->cellWidget(r, 6))->currentData().toString().toStdString();
+            c.depth = static_cast<QCheckBox*>(table->cellWidget(r, 7))->isChecked();
+            return *rb::cameraFromText(rb::cameraText(c));
+        };
+        auto* rowButtons = new QHBoxLayout;
+        auto* add = new QPushButton(tr("Add Camera"), &d);
+        auto* picture = new QPushButton(tr("Take Picture"), &d);
+        picture->setToolTip(tr("The chosen camera's picture as the cell stands now (or at the time the program's run shows)"));
+        auto* remove = new QPushButton(tr("Delete"), &d);
+        rowButtons->addWidget(add);
+        rowButtons->addWidget(picture);
+        rowButtons->addStretch();
+        rowButtons->addWidget(remove);
+        l->addLayout(rowButtons);
+        connect(add, &QPushButton::clicked, &d, [=] {
+            rb::CellCamera c;
+            c.name = "Camera" + std::to_string(table->rowCount() + 1);
+            addRow(c);
+        });
+        connect(remove, &QPushButton::clicked, &d, [=] {
+            if (table->currentRow() >= 0) table->removeRow(table->currentRow());
+        });
+        connect(picture, &QPushButton::clicked, &d, [=, this, &d] {
+            const int r = std::max(0, table->currentRow());
+            if (r >= table->rowCount()) return;
+            const rb::CellCamera camera = cameraAt(r);
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+            std::vector<ctrl3d::core::Component> now = m_document.components();
+            if (state->line && !state->line->frames.empty()) {
+                now = ctrl3d::core::study::componentsAt(m_document.components(), m_document.joints(),
+                                                        state->line->frames[ctrl3d::core::study::frameAt(*state->line, state->time)]);
+            }
+            ctrl3d::core::study::putAwayHidden(now, m_document.components());
+            const auto mesh = ctrl3d::view::posedMesh(built, m_document.components(), now);
+            const auto c = ctrl3d::io::cameraNow(camera, m_document.components(), now);
+            std::vector<std::uint32_t> colors;
+            for (const auto& part : built.parts) {
+                const auto* comp = m_document.findComponent(part.component);
+                colors.push_back(comp && comp->color != 0 ? (0xFF000000u | (comp->color & 0xFFFFFFu)) : 0u);
+            }
+            const auto image = ctrl3d::view::renderCamera(mesh, built.parts, {c.position, c.target, c.up, c.fieldOfView, c.width, c.height, c.nearest, c.farthest}, colors);
+            const auto seen = ctrl3d::view::seenParts(image, built.parts.size());
+            QApplication::restoreOverrideCursor();
+            QDialog shot(&d);
+            shot.setWindowTitle(tr("Camera %1").arg(QString::fromStdString(c.name)));
+            auto* sl = new QVBoxLayout(&shot);
+            auto* row = new QHBoxLayout;
+            QImage img(reinterpret_cast<const uchar*>(image.color.data()), image.width, image.height, image.width * 4, QImage::Format_RGB32);
+            auto* label = new QLabel(&shot);
+            label->setPixmap(QPixmap::fromImage(img.copy()).scaled(640, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            row->addWidget(label);
+            if (camera.depth) {
+                // Depth as grey: near light, far dark.
+                float lo = 1e30f, hi = 0.0f;
+                for (float v : image.depth) {
+                    if (v > 0) lo = std::min(lo, v), hi = std::max(hi, v);
+                }
+                QImage grey(image.width, image.height, QImage::Format_Grayscale8);
+                for (int y = 0; y < image.height; ++y) {
+                    auto* line = grey.scanLine(y);
+                    for (int x = 0; x < image.width; ++x) {
+                        const float v = image.depth[static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width) + static_cast<std::size_t>(x)];
+                        line[x] = v <= 0 ? 0 : static_cast<uchar>(255.0 - 215.0 * (hi > lo ? (v - lo) / (hi - lo) : 0.0));
+                    }
+                }
+                auto* dl = new QLabel(&shot);
+                dl->setPixmap(QPixmap::fromImage(grey).scaled(640, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+                row->addWidget(dl);
+            }
+            sl->addLayout(row);
+            auto* list = new QTableWidget(0, 3, &shot);
+            list->setHorizontalHeaderLabels({tr("Seen"), tr("Pixels"), tr("Where (X Y Z mm)")});
+            list->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+            list->verticalHeader()->hide();
+            for (const auto& s : seen) {
+                const int rr = list->rowCount();
+                list->insertRow(rr);
+                const auto* comp = m_document.findComponent(built.parts[s.part].component);
+                list->setItem(rr, 0, new QTableWidgetItem(comp ? QString::fromStdString(comp->name) : QString()));
+                list->setItem(rr, 1, new QTableWidgetItem(QString::number(s.pixels)));
+                list->setItem(rr, 2, new QTableWidgetItem(QStringLiteral("%1  %2  %3").arg(s.centre[0], 0, 'f', 1).arg(s.centre[1], 0, 'f', 1).arg(s.centre[2], 0, 'f', 1)));
+            }
+            list->resizeColumnsToContents();
+            sl->addWidget(list);
+            auto* bb = new QDialogButtonBox(QDialogButtonBox::Close, &shot);
+            auto* save = bb->addButton(tr("Save Picture..."), QDialogButtonBox::ActionRole);
+            connect(bb, &QDialogButtonBox::rejected, &shot, &QDialog::reject);
+            connect(save, &QPushButton::clicked, &shot, [&] {
+                const QString path = QFileDialog::getSaveFileName(&shot, tr("Save Picture"), QString::fromStdString(c.name) + QStringLiteral(".png"), tr("PNG (*.png)"));
+                if (path.isEmpty()) return;
+                ctrl3d::view::writePng(image.color, image.width, image.height, path.toStdString());
+                if (camera.depth) {
+                    ctrl3d::view::writePng16(ctrl3d::view::depthImage16(image), image.width, image.height, (QFileInfo(path).path() + QStringLiteral("/") + QFileInfo(path).completeBaseName() + QStringLiteral("_depth.png")).toStdString());
+                    std::ofstream ply((QFileInfo(path).path() + QStringLiteral("/") + QFileInfo(path).completeBaseName() + QStringLiteral(".ply")).toStdString());
+                    ply << ctrl3d::view::pointCloudPly(image, 2);
+                }
+            });
+            sl->addWidget(bb);
+            shot.resize(camera.depth ? 1320 : 680, 760);
+            shot.exec();
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        l->addWidget(buttons);
+        d.resize(1100, 380);
+        if (d.exec() != QDialog::Accepted) return;
+        auto properties = m_document.properties();
+        for (auto it = properties.begin(); it != properties.end();) {
+            if (it->first.rfind(rb::kCameraProperty, 0) == 0) it = properties.erase(it);
+            else ++it;
+        }
+        for (int r = 0; r < table->rowCount(); ++r) {
+            const auto c = cameraAt(r);
+            if (!c.name.empty()) properties[std::string(rb::kCameraProperty) + c.name] = rb::cameraText(c);
+        }
+        execute(std::make_unique<ctrl3d::core::SetRouteCommand>(m_document.components(), m_document.mates(), properties, "Cameras"));
+    });
     connect(conveyorsButton, &QPushButton::clicked, dialog, [=, this] {
         QDialog d(dialog);
         d.setWindowTitle(tr("Conveyors"));

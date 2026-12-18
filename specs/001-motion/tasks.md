@@ -82,7 +82,8 @@ Simulácia a kontrola:
 - [x] Plánovač dráhy bez kolízií (RRT-Connect + skracovanie) medzi dvoma bodmi; s externými osami
 - [ ] Mapa kolízií (ktoré dvojice kontrolovať), správa o čase cyklu po krokoch
 - [x] Dopravníky (smer, rýchlosť, doraz, rad dielov s rozostupom, výstup spúšťa, koncový snímač)
-- [ ] Simulované kamery (2D / 3D), jednoduchá gravitácia, diel položený na dopravník ide ďalej
+- [x] Simulované kamery (2D / 3D): obraz cez objektív, hĺbka (16-bit PNG), mračno bodov (PLY), nájdené diely a ich poloha, kamera na prírube, video cez kameru
+- [ ] Jednoduchá gravitácia, diel položený na dopravník ide ďalej
 - [x] Export videa; [ ] 3D HTML simulácia na zdieľanie
 
 Externé osi a mechanizmy:
