@@ -278,6 +278,13 @@ void MainWindow::robotProgram() {
     format->addItem(tr("Yaskawa INFORM (.JBI)"), QStringLiteral("inform"));
     format->addItem(tr("Staubli VAL3 (application)"), QStringLiteral("val3"));
     format->addItem(tr("Kawasaki AS (.as)"), QStringLiteral("as"));
+    format->addItem(tr("Denso PacScript (.pcs)"), QStringLiteral("pacscript"));
+    format->addItem(tr("Epson SPEL+ (.prg)"), QStringLiteral("spel"));
+    format->addItem(tr("Comau PDL2 (.pdl)"), QStringLiteral("pdl2"));
+    format->addItem(tr("Nachi FD"), QStringLiteral("nachi"));
+    format->addItem(tr("Mitsubishi MELFA BASIC (.prg)"), QStringLiteral("melfa"));
+    format->addItem(tr("Doosan DRL (.py)"), QStringLiteral("drl"));
+    format->addItem(tr("G-code of the tool's pose (.ngc)"), QStringLiteral("gcode"));
     auto* exportButton = new QPushButton(tr("Write Program..."), dialog);
     auto* close = new QPushButton(tr("Close"), dialog);
     bottom->addWidget(new QLabel(tr("For the controller:"), dialog));
