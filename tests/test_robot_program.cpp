@@ -1156,3 +1156,34 @@ TEST_CASE("weavePath swings a straight seam across itself, the tool's X kept alo
     for (std::size_t i = 1; i < c.size(); ++i) back = back || c[i][0] < c[i - 1][0] - 1e-9;
     CHECK(back);
 }
+
+TEST_CASE("tool mechanisms: kept as text, closing and opening over their time on GRIP, RELEASE and OUT") {
+    ToolMechanism m;
+    m.name = "Gripper";
+    m.output = 2;
+    m.seconds = 0.5;
+    m.joints = {{"Finger L", 0, 20}, {"Finger R", 0, -20}};
+    const auto back = mechanismFromText(mechanismText(m));
+    REQUIRE(back);
+    CHECK(back->name == "Gripper");
+    CHECK(back->output == 2);
+    REQUIRE(back->joints.size() == 2);
+    CHECK(back->joints[1].closed == -20);
+    std::vector<ProgramEvent> events;
+    ProgramEvent grip;
+    grip.t = 1.0, grip.type = StepType::Grip, grip.output = 2, grip.value = true;
+    ProgramEvent other;
+    other.t = 1.1, other.type = StepType::Output, other.output = 3, other.value = true;
+    ProgramEvent release;
+    release.t = 2.0, release.type = StepType::Release, release.output = 2, release.value = false;
+    events = {grip, other, release};
+    CHECK(mechanismClosed(m, events, 0.5) == 0.0);
+    CHECK(mechanismClosed(m, events, 1.25) == Approx(0.5));
+    CHECK(mechanismClosed(m, events, 1.8) == Approx(1.0));
+    CHECK(mechanismClosed(m, events, 2.25) == Approx(0.5));
+    CHECK(mechanismClosed(m, events, 3.0) == Approx(0.0));
+    // Opened again before it closed: from where it got to.
+    events[2].t = 1.2;
+    CHECK(mechanismClosed(m, events, 1.2) == Approx(0.4));
+    CHECK(mechanismClosed(m, events, 1.3) == Approx(0.2));
+}

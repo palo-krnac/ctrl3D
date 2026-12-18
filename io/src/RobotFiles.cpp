@@ -510,9 +510,24 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
         }
         it->second.push_back({e.t, e.type == core::robot::StepType::Show});
     }
+    // The tool's mechanisms: their joints and the values between open and closed.
+    std::vector<std::pair<core::robot::ToolMechanism, std::vector<std::pair<core::JointId, std::pair<double, double>>>>> mechanisms;
+    for (const auto& m : toolMechanismsOf(assembly)) {
+        std::vector<std::pair<core::JointId, std::pair<double, double>>> js;
+        for (const auto& mj : m.joints) {
+            if (const core::Joint* j = jointNamed(assembly, mj.joint)) js.push_back({j->id, {mj.open, mj.closed}});
+            else run.warnings.push_back("tool mechanism " + m.name + ": no joint " + mj.joint);
+        }
+        mechanisms.push_back({m, js});
+    }
+    line.warnings = run.warnings;
     const auto frameValues = [&](double t) {
         core::study::Frame f;
         f.t = t;
+        for (const auto& [m, js] : mechanisms) {
+            const double c = core::robot::mechanismClosed(m, run.events, t);
+            for (const auto& [id, range] : js) f.values.push_back({id, range.first + (range.second - range.first) * c});
+        }
         for (const auto& track : run.conveyed) {
             const core::Component* c = componentNamed(track.part);
             if (!c) continue;
@@ -826,8 +841,30 @@ std::vector<CollisionGroup> collisionGroups(const core::Document& assembly) {
 
 std::vector<std::pair<core::ComponentId, core::ComponentId>> skippedPairs(const core::Document& assembly) {
     std::set<std::pair<core::ComponentId, core::ComponentId>> out;
+    // A gripper's fingers hold the parts the programs grip: touching them is how it works.
+    std::vector<core::ComponentId> fingers, gripped;
+    for (const auto& m : toolMechanismsOf(assembly)) {
+        for (const auto& mj : m.joints) {
+            if (const core::Joint* j = jointNamed(assembly, mj.joint)) fingers.push_back(j->moving);
+        }
+    }
+    if (!fingers.empty()) {
+        for (const auto& p : programsOf(assembly)) {
+            for (const auto& st : p.steps) {
+                if (st.type != core::robot::StepType::Grip) continue;
+                for (const auto& c : assembly.components()) {
+                    if (c.name == st.part) gripped.push_back(c.id);
+                }
+            }
+        }
+        for (const auto f : fingers) {
+            for (const auto g : gripped) {
+                if (f != g) out.insert(std::minmax(f, g));
+            }
+        }
+    }
     const auto map = collisionMapOf(assembly);
-    if (map.empty()) return {};
+    if (map.empty()) return {out.begin(), out.end()};
     const auto groups = collisionGroups(assembly);
     std::vector<core::ComponentId> all;
     for (const auto& c : assembly.components()) all.push_back(c.id);
@@ -850,6 +887,15 @@ std::vector<std::pair<core::ComponentId, core::ComponentId>> skippedPairs(const 
         }
     }
     return {out.begin(), out.end()};
+}
+
+std::vector<core::robot::ToolMechanism> toolMechanismsOf(const core::Document& assembly) {
+    std::vector<core::robot::ToolMechanism> out;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(core::robot::kToolMechanismProperty, 0) != 0) continue;
+        if (auto m = core::robot::mechanismFromText(value)) out.push_back(*m);
+    }
+    return out;
 }
 
 }  // namespace ctrl3d::io

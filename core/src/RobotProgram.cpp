@@ -3444,4 +3444,49 @@ void weavePath(std::vector<std::array<double, 3>>& positions, std::vector<std::a
     if (tangents) *tangents = std::move(outT);
 }
 
+std::string mechanismText(const ToolMechanism& m) {
+    std::ostringstream out;
+    out << "mechanism|" << m.name << "\noutput|" << m.output << "\nseconds|" << num(m.seconds) << "\n";
+    for (const auto& j : m.joints) out << "joint|" << j.joint << "|" << num(j.open) << "|" << num(j.closed) << "\n";
+    return out.str();
+}
+
+std::optional<ToolMechanism> mechanismFromText(const std::string& text) {
+    ToolMechanism m;
+    bool named = false;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        const auto f = split(line, '|');
+        if (f.empty()) continue;
+        if (f[0] == "mechanism" && f.size() >= 2) m.name = f[1], named = true;
+        else if (f[0] == "output" && f.size() >= 2) m.output = std::atoi(f[1].c_str());
+        else if (f[0] == "seconds" && f.size() >= 2) m.seconds = std::max(0.0, std::atof(f[1].c_str()));
+        else if (f[0] == "joint" && f.size() >= 4) m.joints.push_back({f[1], std::atof(f[2].c_str()), std::atof(f[3].c_str())});
+    }
+    if (!named) return std::nullopt;
+    return m;
+}
+
+double mechanismClosed(const ToolMechanism& m, const std::vector<ProgramEvent>& events, double t) {
+    // It moves at a steady speed (all the way in 'seconds') towards the state its output asks for.
+    const auto toward = [&](double from, double to, double dt) {
+        if (m.seconds <= 0) return to;
+        const double step = dt / m.seconds;
+        return to > from ? std::min(to, from + step) : std::max(to, from - step);
+    };
+    double state = 0.0, target = 0.0, since = 0.0;
+    bool started = false;
+    for (const auto& e : events) {
+        if (e.t > t + 1e-12) break;
+        const bool ours = e.output == m.output && (e.type == StepType::Grip || e.type == StepType::Release || e.type == StepType::Output);
+        if (!ours) continue;
+        if (started) state = toward(state, target, e.t - since);
+        target = e.value ? 1.0 : 0.0;
+        since = e.t;
+        started = true;
+    }
+    if (!started) return 0.0;
+    return toward(state, target, t - since);
+}
+
 }  // namespace ctrl3d::core::robot

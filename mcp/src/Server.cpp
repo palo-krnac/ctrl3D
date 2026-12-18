@@ -6274,6 +6274,53 @@ struct Server::Impl {
                 return json{{"total", report.total}, {"moving", report.moving}, {"waiting", report.waiting}, {"switching", report.switching},
                             {"calling", report.calling}, {"slowest", report.slowest}, {"steps", rows}, {"ok", run.ok}};
             });
+        add("tool_mechanism",
+            "Sets, lists or removes a tool's mechanism - a gripper's fingers, a slide or a cylinder on the tool: 'name'; "
+            "'joints' [{joint (its name in the assembly), open, closed (mm or degrees)}] go from open to closed when the "
+            "robot's 'output' (1) comes on - GRIP, or OUT - and back when it goes off (RELEASE), in 'seconds' (0.3). "
+            "'remove' true removes it; no 'name' lists them. Robot programs' timelines, videos and collision checks move them.",
+            objectSchema({{"name", {{"type", "string"}}}, {"output", {{"type", "integer"}}}, {"seconds", {{"type", "number"}}}, {"joints", {{"type", "array"}}},
+                          {"remove", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                const auto list = [&] {
+                    json out = json::array();
+                    for (const auto& m : io::toolMechanismsOf(document)) {
+                        json js = json::array();
+                        for (const auto& j : m.joints) js.push_back({{"joint", j.joint}, {"open", j.open}, {"closed", j.closed}});
+                        out.push_back({{"name", m.name}, {"output", m.output}, {"seconds", m.seconds}, {"joints", js}});
+                    }
+                    return out;
+                };
+                if (!args.contains("name")) return json{{"mechanisms", list()}};
+                const std::string name = args["name"].get<std::string>();
+                const std::string key = std::string(rb::kToolMechanismProperty) + name;
+                auto properties = document.properties();
+                if (args.value("remove", false)) {
+                    if (!properties.erase(key)) throw ToolError("No tool mechanism " + name);
+                } else {
+                    rb::ToolMechanism m;
+                    if (properties.count(key)) {
+                        if (auto old = rb::mechanismFromText(properties[key])) m = *old;
+                    }
+                    m.name = name;
+                    m.output = args.value("output", m.output);
+                    m.seconds = std::max(0.0, args.value("seconds", m.seconds));
+                    if (args.contains("joints")) {
+                        m.joints.clear();
+                        for (const json& j : args["joints"]) {
+                            const std::string joint = j.at("joint").get<std::string>();
+                            if (std::none_of(document.joints().begin(), document.joints().end(), [&](const core::Joint& x) { return x.name == joint; }))
+                                throw ToolError("No joint " + joint + " in the assembly");
+                            m.joints.push_back({joint, j.value("open", 0.0), j.value("closed", 0.0)});
+                        }
+                    }
+                    if (m.joints.empty()) throw ToolError("Give the mechanism's 'joints'");
+                    properties[key] = rb::mechanismText(m);
+                }
+                history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Tool mechanism"));
+                return json{{"mechanisms", list()}};
+            });
         add("collision_map",
             "The cell's collision map: pairs of components not checked for collisions (a gripper's fingers in the part they "
             "hold, a dress pack on its robot). Each side a component's name, a robot's name (all its links) or *. 'off' "
