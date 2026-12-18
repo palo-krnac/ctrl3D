@@ -5,6 +5,11 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Dopravníky v simulácii robota (tlačidlo Dopravníky... v okne Program robota; MCP `conveyor`):
+  - Dopravník vezie svoje diely v danom smere a rýchlosti, kým je zapnutý jeho výstup. Prvý diel ide k dorazu, ostatné sa radia za ním s rozostupom.
+  - Koncový snímač je vstup, ktorý je zapnutý, kým na konci stojí diel. Krok WAITIN naň čaká, kým diel príde.
+  - Diel, ktorý robot uchopí, zíde z pásu, keď ho robot odnesie.
+- Kroky SHOW a HIDE: diel sa v simulácii objaví alebo zmizne. Diel, ktorý sa najprv zobrazuje, začína skrytý; na dopravníku sa objaví na svojom začiatku (prísun dielov). Video aj kontrola kolízií skryté diely vynechajú.
 - Nové kroky programu robota (tlačidlo Ďalšie; MCP MESSAGE, PAUSE, WAITIN, CALL):
   - **Správa**: riadok pre obsluhu.
   - **Pauza**: robot stojí, kým obsluha nepokračuje.

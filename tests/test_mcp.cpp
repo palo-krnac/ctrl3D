@@ -4774,6 +4774,51 @@ TEST_CASE("robot_program calls another program, waits for inputs and pauses; the
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("conveyor carries parts to a sensor the robot waits for; SHOW feeds a part in; frames hide it until then") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_conveyor";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    {
+        std::ofstream stl(folder / "part.stl");
+        stl << "solid b\n";
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? 40 : -40) << " " << (k & 2 ? 80 : 0) << " " << (k & 4 ? 40 : -40) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    }
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    const json a = call(server, "add_component", {{"path", (folder / "part.stl").string()}, {"position", {550, 300, -500}}});
+    const json b = call(server, "add_component", {{"path", (folder / "part.stl").string()}, {"position", {550, 300, -900}}});
+    const auto idOf = [](const json& r) { return r.contains("id") ? r["id"].get<std::uint64_t>() : r["components"].back()["id"].get<std::uint64_t>(); };
+    call(server, "set_component", {{"id", idOf(a)}, {"name", "PartA"}});
+    call(server, "set_component", {{"id", idOf(b)}, {"name", "PartB"}});
+    callExpectingToolError(server, "conveyor", {{"name", "Belt"}, {"parts", {"Nothing"}}});
+    const json belts = call(server, "conveyor", {{"name", "Belt"}, {"parts", {"PartA", "PartB"}}, {"direction", {0, 0, 1}}, {"speed", 250},
+                                                  {"travel", 400}, {"output", 1}, {"sensor", 1}});
+    CHECK(belts["conveyors"].size() == 1);
+    const json program = call(server, "robot_program",
+                              {{"name", "Main"},
+                               {"points", {{{"name", "HOME"}, {"axes", {0, -90, 90, 0, 90, 0}}}}},
+                               {"steps", {{{"type", "PTP"}, {"point", "HOME"}},
+                                          {{"type", "OUT"}, {"output", 1}},
+                                          {{"type", "SHOW"}, {"part", "PartB"}},
+                                          {{"type", "WAITIN"}, {"input", 1}}}}});
+    INFO(program.dump().substr(0, 600));
+    CHECK(program["ok"].get<bool>());
+    const double waited = program["steps"][3]["end"].get<double>() - program["steps"][3]["start"].get<double>();
+    CHECK(waited == Catch::Approx(1.6).margin(0.03));  // 400 mm at 250 mm/s
+    const json study = call(server, "motion_study", {{"program", "Main"}, {"collisions", true}});
+    CHECK(study["collisions"].empty());
+    call(server, "conveyor", {{"name", "Belt"}, {"remove", true}});
+    CHECK(call(server, "conveyor", json::object())["conveyors"].empty());
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

@@ -2920,5 +2920,20 @@
  "Wait for Input": "Čakať na vstup",
  "Waiting for input %1 = %2": "Čaká na vstup %1 = %2",
  "Waits until an input is on (or off)": "Čaká, kým je vstup zapnutý (alebo vypnutý)",
- "input=value it waits for, e.g. 3=1": "vstup=hodnota, na ktorú čaká, napr. 3=1"
+ "input=value it waits for, e.g. 3=1": "vstup=hodnota, na ktorú čaká, napr. 3=1",
+ "%1: the direction is 0": "%1: smer je 0",
+ "A part appears in the simulation (fed in); one first shown starts hidden": "Diel sa objaví v simulácii (privezený); diel najprv zobrazený začína skrytý",
+ "A part goes from the simulation (taken away)": "Diel zmizne zo simulácie (odvezený)",
+ "Add Conveyor": "Pridať dopravník",
+ "Conveyors of the cell for the simulation: the parts they carry, which output runs them, which input their end sensor is": "Dopravníky bunky pre simuláciu: diely, ktoré vezú, ktorý výstup ich spúšťa a ktorý vstup je ich koncový snímač",
+ "Conveyors": "Dopravníky",
+ "Conveyors...": "Dopravníky...",
+ "Direction X Y Z": "Smer X Y Z",
+ "Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. Its sensor input is on while a part stands at the end: WAITIN on it waits for the part.": "Každý dopravník vezie svoje diely (mená oddelené čiarkou) v svojom smere, kým je jeho výstup zapnutý (0: stále). Najďalší diel prejde Dráhu mm k dorazu, ostatné sa radia za ním po Rozostupe. Jeho vstup snímača je zapnutý, kým na konci stojí diel: WAITIN naň čaká na diel.",
+ "Hide Part": "Skryť diel",
+ "Pitch mm": "Rozostup mm",
+ "Sensor input": "Vstup snímača",
+ "Show Part": "Zobraziť diel",
+ "Speed mm/s": "Rýchlosť mm/s",
+ "Travel mm": "Dráha mm"
 }

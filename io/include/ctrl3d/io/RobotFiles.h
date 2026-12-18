@@ -56,6 +56,10 @@ struct RobotPlacement {
 std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const std::string& folder, const std::string& meshFolder,
                                          const std::string& name, const std::array<double, 3>& position, double turnDegrees,
                                          std::string* error = nullptr);
+// The conveyors kept in the assembly, and as a simulation starts them (each part's place along
+// its conveyor from where it stands); 'problems' names parts not there.
+std::vector<core::robot::Conveyor> conveyorsOf(const core::Document& assembly);
+std::vector<core::robot::ConveyorSetup> conveyorSetups(const core::Document& assembly, std::vector<std::string>* problems = nullptr);
 // The robot programs kept in the assembly (property kProgramProperty + name).
 std::vector<core::robot::Program> programsOf(const core::Document& assembly);
 // A robot program run in the assembly as a motion study's frames: its robot's joints over time

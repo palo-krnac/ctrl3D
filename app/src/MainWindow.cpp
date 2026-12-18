@@ -5279,12 +5279,13 @@ void MainWindow::previewJoints(std::vector<ctrl3d::core::Joint> joints, bool hel
 }
 
 void MainWindow::previewFrame(const ctrl3d::core::study::Frame& frame) {
-    if (frame.carried.empty()) {
+    if (frame.carried.empty() && frame.hidden.empty()) {
         previewJoints(ctrl3d::core::study::jointsAt(m_document.joints(), frame));
         return;
     }
     if (m_jointShown.empty()) m_jointShown = m_document.components();
-    const auto components = ctrl3d::core::study::componentsAt(m_document.components(), m_document.joints(), frame);
+    auto components = ctrl3d::core::study::componentsAt(m_document.components(), m_document.joints(), frame);
+    ctrl3d::core::study::putAwayHidden(components, m_document.components());
     showComponents(components, m_jointShown);
     m_jointPreview = ctrl3d::core::study::jointsAt(m_document.joints(), frame);
     checkCollisions(m_jointShown, m_jointShown);
