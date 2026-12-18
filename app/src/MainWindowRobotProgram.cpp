@@ -1180,6 +1180,24 @@ void MainWindow::robotProgram() {
         form->addRow(tr("Stand-off from the surface:"), standoff);
         form->addRow(tr("Lead angle (push / drag):"), lead);
         form->addRow(tr("Work angle (side tilt):"), work);
+        auto* weave = new QComboBox(&settings);
+        weave->addItem(tr("No weave"), QString());
+        weave->addItem(tr("Zigzag"), QStringLiteral("zigzag"));
+        weave->addItem(tr("Sine"), QStringLiteral("sine"));
+        weave->addItem(tr("Circles"), QStringLiteral("circle"));
+        weave->addItem(tr("Triangle"), QStringLiteral("triangle"));
+        weave->setToolTip(tr("A weld's weave: the torch swung across the seam as it goes"));
+        auto* amplitude = box(0.1, 50, 2, QStringLiteral(" mm"));
+        auto* wavelength = box(0.5, 100, 5, QStringLiteral(" mm"));
+        amplitude->setEnabled(false);
+        wavelength->setEnabled(false);
+        connect(weave, &QComboBox::currentIndexChanged, &settings, [=](int i) {
+            amplitude->setEnabled(i > 0);
+            wavelength->setEnabled(i > 0);
+        });
+        form->addRow(tr("Weave:"), weave);
+        form->addRow(tr("Weave width each side:"), amplitude);
+        form->addRow(tr("Weave length:"), wavelength);
         form->addRow(edges);
         form->addRow(optimise);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &settings);
@@ -1255,6 +1273,13 @@ void MainWindow::robotProgram() {
         cs.work = work->value();
         cs.optimiseSpin = optimise->isChecked();
         cs.prefix = rb::nextCurvePrefix(state->program);
+        if (weave->currentIndex() > 0) {
+            rb::Weave w;
+            w.pattern = weave->currentData().toString().toStdString();
+            w.amplitude = amplitude->value();
+            w.wavelength = wavelength->value();
+            rb::weavePath(positions, normals, w, &cs.along);
+        }
         {
             const auto now = currentAxes();
             cs.externals.assign(now.begin() + static_cast<std::ptrdiff_t>(std::min(now.size(), state->model->axes().size())), now.end());
