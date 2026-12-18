@@ -2935,5 +2935,12 @@
  "Sensor input": "Ingresso sensore",
  "Show Part": "Mostra pezzo",
  "Speed mm/s": "Velocità mm/s",
- "Travel mm": "Corsa mm"
+ "Travel mm": "Corsa mm",
+ "Comau PDL2 (.pdl)": "Comau PDL2 (.pdl)",
+ "Denso PacScript (.pcs)": "Denso PacScript (.pcs)",
+ "Doosan DRL (.py)": "Doosan DRL (.py)",
+ "Epson SPEL+ (.prg)": "Epson SPEL+ (.prg)",
+ "Mitsubishi MELFA BASIC (.prg)": "Mitsubishi MELFA BASIC (.prg)",
+ "Nachi FD": "Nachi FD",
+ "G-code of the tool's pose (.ngc)": "G-code della posa dell'utensile (.ngc)"
 }

@@ -2935,5 +2935,12 @@
  "Sensor input": "Érzékelő bemenet",
  "Show Part": "Alkatrész megjelenítése",
  "Speed mm/s": "Sebesség mm/s",
- "Travel mm": "Út mm"
+ "Travel mm": "Út mm",
+ "Comau PDL2 (.pdl)": "Comau PDL2 (.pdl)",
+ "Denso PacScript (.pcs)": "Denso PacScript (.pcs)",
+ "Doosan DRL (.py)": "Doosan DRL (.py)",
+ "Epson SPEL+ (.prg)": "Epson SPEL+ (.prg)",
+ "Mitsubishi MELFA BASIC (.prg)": "Mitsubishi MELFA BASIC (.prg)",
+ "Nachi FD": "Nachi FD",
+ "G-code of the tool's pose (.ngc)": "A szerszám pózának G-kódja (.ngc)"
 }

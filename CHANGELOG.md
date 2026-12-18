@@ -5,6 +5,12 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Program robota sa dá zapísať pre ďalšie riadiace jednotky:
+  - Denso PacScript (.pcs), Epson SPEL+ (.prg), Comau PDL2 (.pdl), Nachi FD, Mitsubishi MELFA BASIC (.prg), Doosan DRL (.py).
+  - G-kód polohy nástroja (.ngc): oblúky ako 5 mm úseky; výstupy M62/M63, vstupy M66.
+  - Každý zápis obsahuje pohyby PTP, LIN a CIRC, čakanie, výstupy a vstupy, správy, pauzy a volania programov.
+  - Comau zapíše volaný program ako exportovanú rutinu.
+  - Predvolený formát sa vyberá podľa výrobcu robota.
 - Dopravníky v simulácii robota (tlačidlo Dopravníky... v okne Program robota; MCP `conveyor`):
   - Dopravník vezie svoje diely v danom smere a rýchlosti, kým je zapnutý jeho výstup. Prvý diel ide k dorazu, ostatné sa radia za ním s rozostupom.
   - Koncový snímač je vstup, ktorý je zapnutý, kým na konci stojí diel. Krok WAITIN naň čaká, kým diel príde.

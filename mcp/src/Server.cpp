@@ -5649,9 +5649,11 @@ struct Server::Impl {
         add("robot_program_export",
             "Writes a kept robot program ('name', Main) in its robot's controller language into 'folder': 'format' krl (KUKA: .src "
             "and .dat), rapid (ABB: .mod), tp (FANUC: .LS, 'j23' the J2/J3 coupling, 1), urscript (Universal Robots: .script), "
-            "inform (Yaskawa: .JBI), val3 (Staubli: an application folder) or as (Kawasaki: .as); default by the robot's maker. "
+            "inform (Yaskawa: .JBI), val3 (Staubli: an application folder), as (Kawasaki: .as), pacscript (Denso: .pcs), spel (Epson: "
+            "SPEL+ .prg), pdl2 (Comau: .pdl), nachi (Nachi FD), melfa (Mitsubishi MELFA BASIC .prg), drl (Doosan: .py) or gcode (the "
+            "tool's pose as G-code, .ngc); default by the robot's maker. Called programs (CALL) are written too. "
             "Returns the files and notes.",
-            objectSchema({{"name", {{"type", "string"}}}, {"format", {{"type", "string"}, {"enum", {"krl", "rapid", "tp", "urscript", "inform", "val3", "as"}}}}, {"folder", {{"type", "string"}}},
+            objectSchema({{"name", {{"type", "string"}}}, {"format", {{"type", "string"}, {"enum", {"krl", "rapid", "tp", "urscript", "inform", "val3", "as", "pacscript", "spel", "pdl2", "nachi", "melfa", "drl", "gcode"}}}}, {"folder", {{"type", "string"}}},
                           {"j23", {{"type", "number"}}}},
                          {"folder"}),
             [this](const json& args) {
