@@ -4516,6 +4516,45 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("a linear axis with sensors; sensors reads them from the geometry; sensor_axis checks an axis") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_sensors";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    CHECK(call(server, "sensors", {{"types", true}})["types"].size() == 8);
+    call(server, "new_assembly", {{"name", "Axis"}});
+    const json made = call(server, "linear_axis", {{"name", "X"}, {"size", 20}, {"stroke", 300}, {"sensors", true}, {"folder", folder.string()}});
+    INFO(made["sensors"].dump());
+    CHECK(made["sensors"]["sensors"].size() == 3);
+    CHECK(made["sensors"]["warnings"].empty());
+    const json read = call(server, "sensors", {{"signals", true}});
+    INFO(read.dump());
+    REQUIRE(read["count"].get<int>() == 3);
+    CHECK(read["sensors"][0]["tag"] == "-B1");
+    CHECK(read["sensors"][0]["role"] == "limit-");
+    CHECK(read["sensors"][0]["signals"][0]["name"] == "B1_limit_minus");
+    if (made["model"]["exactKernel"].get<bool>()) {
+        // At the start of its stroke the flag is over the home sensor only.
+        CHECK_FALSE(read["sensors"][0]["on"].get<bool>());
+        CHECK(read["sensors"][1]["on"].get<bool>());
+        CHECK(read["sensors"][1]["material"] == "steel");
+        CHECK(read["sensors"][1]["distance"].get<double>() == Catch::Approx(1.0).margin(0.05));
+        CHECK_FALSE(read["sensors"][2]["on"].get<bool>());
+    }
+    const json axis = call(server, "sensor_axis", {{"axis", "X"}, {"position", -10.0}, {"from", 100.0}, {"to", -15.0}});
+    CHECK(axis["on"]["-B1"].get<bool>());
+    CHECK(axis["edges"].size() == 2);
+    const json mine = call(server, "sensor_axis", {{"name", "Z"},
+                                                   {"soft", {0, 200}},
+                                                   {"hard", {-10, 210}},
+                                                   {"speed", 0.5},
+                                                   {"sensors", {{{"role", "limit+"}, {"at", 230}, {"gap", 2}, {"type", "limit"}}}},
+                                                   {"keep", true}});
+    CHECK(mine["kept"].get<bool>());
+    CHECK(mine["sensors"][0]["type"] == "limit");
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion solves a drive train, keeps it in the assembly, draws its schematic") {
     Server server;
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_motion";

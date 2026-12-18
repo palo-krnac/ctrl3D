@@ -176,6 +176,7 @@ private:
     void panelLayout();
     void linearAxis();
     void motionModel();
+    void sensorsDialog();
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();

@@ -29,6 +29,7 @@ add_executable(ctrl3d_tests
   test_solver.cpp
   test_drive.cpp
   test_toolbox.cpp
+  test_sensor.cpp
   test_piping.cpp
   test_weldment.cpp
 )

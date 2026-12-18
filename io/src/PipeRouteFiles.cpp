@@ -329,6 +329,7 @@ void withoutLinearAxis(const core::Document& assembly, const std::string& name, 
     withoutRoute(assembly, name, components, mates, properties);
     properties = assembly.properties();
     properties.erase(piping::kAxisProperty + name);
+    properties.erase(core::sensor::kSensorsProperty + name);
 }
 
 std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const piping::LinearAxisSpec& axis, const std::string& folder,
@@ -354,13 +355,21 @@ std::optional<AxisMade> makeLinearAxis(const core::Document& assembly, const pip
     withoutLinearAxis(assembly, axis.name, made.components, made.mates, made.properties);
     RouteMade laid;
     if (!layPieces(made.plan.plan, axis.name, folder, laid, error)) return std::nullopt;
+    std::size_t sensor = 0;
     for (std::size_t i = 0; i < laid.components.size(); ++i) {
         core::Component c = laid.components[i];
         if (std::find(made.plan.moving.begin(), made.plan.moving.end(), i) != made.plan.moving.end()) c.name += " [moving]";
+        if (i < made.plan.plan.pieces.size() && made.plan.plan.pieces[i].kind == piping::PipingKind::InductiveSensor &&
+            sensor < made.plan.sensorSetup.sensors.size()) {
+            auto& s = made.plan.sensorSetup.sensors[sensor++].sensor;
+            c.name += " " + s.tag;
+            s.component = c.name;
+        }
         made.components.push_back(c);
     }
     made.parts = laid.parts;
     made.properties[piping::kAxisProperty + axis.name] = piping::linearAxisText(axis);
+    if (axis.sensors) made.properties[core::sensor::kSensorsProperty + axis.name] = core::sensor::axisSetupText(made.plan.sensorSetup);
     return made;
 }
 
@@ -371,6 +380,82 @@ std::vector<core::motion::Model> motionModelsOf(const core::Document& assembly) 
         if (auto model = core::motion::modelFromText(value)) models.push_back(*model);
     }
     return models;
+}
+
+std::vector<PlacedSensor> sensorsOf(const core::Document& assembly) {
+    std::vector<PlacedSensor> out;
+    std::map<std::string, std::optional<core::sensor::Sensor>> read;  // by file
+    for (const core::Component& component : assembly.components()) {
+        auto found = read.find(component.path);
+        if (found == read.end()) {
+            std::optional<core::sensor::Sensor> sensor;
+            core::Document part(core::DocumentType::Part, "");
+            std::string error;
+            const auto ext = std::filesystem::path(component.path).extension().string();
+            if (ext == ".ctrl3d" && load(component.path, part, error)) {
+                const auto p = part.properties().find("Sensor");
+                if (p != part.properties().end()) {
+                    sensor = core::sensor::sensorFromText(p->second);
+                    if (sensor) {
+                        const auto d = part.properties().find("Description");
+                        sensor->name = d != part.properties().end() ? d->second : part.name();
+                    }
+                }
+            }
+            found = read.emplace(component.path, sensor).first;
+        }
+        if (!found->second) continue;
+        PlacedSensor placed;
+        placed.component = component.id;
+        placed.componentName = component.name;
+        placed.sensor = *found->second;
+        placed.sensor.component = component.name;
+        // Its tag from its name's last word ("... -B3"), else the next free one (below).
+        const auto space = component.name.find_last_of(' ');
+        const std::string last = component.name.substr(space == std::string::npos ? 0 : space + 1);
+        if (last.size() > 2 && last[0] == '-' && last[1] == 'B' &&
+            std::all_of(last.begin() + 2, last.end(), [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)) != 0; })) {
+            placed.sensor.tag = last;
+        }
+        const auto o = component.placement.apply({0, 0, 0});
+        const auto x = component.placement.apply({1, 0, 0});
+        placed.direction = {x[0] - o[0], x[1] - o[1], x[2] - o[2]};
+        const double reach = placed.sensor.type == core::sensor::SensorType::Limit ? placed.sensor.param("reach") : 0.0;
+        placed.origin = component.placement.apply({-reach, 0, 0});
+        out.push_back(placed);
+    }
+    std::set<std::string> taken;
+    for (const PlacedSensor& p : out) {
+        if (!p.sensor.tag.empty()) taken.insert(p.sensor.tag);
+    }
+    int next = 1;
+    for (PlacedSensor& p : out) {
+        if (!p.sensor.tag.empty()) continue;
+        while (taken.count("-B" + std::to_string(next))) ++next;
+        p.sensor.tag = "-B" + std::to_string(next++);
+    }
+    return out;
+}
+
+std::vector<core::sensor::AxisSetup> sensorSetupsOf(const core::Document& assembly) {
+    std::vector<core::sensor::AxisSetup> out;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(core::sensor::kSensorsProperty, 0) != 0) continue;
+        if (auto setup = core::sensor::axisSetupFromText(value)) out.push_back(*setup);
+    }
+    return out;
+}
+
+std::string materialOf(const core::Document& assembly, core::ComponentId id) {
+    for (const core::Component& component : assembly.components()) {
+        if (component.id != id) continue;
+        if (std::filesystem::path(component.path).extension().string() != ".ctrl3d") return {};
+        core::Document part(core::DocumentType::Part, "");
+        std::string error;
+        if (!load(component.path, part, error)) return {};
+        return part.appearance().material;
+    }
+    return {};
 }
 
 std::optional<core::motion::Element> motionElementOf(const core::Document& assembly, const std::string& name) {

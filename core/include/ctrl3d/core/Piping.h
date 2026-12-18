@@ -10,6 +10,7 @@
 
 #include "ctrl3d/core/Assembly.h"
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/Sensor.h"
 
 // Piping: pipes, fittings and flanges made to the standards, each an ordinary part built from
 // sketches and features (so it can be opened and changed), chosen field by field: the standard,
@@ -69,6 +70,12 @@ enum class PipingKind {
     ServoMotor,       // a servo motor with a square flange
     JawCoupling,      // an elastic jaw coupling: two hubs and a spider
     PlanetaryGearbox, // a planetary gearbox, one or two stages, square flanges
+    InductiveSensor,  // a cylindrical inductive proximity sensor M8 to M30 (EN 60947-5-2) with its nuts
+    CapacitiveSensor, // a cylindrical capacitive proximity sensor
+    PositionSwitch,   // a position (limit) switch EN 50041: plunger, roller plunger, roller lever
+    PhotoSensor,      // a photoelectric sensor: diffuse, background suppression, retro-reflective, through-beam
+    CylinderSensor,   // a magnetic sensor for a cylinder's T or C slot
+    RotaryEncoder,    // a rotary encoder D 58: incremental or absolute, clamping or synchro flange
 };
 
 struct PipingKindEntry {
@@ -409,6 +416,10 @@ struct LinearAxisSpec {
     double load = 0.0, atAlong = 0.0, atAcross = 0.0, speed = 0.25, cyclesPerMinute = 6.0;
     std::array<double, 3> at{};
     std::string direction = "x";  // its travel along X, Y or Z (laid along X and turned)
+    // Its limit switches and home sensor: inductive M12 sensors on brackets beside the table, a steel
+    // flag under its edge; 'decel' (m/s2) the stop at a limit switch.
+    bool sensors = false;
+    double decel = 5.0;
 };
 struct LinearAxisPlan {
     RoutePlan plan;
@@ -416,6 +427,8 @@ struct LinearAxisPlan {
     std::vector<std::size_t> moving;  // the pieces that move with the table (carriages, table, nut, bracket)
     LinearGuideResult guide;
     BallScrewResult screw;
+    sensor::AxisSetup sensorSetup;  // its sensors (none unless asked for), their tags -B1...
+    sensor::AxisCheck sensorCheck;
 };
 LinearAxisPlan planLinearAxis(const LinearAxisSpec& spec);
 std::string linearAxisText(const LinearAxisSpec& spec);

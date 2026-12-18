@@ -114,6 +114,7 @@
     <file alias="hydraulics.svg">icons/hydraulics.svg</file>
     <file alias="linear-axis.svg">icons/linear-axis.svg</file>
     <file alias="motion.svg">icons/motion.svg</file>
+    <file alias="sensor.svg">icons/sensor.svg</file>
     <file alias="hydraulic-tube.svg">icons/hydraulic-tube.svg</file>
     <file alias="cable-tray.svg">icons/cable-tray.svg</file>
     <file alias="wind.svg">icons/wind.svg</file>
@@ -209,6 +210,12 @@
     <file alias="piping_drive_servo.png">toolbox/piping_drive_servo.png</file>
     <file alias="piping_drive_coupling.png">toolbox/piping_drive_coupling.png</file>
     <file alias="piping_drive_gearbox.png">toolbox/piping_drive_gearbox.png</file>
+    <file alias="piping_sensor_encoder.png">toolbox/piping_sensor_encoder.png</file>
+    <file alias="piping_sensor_magnetic.png">toolbox/piping_sensor_magnetic.png</file>
+    <file alias="piping_sensor_optical.png">toolbox/piping_sensor_optical.png</file>
+    <file alias="piping_sensor_limit.png">toolbox/piping_sensor_limit.png</file>
+    <file alias="piping_sensor_capacitive.png">toolbox/piping_sensor_capacitive.png</file>
+    <file alias="piping_sensor_inductive.png">toolbox/piping_sensor_inductive.png</file>
     <file alias="piping_access_platform.png">toolbox/piping_access_platform.png</file>
     <file alias="piping_access_stair.png">toolbox/piping_access_stair.png</file>
     <file alias="piping_access_ladder.png">toolbox/piping_access_ladder.png</file>

@@ -31,6 +31,7 @@ add_library(ctrl3d_core STATIC
   src/Panel.cpp
   src/Linear.cpp
   src/Motion.cpp
+  src/Sensor.cpp
   src/Cables.cpp
   src/PipeWall.cpp
   src/PipeIsometric.cpp
