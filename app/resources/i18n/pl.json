@@ -2892,5 +2892,18 @@
  "Work frame, 3 points": "Układ roboczy, 3 punkty",
  "Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)": "Układ roboczy: X %1  Y %2  Z %3  A %4  B %5  C %6 (w bazie robota)",
  "Work frame: the robot's base (LIN and CIRC targets written in it)": "Układ roboczy: baza robota (cele LIN i CIRC zapisywane w niej)",
- "clear of the cell (planned)": "bez kolizji z celą (zaplanowane)"
+ "clear of the cell (planned)": "bez kolizji z celą (zaplanowane)",
+ "Add Tool": "Dodaj narzędzie",
+ "Add Work Frame": "Dodaj układ roboczy",
+ "An end of the move is nearer than the clearance to something: planned without it.": "Koniec ruchu jest bliżej czegoś niż odstęp: zaplanowano bez niego.",
+ "Base 1": "Baza 1",
+ "More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and wobjdata, UTOOL)": "Więcej narzędzi i układów roboczych wg nazwy; każdy ruch wybiera swój (TOOL_DATA i BASE_DATA, tooldata i wobjdata, UTOOL)",
+ "The gap Clear Path keeps from the cell (the robot's own links only must not cross)": "Odstęp, jaki droga bez kolizji zachowuje od celi (własne ogniwa robota tylko nie mogą się przecinać)",
+ "Tool / frame": "Narzędzie / układ",
+ "Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the flange, a work frame in the robot's base (X Y Z mm, A B C degrees).": "Narzędzie 1 i Baza 1 to własne programu (powyżej). Te idą po nich, wg nazwy: TCP narzędzia na kołnierzu, układ roboczy w bazie robota (X Y Z mm, A B C stopnie).",
+ "Tool 1": "Narzędzie 1",
+ "Tool": "Narzędzie",
+ "Tools && Frames...": "Narzędzia && układy...",
+ "Tools and Frames": "Narzędzia i układy",
+ "Work frame": "Układ roboczy"
 }

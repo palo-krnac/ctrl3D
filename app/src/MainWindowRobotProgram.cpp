@@ -168,9 +168,9 @@ void MainWindow::robotProgram() {
     // ---- Steps ----
     auto* stepsBox = new QGroupBox(tr("Steps"), split);
     auto* stepsLayout = new QVBoxLayout(stepsBox);
-    auto* steps = new QTableWidget(0, 7, stepsBox);
-    steps->setHorizontalHeaderLabels({tr("Move"), tr("To"), tr("Via"), tr("Speed"), tr("Blend mm"), tr("Part / s / output"), tr("Comment")});
-    steps->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    auto* steps = new QTableWidget(0, 8, stepsBox);
+    steps->setHorizontalHeaderLabels({tr("Move"), tr("To"), tr("Via"), tr("Speed"), tr("Blend mm"), tr("Part / s / output"), tr("Tool / frame"), tr("Comment")});
+    steps->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
     steps->setSelectionBehavior(QAbstractItemView::SelectRows);
     steps->verticalHeader()->setDefaultSectionSize(28);
     stepsLayout->addWidget(steps);
@@ -196,6 +196,13 @@ void MainWindow::robotProgram() {
     clearPath->setToolTip(tr("Makes the chosen move clear of the cell: plans a way around everything in the assembly and puts "
                              "its points before the step as PTP moves"));
     stepButtons->insertWidget(stepButtons->count() - 1, clearPath);
+    auto* clearance = new QDoubleSpinBox(stepsBox);
+    clearance->setRange(0, 200);
+    clearance->setDecimals(0);
+    clearance->setValue(10);
+    clearance->setSuffix(QStringLiteral(" mm"));
+    clearance->setToolTip(tr("The gap Clear Path keeps from the cell (the robot's own links only must not cross)"));
+    stepButtons->insertWidget(stepButtons->count() - 1, clearance);
     for (auto* b : {up, down, removeStep}) stepButtons->addWidget(b);
     stepsLayout->addLayout(stepButtons);
     split->setStretchFactor(0, 1);
@@ -217,6 +224,10 @@ void MainWindow::robotProgram() {
     calibrate->setToolTip(tr("The tool's TCP from 4 or more points where its tip touched one fixed point, or the work frame "
                              "from 3 points (origin, +X, +Y side)"));
     toolRow->addWidget(calibrate);
+    auto* framesButton = new QPushButton(tr("Tools && Frames..."), dialog);
+    framesButton->setToolTip(tr("More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and "
+                                "wobjdata, UTOOL)"));
+    toolRow->addWidget(framesButton);
     layout->addLayout(toolRow);
     auto* frameLabel = new QLabel(dialog);
     layout->addWidget(frameLabel);
@@ -334,7 +345,7 @@ void MainWindow::robotProgram() {
         }
         state->quiet = false;
     };
-    *fillSteps = [=] {
+    *fillSteps = [=, this] {
         state->quiet = true;
         steps->setRowCount(0);
         steps->setRowCount(static_cast<int>(state->program.steps.size()));
@@ -413,7 +424,28 @@ void MainWindow::robotProgram() {
                     keep();
                 });
             }
-            steps->setItem(i, 6, new QTableWidgetItem(QString::fromStdString(s.comment)));
+            if (move && (!state->program.tools.empty() || !state->program.bases.empty())) {
+                auto* cell = new QWidget(steps);
+                auto* row = new QHBoxLayout(cell);
+                row->setContentsMargins(0, 0, 0, 0);
+                row->setSpacing(2);
+                const auto frameCombo = [&](const std::vector<rb::NamedFrame>& list, std::string rb::ProgramStep::* field, const QString& own) {
+                    auto* c = new QComboBox(cell);
+                    c->addItem(own, QString());
+                    for (const auto& f : list) c->addItem(QString::fromStdString(f.name), QString::fromStdString(f.name));
+                    const int at = c->findData(QString::fromStdString(s.*field));
+                    c->setCurrentIndex(at >= 0 ? at : 0);
+                    row->addWidget(c);
+                    connect(c, &QComboBox::currentIndexChanged, steps, [=](int) {
+                        state->program.steps[static_cast<std::size_t>(i)].*field = c->currentData().toString().toStdString();
+                        keep();
+                    });
+                };
+                frameCombo(state->program.tools, &rb::ProgramStep::tool, tr("Tool 1"));
+                frameCombo(state->program.bases, &rb::ProgramStep::base, tr("Base 1"));
+                steps->setCellWidget(i, 6, cell);
+            }
+            steps->setItem(i, 7, new QTableWidgetItem(QString::fromStdString(s.comment)));
         }
         steps->resizeColumnsToContents();
         state->quiet = false;
@@ -617,7 +649,7 @@ void MainWindow::robotProgram() {
         disconnect(done);
         return picked;
     };
-    const auto toBase = [=](const std::array<double, 3>& p, bool direction) {
+    const auto toBase = [=, this](const std::array<double, 3>& p, bool direction) {
         const auto t = ctrl3d::io::robotBaseNow(m_document, state->placed).inverse();
         const auto a = t.apply(p);
         if (!direction) return a;
@@ -900,6 +932,76 @@ void MainWindow::robotProgram() {
         }
         keep();
     });
+    connect(framesButton, &QPushButton::clicked, dialog, [=] {
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Tools and Frames"));
+        auto* l = new QVBoxLayout(&d);
+        auto* note = new QLabel(tr("Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the "
+                                   "flange, a work frame in the robot's base (X Y Z mm, A B C degrees)."),
+                                &d);
+        note->setWordWrap(true);
+        l->addWidget(note);
+        auto* table = new QTableWidget(0, 8, &d);
+        table->setHorizontalHeaderLabels({tr("Kind"), tr("Name"), QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("Z"), QStringLiteral("A"),
+                                          QStringLiteral("B"), QStringLiteral("C")});
+        table->verticalHeader()->hide();
+        table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+        table->setColumnWidth(0, 120);
+        for (int k = 2; k < 8; ++k) table->setColumnWidth(k, 86);
+        const auto addRow = [=](bool isTool, const rb::NamedFrame& f) {
+            const int r = table->rowCount();
+            table->insertRow(r);
+            auto* kind = new QComboBox(table);
+            kind->addItems({tr("Tool"), tr("Work frame")});
+            kind->setCurrentIndex(isTool ? 0 : 1);
+            table->setCellWidget(r, 0, kind);
+            table->setItem(r, 1, new QTableWidgetItem(QString::fromStdString(f.name)));
+            const auto abc = rb::toRpy(f.frame);
+            const double v[6] = {f.frame.m[3], f.frame.m[7], f.frame.m[11], abc[2], abc[1], abc[0]};
+            for (int k = 0; k < 6; ++k) {
+                auto* b = new QDoubleSpinBox(table);
+                b->setRange(k < 3 ? -10000 : -360, k < 3 ? 10000 : 360);
+                b->setDecimals(k < 3 ? 1 : 2);
+                b->setValue(v[k]);
+                table->setCellWidget(r, 2 + k, b);
+            }
+        };
+        for (const auto& t : state->program.tools) addRow(true, t);
+        for (const auto& b : state->program.bases) addRow(false, b);
+        l->addWidget(table, 1);
+        auto* rowButtons = new QHBoxLayout;
+        auto* addTool = new QPushButton(tr("Add Tool"), &d);
+        auto* addFrame = new QPushButton(tr("Add Work Frame"), &d);
+        auto* removeRow = new QPushButton(tr("Delete"), &d);
+        rowButtons->addWidget(addTool);
+        rowButtons->addWidget(addFrame);
+        rowButtons->addStretch();
+        rowButtons->addWidget(removeRow);
+        l->addLayout(rowButtons);
+        connect(addTool, &QPushButton::clicked, &d, [=] { addRow(true, {"Tool" + std::to_string(table->rowCount() + 2), state->program.tool}); });
+        connect(addFrame, &QPushButton::clicked, &d, [=] { addRow(false, {"Base" + std::to_string(table->rowCount() + 2), state->program.base}); });
+        connect(removeRow, &QPushButton::clicked, &d, [=] {
+            if (table->currentRow() >= 0) table->removeRow(table->currentRow());
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        l->addWidget(buttons);
+        d.resize(900, 380);
+        if (d.exec() != QDialog::Accepted) return;
+        state->program.tools.clear();
+        state->program.bases.clear();
+        for (int r = 0; r < table->rowCount(); ++r) {
+            const auto value = [&](int k) { return static_cast<QDoubleSpinBox*>(table->cellWidget(r, 2 + k))->value(); };
+            rb::NamedFrame f;
+            f.name = table->item(r, 1) ? table->item(r, 1)->text().trimmed().toStdString() : std::string();
+            if (f.name.empty()) continue;
+            f.frame = rb::fromRpy(value(0), value(1), value(2), value(5), value(4), value(3));
+            (static_cast<QComboBox*>(table->cellWidget(r, 0))->currentIndex() == 0 ? state->program.tools : state->program.bases).push_back(f);
+        }
+        (*fillSteps)();
+        keep();
+    });
     connect(clearPath, &QPushButton::clicked, dialog, [=, this] {
         const int row = steps->currentRow();
         if (!state->model || row < 0 || row >= static_cast<int>(state->program.steps.size())) return;
@@ -927,7 +1029,15 @@ void MainWindow::robotProgram() {
         }
         QApplication::setOverrideCursor(Qt::WaitCursor);
         const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
-        ctrl3d::geom::CellCollisions cell(m_document, built, driven);
+        double gap = clearance->value();
+        auto cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, gap);
+        bool gapDropped = false;
+        if (gap > 0 && (!cellPtr->clear(start) || !cellPtr->clear(goal->axes))) {
+            gap = 0.0;  // an end nearer than the gap (a point on a table): only crossing counts
+            gapDropped = true;
+            cellPtr = std::make_unique<ctrl3d::geom::CellCollisions>(m_document, built, driven, 0.0);
+        }
+        auto& cell = *cellPtr;
         const auto plan = rb::planFreePath(*state->model, start, goal->axes, [&](const std::vector<double>& q) { return cell.clear(q); });
         QApplication::restoreOverrideCursor();
         if (!plan.ok) {
@@ -965,13 +1075,15 @@ void MainWindow::robotProgram() {
         (*fillSteps)();
         steps->selectRow(at + static_cast<int>(plan.waypoints.size()));
         keep();
+        if (gapDropped) report->setText(report->text() + QStringLiteral("<br><span style='color:#b70'>") +
+                                         tr("An end of the move is nearer than the clearance to something: planned without it.") + QStringLiteral("</span>"));
         statusBar()->showMessage(plan.waypoints.empty() ? tr("The move is clear as it is")
                                                         : tr("%n point(s) added around the cell (%1 checks, %2 s)", nullptr, static_cast<int>(plan.waypoints.size()))
                                                               .arg(plan.checks).arg(plan.seconds, 0, 'f', 2),
                                  6000);
     });
     connect(steps, &QTableWidget::itemChanged, dialog, [=](QTableWidgetItem* item) {
-        if (state->quiet || item->column() != 6) return;
+        if (state->quiet || item->column() != 7) return;
         state->program.steps[static_cast<std::size_t>(item->row())].comment = item->text().toStdString();
         keep();
     });

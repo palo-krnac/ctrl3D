@@ -2892,5 +2892,18 @@
  "Work frame, 3 points": "Sistema de trabajo, 3 puntos",
  "Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)": "Sistema de trabajo: X %1  Y %2  Z %3  A %4  B %5  C %6 (en la base del robot)",
  "Work frame: the robot's base (LIN and CIRC targets written in it)": "Sistema de trabajo: la base del robot (los destinos LIN y CIRC se escriben en ella)",
- "clear of the cell (planned)": "libre de la celda (planificado)"
+ "clear of the cell (planned)": "libre de la celda (planificado)",
+ "Add Tool": "Añadir herramienta",
+ "Add Work Frame": "Añadir sistema de trabajo",
+ "An end of the move is nearer than the clearance to something: planned without it.": "Un extremo del movimiento está más cerca de algo que la holgura: planificado sin ella.",
+ "Base 1": "Base 1",
+ "More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and wobjdata, UTOOL)": "Más herramientas y sistemas de trabajo por nombre; cada movimiento elige el suyo (TOOL_DATA y BASE_DATA, tooldata y wobjdata, UTOOL)",
+ "The gap Clear Path keeps from the cell (the robot's own links only must not cross)": "La holgura que la trayectoria libre mantiene con la celda (los eslabones del propio robot solo no deben cruzarse)",
+ "Tool / frame": "Herramienta / sistema",
+ "Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the flange, a work frame in the robot's base (X Y Z mm, A B C degrees).": "La herramienta 1 y la base 1 son las del programa (arriba). Estas van después, por nombre: el TCP de una herramienta en la brida, un sistema de trabajo en la base del robot (X Y Z mm, A B C grados).",
+ "Tool 1": "Herramienta 1",
+ "Tool": "Herramienta",
+ "Tools && Frames...": "Herramientas && sistemas...",
+ "Tools and Frames": "Herramientas y sistemas",
+ "Work frame": "Sistema de trabajo"
 }
