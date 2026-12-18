@@ -84,7 +84,7 @@ Simulácia a kontrola:
 - [x] Dopravníky (smer, rýchlosť, doraz, rad dielov s rozostupom, výstup spúšťa, koncový snímač)
 - [x] Simulované kamery (2D / 3D): obraz cez objektív, hĺbka (16-bit PNG), mračno bodov (PLY), nájdené diely a ich poloha, kamera na prírube, video cez kameru
 - [x] Diel položený na dopravník ide ďalej (aj na pás, ktorý začína prázdny)
-- [ ] Jednoduchá gravitácia (pustený diel padne na to, čo je pod ním)
+- [x] Jednoduchá gravitácia (pustený diel padne na to, čo je pod ním)
 - [x] Export videa; [ ] 3D HTML simulácia na zdieľanie
 
 Externé osi a mechanizmy:

@@ -74,6 +74,7 @@
 #include "ctrl3d/geom/Stl.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/RobotFiles.h"
+#include "ctrl3d/geom/Gravity.h"
 #include "ctrl3d/io/Dxf.h"
 #include "ctrl3d/io/FreeCadImport.h"
 
@@ -5290,6 +5291,14 @@ void MainWindow::previewJoints(std::vector<ctrl3d::core::Joint> joints, bool hel
     showComponents(components, m_jointShown);
     m_jointPreview = joints;
     checkCollisions(m_jointShown, m_jointShown);
+}
+
+std::function<double(ctrl3d::core::ComponentId, const std::vector<ctrl3d::core::Component>&)> MainWindow::gravity() {
+    auto built = std::make_shared<std::optional<ctrl3d::geom::AssemblyResult>>();
+    return [this, built](ctrl3d::core::ComponentId part, const std::vector<ctrl3d::core::Component>& now) {
+        if (!*built) *built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+        return ctrl3d::geom::fallDistance(**built, m_document.components(), now, part);
+    };
 }
 
 void MainWindow::previewFrame(const ctrl3d::core::study::Frame& frame) {

@@ -3,6 +3,9 @@
 #include <cmath>
 
 #include "ctrl3d/geom/Collision.h"
+#include "ctrl3d/geom/Gravity.h"
+#include <catch2/catch_approx.hpp>
+using Catch::Approx;
 
 using namespace ctrl3d;
 using namespace ctrl3d::core;
@@ -121,4 +124,37 @@ TEST_CASE("a clearance counts components nearer than it as colliding: faces, edg
     CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).empty());
     checker.setClearance(5);
     CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).size() == 1);
+}
+
+TEST_CASE("gravity: a part let go falls straight down onto what is under it, or the floor") {
+    Scene scene;
+    const ComponentId table = scene.add(400, 100, 400, Transform::translation(0, 0, 0));           // its top at 100
+    const ComponentId block = scene.add(100, 200, 100, Transform::translation(250, 0, 250));       // a taller block on it, top at 200
+    const ComponentId part = scene.add(50, 50, 50, Transform::translation(20, 300, 20));           // over the table
+    geom::AssemblyResult built;
+    built.mesh = scene.mesh;
+    built.parts = scene.parts;
+    auto now = scene.components;
+    CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(200));  // 300 down to the table's top at 100
+    // Half over the block: it stops on the block.
+    now[2].placement = Transform::translation(230, 300, 230);
+    CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(100));
+    // Beside everything: the floor.
+    now[2].placement = Transform::translation(600, 300, 600);
+    CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(300));
+    // Already on the table: stays.
+    now[2].placement = Transform::translation(20, 100, 20);
+    CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(0).margin(1e-9));
+    // A hidden block is not there to land on.
+    now[2].placement = Transform::translation(270, 300, 270);
+    CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(100));
+    now[1].hidden = true;
+    CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(200));
+    // The table moved away under it: the moved table counts, not where it was.
+    now[1].hidden = false;
+    now[0].placement = Transform::translation(0, -50, 0);
+    now[2].placement = Transform::translation(20, 300, 20);
+    CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(250));
+    (void)table;
+    (void)block;
 }
