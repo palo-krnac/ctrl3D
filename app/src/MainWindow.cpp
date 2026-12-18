@@ -740,6 +740,11 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Moves a robot placed from the Library (Robots): axis by axis, or its tool to a pose (X, Y, Z, A, B, C in its "
                       "base) by inverse kinematics, jogged step by step; its tool on the flange; a pose kept for a motion study"),
                    [this] { robotJog(); });
+    assemblyAction("robot-program", "robot-program", tr("Robot Program"),
+                   tr("A robot's program: points taught where it stands, PTP, LIN and CIRC moves with speeds and approximation, "
+                      "waits, outputs, gripping and carrying a part; run in the view with what goes wrong, its reach, written for "
+                      "KUKA (KRL), ABB (RAPID) or FANUC (TP)"),
+                   [this] { robotProgram(); });
     assemblyAction("urdf-import", "urdf-import", tr("Import URDF"),
                    tr("A robot or mechanism from ROS: a URDF or xacro file (its arguments asked for), its STL or COLLADA meshes "
                       "from the ROS packages around it; a component per body, a joint per moving joint keeping its ROS name"),
@@ -5270,6 +5275,18 @@ void MainWindow::previewJoints(std::vector<ctrl3d::core::Joint> joints, bool hel
     ctrl3d::core::applyJoints(components, joints);
     showComponents(components, m_jointShown);
     m_jointPreview = joints;
+    checkCollisions(m_jointShown, m_jointShown);
+}
+
+void MainWindow::previewFrame(const ctrl3d::core::study::Frame& frame) {
+    if (frame.carried.empty()) {
+        previewJoints(ctrl3d::core::study::jointsAt(m_document.joints(), frame));
+        return;
+    }
+    if (m_jointShown.empty()) m_jointShown = m_document.components();
+    const auto components = ctrl3d::core::study::componentsAt(m_document.components(), m_document.joints(), frame);
+    showComponents(components, m_jointShown);
+    m_jointPreview = ctrl3d::core::study::jointsAt(m_document.joints(), frame);
     checkCollisions(m_jointShown, m_jointShown);
 }
 

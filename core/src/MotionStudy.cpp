@@ -134,6 +134,23 @@ std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const Frame& frame
     return out;
 }
 
+std::vector<Component> componentsAt(const std::vector<Component>& components, const std::vector<Joint>& joints, const Frame& frame) {
+    std::vector<Component> out = components;
+    applyJoints(out, jointsAt(joints, frame));
+    for (const Carry& c : frame.carried) {
+        const Component* holder = nullptr;
+        for (const auto& x : out) {
+            if (x.id == c.holder) holder = &x;
+        }
+        if (!holder && c.holder != 0) continue;
+        const Transform placed = holder ? holder->placement * c.offset : c.offset;  // no holder: put down there
+        for (auto& x : out) {
+            if (x.id == c.part) x.placement = placed;
+        }
+    }
+    return out;
+}
+
 std::size_t frameAt(const Timeline& timeline, double t) {
     if (timeline.frames.empty()) return 0;
     std::size_t i = 0;
@@ -147,6 +164,7 @@ std::string studyText(const Study& s) {
     out << "study|" << s.name << "\ndrive|" << s.drive << "\nprofile|" << p.element << "|" << num(p.distance) << "|" << num(p.speed) << "|"
         << num(p.accel) << "|" << num(p.ramp) << "|" << num(p.jerk) << "|" << num(p.dwell) << "|" << (p.back ? 1 : 0) << "|" << p.cycles << "|"
         << num(p.run) << "\nfps|" << num(s.fps) << "\n";
+    if (!s.program.empty()) out << "program|" << s.program << "\n";
     for (const Binding& b : s.bindings) {
         out << "bind|" << b.joint << "|" << b.element << "|" << b.quantity << "|" << num(b.scale) << "|" << num(b.offset) << "\n";
     }
@@ -164,6 +182,7 @@ std::optional<Study> studyFromText(const std::string& text) {
         if (f[0] == "study" && f.size() >= 2) s.name = f[1], named = true;
         else if (f[0] == "drive" && f.size() >= 2) s.drive = f[1];
         else if (f[0] == "fps") s.fps = d(1);
+        else if (f[0] == "program" && f.size() >= 2) s.program = f[1];
         else if (f[0] == "profile" && f.size() >= 11) {
             motion::MoveProfile& p = s.profile;
             p.element = f[1];
