@@ -837,3 +837,106 @@ TEST_CASE("delta robots: the platform from the motors and back, rods their lengt
     CHECK(manipulability(d, ik.axes, tool) > 0.0);
     CHECK_FALSE(inverse(d, Transform::translation(0, 0, -800), {30, 30, 30, 0}).reached);
 }
+
+TEST_CASE("feeders, parts let go onto a belt, PLACE and HOME") {
+    // A feeder: three copies where the first goes on, every 2 s while it runs and the place is clear.
+    ConveyorSetup feeder;
+    feeder.direction = {1, 0, 0};
+    feeder.speed = 100;
+    feeder.pitch = 100;
+    feeder.sensor = 1;
+    feeder.feed = 2.0;
+    feeder.parts = {{"P0", -300}, {"P1", -300}, {"P2", -300}};
+    ConveyorSim sim({feeder});
+    sim.advance(0.5);
+    auto tracks = sim.tracks();
+    REQUIRE(tracks.size() == 3);
+    const auto there = [](const ConveyorTrack& t, double when) {
+        bool on = true;
+        for (const auto& [at, s] : t.shown) {
+            if (at <= when + 1e-9) on = s;
+        }
+        return on;
+    };
+    CHECK(there(tracks[0], 0.3));
+    CHECK_FALSE(there(tracks[1], 0.3));
+    sim.advance(7.0);
+    tracks = sim.tracks();
+    CHECK(there(tracks[1], 2.5));
+    CHECK(there(tracks[2], 4.5));
+    CHECK(tracks[0].at(3.0) == Approx(0).margin(0.01));       // the first at the end after 3 s
+    CHECK(tracks[1].at(7.0) == Approx(-100).margin(0.01));    // queued behind it
+    const auto when = sim.whenInput(1, true, 0.0, 10);
+    REQUIRE(when);
+    // Dropped: a part let go on a belt at s = -250 goes on with it.
+    ConveyorSetup out;
+    out.direction = {0, 0, 1};
+    out.speed = 50;
+    ConveyorSim belts({out});
+    belts.drop("X", 0, -250, 1.0);
+    belts.advance(3.0);
+    tracks = belts.tracks();
+    REQUIRE(tracks.size() == 1);
+    CHECK(tracks[0].dropT == Approx(1.0));
+    CHECK(tracks[0].dropS == Approx(-250));
+    CHECK(tracks[0].at(3.0) == Approx(-150).margin(0.01));
+
+    // In a program: the release over the belt calls DropOnto with the robot's axes; PLACE takes a
+    // part out of the hand; HOME goes to HOME (zeros without one).
+    const RobotModel r = kr6();
+    Program p;
+    p.points = {{"A", {10, -80, 90, 0, 60, 0}}};
+    ProgramStep a;
+    a.point = "A";
+    ProgramStep grip;
+    grip.type = StepType::Grip;
+    grip.part = "X";
+    ProgramStep release;
+    release.type = StepType::Release;
+    ProgramStep place;
+    place.type = StepType::Place;
+    place.part = "Y";
+    place.text = "100 0 0 0 0 0";
+    place.value = true;
+    ProgramStep home;
+    home.type = StepType::Home;
+    ProgramStep gripY = grip;
+    gripY.part = "Y";
+    p.steps = {a, grip, gripY, place, release, home};
+    std::vector<std::string> dropped;
+    const DropOnto onto = [&](const std::string& part, const std::vector<double>& axes) -> std::optional<std::pair<std::size_t, double>> {
+        CHECK(axes[0] == Approx(10).margin(1e-6));
+        dropped.push_back(part);
+        return std::pair<std::size_t, double>{0, -100};
+    };
+    const auto run = runProgram(r, p, {0, -90, 90, 0, 90, 0}, 0.01, {}, {out}, onto);
+    REQUIRE(run.ok);
+    CHECK(dropped == std::vector<std::string>{"X"});  // Y was placed, not let go
+    CHECK(run.axesAt(run.duration)[1] == Approx(0).margin(1e-6));  // home: all axes 0
+    bool placed = false;
+    for (const auto& e : run.events) placed = placed || (e.type == StepType::Place && e.value && e.text == place.text);
+    CHECK(placed);
+    Program withPoint = p;
+    withPoint.points.push_back({"HOME", {0, -90, 90, 0, 90, 0}});
+    CHECK(runProgram(r, withPoint, {0, -90, 90, 0, 90, 0}).axesAt(1e9)[1] == Approx(-90).margin(1e-6));
+    // HOME goes to the controllers as a PTP to HOME.
+    CHECK(krlProgram(r, withHome(p, 6)).files[0].second.find("PTP XHOME") != std::string::npos);
+    CHECK(controllerProgram("krl", r, p).files[0].second.find("PTP XHOME") != std::string::npos);
+    CHECK(controllerProgram("krl", r, p).files[0].second.find("; simulation: place Y") != std::string::npos);
+    const auto back = programFromText(programText(p));
+    REQUIRE(back);
+    CHECK(back->steps[3].type == StepType::Place);
+    CHECK(back->steps[3].text == place.text);
+    CHECK(back->steps[5].type == StepType::Home);
+
+    Conveyor c;
+    c.name = "Out";
+    c.feed = 1.5;
+    c.hasStart = true;
+    c.start = {1, 2, 3};
+    const auto cb = conveyorFromText(conveyorText(c));
+    REQUIRE(cb);
+    CHECK(cb->feed == Approx(1.5));
+    CHECK(cb->hasStart);
+    CHECK(cb->start[2] == Approx(3));
+}

@@ -2963,5 +2963,14 @@
  "Target X Y Z": "Cíl X Y Z",
  "The chosen camera's picture as the cell stands now (or at the time the program's run shows)": "Obrázek zvolené kamery, jak buňka stojí teď (nebo v čase, který ukazuje běh programu)",
  "Up X Y Z": "Nahoru X Y Z",
- "Where (X Y Z mm)": "Kde (X Y Z mm)"
+ "Where (X Y Z mm)": "Kde (X Y Z mm)",
+ "A part put somewhere in the simulation, or moved by so much (a reject into its bin)": "Díl položený někam v simulaci nebo posunutý o tolik (zmetek do koše)",
+ "Feed every s": "Přísun každých s",
+ "Feed every s: a feeder putting its parts on one by one. Start: where parts go on a belt that starts empty (an outfeed); a part the robot lets go over a belt goes on with it.": "Přísun každých s: podavač pokládá své díly jeden po druhém. Začátek: kde díly přicházejí na pás, který začíná prázdný (odvoz); díl, který robot pustí nad pásem, jede dál s ním.",
+ "Moved by so much from where it is": "Posunutý o tolik z místa, kde je",
+ "PTP to the point HOME (all axes 0 without one)": "PTP do bodu HOME (bez něj všechny osy 0)",
+ "Place Part": "Položit díl",
+ "Start X Y Z": "Začátek X Y Z",
+ "Where (mm, the assembly's: Y up) and turned how (degrees about X Y Z)": "Kde (mm, v sestavě: Y nahoru) a jak natočený (stupně kolem X Y Z)",
+ "by": "o"
 }
