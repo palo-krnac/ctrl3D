@@ -392,3 +392,54 @@ TEST_CASE("collision-free planning in the axes goes round what is in the way") {
     CHECK_FALSE(none.ok);
     CHECK(none.problem.find("goal") != std::string::npos);
 }
+
+TEST_CASE("named tools and work frames: each move with its own, kept and written for the controllers") {
+    const RobotModel r = kr6();
+    Program p;
+    p.tool = Transform::translation(0, 0, 100);
+    p.tools = {{"Gun", Transform::translation(0, 50, 250) * Transform::rotation(1, 0, 0, 0.3)}};
+    p.bases = {{"Table", Transform::translation(500, -200, 100)}};
+    p.points = {{"A", {10, -80, 100, 0, 60, 0}}, {"B", {-10, -70, 90, 5, 70, 10}}};
+    ProgramStep lin;
+    lin.type = StepType::LIN;
+    lin.point = "B";
+    lin.speed = 100;
+    lin.tool = "Gun";
+    lin.base = "Table";
+    p.steps = {lin};
+    CHECK(&p.toolOf(lin) == &p.tools[0].frame);
+    CHECK(&p.pointTool("B") == &p.tools[0].frame);
+    CHECK(&p.pointTool("A") == &p.tool);
+    // The Gun's tip goes straight, not the program's own TCP.
+    const auto run = runProgram(r, p, p.points[0].axes);
+    REQUIRE(run.ok);
+    const Transform& gun = p.tools[0].frame;
+    const auto a = flangePose(r, p.points[0].axes) * gun, b = flangePose(r, p.points[1].axes) * gun;
+    for (double f : {0.3, 0.6}) {
+        const auto t = flangePose(r, run.axesAt(run.duration * f)) * gun;
+        // On the line from a to b: the cross product of (t - a) and (b - a) is ~0.
+        const double u[3] = {t.m[3] - a.m[3], t.m[7] - a.m[7], t.m[11] - a.m[11]}, v[3] = {b.m[3] - a.m[3], b.m[7] - a.m[7], b.m[11] - a.m[11]};
+        const double c[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+        CHECK(std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]) / std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) < 0.05);
+    }
+    const auto back = programFromText(programText(p));
+    REQUIRE(back);
+    REQUIRE(back->tools.size() == 1);
+    REQUIRE(back->bases.size() == 1);
+    CHECK(back->tools[0].name == "Gun");
+    CHECK(back->tools[0].frame.m[11] == Approx(gun.m[11]).margin(1e-6));
+    CHECK(back->steps[0].tool == "Gun");
+    CHECK(back->steps[0].base == "Table");
+    const std::string src = krlProgram(r, *back).files[0].second;
+    CHECK(src.find("; tool 2 Gun") != std::string::npos);
+    CHECK(src.find("$BASE = {X 500.000,Y -200.000,Z 100.000") != std::string::npos);
+    const std::string mod = rapidProgram(r, *back).files[0].second;
+    CHECK(mod.find("PERS tooldata tGun") != std::string::npos);
+    CHECK(mod.find("PERS wobjdata wTable") != std::string::npos);
+    CHECK(mod.find("tGun\\WObj:=wTable;") != std::string::npos);
+    const std::string ls = tpProgram(r, *back).files[0].second;
+    CHECK(ls.find("UTOOL_NUM=2") != std::string::npos);
+    CHECK(ls.find("UT : 2") != std::string::npos);
+    const std::string ur = urProgram(r, *back).files[0].second;
+    CHECK(ur.find("# Gun") != std::string::npos);
+}

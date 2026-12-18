@@ -94,3 +94,31 @@ TEST_CASE("a box wholly through a thin plate collides although no corner is insi
     REQUIRE(pairs.size() == 1);
     CHECK(pairs[0] == geom::CollisionPair{plate, bar});
 }
+
+TEST_CASE("a clearance counts components nearer than it as colliding: faces, edges and corners") {
+    Scene scene;
+    const ComponentId wall = scene.add(100, 100, 100, Transform{});
+    const ComponentId block = scene.add(20, 20, 20, Transform::translation(105, 40, 40));  // 5 mm off a face
+    geom::CollisionChecker checker;
+    CHECK(checker.check(scene.mesh, scene.parts, scene.components, scene.components, {}, {}).empty());
+    checker.setClearance(10);
+    CHECK(checker.clearance() == 10);
+    auto pairs = checker.check(scene.mesh, scene.parts, scene.components, scene.components, {}, {});
+    REQUIRE(pairs.size() == 1);
+    CHECK(pairs[0] == geom::CollisionPair{wall, block});
+    checker.setClearance(4);
+    CHECK(checker.check(scene.mesh, scene.parts, scene.components, scene.components, {}, {}).empty());
+    // Corner to corner, 6 mm along each axis off: about 10.4 mm apart.
+    std::vector<Component> now = scene.components;
+    now[1].placement = Transform::translation(106, 106, 106);
+    checker.setClearance(10);
+    CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).empty());
+    checker.setClearance(11);
+    CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).size() == 1);
+    // Edge past edge, crossed, 3 mm apart.
+    now[1].placement = Transform::translation(103, 103, 40) * Transform::rotation(0, 0, 1, 0.3);
+    checker.setClearance(2);
+    CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).empty());
+    checker.setClearance(5);
+    CHECK(checker.check(scene.mesh, scene.parts, scene.components, now, {}, {}).size() == 1);
+}
