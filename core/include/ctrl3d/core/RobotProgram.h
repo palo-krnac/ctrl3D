@@ -318,6 +318,14 @@ ControllerFiles val3Program(const RobotModel& robot, const Program& program);
 ControllerFiles asProgram(const RobotModel& robot, const Program& program);
 // The language a maker's robots speak: krl, rapid, tp, urscript, inform, val3, as.
 std::string controllerFormat(const std::string& maker);
+ControllerFiles densoProgram(const RobotModel& robot, const Program& program);   // PacScript (.pcs)
+ControllerFiles epsonProgram(const RobotModel& robot, const Program& program);   // SPEL+ (.prg)
+ControllerFiles comauProgram(const RobotModel& robot, const Program& program, bool entry = true);  // PDL2 (.pdl); called: an exported ROUTINE
+ControllerFiles nachiProgram(const RobotModel& robot, const Program& program);   // Nachi FD
+ControllerFiles melfaProgram(const RobotModel& robot, const Program& program);   // Mitsubishi MELFA BASIC (.prg)
+ControllerFiles doosanProgram(const RobotModel& robot, const Program& program);  // Doosan DRL (.py)
+ControllerFiles gcodeProgram(const RobotModel& robot, const Program& program);   // G-code of the tool's pose (.ngc)
+// 'format': krl rapid tp urscript inform val3 as pacscript spel pdl2 nachi melfa drl gcode.
 ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, double j23 = 1.0);
 // With the programs it calls ('library': the robot's programs), each in its own files.
 ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, const std::vector<Program>& library,

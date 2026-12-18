@@ -2,7 +2,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
+#include <sstream>
 
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/MotionStudy.h"
@@ -657,4 +659,110 @@ TEST_CASE("a frame hides parts: componentsAt marks them, putAwayHidden takes the
     study::putAwayHidden(now, all);
     CHECK(now[0].placement.m[7] == Approx(20));
     CHECK(now[1].placement.m[7] < -1e6);
+}
+
+TEST_CASE("more controllers: Denso, Epson, Comau, Nachi, Mitsubishi, Doosan and G-code") {
+    const RobotModel r = kr6();
+    Program p;
+    p.name = "Cell";
+    p.tool = Transform::translation(0, 0, 100);
+    p.points = {{"A", {0, -90, 90, 0, 90, 0}}, {"B", {20, -80, 95, 0, 75, 0}}, {"C", {35, -75, 90, 0, 80, 10}}};
+    ProgramStep a;
+    a.point = "A";
+    a.speed = 50;
+    ProgramStep lin;
+    lin.type = StepType::LIN;
+    lin.point = "B";
+    lin.speed = 300;
+    ProgramStep circ;
+    circ.type = StepType::CIRC;
+    circ.via = "B";
+    circ.point = "C";
+    circ.speed = 200;
+    ProgramStep out;
+    out.type = StepType::Output;
+    out.output = 5;
+    ProgramStep wait;
+    wait.type = StepType::WaitInput;
+    wait.output = 3;
+    ProgramStep call;
+    call.type = StepType::Call;
+    call.text = "Sub";
+    p.steps = {a, lin, out, wait, a, circ, call};
+    const Transform b = flangePose(r, p.points[1].axes) * p.tool;
+    char bx[32];
+    std::snprintf(bx, sizeof bx, "%.3f", b.m[3]);
+    const auto text = [&](const std::string& format) { return controllerProgram(format, r, p).files.at(0).second; };
+    const auto has = [](const std::string& t, const std::string& what) {
+        INFO(what);
+        CHECK(t.find(what) != std::string::npos);
+    };
+    const std::string denso = text("pacscript");
+    has(denso, "Move P, @E J(0.000, -90.000, 90.000, 0.000, 90.000, 0.000)");
+    has(denso, std::string("Move L, @E P(") + bx);
+    has(denso, "Set IO[28]");
+    has(denso, "Wait IO[3] = ON");
+    has(denso, "Move C, P(");
+    has(denso, "Call Sub");
+    const std::string epson = text("spel");
+    has(epson, "Go AglToPls(0.000, -90.000");
+    has(epson, "SpeedS 300");
+    has(epson, "Arc3 XY(");
+    has(epson, "On 5");
+    has(epson, "Wait Sw(3) = On");
+    has(epson, "TLSet 1, XY(0.000, 0.000, 100.000");
+    const std::string comau = text("pdl2");
+    has(comau, "MOVE LINEAR TO POS(" + std::string(bx));
+    has(comau, "$LIN_SPD := 0.300");
+    has(comau, "MOVE CIRCULAR TO POS(");
+    has(comau, "WAIT FOR $DIN[3] = ON");
+    has(comau, "ROUTINE Sub EXPORTED FROM Sub");
+    const std::string nachi = text("nachi");
+    has(nachi, "M1J,P,(0.000,-90.000,90.000");
+    has(nachi, "M1X,L,(" + std::string(bx));
+    has(nachi, "M1X,C1,(");
+    has(nachi, "SET O5");
+    has(nachi, "WAITI I3");
+    const auto melfa = controllerProgram("melfa", r, p).files.at(0);
+    CHECK(melfa.first == "CELL.prg");
+    has(melfa.second, "Mvs PB");
+    has(melfa.second, "Mvr PA, PB, PC");  // the arc from the point before it
+    has(melfa.second, "JA=(0.000,-90.000,90.000,0.000,90.000,0.000,0,0)");
+    has(melfa.second, "Wait M_In(3)=1");
+    has(melfa.second, "CallP \"SUB\"");
+    const std::string drl = text("drl");
+    has(drl, "movej([0.000, -90.000, 90.000, 0.000, 90.000, 0.000], vel=50");
+    has(drl, "movel(posx(" + std::string(bx));
+    has(drl, "movec(posx(");
+    has(drl, "wait_digital_input(3, ON)");
+    has(drl, "sub_program_run(\"Sub\")");
+    // G-code: the arc as straight pieces on the circle through A, B and C.
+    const std::string g = text("gcode");
+    has(g, "G1 X" + std::string(bx));
+    has(g, "M62 P5");
+    has(g, "M66 P3 L3");
+    const Transform ta = flangePose(r, p.points[0].axes) * p.tool, tc = flangePose(r, p.points[2].axes) * p.tool;
+    std::vector<std::array<double, 3>> arc;
+    std::istringstream lines(g.substr(g.find("M66")));
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (line.rfind("G1 ", 0) != 0) continue;
+        std::array<double, 3> q{};
+        std::sscanf(line.c_str(), "G1 X%lf Y%lf Z%lf", &q[0], &q[1], &q[2]);
+        arc.push_back(q);
+    }
+    REQUIRE(arc.size() >= 4);
+    CHECK(arc.back()[0] == Approx(tc.m[3]).margin(0.01));
+    // Every piece's end as far from the circle's centre: the circle through A, B, C has them all.
+    const auto dist = [](const std::array<double, 3>& x, const std::array<double, 3>& y) {
+        return std::sqrt((x[0] - y[0]) * (x[0] - y[0]) + (x[1] - y[1]) * (x[1] - y[1]) + (x[2] - y[2]) * (x[2] - y[2]));
+    };
+    const std::array<double, 3> pa{ta.m[3], ta.m[7], ta.m[11]};
+    double longest = 0;
+    for (std::size_t k = 1; k < arc.size(); ++k) longest = std::max(longest, dist(arc[k - 1], arc[k]));
+    CHECK(longest < 6.0);
+    CHECK(dist(arc.front(), pa) < 6.0);
+    // Defaults by maker.
+    CHECK(std::string(controllerFormat("Denso")) == "pacscript");
+    CHECK(std::string(controllerFormat("Doosan")) == "drl");
 }
