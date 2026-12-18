@@ -2963,5 +2963,14 @@
  "Target X Y Z": "Cel X Y Z",
  "The chosen camera's picture as the cell stands now (or at the time the program's run shows)": "Obraz wybranej kamery, jak cela stoi teraz (lub w chwili pokazanej przez przebieg programu)",
  "Up X Y Z": "Góra X Y Z",
- "Where (X Y Z mm)": "Gdzie (X Y Z mm)"
+ "Where (X Y Z mm)": "Gdzie (X Y Z mm)",
+ "A part put somewhere in the simulation, or moved by so much (a reject into its bin)": "Część położona gdzieś w symulacji lub przesunięta o tyle (odrzut do pojemnika)",
+ "Feed every s": "Podawanie co s",
+ "Feed every s: a feeder putting its parts on one by one. Start: where parts go on a belt that starts empty (an outfeed); a part the robot lets go over a belt goes on with it.": "Podawanie co s: podajnik kładzie swoje części jedna po drugiej. Początek: gdzie części trafiają na taśmę, która zaczyna pusta (odbiór); część puszczona przez robota nad taśmą jedzie z nią.",
+ "Moved by so much from where it is": "Przesunięta o tyle z miejsca, gdzie jest",
+ "PTP to the point HOME (all axes 0 without one)": "PTP do punktu HOME (bez niego wszystkie osie 0)",
+ "Place Part": "Połóż część",
+ "Start X Y Z": "Początek X Y Z",
+ "Where (mm, the assembly's: Y up) and turned how (degrees about X Y Z)": "Gdzie (mm, w złożeniu: Y w górę) i jak obrócona (stopnie wokół X Y Z)",
+ "by": "o"
 }

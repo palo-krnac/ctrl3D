@@ -382,6 +382,24 @@ IkResult inverse(const RobotModel& robot, const Transform& target, const std::ve
         if (a != 0.0) starts.push_back(s);
     }
     starts.push_back(std::vector<double>(n, 0.0));
+    // The arm bent, the wrist bent: away from the straight-up and straight-wrist singularities of
+    // the zero pose (a robot standing at its zero, nothing taught yet), turned towards the target.
+    if (n >= 6) {
+        std::vector<double> bent(n, 0.0);
+        bent[0] = std::atan2(target.m[7], target.m[3]) / kDeg;
+        bent[1] = std::clamp(-60.0, robot.joints[main[1]].low, robot.joints[main[1]].high);
+        bent[2] = std::clamp(60.0, robot.joints[main[2]].low, robot.joints[main[2]].high);
+        bent[4] = std::clamp(60.0, robot.joints[main[4]].low, robot.joints[main[4]].high);
+        starts.push_back(bent);
+        for (std::size_t k = 1; k <= 4; ++k) {
+            std::vector<double> other = bent;
+            other[1] = -other[1], other[2] = -other[2];
+            if (k & 1) other[4] = -other[4];
+            if (k & 2) other[1] = bent[1], other[2] = bent[2], other[4] = -bent[4];
+            for (int j = 1; j < 5; ++j) other[static_cast<std::size_t>(j)] = std::clamp(other[static_cast<std::size_t>(j)], robot.joints[main[j]].low, robot.joints[main[j]].high);
+            starts.push_back(other);
+        }
+    }
     for (const auto& start : starts) {
         std::vector<double> q = start;
         for (int k = 0; k < n; ++k) q[k] = std::clamp(q[k], robot.joints[main[k]].low, robot.joints[main[k]].high);

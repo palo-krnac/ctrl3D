@@ -2963,5 +2963,14 @@
  "Target X Y Z": "Cél X Y Z",
  "The chosen camera's picture as the cell stands now (or at the time the program's run shows)": "A kiválasztott kamera képe, ahogy a cella most áll (vagy a program futása által mutatott időpontban)",
  "Up X Y Z": "Fel X Y Z",
- "Where (X Y Z mm)": "Hol (X Y Z mm)"
+ "Where (X Y Z mm)": "Hol (X Y Z mm)",
+ "A part put somewhere in the simulation, or moved by so much (a reject into its bin)": "Egy alkatrész a szimulációban valahová téve vagy ennyivel elmozdítva (selejt a gyűjtőbe)",
+ "Feed every s": "Adagolás s-onként",
+ "Feed every s: a feeder putting its parts on one by one. Start: where parts go on a belt that starts empty (an outfeed); a part the robot lets go over a belt goes on with it.": "Adagolás s-onként: az adagoló egyenként teszi fel alkatrészeit. Kezdet: ahol az alkatrészek az üresen induló szalagra kerülnek (elszállító); a szalag fölött elengedett alkatrész vele halad.",
+ "Moved by so much from where it is": "Ennyivel elmozdítva onnan, ahol van",
+ "PTP to the point HOME (all axes 0 without one)": "PTP a HOME pontba (nélküle minden tengely 0)",
+ "Place Part": "Alkatrész elhelyezése",
+ "Start X Y Z": "Kezdet X Y Z",
+ "Where (mm, the assembly's: Y up) and turned how (degrees about X Y Z)": "Hol (mm, az összeállításé: Y fel) és hogyan elforgatva (fok X Y Z körül)",
+ "by": "ennyivel"
 }
