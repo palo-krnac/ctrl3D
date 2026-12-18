@@ -129,6 +129,22 @@ private:
 geom::Mesh posedMesh(const geom::AssemblyResult& built, const std::vector<core::Component>& shown, const std::vector<core::Component>& now) {
     geom::Mesh mesh = built.mesh;
     for (std::size_t i = 0; i < now.size() && i < shown.size(); ++i) {
+        if (now[i].id == shown[i].id && now[i].hidden && !shown[i].hidden) {
+            // Not there in this frame: its triangles and edges drawn down to a point.
+            for (const geom::AssemblyPart& part : built.parts) {
+                if (part.component != now[i].id || part.vertices == 0) continue;
+                const std::size_t first = 3 * part.firstVertex;
+                for (std::size_t v = part.firstVertex + 1; v < part.firstVertex + part.vertices && 3 * v + 2 < mesh.positions.size(); ++v) {
+                    for (int k = 0; k < 3; ++k) mesh.positions[3 * v + k] = mesh.positions[first + k];
+                }
+                for (std::size_t e = part.firstEdge; e < part.firstEdge + part.edges && e < mesh.edges.size(); ++e) {
+                    for (std::size_t k = 0; k + 2 < mesh.edges[e].size(); k += 3) {
+                        for (int c = 0; c < 3; ++c) mesh.edges[e][k + c] = mesh.positions[first + c];
+                    }
+                }
+            }
+            continue;
+        }
         if (now[i].id != shown[i].id || now[i].placement == shown[i].placement) continue;
         const core::Transform step = now[i].placement * shown[i].placement.inverse();
         for (const geom::AssemblyPart& part : built.parts) {

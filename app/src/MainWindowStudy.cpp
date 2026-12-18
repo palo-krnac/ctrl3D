@@ -473,6 +473,7 @@ void MainWindow::motionStudy() {
         std::vector<std::vector<ctrl3d::core::Component>> placed;
         for (const auto& f : state->line.frames) {
             std::vector<ctrl3d::core::Component> now = st::componentsAt(m_document.components(), m_document.joints(), f);
+            st::putAwayHidden(now, m_document.components());
             placed.push_back(std::move(now));
         }
         std::vector<ctrl3d::core::ComponentId> movers;

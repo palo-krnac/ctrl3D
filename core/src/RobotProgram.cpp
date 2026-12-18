@@ -164,13 +164,15 @@ const char* toString(StepType type) {
         case StepType::Pause: return "PAUSE";
         case StepType::WaitInput: return "WAITIN";
         case StepType::Call: return "CALL";
+        case StepType::Show: return "SHOW";
+        case StepType::Hide: return "HIDE";
     }
     return "PTP";
 }
 
 bool stepTypeFromString(const std::string& text, StepType& type) {
     for (StepType t : {StepType::PTP, StepType::LIN, StepType::CIRC, StepType::Wait, StepType::Grip, StepType::Release, StepType::Output,
-                       StepType::Message, StepType::Pause, StepType::WaitInput, StepType::Call}) {
+                       StepType::Message, StepType::Pause, StepType::WaitInput, StepType::Call, StepType::Show, StepType::Hide}) {
         if (text == toString(t)) {
             type = t;
             return true;
@@ -212,6 +214,170 @@ const Transform& Program::pointBase(const std::string& point) const {
         if ((s.type == StepType::LIN || s.type == StepType::CIRC) && (s.point == point || (s.type == StepType::CIRC && s.via == point))) return baseOf(s);
     }
     return base;
+}
+
+std::string conveyorText(const Conveyor& c) {
+    std::ostringstream out;
+    out.precision(10);
+    out << "conveyor|" << c.name << "\ndirection|" << c.direction[0] << " " << c.direction[1] << " " << c.direction[2] << "\nspeed|" << c.speed
+        << "\ntravel|" << c.travel << "\npitch|" << c.pitch << "\noutput|" << c.output << "\nsensor|" << c.sensor << "\n";
+    for (const auto& p : c.parts) out << "part|" << p << "\n";
+    return out.str();
+}
+
+std::optional<Conveyor> conveyorFromText(const std::string& text) {
+    Conveyor c;
+    std::istringstream in(text);
+    std::string line;
+    bool any = false;
+    while (std::getline(in, line)) {
+        const auto bar = line.find('|');
+        if (bar == std::string::npos) continue;
+        const std::string key = line.substr(0, bar), value = line.substr(bar + 1);
+        std::istringstream v(value);
+        if (key == "conveyor") c.name = value, any = true;
+        else if (key == "direction") v >> c.direction[0] >> c.direction[1] >> c.direction[2];
+        else if (key == "speed") v >> c.speed;
+        else if (key == "travel") v >> c.travel;
+        else if (key == "pitch") v >> c.pitch;
+        else if (key == "output") v >> c.output;
+        else if (key == "sensor") v >> c.sensor;
+        else if (key == "part") c.parts.push_back(value);
+    }
+    const double l = std::sqrt(c.direction[0] * c.direction[0] + c.direction[1] * c.direction[1] + c.direction[2] * c.direction[2]);
+    if (!any || l < 1e-9) return std::nullopt;
+    for (double& d : c.direction) d /= l;
+    return c;
+}
+
+double ConveyorTrack::at(double t) const {
+    if (keys.empty()) return s0;
+    if (t <= keys.front().first) return keys.front().second;
+    for (std::size_t k = 1; k < keys.size(); ++k) {
+        if (t <= keys[k].first) {
+            const auto& [t0, a] = keys[k - 1];
+            const auto& [t1, b] = keys[k];
+            return t1 > t0 ? a + (b - a) * (t - t0) / (t1 - t0) : b;
+        }
+    }
+    return keys.back().second;
+}
+
+ConveyorSim::ConveyorSim(std::vector<ConveyorSetup> conveyors) {
+    for (auto& c : conveyors) {
+        Belt b;
+        b.setup = c;
+        b.running = c.output == 0;
+        for (const auto& p : c.parts) b.parts.push_back({p.name, p.s, p.s, true, {{0.0, p.s}}});
+        m_belts.push_back(std::move(b));
+    }
+}
+
+void ConveyorSim::advance(double t) {
+    const double dt = 0.01;
+    while (m_t < t - 1e-12) {
+        const double step = std::min(dt, t - m_t);
+        m_t += step;
+        for (auto& b : m_belts) {
+            if (!b.running || b.setup.speed <= 0) continue;
+            // From the front: each goes on as far as the end, or the one before it less the pitch.
+            std::vector<Part*> on;
+            for (auto& p : b.parts) {
+                if (p.on) on.push_back(&p);
+            }
+            std::sort(on.begin(), on.end(), [](const Part* x, const Part* y) { return x->s > y->s; });
+            double limit = 0.0;
+            for (Part* p : on) {
+                const double next = std::min(p->s + b.setup.speed * step, limit);
+                if (next > p->s + 1e-9) {
+                    if (p->keys.empty() || p->keys.back().first < m_t - step - 1e-9 || std::abs(p->keys.back().second - p->s) > 1e-9) p->keys.push_back({m_t - step, p->s});
+                    p->s = next;
+                    p->keys.push_back({m_t, p->s});
+                }
+                limit = std::min(limit, p->s) - b.setup.pitch;
+            }
+        }
+    }
+    // Keys every step are many: keep those where the speed changes.
+    for (auto& b : m_belts) {
+        for (auto& p : b.parts) {
+            auto& k = p.keys;
+            if (k.size() < 3) continue;
+            std::vector<std::pair<double, double>> kept{k.front()};
+            for (std::size_t i = 1; i + 1 < k.size(); ++i) {
+                const auto& a = kept.back();
+                const auto& c = k[i + 1];
+                const double expected = c.first > a.first ? a.second + (c.second - a.second) * (k[i].first - a.first) / (c.first - a.first) : c.second;
+                if (std::abs(expected - k[i].second) > 1e-6) kept.push_back(k[i]);
+            }
+            kept.push_back(k.back());
+            k = std::move(kept);
+        }
+    }
+}
+
+void ConveyorSim::setOutput(int output, bool on, double t) {
+    advance(t);
+    if (output >= 0 && static_cast<std::size_t>(output) < m_outputs.size()) m_outputs[static_cast<std::size_t>(output)] = on;
+    for (auto& b : m_belts) {
+        if (b.setup.output == output) b.running = on;
+    }
+}
+
+void ConveyorSim::take(const std::string& part, double t) {
+    advance(t);
+    for (auto& b : m_belts) {
+        for (auto& p : b.parts) {
+            if (p.name == part) p.on = false;
+        }
+    }
+}
+
+void ConveyorSim::show(const std::string& part, bool shown, double t) {
+    advance(t);
+    for (auto& b : m_belts) {
+        for (auto& p : b.parts) {
+            if (p.name != part) continue;
+            if (shown && !p.on) {
+                // Fed in again where it first stood.
+                p.s = p.s0;
+                p.keys.push_back({t, p.s});
+            }
+            p.on = shown;
+        }
+    }
+}
+
+bool ConveyorSim::hasSensor(int n) const {
+    return std::any_of(m_belts.begin(), m_belts.end(), [&](const Belt& b) { return b.setup.sensor == n && n > 0; });
+}
+
+bool ConveyorSim::input(int n) const {
+    for (const auto& b : m_belts) {
+        if (b.setup.sensor != n || n <= 0) continue;
+        for (const auto& p : b.parts) {
+            if (p.on && p.s > -0.5) return true;
+        }
+    }
+    return false;
+}
+
+std::optional<double> ConveyorSim::whenInput(int n, bool value, double t, double limit) const {
+    ConveyorSim ahead = *this;
+    ahead.advance(t);
+    for (double waited = 0.0; waited <= limit + 1e-9; waited += 0.01) {
+        if (ahead.input(n) == value) return t + waited;
+        ahead.advance(t + waited + 0.01);
+    }
+    return std::nullopt;
+}
+
+std::vector<ConveyorTrack> ConveyorSim::tracks() const {
+    std::vector<ConveyorTrack> out;
+    for (const auto& b : m_belts) {
+        for (const auto& p : b.parts) out.push_back({p.name, b.setup.direction, p.s0, p.keys});
+    }
+    return out;
 }
 
 namespace {
@@ -280,13 +446,13 @@ Program expandCalls(const Program& program, const std::vector<Program>& library,
 }
 
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<Program>& library, const std::vector<double>& start, double dt,
-                      const std::vector<ExternalAxis>& externals) {
+                      const std::vector<ExternalAxis>& externals, const std::vector<ConveyorSetup>& conveyors) {
     const bool calls = std::any_of(program.steps.begin(), program.steps.end(), [](const ProgramStep& s) { return s.type == StepType::Call; });
-    if (!calls) return runProgram(robot, program, start, dt, externals);
+    if (!calls) return runProgram(robot, program, start, dt, externals, conveyors);
     std::vector<int> origin;
     std::vector<std::string> problems;
     const Program whole = expandCalls(program, library, &origin, &problems);
-    ProgramRun run = runProgram(robot, whole, start, dt, externals);
+    ProgramRun run = runProgram(robot, whole, start, dt, externals, conveyors);
     const auto mainStep = [&](int k) { return k >= 0 && static_cast<std::size_t>(k) < origin.size() ? origin[static_cast<std::size_t>(k)] : k; };
     for (auto& sample : run.samples) sample.step = mainStep(sample.step);
     for (auto& e : run.events) e.step = mainStep(e.step);
@@ -363,8 +529,19 @@ Transform toolInWork(const RobotModel& robot, const Program& program, const std:
 }
 
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt,
-                      const std::vector<ExternalAxis>& externals) {
+                      const std::vector<ExternalAxis>& externals, const std::vector<ConveyorSetup>& conveyors) {
     ProgramRun run;
+    ConveyorSim belts(conveyors);
+    std::vector<std::string> takenOff;  // gripped, still where the belt has them
+    // A part first shown is not on its belt until then.
+    {
+        std::vector<std::string> seen;
+        for (const auto& st : program.steps) {
+            if ((st.type != StepType::Show && st.type != StepType::Hide) || std::find(seen.begin(), seen.end(), st.part) != seen.end()) continue;
+            seen.push_back(st.part);
+            if (st.type == StepType::Show) belts.show(st.part, false, 0.0);
+        }
+    }
     dt = std::clamp(dt, 0.001, 0.1);
     const auto main = robot.axes();
     const std::size_t n = main.size();
@@ -587,6 +764,15 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             e.text = step.text;
             if (step.type == StepType::Wait) {
                 seconds = std::max(0.0, step.seconds);
+            } else if (step.type == StepType::Show || step.type == StepType::Hide) {
+                belts.show(step.part, step.type == StepType::Show, clock);
+                run.events.push_back(e);
+            } else if (step.type == StepType::WaitInput && belts.hasSensor(step.output)) {
+                // A conveyor's sensor: until a part gets there (or leaves).
+                const auto when = belts.whenInput(step.output, step.value, clock, 600.0);
+                if (!when) run.problems.push_back("step " + std::to_string(i + 1) + ": input " + std::to_string(step.output) + " never comes " + (step.value ? "on" : "off"));
+                seconds = when ? *when - clock : 0.0;
+                run.events.push_back(e);
             } else if (step.type == StepType::Message || step.type == StepType::Pause || step.type == StepType::WaitInput || step.type == StepType::Call) {
                 // The operator or the signal: as long as the step says (0: at once).
                 seconds = std::max(0.0, step.seconds);
@@ -596,6 +782,8 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
                 run.events.push_back(e);
             } else {
                 seconds = step.type == StepType::Output ? 0.0 : std::max(0.0, step.seconds > 0 ? step.seconds : 0.3);
+                if (step.type == StepType::Output) belts.setOutput(step.output, step.value, clock);
+                if (step.type == StepType::Grip) takenOff.push_back(step.part);  // off its belt once the robot moves it away
                 run.events.push_back(e);
             }
             if (seconds > 0) {
@@ -610,9 +798,16 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             }
         }
         run.stepEnd.push_back(clock);
+        if ((step.type == StepType::PTP || step.type == StepType::LIN || step.type == StepType::CIRC) && !takenOff.empty()) {
+            // Lifted away: the belt goes on without it.
+            for (const auto& part : takenOff) belts.take(part, clock);
+            takenOff.clear();
+        }
     }
     run.ok = run.problems.empty();
     while (run.stepEnd.size() < run.stepStart.size()) run.stepEnd.push_back(clock);
+    belts.advance(clock);
+    run.conveyed = belts.tracks();
     // The samples: each segment's change added on from where the robot stood.
     run.duration = clock;
     const int count = static_cast<int>(std::ceil(clock / dt - 1e-9));
@@ -1365,6 +1560,8 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
             case StepType::Pause: src << (s.text.empty() ? std::string() : "MsgNotify(\"" + plainText(s.text, 80) + "\")\n") << "HALT\n"; break;
             case StepType::WaitInput: src << "WAIT FOR " << (s.value ? "" : "NOT ") << "$IN[" << s.output << "]\n"; break;
             case StepType::Call: src << identifier(s.text, "P") << "( )\n"; break;
+            case StepType::Show:
+            case StepType::Hide: src << "; simulation: " << (s.type == StepType::Show ? "show " : "hide ") << s.part << "\n"; break;
         }
     }
     src << "END\n";
@@ -1463,6 +1660,8 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p, bool ent
             case StepType::Pause: body << (s.text.empty() ? std::string() : "        TPWrite \"" + plainText(s.text, 80) + "\";\n") << "        Stop;\n"; break;
             case StepType::WaitInput: body << "        WaitDI di" << s.output << ", " << (s.value ? 1 : 0) << ";\n"; break;
             case StepType::Call: body << "        " << identifier(s.text, "P") << ";\n"; break;
+            case StepType::Show:
+            case StepType::Hide: body << "        ! simulation: " << (s.type == StepType::Show ? "show " : "hide ") << s.part << "\n"; break;
         }
     }
     mod << "\n    PROC " << (entry ? std::string("main") : identifier(p.name, "P")) << "()\n        ConfL \\Off;\n        AccSet " << fixed(p.accel, 0) << ", 100;\n" << body.str() << "    ENDPROC\nENDMODULE\n";
@@ -1568,6 +1767,8 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
                 break;
             case StepType::WaitInput: add("WAIT DI[" + std::to_string(s.output) + "]=" + (s.value ? "ON" : "OFF")); break;
             case StepType::Call: add("CALL " + upper(identifier(s.text, "P"))); break;
+            case StepType::Show:
+            case StepType::Hide: add("  !sim " + std::string(s.type == StepType::Show ? "show " : "hide ") + plainText(s.part, 20)); break;
         }
     }
     std::ostringstream ls;
@@ -1690,6 +1891,8 @@ ControllerFiles urProgram(const RobotModel& robot, const Program& p) {
                 s << "  while get_standard_digital_in(" << st.output - 1 << ") != " << (st.value ? "True" : "False") << ":\n    sync()\n  end\n";
                 break;
             case StepType::Call: s << "  " << identifier(st.text, "P") << "()\n"; break;
+            case StepType::Show:
+            case StepType::Hide: s << "  # simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
         }
     }
     s << "end\n" << name << "()\n";
@@ -1749,6 +1952,8 @@ ControllerFiles informProgram(const RobotModel& robot, const Program& p) {
                 break;
             case StepType::WaitInput: inst << "WAIT IN#(" << st.output << ")=" << (st.value ? "ON" : "OFF") << "\n"; break;
             case StepType::Call: inst << "CALL JOB:" << upper(identifier(st.text, "P")) << "\n"; break;
+            case StepType::Show:
+            case StepType::Hide: inst << "'simulation: " << (st.type == StepType::Show ? "show " : "hide ") << plainText(st.part, 24) << "\n"; break;
         }
         ++lines;
         last = target;
@@ -1812,6 +2017,8 @@ ControllerFiles val3Program(const RobotModel& robot, const Program& p) {
             case StepType::Pause: code << "  waitEndMove()\n  popUpMsg(\"" << plainText(st.text.empty() ? std::string("Paused") : st.text, 80) << "\")\n  stopMove()\n"; break;
             case StepType::WaitInput: code << "  waitEndMove()\n  wait(dioIn[" << st.output - 1 << "] == " << (st.value ? "true" : "false") << ")\n"; break;
             case StepType::Call: code << "  call " << identifier(st.text, "P") << "()\n"; break;
+            case StepType::Show:
+            case StepType::Hide: code << "  // simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
         }
     }
     code << "  waitEndMove()\nend\n";
@@ -1890,6 +2097,8 @@ ControllerFiles asProgram(const RobotModel& robot, const Program& p) {
                 break;
             case StepType::WaitInput: prog << "  SWAIT " << (st.value ? "" : "-") << 1000 + st.output << "\n"; break;
             case StepType::Call: prog << "  CALL " << identifier(st.text, "p") << "\n"; break;
+            case StepType::Show:
+            case StepType::Hide: prog << "  ; simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
         }
     }
     prog << ".END\n";

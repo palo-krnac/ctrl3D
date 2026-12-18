@@ -2920,5 +2920,20 @@
  "Wait for Input": "Esperar entrada",
  "Waiting for input %1 = %2": "Esperando la entrada %1 = %2",
  "Waits until an input is on (or off)": "Espera hasta que una entrada esté activada (o desactivada)",
- "input=value it waits for, e.g. 3=1": "entrada=valor que espera, p. ej. 3=1"
+ "input=value it waits for, e.g. 3=1": "entrada=valor que espera, p. ej. 3=1",
+ "%1: the direction is 0": "%1: la dirección es 0",
+ "A part appears in the simulation (fed in); one first shown starts hidden": "Una pieza aparece en la simulación (alimentada); una mostrada primero empieza oculta",
+ "A part goes from the simulation (taken away)": "Una pieza sale de la simulación (retirada)",
+ "Add Conveyor": "Añadir transportador",
+ "Conveyors of the cell for the simulation: the parts they carry, which output runs them, which input their end sensor is": "Transportadores de la celda para la simulación: las piezas que llevan, qué salida los mueve, qué entrada es su sensor final",
+ "Conveyors": "Transportadores",
+ "Conveyors...": "Transportadores...",
+ "Direction X Y Z": "Dirección X Y Z",
+ "Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. Its sensor input is on while a part stands at the end: WAITIN on it waits for the part.": "Cada transportador lleva sus piezas (nombres separados por comas) en su dirección mientras su salida está activa (0: siempre). La pieza más adelantada recorre Recorrido mm hasta el tope, las demás se encolan detrás a Paso. Su entrada de sensor está activa mientras una pieza está al final: WAITIN en ella espera la pieza.",
+ "Hide Part": "Ocultar pieza",
+ "Pitch mm": "Paso mm",
+ "Sensor input": "Entrada de sensor",
+ "Show Part": "Mostrar pieza",
+ "Speed mm/s": "Velocidad mm/s",
+ "Travel mm": "Recorrido mm"
 }

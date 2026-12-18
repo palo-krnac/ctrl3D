@@ -2920,5 +2920,20 @@
  "Wait for Input": "Czekaj na wejście",
  "Waiting for input %1 = %2": "Oczekiwanie na wejście %1 = %2",
  "Waits until an input is on (or off)": "Czeka, aż wejście będzie włączone (lub wyłączone)",
- "input=value it waits for, e.g. 3=1": "wejście=oczekiwana wartość, np. 3=1"
+ "input=value it waits for, e.g. 3=1": "wejście=oczekiwana wartość, np. 3=1",
+ "%1: the direction is 0": "%1: kierunek wynosi 0",
+ "A part appears in the simulation (fed in); one first shown starts hidden": "Część pojawia się w symulacji (dostarczona); część najpierw pokazana zaczyna ukryta",
+ "A part goes from the simulation (taken away)": "Część znika z symulacji (zabrana)",
+ "Add Conveyor": "Dodaj przenośnik",
+ "Conveyors of the cell for the simulation: the parts they carry, which output runs them, which input their end sensor is": "Przenośniki celi do symulacji: części, które wiozą, które wyjście je uruchamia, które wejście jest ich czujnikiem końcowym",
+ "Conveyors": "Przenośniki",
+ "Conveyors...": "Przenośniki...",
+ "Direction X Y Z": "Kierunek X Y Z",
+ "Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. Its sensor input is on while a part stands at the end: WAITIN on it waits for the part.": "Każdy przenośnik wiezie swoje części (nazwy oddzielone przecinkami) w swoim kierunku, gdy jego wyjście jest włączone (0: zawsze). Najdalsza część przejeżdża Drogę mm do ogranicznika, pozostałe ustawiają się za nią w Podziałce. Jego wejście czujnika jest włączone, gdy na końcu stoi część: WAITIN na nim czeka na część.",
+ "Hide Part": "Ukryj część",
+ "Pitch mm": "Podziałka mm",
+ "Sensor input": "Wejście czujnika",
+ "Show Part": "Pokaż część",
+ "Speed mm/s": "Prędkość mm/s",
+ "Travel mm": "Droga mm"
 }

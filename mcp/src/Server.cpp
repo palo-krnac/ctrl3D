@@ -466,6 +466,7 @@ struct Server::Impl {
         std::vector<std::vector<core::Component>> placed;
         for (const auto& f : line.frames) {
             std::vector<core::Component> now = core::study::componentsAt(document.components(), document.joints(), f);
+            core::study::putAwayHidden(now, document.components());
             placed.push_back(std::move(now));
         }
         for (std::size_t i = 0; i < document.components().size(); ++i) {
@@ -5168,9 +5169,10 @@ struct Server::Impl {
         add("robot_program",
             "Writes or changes a robot program kept in the open assembly ('name', Main) for a placed robot ('robot', R1) and runs "
             "it. 'points' [{name, axes}] sets taught points (axes in degrees, the robot's order); 'teach' [names] keeps where "
-            "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT|MESSAGE|PAUSE|WAITIN|CALL, point, via (CIRC), "
+            "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT|MESSAGE|PAUSE|WAITIN|CALL|SHOW|HIDE, point, via (CIRC), "
             "speed (PTP %, LIN and CIRC mm/s), blend (approximation, mm), seconds (WAIT; GRIP and RELEASE 0.3), part (GRIP: a "
-            "component's name, carried on the flange until RELEASE), output (OUT, GRIP; WAITIN: the input), value, text (MESSAGE and "
+            "component's name, carried on the flange until RELEASE; SHOW and HIDE: a part appearing or going in the simulation, "
+            "one first shown starting hidden), output (OUT, GRIP; WAITIN: the input), value, text (MESSAGE and "
             "PAUSE: shown to the operator), program (CALL: another program of the robot, run there and back; PAUSE and WAITIN "
             "'seconds': how long the simulation waits for them), comment, tool, base}] replaces the steps; 'tool' [x, y, "
             "z, a, b, c] the TCP on the flange; 'base' [x, y, z, a, b, c] the work frame in the robot's base; 'tools' and 'bases' "
@@ -5293,7 +5295,8 @@ struct Server::Impl {
                 std::string extError;
                 const auto externals = io::externalAxesOf(document, program, *placed, &extError);
                 if (externals.size() != program.externals.size()) throw ToolError(extError);
-                const auto run = rb::runProgram(*model, program, io::programsOf(document), io::programAxes(document, program, *placed, *model), 0.01, externals);
+                const auto run = rb::runProgram(*model, program, io::programsOf(document), io::programAxes(document, program, *placed, *model), 0.01, externals,
+                                                io::conveyorSetups(document));
                 json points = json::array(), steps = json::array();
                 for (const auto& p : program.points) {
                     const auto tcp = rb::flangePose(*model, p.axes) * program.tool;
@@ -5376,7 +5379,7 @@ struct Server::Impl {
                 if (!added.problems.empty()) throw ToolError(added.problems.front());
                 keepProgram(c, "Robot path");
                 const auto run = rb::runProgram(c.model, c.program, io::programsOf(document), io::programAxes(document, c.program, c.placed, c.model), 0.01,
-                                                io::externalAxesOf(document, c.program, c.placed));
+                                                io::externalAxesOf(document, c.program, c.placed), io::conveyorSetups(document));
                 json pts = json::array();
                 for (const auto& p : path) pts.push_back({{"position", p.position}, {"normal", p.normal}});
                 return json{{"prefix", settings.prefix}, {"points", added.points}, {"steps", added.steps}, {"length", length}, {"path", pts},
@@ -5438,6 +5441,60 @@ struct Server::Impl {
                 put(name, pose);
                 keepProgram(c, "Robot point");
                 return json{{"axes", out}, {"normal", normal}};
+            });
+        add("conveyor",
+            "Sets, lists or removes a conveyor of the open assembly for robot simulations. 'name'; 'parts' [component names] "
+            "it carries; 'direction' [x, y, z] (the assembly's, 1 0 0) they go; 'speed' mm/s (200); 'travel' mm the part farthest "
+            "on goes to the end stop (500), the others queued behind it 'pitch' mm apart (100); 'output' the robot's output that "
+            "runs it (0: always on); 'sensor' the input on while a part stands at the end (0: none) - a program's WAITIN on it "
+            "waits until a part gets there. A part the robot grips leaves the belt; SHOW of a part on it feeds it in again "
+            "where it first stood. 'remove' true removes it; no 'name' lists them.",
+            objectSchema({{"name", {{"type", "string"}}}, {"parts", {{"type", "array"}}}, {"direction", {{"type", "array"}}}, {"speed", {{"type", "number"}}},
+                          {"travel", {{"type", "number"}}}, {"pitch", {{"type", "number"}}}, {"output", {{"type", "integer"}}}, {"sensor", {{"type", "integer"}}},
+                          {"remove", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                const auto list = [&] {
+                    json out = json::array();
+                    for (const auto& c : io::conveyorsOf(document)) {
+                        out.push_back({{"name", c.name}, {"parts", c.parts}, {"direction", c.direction}, {"speed", c.speed}, {"travel", c.travel},
+                                       {"pitch", c.pitch}, {"output", c.output}, {"sensor", c.sensor}});
+                    }
+                    return out;
+                };
+                if (!args.contains("name")) return json{{"conveyors", list()}};
+                const std::string name = args["name"].get<std::string>();
+                const std::string key = std::string(rb::kConveyorProperty) + name;
+                auto properties = document.properties();
+                if (args.value("remove", false)) {
+                    if (!properties.erase(key)) throw ToolError("No conveyor " + name);
+                } else {
+                    rb::Conveyor c;
+                    if (properties.count(key)) {
+                        if (auto old = rb::conveyorFromText(properties[key])) c = *old;
+                    }
+                    c.name = name;
+                    if (args.contains("parts")) c.parts = args["parts"].get<std::vector<std::string>>();
+                    if (args.contains("direction")) {
+                        const auto d = args["direction"].get<std::vector<double>>();
+                        if (d.size() < 3) throw ToolError("'direction' is x, y, z");
+                        c.direction = {d[0], d[1], d[2]};
+                    }
+                    c.speed = args.value("speed", c.speed);
+                    c.travel = args.value("travel", c.travel);
+                    c.pitch = args.value("pitch", c.pitch);
+                    c.output = args.value("output", c.output);
+                    c.sensor = args.value("sensor", c.sensor);
+                    for (const auto& part : c.parts) {
+                        if (std::none_of(document.components().begin(), document.components().end(), [&](const core::Component& x) { return x.name == part; }))
+                            throw ToolError("No component " + part + " in the assembly");
+                    }
+                    const auto checked = rb::conveyorFromText(rb::conveyorText(c));
+                    if (!checked) throw ToolError("'direction' must not be 0");
+                    properties[key] = rb::conveyorText(*checked);
+                }
+                history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Conveyor " + name));
+                return json{{"conveyors", list()}};
             });
         add("robot_calibrate",
             "Calibrates a robot program's tool or work frame from taught points ('name', Main; 'robot'). 'kind' tool: the TCP "
