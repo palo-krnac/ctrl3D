@@ -9,6 +9,7 @@
 // fast); written out, it is a KUKA KRL, ABB RAPID or FANUC TP program.
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +61,7 @@ struct Program {
     std::string name = "Main";
     std::string robot = "R1";
     Transform tool;          // the tool's frame on the flange (its TCP)
+    Transform base;          // the work frame (base, work object, user frame) in the robot's base
     double accel = 100.0;    // % of the axes' acceleration
     double linearAccel = 2000.0;  // mm/s2 for LIN and CIRC
     std::vector<ProgramPoint> points;
@@ -141,6 +143,48 @@ struct ReachEnvelope {
     double reach = 0.0;  // the farthest from the first axis, mm
 };
 ReachEnvelope reachEnvelope(const RobotModel& robot, const Transform& tool = Transform{}, int steps = 90);
+
+// Tool calibration, the 4-point way: the tool's tip touched to one fixed point from 4 or more
+// flange poses turned differently. Gives the tip on the flange (the TCP's X Y Z), the touched
+// point in the robot's base, and how far each pose misses it.
+struct TcpCalibration {
+    bool ok = false;
+    std::array<double, 3> tcp{0, 0, 0};    // on the flange, mm
+    std::array<double, 3> point{0, 0, 0};  // the touched point, in the robot's base
+    std::vector<double> errors;            // mm, each pose
+    double maxError = 0.0;
+    double spread = 0.0;                   // the largest turn between two poses, degrees
+    std::string problem;
+};
+TcpCalibration calibrateTcp(const std::vector<Transform>& flanges);
+
+// A frame from 3 points, the 3-point way: its origin, a point on its +X axis, a point on the +Y
+// side of its XY plane. Z = X x Y. nullopt when the points are on one line.
+std::optional<Transform> frameFrom3Points(const std::array<double, 3>& origin, const std::array<double, 3>& onX,
+                                          const std::array<double, 3>& inXY);
+
+// A way between two sets of axes that touches nothing (RRT-Connect in the axes, then shortened):
+// 'free' says whether the cell is clear at some axes. The axes beyond the robot's (external axes)
+// stay between their values at the two ends. The waypoints are the ones between, not the ends.
+struct PlanOptions {
+    double resolution = 1.0;    // degrees (mm for a linear axis) between checks along a move
+    int maxSamples = 3000;      // random axes tried before giving up
+    double maxSeconds = 20.0;   // or this long
+    unsigned seed = 1;
+};
+struct PlannedPath {
+    bool ok = false;
+    std::vector<std::vector<double>> waypoints;
+    int samples = 0;
+    int checks = 0;
+    double seconds = 0.0;
+    std::string problem;
+};
+PlannedPath planFreePath(const RobotModel& robot, const std::vector<double>& start, const std::vector<double>& goal,
+                         const std::function<bool(const std::vector<double>&)>& free, const PlanOptions& options = {});
+// Whether a straight move in the axes is clear (checked every 'resolution').
+bool freeMove(const std::vector<double>& from, const std::vector<double>& to, const std::function<bool(const std::vector<double>&)>& free,
+              double resolution, int* checks = nullptr);
 
 std::string programText(const Program& program);
 std::optional<Program> programFromText(const std::string& text);
