@@ -6061,9 +6061,10 @@ struct Server::Impl {
             "inform (Yaskawa: .JBI), val3 (Staubli: an application folder), as (Kawasaki: .as), pacscript (Denso: .pcs), spel (Epson: "
             "SPEL+ .prg), pdl2 (Comau: .pdl), nachi (Nachi FD), melfa (Mitsubishi MELFA BASIC .prg), drl (Doosan: .py) or gcode (the "
             "tool's pose as G-code, .ngc); default by the robot's maker. Called programs (CALL) are written too. "
-            "Returns the files and notes.",
+            "'arc_tolerance' mm (> 0) writes arcs as straight pieces within it of the circle; 'max_steps' (> 0) cuts a longer "
+            "program into parts <name>_1, _2... it calls in turn. Returns the files and notes.",
             objectSchema({{"name", {{"type", "string"}}}, {"format", {{"type", "string"}, {"enum", {"krl", "rapid", "tp", "urscript", "inform", "val3", "as", "pacscript", "spel", "pdl2", "nachi", "melfa", "drl", "gcode"}}}}, {"folder", {{"type", "string"}}},
-                          {"j23", {{"type", "number"}}}},
+                          {"j23", {{"type", "number"}}}, {"arc_tolerance", {{"type", "number"}}}, {"max_steps", {{"type", "integer"}}}},
                          {"folder"}),
             [this](const json& args) {
                 namespace rb = core::robot;
@@ -6083,7 +6084,11 @@ struct Server::Impl {
                 if (!model) throw ToolError(error);
                 std::string format = args.value("format", std::string());
                 if (format.empty()) format = rb::controllerFormat(model->maker);
-                const rb::ControllerFiles files = rb::controllerProgram(format, *model, *program, io::programsOf(document), args.value("j23", 1.0));
+                rb::ExportOptions options;
+                options.j23 = args.value("j23", 1.0);
+                options.arcTolerance = std::max(0.0, args.value("arc_tolerance", 0.0));
+                options.maxSteps = static_cast<std::size_t>(std::max(0, args.value("max_steps", 0)));
+                const rb::ControllerFiles files = rb::exportProgram(format, *model, *program, io::programsOf(document), options);
                 const std::filesystem::path folder = args["folder"].get<std::string>();
                 std::filesystem::create_directories(folder);
                 json written = json::array();

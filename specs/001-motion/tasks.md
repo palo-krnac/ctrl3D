@@ -60,7 +60,7 @@ Inštrukcie programu:
 - [x] Správa, pauza, volanie podprogramu, čakanie na vstup, inline podprogramy (simulácia rozvinie volania; export zapíše aj volané programy)
 - [x] Udalosti simulácie: skryť / zobraziť objekt (SHOW / HIDE; prvé SHOW = diel začína skrytý, privezenie dielu), čakanie na diel (WAITIN na snímač dopravníka), dopravník
 - [x] Ďalšie udalosti: absolútna a relatívna poloha objektu (PLACE), robot domov (HOME), kópie dielu a podávač (prísun po s)
-- [ ] Prevod kruhových pohybov na lineárne, delenie veľkých programov
+- [x] Prevod kruhových pohybov na lineárne, delenie veľkých programov
 
 Ciele:
 - [x] Ciele v kĺboch (osi)
