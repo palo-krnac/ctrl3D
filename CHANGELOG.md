@@ -5,6 +5,13 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Program robota – dráha bez kolízií (tlačidlo Dráha bez kolízií pri kroku; MCP `robot_plan`):
+  - Naplánuje cestu v osiach okolo všetkého v zostave (RRT-Connect, potom skrátená) a jej body vloží pred krok ako pohyby PTP.
+  - Ráta s vlastnými článkami robota, nástrojom aj externými osami. Opakované plánovanie cestu nahradí, nepridá ďalšiu.
+- Kalibrácia (tlačidlo Kalibrovať... pri nástroji; MCP `robot_calibrate`):
+  - TCP nástroja zo 4 a viac polôh dotýkajúcich sa jedného bodu, s chybou každej polohy.
+  - Pracovný systém z 3 bodov (počiatok, +X, strana +Y).
+- Pracovný systém programu: KUKA ho zapíše ako $BASE, ABB ako wobjdata. Ciele LIN a CIRC sú v ňom.
 - Externé osi robota (okno Program robota: Externé osi...; MCP `robot_program` s parametrom `external`):
   - Ľubovoľný kĺb zostavy môže byť dráha, na ktorej robot jazdí (7. os), alebo polohovadlo či otočný stôl, na ktorom sa hýbe obrobok.
   - Body si nesú ich hodnoty (E1, E2...).
