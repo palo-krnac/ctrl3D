@@ -3,11 +3,15 @@
 // goes wrong, its reach, and the program written for KUKA, ABB or FANUC.
 #include "MainWindow.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QEventLoop>
+#include <QCheckBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -37,6 +41,9 @@
 #include "Theme.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/RobotProgram.h"
+#include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/CurveFollow.h"
+#include "Viewport.h"
 #include "ctrl3d/io/RobotFiles.h"
 
 namespace rb = ctrl3d::core::robot;
@@ -142,8 +149,14 @@ void MainWindow::robotProgram() {
     teach->setToolTip(tr("Keeps where the robot stands now as a new point, or as the selected one (move it with Motion > Robot)"));
     auto* goTo = new QPushButton(tr("Go To"), pointsBox);
     auto* removePoint = new QPushButton(tr("Delete"), pointsBox);
+    auto* onSurface = new QPushButton(tr("On Surface..."), pointsBox);
+    onSurface->setToolTip(tr("A point where you click on the model: the tool square to the surface there, and one above it to come in from"));
+    auto* followPath = new QPushButton(tr("Path..."), pointsBox);
+    followPath->setToolTip(tr("A path on the model for the tool to follow (a weld, glue, deburring): click its points; between two "
+                              "points on one edge it follows the edge. The tool stays square to the surface (in a corner, between "
+                              "its faces), the wrist kept away from singularities"));
     auto* jog = new QPushButton(tr("Robot..."), pointsBox);
-    for (auto* b : {teach, goTo, removePoint}) pointButtons->addWidget(b);
+    for (auto* b : {teach, goTo, removePoint, onSurface, followPath}) pointButtons->addWidget(b);
     pointButtons->addStretch();
     pointButtons->addWidget(jog);
     pointsLayout->addLayout(pointButtons);
@@ -486,6 +499,138 @@ void MainWindow::robotProgram() {
         keep();
     });
     connect(jog, &QPushButton::clicked, dialog, [=, this] { robotJog(robot->currentText()); });
+    // Points clicked on the model, until Enter or Esc.
+    const auto pick = [this](const QString& message) {
+        std::vector<std::array<double, 3>> picked;
+        QEventLoop loop;
+        const auto got = connect(m_viewport, &Viewport::pointPicked, &loop, [&](const QVector3D& p) {
+            picked.push_back({p.x(), p.y(), p.z()});
+            statusBar()->showMessage(tr("%1 points. Enter when done.").arg(picked.size()));
+        });
+        const auto done = connect(m_viewport, &Viewport::pointPickingFinished, &loop, &QEventLoop::quit);
+        m_viewport->setFocus();
+        m_viewport->setPointPicking(true);
+        statusBar()->showMessage(message);
+        loop.exec();
+        m_viewport->setPointPicking(false);
+        disconnect(got);
+        disconnect(done);
+        return picked;
+    };
+    const auto toBase = [=](const std::array<double, 3>& p, bool direction) {
+        const auto t = state->placed.base.inverse();
+        const auto a = t.apply(p);
+        if (!direction) return a;
+        const auto o = t.apply({0, 0, 0});
+        return std::array<double, 3>{a[0] - o[0], a[1] - o[1], a[2] - o[2]};
+    };
+    const auto seedAxes = [=] {
+        for (auto it = state->program.steps.rbegin(); it != state->program.steps.rend(); ++it) {
+            if (const auto* p = state->program.find(it->point)) return p->axes;
+        }
+        return currentAxes();
+    };
+    connect(onSurface, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        const auto picked = pick(tr("Click where the tool goes on the model, then Enter."));
+        if (picked.empty()) return;
+        const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+        const auto normal = ctrl3d::geom::surfaceNormal(built.mesh, picked.back(), 1.0).value_or(std::array<double, 3>{0, 1, 0});
+        const auto pose = rb::surfacePose(toBase(picked.back(), false), toBase(normal, true), {0, 0, 0});
+        int n = static_cast<int>(state->program.points.size()) + 1;
+        while (state->program.find("P" + std::to_string(n))) ++n;
+        const std::string name = "P" + std::to_string(n);
+        auto seed = seedAxes();
+        ctrl3d::core::Transform up = pose;
+        for (int k = 0; k < 3; ++k) up.m[static_cast<std::size_t>(k * 4 + 3)] -= pose.m[static_cast<std::size_t>(k * 4 + 2)] * 50.0;
+        const auto ikUp = rb::inverse(*state->model, up, seed, state->program.tool);
+        const auto ik = rb::inverse(*state->model, pose, ikUp.reached ? ikUp.axes : seed, state->program.tool);
+        if (!ik.reached) {
+            report->setText(tr("<b>Out of the robot's reach</b> there (%1 mm off).").arg(ik.positionError, 0, 'f', 1));
+            return;
+        }
+        if (ikUp.reached) state->program.points.push_back({name + "_UP", ikUp.axes});
+        state->program.points.push_back({name, ik.axes});
+        fillPoints();
+        (*fillSteps)();
+        keep();
+    });
+    connect(followPath, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        QDialog settings(dialog);
+        settings.setWindowTitle(tr("Path"));
+        auto* form = new QFormLayout(&settings);
+        const auto box = [&](double low, double high, double value, const QString& suffix) {
+            auto* b = new QDoubleSpinBox(&settings);
+            b->setRange(low, high);
+            b->setDecimals(1);
+            b->setValue(value);
+            b->setSuffix(suffix);
+            return b;
+        };
+        auto* spacing = box(0.5, 500, 10, QStringLiteral(" mm"));
+        auto* speed = box(1, 2000, 100, QStringLiteral(" mm/s"));
+        auto* blend = box(0, 100, 1, QStringLiteral(" mm"));
+        auto* approach = box(0, 1000, 50, QStringLiteral(" mm"));
+        auto* standoff = box(0, 100, 0, QStringLiteral(" mm"));
+        auto* lead = box(-80, 80, 0, QStringLiteral("°"));
+        auto* work = box(-80, 80, 0, QStringLiteral("°"));
+        auto* edges = new QCheckBox(tr("Follow the model's edges between points on one edge"), &settings);
+        edges->setChecked(true);
+        auto* optimise = new QCheckBox(tr("Turn the tool about its axis to keep the wrist from singularities"), &settings);
+        optimise->setChecked(true);
+        form->addRow(tr("Points every:"), spacing);
+        form->addRow(tr("Speed:"), speed);
+        form->addRow(tr("Blend:"), blend);
+        form->addRow(tr("Approach and retract:"), approach);
+        form->addRow(tr("Stand-off from the surface:"), standoff);
+        form->addRow(tr("Lead angle (push / drag):"), lead);
+        form->addRow(tr("Work angle (side tilt):"), work);
+        form->addRow(edges);
+        form->addRow(optimise);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &settings);
+        auto* pickButton = buttons->addButton(tr("Pick on Model"), QDialogButtonBox::AcceptRole);
+        connect(pickButton, &QPushButton::clicked, &settings, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &settings, &QDialog::reject);
+        form->addRow(buttons);
+        if (settings.exec() != QDialog::Accepted) return;
+        const auto picked = pick(tr("Click the path's points on the model (two on one edge: along the edge), then Enter."));
+        if (picked.empty()) return;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+        ctrl3d::geom::CurveOptions options;
+        options.spacing = spacing->value();
+        options.alongEdges = edges->isChecked();
+        const auto path = ctrl3d::geom::followCurve(built, picked, options);
+        std::vector<std::array<double, 3>> positions, normals;
+        for (const auto& p : path) {
+            positions.push_back(toBase(p.position, false));
+            normals.push_back(toBase(p.normal, true));
+        }
+        rb::CurveSettings cs;
+        cs.speed = speed->value();
+        cs.blend = blend->value();
+        cs.approach = approach->value();
+        cs.standoff = standoff->value();
+        cs.lead = lead->value();
+        cs.work = work->value();
+        cs.optimiseSpin = optimise->isChecked();
+        cs.prefix = rb::nextCurvePrefix(state->program);
+        const auto added = rb::addCurve(*state->model, state->program, positions, normals, seedAxes(), cs);
+        QApplication::restoreOverrideCursor();
+        if (!added.problems.empty()) {
+            report->setText(QStringLiteral("<span style='color:#d33'>") + QString::fromStdString(added.problems.front()).toHtmlEscaped() + QStringLiteral("</span>"));
+            return;
+        }
+        fillPoints();
+        (*fillSteps)();
+        keep();
+        statusBar()->showMessage(tr("Path %1: %2 points, the tool turned %3° about its axis.")
+                                     .arg(QString::fromStdString(cs.prefix.substr(0, cs.prefix.size() - 1)))
+                                     .arg(path.size())
+                                     .arg(added.spin, 0, 'f', 0),
+                                 8000);
+    });
     for (const auto& [type, button] : adders) {
         connect(button, &QPushButton::clicked, dialog, [=, type = type] {
             rb::ProgramStep s;

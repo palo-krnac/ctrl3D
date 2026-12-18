@@ -28,6 +28,7 @@
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Collision.h"
+#include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/DxfImport.h"
@@ -527,6 +528,48 @@ struct Server::Impl {
         for (const auto& c : made->components) links.push_back({{"id", c.id}, {"name", c.name}});
         for (const auto& j : made->joints) axes.push_back({{"id", j.id}, {"name", j.name}, {"low", j.low}, {"high", j.high}, {"follows", j.driver}});
         return json{{"name", name}, {"robot", made->placed.id}, {"components", links}, {"joints", axes}};
+    }
+    // A kept robot program and its robot, for changing it.
+    struct ProgramContext {
+        core::robot::Program program;
+        io::PlacedRobot placed;
+        core::robot::RobotModel model;
+        std::string key;
+    };
+    ProgramContext programContext(const json& args) {
+        namespace rb = core::robot;
+        if (document.type() != DocumentType::Assembly) throw ToolError("A robot program belongs to an assembly");
+        ProgramContext c;
+        c.program.name = args.value("name", std::string("Main"));
+        c.key = std::string(rb::kProgramProperty) + c.program.name;
+        const bool kept = document.properties().count(c.key) > 0;
+        if (kept) {
+            if (auto p = rb::programFromText(document.properties().at(c.key))) c.program = *p;
+        }
+        c.program.robot = args.value("robot", c.program.robot);
+        bool found = false;
+        for (const auto& r : io::robotsOf(document)) {
+            if (r.name == c.program.robot) c.placed = r, found = true;
+        }
+        if (!found) throw ToolError("No robot " + c.program.robot + " in the assembly");
+        std::string error;
+        auto model = io::loadRobot(c.placed.folder, &error);
+        if (!model) throw ToolError(error);
+        c.model = *model;
+        if (!kept) c.program.tool = c.placed.tool;
+        return c;
+    }
+    void keepProgram(const ProgramContext& c, const std::string& what) {
+        auto properties = document.properties();
+        properties[c.key] = core::robot::programText(c.program);
+        history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, what));
+    }
+    // The axes a new path starts from: the program's last point, else where the robot stands.
+    std::vector<double> lastAxes(const ProgramContext& c) {
+        for (auto it = c.program.steps.rbegin(); it != c.program.steps.rend(); ++it) {
+            if (const auto* p = c.program.find(it->point)) return p->axes;
+        }
+        return io::robotAxes(document, c.placed, c.model);
     }
     // The robot library: 'library', else CTRL3D_ROBOTS, else the program's own (its source's in a build).
     static std::string robotLibraryFolder(const json& args) {
@@ -5220,6 +5263,120 @@ struct Server::Impl {
                 }
                 return json{{"name", program.name}, {"robot", program.robot}, {"points", points}, {"steps", steps}, {"duration", run.duration},
                             {"ok", run.ok}, {"problems", run.problems}, {"warnings", run.warnings}};
+            });
+        add("robot_curve",
+            "Adds a path the tool follows to a robot program ('name', Main; 'robot'): through 'points' [[x, y, z]...] picked on "
+            "the model (mm, in the assembly) - along the model's edge where two points lie on one ('along_edges', true), its "
+            "curve followed, straight otherwise - spaced 'spacing' mm (10). The tool's Z goes into the surface (against its "
+            "normal there; where two faces meet, between them), or against 'normal' [x, y, z] (in the assembly); its X along "
+            "the path; 'lead', 'work' and 'spin' (degrees) tilt it, and the turn about Z that keeps the wrist farthest from a "
+            "singularity is chosen ('optimise', true). 'approach' mm (50) off the surface before and after, PTP "
+            "there; LIN along the path at 'speed' mm/s (100), 'blend' mm between its points, 'standoff' mm off the surface (0). Returns the points added, the "
+            "path's length, problems (out of reach) and the program's run.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"points", {{"type", "array"}}}, {"along_edges", {{"type", "boolean"}}},
+                          {"spacing", {{"type", "number"}}}, {"normal", {{"type", "array"}}}, {"speed", {{"type", "number"}}}, {"blend", {{"type", "number"}}},
+                          {"approach", {{"type", "number"}}}, {"lead", {{"type", "number"}}}, {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}},
+                          {"optimise", {{"type", "boolean"}}}, {"standoff", {{"type", "number"}}}},
+                         {"points"}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                std::vector<std::array<double, 3>> picked;
+                for (const json& p : args["points"]) picked.push_back({p.at(0).get<double>(), p.at(1).get<double>(), p.at(2).get<double>()});
+                if (picked.empty()) throw ToolError("No points");
+                geom::CurveOptions options;
+                options.spacing = args.value("spacing", 10.0);
+                options.alongEdges = args.value("along_edges", true);
+                if (args.contains("normal")) options.normal = std::array<double, 3>{args["normal"].at(0).get<double>(), args["normal"].at(1).get<double>(), args["normal"].at(2).get<double>()};
+                const auto built = assemblyBuilder.build(document);
+                const auto path = geom::followCurve(built, picked, options);
+                // Into the robot's base.
+                const core::Transform toBase = c.placed.base.inverse();
+                std::vector<std::array<double, 3>> positions, normals;
+                double length = 0.0;
+                for (std::size_t i = 0; i < path.size(); ++i) {
+                    positions.push_back(toBase.apply(path[i].position));
+                    const auto o = toBase.apply({0, 0, 0});
+                    const auto n = toBase.apply(path[i].normal);
+                    normals.push_back({n[0] - o[0], n[1] - o[1], n[2] - o[2]});
+                    if (i > 0) {
+                        const auto& a = path[i - 1].position;
+                        const auto& b = path[i].position;
+                        length += std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+                    }
+                }
+                rb::CurveSettings settings;
+                settings.speed = args.value("speed", 100.0);
+                settings.blend = args.value("blend", 0.0);
+                settings.approach = args.value("approach", 50.0);
+                settings.standoff = args.value("standoff", 0.0);
+                settings.lead = args.value("lead", 0.0);
+                settings.work = args.value("work", 0.0);
+                settings.spin = args.value("spin", 0.0);
+                settings.optimiseSpin = args.value("optimise", true);
+                settings.prefix = rb::nextCurvePrefix(c.program);
+                const auto added = rb::addCurve(c.model, c.program, positions, normals, lastAxes(c), settings);
+                if (!added.problems.empty()) throw ToolError(added.problems.front());
+                keepProgram(c, "Robot path");
+                const auto run = rb::runProgram(c.model, c.program, io::robotAxes(document, c.placed, c.model));
+                json pts = json::array();
+                for (const auto& p : path) pts.push_back({{"position", p.position}, {"normal", p.normal}});
+                return json{{"prefix", settings.prefix}, {"points", added.points}, {"steps", added.steps}, {"length", length}, {"path", pts},
+                            {"spin", added.spin}, {"manipulability", added.manipulability},
+                            {"duration", run.duration}, {"ok", run.ok}, {"problems", run.problems}, {"warnings", run.warnings}};
+            });
+        add("robot_target",
+            "Adds a point to a robot program ('name', Main; 'robot') from where the tool should be: 'point' (its name), "
+            "'position' [x, y, z] on the model (mm, in the assembly), the tool's Z into the surface there (its normal; or "
+            "against 'normal' [x, y, z]), its X along 'along' [x, y, z] if given, 'lead', 'work', 'spin' degrees; "
+            "'approach' mm (0) adds <point>_UP that far off. Solved by inverse kinematics from the program's last point. "
+            "Returns the axes.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"point", {{"type", "string"}}}, {"position", {{"type", "array"}}},
+                          {"normal", {{"type", "array"}}}, {"along", {{"type", "array"}}}, {"approach", {{"type", "number"}}}, {"lead", {{"type", "number"}}},
+                          {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}}},
+                         {"point", "position"}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                const std::array<double, 3> at{args["position"].at(0).get<double>(), args["position"].at(1).get<double>(), args["position"].at(2).get<double>()};
+                std::array<double, 3> normal{0, 1, 0};
+                if (args.contains("normal")) {
+                    normal = {args["normal"].at(0).get<double>(), args["normal"].at(1).get<double>(), args["normal"].at(2).get<double>()};
+                } else if (auto n = geom::surfaceNormal(assemblyBuilder.build(document).mesh, at, 1.0)) {
+                    normal = *n;
+                }
+                std::array<double, 3> along{0, 0, 0};
+                if (args.contains("along")) along = {args["along"].at(0).get<double>(), args["along"].at(1).get<double>(), args["along"].at(2).get<double>()};
+                const core::Transform toBase = c.placed.base.inverse();
+                const auto o = toBase.apply({0, 0, 0});
+                const auto toDir = [&](const std::array<double, 3>& v) {
+                    const auto w = toBase.apply(v);
+                    return std::array<double, 3>{w[0] - o[0], w[1] - o[1], w[2] - o[2]};
+                };
+                const auto pose = rb::surfacePose(toBase.apply(at), toDir(normal), toDir(along), args.value("lead", 0.0), args.value("work", 0.0), args.value("spin", 0.0));
+                const std::string name = args["point"].get<std::string>();
+                json out = json::object();
+                std::vector<double> seed = lastAxes(c);
+                const auto put = [&](const std::string& n, const core::Transform& t) {
+                    const auto ik = rb::inverse(c.model, t, seed, c.program.tool);
+                    if (!ik.reached) throw ToolError(n + ": out of the robot's reach");
+                    seed = ik.axes;
+                    bool replaced = false;
+                    for (auto& p : c.program.points) {
+                        if (p.name == n) p.axes = ik.axes, replaced = true;
+                    }
+                    if (!replaced) c.program.points.push_back({n, ik.axes});
+                    out[n] = ik.axes;
+                };
+                const double approach = args.value("approach", 0.0);
+                if (approach > 0) {
+                    core::Transform up = pose;
+                    for (int k = 0; k < 3; ++k) up.m[static_cast<std::size_t>(k * 4 + 3)] -= pose.m[static_cast<std::size_t>(k * 4 + 2)] * approach;
+                    put(name + "_UP", up);
+                }
+                put(name, pose);
+                keepProgram(c, "Robot point");
+                return json{{"axes", out}, {"normal", normal}};
             });
         add("robot_program_export",
             "Writes a kept robot program ('name', Main) in its robot's controller language into 'folder': 'format' krl (KUKA: .src "
