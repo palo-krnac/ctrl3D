@@ -16,6 +16,7 @@ qt_add_executable(ctrl3d
   src/MainWindowSensors.cpp
   src/MainWindowSizing.cpp
   src/MainWindowStudy.cpp
+  src/MainWindowRobot.cpp
   src/VideoWriter.cpp
   src/MainWindowRack.cpp
   src/DrawingWidget.h
@@ -42,6 +43,11 @@ qt_add_executable(ctrl3d
   src/Units.cpp
   resources/resources.qrc
 )
+
+# The robot library (ROS-Industrial models, about 30 MB of meshes) as a resource of its own.
+set_source_files_properties(resources/robots.qrc PROPERTIES SKIP_AUTORCC ON)
+qt_add_big_resources(CTRL3D_ROBOT_RESOURCES resources/robots.qrc)
+target_sources(ctrl3d PRIVATE ${CTRL3D_ROBOT_RESOURCES})
 
 find_package(Threads REQUIRED)
 target_link_libraries(ctrl3d PRIVATE

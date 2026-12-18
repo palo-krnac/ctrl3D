@@ -32,7 +32,7 @@ struct Component {
     ComponentId id = 0;
     std::string name;
     // The file this component shows: a ctrl3D part (.ctrl3d), a ctrl3D
-    // assembly (.ctrl3dasm) or plain geometry (.step, .stp, .brep, .brp).
+    // assembly (.ctrl3dasm), plain geometry (.step, .stp, .brep, .brp) or a mesh (.stl).
     std::string path;
     Transform placement;
     std::uint32_t color = 0;  // 0xFFRRGGBB override; 0 = the part's own look
@@ -199,7 +199,9 @@ std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const std::vector<
 std::vector<Joint> jointsInPose(const std::vector<Joint>& joints, const Pose& pose);
 
 // What kind of file a component path names, by its extension.
-enum class ComponentKind { Part, Assembly, Solid, Unknown };
+// Mesh: triangles only (an STL file: a robot's link, a scanned part), shown and checked for collisions
+// but not exported as a solid or drawn.
+enum class ComponentKind { Part, Assembly, Solid, Mesh, Unknown };
 ComponentKind componentKind(const std::string& path);
 
 }  // namespace ctrl3d::core

@@ -58,6 +58,9 @@
 #include <QTableWidget>
 #include <QHeaderView>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
@@ -733,6 +736,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("A drive train: motor, couplings, gearboxes, screw, rack, belt, winder and loads; its speeds, torques, forces "
                       "and losses, each element checked against its rating; its kinematic schematic"),
                    [this] { motionModel(); });
+    assemblyAction("robot", "robot-arm", tr("Robot"),
+                   tr("Moves a robot placed from the Library (Robots): axis by axis, or its tool to a pose (X, Y, Z, A, B, C in its "
+                      "base) by inverse kinematics, jogged step by step; its tool on the flange; a pose kept for a motion study"),
+                   [this] { robotJog(); });
     assemblyAction("motion-study", "motion-study", tr("Motion Study"),
                    tr("The assembly moving over time: its joints driven by a drive train's move (a load's travel, a shaft's "
                       "turning) or through its poses; play, step and scrub it, check collisions frame by frame, film it as a video "
@@ -2074,6 +2081,32 @@ QWidget* MainWindow::buildTaskPane() {
                                     : hint);
         }
     }
+    // Robots: the ROS-Industrial models compiled in, by maker.
+    {
+        QFile index(QStringLiteral(":/robots/index.json"));
+        if (index.open(QIODevice::ReadOnly)) {
+            QTreeWidgetItem* robots = heading(tr("Robots"), QStringLiteral("robots"));
+            std::map<QString, QTreeWidgetItem*> makers;
+            for (const QJsonValue& v : QJsonDocument::fromJson(index.readAll()).array()) {
+                const QJsonObject r = v.toObject();
+                const QString maker = r.value(QStringLiteral("maker")).toString();
+                if (!makers.count(maker)) makers[maker] = heading(maker, QStringLiteral("robots/") + maker, robots);
+                auto* item = new QTreeWidgetItem(makers[maker]);
+                item->setText(0, r.value(QStringLiteral("name")).toString());
+                item->setData(0, Qt::UserRole, -1);
+                item->setData(0, Qt::UserRole + 4, r.value(QStringLiteral("id")).toString());
+                const QString picture = QStringLiteral(":/toolbox/robot_%1.png").arg(r.value(QStringLiteral("id")).toString());
+                item->setIcon(0, QFile::exists(picture) ? QIcon(picture) : Icons::get("robot-arm"));
+                const QString text = tr("%1 %2: payload %3 kg, reach %4 mm. Model from ROS-Industrial (%5). Double click to place it.")
+                                         .arg(maker, r.value(QStringLiteral("name")).toString())
+                                         .arg(r.value(QStringLiteral("payload")).toDouble())
+                                         .arg(r.value(QStringLiteral("reach")).toDouble())
+                                         .arg(r.value(QStringLiteral("licence")).toString());
+                item->setToolTip(0, QFile::exists(picture) ? QStringLiteral("<p><img src=\"%1\" width=\"192\" height=\"192\"></p><p>%2</p>").arg(picture, text.toHtmlEscaped())
+                                                           : text);
+            }
+        }
+    }
     m_ownRoot = heading(tr("My parts"), QStringLiteral("own"));
     refreshOwnLibrary();
     // Chapters and groups open as they were left; the first time the
@@ -2109,7 +2142,10 @@ QWidget* MainWindow::buildTaskPane() {
     connect(m_library, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         const QString own = item->data(0, Qt::UserRole + 1).toString();
         const QString piping = item->data(0, Qt::UserRole + 3).toString();
-        if (!piping.isEmpty()) {
+        const QString robot = item->data(0, Qt::UserRole + 4).toString();
+        if (!robot.isEmpty()) {
+            placeRobot(robot);
+        } else if (!piping.isEmpty()) {
             insertPipingPart(piping);
         } else if (!own.isEmpty()) {
             useOwnLibraryPart(own);
@@ -4864,6 +4900,7 @@ void MainWindow::refreshComponentTree() {
         switch (ctrl3d::core::componentKind(component.path)) {
             case ctrl3d::core::ComponentKind::Assembly: item->setIcon(0, Icons::get("assembly")); break;
             case ctrl3d::core::ComponentKind::Part:     item->setIcon(0, Icons::get("cube")); break;
+            case ctrl3d::core::ComponentKind::Mesh:     item->setIcon(0, Icons::get("mesh")); break;
             default:                                    item->setIcon(0, Icons::get("file")); break;
         }
         item->setData(0, Qt::UserRole + 1, QVariant::fromValue<qulonglong>(component.id));

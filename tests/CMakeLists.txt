@@ -32,6 +32,7 @@ add_executable(ctrl3d_tests
   test_sensor.cpp
   test_motion_time.cpp
   test_motion_study.cpp
+  test_robot.cpp
   test_piping.cpp
   test_weldment.cpp
 )
@@ -40,3 +41,6 @@ target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom ctrl3d::io 
 
 include(Catch)
 catch_discover_tests(ctrl3d_tests)
+
+# The robot library in the source tree.
+target_compile_definitions(ctrl3d_tests PRIVATE CTRL3D_TEST_ROBOTS="${CMAKE_SOURCE_DIR}/app/resources/robots")

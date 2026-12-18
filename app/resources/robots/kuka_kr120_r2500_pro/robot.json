@@ -1,0 +1,214 @@
+{
+ "id": "kuka_kr120_r2500_pro",
+ "maker": "KUKA",
+ "name": "KR 120 R2500 pro",
+ "payload": 120,
+ "reach": 2496,
+ "source": "https://github.com/ros-industrial/kuka_experimental (kuka_kr120_support/kr120r2500pro)",
+ "licence": "Apache-2.0",
+ "notice": "Model data from the ROS-Industrial project; check it against the maker's data sheet before relying on it.",
+ "up": "z",
+ "links": [
+  {
+   "name": "base_link",
+   "mesh": "link_0.stl",
+   "triangles": 3602
+  },
+  {
+   "name": "link_1",
+   "mesh": "link_1.stl",
+   "triangles": 4812
+  },
+  {
+   "name": "link_2",
+   "mesh": "link_2.stl",
+   "triangles": 4658
+  },
+  {
+   "name": "link_3",
+   "mesh": "link_3.stl",
+   "triangles": 4600
+  },
+  {
+   "name": "link_4",
+   "mesh": "link_4.stl",
+   "triangles": 1618
+  },
+  {
+   "name": "link_5",
+   "mesh": "link_5.stl",
+   "triangles": 3918
+  },
+  {
+   "name": "link_6",
+   "mesh": "link_6.stl",
+   "triangles": 786
+  }
+ ],
+ "joints": [
+  {
+   "name": "A1",
+   "urdf": "joint_a1",
+   "type": "revolute",
+   "parent": 0,
+   "child": 1,
+   "xyz": [
+    0.0,
+    0.0,
+    675.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "low": -185.0,
+   "high": 185.0,
+   "speed": 156.0
+  },
+  {
+   "name": "A2",
+   "urdf": "joint_a2",
+   "type": "revolute",
+   "parent": 1,
+   "child": 2,
+   "xyz": [
+    350.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -155.0,
+   "high": 35.0,
+   "speed": 156.0
+  },
+  {
+   "name": "A3",
+   "urdf": "joint_a3",
+   "type": "revolute",
+   "parent": 2,
+   "child": 3,
+   "xyz": [
+    1150.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -130.0,
+   "high": 154.0,
+   "speed": 156.0
+  },
+  {
+   "name": "A4",
+   "urdf": "joint_a4",
+   "type": "revolute",
+   "parent": 3,
+   "child": 4,
+   "xyz": [
+    1000.0,
+    0.0,
+    -41.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "low": -350.0,
+   "high": 350.0,
+   "speed": 330.0
+  },
+  {
+   "name": "A5",
+   "urdf": "joint_a5",
+   "type": "revolute",
+   "parent": 4,
+   "child": 5,
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -130.0,
+   "high": 130.0,
+   "speed": 330.0
+  },
+  {
+   "name": "A6",
+   "urdf": "joint_a6",
+   "type": "revolute",
+   "parent": 5,
+   "child": 6,
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "low": -350.0,
+   "high": 350.0,
+   "speed": 615.0
+  }
+ ],
+ "flange": {
+  "link": 6,
+  "xyz": [
+   215.0,
+   0.0,
+   0.0
+  ],
+  "rpy": [
+   -0.0,
+   90.0,
+   0.0
+  ],
+  "frame": "tool0"
+ }
+}

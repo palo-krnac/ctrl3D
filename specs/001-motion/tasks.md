@@ -43,8 +43,15 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 ## 7. G-kód (R8)
 - [ ] Interpreter, plánovač, dráha, krokovanie
 
-## 8. Roboty (R9)
-- [ ] Kinematika, jog, dráhy, KRL, RAPID, TP
+## 8. Roboty (R9) - pred PLC
+- [x] Knižnica robotov z ROS-Industrial (KUKA, ABB, FANUC; kinematika, limity, rýchlosti, meshe, pasívne kĺby)
+- [x] Mesh komponenty (STL s farbami), zjednodušenie siete
+- [x] Dopredná a inverzná kinematika, jog (osi, X Y Z A B C, nástroj), singularity
+- [ ] Program robota: body, PTP / LIN / CIRC, rýchlosť, zaoblenie, uchopenie a pustenie dielu
+- [ ] Obálka dosahu
+- [ ] Export KRL, RAPID, TP
+- [ ] ROS: import URDF/xacro, export balíka ROS 2 (URDF, meshe, launch), živé prepojenie cez rosbridge
+- [ ] Universal Robots (s ich podmienkami pre grafiku)
 
 ## 9. Popri tom
 - [ ] Ozubenia (R10)

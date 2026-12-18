@@ -472,6 +472,10 @@ void MainWindow::motionStudy() {
         for (std::size_t k = 0; k < placed.size() && !movers.empty(); ++k) {
             for (const auto& p : checker.check(built.mesh, built.parts, m_document.components(), placed[k], movers, rest)) {
                 const auto key = std::minmax(p.a, p.b);
+                // Two links joined by a joint turn into each other at the joint as they are modelled: not a collision.
+                bool joined = false;
+                for (const auto& j : m_document.joints()) joined = joined || std::minmax(j.base, j.moving) == key;
+                if (joined) continue;
                 auto found = when.find(key);
                 if (found == when.end()) when[key] = {state->line.frames[k].t, state->line.frames[k].t};
                 else found->second.second = state->line.frames[k].t;
