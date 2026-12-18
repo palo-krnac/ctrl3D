@@ -89,7 +89,7 @@ Simulácia a kontrola:
 
 Externé osi a mechanizmy:
 - [x] Lineárna dráha (7. os) a otočný stôl / polohovadlo synchronizované s robotom (až +6 osí; LIN a CIRC voči obrobku, E1..E6 v KRL, RAPID, TP)
-- [ ] Vlastné mechanizmy (chápadlá s pohybom prstov, lineárne osi) ako nástroje
+- [x] Vlastné mechanizmy (chápadlá s pohybom prstov, lineárne osi) ako nástroje
 - [x] Kalibrácia nástroja (TCP zo 4 bodov) a rámca (3 body); kalibrácia robota neskôr
 - [x] Pracovný systém programu (KUKA $BASE, ABB wobjdata)
 

@@ -123,4 +123,8 @@ struct CollisionGroup {
 };
 std::vector<CollisionGroup> collisionGroups(const core::Document& assembly);
 
+// The assembly's tool mechanisms (grippers' fingers, slides on a tool), moved in a program's
+// timeline by the outputs that drive them.
+std::vector<core::robot::ToolMechanism> toolMechanismsOf(const core::Document& assembly);
+
 }  // namespace ctrl3d::io

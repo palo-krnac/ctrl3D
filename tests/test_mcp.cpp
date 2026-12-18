@@ -5484,3 +5484,61 @@ TEST_CASE("robot_paint: a raster of passes over a panel, the film's numbers and 
     CHECK(dry["maximum"].get<double>() == 0.0);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("tool_mechanism: a gripper's fingers close on GRIP and open on RELEASE in the program's timeline") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_gripper";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const auto box = [&](const std::string& name, double x0, double y0, double z0, double x1, double y1, double z1) {
+        std::ofstream stl(folder / name);
+        stl << "solid b\n";
+        const double lo[3] = {x0, y0, z0}, hi[3] = {x1, y1, z1};
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? hi[0] : lo[0]) << " " << (k & 2 ? hi[1] : lo[1]) << " " << (k & 4 ? hi[2] : lo[2]) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    };
+    box("body.stl", -30, 0, -30, 30, 40, 30);
+    box("finger.stl", -5, -40, -10, 5, 0, 10);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    const json robot = call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    const json& lastLink = robot["components"].back();
+    const auto flangeLink = lastLink.is_object() ? lastLink["id"].get<std::uint64_t>() : lastLink.get<std::uint64_t>();
+    const auto idOf = [](const json& a) { return a.contains("id") ? a["id"].get<std::uint64_t>() : a["components"].back()["id"].get<std::uint64_t>(); };
+    const auto body = idOf(call(server, "add_component", {{"path", (folder / "body.stl").string()}, {"position", {500, 500, 0}}}));
+    const auto left = idOf(call(server, "add_component", {{"path", (folder / "finger.stl").string()}, {"position", {480, 500, 0}}}));
+    const auto right = idOf(call(server, "add_component", {{"path", (folder / "finger.stl").string()}, {"position", {520, 500, 0}}}));
+    call(server, "add_joint", {{"type", "Revolute"}, {"base", flangeLink}, {"moving", body}, {"point", {500, 500, 0}}, {"direction", {0, 1, 0}}, {"low", 0}, {"high", 0}, {"name", "Mount"}});
+    call(server, "add_joint", {{"type", "Prismatic"}, {"base", body}, {"moving", left}, {"point", {480, 500, 0}}, {"direction", {1, 0, 0}}, {"low", 0}, {"high", 15}, {"name", "Finger L"}});
+    call(server, "add_joint", {{"type", "Prismatic"}, {"base", body}, {"moving", right}, {"point", {520, 500, 0}}, {"direction", {1, 0, 0}}, {"low", -15}, {"high", 0}, {"name", "Finger R"}});
+    const json m = call(server, "tool_mechanism", {{"name", "Gripper"}, {"output", 1}, {"seconds", 0.4},
+                                                   {"joints", json::array({{{"joint", "Finger L"}, {"open", 0}, {"closed", 12}}, {{"joint", "Finger R"}, {"open", 0}, {"closed", -12}}})}});
+    CHECK(m["mechanisms"].size() == 1);
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}});
+    call(server, "robot_target", {{"point", "A"}, {"pose", {500, 0, 500, 0, 180, 0}}});
+    const json run = call(server, "robot_program", {{"name", "Main"}, {"steps", {{{"type", "PTP"}, {"point", "A"}}, {{"type", "WAIT"}, {"seconds", 1}},
+                                                                                   {{"type", "GRIP"}, {"part", ""}}, {{"type", "WAIT"}, {"seconds", 1}},
+                                                                                   {{"type", "RELEASE"}}, {{"type", "WAIT"}, {"seconds", 1}}}}});
+    REQUIRE(run["ok"].get<bool>());
+    const auto finger = [&](double t, const std::string& name) {
+        const json s = call(server, "motion_study", {{"program", "Main"}, {"at", t}});
+        for (const auto& j : s["at"]["joints"]) {
+            if (j["name"] == name) return j["value"].get<double>();
+        }
+        return -999.0;
+    };
+    const double gripAt = run["steps"][2]["start"].get<double>();
+    const double releaseAt = run["steps"][4]["start"].get<double>();
+    CHECK(finger(gripAt - 0.2, "Finger L") == Catch::Approx(0).margin(0.01));
+    CHECK(finger(gripAt + 0.8, "Finger L") == Catch::Approx(12).margin(0.01));
+    CHECK(finger(gripAt + 0.8, "Finger R") == Catch::Approx(-12).margin(0.01));
+    CHECK(finger(releaseAt + 0.9, "Finger L") == Catch::Approx(0).margin(0.01));
+    CHECK(call(server, "tool_mechanism", {{"name", "Gripper"}, {"remove", true}})["mechanisms"].empty());
+    const json bad = rpc(server, "tools/call", {{"name", "tool_mechanism"}, {"arguments", {{"name", "X"}, {"joints", json::array({{{"joint", "Nope"}}})}}}});
+    CHECK(bad["result"]["isError"].get<bool>());
+    std::filesystem::remove_all(folder);
+}
