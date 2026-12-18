@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""Robot library: industrial robots from the ROS-Industrial support packages (and Universal Robots'
+description) turned into ctrl3D's robot format.
+
+    python3 tools/robots.py <folder with the cloned repositories> app/resources/robots [robot ids...]
+
+The repositories: github.com/ros-industrial/kuka_experimental, /abb, /fanuc. Each robot becomes a folder:
+robot.json (its maker, name, licence, the chain of joints: origins in mm and degrees, axes, limits,
+speeds; its flange) and one binary STL per link in the link's own frame, in mm, each triangle's
+colour in its attribute (0x8000 | RGB555). The meshes are simplified (vertex clustering) to keep the
+library small; the collision meshes check that the visual ones stand where they should.
+"""
+
+import json
+import math
+import os
+import re
+import struct
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+XACRO = "http://wiki.ros.org/xacro"
+XACROS = ["{%s}" % XACRO, "{http://www.ros.org/wiki/xacro}", "{http://ros.org/wiki/xacro}"]
+
+# ---- The robots: maker, its name, the package and xacro, its licence ----
+ROBOTS = [
+    # KUKA (Apache-2.0)
+    ("kuka_kr3_r540", "KUKA", "KR 3 R540", "kuka_kr3_support", "kr3r540", 3, 541),
+    ("kuka_kr6_r700_sixx", "KUKA", "KR 6 R700 sixx", "kuka_kr6_support", "kr6r700sixx", 6, 706),
+    ("kuka_kr6_r900_sixx", "KUKA", "KR 6 R900 sixx", "kuka_kr6_support", "kr6r900sixx", 6, 901),
+    ("kuka_kr10_r1100_sixx", "KUKA", "KR 10 R1100 sixx", "kuka_kr10_support", "kr10r1100sixx", 10, 1101),
+    ("kuka_kr10_r1420", "KUKA", "KR 10 R1420", "kuka_kr10_support", "kr10r1420", 10, 1420),
+    ("kuka_kr16_2", "KUKA", "KR 16-2", "kuka_kr16_support", "kr16_2", 16, 1611),
+    ("kuka_kr120_r2500_pro", "KUKA", "KR 120 R2500 pro", "kuka_kr120_support", "kr120r2500pro", 120, 2496),
+    ("kuka_kr150_r3100_2", "KUKA", "KR 150 R3100-2", "kuka_kr150_support", "kr150r3100_2", 150, 3100),
+    ("kuka_kr210_l150", "KUKA", "KR 210 L150", "kuka_kr210_support", "kr210l150", 150, 3100),
+    # ABB (Apache-2.0)
+    ("abb_irb120", "ABB", "IRB 120-3/0.58", "abb_irb120_support", "irb120_3_58", 3, 580),
+    ("abb_irb1200_5_90", "ABB", "IRB 1200-5/0.9", "abb_irb1200_support", "irb1200_5_90", 5, 901),
+    ("abb_irb1200_7_70", "ABB", "IRB 1200-7/0.7", "abb_irb1200_support", "irb1200_7_70", 7, 703),
+    ("abb_irb1600_10_145", "ABB", "IRB 1600-10/1.45", "abb_irb1600_support", "irb1600_10_145", 10, 1450),
+    ("abb_irb2400", "ABB", "IRB 2400-16/1.55", "abb_irb2400_support", "irb2400", 16, 1550),
+    ("abb_irb2600_12_165", "ABB", "IRB 2600-12/1.65", "abb_irb2600_support", "irb2600_12_165", 12, 1650),
+    ("abb_irb4600_40_255", "ABB", "IRB 4600-40/2.55", "abb_irb4600_support", "irb4600_40_255", 40, 2550),
+    ("abb_irb52_7_120", "ABB", "IRB 52-7/1.2", "abb_irb52_support", "irb52_7_120", 7, 1200),
+    ("abb_irb6640_185_280", "ABB", "IRB 6640-185/2.8", "abb_irb6640_support", "irb6640_185_280", 185, 2800),
+    ("abb_irb6700_200_260", "ABB", "IRB 6700-200/2.6", "abb_irb6700_support", "irb6700_200_260", 200, 2600),
+    ("abb_irb7600_150_350", "ABB", "IRB 7600-150/3.5", "abb_irb7600_support", "irb7600_150_350", 150, 3500),
+    ("abb_crb15000_5_95", "ABB", "CRB 15000 (GoFa) 5/0.95", "abb_crb15000_support", "crb15000_5_95", 5, 950),
+    # FANUC (BSD-3-Clause)
+    ("fanuc_lrmate200id", "FANUC", "LR Mate 200iD", "fanuc_lrmate200id_support", "lrmate200id", 7, 717),
+    ("fanuc_lrmate200id7l", "FANUC", "LR Mate 200iD/7L", "fanuc_lrmate200id_support", "lrmate200id7l", 7, 911),
+    ("fanuc_m10ia", "FANUC", "M-10iA", "fanuc_m10ia_support", "m10ia", 10, 1420),
+    ("fanuc_m20ia", "FANUC", "M-20iA", "fanuc_m20ia_support", "m20ia", 20, 1811),
+    ("fanuc_m20ib25", "FANUC", "M-20iB/25", "fanuc_m20ib_support", "m20ib25", 25, 1853),
+    ("fanuc_m710ic50", "FANUC", "M-710iC/50", "fanuc_m710ic_support", "m710ic50", 50, 2050),
+    ("fanuc_r2000ic165f", "FANUC", "R-2000iC/165F", "fanuc_r2000ic_support", "r2000ic165f", 165, 2655),
+    ("fanuc_r2000ic210l", "FANUC", "R-2000iC/210L", "fanuc_r2000ic_support", "r2000ic210l", 210, 3100),
+    ("fanuc_m900ib700", "FANUC", "M-900iB/700", "fanuc_m900ib_support", "m900ib700", 700, 2832),
+    ("fanuc_cr7ia", "FANUC", "CR-7iA", "fanuc_cr7ia_support", "cr7ia", 7, 717),
+    ("fanuc_cr35ia", "FANUC", "CR-35iA", "fanuc_cr35ia_support", "cr35ia", 35, 1813),
+    ("fanuc_crx10ial", "FANUC", "CRX-10iA/L", "fanuc_crx10ia_support", "crx10ial", 10, 1418),
+]
+LICENCE = {"KUKA": ("Apache-2.0", "ros-industrial/kuka_experimental"), "ABB": ("Apache-2.0", "ros-industrial/abb"),
+           "FANUC": ("BSD-3-Clause", "ros-industrial/fanuc")}
+TRIANGLES = 24000  # a robot's meshes together at the most (simplified by ctrl3d-cli simplify-stl)
+CLI = os.environ.get("CTRL3D_CLI", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "occ", "cli", "ctrl3d-cli"))
+
+
+# ---- A small xacro: properties, macros (with blocks), includes, if/unless, ${} and $(find), $(arg) ----
+class Xacro:
+    def __init__(self, packages):
+        self.packages = packages
+        self.props = {}
+        self.macros = {}
+        self.args = {}
+
+    def find(self, pkg):
+        if pkg not in self.packages:
+            raise KeyError("package " + pkg)
+        return self.packages[pkg]
+
+    def subst(self, text):
+        if text is None:
+            return None
+        text = re.sub(r"\$\(find ([^)]+)\)", lambda m: self.find(m.group(1)), text)
+        text = re.sub(r"\$\(arg ([^)]+)\)", lambda m: str(self.args.get(m.group(1), "")), text)
+        if "${" not in text:
+            return text
+        parts = re.split(r"(\$\{[^}]*\})", text)
+        if len(parts) == 3 and parts[0] == "" and parts[2] == "":
+            v = self.eval(parts[1][2:-1])
+            return v if isinstance(v, str) else repr_num(v)
+        out = ""
+        for p in parts:
+            if p.startswith("${"):
+                v = self.eval(p[2:-1])
+                out += v if isinstance(v, str) else repr_num(v)
+            else:
+                out += p
+        return out
+
+    def eval(self, expr):
+        scope = {"pi": math.pi, "radians": math.radians, "degrees": math.degrees, "sin": math.sin, "cos": math.cos,
+                 "tan": math.tan, "sqrt": math.sqrt, "abs": abs, "min": min, "max": max, "True": True, "False": False,
+                 "true": True, "false": False, "math": math}
+        scope.update(self.props)
+        try:
+            return eval(expr, {"__builtins__": {}}, scope)
+        except Exception:
+            return expr
+
+    def value(self, v):
+        if isinstance(v, str):
+            try:
+                return float(v)
+            except ValueError:
+                return v
+        return v
+
+    def expand(self, node, parent, blocks):
+        tag = node.tag
+        local = None
+        for x in XACROS:
+            if tag.startswith(x):
+                local = tag[len(x):]
+        if isinstance(tag, str) and tag.startswith("xacro:"):
+            local = tag[6:]
+        if local is not None:
+            if local == "include":
+                path = self.subst(node.get("filename"))
+                root = ET.parse(path).getroot()
+                for child in list(root):
+                    self.expand(child, parent, blocks)
+            elif local == "property":
+                name = node.get("name")
+                if node.get("value") is not None:
+                    self.props[name] = self.value(self.subst(node.get("value")))
+                else:
+                    self.props[name] = list(node)
+            elif local == "arg":
+                self.args.setdefault(node.get("name"), self.subst(node.get("default", "")))
+            elif local == "macro":
+                self.macros[node.get("name")] = node
+            elif local in ("if", "unless"):
+                v = self.subst(node.get("value"))
+                truth = str(v).lower() in ("1", "true", "1.0") if not isinstance(v, bool) else v
+                if (local == "if") == bool(truth):
+                    for child in list(node):
+                        self.expand(child, parent, blocks)
+            elif local == "insert_block":
+                for child in blocks.get(node.get("name"), []):
+                    self.expand(child, parent, blocks)
+            elif local in self.macros:
+                self.call(self.macros[local], node, parent)
+            elif local in ("element", "attribute"):
+                pass
+            return
+        out = ET.SubElement(parent, tag)
+        for k, v in node.attrib.items():
+            out.set(k, str(self.subst(v)))
+        for child in list(node):
+            self.expand(child, out, blocks)
+
+    def call(self, macro, node, parent):
+        saved = dict(self.props)
+        params = (macro.get("params") or "").split()
+        children = [c for c in list(node)]
+        blocks = {}
+        for p in params:
+            name, default = p, None
+            if ":=" in p:
+                name, default = p.split(":=", 1)
+            elif "=" in p:
+                name, default = p.split("=", 1)
+            if name.startswith("**"):
+                blocks[name[2:]] = children
+                continue
+            if name.startswith("*"):
+                blocks[name[1:]] = [children.pop(0)] if children else []
+                continue
+            if node.get(name) is not None:
+                self.props[name] = self.value(self.subst(node.get(name)))
+            elif default is not None:
+                d = default[1:] if default.startswith("^|") else default.lstrip("^")
+                self.props[name] = self.value(self.subst(d))
+        for child in list(macro):
+            self.expand(child, parent, blocks)
+        self.props = saved
+
+
+def repr_num(v):
+    if isinstance(v, float):
+        return repr(v)
+    return str(v)
+
+
+def packages_in(root):
+    out = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        if "package.xml" in filenames:
+            out[os.path.basename(dirpath)] = dirpath
+            dirnames[:] = [d for d in dirnames if d not in ("meshes", "urdf", "config", "launch")]
+    return out
+
+
+def urdf_of(xacro_path, packages):
+    x = Xacro(packages)
+    root = ET.parse(xacro_path).getroot()
+    robot = ET.Element("robot")
+    for child in list(root):
+        x.expand(child, robot, {})
+    return robot
+
+
+# ---- Transforms ----
+def rpy_matrix(r, p, y):
+    cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                     [-sp, cp * sr, cp * cr]])
+
+
+def origin_of(el):
+    T = np.eye(4)
+    if el is None:
+        return T
+    o = el.find("origin")
+    if o is None:
+        return T
+    xyz = [float(v) for v in (o.get("xyz") or "0 0 0").split()]
+    rpy = [float(v) for v in (o.get("rpy") or "0 0 0").split()]
+    T[:3, :3] = rpy_matrix(*rpy)
+    T[:3, 3] = xyz
+    return T
+
+
+def to_rpy(R):
+    # ZYX: R = Rz(y) Ry(p) Rx(r)
+    p = math.asin(max(-1.0, min(1.0, -R[2, 0])))
+    if abs(math.cos(p)) > 1e-9:
+        r = math.atan2(R[2, 1], R[2, 2])
+        y = math.atan2(R[1, 0], R[0, 0])
+    else:
+        r = math.atan2(-R[1, 2], R[1, 1])
+        y = 0.0
+    return r, p, y
+
+
+# ---- Meshes: STL and COLLADA, each a list of (triangles Nx3x3 in m, rgb) ----
+def read_stl(path):
+    data = open(path, "rb").read()
+    if len(data) >= 84:
+        n = struct.unpack("<I", data[80:84])[0]
+        if 84 + 50 * n == len(data):
+            arr = np.frombuffer(data[84:], dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), count=n)
+            return arr["v"].astype(np.float64)
+    tris, cur = [], []
+    for line in data.decode("latin-1").splitlines():
+        s = line.strip().split()
+        if s and s[0] == "vertex":
+            cur.append([float(s[1]), float(s[2]), float(s[3])])
+            if len(cur) == 3:
+                tris.append(cur)
+                cur = []
+    return np.array(tris, dtype=np.float64).reshape(-1, 3, 3)
+
+
+def dae_matrix(node, ns):
+    M = np.eye(4)
+    for child in list(node):
+        t = child.tag.replace(ns, "")
+        vals = [float(v) for v in (child.text or "").split()]
+        if t == "matrix" and len(vals) == 16:
+            M = M @ np.array(vals).reshape(4, 4)
+        elif t == "translate":
+            T = np.eye(4)
+            T[:3, 3] = vals
+            M = M @ T
+        elif t == "rotate":
+            ax = np.array(vals[:3])
+            ax = ax / (np.linalg.norm(ax) or 1)
+            a = math.radians(vals[3])
+            K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+            T = np.eye(4)
+            T[:3, :3] = np.eye(3) + math.sin(a) * K + (1 - math.cos(a)) * K @ K
+            M = M @ T
+        elif t == "scale":
+            T = np.eye(4)
+            T[0, 0], T[1, 1], T[2, 2] = vals
+            M = M @ T
+    return M
+
+
+def read_dae(path, honour_up=True, unit_scale=None):
+    root = ET.parse(path).getroot()
+    ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+    q = lambda p: p.replace("/", "/" + ns).replace("//" + ns, "//" + ns) if ns else p
+    unit = root.find(f"{ns}asset/{ns}unit")
+    scale = float(unit.get("meter")) if unit is not None and unit.get("meter") else 1.0
+    if unit_scale is not None:
+        scale = unit_scale
+    up = root.find(f"{ns}asset/{ns}up_axis")
+    up = up.text.strip() if up is not None and up.text else "Y_UP"
+    # Materials: effect colours.
+    effects = {}
+    for eff in root.iter(f"{ns}effect"):
+        col = None
+        for d in eff.iter(f"{ns}diffuse"):
+            c = d.find(f"{ns}color")
+            if c is not None:
+                col = [float(v) for v in c.text.split()][:3]
+        effects[eff.get("id")] = col
+    materials = {}
+    for mat in root.iter(f"{ns}material"):
+        ie = mat.find(f"{ns}instance_effect")
+        if ie is not None:
+            materials[mat.get("id")] = effects.get(ie.get("url", "#")[1:])
+    geoms = {g.get("id"): g for g in root.iter(f"{ns}geometry")}
+    nodes = {n.get("id"): n for n in root.iter(f"{ns}node") if n.get("id")}
+    parts = []
+
+    def geometry(g, M, binding):
+        mesh = g.find(f"{ns}mesh")
+        if mesh is None:
+            return
+        sources = {}
+        for s in mesh.findall(f"{ns}source"):
+            fa = s.find(f"{ns}float_array")
+            acc = s.find(f".//{ns}accessor")
+            stride = int(acc.get("stride", "3")) if acc is not None else 3
+            if fa is not None and fa.text:
+                sources[s.get("id")] = np.array([float(v) for v in fa.text.split()]).reshape(-1, stride)[:, :3]
+        verts = {}
+        for v in mesh.findall(f"{ns}vertices"):
+            for inp in v.findall(f"{ns}input"):
+                if inp.get("semantic") == "POSITION":
+                    verts[v.get("id")] = sources.get(inp.get("source")[1:])
+        for prim in list(mesh):
+            kind = prim.tag.replace(ns, "")
+            if kind not in ("triangles", "polylist", "polygons"):
+                continue
+            inputs = prim.findall(f"{ns}input")
+            stride = max(int(i.get("offset", "0")) for i in inputs) + 1 if inputs else 1
+            off, pos = 0, None
+            for i in inputs:
+                if i.get("semantic") == "VERTEX":
+                    off, pos = int(i.get("offset", "0")), verts.get(i.get("source")[1:])
+                elif i.get("semantic") == "POSITION" and pos is None:
+                    off, pos = int(i.get("offset", "0")), sources.get(i.get("source")[1:])
+            if pos is None:
+                continue
+            polys = []
+            if kind == "polygons":
+                for pe in prim.findall(f"{ns}p"):
+                    idx = np.array([int(v) for v in pe.text.split()]).reshape(-1, stride)[:, off]
+                    polys.append(idx)
+            else:
+                pe = prim.find(f"{ns}p")
+                if pe is None or not pe.text:
+                    continue
+                idx = np.array([int(v) for v in pe.text.split()]).reshape(-1, stride)[:, off]
+                if kind == "triangles":
+                    polys = list(idx.reshape(-1, 3))
+                else:
+                    vc = [int(v) for v in prim.find(f"{ns}vcount").text.split()]
+                    k = 0
+                    for c in vc:
+                        polys.append(idx[k:k + c])
+                        k += c
+            tri = []
+            for poly in polys:
+                for j in range(1, len(poly) - 1):
+                    tri.append((poly[0], poly[j], poly[j + 1]))
+            if not tri:
+                continue
+            tri = np.array(tri)
+            P = np.c_[pos, np.ones(len(pos))] @ M.T
+            T = P[:, :3][tri]
+            col = materials.get(binding.get(prim.get("material"), prim.get("material")))
+            parts.append((T * scale, col))
+
+    def walk(node, M):
+        M = M @ dae_matrix(node, ns)
+        for ig in node.findall(f"{ns}instance_geometry"):
+            binding = {}
+            for im in ig.iter(f"{ns}instance_material"):
+                binding[im.get("symbol")] = im.get("target", "#")[1:]
+            g = geoms.get(ig.get("url", "#")[1:])
+            if g is not None:
+                geometry(g, M, binding)
+        for inode in node.findall(f"{ns}instance_node"):
+            n = nodes.get(inode.get("url", "#")[1:])
+            if n is not None:
+                walk(n, M)
+        for child in node.findall(f"{ns}node"):
+            walk(child, M)
+
+    for scene in root.iter(f"{ns}visual_scene"):
+        for n in scene.findall(f"{ns}node"):
+            walk(n, np.eye(4))
+    if not honour_up:
+        return parts
+    if up == "Y_UP":
+        R = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], dtype=float)  # y up to z up
+        parts = [(T @ R.T, c) for T, c in parts]
+    elif up == "X_UP":
+        R = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]], dtype=float)
+        parts = [(T @ R.T, c) for T, c in parts]
+    return parts
+
+
+# ---- Simplifying: vertex clustering, colour by colour ----
+def cluster(tris, cell):
+    if len(tris) == 0:
+        return tris
+    pts = tris.reshape(-1, 3)
+    keys = np.floor(pts / cell).astype(np.int64)
+    uniq, inverse = np.unique(keys, axis=0, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    sums = np.zeros((len(uniq), 3))
+    np.add.at(sums, inverse, pts)
+    counts = np.bincount(inverse, minlength=len(uniq)).reshape(-1, 1)
+    centres = sums / counts
+    idx = inverse.reshape(-1, 3)
+    keep = (idx[:, 0] != idx[:, 1]) & (idx[:, 1] != idx[:, 2]) & (idx[:, 0] != idx[:, 2])
+    idx = idx[keep]
+    # The same triangle twice: once.
+    s = np.sort(idx, axis=1)
+    _, first = np.unique(s, axis=0, return_index=True)
+    idx = idx[np.sort(first)]
+    return centres[idx]
+
+
+def simplify(links, target):
+    total = sum(len(t) for parts in links.values() for t, _ in parts)
+    if total <= target:
+        return links, 0.0
+    allpts = np.concatenate([t.reshape(-1, 3) for parts in links.values() for t, _ in parts])
+    size = float(np.max(allpts.max(axis=0) - allpts.min(axis=0)))
+    lo, hi = size * 1e-4, size * 0.05
+    best = None
+    for _ in range(18):
+        cell = math.sqrt(lo * hi)
+        out = {k: [(cluster(t, cell), c) for t, c in parts] for k, parts in links.items()}
+        n = sum(len(t) for parts in out.values() for t, _ in parts)
+        if n > target:
+            lo = cell
+        else:
+            hi = cell
+            best = (out, cell)
+    return best if best else (links, 0.0)
+
+
+def rgb555(c):
+    r, g, b = [max(0, min(31, int(round(v * 31)))) for v in c]
+    return 0x8000 | (r << 10) | (g << 5) | b
+
+
+def write_stl(path, parts):
+    tris = [(t, c) for t, c in parts if len(t)]
+    n = sum(len(t) for t, _ in tris)
+    with open(path, "wb") as f:
+        f.write(b"ctrl3D robot link, mm, colour 0x8000|RGB555".ljust(80, b" "))
+        f.write(struct.pack("<I", n))
+        for t, c in tris:
+            attr = rgb555(c)
+            nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+            ln = np.linalg.norm(nrm, axis=1).reshape(-1, 1)
+            nrm = np.where(ln > 0, nrm / np.where(ln > 0, ln, 1), 0)
+            rec = np.zeros(len(t), dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+            rec["n"] = nrm
+            rec["v"] = t
+            rec["a"] = attr
+            f.write(rec.tobytes())
+
+
+def colour_of(el, urdf):
+    mat = el.find("material") if el is not None else None
+    if mat is None:
+        return None
+    c = mat.find("color")
+    if c is None:
+        for m in urdf.findall("material"):
+            if m.get("name") == mat.get("name") and m.find("color") is not None:
+                c = m.find("color")
+    if c is None or not c.get("rgba"):
+        return None
+    return [float(v) for v in c.get("rgba").split()][:3]
+
+
+def bbox(tris):
+    p = tris.reshape(-1, 3)
+    return p.min(axis=0), p.max(axis=0)
+
+
+def convert(robot, packages, out_root):
+    rid, maker, name, pkg, xacro, payload, reach = robot
+    path = os.path.join(packages[pkg], "urdf", xacro + ".xacro")
+    urdf = urdf_of(path, packages)
+    links = {l.get("name"): l for l in urdf.findall("link")}
+    joints = urdf.findall("joint")
+    child_of = {j.find("child").get("link"): j for j in joints}
+    # The chain from the root to the flange (or tool0, or the last link).
+    roots = [n for n in links if n not in child_of]
+    root = roots[0]
+    children = {}
+    for j in joints:
+        children.setdefault(j.find("parent").get("link"), []).append(j)
+
+    def depth(link):
+        return max([1 + depth(j.find("child").get("link")) for j in children.get(link, [])] or [0])
+
+    # Every link's frame at zero, from the root.
+    frames = {root: np.eye(4)}
+    order = [root]
+    k = 0
+    while k < len(order):
+        for j in children.get(order[k], []):
+            c = j.find("child").get("link")
+            frames[c] = frames[order[k]] @ origin_of(j)
+            order.append(c)
+        k += 1
+    moving = [j for j in joints if j.get("type") in ("revolute", "continuous", "prismatic")]
+    # Each moving joint's body: its child link and everything fixed to it.
+    body_of = {}
+    for link in order:
+        j = child_of.get(link)
+        if j is None:
+            body_of[link] = root
+        elif j.get("type") in ("revolute", "continuous", "prismatic"):
+            body_of[link] = link
+        else:
+            body_of[link] = body_of[j.find("parent").get("link")]
+    bodies = [root] + [j.find("child").get("link") for j in moving]
+    meshes = {b: [] for b in bodies}
+    warnings = []
+    for link in order:
+        el = links[link]
+        body = body_of[link]
+        Tb = np.linalg.inv(frames[body]) @ frames[link]
+        for vis in el.findall("visual"):
+            geo = vis.find("geometry")
+            m = geo.find("mesh") if geo is not None else None
+            if m is None:
+                continue
+            fn = m.get("filename")
+            mp = re.sub(r"^package://([^/]+)", lambda mm: packages[mm.group(1)], fn)
+            sc = [float(v) for v in (m.get("scale") or "1 1 1").split()]
+            col = colour_of(vis, urdf) or [0.7, 0.7, 0.7]
+            parts = read_dae(mp) if mp.lower().endswith(".dae") else [(read_stl(mp), None)]
+            # Some files' up axis or unit is not what the robot's description reads them as: the
+            # reading whose size matches the collision mesh best.
+            colm = el.find("collision/geometry/mesh")
+            cp = re.sub(r"^package://([^/]+)", lambda mm: packages[mm.group(1)], colm.get("filename")) if colm is not None else ""
+            Rv = origin_of(vis)[:3, :3]
+            Rc = origin_of(el.find("collision"))[:3, :3]
+            if cp and os.path.exists(cp) and cp.lower().endswith(".stl"):
+                clo, chi = bbox(read_stl(cp) @ Rc.T)
+                ce = chi - clo
+                best, err, default_err = parts, None, 0.0
+                for up_ in (True, False):
+                    for us in (None, 1.0, 0.1, 0.01, 0.001, 0.0254):
+                        if mp.lower().endswith(".dae"):
+                            cand = read_dae(mp, up_, us)
+                        elif up_:
+                            cand = [(read_stl(mp) * (us or 1.0), None)]
+                        else:
+                            continue
+                        if not cand:
+                            continue
+                        lo_, hi_ = bbox((np.concatenate([tt for tt, _ in cand]) * np.array(sc)) @ Rv.T)
+                        e = float(np.max(np.abs(np.log((hi_ - lo_ + 1e-4) / (ce + 1e-4)))))
+                        if us is None and up_:
+                            default_err = e
+                        if err is None or e < err - 1e-9:
+                            best, err = cand, e
+                # Another reading only where the file's own is plainly wrong and the other fits.
+                if default_err > 0.12 and err < default_err / 2.0:
+                    parts = best
+            T = Tb @ origin_of(vis)
+            for tris, c in parts:
+                t = tris * np.array(sc)
+                t = t @ T[:3, :3].T + T[:3, 3]
+                meshes[body].append((t * 1000.0, c if c is not None else col))
+            if parts and cp and os.path.exists(cp) and cp.lower().endswith(".stl"):
+                vlo, vhi = bbox((np.concatenate([tt for tt, _ in parts]) * np.array(sc)) @ Rv.T)
+                clo, chi = bbox(read_stl(cp) @ Rc.T)
+                if np.max(np.abs((vhi - vlo) - (chi - clo))) > 0.1 * max(1e-6, np.max(chi - clo)) + 0.01:
+                    warnings.append(f"{link}: visual {np.round(vhi - vlo, 3)} m, collision {np.round(chi - clo, 3)} m")
+    folder = os.path.join(out_root, rid)
+    os.makedirs(folder, exist_ok=True)
+    total = sum(len(tt) for parts in meshes.values() for tt, _ in parts)
+    out_links = []
+    for i, b in enumerate(bodies):
+        file = f"link_{i}.stl"
+        path = os.path.join(folder, file)
+        write_stl(path, meshes[b])
+        n = sum(len(tt) for tt, _ in meshes[b])
+        if total > TRIANGLES and n > 200:
+            want = max(200, int(TRIANGLES * n / total))
+            subprocess.run([CLI, "simplify-stl", path, path, str(want)], check=True, capture_output=True)
+            n = struct.unpack("<I", open(path, "rb").read(84)[80:84])[0]
+        out_links.append({"name": b, "mesh": file, "triangles": int(n)})  # its URDF link name
+    cell = total
+    out_joints = []
+    names = {}
+    axis_no = 0
+    for i, j in enumerate(moving):
+        if j.find("mimic") is None:
+            axis_no += 1
+            names[j.get("name")] = (f"A{axis_no}" if maker == "KUKA" else (f"J{axis_no}" if maker == "FANUC" else f"axis {axis_no}"))
+        else:
+            names[j.get("name")] = "linkage " + str(i + 1)
+    for i, j in enumerate(moving):
+        parent_body = body_of[j.find("parent").get("link")]
+        child = j.find("child").get("link")
+        T = np.linalg.inv(frames[parent_body]) @ frames[child]  # the child's frame in its body's parent
+        r, p, y = to_rpy(T[:3, :3])
+        lim = j.find("limit")
+        axis = [float(v) for v in (j.find("axis").get("xyz") if j.find("axis") is not None else "1 0 0").split()]
+        rot = j.get("type") != "prismatic"
+        f = math.degrees if rot else (lambda v: v * 1000.0)
+        item = {"name": names[j.get("name")], "urdf": j.get("name"),
+                "type": "revolute" if rot else "prismatic",
+                "parent": bodies.index(parent_body), "child": bodies.index(child),
+                "xyz": [round(v * 1000.0, 4) for v in T[:3, 3]], "rpy": [round(math.degrees(v), 6) for v in (r, p, y)],
+                "axis": axis,
+                "low": round(f(float(lim.get("lower", "-3.14159"))), 4) if lim is not None else -360,
+                "high": round(f(float(lim.get("upper", "3.14159"))), 4) if lim is not None else 360,
+                "speed": round(f(float(lim.get("velocity", "0"))), 3) if lim is not None else 0}
+        mim = j.find("mimic")
+        if mim is not None:
+            src_name = mim.get("joint")
+            src = [k for k, jj in enumerate(moving) if jj.get("name") == src_name]
+            if src:
+                item["mimic"] = {"joint": src[0], "ratio": float(mim.get("multiplier", "1")), "offset": f(float(mim.get("offset", "0")))}
+        out_joints.append(item)
+    # The flange: tool0 (REP 199 flange) in the last body.
+    flange = None
+    for nm in ("tool0", "flange"):
+        if nm in frames:
+            T = np.linalg.inv(frames[body_of[nm]]) @ frames[nm]
+            r, p, y = to_rpy(T[:3, :3])
+            flange = {"link": bodies.index(body_of[nm]), "xyz": [round(v * 1000.0, 4) for v in T[:3, 3]],
+                      "rpy": [round(math.degrees(v), 6) for v in (r, p, y)], "frame": nm}
+            break
+    lic, repo = LICENCE[maker]
+    data = {"id": rid, "maker": maker, "name": name, "payload": payload, "reach": reach,
+            "source": f"https://github.com/{repo} ({pkg}/{xacro})", "licence": lic,
+            "notice": "Model data from the ROS-Industrial project; check it against the maker's data sheet before relying on it.",
+            "up": "z", "links": out_links, "joints": out_joints, "flange": flange}
+    json.dump(data, open(os.path.join(folder, "robot.json"), "w"), indent=1)
+    return data, warnings, cell
+
+
+def main():
+    src, out = sys.argv[1], sys.argv[2]
+    only = set(sys.argv[3:])
+    packages = packages_in(src)
+    index = []
+    for r in ROBOTS:
+        if only and r[0] not in only:
+            continue
+        try:
+            data, warnings, cell = convert(r, packages, out)
+        except Exception as e:  # noqa: BLE001
+            print("FAILED", r[0], type(e).__name__, e)
+            continue
+        tris = sum(l["triangles"] for l in data["links"])
+        print(f"{r[0]:26s} {len(data['joints'])} joints, {tris:6d} triangles of {cell}", ("; " + "; ".join(warnings)) if warnings else "")
+        index.append({k: data[k] for k in ("id", "maker", "name", "payload", "reach", "licence")})
+    if not only:
+        json.dump(index, open(os.path.join(out, "index.json"), "w"), indent=1)
+        write_qrc(out)
+
+
+def write_qrc(out):
+    """robots.qrc beside the library folder: every file under the prefix /robots."""
+    lines = ["<!DOCTYPE RCC>", "<RCC version=\"1.0\">", "  <qresource prefix=\"/robots\">"]
+    for dirpath, _, files in sorted(os.walk(out)):
+        for f in sorted(files):
+            rel = os.path.relpath(os.path.join(dirpath, f), out).replace(os.sep, "/")
+            lines.append(f"    <file alias=\"{rel}\">robots/{rel}</file>")
+    lines += ["  </qresource>", "</RCC>", ""]
+    open(os.path.join(os.path.dirname(os.path.abspath(out)), "robots.qrc"), "w").write("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

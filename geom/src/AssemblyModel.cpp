@@ -1,4 +1,5 @@
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/MeshFile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -504,6 +505,16 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
             toCache();
             break;
         }
+        case core::ComponentKind::Mesh: {
+            std::string error;
+            loaded.mesh = readStl(path, &error);
+            if (loaded.mesh.empty()) {
+                loaded.error = path + ": " + (error.empty() ? "the mesh could not be read" : error);
+                break;
+            }
+            loaded.volume = meshVolume(loaded.mesh);
+            break;
+        }
         case core::ComponentKind::Assembly: {
             core::Document nested;
             std::string error;
@@ -603,6 +614,7 @@ Shape AssemblyBuilder::shapeOf(const std::string& path, int depth) {
             }
             break;
         }
+        case core::ComponentKind::Mesh:  // triangles only: no solid
         case core::ComponentKind::Unknown:
             break;
     }

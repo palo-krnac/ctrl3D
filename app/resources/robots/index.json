@@ -1,0 +1,266 @@
+[
+ {
+  "id": "kuka_kr3_r540",
+  "maker": "KUKA",
+  "name": "KR 3 R540",
+  "payload": 3,
+  "reach": 541,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr6_r700_sixx",
+  "maker": "KUKA",
+  "name": "KR 6 R700 sixx",
+  "payload": 6,
+  "reach": 706,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr6_r900_sixx",
+  "maker": "KUKA",
+  "name": "KR 6 R900 sixx",
+  "payload": 6,
+  "reach": 901,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr10_r1100_sixx",
+  "maker": "KUKA",
+  "name": "KR 10 R1100 sixx",
+  "payload": 10,
+  "reach": 1101,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr10_r1420",
+  "maker": "KUKA",
+  "name": "KR 10 R1420",
+  "payload": 10,
+  "reach": 1420,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr16_2",
+  "maker": "KUKA",
+  "name": "KR 16-2",
+  "payload": 16,
+  "reach": 1611,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr120_r2500_pro",
+  "maker": "KUKA",
+  "name": "KR 120 R2500 pro",
+  "payload": 120,
+  "reach": 2496,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr150_r3100_2",
+  "maker": "KUKA",
+  "name": "KR 150 R3100-2",
+  "payload": 150,
+  "reach": 3100,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "kuka_kr210_l150",
+  "maker": "KUKA",
+  "name": "KR 210 L150",
+  "payload": 150,
+  "reach": 3100,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb120",
+  "maker": "ABB",
+  "name": "IRB 120-3/0.58",
+  "payload": 3,
+  "reach": 580,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb1200_5_90",
+  "maker": "ABB",
+  "name": "IRB 1200-5/0.9",
+  "payload": 5,
+  "reach": 901,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb1200_7_70",
+  "maker": "ABB",
+  "name": "IRB 1200-7/0.7",
+  "payload": 7,
+  "reach": 703,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb1600_10_145",
+  "maker": "ABB",
+  "name": "IRB 1600-10/1.45",
+  "payload": 10,
+  "reach": 1450,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb2400",
+  "maker": "ABB",
+  "name": "IRB 2400-16/1.55",
+  "payload": 16,
+  "reach": 1550,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb2600_12_165",
+  "maker": "ABB",
+  "name": "IRB 2600-12/1.65",
+  "payload": 12,
+  "reach": 1650,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb4600_40_255",
+  "maker": "ABB",
+  "name": "IRB 4600-40/2.55",
+  "payload": 40,
+  "reach": 2550,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb52_7_120",
+  "maker": "ABB",
+  "name": "IRB 52-7/1.2",
+  "payload": 7,
+  "reach": 1200,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb6640_185_280",
+  "maker": "ABB",
+  "name": "IRB 6640-185/2.8",
+  "payload": 185,
+  "reach": 2800,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb6700_200_260",
+  "maker": "ABB",
+  "name": "IRB 6700-200/2.6",
+  "payload": 200,
+  "reach": 2600,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_irb7600_150_350",
+  "maker": "ABB",
+  "name": "IRB 7600-150/3.5",
+  "payload": 150,
+  "reach": 3500,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "abb_crb15000_5_95",
+  "maker": "ABB",
+  "name": "CRB 15000 (GoFa) 5/0.95",
+  "payload": 5,
+  "reach": 950,
+  "licence": "Apache-2.0"
+ },
+ {
+  "id": "fanuc_lrmate200id",
+  "maker": "FANUC",
+  "name": "LR Mate 200iD",
+  "payload": 7,
+  "reach": 717,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_lrmate200id7l",
+  "maker": "FANUC",
+  "name": "LR Mate 200iD/7L",
+  "payload": 7,
+  "reach": 911,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_m10ia",
+  "maker": "FANUC",
+  "name": "M-10iA",
+  "payload": 10,
+  "reach": 1420,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_m20ia",
+  "maker": "FANUC",
+  "name": "M-20iA",
+  "payload": 20,
+  "reach": 1811,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_m20ib25",
+  "maker": "FANUC",
+  "name": "M-20iB/25",
+  "payload": 25,
+  "reach": 1853,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_m710ic50",
+  "maker": "FANUC",
+  "name": "M-710iC/50",
+  "payload": 50,
+  "reach": 2050,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_r2000ic165f",
+  "maker": "FANUC",
+  "name": "R-2000iC/165F",
+  "payload": 165,
+  "reach": 2655,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_r2000ic210l",
+  "maker": "FANUC",
+  "name": "R-2000iC/210L",
+  "payload": 210,
+  "reach": 3100,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_m900ib700",
+  "maker": "FANUC",
+  "name": "M-900iB/700",
+  "payload": 700,
+  "reach": 2832,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_cr7ia",
+  "maker": "FANUC",
+  "name": "CR-7iA",
+  "payload": 7,
+  "reach": 717,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_cr35ia",
+  "maker": "FANUC",
+  "name": "CR-35iA",
+  "payload": 35,
+  "reach": 1813,
+  "licence": "BSD-3-Clause"
+ },
+ {
+  "id": "fanuc_crx10ial",
+  "maker": "FANUC",
+  "name": "CRX-10iA/L",
+  "payload": 10,
+  "reach": 1418,
+  "licence": "BSD-3-Clause"
+ }
+]
