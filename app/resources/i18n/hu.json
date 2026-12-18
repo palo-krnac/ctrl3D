@@ -3031,5 +3031,14 @@
  "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Bejelölve: a pár ütközésre ellenőrzött. Vedd ki a megfogó ujjait és a tartott alkatrészt, a kábelköteget és robotját. Robot önmagával: tagjai egymás között.",
  "Time": "Idő",
  "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Hová megy a ciklusidő lépésről lépésre: mozgás, várakozás, kapcsolás; a leglassabb lépések",
- "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "A cella mely párjait ellenőrizze ütközésre: hagyd ki a megfogó ujjait az alkatrészben, a kábelköteget a roboton"
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "A cella mely párjait ellenőrizze ütközésre: hagyd ki a megfogó ujjait az alkatrészben, a kábelköteget a roboton",
+ "Coordinates in:": "Koordináták itt:",
+ "G-code (*.nc *.ngc *.gcode *.tap *.cnc *.txt);;All files (*)": "G-kód (*.nc *.ngc *.gcode *.tap *.cnc *.txt);;Minden fájl (*)",
+ "G-code": "G-kód",
+ "G-code...": "G-kód...",
+ "G-code: %1 moves, %2 points.": "G-kód: %1 mozgás, %2 pont.",
+ "Output on while cutting or extruding:": "Kimenet be vágás vagy extrudálás közben:",
+ "Rapid moves (G0):": "Gyorsmenet (G0):",
+ "Robot machining or 3D printing from a G-code file (a CAM's or a slicer's), in a work frame: the tool down its Z, an output on while cutting or extruding": "Robotos megmunkálás vagy 3D nyomtatás G-kód fájlból (CAM vagy szeletelő) munkakeretben: a szerszám lefelé a Z mentén, kimenet be vágás vagy extrudálás közben",
+ "Tool turned about its axis:": "Szerszám elforgatva a tengelye körül:"
 }

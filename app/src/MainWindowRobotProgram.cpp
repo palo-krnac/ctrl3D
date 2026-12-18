@@ -169,6 +169,9 @@ void MainWindow::robotProgram() {
     auto* pointWork = new QPushButton(tr("Holes..."), pointsBox);
     pointWork->setToolTip(tr("Point work - drilling, riveting, screwing, spot welding: at points clicked on the model, at its round "
                              "holes of a size, or at points from a CSV file - over each, in, a dwell with an output on, out"));
+    auto* gcodeButton = new QPushButton(tr("G-code..."), pointsBox);
+    gcodeButton->setToolTip(tr("Robot machining or 3D printing from a G-code file (a CAM's or a slicer's), in a work frame: the tool "
+                               "down its Z, an output on while cutting or extruding"));
     auto* jog = new QPushButton(tr("Robot..."), pointsBox);
     auto* conveyorsButton = new QPushButton(tr("Conveyors..."), pointsBox);
     conveyorsButton->setToolTip(tr("Conveyors of the cell for the simulation: the parts they carry, which output runs them, which "
@@ -178,7 +181,7 @@ void MainWindow::robotProgram() {
     auto* externalsButton = new QPushButton(tr("External Axes..."), pointsBox);
     externalsButton->setToolTip(tr("Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work "
                                    "turns on. Their values go with each point; LIN and CIRC then go straight relative to the work"));
-    for (auto* b : {teach, goTo, removePoint, onSurface, followPath, pointWork}) pointButtons->addWidget(b);
+    for (auto* b : {teach, goTo, removePoint, onSurface, followPath, pointWork, gcodeButton}) pointButtons->addWidget(b);
     pointButtons->addStretch();
     pointButtons->addWidget(camerasButton);
     pointButtons->addWidget(conveyorsButton);
@@ -1392,6 +1395,70 @@ void MainWindow::robotProgram() {
         (*fillSteps)();
         keep();
         statusBar()->showMessage(tr("%1 points of work added.").arg(at.size()), 8000);
+    });
+    connect(gcodeButton, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        const QString file = QFileDialog::getOpenFileName(dialog, tr("G-code"), QString(), tr("G-code (*.nc *.ngc *.gcode *.tap *.cnc *.txt);;All files (*)"));
+        if (file.isEmpty()) return;
+        QFile in(file);
+        if (!in.open(QIODevice::ReadOnly)) return;
+        const std::string text = in.readAll().toStdString();
+        QDialog settings(dialog);
+        settings.setWindowTitle(tr("G-code"));
+        auto* form = new QFormLayout(&settings);
+        auto* frame = new QComboBox(&settings);
+        frame->addItem(tr("The program's work frame"), QString());
+        for (const auto& b : state->program.bases) frame->addItem(QString::fromStdString(b.name), QString::fromStdString(b.name));
+        auto* rapid = new QDoubleSpinBox(&settings);
+        rapid->setRange(1, 5000);
+        rapid->setValue(500);
+        rapid->setSuffix(QStringLiteral(" mm/s"));
+        auto* blend = new QDoubleSpinBox(&settings);
+        blend->setRange(0, 20);
+        blend->setValue(0.5);
+        blend->setSuffix(QStringLiteral(" mm"));
+        auto* spin = new QDoubleSpinBox(&settings);
+        spin->setRange(-360, 360);
+        spin->setSuffix(QStringLiteral("°"));
+        auto* output = new QSpinBox(&settings);
+        output->setRange(0, 4096);
+        output->setSpecialValueText(tr("none"));
+        form->addRow(tr("Coordinates in:"), frame);
+        form->addRow(tr("Rapid moves (G0):"), rapid);
+        form->addRow(tr("Blend:"), blend);
+        form->addRow(tr("Tool turned about its axis:"), spin);
+        form->addRow(tr("Output on while cutting or extruding:"), output);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &settings);
+        connect(buttons, &QDialogButtonBox::accepted, &settings, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &settings, &QDialog::reject);
+        form->addRow(buttons);
+        if (settings.exec() != QDialog::Accepted) return;
+        std::string error;
+        const auto moves = rb::parseGcode(text, &error);
+        const auto fail = [&](const std::string& why) {
+            QApplication::restoreOverrideCursor();
+            report->setText(QStringLiteral("<span style='color:#d33'>") + QString::fromStdString(why).toHtmlEscaped() + QStringLiteral("</span>"));
+        };
+        if (moves.empty()) return fail(error.empty() ? "No moves in the G-code" : error);
+        rb::GcodeSettings gs;
+        gs.frame = frame->currentData().toString().toStdString();
+        gs.rapidSpeed = rapid->value();
+        gs.blend = blend->value();
+        gs.spin = spin->value();
+        gs.output = output->value();
+        gs.prefix = rb::nextGcodePrefix(state->program);
+        {
+            const auto now = currentAxes();
+            gs.externals.assign(now.begin() + static_cast<std::ptrdiff_t>(std::min(now.size(), state->model->axes().size())), now.end());
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const auto added = rb::addGcode(*state->model, state->program, moves, seedAxes(), gs);
+        if (!added.problems.empty()) return fail(added.problems.front());
+        QApplication::restoreOverrideCursor();
+        fillPoints();
+        (*fillSteps)();
+        keep();
+        statusBar()->showMessage(tr("G-code: %1 moves, %2 points.").arg(moves.size()).arg(added.points), 8000);
     });
     const auto addOther = [=, this](rb::StepType type) {
         rb::ProgramStep s;

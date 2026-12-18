@@ -5724,6 +5724,53 @@ struct Server::Impl {
                             {"manipulability", added.manipulability}, {"duration", run.duration}, {"ok", run.ok}, {"problems", run.problems},
                             {"warnings", run.warnings}};
             });
+        add("robot_gcode",
+            "Robot machining or 3D printing from G-code (a CAM's or a slicer's): 'path' a file or 'text', in 'frame' (a named "
+            "work frame of the program's 'bases'; none: its own base) - the tool's Z down the frame's Z, turned 'spin' degrees. "
+            "G0, G1, G2, G3 (XY arcs, I J or R, in pieces 'arc_piece' mm, 1), G90/G91, G20/G21, F, E, M3/M5. LIN at the "
+            "feed, G0 at 'rapid_speed' mm/s (500), 'blend' mm (0.5); moves shorter than 'min_step' mm (0.2) merged; "
+            "'output' on while cutting or extruding (0: none). Returns the moves, points and steps added and the run.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"text", {{"type", "string"}}},
+                          {"frame", {{"type", "string"}}}, {"rapid_speed", {{"type", "number"}}}, {"blend", {{"type", "number"}}},
+                          {"output", {{"type", "integer"}}}, {"spin", {{"type", "number"}}}, {"arc_piece", {{"type", "number"}}},
+                          {"min_step", {{"type", "number"}}}}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                std::string text = args.value("text", std::string());
+                if (args.contains("path")) {
+                    std::ifstream in(args["path"].get<std::string>(), std::ios::binary);
+                    if (!in) throw ToolError("Cannot read " + args["path"].get<std::string>());
+                    text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                }
+                if (text.empty()) throw ToolError("Give 'path' or 'text'");
+                rb::GcodeSettings gs;
+                gs.frame = args.value("frame", std::string());
+                if (!gs.frame.empty() && std::none_of(c.program.bases.begin(), c.program.bases.end(), [&](const rb::NamedFrame& b) { return b.name == gs.frame; }))
+                    throw ToolError("No work frame '" + gs.frame + "' in the program ('bases')");
+                std::string error;
+                const auto moves = rb::parseGcode(text, &error, args.value("arc_piece", 1.0));
+                if (moves.empty()) throw ToolError(error.empty() ? "No moves in the G-code" : error);
+                gs.rapidSpeed = args.value("rapid_speed", 500.0);
+                gs.blend = args.value("blend", 0.5);
+                gs.output = args.value("output", 0);
+                gs.spin = args.value("spin", 0.0);
+                gs.minimumStep = args.value("min_step", 0.2);
+                gs.prefix = rb::nextGcodePrefix(c.program);
+                {
+                    const auto all = io::programAxes(document, c.program, c.placed, c.model);
+                    gs.externals.assign(all.begin() + static_cast<std::ptrdiff_t>(c.model.axes().size()), all.end());
+                }
+                const auto added = rb::addGcode(c.model, c.program, moves, lastAxes(c), gs);
+                if (!added.problems.empty()) throw ToolError(added.problems.front());
+                keepProgram(c, "Robot G-code");
+                const auto run = rb::runProgram(c.model, c.program, io::programsOf(document), io::programAxes(document, c.program, c.placed, c.model), 0.01,
+                                                io::externalAxesOf(document, c.program, c.placed), io::conveyorSetups(document),
+                                                io::dropOntoBelts(document, c.placed, c.model, c.program.tool));
+                return json{{"prefix", gs.prefix}, {"moves", moves.size()}, {"points", added.points}, {"steps", added.steps},
+                            {"manipulability", added.manipulability}, {"duration", run.duration}, {"ok", run.ok}, {"problems", run.problems},
+                            {"warnings", run.warnings}};
+            });
         add("robot_target",
             "Adds a point to a robot program ('name', Main; 'robot') from where the tool should be: 'point' (its name), "
             "'position' [x, y, z] on the model (mm, in the assembly), the tool's Z into the surface there (its normal; or "

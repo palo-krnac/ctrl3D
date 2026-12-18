@@ -1093,3 +1093,38 @@ TEST_CASE("arcs as lines within a tolerance; a long program cut into parts it ca
     for (const auto& f : files.files) src += f.first.ends_with(".src") ? 1 : 0;
     CHECK(src == 4);
 }
+
+TEST_CASE("parseGcode: G0/G1, arcs by I J and R, inches, relative moves, the spindle and extrusion") {
+    std::string error;
+    auto m = parseGcode("G21 G90 (mm)\nG0 X0 Y0 Z5\nM3 S1000\nG1 Z-1 F600 ; plunge\nG1 X10\nG2 X20 Y0 I5 J0\nM5\nG0 Z5\n", &error, 1.0);
+    REQUIRE(m.size() >= 6);
+    CHECK(m[0].rapid);
+    CHECK_FALSE(m[0].working);
+    CHECK(m[1].speed == Approx(10.0));  // 600 mm/min
+    CHECK(m[1].working);
+    // The half circle round (15, 0), r 5, clockwise: through (15, 5).
+    bool over = false;
+    for (const auto& mv : m) over = over || (std::fabs(mv.position[0] - 15) < 0.2 && std::fabs(mv.position[1] - 5) < 0.05);
+    CHECK(over);
+    const int pieces = static_cast<int>(std::ceil(3.14159265358979 * 5 / 1.0));
+    CHECK(static_cast<int>(m.size()) == 3 + pieces + 1);
+    CHECK_FALSE(m.back().working);
+    CHECK(m.back().position[2] == Approx(5));
+    // Inches and relative moves.
+    m = parseGcode("G20 G91\nG1 X1 Y0 F10\nG1 X1\n", &error);
+    REQUIRE(m.size() == 2);
+    CHECK(m[1].position[0] == Approx(50.8));
+    // A printer: extruding moves work, travel does not.
+    m = parseGcode("M82\nG1 X0 Y0 E0 F1200\nG1 X20 E1.5\nG1 X20 Y20 F3000\nG1 X0 Y20 E3\n", &error);
+    REQUIRE(m.size() == 4);
+    CHECK_FALSE(m[0].working);
+    CHECK(m[1].working);
+    CHECK_FALSE(m[2].working);
+    CHECK(m[3].working);
+    // R arcs: a quarter, counterclockwise.
+    m = parseGcode("G1 X10 Y0 F100\nG3 X0 Y10 R10\n", &error, 0.5);
+    REQUIRE(m.size() > 3);
+    for (std::size_t i = 1; i < m.size(); ++i) CHECK(std::hypot(m[i].position[0], m[i].position[1]) == Approx(10).margin(0.01));
+    CHECK(parseGcode("G2 X1 Y1\n", &error).empty());
+    CHECK(error.find("I J or R") != std::string::npos);
+}
