@@ -3049,5 +3049,18 @@
  "Weave length:": "Délka kyvu:",
  "Weave width each side:": "Šířka kyvu na každou stranu:",
  "Weave:": "Rozkyv:",
- "Zigzag": "Cikcak"
+ "Zigzag": "Cikcak",
+ "At the distance:": "Ve vzdálenosti:",
+ "Count only the faces turned up (the painted side)": "Počítat jen plochy otočené nahoru (lakovaná strana)",
+ "Film %1 to %2 µm, mean %3 µm; %4 % of the area has at least %5 µm. Blue: none, green: as wanted, red: twice or more. Faces hidden from the gun are not taken into account.": "Vrstva %1 až %2 µm, průměr %3 µm; %4 % plochy má alespoň %5 µm. Modrá: nic, zelená: podle přání, červená: dvojnásobek a více. Plochy skryté před pistolí se neberou v úvahu.",
+ "Film per second, straight on:": "Vrstva za sekundu, kolmo:",
+ "Film wanted:": "Požadovaná vrstva:",
+ "Gun on with output:": "Pistole zapnutá výstupem:",
+ "Paint Film": "Vrstva laku",
+ "Paint": "Lakování",
+ "Paint...": "Lakování...",
+ "Painted parts:": "Lakované díly:",
+ "Spray cone:": "Kužel stříkání:",
+ "Spray painting simulated: the film the program's gun lays on the parts, its thickness and where it is too thin": "Simulace stříkání: vrstva, kterou pistole programu nanese na díly, její tloušťka a kde je příliš tenká",
+ "always": "vždy"
 }

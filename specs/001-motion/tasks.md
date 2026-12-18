@@ -73,7 +73,7 @@ Projekty výroby:
 - [x] Krivka z CSV a z celej hrany jedným klikom
 - [x] Sledovanie bodov (vŕtanie, nitovanie)
 - [x] Obrábanie robotom z G-kódu (CAM) a 3D tlač robotom (APT zatiaľ nie)
-- [ ] Zváranie s rozkyvom (weave), lakovanie a striekanie (simulácia pištole)
+- [x] Zváranie s rozkyvom (weave), lakovanie a striekanie (simulácia pištole)
 - [x] Optimalizácia dráhy: otáčanie nástroja okolo jeho osi, aby sa obišli singularity a limity
 - [ ] ... aj kolízie
 

@@ -5,6 +5,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/Gravity.h"
+#include "ctrl3d/geom/Paint.h"
 #include <catch2/catch_approx.hpp>
 using Catch::Approx;
 
@@ -207,4 +208,46 @@ TEST_CASE("holesOf: round closed edges of a size, the rim facing the given way")
         CHECK(h.centre[1] == Approx(10).margin(0.01));
         CHECK(h.normal[1] == Approx(1).margin(0.01));
     }
+}
+
+TEST_CASE("paintSimulation: a gun passing over a plate lays a film thickest under its path") {
+    ctrl3d::geom::AssemblyResult built;
+    // A 200 x 100 plate in the XY plane facing +Z, one component.
+    built.mesh.positions = {0, 0, 0, 200, 0, 0, 200, 100, 0, 0, 100, 0};
+    built.mesh.indices = {0, 1, 2, 0, 2, 3};
+    built.mesh.triangleFace = {0, 0};
+    ctrl3d::geom::AssemblyPart part;
+    part.component = 7;
+    part.vertices = 4;
+    part.triangles = 2;
+    built.parts.push_back(part);
+    // The gun 200 mm over the plate's middle line, pointing down, crossing it at 100 mm/s.
+    std::vector<ctrl3d::core::Transform> gun;
+    const double dt = 0.02;
+    for (double x = -50; x <= 250; x += 100 * dt) {
+        ctrl3d::core::Transform t;
+        t.m[0] = 1, t.m[5] = -1, t.m[10] = -1;  // Z down
+        t.m[3] = x, t.m[7] = 50, t.m[11] = 200;
+        gun.push_back(t);
+    }
+    ctrl3d::geom::PaintGun g;
+    const auto r = ctrl3d::geom::paintSimulation(built, {7}, gun, dt, g, 5.0, 5.0);
+    REQUIRE(r.thickness.size() > 100);
+    CHECK(r.totalArea == Approx(20000).epsilon(1e-6));
+    CHECK(r.maximum > r.minimum);
+    // The middle line gets more than the edges; nothing on a plate the gun is behind.
+    double middle = 0, edge = 0;
+    for (std::size_t i = 0; i < r.thickness.size(); ++i) {
+        const double y = (r.mesh.positions[9 * i + 1] + r.mesh.positions[9 * i + 4] + r.mesh.positions[9 * i + 7]) / 3.0;
+        const double x = (r.mesh.positions[9 * i] + r.mesh.positions[9 * i + 3] + r.mesh.positions[9 * i + 6]) / 3.0;
+        if (x < 50 || x > 150) continue;
+        if (std::fabs(y - 50) < 5) middle = std::max(middle, r.thickness[i]);
+        if (y > 92) edge = std::max(edge, r.thickness[i]);
+    }
+    CHECK(middle > 1.5 * edge);
+    // Straight on, 200 mm away, 100 mm/s: about rate x footprint / speed on the axis.
+    CHECK(middle > 5.0);
+    std::vector<ctrl3d::core::Transform> up = gun;
+    for (auto& t : up) t.m[11] = -200;  // under the plate, still pointing down: nothing
+    CHECK(ctrl3d::geom::paintSimulation(built, {7}, up, dt, g).maximum == 0.0);
 }
