@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   180.0,
+   -0.0,
+   0.0
+  ],
+  "xyz": [
+   0.0,
+   0.0,
+   -130.0
+  ]
+ },
+ "id": "yaskawa_hc10",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "S",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 130.0,
+   "type": "revolute",
+   "urdf": "joint_1_s",
+   "xyz": [
+    0.0,
+    0.0,
+    275.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 2,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "L",
+   "parent": 1,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 130.0,
+   "type": "revolute",
+   "urdf": "joint_2_l",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 3,
+   "high": 355.0,
+   "low": -5.0,
+   "name": "U",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 180.0,
+   "type": "revolute",
+   "urdf": "joint_3_u",
+   "xyz": [
+    0.0,
+    0.0,
+    700.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 4,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "R",
+   "parent": 3,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 180.0,
+   "type": "revolute",
+   "urdf": "joint_4_r",
+   "xyz": [
+    0.0,
+    0.0,
+    -500.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 5,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "B",
+   "parent": 4,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 249.99999999999997,
+   "type": "revolute",
+   "urdf": "joint_5_b",
+   "xyz": [
+    0.0,
+    162.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 6,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "T",
+   "parent": 5,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 249.99999999999997,
+   "type": "revolute",
+   "urdf": "joint_6_t",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "licence": "BSD-3-Clause",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "base_link"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link_1_s"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link_2_l"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link_3_u"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link_4_r"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link_5_b"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link_6_t"
+  }
+ ],
+ "maker": "Yaskawa",
+ "name": "HC10",
+ "notice": "Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 10,
+ "reach": 1211,
+ "source": "https://github.com/ros-industrial/motoman (motoman_hc10_support/urdf/hc10.xacro)",
+ "up": "z"
+}

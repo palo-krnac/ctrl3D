@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   179.99999692953102,
+   -89.99998127528211,
+   0.0
+  ],
+  "xyz": [
+   99.99999999999997,
+   0.0,
+   0.0
+  ]
+ },
+ "id": "yaskawa_gp12",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 169.99657781531525,
+   "low": -169.99657781531525,
+   "name": "S",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 259.8650079815849,
+   "type": "revolute",
+   "urdf": "joint_1_s",
+   "xyz": [
+    0.0,
+    0.0,
+    450.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 2,
+   "high": 154.9965427387903,
+   "low": -90.00021045914971,
+   "name": "L",
+   "parent": 1,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 229.939422341902,
+   "type": "revolute",
+   "urdf": "joint_2_l",
+   "xyz": [
+    155.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 3,
+   "high": 149.9946211872982,
+   "low": -84.99828890765762,
+   "name": "U",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 259.97959954061105,
+   "type": "revolute",
+   "urdf": "joint_3_u",
+   "xyz": [
+    0.0,
+    0.0,
+    614.0000000000001
+   ]
+  },
+  {
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "child": 4,
+   "high": 199.99664796836515,
+   "low": -199.99664796836515,
+   "name": "R",
+   "parent": 3,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 469.8654990529342,
+   "type": "revolute",
+   "urdf": "joint_4_r",
+   "xyz": [
+    640.0,
+    0.0,
+    199.99999999999994
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "child": 5,
+   "high": 149.9946211872982,
+   "low": -149.9946211872982,
+   "name": "B",
+   "parent": 4,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 469.77955538366456,
+   "type": "revolute",
+   "urdf": "joint_5_b",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "child": 6,
+   "high": 454.99724426928935,
+   "low": -454.99724426928935,
+   "name": "T",
+   "parent": 5,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 699.8278397066414,
+   "type": "revolute",
+   "urdf": "joint_6_t",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "licence": "BSD-3-Clause",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "base_link"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link_1_s"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link_2_l"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link_3_u"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link_4_r"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link_5_b"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link_6_t"
+  }
+ ],
+ "maker": "Yaskawa",
+ "name": "GP12",
+ "notice": "Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 12,
+ "reach": 1439,
+ "source": "https://github.com/ros-industrial/motoman (motoman_gp12_support/urdf/gp12.xacro)",
+ "up": "z"
+}

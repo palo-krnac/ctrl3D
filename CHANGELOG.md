@@ -5,6 +5,14 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Knižnica robotov: 73 robotov. Pribudli:
+  - Universal Robots (UR3e, UR5e, UR7e, UR10e, UR12e, UR15, UR16e, UR20, UR30): meshe pod podmienkami UR pre grafickú dokumentáciu, ich text a copyright sú pri robotoch aj v okne Robot;
+  - Yaskawa Motoman (MotoMINI, GP7 až GP225, AR2010, HC10, HC20) v modrej Motoman;
+  - Stäubli (TX60, TX90, TX2-60, TX2-90 vo verziách L a XL, RX160 a RX160L);
+  - Kawasaki (RS007N/L, RS013N, RS020N, RS025N, RS030N, RS080N): kinematika z ich ROS popisu, tvary kreslí ctrl3D, lebo CAD dáta Kawasaki sa nesmú šíriť (skutočné tvary sa dajú načítať cez Import URDF z khi_robot).
+- Dosah nových robotov sa počíta z kinematiky po stred zápästia ako v katalógoch (Stäubli po os 6); pri UR sa používa dosah, ktorý uvádza výrobca.
+- Program robota sa dá zapísať aj pre Universal Robots (URScript), Yaskawa (INFORM .JBI), Stäubli (aplikácia VAL3) a Kawasaki (AS). Predvolený jazyk sa vyberie podľa výrobcu robota.
+- `ctrl3d-cli urdf` dostal voľbu `--triangles`. `tools/robots.py` číta nových výrobcov cez vlastný čítač URDF/xacro v ctrl3D.
 - Farby robotov v knižnici podľa výrobcov: ABB biela (Graphite White) s červeným štítkom na spodnom ramene (IRB 1200 má červené logo už vo svojom modeli), GoFa biela; KUKA oranžová s tmavou základňou; FANUC žltá, CR zelená, CRX biela. Program pri vkladaní robota prepíše aj staršie rozbalené súbory s inými farbami.
 - Program robota (karta Pohyb > Program robota, MCP `robot_program`, `robot_program_export`, `robot_reach`):
   - Body sa učia tam, kde robot stojí.

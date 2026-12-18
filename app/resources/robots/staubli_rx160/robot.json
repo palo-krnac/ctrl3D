@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   0.0,
+   -0.0,
+   0.0
+  ],
+  "xyz": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "id": "staubli_rx160",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 160.0,
+   "low": -160.0,
+   "name": "J1",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 200.0,
+   "type": "revolute",
+   "urdf": "joint_1",
+   "xyz": [
+    0.0,
+    0.0,
+    550.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 2,
+   "high": 137.5,
+   "low": -137.5,
+   "name": "J2",
+   "parent": 1,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 200.0,
+   "type": "revolute",
+   "urdf": "joint_2",
+   "xyz": [
+    150.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 3,
+   "high": 150.0,
+   "low": -150.0,
+   "name": "J3",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 255.00000000000003,
+   "type": "revolute",
+   "urdf": "joint_3",
+   "xyz": [
+    0.0,
+    0.0,
+    825.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 4,
+   "high": 270.0,
+   "low": -270.0,
+   "name": "J4",
+   "parent": 3,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 315.0,
+   "type": "revolute",
+   "urdf": "joint_4",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 5,
+   "high": 119.99999999999999,
+   "low": -105.00000000000001,
+   "name": "J5",
+   "parent": 4,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 360.0,
+   "type": "revolute",
+   "urdf": "joint_5",
+   "xyz": [
+    0.0,
+    0.0,
+    625.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 6,
+   "high": 270.0,
+   "low": -270.0,
+   "name": "J6",
+   "parent": 5,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 870.0,
+   "type": "revolute",
+   "urdf": "joint_6",
+   "xyz": [
+    0.0,
+    0.0,
+    109.99999999999987
+   ]
+  }
+ ],
+ "licence": "Apache-2.0",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "base_link"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link_1"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link_2"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link_3"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link_4"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link_5"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link_6"
+  }
+ ],
+ "maker": "Staubli",
+ "name": "RX160",
+ "notice": "Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 20,
+ "reach": 1709,
+ "source": "https://github.com/ros-industrial/staubli_experimental (staubli_rx160_support/urdf/rx160.xacro)",
+ "up": "z"
+}

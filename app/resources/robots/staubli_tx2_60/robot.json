@@ -1,0 +1,206 @@
+{
+ "flange": {
+  "link": 6,
+  "rpy": [
+   0.0,
+   -0.0,
+   0.0
+  ],
+  "xyz": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "id": "staubli_tx2_60",
+ "joints": [
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 1,
+   "high": 180.0,
+   "low": -180.0,
+   "name": "J1",
+   "parent": 0,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 435.0,
+   "type": "revolute",
+   "urdf": "joint_1",
+   "xyz": [
+    0.0,
+    0.0,
+    375.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 2,
+   "high": 127.50000000000001,
+   "low": -127.50000000000001,
+   "name": "J2",
+   "parent": 1,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 385.0,
+   "type": "revolute",
+   "urdf": "joint_2",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 3,
+   "high": 152.5,
+   "low": -152.5,
+   "name": "J3",
+   "parent": 2,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 499.99999999999994,
+   "type": "revolute",
+   "urdf": "joint_3",
+   "xyz": [
+    0.0,
+    20.0,
+    290.00000000000006
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 4,
+   "high": 270.0,
+   "low": -270.0,
+   "name": "J4",
+   "parent": 3,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 995.0,
+   "type": "revolute",
+   "urdf": "joint_4",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "child": 5,
+   "high": 132.5,
+   "low": -121.0,
+   "name": "J5",
+   "parent": 4,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 1065.0,
+   "type": "revolute",
+   "urdf": "joint_5",
+   "xyz": [
+    0.0,
+    0.0,
+    310.00000000000006
+   ]
+  },
+  {
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "child": 6,
+   "high": 270.0,
+   "low": -270.0,
+   "name": "J6",
+   "parent": 5,
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "speed": 1445.0,
+   "type": "revolute",
+   "urdf": "joint_6",
+   "xyz": [
+    0.0,
+    0.0,
+    70.00000000000006
+   ]
+  }
+ ],
+ "licence": "Apache-2.0",
+ "links": [
+  {
+   "mesh": "link_0.stl",
+   "name": "base_link"
+  },
+  {
+   "mesh": "link_1.stl",
+   "name": "link_1"
+  },
+  {
+   "mesh": "link_2.stl",
+   "name": "link_2"
+  },
+  {
+   "mesh": "link_3.stl",
+   "name": "link_3"
+  },
+  {
+   "mesh": "link_4.stl",
+   "name": "link_4"
+  },
+  {
+   "mesh": "link_5.stl",
+   "name": "link_5"
+  },
+  {
+   "mesh": "link_6.stl",
+   "name": "link_6"
+  }
+ ],
+ "maker": "Staubli",
+ "name": "TX2-60",
+ "notice": "Model data from its ROS description; check it against the maker's data sheet before relying on it.",
+ "payload": 4.5,
+ "reach": 670,
+ "source": "https://github.com/ros-industrial/staubli_experimental (staubli_tx2_60_support/urdf/tx2_60.xacro)",
+ "up": "z"
+}
