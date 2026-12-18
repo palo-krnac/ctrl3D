@@ -2920,5 +2920,20 @@
  "Wait for Input": "Bemenetre várás",
  "Waiting for input %1 = %2": "Várakozás a(z) %1 bemenetre = %2",
  "Waits until an input is on (or off)": "Vár, amíg egy bemenet be- (vagy ki-) kapcsol",
- "input=value it waits for, e.g. 3=1": "bemenet=várt érték, pl. 3=1"
+ "input=value it waits for, e.g. 3=1": "bemenet=várt érték, pl. 3=1",
+ "%1: the direction is 0": "%1: az irány 0",
+ "A part appears in the simulation (fed in); one first shown starts hidden": "Egy alkatrész megjelenik a szimulációban (beadagolva); az először megjelenített rejtve indul",
+ "A part goes from the simulation (taken away)": "Egy alkatrész eltűnik a szimulációból (elszállítva)",
+ "Add Conveyor": "Szállítószalag hozzáadása",
+ "Conveyors of the cell for the simulation: the parts they carry, which output runs them, which input their end sensor is": "A cella szállítószalagjai a szimulációhoz: a szállított alkatrészek, melyik kimenet hajtja, melyik bemenet a végérzékelő",
+ "Conveyors": "Szállítószalagok",
+ "Conveyors...": "Szállítószalagok...",
+ "Direction X Y Z": "Irány X Y Z",
+ "Each conveyor carries its parts (names, comma between them) along its direction while its output is on (0: always). The part farthest on goes Travel mm to the end stop, the others queue behind it Pitch apart. Its sensor input is on while a part stands at the end: WAITIN on it waits for the part.": "Minden szalag a saját irányában viszi alkatrészeit (nevek vesszővel elválasztva), amíg kimenete be van kapcsolva (0: mindig). A legelöl lévő alkatrész Út mm-t tesz meg az ütközőig, a többi Osztás távolságra sorakozik mögötte. Érzékelő bemenete be van kapcsolva, amíg a végén alkatrész áll: a WAITIN rá az alkatrészre vár.",
+ "Hide Part": "Alkatrész elrejtése",
+ "Pitch mm": "Osztás mm",
+ "Sensor input": "Érzékelő bemenet",
+ "Show Part": "Alkatrész megjelenítése",
+ "Speed mm/s": "Sebesség mm/s",
+ "Travel mm": "Út mm"
 }

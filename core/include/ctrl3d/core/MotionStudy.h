@@ -44,6 +44,7 @@ struct Carry {
 struct Frame {
     double t = 0.0;
     std::vector<Carry> carried;  // the parts a robot holds then
+    std::vector<ComponentId> hidden;  // parts not there then (a simulation's show and hide)
     std::vector<std::pair<JointId, double>> values;  // the bound joints (or every joint of the poses)
     // The drive's values then (none through poses): its moving element's position and speed, the
     // motor's speed, torque and power, a winder's diameter and tension.
@@ -65,6 +66,9 @@ Timeline posesTimeline(const std::vector<Joint>& joints, const std::vector<Pose>
 std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const Frame& frame);
 // The components at a frame: the joints' set, the carried parts on their holders.
 std::vector<Component> componentsAt(const std::vector<Component>& components, const std::vector<Joint>& joints, const Frame& frame);
+// Parts a frame hides ('now' hidden, 'original' not) put far out of the way: for collisions and
+// views that cannot leave them out.
+void putAwayHidden(std::vector<Component>& now, const std::vector<Component>& original);
 // The frame at time t (the nearest before it).
 std::size_t frameAt(const Timeline& timeline, double t);
 

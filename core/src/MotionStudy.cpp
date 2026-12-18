@@ -148,7 +148,18 @@ std::vector<Component> componentsAt(const std::vector<Component>& components, co
             if (x.id == c.part) x.placement = placed;
         }
     }
+    for (ComponentId id : frame.hidden) {
+        for (auto& x : out) {
+            if (x.id == id) x.hidden = true;
+        }
+    }
     return out;
+}
+
+void putAwayHidden(std::vector<Component>& now, const std::vector<Component>& original) {
+    for (std::size_t i = 0; i < now.size() && i < original.size(); ++i) {
+        if (now[i].hidden && !original[i].hidden) now[i].placement = Transform::translation(0, -1.0e7, 0) * now[i].placement;
+    }
 }
 
 std::size_t frameAt(const Timeline& timeline, double t) {
