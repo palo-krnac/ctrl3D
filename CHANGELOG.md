@@ -5,6 +5,12 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Viac nástrojov a pracovných systémov v programe robota (tlačidlo Nástroje a systémy...; MCP `robot_program` s parametrami `tools`, `bases`, krok s `tool` a `base`):
+  - Každý pohyb si zvolí svoj nástroj a systém (stĺpec Nástroj / systém). LIN a CIRC idú rovno hrotom zvoleného nástroja.
+  - Export: KUKA prepína $TOOL a $BASE, ABB má tooldata a wobjdata pre každý, FANUC UTOOL_NUM a UT, UR set_tcp.
+- Dráha bez kolízií drží bezpečný odstup od bunky (10 mm, dá sa zmeniť; MCP `clearance`). Vlastné články robota sa len nesmú pretínať. Ak je koniec pohybu bližšie (bod na stole), plánuje sa bez odstupu a program to oznámi.
+- Kontrola kolízií vie zistiť, či sú dva komponenty bližšie než daná vzdialenosť (plochy, hrany aj rohy).
+- Oprava: rameno, ktoré už v pokoji stojí v prekážke, sa pri plánovaní nepovažuje za „tak to má byť“. Vynechá sa len to, čo sa dotýka a hýbe spolu (nástroj na prírube).
 - Program robota – dráha bez kolízií (tlačidlo Dráha bez kolízií pri kroku; MCP `robot_plan`):
   - Naplánuje cestu v osiach okolo všetkého v zostave (RRT-Connect, potom skrátená) a jej body vloží pred krok ako pohyby PTP.
   - Ráta s vlastnými článkami robota, nástrojom aj externými osami. Opakované plánovanie cestu nahradí, nepridá ďalšiu.

@@ -2892,5 +2892,18 @@
  "Work frame, 3 points": "Sistema di lavoro, 3 punti",
  "Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)": "Sistema di lavoro: X %1  Y %2  Z %3  A %4  B %5  C %6 (nella base del robot)",
  "Work frame: the robot's base (LIN and CIRC targets written in it)": "Sistema di lavoro: la base del robot (i target LIN e CIRC scritti in essa)",
- "clear of the cell (planned)": "libero dalla cella (pianificato)"
+ "clear of the cell (planned)": "libero dalla cella (pianificato)",
+ "Add Tool": "Aggiungi utensile",
+ "Add Work Frame": "Aggiungi sistema di lavoro",
+ "An end of the move is nearer than the clearance to something: planned without it.": "Un estremo del movimento è più vicino a qualcosa della distanza: pianificato senza.",
+ "Base 1": "Base 1",
+ "More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and wobjdata, UTOOL)": "Altri utensili e sistemi di lavoro per nome; ogni movimento sceglie il suo (TOOL_DATA e BASE_DATA, tooldata e wobjdata, UTOOL)",
+ "The gap Clear Path keeps from the cell (the robot's own links only must not cross)": "La distanza che il percorso libero mantiene dalla cella (i link del robot devono solo non incrociarsi)",
+ "Tool / frame": "Utensile / sistema",
+ "Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the flange, a work frame in the robot's base (X Y Z mm, A B C degrees).": "Utensile 1 e Base 1 sono quelli del programma (sopra). Questi vengono dopo, per nome: il TCP di un utensile sulla flangia, un sistema di lavoro nella base del robot (X Y Z mm, A B C gradi).",
+ "Tool 1": "Utensile 1",
+ "Tool": "Utensile",
+ "Tools && Frames...": "Utensili && sistemi...",
+ "Tools and Frames": "Utensili e sistemi",
+ "Work frame": "Sistema di lavoro"
 }

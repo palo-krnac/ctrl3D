@@ -2892,5 +2892,18 @@
  "Work frame, 3 points": "Repère de travail, 3 points",
  "Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)": "Repère de travail : X %1  Y %2  Z %3  A %4  B %5  C %6 (dans la base du robot)",
  "Work frame: the robot's base (LIN and CIRC targets written in it)": "Repère de travail : la base du robot (cibles LIN et CIRC écrites dedans)",
- "clear of the cell (planned)": "sans collision (planifié)"
+ "clear of the cell (planned)": "sans collision (planifié)",
+ "Add Tool": "Ajouter un outil",
+ "Add Work Frame": "Ajouter un repère de travail",
+ "An end of the move is nearer than the clearance to something: planned without it.": "Une extrémité du mouvement est plus proche de quelque chose que la marge : planifié sans elle.",
+ "Base 1": "Base 1",
+ "More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and wobjdata, UTOOL)": "D'autres outils et repères de travail par nom ; chaque mouvement choisit le sien (TOOL_DATA et BASE_DATA, tooldata et wobjdata, UTOOL)",
+ "The gap Clear Path keeps from the cell (the robot's own links only must not cross)": "La marge que le trajet sans collision garde avec la cellule (les liens du robot ne doivent seulement pas se croiser)",
+ "Tool / frame": "Outil / repère",
+ "Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the flange, a work frame in the robot's base (X Y Z mm, A B C degrees).": "L'outil 1 et la base 1 sont ceux du programme (ci-dessus). Ceux-ci viennent ensuite, par nom : le TCP d'un outil sur la bride, un repère de travail dans la base du robot (X Y Z mm, A B C degrés).",
+ "Tool 1": "Outil 1",
+ "Tool": "Outil",
+ "Tools && Frames...": "Outils && repères...",
+ "Tools and Frames": "Outils et repères",
+ "Work frame": "Repère de travail"
 }

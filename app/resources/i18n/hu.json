@@ -2892,5 +2892,18 @@
  "Work frame, 3 points": "Munka-koordinátarendszer, 3 pont",
  "Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)": "Munka-koordinátarendszer: X %1  Y %2  Z %3  A %4  B %5  C %6 (a robot bázisában)",
  "Work frame: the robot's base (LIN and CIRC targets written in it)": "Munka-koordinátarendszer: a robot bázisa (a LIN és CIRC célok ebben íródnak)",
- "clear of the cell (planned)": "ütközésmentes (tervezett)"
+ "clear of the cell (planned)": "ütközésmentes (tervezett)",
+ "Add Tool": "Szerszám hozzáadása",
+ "Add Work Frame": "Munka-koordinátarendszer hozzáadása",
+ "An end of the move is nearer than the clearance to something: planned without it.": "A mozgás egyik vége közelebb van valamihez, mint a távolság: anélkül tervezve.",
+ "Base 1": "Bázis 1",
+ "More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and wobjdata, UTOOL)": "További szerszámok és munka-koordinátarendszerek név szerint; minden mozgás a sajátját választja (TOOL_DATA és BASE_DATA, tooldata és wobjdata, UTOOL)",
+ "The gap Clear Path keeps from the cell (the robot's own links only must not cross)": "Az ütközésmentes út által a cellától tartott távolság (a robot saját tagjai csak nem metszhetik egymást)",
+ "Tool / frame": "Szerszám / rendszer",
+ "Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the flange, a work frame in the robot's base (X Y Z mm, A B C degrees).": "Az 1. szerszám és az 1. bázis a programé (fent). Ezek utánuk jönnek, név szerint: egy szerszám TCP-je a karimán, egy munka-koordinátarendszer a robot bázisában (X Y Z mm, A B C fok).",
+ "Tool 1": "1. szerszám",
+ "Tool": "Szerszám",
+ "Tools && Frames...": "Szerszámok && rendszerek...",
+ "Tools and Frames": "Szerszámok és rendszerek",
+ "Work frame": "Munka-koordinátarendszer"
 }

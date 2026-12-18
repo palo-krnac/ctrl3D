@@ -38,6 +38,15 @@ struct ProgramStep {
     int output = 1;      // Output, Grip and Release: the output's number (Grip sets it, Release clears it)
     bool value = true;   // Output
     std::string comment;
+    std::string tool;    // the named tool this move goes with (empty: the program's own)
+    std::string base;    // and the named work frame
+};
+
+// A named tool (its TCP on the flange) or work frame (in the robot's base): TOOL_DATA[n] and
+// BASE_DATA[n], tooldata and wobjdata, UTOOL and UFRAME.
+struct NamedFrame {
+    std::string name;
+    Transform frame;
 };
 
 // An axis of the cell moving with the robot: a rail it rides on, or a positioner (a turntable, a
@@ -67,8 +76,17 @@ struct Program {
     std::vector<ProgramPoint> points;
     std::vector<ProgramStep> steps;
     std::vector<ExternalRef> externals;  // joints of the assembly that move with the robot
+    std::vector<NamedFrame> tools;       // more tools than 'tool', steps choosing them by name
+    std::vector<NamedFrame> bases;       // more work frames than 'base'
 
     const ProgramPoint* find(const std::string& name) const;
+    // The tool and work frame a step goes with (the program's own when it names none or one not there).
+    const Transform& toolOf(const ProgramStep& step) const;
+    const Transform& baseOf(const ProgramStep& step) const;
+    // The tool and frame a point is written with: those of the first LIN or CIRC that goes to it or
+    // through it (else the program's own).
+    const Transform& pointTool(const std::string& point) const;
+    const Transform& pointBase(const std::string& point) const;
 };
 
 struct ProgramSample {
@@ -102,6 +120,7 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
 // Where the tool is relative to the work: the robot's base at every external axis at 0, a
 // positioner's turn taken back - for the robot's axes and then the external axes' values.
 Transform toolInWork(const RobotModel& robot, const Program& program, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals);
+Transform toolInWork(const RobotModel& robot, const Transform& tool, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals);
 
 // A path for the tool (a weld, a bead of glue, an edge to deburr) added to the program: each point
 // of it a program point with the tool's Z into the surface (against the normal), its X along the
