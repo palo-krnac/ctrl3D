@@ -3031,5 +3031,14 @@
  "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Zaškrtnuto: dvojice se kontroluje na kolize. Odškrtni prsty chapadla a díl, který drží, kabelový svazek a jeho robot. Robot sám se sebou: jeho články mezi sebou.",
  "Time": "Čas",
  "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Kam jde čas cyklu, krok za krokem: pohyb, čekání, spínání; nejpomalejší kroky",
- "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Které dvojice buňky se kontrolují na kolize: vynech prsty chapadla v jeho dílu, kabelový svazek na robotu"
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Které dvojice buňky se kontrolují na kolize: vynech prsty chapadla v jeho dílu, kabelový svazek na robotu",
+ "Coordinates in:": "Souřadnice v:",
+ "G-code (*.nc *.ngc *.gcode *.tap *.cnc *.txt);;All files (*)": "G-kód (*.nc *.ngc *.gcode *.tap *.cnc *.txt);;Všechny soubory (*)",
+ "G-code": "G-kód",
+ "G-code...": "G-kód...",
+ "G-code: %1 moves, %2 points.": "G-kód: %1 pohybů, %2 bodů.",
+ "Output on while cutting or extruding:": "Výstup zapnutý během řezání nebo vytlačování:",
+ "Rapid moves (G0):": "Rychloposuvy (G0):",
+ "Robot machining or 3D printing from a G-code file (a CAM's or a slicer's), in a work frame: the tool down its Z, an output on while cutting or extruding": "Obrábění nebo 3D tisk robotem ze souboru G-kódu (z CAM nebo sliceru) v pracovním rámci: nástroj dolů po jeho Z, výstup zapnutý během řezání nebo vytlačování",
+ "Tool turned about its axis:": "Nástroj otočený kolem své osy:"
 }

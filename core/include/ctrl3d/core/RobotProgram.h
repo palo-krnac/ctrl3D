@@ -302,6 +302,30 @@ CurveAdded addPointWork(const RobotModel& robot, Program& program, std::vector<s
 // A prefix for new point work: H1_, H2_... (the first not in the program).
 std::string nextPointWorkPrefix(const Program& program);
 
+// Robot machining and 3D printing from G-code (a CAM's or a slicer's): G0, G1, G2 and G3 (arcs in
+// XY, by I J or R, in pieces at most 'arcPiece' mm long), G90/G91, G20/G21, F (mm/min), E (M82/M83),
+// M3/M4/M5 (the spindle). Each move's end in the program's work frame, mm; the tool there with its Z
+// down the frame's Z (into the work).
+struct GcodeMove {
+    std::array<double, 3> position{};
+    double speed = 0.0;      // mm/s (0: rapid)
+    bool rapid = false;
+    bool working = false;    // the spindle on or extruding on the way there
+};
+std::vector<GcodeMove> parseGcode(const std::string& text, std::string* error = nullptr, double arcPiece = 1.0);
+struct GcodeSettings {
+    std::string frame;            // the work frame (a named one; empty: the program's base)
+    double rapidSpeed = 500.0;    // mm/s for G0
+    double blend = 0.5;           // mm between the moves
+    double spin = 0.0;            // degrees about the tool's Z
+    int output = 0;               // on while the spindle turns / the printer extrudes (0: none)
+    double minimumStep = 0.2;     // mm: moves shorter than this merged into the next
+    std::string prefix = "G1_";
+    std::vector<double> externals;
+};
+CurveAdded addGcode(const RobotModel& robot, Program& program, const std::vector<GcodeMove>& moves, const std::vector<double>& seed, const GcodeSettings& settings);
+std::string nextGcodePrefix(const Program& program);
+
 // Points from a CSV file (a curve from CAM, a measuring arm, a spreadsheet): a line "x, y, z" or
 // "x, y, z, i, j, k" (the surface's normal there) each - separated by commas, semicolons, tabs or
 // spaces; a header line, empty lines and lines starting with # skipped. Normals are given for every

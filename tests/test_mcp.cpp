@@ -5384,3 +5384,35 @@ TEST_CASE("robot_cycle reports each step's time and share; collision_map leaves 
     CHECK(bad["result"]["isError"].get<bool>());
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("robot_gcode: a pocket's G-code in a work frame, the spindle output round the cutting") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_gcode";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 120, 0, 0, 0}}, {"bases", {{{"name", "Stock"}, {"frame", {450, -50, 200, 0, 0, 0}}}}}});
+    const std::string gcode = "G90 G21\nG0 X0 Y0 Z10\nM3\nG1 Z-2 F300\nG1 X100 F1200\nG1 Y100\nG2 X0 Y100 I-50 J0\nG1 Y0\nM5\nG0 Z10\n";
+    const json g = call(server, "robot_gcode", {{"text", gcode}, {"frame", "Stock"}, {"output", 4}});
+    INFO(g.dump().substr(0, 500));
+    CHECK(g["ok"].get<bool>());
+    CHECK(g["prefix"] == "G1_");
+    const json prog = call(server, "robot_program", {{"name", "Main"}});
+    int on = 0, off = 0;
+    for (const auto& st : prog["steps"]) {
+        if (st["type"] == "OUT") (st.value("value", true) ? on : off)++;
+    }
+    CHECK(on + off == 2);
+    // The second point: the plunge, 2 mm under the stock's top at its corner, the tool pointing down.
+    json p2;
+    for (const auto& p : prog["points"]) {
+        if (p["name"] == "G1_2") p2 = p;
+    }
+    REQUIRE(p2.is_object());
+    CHECK(p2["pose"][0].get<double>() == Catch::Approx(450).margin(0.05));
+    CHECK(p2["pose"][1].get<double>() == Catch::Approx(-50).margin(0.05));
+    CHECK(p2["pose"][2].get<double>() == Catch::Approx(198).margin(0.05));
+    const json bad = rpc(server, "tools/call", {{"name", "robot_gcode"}, {"arguments", {{"text", "G1 X0\n"}, {"frame", "Nope"}}}});
+    CHECK(bad["result"]["isError"].get<bool>());
+    std::filesystem::remove_all(folder);
+}
